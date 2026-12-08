@@ -1,0 +1,46 @@
+// Command cajex is the single Cajex binary: daemon, tui, attach, mcp and version sub-commands.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+// version is the program version, overridable with -ldflags "-X main.version=...".
+var version = "dev"
+
+const usage = `usage: cajex <command>
+
+commands:
+  daemon    run the Cajex daemon
+  tui       open the terminal UI
+  attach    attach to an agent session
+  mcp       run the agent bridge
+  version   print the version
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run dispatches the sub-command and returns the process exit code.
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, usage)
+		return 2
+	}
+	switch command := args[0]; command {
+	case "daemon":
+		return runDaemon(args[1:], stderr)
+	case "version":
+		_, _ = fmt.Fprintf(stdout, "cajex %s\n", version)
+		return 0
+	case "tui", "attach", "mcp":
+		_, _ = fmt.Fprintf(stderr, "cajex %s: not implemented yet\n", command)
+		return 1
+	default:
+		_, _ = fmt.Fprintf(stderr, "cajex: unknown command %q\n\n%s", command, usage)
+		return 2
+	}
+}
