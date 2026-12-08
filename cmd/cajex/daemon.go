@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -18,11 +19,13 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/health"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/pty"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/job"
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -30,17 +33,27 @@ import (
 // stopFeaturesDeadline bounds how long running agents get to end when the daemon is asked to stop.
 const stopFeaturesDeadline = 3 * time.Second
 
+// featureSettings is everything the composition root hands to the features; a future feature adds a field here
+// instead of another parameter.
+type featureSettings struct {
+	Version     string
+	Jobs        job.BackgroundJobSettingsDomain
+	Home        daemon.HomeDomain
+	Spawn       orchestrator.SpawnSettingsDomain
+	ProgramPath string
+}
+
 // registerFeatures is the only place features are wired: one statement (or block) per feature. It returns the
 // background jobs the features bring, and the stop hooks that run when the daemon is asked to stop, before serving
 // ends and the store closes.
-func registerFeatures(mux *http.ServeMux, store *gorm.DB, programVersion string, settings job.BackgroundJobSettingsDomain) ([]job.IBackgroundJob, []func(context.Context), error) {
-	health.Register(mux, health.Deps{Version: programVersion})
+func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettings) ([]job.IBackgroundJob, []func(context.Context), error) {
+	health.Register(mux, health.Deps{Version: settings.Version})
 
 	projectRepository, err := sqlite.NewProjectRepository(store)
 	if err != nil {
 		return nil, nil, err
 	}
-	project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
+	projectUseCase := project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
 
 	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
 	if err != nil {
@@ -48,19 +61,50 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, programVersion string,
 	}
 	worktreeUseCase := worktree.Register(mux, worktree.Deps{WorktreeRepository: worktreeRepository, WorktreeProxy: git.NewWorktreeProxy()})
 
+	privateFiles := filesystem.NewPrivateFileProxy()
+	tokenSecret, err := privateFiles.ReadOrCreateSecret(settings.Home.AgentTokenSecretPath())
+	if err != nil {
+		return nil, nil, err
+	}
+	tokenKey, err := orchestrator.NewAgentTokenKeyDomain(tokenSecret)
+	if err != nil {
+		return nil, nil, err
+	}
+	launchPreparer := orchestrator.NewAgentLaunchPreparer(tokenKey, privateFiles, orchestrator.LaunchSettingsVo{
+		ProgramPath:         settings.ProgramPath,
+		HomeDirectory:       settings.Home.Directory(),
+		AgentFilesDirectory: settings.Home.AgentFilesDirectory(),
+	}, time.Now)
+
 	agentRepository, err := sqlite.NewAgentRepository(store)
 	if err != nil {
 		return nil, nil, err
 	}
-	stopAgents, err := agent.Register(mux, agent.Deps{AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy()})
+	agentUseCase, err := agent.Register(mux, agent.Deps{
+		AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy(),
+		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
 
-	jobs := []job.IBackgroundJob{
-		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.WorktreeGarbageCollectionInterval()),
+	messageRepository, err := sqlite.NewMessageRepository(store)
+	if err != nil {
+		return nil, nil, err
 	}
-	return jobs, []func(context.Context){stopAgents}, nil
+	agentWorktreeRepository, err := sqlite.NewAgentWorktreeRepository(store)
+	if err != nil {
+		return nil, nil, err
+	}
+	orchestrator.Register(mux, orchestrator.Deps{
+		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeManager: worktreeUseCase, AgentRunner: agentUseCase,
+		MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, SpawnSettings: settings.Spawn,
+	})
+
+	jobs := []job.IBackgroundJob{
+		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
+	}
+	return jobs, []func(context.Context){agentUseCase.StopAll}, nil
 }
 
 // runDaemon owns the home folder, serves the features on the private socket until stopped, and returns the exit code.
@@ -71,16 +115,26 @@ func runDaemon(args []string, stderr io.Writer) int {
 	chosenDatabase := flags.String("database", "", "record store location (default $CAJEX_DATABASE, else <home>/cajex.db)")
 	chosenBackgroundJobs := flags.String("background-jobs", "", "background jobs switch: on or off (default $CAJEX_BACKGROUND_JOBS, else on)")
 	chosenWorktreeInterval := flags.String("worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
+	chosenSpawnProgram := flags.String("spawn-program", "", "program spawned agents run (default $CAJEX_SPAWN_PROGRAM, else claude)")
+	chosenSpawnArguments := flags.String("spawn-args", "", "extra options spawned agents receive, separated by spaces (default $CAJEX_SPAWN_ARGS, else none)")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	settings, err := job.NewBackgroundJobSettingsDomain(*chosenBackgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
+	jobSettings, err := job.NewBackgroundJobSettingsDomain(*chosenBackgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
 		*chosenWorktreeInterval, os.Getenv("CAJEX_WORKTREE_GC_INTERVAL"))
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 2
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	programPath, err := os.Executable()
+	if err == nil {
+		programPath, err = filepath.EvalSymlinks(programPath)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot find the running program: %v\n", err)
+		return 1
+	}
 
 	userHome, err := os.UserHomeDir()
 	if err != nil && *chosenHome == "" && os.Getenv("CAJEX_HOME") == "" {
@@ -123,13 +177,16 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}()
 
 	mux := http.NewServeMux()
-	jobs, stopHooks, err := registerFeatures(mux, store, version, settings)
+	jobs, stopHooks, err := registerFeatures(mux, store, featureSettings{
+		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath,
+		Spawn: orchestrator.NewSpawnSettingsDomain(*chosenSpawnProgram, os.Getenv("CAJEX_SPAWN_PROGRAM"), *chosenSpawnArguments, os.Getenv("CAJEX_SPAWN_ARGS")),
+	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
 	jobContext, stopJobs := context.WithCancel(ctx)
-	scheduler := job.NewJobScheduler(jobs, settings, logger)
+	scheduler := job.NewJobScheduler(jobs, jobSettings, logger)
 	scheduler.Start(jobContext)
 	// Runs before the store closes (deferred later than it), so no job touches a closed store.
 	defer func() {

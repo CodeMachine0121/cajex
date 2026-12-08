@@ -1,0 +1,393 @@
+package orchestrator
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+var tokenSecret = []byte("0123456789abcdef0123456789abcdef")
+
+func newTestKey(t *testing.T) AgentTokenKeyDomain {
+	t.Helper()
+	key, err := NewAgentTokenKeyDomain(tokenSecret)
+	require.NoError(t, err)
+	return key
+}
+
+func TestNewAgentTokenKeyDomain(t *testing.T) {
+	tests := []struct {
+		name          string
+		secret        []byte
+		expectedError error
+	}{
+		{name: "Success: 32 bytes", secret: tokenSecret},
+		{name: "Fail: 31 bytes", secret: tokenSecret[:31], expectedError: ErrSecretTooShort},
+		{name: "Fail: no secret", expectedError: ErrSecretTooShort},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewAgentTokenKeyDomain(tt.secret)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+		})
+	}
+}
+
+func TestAgentTokenKeyDomain_IssueAndVerify(t *testing.T) {
+	key := newTestKey(t)
+	issuedAt := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	claims := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 1, ExpiresAt: issuedAt.Add(TokenLifetime)}
+	token := key.Issue(claims)
+
+	tests := []struct {
+		name          string
+		token         string
+		now           time.Time
+		expected      AgentTokenClaimsVo
+		expectedError error
+	}{
+		{name: "Success: a fresh token carries project, agent and depth", token: token, now: issuedAt, expected: claims},
+		{name: "Success: a token six days old is still accepted", token: token, now: issuedAt.Add(6 * 24 * time.Hour), expected: claims},
+		{name: "Fail: a token eight days old is expired", token: token, now: issuedAt.Add(8 * 24 * time.Hour), expectedError: ErrAgentTokenInvalid},
+		{name: "Fail: a token is expired at the very second it runs out", token: token, now: claims.ExpiresAt, expectedError: ErrAgentTokenInvalid},
+		{name: "Fail: no token", token: "", now: issuedAt, expectedError: ErrAgentTokenInvalid},
+		{name: "Fail: wrong shape", token: "v1.only-two", now: issuedAt, expectedError: ErrAgentTokenInvalid},
+		{name: "Fail: other version", token: "v2." + strings.TrimPrefix(token, "v1."), now: issuedAt, expectedError: ErrAgentTokenInvalid},
+		{name: "Fail: payload is not base64", token: "v1.!!!." + strings.Split(token, ".")[2], now: issuedAt, expectedError: ErrAgentTokenInvalid},
+		{name: "Fail: signature is not base64", token: "v1." + strings.Split(token, ".")[1] + ".!!!", now: issuedAt, expectedError: ErrAgentTokenInvalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verified, err := key.Verify(tt.token, tt.now)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expected.ProjectID, verified.ProjectID)
+			assert.Equal(t, tt.expected.AgentID, verified.AgentID)
+			assert.Equal(t, tt.expected.SpawnDepth, verified.SpawnDepth)
+			if tt.expectedError == nil {
+				assert.True(t, tt.expected.ExpiresAt.Equal(verified.ExpiresAt))
+			}
+		})
+	}
+
+	t.Run("Fail: a token with any one character changed is refused", func(t *testing.T) {
+		for position := range token {
+			replacement := "A"
+			if token[position] == 'A' {
+				replacement = "B"
+			}
+			altered := token[:position] + replacement + token[position+1:]
+
+			_, err := key.Verify(altered, issuedAt)
+
+			assert.ErrorIs(t, err, ErrAgentTokenInvalid, "position %d", position)
+		}
+	})
+	t.Run("Fail: no other final character is accepted, even one that adds only unused bits", func(t *testing.T) {
+		alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+		for _, replacement := range alphabet {
+			if byte(replacement) == token[len(token)-1] {
+				continue
+			}
+			_, err := key.Verify(token[:len(token)-1]+string(replacement), issuedAt)
+
+			assert.ErrorIs(t, err, ErrAgentTokenInvalid, "final character %q", replacement)
+		}
+	})
+	t.Run("Fail: a token signed with another secret is refused", func(t *testing.T) {
+		other, err := NewAgentTokenKeyDomain([]byte("ffffffffffffffffffffffffffffffff"))
+		require.NoError(t, err)
+
+		_, verifyErr := key.Verify(other.Issue(claims), issuedAt)
+
+		assert.ErrorIs(t, verifyErr, ErrAgentTokenInvalid)
+	})
+	t.Run("Fail: a signed token naming no project or no agent is refused", func(t *testing.T) {
+		for _, empty := range []AgentTokenClaimsVo{
+			{AgentID: "r1", ExpiresAt: claims.ExpiresAt},
+			{ProjectID: "p1", ExpiresAt: claims.ExpiresAt},
+		} {
+			_, err := key.Verify(key.Issue(empty), issuedAt)
+
+			assert.ErrorIs(t, err, ErrAgentTokenInvalid)
+		}
+	})
+	t.Run("Fail: a signed payload that is not a token is refused", func(t *testing.T) {
+		signedPart := "v1." + base64.RawURLEncoding.EncodeToString([]byte("not json"))
+		mac := hmac.New(sha256.New, tokenSecret)
+		mac.Write([]byte(signedPart))
+		forged := signedPart + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+
+		_, err := key.Verify(forged, issuedAt)
+
+		assert.ErrorIs(t, err, ErrAgentTokenInvalid)
+	})
+	t.Run("Each agent receives its own token", func(t *testing.T) {
+		first := key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "a1", ExpiresAt: claims.ExpiresAt})
+		second := key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "a2", ExpiresAt: claims.ExpiresAt})
+
+		assert.NotEqual(t, first, second)
+	})
+}
+
+func TestAgentRole_IsKnown(t *testing.T) {
+	tests := []struct {
+		role     AgentRole
+		expected bool
+	}{
+		{AgentRoleArchitect, true}, {AgentRoleCoder, true}, {AgentRoleReviewer, true}, {AgentRoleTester, true}, {AgentRoleResearcher, true},
+		{"manager", false}, {"", false}, {"Coder", false},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.role), func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.role.IsKnown())
+		})
+	}
+}
+
+func TestNewSpawnSettingsDomain(t *testing.T) {
+	tests := []struct {
+		name                                  string
+		chosenProgram, environmentProgram     string
+		chosenArguments, environmentArguments string
+		expectedProgram                       string
+		expectedArguments                     []string
+	}{
+		{name: "defaults are Claude Code with no options", expectedProgram: "claude"},
+		{name: "environment is used when nothing is chosen", environmentProgram: "/env/agent", environmentArguments: "--a  --b", expectedProgram: "/env/agent", expectedArguments: []string{"--a", "--b"}},
+		{name: "chosen wins over the environment", chosenProgram: "/tmp/fake-agent", environmentProgram: "/env/agent", chosenArguments: "--permission-mode acceptEdits", environmentArguments: "--x", expectedProgram: "/tmp/fake-agent", expectedArguments: []string{"--permission-mode", "acceptEdits"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := NewSpawnSettingsDomain(tt.chosenProgram, tt.environmentProgram, tt.chosenArguments, tt.environmentArguments)
+
+			assert.Equal(t, tt.expectedProgram, settings.Program())
+			assert.Equal(t, tt.expectedArguments, settings.Arguments())
+		})
+	}
+
+	t.Run("a caller cannot change the settings through the options it was given", func(t *testing.T) {
+		settings := NewSpawnSettingsDomain("", "", "--a", "")
+		settings.Arguments()[0] = "--changed"
+
+		assert.Equal(t, []string{"--a"}, settings.Arguments())
+	})
+}
+
+func TestNewSpawnPlanDomain(t *testing.T) {
+	root := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 0}
+	tests := []struct {
+		name          string
+		dto           SpawnAgentDto
+		expectedError error
+	}{
+		{name: "Success", dto: SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login"}},
+		{name: "Success: surrounding spaces are trimmed", dto: SpawnAgentDto{Name: " Worker ", Role: " coder ", TaskPrompt: " add login "}},
+		{name: "Fail: empty name", dto: SpawnAgentDto{Role: "coder", TaskPrompt: "add login"}, expectedError: ErrNameRequired},
+		{name: "Fail: blank name", dto: SpawnAgentDto{Name: "  ", Role: "coder", TaskPrompt: "add login"}, expectedError: ErrNameRequired},
+		{name: "Fail: unknown role", dto: SpawnAgentDto{Name: "Boss", Role: "manager", TaskPrompt: "add login"}, expectedError: ErrRoleUnknown},
+		{name: "Fail: empty task", dto: SpawnAgentDto{Name: "Worker", Role: "coder"}, expectedError: ErrTaskRequired},
+		{name: "Fail: name is checked before role and task", dto: SpawnAgentDto{Role: "manager"}, expectedError: ErrNameRequired},
+		{name: "Fail: role is checked before task", dto: SpawnAgentDto{Name: "Worker", Role: "manager"}, expectedError: ErrRoleUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewSpawnPlanDomain(tt.dto, root)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+		})
+	}
+}
+
+func TestSpawnPlanDomain_BaseBranch(t *testing.T) {
+	tests := []struct {
+		name         string
+		requested    string
+		callerBranch string
+		expected     string
+	}{
+		{name: "the requested branch wins", requested: "develop", callerBranch: "cajex/worker-auth", expected: "develop"},
+		{name: "else the caller's own branch", callerBranch: "cajex/worker-auth", expected: "cajex/worker-auth"},
+		{name: "else none, so the repository's current branch is used", expected: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", BaseBranch: tt.requested}, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.expected, plan.BaseBranch(tt.callerBranch))
+			assert.Equal(t, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "W", BaseBranch: tt.expected}, plan.WorktreeRequest("/repo", tt.callerBranch))
+		})
+	}
+}
+
+func TestSpawnPlanDomain_AgentRequest(t *testing.T) {
+	settings := NewSpawnSettingsDomain("/tmp/fake-agent", "", "--permission-mode acceptEdits", "")
+	tests := []struct {
+		name          string
+		caller        AgentTokenClaimsVo
+		expectedDepth int
+	}{
+		{name: "a root agent's Sub-agent is at depth 1", caller: AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 0}, expectedDepth: 1},
+		{name: "a Sub-agent's Sub-agent is at depth 2", caller: AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1}, expectedDepth: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login"}, tt.caller)
+			require.NoError(t, err)
+
+			request := plan.AgentRequest(settings, "/repo/.worktrees/wt-1")
+
+			assert.Equal(t, agent.StartAgentDto{
+				ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
+				Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "add login"},
+				ParentAgentID: tt.caller.AgentID, SpawnDepth: tt.expectedDepth,
+			}, request)
+		})
+	}
+}
+
+func TestNewTeamMemberDomain(t *testing.T) {
+	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	member := agent.AgentDto{ID: "h1", Name: "Worker", Role: "coder", Status: agent.AgentStatusRunning, ParentAgentID: "r1", SpawnDepth: 1, WorkingDirectory: "/w", CreatedAt: created}
+
+	t.Run("a spawned agent shows its branches", func(t *testing.T) {
+		dto := NewTeamMemberDomain(member, &AgentWorktree{Branch: "cajex/worker", BaseBranch: "main"}).ToDto()
+
+		assert.Equal(t, TeamAgentDto{
+			AgentID: "h1", Name: "Worker", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+			Branch: "cajex/worker", BaseBranch: "main", WorkingDirectory: "/w", CreatedAt: created,
+		}, dto)
+	})
+	t.Run("a root agent shows no branches", func(t *testing.T) {
+		dto := NewTeamMemberDomain(agent.AgentDto{ID: "r1", Name: "R1"}, nil).ToDto()
+
+		assert.Empty(t, dto.Branch)
+		assert.Empty(t, dto.BaseBranch)
+		assert.Empty(t, dto.ParentAgentID)
+	})
+}
+
+func TestNewMessageDomain(t *testing.T) {
+	sender := agent.AgentDto{ID: "r1", Name: "R1"}
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name          string
+		body          string
+		expectedError error
+	}{
+		{name: "Success", body: "use JWT"},
+		{name: "Success: exactly 64 KiB", body: strings.Repeat("x", 64<<10)},
+		{name: "Fail: empty body", body: "", expectedError: ErrMessageBodyRequired},
+		{name: "Fail: blank body", body: " \n\t", expectedError: ErrMessageBodyRequired},
+		{name: "Fail: one byte over 64 KiB", body: strings.Repeat("x", 64<<10+1), expectedError: ErrMessageBodyTooLong},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			message, err := NewMessageDomain("p1", sender, "h1", MessageKindMessage, tt.body, now)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Regexp(t, `^msg-[0-9a-f]{12}$`, message.ID())
+			record := message.ToEntity()
+			assert.Equal(t, Message{
+				ID: message.ID(), ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1",
+				Kind: "message", Body: tt.body, CreatedAt: now,
+			}, *record)
+			assert.Nil(t, record.ReadAt)
+		})
+	}
+
+	t.Run("every message has its own identity", func(t *testing.T) {
+		first, err := NewMessageDomain("p1", sender, "h1", MessageKindMessage, "a", now)
+		require.NoError(t, err)
+		second, err := NewMessageDomain("p1", sender, "h1", MessageKindMessage, "a", now)
+		require.NoError(t, err)
+
+		assert.NotEqual(t, first.ID(), second.ID())
+	})
+}
+
+func TestMessage_ToDto(t *testing.T) {
+	sentAt := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	dto := Message{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "done", CreatedAt: sentAt}.ToDto()
+
+	assert.Equal(t, InboxMessageDto{MessageID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: MessageKindResultReport, Body: "done", SentAt: sentAt}, dto)
+}
+
+func TestResultReportDomain_Body(t *testing.T) {
+	sender := agent.AgentDto{ID: "a-h1", Name: "H1"}
+	tests := []struct {
+		name     string
+		link     *AgentWorktree
+		stats    worktree.DiffStatsDto
+		summary  string
+		expected string
+	}{
+		{
+			name:     "with its worktree and its changes",
+			link:     &AgentWorktree{Branch: "cajex/worker-auth", BaseBranch: "main"},
+			stats:    worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3},
+			summary:  "login done",
+			expected: "Result report from H1 (a-h1) on branch cajex/worker-auth (base main)\n1 files changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
+		},
+		{
+			name:     "without a worktree there is no branch and no change",
+			summary:  "nothing to do",
+			expected: "Result report from H1 (a-h1)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\nnothing to do",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, NewResultReportDomain(sender, tt.link, tt.stats, tt.summary).Body())
+		})
+	}
+}
+
+func TestClaudeLaunchFilesDomain(t *testing.T) {
+	t.Run("the bridge runs this program with the agent's token and the home folder", func(t *testing.T) {
+		files := NewClaudeLaunchFilesDomain("/opt/cajex", "token-1", "/home/.cajex")
+
+		var config map[string]map[string]map[string]any
+		require.NoError(t, json.Unmarshal(files.McpConfig(), &config))
+
+		bridge := config["mcpServers"]["cajex-orchestrator"]
+		assert.Equal(t, "stdio", bridge["type"])
+		assert.Equal(t, "/opt/cajex", bridge["command"])
+		assert.Equal(t, []any{"mcp"}, bridge["args"])
+		assert.Equal(t, map[string]any{"CAJEX_AGENT_TOKEN": "token-1", "CAJEX_HOME": "/home/.cajex"}, bridge["env"])
+	})
+	t.Run("unread messages are shown when a turn begins and when the agent is about to stop", func(t *testing.T) {
+		files := NewClaudeLaunchFilesDomain("/opt/cajex", "token-1", "/home/.cajex")
+
+		var settings map[string]map[string][]map[string][]map[string]string
+		require.NoError(t, json.Unmarshal(files.Settings(), &settings))
+
+		for _, event := range []string{"UserPromptSubmit", "Stop"} {
+			require.Len(t, settings["hooks"][event], 1, event)
+			hook := settings["hooks"][event][0]["hooks"][0]
+			assert.Equal(t, "command", hook["type"])
+			assert.Equal(t, "'/opt/cajex' inbox --hook", hook["command"])
+		}
+	})
+	t.Run("a program path with a quote is still one shell word", func(t *testing.T) {
+		files := NewClaudeLaunchFilesDomain("/opt/it's here/cajex", "token-1", "/h")
+
+		assert.Contains(t, string(files.Settings()), `'/opt/it'\\''s here/cajex' inbox --hook`)
+	})
+}

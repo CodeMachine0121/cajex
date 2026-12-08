@@ -1,6 +1,10 @@
 package agent
 
-import "context"
+import (
+	"context"
+
+	"github.com/CodeMachine0121/cajex/internal/project"
+)
 
 // IAgentRepository stores agent records.
 type IAgentRepository interface {
@@ -43,4 +47,15 @@ type IRunningProcess interface {
 	Wait() int
 	// Close releases the terminal and unblocks Read.
 	Close() error
+}
+
+// IProjectReader finds a project by identifier or name and says whether it is open.
+type IProjectReader interface {
+	// Get returns project.ErrProjectNotFound for an unknown reference.
+	Get(ctx context.Context, reference string) (project.ProjectDto, error)
+}
+
+// IAgentLaunchPreparer decides what an agent gets on top of what its starter asked for (its token, its tool set-up).
+type IAgentLaunchPreparer interface {
+	Prepare(ctx context.Context, dto LaunchDto) (LaunchAdditionsDto, error)
 }

@@ -1,0 +1,225 @@
+package orchestrator
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+type deliveryFixture struct {
+	client    orchestratorv1connect.OrchestratorServiceClient
+	token     string
+	projects  *MockProjectReader
+	worktrees *MockWorktreeManager
+	agents    *MockAgentRunner
+	messages  *MockMessageRepository
+	links     *MockAgentWorktreeRepository
+}
+
+func newDeliveryFixture(t *testing.T) *deliveryFixture {
+	t.Helper()
+	key := newTestKey(t)
+	fixture := &deliveryFixture{
+		projects: new(MockProjectReader), worktrees: new(MockWorktreeManager), agents: new(MockAgentRunner),
+		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
+		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
+	}
+	mux := http.NewServeMux()
+	Register(mux, Deps{
+		TokenKey: key, ProjectReader: fixture.projects, WorktreeManager: fixture.worktrees, AgentRunner: fixture.agents,
+		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, SpawnSettings: NewSpawnSettingsDomain("", "", "", ""),
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	fixture.client = orchestratorv1connect.NewOrchestratorServiceClient(server.Client(), server.URL)
+	return fixture
+}
+
+// authorized sets the caller's Agent Token on a request.
+func authorized[T any](fixture *deliveryFixture, message *T) *connect.Request[T] {
+	request := connect.NewRequest(message)
+	request.Header().Set("Authorization", "Bearer "+fixture.token)
+	return request
+}
+
+func TestHandler_EveryCallNeedsAValidAgentToken(t *testing.T) {
+	fixture := newDeliveryFixture(t)
+	ctx := context.Background()
+	calls := map[string]func(header http.Header) error{
+		"spawn": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.SpawnAgentRequest{Name: "W", Role: "coder", TaskPrompt: "t"})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.SpawnAgent(ctx, request)
+			return err
+		},
+		"list": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.ListAgentsRequest{})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.ListAgents(ctx, request)
+			return err
+		},
+		"send": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.SendMessageRequest{TargetAgentId: "r1", Body: "hi"})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.SendMessage(ctx, request)
+			return err
+		},
+		"inbox": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.ReadInboxRequest{})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.ReadInbox(ctx, request)
+			return err
+		},
+		"report": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.ReportResultRequest{Summary: "done"})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.ReportResult(ctx, request)
+			return err
+		},
+	}
+	headers := map[string]http.Header{
+		"no header":                {},
+		"not a bearer credential":  {"Authorization": {"Basic " + fixture.token}},
+		"an empty bearer":          {"Authorization": {"Bearer "}},
+		"an altered token":         {"Authorization": {"Bearer " + fixture.token[:len(fixture.token)-2] + "xx"}},
+		"a token with no scheme":   {"Authorization": {fixture.token}},
+		"a lower-case scheme only": {"Authorization": {"bearer " + fixture.token}},
+	}
+	for callName, call := range calls {
+		for headerName, header := range headers {
+			t.Run(callName+": "+headerName, func(t *testing.T) {
+				err := call(header)
+
+				require.Error(t, err)
+				assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+				assert.Equal(t, "agent token is missing or invalid", err.(*connect.Error).Message())
+			})
+		}
+	}
+}
+
+func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
+	ctx := context.Background()
+	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	t.Run("spawn", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{Branch: "cajex/h1"}, nil)
+		fixture.worktrees.On("Create", mock.Anything, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Tester", BaseBranch: "cajex/h1"}).
+			Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/tester", BaseBranch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
+			return dto.ProjectID == "p1" && dto.ParentAgentID == "h1" && dto.SpawnDepth == 2 && dto.Command == "claude"
+		})).Return(agent.AgentDto{ID: "a2", Name: "Tester", Role: "tester", Status: agent.AgentStatusRunning, ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2", CreatedAt: created}, nil)
+		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+
+		response, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{Name: "Tester", Role: "tester", TaskPrompt: "write tests"}))
+
+		require.NoError(t, err)
+		spawned := response.Msg.GetAgent()
+		assert.Equal(t, "a2", spawned.GetAgentId())
+		assert.Equal(t, "tester", spawned.GetRole())
+		assert.Equal(t, "running", spawned.GetStatus())
+		assert.Equal(t, "h1", spawned.GetParentAgentId())
+		assert.Equal(t, uint32(2), spawned.GetSpawnDepth())
+		assert.Equal(t, "cajex/tester", spawned.GetBranch())
+		assert.Equal(t, "cajex/h1", spawned.GetBaseBranch())
+		assert.Equal(t, "/repo/.worktrees/wt-2", spawned.GetWorkingDirectory())
+		assert.Equal(t, created.UnixMilli(), spawned.GetCreatedAtUnixMilli())
+	})
+	t.Run("a refusal keeps its meaning on the wire", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+
+		_, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{Name: "Boss", Role: "manager", TaskPrompt: "t"}))
+
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Equal(t, "role must be one of architect, coder, reviewer, tester, researcher", err.(*connect.Error).Message())
+	})
+	t.Run("list", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1"}, {ID: "h1", Name: "H1", ParentAgentID: "r1", SpawnDepth: 1}}, nil)
+		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+
+		response, err := fixture.client.ListAgents(ctx, authorized(fixture, &orchestratorv1.ListAgentsRequest{}))
+
+		require.NoError(t, err)
+		require.Len(t, response.Msg.GetAgents(), 2)
+		assert.Equal(t, "r1", response.Msg.GetAgents()[0].GetAgentId())
+		assert.Equal(t, "r1", response.Msg.GetAgents()[1].GetParentAgentId())
+	})
+	t.Run("send", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1"}, nil)
+		fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1"}, nil)
+		fixture.messages.On("Create", mock.Anything, mock.MatchedBy(func(record *Message) bool { return record.Body == "use JWT" })).Return(nil)
+
+		response, err := fixture.client.SendMessage(ctx, authorized(fixture, &orchestratorv1.SendMessageRequest{TargetAgentId: "r1", Body: "use JWT"}))
+
+		require.NoError(t, err)
+		assert.Regexp(t, `^msg-[0-9a-f]{12}$`, response.Msg.GetMessageId())
+	})
+	t.Run("inbox", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", mock.Anything).Return([]Message{
+			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "message", Body: "use JWT", CreatedAt: created},
+			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "done", CreatedAt: created},
+		}, nil)
+
+		response, err := fixture.client.ReadInbox(ctx, authorized(fixture, &orchestratorv1.ReadInboxRequest{}))
+
+		require.NoError(t, err)
+		require.Len(t, response.Msg.GetMessages(), 2)
+		first, second := response.Msg.GetMessages()[0], response.Msg.GetMessages()[1]
+		assert.Equal(t, "m1", first.GetMessageId())
+		assert.Equal(t, "R1", first.GetSenderName())
+		assert.Equal(t, orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, first.GetKind())
+		assert.Equal(t, "use JWT", first.GetBody())
+		assert.Equal(t, created.UnixMilli(), first.GetSentAtUnixMilli())
+		assert.Equal(t, orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT, second.GetKind())
+	})
+	t.Run("report", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Name: "H1", ParentAgentID: "r1"}, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{WorktreeID: "wt-1"}, nil)
+		fixture.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3, Deletions: 2}, nil)
+		fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
+
+		response, err := fixture.client.ReportResult(ctx, authorized(fixture, &orchestratorv1.ReportResultRequest{Summary: "login done"}))
+
+		require.NoError(t, err)
+		assert.Equal(t, "r1", response.Msg.GetParentAgentId())
+		assert.Equal(t, uint32(1), response.Msg.GetStats().GetFilesChanged())
+		assert.Equal(t, uint32(3), response.Msg.GetStats().GetInsertions())
+		assert.Equal(t, uint32(2), response.Msg.GetStats().GetDeletions())
+		assert.NotEmpty(t, response.Msg.GetMessageId())
+	})
+	t.Run("a failing use case is refused on every call", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("List", mock.Anything, "p1").Return(nil, errBoom)
+		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", mock.Anything).Return(nil, errBoom)
+		fixture.agents.On("Get", mock.Anything, "h1").Return(nil, agent.ErrAgentNotFound)
+
+		_, listErr := fixture.client.ListAgents(ctx, authorized(fixture, &orchestratorv1.ListAgentsRequest{}))
+		_, inboxErr := fixture.client.ReadInbox(ctx, authorized(fixture, &orchestratorv1.ReadInboxRequest{}))
+		_, sendErr := fixture.client.SendMessage(ctx, authorized(fixture, &orchestratorv1.SendMessageRequest{TargetAgentId: "r1", Body: "x"}))
+		_, reportErr := fixture.client.ReportResult(ctx, authorized(fixture, &orchestratorv1.ReportResultRequest{Summary: "x"}))
+
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(listErr))
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(inboxErr))
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(sendErr))
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(reportErr))
+	})
+}

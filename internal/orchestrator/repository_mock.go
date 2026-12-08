@@ -1,0 +1,124 @@
+package orchestrator
+
+import (
+	"context"
+	"time"
+
+	"github.com/stretchr/testify/mock"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+// MockMessageRepository is a testify mock of IMessageRepository.
+type MockMessageRepository struct {
+	mock.Mock
+}
+
+func (m *MockMessageRepository) Create(ctx context.Context, record *Message) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockMessageRepository) TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]Message, error) {
+	args := m.Called(ctx, projectID, recipientAgentID, readAt)
+	records, _ := args.Get(0).([]Message)
+	return records, args.Error(1)
+}
+
+// MockAgentWorktreeRepository is a testify mock of IAgentWorktreeRepository.
+type MockAgentWorktreeRepository struct {
+	mock.Mock
+}
+
+func (m *MockAgentWorktreeRepository) Create(ctx context.Context, record *AgentWorktree) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockAgentWorktreeRepository) FindByAgentID(ctx context.Context, agentID string) (*AgentWorktree, error) {
+	args := m.Called(ctx, agentID)
+	record, _ := args.Get(0).(*AgentWorktree)
+	return record, args.Error(1)
+}
+
+func (m *MockAgentWorktreeRepository) ListByProject(ctx context.Context, projectID string) ([]AgentWorktree, error) {
+	args := m.Called(ctx, projectID)
+	records, _ := args.Get(0).([]AgentWorktree)
+	return records, args.Error(1)
+}
+
+// MockPrivateFileProxy is a testify mock of IPrivateFileProxy.
+type MockPrivateFileProxy struct {
+	mock.Mock
+}
+
+func (m *MockPrivateFileProxy) WriteFile(path string, content []byte) error {
+	return m.Called(path, content).Error(0)
+}
+
+func (m *MockPrivateFileProxy) ReadOrCreateSecret(path string) ([]byte, error) {
+	args := m.Called(path)
+	secret, _ := args.Get(0).([]byte)
+	return secret, args.Error(1)
+}
+
+// MockProjectReader is a testify mock of IProjectReader.
+type MockProjectReader struct {
+	mock.Mock
+}
+
+func (m *MockProjectReader) Get(ctx context.Context, reference string) (project.ProjectDto, error) {
+	args := m.Called(ctx, reference)
+	dto, _ := args.Get(0).(project.ProjectDto)
+	return dto, args.Error(1)
+}
+
+// MockWorktreeManager is a testify mock of IWorktreeManager.
+type MockWorktreeManager struct {
+	mock.Mock
+}
+
+func (m *MockWorktreeManager) Create(ctx context.Context, dto worktree.CreateWorktreeDto) (worktree.WorktreeDto, error) {
+	args := m.Called(ctx, dto)
+	created, _ := args.Get(0).(worktree.WorktreeDto)
+	return created, args.Error(1)
+}
+
+func (m *MockWorktreeManager) Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error {
+	return m.Called(ctx, dto).Error(0)
+}
+
+func (m *MockWorktreeManager) DiffStats(ctx context.Context, worktreeID string) (worktree.DiffStatsDto, error) {
+	args := m.Called(ctx, worktreeID)
+	stats, _ := args.Get(0).(worktree.DiffStatsDto)
+	return stats, args.Error(1)
+}
+
+// MockAgentRunner is a testify mock of IAgentRunner.
+type MockAgentRunner struct {
+	mock.Mock
+}
+
+func (m *MockAgentRunner) Start(ctx context.Context, dto agent.StartAgentDto) (agent.AgentDto, error) {
+	args := m.Called(ctx, dto)
+	started, _ := args.Get(0).(agent.AgentDto)
+	return started, args.Error(1)
+}
+
+func (m *MockAgentRunner) Get(ctx context.Context, id string) (agent.AgentDto, error) {
+	args := m.Called(ctx, id)
+	found, _ := args.Get(0).(agent.AgentDto)
+	return found, args.Error(1)
+}
+
+func (m *MockAgentRunner) List(ctx context.Context, projectID string) ([]agent.AgentDto, error) {
+	args := m.Called(ctx, projectID)
+	agents, _ := args.Get(0).([]agent.AgentDto)
+	return agents, args.Error(1)
+}
+
+func (m *MockAgentRunner) Stop(ctx context.Context, id string) (agent.AgentDto, error) {
+	args := m.Called(ctx, id)
+	stopped, _ := args.Get(0).(agent.AgentDto)
+	return stopped, args.Error(1)
+}

@@ -16,6 +16,9 @@ type Agent struct {
 	ExitReason       string
 	CreatedAt        time.Time
 	ExitedAt         *time.Time
+	ParentAgentID    string
+	SpawnDepth       int
+	Role             string
 }
 
 // ToDomain turns the record into the agent's business model.
@@ -32,5 +35,8 @@ func (a *Agent) ToDomain() *AgentDomain {
 		exitReason:       ExitReason(a.ExitReason),
 		createdAt:        a.CreatedAt,
 		exitedAt:         a.ExitedAt,
+		parentAgentID:    a.ParentAgentID,
+		spawnDepth:       a.SpawnDepth,
+		role:             a.Role,
 	}
 }

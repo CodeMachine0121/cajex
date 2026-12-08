@@ -54,6 +54,8 @@ func (r *runningAgent) isProgramRunning() bool {
 type AgentUseCase struct {
 	repository         IAgentRepository
 	proxy              IProcessProxy
+	projects           IProjectReader
+	preparer           IAgentLaunchPreparer
 	stopGracePeriod    time.Duration
 	scrollbackCapacity int
 	mutex              sync.Mutex
@@ -66,10 +68,12 @@ type AgentUseCase struct {
 }
 
 // NewAgentUseCase creates the use case. stopGracePeriod is how long a polite stop waits before forcing the end.
-func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, stopGracePeriod time.Duration, scrollbackCapacity int) *AgentUseCase {
+func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer, stopGracePeriod time.Duration, scrollbackCapacity int) *AgentUseCase {
 	return &AgentUseCase{
 		repository:         repository,
 		proxy:              proxy,
+		projects:           projects,
+		preparer:           preparer,
 		stopGracePeriod:    stopGracePeriod,
 		scrollbackCapacity: scrollbackCapacity,
 		running:            map[string]*runningAgent{},
@@ -77,7 +81,7 @@ func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, stopGrace
 	}
 }
 
-// Start runs the program as a new agent. A failed start records nothing.
+// Start runs the program as a new agent of a registered, open project. A failed start records nothing.
 func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, error) {
 	domain, err := NewAgentDomain(dto, time.Now())
 	if err != nil {
@@ -92,7 +96,20 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 	u.mutex.Unlock()
 	defer u.inFlight.Done()
 
-	process, err := u.proxy.Start(domain.ProcessSpec())
+	project, err := u.projects.Get(ctx, dto.ProjectID)
+	if err != nil {
+		return AgentDto{}, err
+	}
+	if !project.IsOpen {
+		return AgentDto{}, ErrProjectNotOpen
+	}
+	domain.AssignProject(project.ProjectID)
+	additions, err := u.preparer.Prepare(ctx, domain.LaunchRequest())
+	if err != nil {
+		return AgentDto{}, err
+	}
+
+	process, err := u.proxy.Start(domain.ProcessSpecWith(additions))
 	if err != nil {
 		return AgentDto{}, err
 	}

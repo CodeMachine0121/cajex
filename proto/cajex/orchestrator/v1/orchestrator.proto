@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package cajex.orchestrator.v1;
+
+// Every call is authenticated by the header "Authorization: Bearer <agent token>"; no message names a project.
+service OrchestratorService {
+  rpc SpawnAgent(SpawnAgentRequest) returns (SpawnAgentResponse);
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+  rpc ReadInbox(ReadInboxRequest) returns (ReadInboxResponse);
+  rpc ReportResult(ReportResultRequest) returns (ReportResultResponse);
+}
+
+message TeamAgent {
+  string agent_id = 1;
+  string name = 2;
+  string role = 3;
+  // "starting" | "running" | "exited"
+  string status = 4;
+  // Empty for a root agent.
+  string parent_agent_id = 5;
+  uint32 spawn_depth = 6;
+  // Empty unless the agent was spawned (has a worktree).
+  string branch = 7;
+  string base_branch = 8;
+  string working_directory = 9;
+  int64 created_at_unix_milli = 10;
+}
+
+message SpawnAgentRequest {
+  string name = 1;
+  string role = 2;
+  string task_prompt = 3;
+  string base_branch = 4;
+}
+
+message SpawnAgentResponse {
+  TeamAgent agent = 1;
+}
+
+message ListAgentsRequest {}
+
+message ListAgentsResponse {
+  repeated TeamAgent agents = 1;
+}
+
+message SendMessageRequest {
+  string target_agent_id = 1;
+  string body = 2;
+}
+
+message SendMessageResponse {
+  string message_id = 1;
+}
+
+message ReadInboxRequest {}
+
+message ReadInboxResponse {
+  repeated InboxMessage messages = 1;
+}
+
+enum MessageKind {
+  MESSAGE_KIND_UNSPECIFIED = 0;
+  MESSAGE_KIND_MESSAGE = 1;
+  MESSAGE_KIND_RESULT_REPORT = 2;
+}
+
+message InboxMessage {
+  string message_id = 1;
+  string sender_agent_id = 2;
+  string sender_name = 3;
+  MessageKind kind = 4;
+  string body = 5;
+  int64 sent_at_unix_milli = 6;
+}
+
+message DiffStats {
+  uint32 files_changed = 1;
+  uint32 insertions = 2;
+  uint32 deletions = 3;
+}
+
+message ReportResultRequest {
+  string summary = 1;
+}
+
+message ReportResultResponse {
+  string message_id = 1;
+  string parent_agent_id = 2;
+  DiffStats stats = 3;
+}

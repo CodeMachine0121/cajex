@@ -1,0 +1,542 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+var (
+	errBoom = errors.New("boom")
+	now     = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+)
+
+type useCaseFixture struct {
+	useCase   *OrchestratorUseCase
+	projects  *MockProjectReader
+	worktrees *MockWorktreeManager
+	agents    *MockAgentRunner
+	messages  *MockMessageRepository
+	links     *MockAgentWorktreeRepository
+}
+
+func newUseCaseFixture(t *testing.T) *useCaseFixture {
+	t.Helper()
+	fixture := &useCaseFixture{
+		projects: new(MockProjectReader), worktrees: new(MockWorktreeManager), agents: new(MockAgentRunner),
+		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
+	}
+	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.agents,
+		fixture.messages, fixture.links, NewSpawnSettingsDomain("/tmp/fake-agent", "", "--permission-mode acceptEdits", ""),
+		func() time.Time { return now })
+	return fixture
+}
+
+func (f *useCaseFixture) assertExpectations(t *testing.T) {
+	t.Helper()
+	f.projects.AssertExpectations(t)
+	f.worktrees.AssertExpectations(t)
+	f.agents.AssertExpectations(t)
+	f.messages.AssertExpectations(t)
+	f.links.AssertExpectations(t)
+}
+
+func TestOrchestratorUseCase_Authenticate(t *testing.T) {
+	fixture := newUseCaseFixture(t)
+	key := newTestKey(t)
+
+	t.Run("a valid token yields its claims", func(t *testing.T) {
+		claims, err := fixture.useCase.Authenticate(key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 2, ExpiresAt: now.Add(time.Hour)}))
+
+		require.NoError(t, err)
+		assert.Equal(t, "p1", claims.ProjectID)
+		assert.Equal(t, "r1", claims.AgentID)
+		assert.Equal(t, 2, claims.SpawnDepth)
+	})
+	t.Run("a token that ran out an hour ago is refused", func(t *testing.T) {
+		_, err := fixture.useCase.Authenticate(key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", ExpiresAt: now.Add(-time.Hour)}))
+
+		assert.ErrorIs(t, err, ErrAgentTokenInvalid)
+	})
+	t.Run("no token is refused", func(t *testing.T) {
+		_, err := fixture.useCase.Authenticate("")
+
+		assert.ErrorIs(t, err, ErrAgentTokenInvalid)
+	})
+}
+
+func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
+	rootCaller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 0}
+	subCaller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1}
+	openProject := project.ProjectDto{ProjectID: "p1", Name: "shop", RootPath: "/repo", IsOpen: true}
+	createdWorktree := worktree.WorktreeDto{WorktreeID: "wt-1", Branch: "cajex/worker-auth", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}
+	startedAgent := agent.AgentDto{
+		ID: "a-new", ProjectID: "p1", Name: "Worker Auth", Role: "coder", Status: agent.AgentStatusRunning,
+		WorkingDirectory: "/repo/.worktrees/wt-1", ParentAgentID: "r1", SpawnDepth: 1, CreatedAt: now,
+	}
+	input := SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login"}
+	expectedStart := func(parent string, depth int) agent.StartAgentDto {
+		return agent.StartAgentDto{
+			ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
+			Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "add login"},
+			ParentAgentID: parent, SpawnDepth: depth,
+		}
+	}
+	forcedRemoval := worktree.RemoveWorktreeDto{WorktreeID: "wt-1", Force: true}
+
+	tests := []struct {
+		name          string
+		caller        AgentTokenClaimsVo
+		input         SpawnAgentDto
+		setup         func(f *useCaseFixture)
+		expected      TeamAgentDto
+		expectedError error
+	}{
+		{
+			name: "Success: a root agent spawns from the repository's current branch", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("Create", mock.Anything, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Worker Auth", BaseBranch: ""}).Return(createdWorktree, nil)
+				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
+				f.links.On("Create", mock.Anything, &AgentWorktree{
+					AgentID: "a-new", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/worker-auth", BaseBranch: "main",
+					CheckoutPath: "/repo/.worktrees/wt-1", CreatedAt: now,
+				}).Return(nil)
+			},
+			expected: TeamAgentDto{
+				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+			},
+		},
+		{
+			name: "Success: a Sub-agent's Sub-agent starts from its parent's branch at depth 2", caller: subCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{AgentID: "h1", Branch: "cajex/worker-auth"}, nil)
+				f.worktrees.On("Create", mock.Anything, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Worker Auth", BaseBranch: "cajex/worker-auth"}).Return(createdWorktree, nil)
+				deeper := startedAgent
+				deeper.ParentAgentID, deeper.SpawnDepth = "h1", 2
+				f.agents.On("Start", mock.Anything, expectedStart("h1", 2)).Return(deeper, nil)
+				f.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+			},
+			expected: TeamAgentDto{
+				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
+				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+			},
+		},
+		{
+			name: "Success: a named base branch is used", caller: rootCaller,
+			input: SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login", BaseBranch: "develop"},
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(&AgentWorktree{Branch: "cajex/other"}, nil)
+				f.worktrees.On("Create", mock.Anything, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Worker Auth", BaseBranch: "develop"}).Return(createdWorktree, nil)
+				f.agents.On("Start", mock.Anything, mock.Anything).Return(startedAgent, nil)
+				f.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+			},
+			expected: TeamAgentDto{
+				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+			},
+		},
+		{name: "Fail: unknown role touches nothing", caller: rootCaller, input: SpawnAgentDto{Name: "Boss", Role: "manager", TaskPrompt: "t"}, setup: func(*useCaseFixture) {}, expectedError: ErrRoleUnknown},
+		{name: "Fail: empty task touches nothing", caller: rootCaller, input: SpawnAgentDto{Name: "W", Role: "coder"}, setup: func(*useCaseFixture) {}, expectedError: ErrTaskRequired},
+		{name: "Fail: empty name touches nothing", caller: rootCaller, input: SpawnAgentDto{Role: "coder", TaskPrompt: "t"}, setup: func(*useCaseFixture) {}, expectedError: ErrNameRequired},
+		{
+			name: "Fail: the project is closed", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: false}, nil)
+			},
+			expectedError: ErrProjectNotOpen,
+		},
+		{
+			name: "Fail: the project cannot be read", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(nil, project.ErrProjectNotFound)
+			},
+			expectedError: project.ErrProjectNotFound,
+		},
+		{
+			name: "Fail: the caller's worktree link cannot be read", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: the branch already exists and no agent starts", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("Create", mock.Anything, mock.Anything).Return(nil, worktree.ErrWorktreeBranchExists)
+			},
+			expectedError: worktree.ErrWorktreeBranchExists,
+		},
+		{
+			name: "Fail: the agent cannot start so its new worktree is removed again", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("Create", mock.Anything, mock.Anything).Return(createdWorktree, nil)
+				f.agents.On("Start", mock.Anything, mock.Anything).Return(nil, agent.ErrCannotStart)
+				f.worktrees.On("Remove", mock.Anything, forcedRemoval).Return(nil)
+			},
+			expectedError: agent.ErrCannotStart,
+		},
+		{
+			name: "Fail: the agent cannot start and the clean-up fails too, both are reported", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("Create", mock.Anything, mock.Anything).Return(createdWorktree, nil)
+				f.agents.On("Start", mock.Anything, mock.Anything).Return(nil, agent.ErrCannotStart)
+				f.worktrees.On("Remove", mock.Anything, forcedRemoval).Return(errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: the link cannot be stored so the agent is stopped and its worktree removed", caller: rootCaller, input: input,
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("Create", mock.Anything, mock.Anything).Return(createdWorktree, nil)
+				f.agents.On("Start", mock.Anything, mock.Anything).Return(startedAgent, nil)
+				f.links.On("Create", mock.Anything, mock.Anything).Return(errBoom)
+				f.agents.On("Stop", mock.Anything, "a-new").Return(startedAgent, nil)
+				f.worktrees.On("Remove", mock.Anything, forcedRemoval).Return(nil)
+			},
+			expectedError: errBoom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.setup(fixture)
+
+			spawned, err := fixture.useCase.SpawnAgent(context.Background(), tt.caller, tt.input)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expected, spawned)
+			fixture.assertExpectations(t)
+		})
+	}
+
+	t.Run("the clean-up still runs when the caller has gone away", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		cancelled, cancel := context.WithCancel(context.Background())
+		fixture.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(createdWorktree, nil)
+		fixture.agents.On("Start", mock.Anything, mock.Anything).Run(func(mock.Arguments) { cancel() }).Return(nil, agent.ErrCannotStart)
+		fixture.worktrees.On("Remove", mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil }), forcedRemoval).Return(nil)
+
+		_, err := fixture.useCase.SpawnAgent(cancelled, rootCaller, input)
+
+		assert.ErrorIs(t, err, agent.ErrCannotStart)
+		fixture.worktrees.AssertExpectations(t)
+	})
+}
+
+func TestOrchestratorUseCase_ListAgents(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	tests := []struct {
+		name          string
+		setup         func(f *useCaseFixture)
+		expectedIDs   []string
+		expectedError error
+	}{
+		{
+			name: "Success: oldest first, spawned agents show their branch, only the caller's project is asked",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1"}, {ID: "h1", Name: "H1", Role: "coder", ParentAgentID: "r1", SpawnDepth: 1}}, nil)
+				f.links.On("ListByProject", mock.Anything, "p1").Return([]AgentWorktree{{AgentID: "h1", Branch: "cajex/h1", BaseBranch: "main"}}, nil)
+			},
+			expectedIDs: []string{"r1", "h1"},
+		},
+		{name: "Success: an empty project lists nobody", setup: func(f *useCaseFixture) {
+			f.agents.On("List", mock.Anything, "p1").Return(nil, nil)
+			f.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		}, expectedIDs: []string{}},
+		{name: "Fail: agents cannot be listed", setup: func(f *useCaseFixture) { f.agents.On("List", mock.Anything, "p1").Return(nil, errBoom) }, expectedError: errBoom},
+		{
+			name: "Fail: links cannot be listed",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1"}}, nil)
+				f.links.On("ListByProject", mock.Anything, "p1").Return(nil, errBoom)
+			},
+			expectedError: errBoom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.setup(fixture)
+
+			team, err := fixture.useCase.ListAgents(context.Background(), caller)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			ids := []string{}
+			for _, member := range team {
+				ids = append(ids, member.AgentID)
+			}
+			assert.Equal(t, tt.expectedIDs, ids)
+			if len(team) == 2 {
+				assert.Equal(t, "cajex/h1", team[1].Branch)
+				assert.Equal(t, "r1", team[1].ParentAgentID)
+				assert.Empty(t, team[0].Branch)
+			}
+			fixture.assertExpectations(t)
+		})
+	}
+}
+
+func TestOrchestratorUseCase_SendMessage(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	sender := agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "R1"}
+	tests := []struct {
+		name          string
+		target, body  string
+		setup         func(f *useCaseFixture)
+		expectedError error
+	}{
+		{
+			name: "Success: the message is stored for the target", target: "h1", body: "use JWT",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "r1").Return(sender, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+				f.messages.On("Create", mock.Anything, mock.MatchedBy(func(record *Message) bool {
+					return record.ProjectID == "p1" && record.SenderAgentID == "r1" && record.SenderName == "R1" &&
+						record.RecipientAgentID == "h1" && record.Kind == "message" && record.Body == "use JWT" && record.CreatedAt.Equal(now)
+				})).Return(nil)
+			},
+		},
+		{
+			name: "Fail: an agent of another project reads as unknown", target: "b1", body: "hello",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "r1").Return(sender, nil)
+				f.agents.On("Get", mock.Anything, "b1").Return(agent.AgentDto{ID: "b1", ProjectID: "p2"}, nil)
+			},
+			expectedError: ErrAgentNotFound,
+		},
+		{
+			name: "Fail: an unknown agent", target: "ghost", body: "hello",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "r1").Return(sender, nil)
+				f.agents.On("Get", mock.Anything, "ghost").Return(nil, agent.ErrAgentNotFound)
+			},
+			expectedError: agent.ErrAgentNotFound,
+		},
+		{
+			name: "Fail: an empty message is refused before the target is looked up", target: "h1", body: "",
+			setup:         func(f *useCaseFixture) { f.agents.On("Get", mock.Anything, "r1").Return(sender, nil) },
+			expectedError: ErrMessageBodyRequired,
+		},
+		{
+			name: "Fail: the sender is not known", target: "h1", body: "hi",
+			setup:         func(f *useCaseFixture) { f.agents.On("Get", mock.Anything, "r1").Return(nil, agent.ErrAgentNotFound) },
+			expectedError: agent.ErrAgentNotFound,
+		},
+		{
+			name: "Fail: the message cannot be stored", target: "h1", body: "hi",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "r1").Return(sender, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+				f.messages.On("Create", mock.Anything, mock.Anything).Return(errBoom)
+			},
+			expectedError: errBoom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.setup(fixture)
+
+			messageID, err := fixture.useCase.SendMessage(context.Background(), caller, tt.target, tt.body)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				assert.Empty(t, messageID)
+			} else {
+				require.NoError(t, err)
+				assert.Regexp(t, `^msg-[0-9a-f]{12}$`, messageID)
+			}
+			fixture.assertExpectations(t)
+		})
+	}
+}
+
+func TestOrchestratorUseCase_ReadInbox(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1"}
+	sentAt := now.Add(-time.Minute)
+
+	t.Run("Success: the caller's unread messages come back in the order the store gave them", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return([]Message{
+			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "message", Body: "a", CreatedAt: sentAt},
+			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "b", CreatedAt: sentAt},
+		}, nil)
+
+		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller)
+
+		require.NoError(t, err)
+		require.Len(t, inbox, 2)
+		assert.Equal(t, []string{"a", "b"}, []string{inbox[0].Body, inbox[1].Body})
+		assert.Equal(t, MessageKindResultReport, inbox[1].Kind)
+		fixture.assertExpectations(t)
+	})
+	t.Run("Success: an empty inbox is empty, not an error", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, nil)
+
+		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller)
+
+		require.NoError(t, err)
+		assert.Empty(t, inbox)
+	})
+	t.Run("Fail: the store cannot be read", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, errBoom)
+
+		_, err := fixture.useCase.ReadInbox(context.Background(), caller)
+
+		assert.ErrorIs(t, err, errBoom)
+	})
+}
+
+func TestOrchestratorUseCase_ReportResult(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1}
+	subAgent := agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1", ParentAgentID: "r1", SpawnDepth: 1}
+	link := &AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", Branch: "cajex/h1", BaseBranch: "main"}
+	tests := []struct {
+		name            string
+		summary         string
+		setup           func(f *useCaseFixture)
+		expected        ReportResultDto
+		expectedBody    string
+		expectedError   error
+		expectNoMessage bool
+	}{
+		{
+			name: "Success: the parent receives the summary with the change counts", summary: "login done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
+				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
+			},
+			expected:     ReportResultDto{ParentAgentID: "r1", Stats: worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}},
+			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 files changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
+		},
+		{
+			name: "Success: nothing changed reports zero", summary: "nothing to do",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
+				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{}, nil)
+			},
+			expected:     ReportResultDto{ParentAgentID: "r1"},
+			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\nnothing to do",
+		},
+		{
+			name: "Success: an agent with no worktree link reports without counts", summary: "done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+			},
+			expected:     ReportResultDto{ParentAgentID: "r1"},
+			expectedBody: "Result report from H1 (h1)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\ndone",
+		},
+		{
+			name: "Fail: a root agent has no parent to report to", summary: "done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Name: "R1"}, nil)
+			},
+			expectedError: ErrNoParent, expectNoMessage: true,
+		},
+		{
+			name: "Fail: the caller is not known", summary: "done",
+			setup:         func(f *useCaseFixture) { f.agents.On("Get", mock.Anything, "h1").Return(nil, agent.ErrAgentNotFound) },
+			expectedError: agent.ErrAgentNotFound, expectNoMessage: true,
+		},
+		{
+			name: "Fail: the link cannot be read", summary: "done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, errBoom)
+			},
+			expectedError: errBoom, expectNoMessage: true,
+		},
+		{
+			name: "Fail: the changes cannot be counted", summary: "done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
+				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(nil, worktree.ErrBaseBranchNotFound)
+			},
+			expectedError: worktree.ErrBaseBranchNotFound, expectNoMessage: true,
+		},
+		{
+			name: "Fail: a summary too long for a message is refused", summary: strings.Repeat("x", 64<<10),
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+			},
+			expectedError: ErrMessageBodyTooLong, expectNoMessage: true,
+		},
+		{
+			name: "Fail: the report cannot be stored", summary: "done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+				f.messages.On("Create", mock.Anything, mock.Anything).Return(errBoom)
+			},
+			expectedError: errBoom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.setup(fixture)
+			var stored *Message
+			if tt.expectedError == nil {
+				fixture.messages.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { stored = args.Get(1).(*Message) }).Return(nil)
+			}
+
+			reported, err := fixture.useCase.ReportResult(context.Background(), caller, tt.summary)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				if tt.expectNoMessage {
+					fixture.messages.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Regexp(t, `^msg-[0-9a-f]{12}$`, reported.MessageID)
+			assert.Equal(t, tt.expected.ParentAgentID, reported.ParentAgentID)
+			assert.Equal(t, tt.expected.Stats, reported.Stats)
+			require.NotNil(t, stored)
+			assert.Equal(t, reported.MessageID, stored.ID)
+			assert.Equal(t, "r1", stored.RecipientAgentID)
+			assert.Equal(t, "h1", stored.SenderAgentID)
+			assert.Equal(t, "result_report", stored.Kind)
+			assert.Equal(t, tt.expectedBody, stored.Body)
+			fixture.assertExpectations(t)
+		})
+	}
+}

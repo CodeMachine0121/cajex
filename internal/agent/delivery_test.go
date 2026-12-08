@@ -15,6 +15,7 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
 type deliveryFixture struct {
@@ -24,14 +25,22 @@ type deliveryFixture struct {
 	stopAll    func(context.Context)
 }
 
+func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
+	projects := new(MockProjectReader)
+	projects.On("Get", mock.Anything, mock.Anything).Return(project.ProjectDto{ProjectID: "p1", IsOpen: true}, nil).Maybe()
+	preparer := new(MockAgentLaunchPreparer)
+	preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
+	return Deps{AgentRepository: repository, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer}
+}
+
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	t.Helper()
 	fixture := &deliveryFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy)}
 	fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
 	mux := http.NewServeMux()
-	stopAll, err := Register(mux, Deps{AgentRepository: fixture.repository, ProcessProxy: fixture.proxy})
+	useCase, err := Register(mux, newDeliveryDeps(fixture.repository, fixture.proxy))
 	require.NoError(t, err)
-	fixture.stopAll = stopAll
+	fixture.stopAll = useCase.StopAll
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	fixture.client = agentv1connect.NewAgentServiceClient(server.Client(), server.URL)
@@ -45,10 +54,10 @@ func TestRegister_RecoversInterruptedAgentsBeforeServing(t *testing.T) {
 		return record.ID == "a" && record.Status == "exited" && record.ExitReason == "interrupted_by_restart"
 	})).Return(nil)
 
-	stopAll, err := Register(http.NewServeMux(), Deps{AgentRepository: repository, ProcessProxy: new(MockProcessProxy)})
+	useCase, err := Register(http.NewServeMux(), newDeliveryDeps(repository, new(MockProcessProxy)))
 
 	require.NoError(t, err)
-	assert.NotNil(t, stopAll)
+	assert.NotNil(t, useCase)
 	repository.AssertExpectations(t)
 }
 
@@ -56,7 +65,7 @@ func TestRegister_FailsWhenRecordsCannotBeRecovered(t *testing.T) {
 	repository := new(MockAgentRepository)
 	repository.On("FindActive", mock.Anything).Return(nil, errStorage)
 
-	_, err := Register(http.NewServeMux(), Deps{AgentRepository: repository, ProcessProxy: new(MockProcessProxy)})
+	_, err := Register(http.NewServeMux(), newDeliveryDeps(repository, new(MockProcessProxy)))
 
 	assert.ErrorIs(t, err, errStorage)
 }
@@ -274,4 +283,12 @@ func TestHandler_StreamOutputSendsReplayInChunksThenLiveOutput(t *testing.T) {
 	<-updated
 	assert.False(t, stream.Receive(), "the stream ends when the agent exits")
 	assert.NoError(t, stream.Err())
+}
+
+func TestToProtoAgent_CarriesTheLineage(t *testing.T) {
+	message := toProtoAgent(AgentDto{ID: "h1", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder"})
+
+	assert.Equal(t, "r1", message.GetParentAgentId())
+	assert.Equal(t, uint32(1), message.GetSpawnDepth())
+	assert.Equal(t, "coder", message.GetRole())
 }

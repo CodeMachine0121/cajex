@@ -1,0 +1,42 @@
+// Package orchestrator lets agents of one project work as a team: it signs Agent Tokens, prepares every agent launch,
+// and serves spawning, listing, messaging and result reporting to agents that present their token.
+package orchestrator
+
+import "time"
+
+// Message is the stored record of one message between two agents of a project.
+type Message struct {
+	ID               string `gorm:"primaryKey"`
+	ProjectID        string `gorm:"index"`
+	SenderAgentID    string
+	SenderName       string
+	RecipientAgentID string `gorm:"index"`
+	Kind             string
+	Body             string
+	CreatedAt        time.Time
+	// ReadAt is nil while the recipient has not read the message.
+	ReadAt *time.Time
+}
+
+// ToDto turns the record into the shape the recipient reads.
+func (m Message) ToDto() InboxMessageDto {
+	return InboxMessageDto{
+		MessageID:     m.ID,
+		SenderAgentID: m.SenderAgentID,
+		SenderName:    m.SenderName,
+		Kind:          MessageKind(m.Kind),
+		Body:          m.Body,
+		SentAt:        m.CreatedAt,
+	}
+}
+
+// AgentWorktree is the stored link between a spawned agent and the worktree it works in.
+type AgentWorktree struct {
+	AgentID      string `gorm:"primaryKey"`
+	ProjectID    string `gorm:"index"`
+	WorktreeID   string
+	Branch       string
+	BaseBranch   string
+	CheckoutPath string
+	CreatedAt    time.Time
+}

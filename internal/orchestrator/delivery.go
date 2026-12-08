@@ -1,0 +1,172 @@
+package orchestrator
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
+)
+
+const bearerPrefix = "Bearer "
+
+// Deps is everything Register needs from the composition root.
+type Deps struct {
+	TokenKey                AgentTokenKeyDomain
+	ProjectReader           IProjectReader
+	WorktreeManager         IWorktreeManager
+	AgentRunner             IAgentRunner
+	MessageRepository       IMessageRepository
+	AgentWorktreeRepository IAgentWorktreeRepository
+	SpawnSettings           SpawnSettingsDomain
+}
+
+// Handler serves the Connect-RPC orchestrator service; every call must carry an Agent Token.
+type Handler struct {
+	useCase *OrchestratorUseCase
+}
+
+// NewHandler creates the handler around its use case.
+func NewHandler(useCase *OrchestratorUseCase) *Handler {
+	return &Handler{useCase: useCase}
+}
+
+// ToProto is the wire form of a team member.
+func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
+	return &orchestratorv1.TeamAgent{
+		AgentId:            d.AgentID,
+		Name:               d.Name,
+		Role:               d.Role,
+		Status:             d.Status,
+		ParentAgentId:      d.ParentAgentID,
+		SpawnDepth:         uint32(d.SpawnDepth),
+		Branch:             d.Branch,
+		BaseBranch:         d.BaseBranch,
+		WorkingDirectory:   d.WorkingDirectory,
+		CreatedAtUnixMilli: d.CreatedAt.UnixMilli(),
+	}
+}
+
+var protoMessageKinds = map[MessageKind]orchestratorv1.MessageKind{
+	MessageKindMessage:      orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE,
+	MessageKindResultReport: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
+}
+
+// ToProto is the wire form of an inbox message.
+func (d InboxMessageDto) ToProto() *orchestratorv1.InboxMessage {
+	return &orchestratorv1.InboxMessage{
+		MessageId:       d.MessageID,
+		SenderAgentId:   d.SenderAgentID,
+		SenderName:      d.SenderName,
+		Kind:            protoMessageKinds[d.Kind],
+		Body:            d.Body,
+		SentAtUnixMilli: d.SentAt.UnixMilli(),
+	}
+}
+
+// authenticate reads the Agent Token from "Authorization: Bearer <token>"; anything else reads as no token.
+func (h *Handler) authenticate(header http.Header) (AgentTokenClaimsVo, error) {
+	raw := ""
+	if value := header.Get("Authorization"); strings.HasPrefix(value, bearerPrefix) {
+		raw = strings.TrimPrefix(value, bearerPrefix)
+	}
+	return h.useCase.Authenticate(raw)
+}
+
+// SpawnAgent spawns a Sub-agent for the caller.
+func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orchestratorv1.SpawnAgentRequest]) (*connect.Response[orchestratorv1.SpawnAgentResponse], error) {
+	claims, err := h.authenticate(request.Header())
+	if err != nil {
+		return nil, err
+	}
+	message := request.Msg
+	spawned, err := h.useCase.SpawnAgent(ctx, claims, SpawnAgentDto{
+		Name: message.GetName(), Role: message.GetRole(), TaskPrompt: message.GetTaskPrompt(), BaseBranch: message.GetBaseBranch(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orchestratorv1.SpawnAgentResponse{Agent: spawned.ToProto()}), nil
+}
+
+// ListAgents lists the agents of the caller's project.
+func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[orchestratorv1.ListAgentsRequest]) (*connect.Response[orchestratorv1.ListAgentsResponse], error) {
+	claims, err := h.authenticate(request.Header())
+	if err != nil {
+		return nil, err
+	}
+	team, err := h.useCase.ListAgents(ctx, claims)
+	if err != nil {
+		return nil, err
+	}
+	agents := make([]*orchestratorv1.TeamAgent, 0, len(team))
+	for _, member := range team {
+		agents = append(agents, member.ToProto())
+	}
+	return connect.NewResponse(&orchestratorv1.ListAgentsResponse{Agents: agents}), nil
+}
+
+// SendMessage sends a message to another agent of the caller's project.
+func (h *Handler) SendMessage(ctx context.Context, request *connect.Request[orchestratorv1.SendMessageRequest]) (*connect.Response[orchestratorv1.SendMessageResponse], error) {
+	claims, err := h.authenticate(request.Header())
+	if err != nil {
+		return nil, err
+	}
+	messageID, err := h.useCase.SendMessage(ctx, claims, request.Msg.GetTargetAgentId(), request.Msg.GetBody())
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orchestratorv1.SendMessageResponse{MessageId: messageID}), nil
+}
+
+// ReadInbox hands out the caller's unread messages.
+func (h *Handler) ReadInbox(ctx context.Context, request *connect.Request[orchestratorv1.ReadInboxRequest]) (*connect.Response[orchestratorv1.ReadInboxResponse], error) {
+	claims, err := h.authenticate(request.Header())
+	if err != nil {
+		return nil, err
+	}
+	inbox, err := h.useCase.ReadInbox(ctx, claims)
+	if err != nil {
+		return nil, err
+	}
+	messages := make([]*orchestratorv1.InboxMessage, 0, len(inbox))
+	for _, message := range inbox {
+		messages = append(messages, message.ToProto())
+	}
+	return connect.NewResponse(&orchestratorv1.ReadInboxResponse{Messages: messages}), nil
+}
+
+// ReportResult reports the caller's finished work to its Parent Agent.
+func (h *Handler) ReportResult(ctx context.Context, request *connect.Request[orchestratorv1.ReportResultRequest]) (*connect.Response[orchestratorv1.ReportResultResponse], error) {
+	claims, err := h.authenticate(request.Header())
+	if err != nil {
+		return nil, err
+	}
+	reported, err := h.useCase.ReportResult(ctx, claims, request.Msg.GetSummary())
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orchestratorv1.ReportResultResponse{
+		MessageId:     reported.MessageID,
+		ParentAgentId: reported.ParentAgentID,
+		Stats: &orchestratorv1.DiffStats{
+			FilesChanged: uint32(reported.Stats.FilesChanged),
+			Insertions:   uint32(reported.Stats.Insertions),
+			Deletions:    uint32(reported.Stats.Deletions),
+		},
+	}), nil
+}
+
+// Register mounts the orchestrator service on the mux.
+func Register(mux *http.ServeMux, deps Deps) {
+	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeManager, deps.AgentRunner,
+		deps.MessageRepository, deps.AgentWorktreeRepository, deps.SpawnSettings, time.Now)
+	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase),
+		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
+	mux.Handle(path, handler)
+}

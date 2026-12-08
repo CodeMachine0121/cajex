@@ -80,7 +80,7 @@ func TestNewAgentDomain(t *testing.T) {
 			assert.Equal(t, tt.expectedName, dto.Name)
 			assert.Equal(t, AgentStatusStarting, dto.Status)
 			assert.Equal(t, now, dto.CreatedAt)
-			spec := domain.ProcessSpec()
+			spec := domain.ProcessSpecWith(LaunchAdditionsDto{})
 			assert.Equal(t, tt.expectedCommand, spec.Command)
 			assert.Equal(t, tt.expectedSize, spec.Size)
 			assert.Equal(t, tt.dto.WorkingDirectory, spec.WorkingDirectory)
@@ -233,4 +233,61 @@ func TestScrollbackDomain_SlowWatcherIsDroppedWithoutHurtingOthers(t *testing.T)
 	assert.False(t, open)
 	scrollback.Write([]byte("y"))
 	assert.Equal(t, "y", string(<-quick.Output()))
+}
+
+func TestAgentDomain_ProcessSpecWith(t *testing.T) {
+	tests := []struct {
+		name                string
+		additions           LaunchAdditionsDto
+		expectedArguments   []string
+		expectedEnvironment map[string]string
+	}{
+		{
+			name:                "no additions leaves the request as asked",
+			expectedArguments:   []string{"first message"},
+			expectedEnvironment: map[string]string{"A": "own", "B": "own"},
+		},
+		{
+			name: "addition arguments come first and addition settings win",
+			additions: LaunchAdditionsDto{
+				Arguments:   []string{"--flag", "value"},
+				Environment: map[string]string{"A": "added", "C": "added"},
+			},
+			expectedArguments:   []string{"--flag", "value", "first message"},
+			expectedEnvironment: map[string]string{"A": "added", "B": "own", "C": "added"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain, err := NewAgentDomain(StartAgentDto{
+				ProjectID: "p1", Command: "claude", Arguments: []string{"first message"},
+				Environment: map[string]string{"A": "own", "B": "own"},
+			}, time.Now())
+			require.NoError(t, err)
+
+			spec := domain.ProcessSpecWith(tt.additions)
+
+			assert.Equal(t, tt.expectedArguments, spec.Arguments)
+			assert.Equal(t, tt.expectedEnvironment, spec.Environment)
+			assert.Equal(t, []string{"first message"}, domain.ToDto().Arguments, "the agent's own arguments are not changed")
+		})
+	}
+}
+
+func TestAgentDomain_LineageAndProject(t *testing.T) {
+	domain, err := NewAgentDomain(StartAgentDto{
+		ProjectID: "shop", Command: "claude", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder",
+	}, time.Now())
+	require.NoError(t, err)
+
+	domain.AssignProject("p-shop")
+	launch := domain.LaunchRequest()
+	record := domain.ToEntity()
+	restored := record.ToDomain().ToDto()
+
+	assert.Equal(t, LaunchDto{AgentID: record.ID, ProjectID: "p-shop", SpawnDepth: 1, Command: "claude"}, launch)
+	assert.Equal(t, "p-shop", record.ProjectID)
+	assert.Equal(t, "r1", restored.ParentAgentID)
+	assert.Equal(t, 1, restored.SpawnDepth)
+	assert.Equal(t, "coder", restored.Role)
 }

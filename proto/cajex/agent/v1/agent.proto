@@ -32,6 +32,12 @@ message Agent {
   int64 created_at_unix_milli = 10;
   // Zero while the agent has not exited.
   int64 exited_at_unix_milli = 11;
+  // Empty for a root agent.
+  string parent_agent_id = 12;
+  // 0 for a root agent, parent's depth + 1 for a sub-agent.
+  uint32 spawn_depth = 13;
+  // Empty for a root agent.
+  string role = 14;
 }
 
 enum AgentStatus {

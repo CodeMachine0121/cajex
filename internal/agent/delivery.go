@@ -33,6 +33,8 @@ var protoExitReasons = map[ExitReason]agentv1.ExitReason{
 type Deps struct {
 	AgentRepository IAgentRepository
 	ProcessProxy    IProcessProxy
+	ProjectReader   IProjectReader
+	LaunchPreparer  IAgentLaunchPreparer
 }
 
 // Handler serves the Connect-RPC agent service.
@@ -57,6 +59,9 @@ func toProtoAgent(dto AgentDto) *agentv1.Agent {
 		Status:             protoStatuses[dto.Status],
 		ExitReason:         protoExitReasons[dto.ExitReason],
 		CreatedAtUnixMilli: dto.CreatedAt.UnixMilli(),
+		ParentAgentId:      dto.ParentAgentID,
+		SpawnDepth:         uint32(dto.SpawnDepth),
+		Role:               dto.Role,
 	}
 	if dto.ExitCode != nil {
 		code := int32(*dto.ExitCode)
@@ -179,14 +184,15 @@ func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[age
 	}
 }
 
-// Register recovers interrupted agents, mounts the agent service and returns the hook that stops every running agent.
-func Register(mux *http.ServeMux, deps Deps) (func(context.Context), error) {
-	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, stopGracePeriod, ScrollbackCapacity)
+// Register recovers interrupted agents, mounts the agent service and returns the use case it builds
+// (its StopAll is the hook that stops every running agent).
+func Register(mux *http.ServeMux, deps Deps) (*AgentUseCase, error) {
+	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, stopGracePeriod, ScrollbackCapacity)
 	if err := useCase.RecoverInterrupted(context.Background()); err != nil {
 		return nil, err
 	}
 	path, handler := agentv1connect.NewAgentServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)
-	return useCase.StopAll, nil
+	return useCase, nil
 }
