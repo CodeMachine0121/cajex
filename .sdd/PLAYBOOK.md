@@ -24,9 +24,13 @@ Read first: `CLAUDE.md`, `.sdd/PROJECT.md`, `.sdd/UL-MAP.md`, `docs/mvp-plan.md`
 2. **Start the team** with herdr in your own workspace (`$HERDR_WORKSPACE_ID`). For each agent:
    ```bash
    herdr pane split --current --direction right --cwd "$PWD" --no-focus     # or down; keep panes usable
-   herdr agent start <slug>-imple --kind claude --pane <pane_id> -- --model sonnet --dangerously-skip-permissions
+   herdr agent start <slug>-imple --kind claude --pane <pane_id> -- --model sonnet --dangerously-skip-permissions --strict-mcp-config
    ```
    Names: `<slug>-imple` (sonnet), `<slug>-ac` (sonnet), later `<slug>-review` (opus).
+   **Always pass `--strict-mcp-config`** so no MCP server from the machine's global config is loaded (they are unrelated
+   work tools and must never be used for Cajex). The only exception is the TUI design work: add
+   `--mcp-config <path given by the orchestrator>` for Mobbin.
+   Never write any employer or company name anywhere in this repository.
    If `agent start` returns `agent_not_ready`, run `herdr agent read <name> --source recent-unwrapped --lines 60`:
    a "bypass permissions" or "trust this folder" confirmation is expected — accept it with `herdr agent send-keys`
    (select the accept option, then `enter`), then wait for `idle`.
