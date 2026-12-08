@@ -15,14 +15,39 @@ const (
 	drainWindow = time.Second
 )
 
+const (
+	programRunning int32 = iota
+	programStopRequested
+	programEnded
+)
+
 // runningAgent is the live bookkeeping of one agent that has not exited yet.
 type runningAgent struct {
-	domain        *AgentDomain
-	process       IRunningProcess
-	scrollback    *ScrollbackDomain
-	stopRequested atomic.Bool
+	domain     *AgentDomain
+	process    IRunningProcess
+	scrollback *ScrollbackDomain
+	// programState moves running → stop requested, or running → ended; a program that ended on its own is never
+	// counted as stopped, and a stop that reached a running program always is.
+	programState atomic.Int32
 	// done is closed once the exit has been recorded.
 	done chan struct{}
+}
+
+// requestStop reports whether the program was still running when the stop reached it.
+func (r *runningAgent) requestStop() bool {
+	r.programState.CompareAndSwap(programRunning, programStopRequested)
+	return r.programState.Load() == programStopRequested
+}
+
+// markProgramEnded records that the program ended and reports whether a stop had reached it first.
+func (r *runningAgent) markProgramEnded() (stopped bool) {
+	r.programState.CompareAndSwap(programRunning, programEnded)
+	return r.programState.Load() == programStopRequested
+}
+
+// isProgramRunning reports whether the program can still take input.
+func (r *runningAgent) isProgramRunning() bool {
+	return r.programState.Load() != programEnded
 }
 
 // AgentUseCase starts, stops, lists and watches agents.
@@ -34,6 +59,8 @@ type AgentUseCase struct {
 	mutex              sync.Mutex
 	running            map[string]*runningAgent
 	exitedScrollbacks  map[string]*ScrollbackDomain
+	// stopping is set once StopAll begins; from then on no new agent may live.
+	stopping bool
 }
 
 // NewAgentUseCase creates the use case. stopGracePeriod is how long a polite stop waits before forcing the end.
@@ -53,6 +80,9 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 	domain, err := NewAgentDomain(dto, time.Now())
 	if err != nil {
 		return AgentDto{}, err
+	}
+	if u.isStopping() {
+		return AgentDto{}, ErrDaemonStopping
 	}
 	process, err := u.proxy.Start(domain.ProcessSpec())
 	if err != nil {
@@ -75,7 +105,9 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		scrollback: NewScrollbackDomain(u.scrollbackCapacity),
 		done:       make(chan struct{}),
 	}
+	started := domain.ToDto()
 	u.mutex.Lock()
+	refused := u.stopping
 	u.running[record.ID] = live
 	u.mutex.Unlock()
 
@@ -98,6 +130,10 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 	// The waiter records the end of the program; the record says exited before any watcher's stream ends.
 	go func() {
 		code := process.Wait()
+		reason := ExitReasonProcessExited
+		if live.markProgramEnded() {
+			reason = ExitReasonStopped
+		}
 		select {
 		case <-pumped:
 		case <-time.After(drainWindow):
@@ -108,10 +144,6 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		case <-time.After(drainWindow):
 		}
 
-		reason := ExitReasonProcessExited
-		if live.stopRequested.Load() {
-			reason = ExitReasonStopped
-		}
 		domain.MarkExited(code, reason, time.Now())
 		exited := domain.ToEntity()
 		if err := u.repository.Update(context.Background(), &exited); err != nil {
@@ -125,7 +157,15 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		live.scrollback.Close()
 		close(live.done)
 	}()
-	return domain.ToDto(), nil
+
+	if refused {
+		// The daemon began stopping while this start was in progress: the program must not outlive it.
+		if _, err := u.Stop(ctx, record.ID); err != nil {
+			slog.Error("stop agent started while the daemon was stopping", "agent", record.ID, "error", err)
+		}
+		return AgentDto{}, ErrDaemonStopping
+	}
+	return started, nil
 }
 
 // List returns the agents oldest first; an empty projectID lists every project.
@@ -157,7 +197,14 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 	if !found {
 		return u.Get(ctx, id)
 	}
-	live.stopRequested.Store(true)
+	if !live.requestStop() {
+		// The program already ended on its own; only its output is still being collected.
+		select {
+		case <-live.done:
+		case <-ctx.Done():
+		}
+		return u.Get(context.WithoutCancel(ctx), id)
+	}
 	_ = live.process.Signal(ProcessSignalTerminate)
 	select {
 	case <-live.done:
@@ -176,6 +223,7 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 // StopAll stops every running agent concurrently and waits for all of them.
 func (u *AgentUseCase) StopAll(ctx context.Context) {
 	u.mutex.Lock()
+	u.stopping = true
 	ids := make([]string, 0, len(u.running))
 	for id := range u.running {
 		ids = append(ids, id)
@@ -201,6 +249,9 @@ func (u *AgentUseCase) SendInput(ctx context.Context, id string, data []byte) er
 	if !found {
 		return u.requireExisting(ctx, id)
 	}
+	if !live.isProgramRunning() {
+		return ErrAgentNotRunning
+	}
 	_, err := live.process.Write(data)
 	return err
 }
@@ -210,6 +261,9 @@ func (u *AgentUseCase) Resize(ctx context.Context, id string, size TerminalSizeV
 	live, found := u.liveAgent(id)
 	if !found {
 		return u.requireExisting(ctx, id)
+	}
+	if !live.isProgramRunning() {
+		return ErrAgentNotRunning
 	}
 	return live.process.Resize(size)
 }
@@ -252,6 +306,12 @@ func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (u *AgentUseCase) isStopping() bool {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	return u.stopping
 }
 
 func (u *AgentUseCase) liveAgent(id string) (*runningAgent, bool) {

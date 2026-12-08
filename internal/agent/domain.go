@@ -22,6 +22,7 @@ var (
 	ErrAgentNotFound           = domainerror.New(domainerror.NotFound, "agent not found")
 	ErrAgentNotRunning         = domainerror.New(domainerror.FailedPrecondition, "agent is not running")
 	ErrWatcherTooSlow          = domainerror.New(domainerror.ResourceExhausted, "watcher fell behind and was disconnected")
+	ErrDaemonStopping          = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
 )
 
 const (

@@ -20,10 +20,13 @@ var errStorage = errors.New("storage failed")
 // scriptedProcess is a mocked program that prints its output, then runs until end is called.
 type scriptedProcess struct {
 	*MockRunningProcess
-	release chan struct{}
+	// release is closed when the program ends; outputEnd when its terminal output ends.
+	release   chan struct{}
+	outputEnd chan struct{}
 	// speak lets the program print its late chunk.
-	speak chan struct{}
-	once  sync.Once
+	speak      chan struct{}
+	programEnd sync.Once
+	outputOnce sync.Once
 }
 
 func newScriptedProcess(exitCode int, output ...string) *scriptedProcess {
@@ -32,7 +35,7 @@ func newScriptedProcess(exitCode int, output ...string) *scriptedProcess {
 
 // newScriptedProcessWithLateOutput also prints late once speak is closed.
 func newScriptedProcessWithLateOutput(exitCode int, late string, output ...string) *scriptedProcess {
-	process := &scriptedProcess{MockRunningProcess: new(MockRunningProcess), release: make(chan struct{}), speak: make(chan struct{})}
+	process := &scriptedProcess{MockRunningProcess: new(MockRunningProcess), release: make(chan struct{}), outputEnd: make(chan struct{}), speak: make(chan struct{})}
 	for _, chunk := range output {
 		process.On("Read", mock.Anything).Run(func(args mock.Arguments) { copy(args.Get(0).([]byte), chunk) }).Return(len(chunk), nil).Once()
 	}
@@ -42,15 +45,26 @@ func newScriptedProcessWithLateOutput(exitCode int, late string, output ...strin
 			copy(args.Get(0).([]byte), late)
 		}).Return(len(late), nil).Once()
 	}
-	process.On("Read", mock.Anything).Run(func(mock.Arguments) { <-process.release }).Return(0, io.EOF).Maybe()
+	process.On("Read", mock.Anything).Run(func(mock.Arguments) { <-process.outputEnd }).Return(0, io.EOF).Maybe()
 	process.On("Wait").Run(func(mock.Arguments) { <-process.release }).Return(exitCode).Once()
 	process.On("Close").Return(nil).Maybe()
 	return process
 }
 
-// end makes the program finish.
+// end makes the program finish and its output end.
 func (p *scriptedProcess) end() {
-	p.once.Do(func() { close(p.release) })
+	p.endProgram()
+	p.endOutput()
+}
+
+// endProgram makes the program finish while its terminal output stays open (a helper still holds the terminal).
+func (p *scriptedProcess) endProgram() {
+	p.programEnd.Do(func() { close(p.release) })
+}
+
+// endOutput makes the terminal output end.
+func (p *scriptedProcess) endOutput() {
+	p.outputOnce.Do(func() { close(p.outputEnd) })
 }
 
 // endsOn makes the program finish when the signal arrives.
@@ -499,4 +513,102 @@ func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 			assert.Equal(t, tt.expectedIDs, append([]string(nil), ids...))
 		})
 	}
+}
+
+func TestAgentUseCase_Start_ProgramThatEndsAtOnceDoesNotRaceTheResponse(t *testing.T) {
+	for range 30 {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		process.end()
+
+		dto := fixture.startScripted(t, process)
+
+		assert.Equal(t, AgentStatusRunning, dto.Status)
+		assert.Nil(t, dto.ExitCode)
+		fixture.nextUpdate(t)
+	}
+}
+
+func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
+	t.Run("Fail: a start that arrives while agents are being stopped is refused", func(t *testing.T) {
+		fixture := newFixture(t)
+		stubborn := newScriptedProcess(137)
+		terminated := make(chan struct{})
+		stubborn.On("Signal", ProcessSignalTerminate).Run(func(mock.Arguments) { close(terminated) }).Return(nil)
+		stubborn.endsOn(ProcessSignalKill)
+		fixture.useCase.stopGracePeriod = 300 * time.Millisecond
+		stubbornDto := fixture.startScripted(t, stubborn)
+		fixture.repository.On("FindByID", mock.Anything, stubbornDto.ID).Return(&Agent{ID: stubbornDto.ID, Status: "exited"}, nil)
+		stopped := make(chan struct{})
+		go func() { fixture.useCase.StopAll(context.Background()); close(stopped) }()
+		<-terminated
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "echo"})
+
+		assert.ErrorIs(t, err, ErrDaemonStopping)
+		fixture.proxy.AssertNumberOfCalls(t, "Start", 1)
+		<-stopped
+	})
+
+	t.Run("Fail: a start already in progress is stopped and refused", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.expectCreate()
+		inFlight := newScriptedProcess(143)
+		inFlight.endsOn(ProcessSignalTerminate)
+		inFlight.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		reached, proceed := make(chan struct{}), make(chan struct{})
+		fixture.proxy.On("Start", mock.Anything).Run(func(mock.Arguments) { close(reached); <-proceed }).Return(inFlight, nil)
+		fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
+		result := make(chan error, 1)
+		go func() {
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+			result <- err
+		}()
+		<-reached
+
+		fixture.useCase.StopAll(context.Background())
+		close(proceed)
+
+		assert.ErrorIs(t, <-result, ErrDaemonStopping)
+		inFlight.AssertCalled(t, "Signal", ProcessSignalTerminate)
+		assert.Equal(t, "stopped", fixture.nextUpdate(t).ExitReason)
+	})
+}
+
+func TestAgentUseCase_ProgramThatEndedOnItsOwn(t *testing.T) {
+	// The program has ended but a helper still holds the terminal, so the agent is not yet recorded as exited.
+	newEndedProgram := func(t *testing.T) (*useCaseFixture, *scriptedProcess, AgentDto) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		process.On("Signal", mock.Anything).Return(nil).Maybe()
+		process.On("Write", mock.Anything).Return(1, nil).Maybe()
+		process.On("Resize", mock.Anything).Return(nil).Maybe()
+		dto := fixture.startScripted(t, process)
+		fixture.repository.On("FindByID", mock.Anything, dto.ID).Return(&Agent{ID: dto.ID, Status: "exited"}, nil)
+		process.endProgram()
+		require.Eventually(t, func() bool {
+			return errors.Is(fixture.useCase.SendInput(context.Background(), dto.ID, []byte("x")), ErrAgentNotRunning)
+		}, 5*time.Second, 5*time.Millisecond)
+		return fixture, process, dto
+	}
+
+	t.Run("Fail: input is refused as not running", func(t *testing.T) {
+		fixture, process, dto := newEndedProgram(t)
+		defer func() { process.end(); fixture.nextUpdate(t) }()
+
+		assert.ErrorIs(t, fixture.useCase.SendInput(context.Background(), dto.ID, []byte("x")), ErrAgentNotRunning)
+		assert.ErrorIs(t, fixture.useCase.Resize(context.Background(), dto.ID, TerminalSizeVo{Columns: 100, Rows: 30}), ErrAgentNotRunning)
+	})
+
+	t.Run("Success: a stop that arrives afterwards does not make it stopped", func(t *testing.T) {
+		fixture, process, dto := newEndedProgram(t)
+		time.AfterFunc(20*time.Millisecond, process.endOutput)
+
+		_, err := fixture.useCase.Stop(context.Background(), dto.ID)
+
+		require.NoError(t, err)
+		record := fixture.nextUpdate(t)
+		assert.Equal(t, "process_exited", record.ExitReason)
+		process.AssertNotCalled(t, "Signal", mock.Anything)
+	})
 }
