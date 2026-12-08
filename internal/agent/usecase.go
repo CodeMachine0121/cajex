@@ -59,8 +59,10 @@ type AgentUseCase struct {
 	mutex              sync.Mutex
 	running            map[string]*runningAgent
 	exitedScrollbacks  map[string]*ScrollbackDomain
-	// stopping is set once StopAll begins; from then on no new agent may live.
+	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
+	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
+	inFlight sync.WaitGroup
 }
 
 // NewAgentUseCase creates the use case. stopGracePeriod is how long a polite stop waits before forcing the end.
@@ -81,9 +83,15 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 	if err != nil {
 		return AgentDto{}, err
 	}
-	if u.isStopping() {
+	u.mutex.Lock()
+	if u.stopping {
+		u.mutex.Unlock()
 		return AgentDto{}, ErrDaemonStopping
 	}
+	u.inFlight.Add(1)
+	u.mutex.Unlock()
+	defer u.inFlight.Done()
+
 	process, err := u.proxy.Start(domain.ProcessSpec())
 	if err != nil {
 		return AgentDto{}, err
@@ -159,10 +167,8 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 	}()
 
 	if refused {
-		// The daemon began stopping while this start was in progress: the program must not outlive it.
-		if _, err := u.Stop(ctx, record.ID); err != nil {
-			slog.Error("stop agent started while the daemon was stopping", "agent", record.ID, "error", err)
-		}
+		// The daemon began stopping while this start was in progress: the agent is registered, so StopAll (which
+		// waits for in-flight starts) stops it within its own budget.
 		return AgentDto{}, ErrDaemonStopping
 	}
 	return started, nil
@@ -224,6 +230,10 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 func (u *AgentUseCase) StopAll(ctx context.Context) {
 	u.mutex.Lock()
 	u.stopping = true
+	u.mutex.Unlock()
+	u.inFlight.Wait()
+
+	u.mutex.Lock()
 	ids := make([]string, 0, len(u.running))
 	for id := range u.running {
 		ids = append(ids, id)
@@ -306,12 +316,6 @@ func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func (u *AgentUseCase) isStopping() bool {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	return u.stopping
 }
 
 func (u *AgentUseCase) liveAgent(id string) (*runningAgent, bool) {

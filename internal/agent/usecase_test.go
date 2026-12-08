@@ -550,12 +550,13 @@ func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
 		<-stopped
 	})
 
-	t.Run("Fail: a start already in progress is stopped and refused", func(t *testing.T) {
+	t.Run("Fail: a start already in progress is refused and StopAll waits until its program ended", func(t *testing.T) {
 		fixture := newFixture(t)
+		fixture.useCase.stopGracePeriod = time.Hour
 		fixture.expectCreate()
-		inFlight := newScriptedProcess(143)
-		inFlight.endsOn(ProcessSignalTerminate)
-		inFlight.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		inFlight := newScriptedProcess(137)
+		inFlight.On("Signal", ProcessSignalTerminate).Return(nil)
+		inFlight.endsOn(ProcessSignalKill)
 		reached, proceed := make(chan struct{}), make(chan struct{})
 		fixture.proxy.On("Start", mock.Anything).Run(func(mock.Arguments) { close(reached); <-proceed }).Return(inFlight, nil)
 		fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
@@ -565,13 +566,28 @@ func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
 			result <- err
 		}()
 		<-reached
+		// StopAll's own budget, not the start request's context, is what forces the program to end.
+		stopContext, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		stopped := make(chan struct{})
+		go func() { fixture.useCase.StopAll(stopContext); close(stopped) }()
 
-		fixture.useCase.StopAll(context.Background())
+		select {
+		case <-stopped:
+			t.Fatal("StopAll returned while a start was still in flight")
+		case <-time.After(50 * time.Millisecond):
+		}
 		close(proceed)
 
 		assert.ErrorIs(t, <-result, ErrDaemonStopping)
-		inFlight.AssertCalled(t, "Signal", ProcessSignalTerminate)
-		assert.Equal(t, "stopped", fixture.nextUpdate(t).ExitReason)
+		<-stopped
+		select {
+		case record := <-fixture.updates:
+			assert.Equal(t, "stopped", record.ExitReason, "the program had ended and was recorded before StopAll returned")
+		default:
+			t.Fatal("StopAll returned before the in-flight program ended")
+		}
+		inFlight.AssertCalled(t, "Signal", ProcessSignalKill)
 	})
 }
 
