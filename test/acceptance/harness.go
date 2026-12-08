@@ -339,7 +339,7 @@ func StartCLIInPTY(t *testing.T, env []string, columns, rows uint16, args ...str
 	cmd := exec.Command(BinaryPath, args...)
 	cmd.Env = cleanEnv(env)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start cli in pty: %v", err)
 	}
@@ -407,12 +407,15 @@ func (s *PTYSession) WaitFor(t *testing.T, substring string, timeout time.Durati
 	t.Fatalf("timed out after %s waiting for %q in terminal output:\n%q", timeout, substring, s.Output())
 }
 
-// Resize changes the window size (the kernel raises SIGWINCH for the CLI).
+// Resize changes the window size and raises SIGWINCH for the CLI. The child has no controlling terminal
+// (a controlling terminal is revoked on macOS when the child exits, which would make the final terminal state
+// unreadable), so the kernel does not deliver SIGWINCH itself and the harness sends it.
 func (s *PTYSession) Resize(t *testing.T, columns, rows uint16) {
 	t.Helper()
 	if err := pty.Setsize(s.master, &pty.Winsize{Cols: columns, Rows: rows}); err != nil {
 		t.Fatalf("resize pty: %v", err)
 	}
+	_ = s.cmd.Process.Signal(syscall.SIGWINCH)
 }
 
 // Signal sends a signal to the CLI process.
