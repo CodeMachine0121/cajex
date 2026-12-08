@@ -38,6 +38,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
 		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
 	}
+	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
 	mux := http.NewServeMux()
 	Register(mux, Deps{
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeManager: fixture.worktrees, AgentRunner: fixture.agents,

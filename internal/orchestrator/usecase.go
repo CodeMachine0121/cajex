@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -55,6 +56,9 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	}
 	if !project.IsOpen {
 		return TeamAgentDto{}, ErrProjectNotOpen
+	}
+	if u.agents.IsProjectFrozen(project.ProjectID) {
+		return TeamAgentDto{}, agent.ErrProjectFrozen
 	}
 	callerBranch := ""
 	callerLink, err := u.links.FindByAgentID(ctx, claims.AgentID)
@@ -127,10 +131,13 @@ func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentToken
 	if target.ProjectID != claims.ProjectID {
 		return "", ErrAgentNotFound
 	}
-	if !u.rate.Allow(claims.ProjectID, u.clock()) {
+	sentAt := u.clock()
+	if !u.rate.Allow(claims.ProjectID, sentAt) {
 		return "", ErrMessageRateLimit.WithDetail(fmt.Sprintf("%d per minute in this project, stop sending messages and wait for the developer", u.rate.Limit()))
 	}
 	if err := u.messages.Create(ctx, message.ToEntity()); err != nil {
+		// A message that was not delivered must not use up the project's allowance.
+		u.rate.Withdraw(claims.ProjectID, sentAt)
 		return "", err
 	}
 	return message.ID(), nil

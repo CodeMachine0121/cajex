@@ -497,3 +497,34 @@ func TestMessageRateDomain(t *testing.T) {
 		assert.Equal(t, 1, warning.RefusedCount)
 	})
 }
+
+func TestMessageRateDomain_Withdraw(t *testing.T) {
+	start := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	t.Run("A withdrawn message gives its slot back", func(t *testing.T) {
+		rate := NewMessageRateDomain(1)
+		require.True(t, rate.Allow("shop", start))
+
+		rate.Withdraw("shop", start)
+
+		assert.True(t, rate.Allow("shop", start.Add(time.Second)))
+	})
+	t.Run("Only the named slot is given back", func(t *testing.T) {
+		rate := NewMessageRateDomain(2)
+		rate.Allow("shop", start)
+		rate.Allow("shop", start.Add(time.Second))
+
+		rate.Withdraw("shop", start.Add(time.Second))
+
+		assert.True(t, rate.Allow("shop", start.Add(2*time.Second)))
+		assert.False(t, rate.Allow("shop", start.Add(3*time.Second)))
+	})
+	t.Run("Withdrawing what was never counted changes nothing", func(t *testing.T) {
+		rate := NewMessageRateDomain(1)
+		rate.Allow("shop", start)
+
+		rate.Withdraw("shop", start.Add(time.Hour))
+		rate.Withdraw("ghost", start)
+
+		assert.False(t, rate.Allow("shop", start.Add(time.Second)))
+	})
+}

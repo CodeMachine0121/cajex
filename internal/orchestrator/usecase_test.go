@@ -42,6 +42,7 @@ func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCas
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeManager), agents: new(MockAgentRunner),
 		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
 	}
+	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
 	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.agents,
 		fixture.messages, fixture.links, NewSpawnSettingsDomain("/tmp/fake-agent", "", "--permission-mode acceptEdits", ""),
 		limits, func() time.Time { return now })
@@ -598,19 +599,34 @@ func TestOrchestratorUseCase_SpawnAgent_QueuedSubAgentKeepsItsWorktree(t *testin
 	fixture.assertExpectations(t)
 }
 
-func TestOrchestratorUseCase_SpawnAgent_FrozenProjectLeavesNothingBehind(t *testing.T) {
-	fixture := newUseCaseFixture(t)
+func TestOrchestratorUseCase_SpawnAgent_FrozenProject(t *testing.T) {
 	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
-	fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
-	fixture.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
-	fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
-	fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{}, agent.ErrProjectFrozen)
-	fixture.worktrees.On("Remove", mock.Anything, worktree.RemoveWorktreeDto{WorktreeID: "wt-1", Force: true}).Return(nil)
+	input := SpawnAgentDto{Name: "H2", Role: "coder", TaskPrompt: "t"}
+	t.Run("A frozen project is refused before any worktree is made", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		fixture.agents.ExpectedCalls = nil
+		fixture.agents.On("IsProjectFrozen", "p1").Return(true)
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 
-	_, err := fixture.useCase.SpawnAgent(context.Background(), caller, SpawnAgentDto{Name: "H2", Role: "coder", TaskPrompt: "t"})
+		_, err := fixture.useCase.SpawnAgent(context.Background(), caller, input)
 
-	assert.ErrorIs(t, err, agent.ErrProjectFrozen)
-	fixture.assertExpectations(t)
+		assert.ErrorIs(t, err, agent.ErrProjectFrozen)
+		fixture.worktrees.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+		fixture.assertExpectations(t)
+	})
+	t.Run("A project frozen after the check still leaves nothing behind", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{}, agent.ErrProjectFrozen)
+		fixture.worktrees.On("Remove", mock.Anything, worktree.RemoveWorktreeDto{WorktreeID: "wt-1", Force: true}).Return(nil)
+
+		_, err := fixture.useCase.SpawnAgent(context.Background(), caller, input)
+
+		assert.ErrorIs(t, err, agent.ErrProjectFrozen)
+		fixture.assertExpectations(t)
+	})
 }
 
 func TestOrchestratorUseCase_SendMessage_RateLimit(t *testing.T) {
@@ -744,4 +760,20 @@ func TestOrchestratorUseCase_ClearRateLimitWarning(t *testing.T) {
 	assert.Empty(t, fixture.useCase.RateLimitWarnings())
 	assert.NoError(t, fixture.useCase.ClearRateLimitWarning(context.Background(), "shop"), "clearing nothing is fine")
 	assert.ErrorIs(t, fixture.useCase.ClearRateLimitWarning(context.Background(), "ghost"), project.ErrProjectNotFound)
+}
+
+func TestOrchestratorUseCase_SendMessage_AMessageThatIsNotStoredDoesNotCount(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MessageRatePerMinute: 1})
+	fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "R1"}, nil)
+	fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1"}, nil)
+	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(errBoom).Once()
+	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil).Once()
+
+	_, err := fixture.useCase.SendMessage(context.Background(), caller, "h1", "first try")
+	require.ErrorIs(t, err, errBoom)
+	_, err = fixture.useCase.SendMessage(context.Background(), caller, "h1", "second try")
+
+	assert.NoError(t, err, "the failed store did not use up the allowance of 1 per minute")
+	assert.Empty(t, fixture.useCase.RateLimitWarnings())
 }

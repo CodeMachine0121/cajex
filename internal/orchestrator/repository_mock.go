@@ -132,3 +132,7 @@ func (m *MockAgentRunner) Stop(ctx context.Context, id string) (agent.AgentDto, 
 	stopped, _ := args.Get(0).(agent.AgentDto)
 	return stopped, args.Error(1)
 }
+
+func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
+	return m.Called(projectID).Bool(0)
+}

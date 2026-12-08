@@ -55,4 +55,6 @@ type IAgentRunner interface {
 	Get(ctx context.Context, id string) (agent.AgentDto, error)
 	List(ctx context.Context, projectID string) ([]agent.AgentDto, error)
 	Stop(ctx context.Context, id string) (agent.AgentDto, error)
+	// IsProjectFrozen reports whether the project is frozen, so a spawn can be refused before anything is created.
+	IsProjectFrozen(projectID string) bool
 }

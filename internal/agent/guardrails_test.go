@@ -3,10 +3,13 @@ package agent
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
 // startAgent starts an agent named name whose program is the process; queueWhenFull is what the orchestrator sets.
@@ -17,6 +20,17 @@ func (f *useCaseFixture) startAgent(t *testing.T, name string, process IRunningP
 	dto, err := f.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: name, QueueWhenFull: queueWhenFull})
 	require.NoError(t, err)
 	return dto
+}
+
+// updateOf waits for the record update that says the agent is in the status; other updates (they may come in any
+// order, the place of an ended agent is freed before its exit is recorded) are passed over.
+func (f *useCaseFixture) updateOf(t *testing.T, id, status string) Agent {
+	t.Helper()
+	for {
+		if record := f.nextUpdate(t); record.ID == id && record.Status == status {
+			return record
+		}
+	}
 }
 
 // finish ends the running program at the end of a test; whoever still waits behind it starts on a program that is
@@ -129,7 +143,7 @@ func TestAgentUseCase_Start_SpawnQueue(t *testing.T) {
 
 func TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree(t *testing.T) {
 	fixture := newFixtureWithCap(t, 1)
-	_, first, runningProcess := startQueued(t, fixture)
+	running, first, runningProcess := startQueued(t, fixture)
 	second, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "h3", QueueWhenFull: true})
 	require.NoError(t, err)
 	assert.Equal(t, 2, second.QueuePosition)
@@ -140,11 +154,8 @@ func TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree(t *testing.T) {
 
 	runningProcess.end()
 
-	exited := fixture.nextUpdate(t)
-	assert.Equal(t, "exited", exited.Status)
-	started := fixture.nextUpdate(t)
-	assert.Equal(t, first.ID, started.ID)
-	assert.Equal(t, "running", started.Status)
+	exited := fixture.updateOf(t, running.ID, "exited")
+	fixture.updateOf(t, first.ID, "running")
 	fixture.repository.On("FindByID", mock.Anything, second.ID).Return(&Agent{ID: second.ID, ProjectID: "p1", Status: "queued"}, nil)
 	waiting, err := fixture.useCase.Get(context.Background(), second.ID)
 	require.NoError(t, err)
@@ -154,7 +165,7 @@ func TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree(t *testing.T) {
 
 func TestAgentUseCase_QueuedProgramThatCannotStartIsSkipped(t *testing.T) {
 	fixture := newFixtureWithCap(t, 1)
-	_, failing, runningProcess := startQueued(t, fixture)
+	running, failing, runningProcess := startQueued(t, fixture)
 	next, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "h3", QueueWhenFull: true})
 	require.NoError(t, err)
 	nextProcess := newScriptedProcess(0)
@@ -164,15 +175,11 @@ func TestAgentUseCase_QueuedProgramThatCannotStartIsSkipped(t *testing.T) {
 
 	runningProcess.end()
 
-	fixture.nextUpdate(t)
-	failed := fixture.nextUpdate(t)
-	assert.Equal(t, failing.ID, failed.ID)
-	assert.Equal(t, "exited", failed.Status)
+	fixture.updateOf(t, running.ID, "exited")
+	failed := fixture.updateOf(t, failing.ID, "exited")
 	assert.Equal(t, "start_failed", failed.ExitReason)
 	assert.Nil(t, failed.ExitCode)
-	started := fixture.nextUpdate(t)
-	assert.Equal(t, next.ID, started.ID)
-	assert.Equal(t, "running", started.Status)
+	fixture.updateOf(t, next.ID, "running")
 }
 
 func TestAgentUseCase_Stop_QueuedAgent(t *testing.T) {
@@ -356,7 +363,7 @@ func TestAgentUseCase_Freeze(t *testing.T) {
 	})
 	t.Run("A frozen project holds its line until it is thawed", func(t *testing.T) {
 		fixture := newFixtureWithCap(t, 1)
-		_, queued, runningProcess := startQueued(t, fixture)
+		running, queued, runningProcess := startQueued(t, fixture)
 		runningProcess.On("Signal", ProcessSignalPause).Return(nil).Maybe()
 		_, err := fixture.useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
 		require.NoError(t, err)
@@ -364,7 +371,7 @@ func TestAgentUseCase_Freeze(t *testing.T) {
 
 		runningProcess.end()
 
-		assert.Equal(t, "exited", fixture.nextUpdate(t).Status)
+		fixture.updateOf(t, running.ID, "exited")
 		fixture.proxy.AssertNumberOfCalls(t, "Start", 1)
 		startedProcess := newScriptedProcess(0)
 		defer startedProcess.end()
@@ -373,9 +380,7 @@ func TestAgentUseCase_Freeze(t *testing.T) {
 		_, err = fixture.useCase.Thaw(context.Background(), FreezeDto{ProjectReference: "p1"})
 
 		require.NoError(t, err)
-		started := fixture.nextUpdate(t)
-		assert.Equal(t, queued.ID, started.ID)
-		assert.Equal(t, "running", started.Status)
+		fixture.updateOf(t, queued.ID, "running")
 	})
 	t.Run("An agent that finishes starting in a frozen project is frozen at once", func(t *testing.T) {
 		fixture := newFixture(t)
@@ -453,15 +458,14 @@ func TestAgentUseCase_StorageFailuresWhileTidyingAreNotFatal(t *testing.T) {
 		fixture.preparer.ExpectedCalls = nil
 		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
 		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(errStorage)
-		_, _, process := startQueued(t, fixture)
+		_, queued, process := startQueued(t, fixture)
 		next := newScriptedProcess(0)
 		defer next.end()
 		fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool { return spec.Command == "h2" })).Return(next, nil).Once()
 
 		process.end()
 
-		fixture.nextUpdate(t)
-		assert.Equal(t, "running", fixture.nextUpdate(t).Status)
+		fixture.updateOf(t, queued.ID, "running")
 	})
 	t.Run("A queued agent whose failed start cannot be recorded does not block the line", func(t *testing.T) {
 		fixture := newFixtureWithCap(t, 1)
@@ -475,8 +479,7 @@ func TestAgentUseCase_StorageFailuresWhileTidyingAreNotFatal(t *testing.T) {
 
 		process.end()
 
-		assert.Equal(t, "process_exited", <-updated)
-		assert.Equal(t, "start_failed", <-updated)
+		assert.ElementsMatch(t, []string{"process_exited", "start_failed"}, []string{<-updated, <-updated})
 	})
 	t.Run("Stopping the daemon with a queued agent whose record cannot be stored still stops everything", func(t *testing.T) {
 		fixture := newFixtureWithCap(t, 1)
@@ -491,4 +494,175 @@ func TestAgentUseCase_StorageFailuresWhileTidyingAreNotFatal(t *testing.T) {
 
 		process.AssertCalled(t, "Signal", ProcessSignalTerminate)
 	})
+}
+
+func TestAgentUseCase_LaunchFilesAreRemovedBeforeAStopReturns(t *testing.T) {
+	removed := make(chan string, 4)
+	newFixtureWithSlowRelease := func(t *testing.T) *useCaseFixture {
+		fixture := newFixture(t)
+		fixture.preparer.ExpectedCalls = nil
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			time.Sleep(100 * time.Millisecond) // the exit would be announced long before this, were it not waited for
+			removed <- args.String(1)
+		}).Return(nil)
+		return fixture
+	}
+	t.Run("Stop", func(t *testing.T) {
+		fixture := newFixtureWithSlowRelease(t)
+		process := newScriptedProcess(0)
+		process.endsOn(ProcessSignalTerminate)
+		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		agentDto := fixture.startAgent(t, "r1", process, false)
+		fixture.repository.On("FindByID", mock.Anything, agentDto.ID).Return(&Agent{ID: agentDto.ID, Status: "exited"}, nil)
+
+		_, err := fixture.useCase.Stop(context.Background(), agentDto.ID)
+
+		require.NoError(t, err)
+		select {
+		case id := <-removed:
+			assert.Equal(t, agentDto.ID, id)
+		default:
+			t.Fatal("Stop returned before the launch files were removed")
+		}
+	})
+	t.Run("StopAll", func(t *testing.T) {
+		fixture := newFixtureWithSlowRelease(t)
+		process := newScriptedProcess(0)
+		process.endsOn(ProcessSignalTerminate)
+		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		agentDto := fixture.startAgent(t, "r1", process, false)
+		fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
+
+		fixture.useCase.StopAll(context.Background())
+
+		select {
+		case id := <-removed:
+			assert.Equal(t, agentDto.ID, id)
+		default:
+			t.Fatal("StopAll returned before the launch files were removed")
+		}
+	})
+}
+
+func TestAgentUseCase_LaunchFilesAreRemovedWhenALaunchFails(t *testing.T) {
+	t.Run("The program cannot start (Developer's agent)", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.proxy.On("Start", mock.Anything).Return(nil, ErrCannotStart)
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "nope"})
+
+		require.ErrorIs(t, err, ErrCannotStart)
+		fixture.preparer.AssertNumberOfCalls(t, "Release", 1)
+	})
+	t.Run("The record cannot be stored", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		process.On("Signal", ProcessSignalKill).Run(func(mock.Arguments) { process.end() }).Return(nil)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+		fixture.repository.On("Create", mock.Anything, mock.Anything).Return(errStorage)
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "r1"})
+
+		require.ErrorIs(t, err, errStorage)
+		fixture.preparer.AssertNumberOfCalls(t, "Release", 1)
+	})
+	t.Run("A queued Sub-agent whose program cannot start", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		_, failing, process := startQueued(t, fixture)
+		fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool { return spec.Command == "h2" })).Return(nil, ErrCannotStart).Once()
+
+		process.end()
+
+		for range 2 { // the first agent's exit, then the failed start
+			fixture.nextUpdate(t)
+		}
+		fixture.preparer.AssertCalled(t, "Release", mock.Anything, failing.ID)
+	})
+	t.Run("A launch that works leaves the files for the agent to use", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		defer process.end()
+
+		started := fixture.startAgent(t, "r1", process, false)
+
+		fixture.preparer.AssertNotCalled(t, "Release", mock.Anything, started.ID)
+	})
+}
+
+func TestAgentUseCase_ThePlaceIsFreedWhenTheProgramEndsNotWhenItsOutputDries(t *testing.T) {
+	fixture := newFixtureWithCap(t, 1)
+	_, queued, runningProcess := startQueued(t, fixture)
+	next := newScriptedProcess(0)
+	defer fixture.finish(next)
+	started := make(chan struct{})
+	fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool { return spec.Command == "h2" })).
+		Run(func(mock.Arguments) { close(started) }).Return(next, nil).Once()
+
+	runningProcess.endProgram() // a helper still holds the terminal: its output stays open
+
+	select {
+	case <-started:
+	case <-time.After(drainWindow / 2):
+		t.Fatalf("the queued agent %s did not start while the old output was still open", queued.ID)
+	}
+	runningProcess.endOutput()
+}
+
+func TestAgentUseCase_StoppingAnAgentThatLeavesTheLineAtThatMoment(t *testing.T) {
+	fixture := newFixtureWithCap(t, 1)
+	_, queued, runningProcess := startQueued(t, fixture)
+	starting := newScriptedProcess(0)
+	starting.endsOn(ProcessSignalTerminate)
+	starting.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+	releaseStart := make(chan struct{})
+	inStart := make(chan struct{})
+	fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool { return spec.Command == "h2" })).Run(func(mock.Arguments) {
+		close(inStart)
+		<-releaseStart
+	}).Return(starting, nil).Once()
+	fixture.repository.On("FindByID", mock.Anything, queued.ID).Return(&Agent{ID: queued.ID, ProjectID: "p1", Status: "queued"}, nil).Times(50) // while it is starting
+	fixture.repository.On("FindByID", mock.Anything, queued.ID).Return(&Agent{ID: queued.ID, ProjectID: "p1", Status: "exited", ExitReason: "stopped"}, nil)
+	runningProcess.end()
+	<-inStart // h2 has left the line and its program is being started
+
+	stopped := make(chan AgentDto, 1)
+	go func() {
+		dto, err := fixture.useCase.Stop(context.Background(), queued.ID)
+		assert.NoError(t, err)
+		stopped <- dto
+	}()
+	time.Sleep(20 * time.Millisecond)
+	close(releaseStart)
+
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop was lost")
+	}
+	starting.AssertCalled(t, "Signal", ProcessSignalTerminate)
+}
+
+func TestAgentUseCase_NothingIsQueuedOnceTheDaemonIsStopping(t *testing.T) {
+	fixture := newFixtureWithCap(t, 1)
+	process := newScriptedProcess(0)
+	process.endsOn(ProcessSignalTerminate)
+	process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+	fixture.startAgent(t, "r1", process, true)
+	fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
+	fixture.projects.ExpectedCalls = nil
+	stopBegun := make(chan struct{})
+	fixture.projects.On("Get", mock.Anything, "p1").Run(func(mock.Arguments) {
+		go func() {
+			close(stopBegun)
+			fixture.useCase.StopAll(context.Background())
+		}()
+		<-stopBegun
+		time.Sleep(50 * time.Millisecond) // StopAll has set its flag and drained the lines, and now waits for this start
+	}).Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil)
+
+	_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "h2", QueueWhenFull: true})
+
+	assert.ErrorIs(t, err, ErrDaemonStopping)
+	fixture.repository.AssertNumberOfCalls(t, "Create", 1) // only the first agent was ever recorded
 }

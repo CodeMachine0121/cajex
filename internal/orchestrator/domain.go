@@ -444,15 +444,6 @@ func NewMessageRateDomain(limit int) *MessageRateDomain {
 	return &MessageRateDomain{limit: limit, projects: map[string]*projectMessageWindow{}}
 }
 
-func (r *MessageRateDomain) window(projectID string) *projectMessageWindow {
-	window, found := r.projects[projectID]
-	if !found {
-		window = &projectMessageWindow{}
-		r.projects[projectID] = window
-	}
-	return window
-}
-
 // Limit is the most messages a project may send per minute; 0 means no limit.
 func (r *MessageRateDomain) Limit() int {
 	return r.limit
@@ -466,7 +457,11 @@ func (r *MessageRateDomain) Allow(projectID string, now time.Time) bool {
 	if r.limit == 0 {
 		return true
 	}
-	window := r.window(projectID)
+	window, found := r.projects[projectID]
+	if !found {
+		window = &projectMessageWindow{}
+		r.projects[projectID] = window
+	}
 	cutoff := now.Add(-messageRateWindow)
 	window.sentAt = slices.DeleteFunc(window.sentAt, func(sentAt time.Time) bool { return !sentAt.After(cutoff) })
 	if len(window.sentAt) < r.limit {
@@ -479,6 +474,17 @@ func (r *MessageRateDomain) Allow(projectID string, now time.Time) bool {
 	window.warning.RefusedCount++
 	window.warning.LastRefusedAt = now
 	return false
+}
+
+// Withdraw takes back the slot Allow counted for a message sent at sentAt, for a message that was not delivered after all.
+func (r *MessageRateDomain) Withdraw(projectID string, sentAt time.Time) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if window, found := r.projects[projectID]; found {
+		if index := slices.IndexFunc(window.sentAt, sentAt.Equal); index >= 0 {
+			window.sentAt = slices.Delete(window.sentAt, index, index+1)
+		}
+	}
 }
 
 // Warning returns the project's warning, if it carries one.
