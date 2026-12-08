@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"sort"
 )
 
@@ -83,11 +84,29 @@ func (w *WorkspaceDomain) SelectedProject() (ProjectDto, bool) {
 	return ProjectDto{}, false
 }
 
-// LiveAgentCount counts the project's agents that have not exited.
+// IsFrozen reports whether the project is frozen.
+func (w *WorkspaceDomain) IsFrozen(projectID string) bool {
+	return slices.Contains(w.snapshot.FrozenProjectIDs, projectID)
+}
+
+// Warning is the project's rate-limit warning, if it carries one.
+func (w *WorkspaceDomain) Warning(projectID string) (RateLimitWarningDto, bool) {
+	for _, warning := range w.snapshot.Warnings {
+		if warning.ProjectID == projectID {
+			return warning, true
+		}
+	}
+	return RateLimitWarningDto{}, false
+}
+
+// Warnings lists every flagged project's warning.
+func (w *WorkspaceDomain) Warnings() []RateLimitWarningDto { return w.snapshot.Warnings }
+
+// LiveAgentCount counts the project's agents that have not exited and are not waiting in the Spawn Queue.
 func (w *WorkspaceDomain) LiveAgentCount(projectID string) int {
 	count := 0
 	for _, agent := range w.snapshot.Agents {
-		if agent.ProjectID == projectID && agent.Status != AgentStatusExited {
+		if agent.ProjectID == projectID && agent.Status != AgentStatusExited && agent.Status != AgentStatusQueued {
 			count++
 		}
 	}

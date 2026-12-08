@@ -32,13 +32,19 @@ type useCaseFixture struct {
 
 func newUseCaseFixture(t *testing.T) *useCaseFixture {
 	t.Helper()
+	return newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{})
+}
+
+// newUseCaseFixtureWithLimits is newUseCaseFixture for a daemon started with the given guardrail limits.
+func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCaseFixture {
+	t.Helper()
 	fixture := &useCaseFixture{
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeManager), agents: new(MockAgentRunner),
 		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
 	}
 	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.agents,
 		fixture.messages, fixture.links, NewSpawnSettingsDomain("/tmp/fake-agent", "", "--permission-mode acceptEdits", ""),
-		func() time.Time { return now })
+		limits, func() time.Time { return now })
 	return fixture
 }
 
@@ -89,7 +95,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 		return agent.StartAgentDto{
 			ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
 			Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "add login"},
-			ParentAgentID: parent, SpawnDepth: depth,
+			ParentAgentID: parent, SpawnDepth: depth, QueueWhenFull: true,
 		}
 	}
 	forcedRemoval := worktree.RemoveWorktreeDto{WorktreeID: "wt-1", Force: true}
@@ -539,4 +545,203 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 			fixture.assertExpectations(t)
 		})
 	}
+}
+
+func TestOrchestratorUseCase_SpawnAgent_DepthLimit(t *testing.T) {
+	input := SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login"}
+	tests := []struct {
+		name          string
+		limits        GuardrailLimitsVo
+		caller        AgentTokenClaimsVo
+		input         SpawnAgentDto
+		expectedError string
+	}{
+		{
+			name: "A depth-2 agent is refused before anything is created", limits: GuardrailLimitsVo{MaxSpawnDepth: 2},
+			caller: AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h2", SpawnDepth: 2}, input: input,
+			expectedError: "spawn depth limit reached: max 2, finish the task yourself instead of spawning another agent",
+		},
+		{
+			name: "The depth check comes before the spawn details are checked", limits: GuardrailLimitsVo{MaxSpawnDepth: 2},
+			caller: AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h2", SpawnDepth: 2}, input: SpawnAgentDto{Name: "x", Role: "wizard", TaskPrompt: "t"},
+			expectedError: "spawn depth limit reached: max 2, finish the task yourself instead of spawning another agent",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixtureWithLimits(t, tt.limits)
+
+			_, err := fixture.useCase.SpawnAgent(context.Background(), tt.caller, tt.input)
+
+			assert.ErrorIs(t, err, ErrSpawnDepthLimit)
+			assert.EqualError(t, err, tt.expectedError)
+			fixture.assertExpectations(t) // no mock was told to expect a call: no project, worktree or agent was touched
+		})
+	}
+}
+
+func TestOrchestratorUseCase_SpawnAgent_QueuedSubAgentKeepsItsWorktree(t *testing.T) {
+	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MaxSpawnDepth: 2})
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+	fixture.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+	fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-1", Branch: "cajex/h2", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
+	fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool { return dto.QueueWhenFull })).
+		Return(agent.AgentDto{ID: "a-h2", Name: "H2", Role: "coder", Status: agent.AgentStatusQueued, QueuePosition: 1, ParentAgentID: "r1", SpawnDepth: 1}, nil)
+	fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+
+	spawned, err := fixture.useCase.SpawnAgent(context.Background(), caller, SpawnAgentDto{Name: "H2", Role: "coder", TaskPrompt: "t"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "queued", spawned.Status)
+	assert.Equal(t, 1, spawned.QueuePosition)
+	fixture.assertExpectations(t)
+}
+
+func TestOrchestratorUseCase_SpawnAgent_FrozenProjectLeavesNothingBehind(t *testing.T) {
+	fixture := newUseCaseFixture(t)
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+	fixture.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+	fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
+	fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{}, agent.ErrProjectFrozen)
+	fixture.worktrees.On("Remove", mock.Anything, worktree.RemoveWorktreeDto{WorktreeID: "wt-1", Force: true}).Return(nil)
+
+	_, err := fixture.useCase.SpawnAgent(context.Background(), caller, SpawnAgentDto{Name: "H2", Role: "coder", TaskPrompt: "t"})
+
+	assert.ErrorIs(t, err, agent.ErrProjectFrozen)
+	fixture.assertExpectations(t)
+}
+
+func TestOrchestratorUseCase_SendMessage_RateLimit(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MessageRatePerMinute: 2})
+	fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "R1"}, nil)
+	fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1"}, nil)
+	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil).Twice()
+	for range 2 {
+		_, err := fixture.useCase.SendMessage(context.Background(), caller, "h1", "hello")
+		require.NoError(t, err)
+	}
+
+	_, err := fixture.useCase.SendMessage(context.Background(), caller, "h1", "hello again")
+
+	assert.ErrorIs(t, err, ErrMessageRateLimit)
+	assert.EqualError(t, err, "message rate limit reached: 2 per minute in this project, stop sending messages and wait for the developer")
+	fixture.messages.AssertNumberOfCalls(t, "Create", 2)
+	warnings := fixture.useCase.RateLimitWarnings()
+	assert.Equal(t, []RateLimitWarningDto{{ProjectID: "p1", RefusedCount: 1, LastRefusedAt: now, LimitPerMinute: 2}}, warnings)
+
+	other := AgentTokenClaimsVo{ProjectID: "p2", AgentID: "b1"}
+	fixture.agents.On("Get", mock.Anything, "b1").Return(agent.AgentDto{ID: "b1", ProjectID: "p2", Name: "B1"}, nil)
+	fixture.agents.On("Get", mock.Anything, "b2").Return(agent.AgentDto{ID: "b2", ProjectID: "p2", Name: "B2"}, nil)
+	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
+	_, err = fixture.useCase.SendMessage(context.Background(), other, "b2", "hi")
+	assert.NoError(t, err, "the limit is per project")
+}
+
+func TestOrchestratorUseCase_ReportResult_IsNeverMetered(t *testing.T) {
+	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MessageRatePerMinute: 1})
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1"}
+	fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1", ParentAgentID: "r1"}, nil)
+	fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "R1"}, nil)
+	fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
+	_, err := fixture.useCase.SendMessage(context.Background(), caller, "r1", "one")
+	require.NoError(t, err)
+	_, err = fixture.useCase.SendMessage(context.Background(), caller, "r1", "two")
+	require.ErrorIs(t, err, ErrMessageRateLimit)
+
+	_, err = fixture.useCase.ReportResult(context.Background(), caller, "login done")
+
+	assert.NoError(t, err)
+}
+
+func TestOrchestratorUseCase_ListProjectMessages(t *testing.T) {
+	read := now.Add(time.Minute)
+	records := []Message{
+		{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1", Kind: "message", Body: "use JWT", CreatedAt: now},
+		{ID: "m2", ProjectID: "p1", SenderAgentID: "h1", SenderName: "H1", RecipientAgentID: "r1", Kind: "result_report", Body: "login done", CreatedAt: now.Add(time.Second), ReadAt: &read},
+	}
+	tests := []struct {
+		name          string
+		setup         func(f *useCaseFixture)
+		expectedError error
+		expectedNames []string
+		expectedWarn  bool
+	}{
+		{
+			name: "Success: oldest first with recipient names, nothing marked read",
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1"}, nil)
+				f.messages.On("ListByProject", mock.Anything, "p1", 50).Return(records, nil)
+				f.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1"}, {ID: "h1", Name: "H1"}}, nil)
+			},
+			expectedNames: []string{"H1", "R1"},
+		},
+		{
+			name: "Success: a recipient that is gone has an empty name and a flagged project shows its warning",
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1"}, nil)
+				f.messages.On("ListByProject", mock.Anything, "p1", 50).Return(records[:1], nil)
+				f.agents.On("List", mock.Anything, "p1").Return(nil, nil)
+				f.useCase.rate = NewMessageRateDomain(1)
+				f.useCase.rate.Allow("p1", now)
+				f.useCase.rate.Allow("p1", now)
+			},
+			expectedNames: []string{""},
+			expectedWarn:  true,
+		},
+		{name: "Fail: unknown project", setup: func(f *useCaseFixture) {
+			f.projects.On("Get", mock.Anything, "shop").Return(nil, project.ErrProjectNotFound)
+		}, expectedError: project.ErrProjectNotFound},
+		{name: "Fail: messages cannot be read", setup: func(f *useCaseFixture) {
+			f.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1"}, nil)
+			f.messages.On("ListByProject", mock.Anything, "p1", 50).Return(nil, errBoom)
+		}, expectedError: errBoom},
+		{name: "Fail: agents cannot be listed", setup: func(f *useCaseFixture) {
+			f.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1"}, nil)
+			f.messages.On("ListByProject", mock.Anything, "p1", 50).Return(records, nil)
+			f.agents.On("List", mock.Anything, "p1").Return(nil, errBoom)
+		}, expectedError: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.setup(fixture)
+
+			listed, err := fixture.useCase.ListProjectMessages(context.Background(), "shop", 50)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			names := []string{}
+			for _, message := range listed.Messages {
+				names = append(names, message.RecipientName)
+			}
+			assert.Equal(t, tt.expectedNames, names)
+			assert.Equal(t, "p1", listed.ProjectID)
+			assert.Equal(t, tt.expectedWarn, listed.Warning != nil)
+			if len(listed.Messages) == 2 {
+				assert.False(t, listed.Messages[0].Read)
+				assert.True(t, listed.Messages[1].Read)
+				assert.Equal(t, MessageKindResultReport, listed.Messages[1].Kind)
+			}
+		})
+	}
+}
+
+func TestOrchestratorUseCase_ClearRateLimitWarning(t *testing.T) {
+	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MessageRatePerMinute: 1})
+	fixture.useCase.rate.Allow("p1", now)
+	fixture.useCase.rate.Allow("p1", now)
+	fixture.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1"}, nil)
+	fixture.projects.On("Get", mock.Anything, "ghost").Return(nil, project.ErrProjectNotFound)
+
+	require.NoError(t, fixture.useCase.ClearRateLimitWarning(context.Background(), "shop"))
+	assert.Empty(t, fixture.useCase.RateLimitWarnings())
+	assert.NoError(t, fixture.useCase.ClearRateLimitWarning(context.Background(), "shop"), "clearing nothing is fine")
+	assert.ErrorIs(t, fixture.useCase.ClearRateLimitWarning(context.Background(), "ghost"), project.ErrProjectNotFound)
 }

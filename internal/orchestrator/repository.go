@@ -15,6 +15,8 @@ type IMessageRepository interface {
 	// TakeUnread returns, in one transaction, the recipient's unread messages of that project oldest first and marks
 	// them read at readAt.
 	TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]Message, error)
+	// ListByProject returns the newest limit messages of the project, oldest first, without marking anything read.
+	ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error)
 }
 
 // IAgentWorktreeRepository stores which worktree each spawned agent works in.
@@ -31,6 +33,8 @@ type IPrivateFileProxy interface {
 	WriteFile(path string, content []byte) error
 	// ReadOrCreateSecret returns the secret kept at path, creating 32 random bytes (0600) when there is none.
 	ReadOrCreateSecret(path string) ([]byte, error)
+	// RemoveDirectory deletes the folder with everything in it; a missing folder is not an error.
+	RemoveDirectory(path string) error
 }
 
 // IProjectReader finds a project by identifier or name.

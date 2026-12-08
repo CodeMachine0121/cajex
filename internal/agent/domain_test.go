@@ -291,3 +291,163 @@ func TestAgentDomain_LineageAndProject(t *testing.T) {
 	assert.Equal(t, 1, restored.SpawnDepth)
 	assert.Equal(t, "coder", restored.Role)
 }
+
+func TestSpawnQueueDomain(t *testing.T) {
+	waiting := func(id string) *AgentDomain { return &AgentDomain{id: id, projectID: "shop"} }
+	t.Run("A project below its cap starts agents, a full one queues those that may wait", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(2)
+
+		first, err := queue.Admit("shop", true)
+		require.NoError(t, err)
+		second, _ := queue.Admit("shop", true)
+		third, _ := queue.Admit("shop", true)
+		own, _ := queue.Admit("shop", false)
+
+		assert.Equal(t, []Admission{AdmissionStart, AdmissionStart, AdmissionQueue, AdmissionStart}, []Admission{first, second, third, own})
+	})
+	t.Run("Another project is not held back by a full one", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		_, _ = queue.Admit("shop", true)
+
+		admission, err := queue.Admit("blog", true)
+
+		require.NoError(t, err)
+		assert.Equal(t, AdmissionStart, admission)
+	})
+	t.Run("A cap of 0 means no limit", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(0)
+		for range 5 {
+			admission, _ := queue.Admit("shop", true)
+			assert.Equal(t, AdmissionStart, admission)
+		}
+	})
+	t.Run("The line is first in first out and positions are 1-based", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		_, _ = queue.Admit("shop", true)
+
+		assert.Equal(t, 1, queue.Enqueue("shop", waiting("h2")))
+		assert.Equal(t, 2, queue.Enqueue("shop", waiting("h3")))
+		assert.Equal(t, 1, queue.Position("shop", "h2"))
+		assert.Equal(t, 2, queue.Position("shop", "h3"))
+		assert.Equal(t, 0, queue.Position("shop", "nobody"))
+		_, started := queue.NextToStart("shop")
+		assert.False(t, started, "no room while the live agent runs")
+
+		queue.Release("shop")
+		next, started := queue.NextToStart("shop")
+
+		require.True(t, started)
+		assert.Equal(t, "h2", next.ID())
+		assert.Equal(t, 1, queue.Position("shop", "h3"))
+		_, started = queue.NextToStart("shop")
+		assert.False(t, started, "the freed place is taken again")
+	})
+	t.Run("Removing a waiting agent closes the gap", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		queue.Enqueue("shop", waiting("h2"))
+		queue.Enqueue("shop", waiting("h3"))
+
+		assert.True(t, queue.Remove("shop", "h2"))
+		assert.False(t, queue.Remove("shop", "h2"))
+		assert.Equal(t, 1, queue.Position("shop", "h3"))
+	})
+	t.Run("Releasing never goes below zero", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		queue.Release("shop")
+
+		admission, _ := queue.Admit("shop", true)
+
+		assert.Equal(t, AdmissionStart, admission)
+		again, _ := queue.Admit("shop", true)
+		assert.Equal(t, AdmissionQueue, again)
+	})
+	t.Run("A frozen project admits nothing and starts nobody from its line; frozen agents still count as live", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		_, _ = queue.Admit("shop", true)
+		queue.Enqueue("shop", waiting("h2"))
+
+		queue.Freeze("shop")
+		_, err := queue.Admit("shop", false)
+		queue.Release("shop")
+		_, started := queue.NextToStart("shop")
+
+		assert.ErrorIs(t, err, ErrProjectFrozen)
+		assert.False(t, started)
+		assert.True(t, queue.IsFrozen("shop"))
+		assert.Equal(t, []string{"shop"}, queue.FrozenProjectIDs())
+
+		queue.Thaw("shop")
+		next, started := queue.NextToStart("shop")
+		assert.True(t, started)
+		assert.Equal(t, "h2", next.ID())
+		assert.Empty(t, queue.FrozenProjectIDs())
+	})
+	t.Run("Projects with agents are the ones with live or waiting agents, sorted", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		_, _ = queue.Admit("shop", true)
+		queue.Enqueue("blog", waiting("b"))
+		queue.Freeze("empty")
+
+		assert.Equal(t, []string{"blog", "shop"}, queue.ProjectIDsWithAgents())
+	})
+	t.Run("Draining empties every line and returns everyone waiting", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		queue.Enqueue("shop", waiting("h2"))
+		queue.Enqueue("blog", waiting("b"))
+
+		drained := queue.DrainAll()
+
+		ids := []string{}
+		for _, agent := range drained {
+			ids = append(ids, agent.ID())
+		}
+		assert.ElementsMatch(t, []string{"h2", "b"}, ids)
+		assert.Equal(t, 0, queue.Position("shop", "h2"))
+		assert.Empty(t, queue.DrainAll())
+	})
+}
+
+func TestAgentDomain_GuardrailStates(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	newAgent := func(t *testing.T) *AgentDomain {
+		agent, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, now)
+		require.NoError(t, err)
+		return agent
+	}
+	t.Run("An agent waits, runs, freezes and thaws", func(t *testing.T) {
+		agent := newAgent(t)
+		assert.Equal(t, "p1", agent.ProjectID())
+
+		agent.MarkQueued()
+		assert.True(t, agent.IsQueued())
+		agent.MarkRunning()
+		assert.False(t, agent.IsQueued())
+		agent.MarkFrozen()
+		assert.True(t, agent.IsFrozen())
+		agent.MarkThawed()
+		assert.False(t, agent.IsFrozen())
+		assert.Equal(t, AgentStatusRunning, agent.ToDto().Status)
+	})
+	t.Run("A waiting agent that is stopped ended without ever running", func(t *testing.T) {
+		agent := newAgent(t)
+		agent.MarkQueued()
+
+		agent.MarkStoppedWhileQueued(now)
+
+		dto := agent.ToDto()
+		assert.Equal(t, AgentStatusExited, dto.Status)
+		assert.Equal(t, ExitReasonStopped, dto.ExitReason)
+		assert.Nil(t, dto.ExitCode)
+		assert.Equal(t, &now, dto.ExitedAt)
+	})
+	t.Run("A waiting agent whose program cannot start ended as start failed", func(t *testing.T) {
+		agent := newAgent(t)
+		agent.MarkQueued()
+
+		agent.MarkStartFailed(now)
+
+		dto := agent.ToDto()
+		assert.Equal(t, ExitReasonStartFailed, dto.ExitReason)
+		assert.Nil(t, dto.ExitCode)
+	})
+}

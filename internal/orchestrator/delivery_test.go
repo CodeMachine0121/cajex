@@ -20,13 +20,14 @@ import (
 )
 
 type deliveryFixture struct {
-	client    orchestratorv1connect.OrchestratorServiceClient
-	token     string
-	projects  *MockProjectReader
-	worktrees *MockWorktreeManager
-	agents    *MockAgentRunner
-	messages  *MockMessageRepository
-	links     *MockAgentWorktreeRepository
+	client        orchestratorv1connect.OrchestratorServiceClient
+	messageClient orchestratorv1connect.MessageServiceClient
+	token         string
+	projects      *MockProjectReader
+	worktrees     *MockWorktreeManager
+	agents        *MockAgentRunner
+	messages      *MockMessageRepository
+	links         *MockAgentWorktreeRepository
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -41,10 +42,12 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	Register(mux, Deps{
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeManager: fixture.worktrees, AgentRunner: fixture.agents,
 		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, SpawnSettings: NewSpawnSettingsDomain("", "", "", ""),
+		Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	fixture.client = orchestratorv1connect.NewOrchestratorServiceClient(server.Client(), server.URL)
+	fixture.messageClient = orchestratorv1connect.NewMessageServiceClient(server.Client(), server.URL)
 	return fixture
 }
 

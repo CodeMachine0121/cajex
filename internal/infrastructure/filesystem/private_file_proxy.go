@@ -71,3 +71,11 @@ func (p *PrivateFileProxy) ReadOrCreateSecret(path string) ([]byte, error) {
 	}
 	return content, nil
 }
+
+// RemoveDirectory deletes the folder with everything in it; a missing folder is success.
+func (p *PrivateFileProxy) RemoveDirectory(path string) error {
+	if err := os.RemoveAll(path); err != nil {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	return nil
+}

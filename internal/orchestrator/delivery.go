@@ -24,6 +24,7 @@ type Deps struct {
 	MessageRepository       IMessageRepository
 	AgentWorktreeRepository IAgentWorktreeRepository
 	SpawnSettings           SpawnSettingsDomain
+	Limits                  GuardrailLimitsVo
 }
 
 // Handler serves the Connect-RPC orchestrator service; every call must carry an Agent Token.
@@ -49,6 +50,7 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 		BaseBranch:         d.BaseBranch,
 		WorkingDirectory:   d.WorkingDirectory,
 		CreatedAtUnixMilli: d.CreatedAt.UnixMilli(),
+		QueuePosition:      uint32(d.QueuePosition),
 	}
 }
 
@@ -162,11 +164,13 @@ func (h *Handler) ReportResult(ctx context.Context, request *connect.Request[orc
 	}), nil
 }
 
-// Register mounts the orchestrator service on the mux.
+// Register mounts the orchestrator service (for agents) and the message service (for the Developer) on the mux.
 func Register(mux *http.ServeMux, deps Deps) {
 	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeManager, deps.AgentRunner,
-		deps.MessageRepository, deps.AgentWorktreeRepository, deps.SpawnSettings, time.Now)
-	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase),
-		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
+		deps.MessageRepository, deps.AgentWorktreeRepository, deps.SpawnSettings, deps.Limits, time.Now)
+	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
+	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase), interceptors)
 	mux.Handle(path, handler)
+	messagePath, messageHandler := orchestratorv1connect.NewMessageServiceHandler(NewMessageHandler(useCase), interceptors)
+	mux.Handle(messagePath, messageHandler)
 }

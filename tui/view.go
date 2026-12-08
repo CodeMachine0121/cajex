@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -17,6 +18,7 @@ const (
 const (
 	hintRail       = "tab pane · a add · o open/close · s start · ctrl+k palette · q quit"
 	hintMiddle     = "tab pane · enter attach · x stop · m merge · ctrl+k palette · q quit"
+	hintGuardrails = "f freeze · F freeze all · v messages"
 	hintShort      = "ctrl+k palette · q quit"
 	previewEmpty   = "Select an agent to preview its output"
 	statusOnline   = "● daemon online · %d projects"
@@ -30,6 +32,8 @@ var statusBadges = map[AgentStatus]string{
 	AgentStatusStarting: "START",
 	AgentStatusRunning:  "RUN",
 	AgentStatusExited:   "EXIT",
+	AgentStatusQueued:   "QUEUE",
+	AgentStatusFrozen:   "FROZEN",
 }
 
 // size is the window size with a sane fallback before the first size message.
@@ -83,6 +87,9 @@ func (m *Model) renderBody(width, height int) []string {
 	}
 	middle := pane(middleTitle, m.middleLines(middleOuter-2), middleOuter, height, m.workspace.Focus() == FocusMiddle)
 	previewTitle, previewLines := m.previewContent()
+	if m.showMessages {
+		previewTitle, previewLines = m.messagesContent(previewOuter-2, height-2)
+	}
 	preview := pane(previewTitle, previewLines, previewOuter, height, false)
 
 	lines := make([]string, height)
@@ -109,6 +116,12 @@ func (m *Model) railLines(width int) []string {
 		count := styleMuted.Render(fmt.Sprint(live))
 		if live > 0 {
 			count = styleAmber.Render(fmt.Sprint(live))
+		}
+		if _, flagged := m.workspace.Warning(project.ProjectID); flagged {
+			count = styleRose.Render("!") + " " + count
+		}
+		if m.workspace.IsFrozen(project.ProjectID) {
+			count = styleCyan.Render("‖") + " " + count
 		}
 		isSelected := project.ProjectID == selected.ProjectID
 		lines = append(lines, spread(gutter(isSelected, focused)+marker+" "+rowText(project.Name, isSelected, focused), count+" ", width))
@@ -160,18 +173,61 @@ func (m *Model) previewContent() (string, []string) {
 	return fmt.Sprintf("Preview · %s · %s", agent.Name, statusBadges[agent.Status]), m.preview.Lines()
 }
 
+// messagesContent is the messages pane: the selected project's messages with the newest at the bottom.
+func (m *Model) messagesContent(width, height int) (string, []string) {
+	project, _ := m.workspace.SelectedProject()
+	title := fmt.Sprintf("Messages · %s · %d", project.Name, len(m.messages))
+	if len(m.messages) == 0 {
+		return title, []string{styleMuted.Render(" No messages")}
+	}
+	var lines []string
+	for _, message := range m.messages {
+		header := styleMuted.Render(time.UnixMilli(message.SentAtUnixMilli).Format("15:04:05")) + " " +
+			styleSecondary.Render(message.SenderName+" → "+message.RecipientName)
+		if message.IsReport {
+			header += " " + styleMuted.Render("report")
+		}
+		lines = append(lines, header)
+		for _, line := range message.BodyLines(width - 2) {
+			lines = append(lines, "  "+line)
+		}
+	}
+	return title, lines[max(len(lines)-height, 0):]
+}
+
+// warningText is the persistent rate-limit notice of the status bar, empty while no project is flagged.
+func (m *Model) warningText() string {
+	warnings := m.workspace.Warnings()
+	if len(warnings) == 0 {
+		return ""
+	}
+	name := warnings[0].ProjectID
+	for _, project := range m.workspace.Projects() {
+		if project.ProjectID == name {
+			name = project.Name
+		}
+	}
+	if len(warnings) > 1 {
+		return styleRose.Render(fmt.Sprintf("! rate limit hit in %s and %d more", name, len(warnings)-1))
+	}
+	return styleRose.Render(fmt.Sprintf("! rate limit hit in %s (%d refused) · c clear", name, warnings[0].RefusedCount))
+}
+
 func (m *Model) renderStatusBar(width int) string {
 	left := styleCyan.Render(fmt.Sprintf(statusOnline, len(m.workspace.Projects())))
 	if !m.loaded {
 		left = styleMuted.Render(statusPending)
 	}
 	message := ""
-	if m.status.text != "" {
+	switch warning := m.warningText(); {
+	case m.status.text != "":
 		message = " │ " + m.status.render()
+	case warning != "":
+		message = " │ " + warning
 	}
 	bar := " " + left + message
 
-	hints := []string{hintMiddle, hintShort}
+	hints := []string{hintMiddle, hintGuardrails, hintShort}
 	if m.workspace.Focus() == FocusRail {
 		hints[0] = hintRail
 	}
@@ -315,13 +371,18 @@ func rowText(text string, selected, focused bool) string {
 
 // agentBadge is the status word and, for an exited agent, the right-aligned exit code.
 func agentBadge(agent AgentDto) (badge, right string) {
-	word := fmt.Sprintf("%-5s", statusBadges[agent.Status])
+	word := fmt.Sprintf("%-6s", statusBadges[agent.Status])
 	badge = styleMuted.Render(word)
 	switch agent.Status {
 	case AgentStatusRunning:
 		badge = styleEmerald.Render(word)
 	case AgentStatusStarting:
 		badge = styleAmber.Render(word)
+	case AgentStatusQueued:
+		badge = styleAmber.Render(word)
+		right = styleMuted.Render(fmt.Sprintf("#%d", agent.QueuePosition)) + " "
+	case AgentStatusFrozen:
+		badge = styleCyan.Render(word)
 	}
 	if agent.ExitCode != nil {
 		codeStyle := styleMuted

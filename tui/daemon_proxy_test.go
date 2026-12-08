@@ -15,6 +15,8 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
@@ -85,9 +87,39 @@ func (m *mockWorktreeClient) ListWorktrees(ctx context.Context, request *connect
 	return response, args.Error(1)
 }
 
+type mockMessageClient struct {
+	mock.Mock
+	orchestratorv1connect.MessageServiceClient
+}
+
+func (m *mockMessageClient) ListRateLimitWarnings(ctx context.Context, _ *connect.Request[orchestratorv1.ListRateLimitWarningsRequest]) (*connect.Response[orchestratorv1.ListRateLimitWarningsResponse], error) {
+	args := m.Called(ctx)
+	response, _ := args.Get(0).(*connect.Response[orchestratorv1.ListRateLimitWarningsResponse])
+	return response, args.Error(1)
+}
+
+func (m *mockMessageClient) ListMessages(ctx context.Context, request *connect.Request[orchestratorv1.ListMessagesRequest]) (*connect.Response[orchestratorv1.ListMessagesResponse], error) {
+	args := m.Called(ctx, request.Msg.GetProject())
+	response, _ := args.Get(0).(*connect.Response[orchestratorv1.ListMessagesResponse])
+	return response, args.Error(1)
+}
+
+func (m *mockMessageClient) ClearRateLimitWarning(ctx context.Context, request *connect.Request[orchestratorv1.ClearRateLimitWarningRequest]) (*connect.Response[orchestratorv1.ClearRateLimitWarningResponse], error) {
+	return nil, m.Called(ctx, request.Msg.GetProject()).Error(0)
+}
+
+func (m *mockAgentClient) FreezeProjects(ctx context.Context, request *connect.Request[agentv1.FreezeProjectsRequest]) (*connect.Response[agentv1.FreezeProjectsResponse], error) {
+	return nil, m.Called(ctx, request.Msg).Error(0)
+}
+
+func (m *mockAgentClient) ThawProjects(ctx context.Context, request *connect.Request[agentv1.ThawProjectsRequest]) (*connect.Response[agentv1.ThawProjectsResponse], error) {
+	return nil, m.Called(ctx, request.Msg).Error(0)
+}
+
 func newProxyWithMocks() (*DaemonProxy, *mockProjectClient, *mockAgentClient, *mockWorktreeClient) {
-	projects, agents, worktrees := new(mockProjectClient), new(mockAgentClient), new(mockWorktreeClient)
-	return &DaemonProxy{projects: projects, agents: agents, worktrees: worktrees}, projects, agents, worktrees
+	projects, agents, worktrees, messages := new(mockProjectClient), new(mockAgentClient), new(mockWorktreeClient), new(mockMessageClient)
+	messages.On("ListRateLimitWarnings", mock.Anything).Return(connect.NewResponse(&orchestratorv1.ListRateLimitWarningsResponse{}), nil).Maybe()
+	return &DaemonProxy{projects: projects, agents: agents, worktrees: worktrees, messages: messages}, projects, agents, worktrees
 }
 
 func TestDaemonProxy_Snapshot(t *testing.T) {

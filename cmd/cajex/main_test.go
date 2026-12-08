@@ -19,6 +19,10 @@ func TestRun(t *testing.T) {
 		{name: "attach without an agent shows its usage", args: []string{"attach"}, expectedCode: 2, expectedStderr: []string{"usage: cajex attach"}},
 		{name: "unknown command shows the command list", args: []string{"frobnicate"}, expectedCode: 2, expectedStderr: []string{"daemon", "tui", "attach", "mcp", "inbox", "orchestrator"}},
 		{name: "no command shows the command list", args: nil, expectedCode: 2, expectedStderr: []string{"daemon", "tui", "attach", "mcp"}},
+		{name: "freeze without a target shows its usage", args: []string{"freeze"}, expectedCode: 2, expectedStderr: []string{"usage: cajex freeze"}},
+		{name: "thaw without a target shows its usage", args: []string{"thaw"}, expectedCode: 2, expectedStderr: []string{"usage: cajex freeze"}},
+		{name: "messages without a project shows its usage", args: []string{"messages"}, expectedCode: 2, expectedStderr: []string{"usage: cajex messages"}},
+		{name: "the command list names the guardrail commands", args: nil, expectedCode: 2, expectedStderr: []string{"freeze    freeze agents (kill switch)", "thaw      resume frozen agents", "messages  list a project's agent messages"}},
 		{name: "version prints the program version", args: []string{"version"}, expectedCode: 0, expectedStdout: "cajex dev\n"},
 		{name: "daemon with a bad flag is a usage error", args: []string{"daemon", "--nope"}, expectedCode: 2, expectedStderr: []string{"nope"}},
 	}

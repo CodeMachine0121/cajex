@@ -59,11 +59,14 @@ func (r *AgentRepository) FindAll(ctx context.Context, projectID string) ([]agen
 	return records, nil
 }
 
-// FindActive lists the agents recorded as starting or running.
+// FindActive lists the agents recorded as queued, starting, running or frozen.
 func (r *AgentRepository) FindActive(ctx context.Context) ([]agent.Agent, error) {
 	var records []agent.Agent
 	err := r.db.WithContext(ctx).
-		Where("status IN ?", []string{string(agent.AgentStatusStarting), string(agent.AgentStatusRunning)}).
+		Where("status IN ?", []string{
+			string(agent.AgentStatusQueued), string(agent.AgentStatusStarting),
+			string(agent.AgentStatusRunning), string(agent.AgentStatusFrozen),
+		}).
 		Find(&records).Error
 	return records, err
 }

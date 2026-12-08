@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
@@ -32,6 +34,7 @@ const (
 	maximumMessageBodyBytes = 64 << 10
 	messageIdentityBytes    = 6
 	messageIDPrefix         = "msg-"
+	messageRateWindow       = time.Minute
 )
 
 // Business errors of the orchestrator feature.
@@ -47,6 +50,8 @@ var (
 	ErrNoParent              = domainerror.New(domainerror.FailedPrecondition, "agent has no parent to report to")
 	ErrAgentWorktreeNotFound = domainerror.New(domainerror.NotFound, "agent has no worktree")
 	ErrSecretTooShort        = domainerror.New(domainerror.InvalidArgument, "agent token secret is too short")
+	ErrSpawnDepthLimit       = domainerror.New(domainerror.ResourceExhausted, "spawn depth limit reached")
+	ErrMessageRateLimit      = domainerror.New(domainerror.ResourceExhausted, "message rate limit reached")
 )
 
 // AgentTokenClaimsVo is what a verified Agent Token says: whose agent it is and until when it counts.
@@ -226,6 +231,7 @@ func (p SpawnPlanDomain) AgentRequest(settings SpawnSettingsDomain, checkoutPath
 		Arguments:        append(settings.Arguments(), p.task),
 		ParentAgentID:    p.caller.AgentID,
 		SpawnDepth:       p.caller.SpawnDepth + 1,
+		QueueWhenFull:    true,
 	}
 }
 
@@ -247,6 +253,7 @@ func (t TeamMemberDomain) ToDto() TeamAgentDto {
 		Name:             t.member.Name,
 		Role:             t.member.Role,
 		Status:           string(t.member.Status),
+		QueuePosition:    t.member.QueuePosition,
 		ParentAgentID:    t.member.ParentAgentID,
 		SpawnDepth:       t.member.SpawnDepth,
 		WorkingDirectory: t.member.WorkingDirectory,
@@ -399,4 +406,111 @@ func (c ClaudeLaunchFilesDomain) Settings() []byte {
 	}}}}
 	content, _ := json.Marshal(claudeSettings{Hooks: map[string][]claudeHookGroup{"UserPromptSubmit": hook, "Stop": hook}})
 	return content
+}
+
+// SpawnDepthLimitDomain is the rule that agents may only spawn down to a fixed depth.
+type SpawnDepthLimitDomain struct {
+	maximum int
+}
+
+// NewSpawnDepthLimitDomain creates the rule; maximum is the deepest Spawn Depth an agent may have, 0 for no limit.
+func NewSpawnDepthLimitDomain(maximum int) SpawnDepthLimitDomain {
+	return SpawnDepthLimitDomain{maximum: maximum}
+}
+
+// Check refuses a spawn by an agent at callerDepth when the new Sub-agent would be deeper than the maximum.
+func (d SpawnDepthLimitDomain) Check(callerDepth int) error {
+	if d.maximum > 0 && callerDepth+1 > d.maximum {
+		return ErrSpawnDepthLimit.WithDetail(fmt.Sprintf("max %d, finish the task yourself instead of spawning another agent", d.maximum))
+	}
+	return nil
+}
+
+type projectMessageWindow struct {
+	sentAt  []time.Time
+	warning *RateLimitWarningDto
+}
+
+// MessageRateDomain counts the messages each project's agents sent in the last minute and remembers which projects
+// hit the limit. It is safe for concurrent use.
+type MessageRateDomain struct {
+	mutex    sync.Mutex
+	limit    int
+	projects map[string]*projectMessageWindow
+}
+
+// NewMessageRateDomain creates the counter; limit is the most messages a project may send per minute, 0 for no limit.
+func NewMessageRateDomain(limit int) *MessageRateDomain {
+	return &MessageRateDomain{limit: limit, projects: map[string]*projectMessageWindow{}}
+}
+
+func (r *MessageRateDomain) window(projectID string) *projectMessageWindow {
+	window, found := r.projects[projectID]
+	if !found {
+		window = &projectMessageWindow{}
+		r.projects[projectID] = window
+	}
+	return window
+}
+
+// Limit is the most messages a project may send per minute; 0 means no limit.
+func (r *MessageRateDomain) Limit() int {
+	return r.limit
+}
+
+// Allow counts one message of the project sent at now and reports whether it may be delivered. A refused message is
+// not counted; it raises the project's warning instead.
+func (r *MessageRateDomain) Allow(projectID string, now time.Time) bool {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if r.limit == 0 {
+		return true
+	}
+	window := r.window(projectID)
+	cutoff := now.Add(-messageRateWindow)
+	window.sentAt = slices.DeleteFunc(window.sentAt, func(sentAt time.Time) bool { return !sentAt.After(cutoff) })
+	if len(window.sentAt) < r.limit {
+		window.sentAt = append(window.sentAt, now)
+		return true
+	}
+	if window.warning == nil {
+		window.warning = &RateLimitWarningDto{ProjectID: projectID, LimitPerMinute: r.limit}
+	}
+	window.warning.RefusedCount++
+	window.warning.LastRefusedAt = now
+	return false
+}
+
+// Warning returns the project's warning, if it carries one.
+func (r *MessageRateDomain) Warning(projectID string) (RateLimitWarningDto, bool) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	window, found := r.projects[projectID]
+	if !found || window.warning == nil {
+		return RateLimitWarningDto{}, false
+	}
+	return *window.warning, true
+}
+
+// Warnings lists every project's warning, sorted by project.
+func (r *MessageRateDomain) Warnings() []RateLimitWarningDto {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	warnings := []RateLimitWarningDto{}
+	for _, window := range r.projects {
+		if window.warning != nil {
+			warnings = append(warnings, *window.warning)
+		}
+	}
+	slices.SortFunc(warnings, func(left, right RateLimitWarningDto) int { return strings.Compare(left.ProjectID, right.ProjectID) })
+	return warnings
+}
+
+// Clear removes the project's warning; the messages already counted stay counted.
+func (r *MessageRateDomain) Clear(projectID string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if window, found := r.projects[projectID]; found {
+		window.warning = nil
+	}
 }

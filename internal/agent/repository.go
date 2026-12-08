@@ -14,7 +14,7 @@ type IAgentRepository interface {
 	FindByID(ctx context.Context, id string) (*Agent, error)
 	// FindAll lists agents oldest first; an empty projectID lists every project.
 	FindAll(ctx context.Context, projectID string) ([]Agent, error)
-	// FindActive lists the agents recorded as starting or running.
+	// FindActive lists the agents recorded as queued, starting, running or frozen.
 	FindActive(ctx context.Context) ([]Agent, error)
 }
 
@@ -26,6 +26,10 @@ const (
 	ProcessSignalTerminate ProcessSignal = iota + 1
 	// ProcessSignalKill forces the process group to end.
 	ProcessSignalKill
+	// ProcessSignalPause freezes the whole process group in place.
+	ProcessSignalPause
+	// ProcessSignalResume lets a paused process group run again.
+	ProcessSignalResume
 )
 
 // IProcessProxy starts programs in their own terminal and session.
@@ -58,4 +62,6 @@ type IProjectReader interface {
 // IAgentLaunchPreparer decides what an agent gets on top of what its starter asked for (its token, its tool set-up).
 type IAgentLaunchPreparer interface {
 	Prepare(ctx context.Context, dto LaunchDto) (LaunchAdditionsDto, error)
+	// Release removes whatever Prepare made for the agent once it has ended.
+	Release(ctx context.Context, agentID string) error
 }

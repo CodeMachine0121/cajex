@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -52,4 +53,13 @@ func (p *AgentLaunchPreparer) Prepare(_ context.Context, dto agent.LaunchDto) (a
 	}
 	additions.Arguments = []string{"--mcp-config", mcpConfigPath, "--settings", settingsPath}
 	return additions, nil
+}
+
+// Release removes the folder holding the agent's launch files. An identifier that is not a single folder name is
+// refused so a bad id can never reach outside the agent files folder.
+func (p *AgentLaunchPreparer) Release(_ context.Context, agentID string) error {
+	if agentID == "" || agentID == "." || agentID == ".." || filepath.Base(agentID) != agentID {
+		return fmt.Errorf("refuse to remove launch files of agent %q", agentID)
+	}
+	return p.files.RemoveDirectory(filepath.Join(p.settings.AgentFilesDirectory, agentID))
 }

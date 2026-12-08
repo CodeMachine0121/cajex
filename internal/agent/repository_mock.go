@@ -110,3 +110,7 @@ func (m *MockAgentLaunchPreparer) Prepare(ctx context.Context, dto LaunchDto) (L
 	additions, _ := args.Get(0).(LaunchAdditionsDto)
 	return additions, args.Error(1)
 }
+
+func (m *MockAgentLaunchPreparer) Release(ctx context.Context, agentID string) error {
+	return m.Called(ctx, agentID).Error(0)
+}

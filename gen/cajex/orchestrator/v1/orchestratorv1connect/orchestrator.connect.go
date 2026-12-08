@@ -23,6 +23,8 @@ const _ = connect.IsAtLeastVersion1_13_0
 const (
 	// OrchestratorServiceName is the fully-qualified name of the OrchestratorService service.
 	OrchestratorServiceName = "cajex.orchestrator.v1.OrchestratorService"
+	// MessageServiceName is the fully-qualified name of the MessageService service.
+	MessageServiceName = "cajex.orchestrator.v1.MessageService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -48,6 +50,15 @@ const (
 	// OrchestratorServiceReportResultProcedure is the fully-qualified name of the OrchestratorService's
 	// ReportResult RPC.
 	OrchestratorServiceReportResultProcedure = "/cajex.orchestrator.v1.OrchestratorService/ReportResult"
+	// MessageServiceListMessagesProcedure is the fully-qualified name of the MessageService's
+	// ListMessages RPC.
+	MessageServiceListMessagesProcedure = "/cajex.orchestrator.v1.MessageService/ListMessages"
+	// MessageServiceListRateLimitWarningsProcedure is the fully-qualified name of the MessageService's
+	// ListRateLimitWarnings RPC.
+	MessageServiceListRateLimitWarningsProcedure = "/cajex.orchestrator.v1.MessageService/ListRateLimitWarnings"
+	// MessageServiceClearRateLimitWarningProcedure is the fully-qualified name of the MessageService's
+	// ClearRateLimitWarning RPC.
+	MessageServiceClearRateLimitWarningProcedure = "/cajex.orchestrator.v1.MessageService/ClearRateLimitWarning"
 )
 
 // OrchestratorServiceClient is a client for the cajex.orchestrator.v1.OrchestratorService service.
@@ -223,4 +234,126 @@ func (UnimplementedOrchestratorServiceHandler) ReadInbox(context.Context, *conne
 
 func (UnimplementedOrchestratorServiceHandler) ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.ReportResult is not implemented"))
+}
+
+// MessageServiceClient is a client for the cajex.orchestrator.v1.MessageService service.
+type MessageServiceClient interface {
+	ListMessages(context.Context, *connect.Request[v1.ListMessagesRequest]) (*connect.Response[v1.ListMessagesResponse], error)
+	ListRateLimitWarnings(context.Context, *connect.Request[v1.ListRateLimitWarningsRequest]) (*connect.Response[v1.ListRateLimitWarningsResponse], error)
+	ClearRateLimitWarning(context.Context, *connect.Request[v1.ClearRateLimitWarningRequest]) (*connect.Response[v1.ClearRateLimitWarningResponse], error)
+}
+
+// NewMessageServiceClient constructs a client for the cajex.orchestrator.v1.MessageService service.
+// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
+// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewMessageServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) MessageServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	messageServiceMethods := v1.File_cajex_orchestrator_v1_orchestrator_proto.Services().ByName("MessageService").Methods()
+	return &messageServiceClient{
+		listMessages: connect.NewClient[v1.ListMessagesRequest, v1.ListMessagesResponse](
+			httpClient,
+			baseURL+MessageServiceListMessagesProcedure,
+			connect.WithSchema(messageServiceMethods.ByName("ListMessages")),
+			connect.WithClientOptions(opts...),
+		),
+		listRateLimitWarnings: connect.NewClient[v1.ListRateLimitWarningsRequest, v1.ListRateLimitWarningsResponse](
+			httpClient,
+			baseURL+MessageServiceListRateLimitWarningsProcedure,
+			connect.WithSchema(messageServiceMethods.ByName("ListRateLimitWarnings")),
+			connect.WithClientOptions(opts...),
+		),
+		clearRateLimitWarning: connect.NewClient[v1.ClearRateLimitWarningRequest, v1.ClearRateLimitWarningResponse](
+			httpClient,
+			baseURL+MessageServiceClearRateLimitWarningProcedure,
+			connect.WithSchema(messageServiceMethods.ByName("ClearRateLimitWarning")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// messageServiceClient implements MessageServiceClient.
+type messageServiceClient struct {
+	listMessages          *connect.Client[v1.ListMessagesRequest, v1.ListMessagesResponse]
+	listRateLimitWarnings *connect.Client[v1.ListRateLimitWarningsRequest, v1.ListRateLimitWarningsResponse]
+	clearRateLimitWarning *connect.Client[v1.ClearRateLimitWarningRequest, v1.ClearRateLimitWarningResponse]
+}
+
+// ListMessages calls cajex.orchestrator.v1.MessageService.ListMessages.
+func (c *messageServiceClient) ListMessages(ctx context.Context, req *connect.Request[v1.ListMessagesRequest]) (*connect.Response[v1.ListMessagesResponse], error) {
+	return c.listMessages.CallUnary(ctx, req)
+}
+
+// ListRateLimitWarnings calls cajex.orchestrator.v1.MessageService.ListRateLimitWarnings.
+func (c *messageServiceClient) ListRateLimitWarnings(ctx context.Context, req *connect.Request[v1.ListRateLimitWarningsRequest]) (*connect.Response[v1.ListRateLimitWarningsResponse], error) {
+	return c.listRateLimitWarnings.CallUnary(ctx, req)
+}
+
+// ClearRateLimitWarning calls cajex.orchestrator.v1.MessageService.ClearRateLimitWarning.
+func (c *messageServiceClient) ClearRateLimitWarning(ctx context.Context, req *connect.Request[v1.ClearRateLimitWarningRequest]) (*connect.Response[v1.ClearRateLimitWarningResponse], error) {
+	return c.clearRateLimitWarning.CallUnary(ctx, req)
+}
+
+// MessageServiceHandler is an implementation of the cajex.orchestrator.v1.MessageService service.
+type MessageServiceHandler interface {
+	ListMessages(context.Context, *connect.Request[v1.ListMessagesRequest]) (*connect.Response[v1.ListMessagesResponse], error)
+	ListRateLimitWarnings(context.Context, *connect.Request[v1.ListRateLimitWarningsRequest]) (*connect.Response[v1.ListRateLimitWarningsResponse], error)
+	ClearRateLimitWarning(context.Context, *connect.Request[v1.ClearRateLimitWarningRequest]) (*connect.Response[v1.ClearRateLimitWarningResponse], error)
+}
+
+// NewMessageServiceHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewMessageServiceHandler(svc MessageServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	messageServiceMethods := v1.File_cajex_orchestrator_v1_orchestrator_proto.Services().ByName("MessageService").Methods()
+	messageServiceListMessagesHandler := connect.NewUnaryHandler(
+		MessageServiceListMessagesProcedure,
+		svc.ListMessages,
+		connect.WithSchema(messageServiceMethods.ByName("ListMessages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	messageServiceListRateLimitWarningsHandler := connect.NewUnaryHandler(
+		MessageServiceListRateLimitWarningsProcedure,
+		svc.ListRateLimitWarnings,
+		connect.WithSchema(messageServiceMethods.ByName("ListRateLimitWarnings")),
+		connect.WithHandlerOptions(opts...),
+	)
+	messageServiceClearRateLimitWarningHandler := connect.NewUnaryHandler(
+		MessageServiceClearRateLimitWarningProcedure,
+		svc.ClearRateLimitWarning,
+		connect.WithSchema(messageServiceMethods.ByName("ClearRateLimitWarning")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/cajex.orchestrator.v1.MessageService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case MessageServiceListMessagesProcedure:
+			messageServiceListMessagesHandler.ServeHTTP(w, r)
+		case MessageServiceListRateLimitWarningsProcedure:
+			messageServiceListRateLimitWarningsHandler.ServeHTTP(w, r)
+		case MessageServiceClearRateLimitWarningProcedure:
+			messageServiceClearRateLimitWarningHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedMessageServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedMessageServiceHandler struct{}
+
+func (UnimplementedMessageServiceHandler) ListMessages(context.Context, *connect.Request[v1.ListMessagesRequest]) (*connect.Response[v1.ListMessagesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.MessageService.ListMessages is not implemented"))
+}
+
+func (UnimplementedMessageServiceHandler) ListRateLimitWarnings(context.Context, *connect.Request[v1.ListRateLimitWarningsRequest]) (*connect.Response[v1.ListRateLimitWarningsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.MessageService.ListRateLimitWarnings is not implemented"))
+}
+
+func (UnimplementedMessageServiceHandler) ClearRateLimitWarning(context.Context, *connect.Request[v1.ClearRateLimitWarningRequest]) (*connect.Response[v1.ClearRateLimitWarningResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.MessageService.ClearRateLimitWarning is not implemented"))
 }

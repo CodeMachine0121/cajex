@@ -22,6 +22,9 @@ commands:
   inbox     show the calling agent's unread messages
   orchestrator  act as an agent: spawn, list, send, report
   project   manage registered projects
+  freeze    freeze agents (kill switch)
+  thaw      resume frozen agents
+  messages  list a project's agent messages
   version   print the version
 `
 
@@ -50,6 +53,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runInbox(args[1:], os.Stdin, stdout, stderr)
 	case "orchestrator":
 		return runOrchestrator(args[1:], stdout, stderr)
+	case "freeze":
+		return runFreeze(args[1:], stdout, stderr)
+	case "thaw":
+		return runThaw(args[1:], stdout, stderr)
+	case "messages":
+		return runMessages(args[1:], stdout, stderr)
 	case "tui":
 		return runTui(args[1:], stderr)
 	case "version":

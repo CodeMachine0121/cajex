@@ -58,6 +58,7 @@ type AgentUseCase struct {
 	preparer           IAgentLaunchPreparer
 	stopGracePeriod    time.Duration
 	scrollbackCapacity int
+	queue              *SpawnQueueDomain
 	mutex              sync.Mutex
 	running            map[string]*runningAgent
 	exitedScrollbacks  map[string]*ScrollbackDomain
@@ -67,8 +68,9 @@ type AgentUseCase struct {
 	inFlight sync.WaitGroup
 }
 
-// NewAgentUseCase creates the use case. stopGracePeriod is how long a polite stop waits before forcing the end.
-func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer, stopGracePeriod time.Duration, scrollbackCapacity int) *AgentUseCase {
+// NewAgentUseCase creates the use case. stopGracePeriod is how long a polite stop waits before forcing the end;
+// concurrencyCap is the most live agents a project may have (0 for no limit).
+func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
 	return &AgentUseCase{
 		repository:         repository,
 		proxy:              proxy,
@@ -76,12 +78,14 @@ func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects 
 		preparer:           preparer,
 		stopGracePeriod:    stopGracePeriod,
 		scrollbackCapacity: scrollbackCapacity,
+		queue:              NewSpawnQueueDomain(concurrencyCap),
 		running:            map[string]*runningAgent{},
 		exitedScrollbacks:  map[string]*ScrollbackDomain{},
 	}
 }
 
-// Start runs the program as a new agent of a registered, open project. A failed start records nothing.
+// Start runs the program as a new agent of a registered, open project, or queues it when the project is full and the
+// caller allows waiting. A failed start records nothing.
 func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, error) {
 	domain, err := NewAgentDomain(dto, time.Now())
 	if err != nil {
@@ -104,18 +108,66 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		return AgentDto{}, ErrProjectNotOpen
 	}
 	domain.AssignProject(project.ProjectID)
+
+	u.mutex.Lock()
+	admission, err := u.queue.Admit(project.ProjectID, dto.QueueWhenFull)
+	if err != nil {
+		u.mutex.Unlock()
+		return AgentDto{}, err
+	}
+	if admission == AdmissionQueue {
+		// The record is written while the lock is held so it exists before any exit can dequeue the agent.
+		domain.MarkQueued()
+		position := u.queue.Enqueue(project.ProjectID, domain)
+		record := domain.ToEntity()
+		if err := u.repository.Create(ctx, &record); err != nil {
+			u.queue.Remove(project.ProjectID, domain.ID())
+			u.mutex.Unlock()
+			return AgentDto{}, err
+		}
+		u.mutex.Unlock()
+		queued := domain.ToDto()
+		queued.QueuePosition = position
+		return queued, nil
+	}
+	u.mutex.Unlock()
+
+	started, err := u.launch(ctx, domain, true)
+	if err != nil {
+		u.mutex.Lock()
+		u.queue.Release(project.ProjectID)
+		u.mutex.Unlock()
+		return AgentDto{}, err
+	}
+	u.mutex.Lock()
+	refused := u.stopping
+	u.mutex.Unlock()
+	if refused {
+		// The daemon began stopping while this start was in progress: the agent is registered, so StopAll (which
+		// waits for in-flight starts) stops it within its own budget.
+		return AgentDto{}, ErrDaemonStopping
+	}
+	return started, nil
+}
+
+// launch starts the program of an admitted agent, records it (created, or updated when it waited in the queue) and
+// begins following its output and its end. A project that is frozen by the time the agent is running freezes it too.
+func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create bool) (AgentDto, error) {
 	additions, err := u.preparer.Prepare(ctx, domain.LaunchRequest())
 	if err != nil {
 		return AgentDto{}, err
 	}
-
 	process, err := u.proxy.Start(domain.ProcessSpecWith(additions))
 	if err != nil {
 		return AgentDto{}, err
 	}
 	domain.MarkRunning()
 	record := domain.ToEntity()
-	if err := u.repository.Create(ctx, &record); err != nil {
+	save := u.repository.Update
+	if create {
+		save = u.repository.Create
+	}
+	if err := save(ctx, &record); err != nil {
 		_ = process.Signal(ProcessSignalKill)
 		go func() {
 			process.Wait()
@@ -130,10 +182,17 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		scrollback: NewScrollbackDomain(u.scrollbackCapacity),
 		done:       make(chan struct{}),
 	}
-	started := domain.ToDto()
 	u.mutex.Lock()
-	refused := u.stopping
 	u.running[record.ID] = live
+	if u.queue.IsFrozen(domain.ProjectID()) {
+		_ = process.Signal(ProcessSignalPause)
+		domain.MarkFrozen()
+		frozen := domain.ToEntity()
+		if err := u.repository.Update(ctx, &frozen); err != nil {
+			slog.Error("record agent freeze", "agent", frozen.ID, "error", err)
+		}
+	}
+	started := domain.ToDto()
 	u.mutex.Unlock()
 
 	// The pump copies the program's output into the scrollback until the output ends.
@@ -169,29 +228,61 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		case <-time.After(drainWindow):
 		}
 
+		u.mutex.Lock()
 		domain.MarkExited(code, reason, time.Now())
 		exited := domain.ToEntity()
 		if err := u.repository.Update(context.Background(), &exited); err != nil {
 			slog.Error("record agent exit", "agent", exited.ID, "error", err)
 		}
-
-		u.mutex.Lock()
 		delete(u.running, exited.ID)
 		u.exitedScrollbacks[exited.ID] = live.scrollback
+		u.queue.Release(exited.ProjectID)
 		u.mutex.Unlock()
 		live.scrollback.Close()
 		close(live.done)
-	}()
 
-	if refused {
-		// The daemon began stopping while this start was in progress: the agent is registered, so StopAll (which
-		// waits for in-flight starts) stops it within its own budget.
-		return AgentDto{}, ErrDaemonStopping
-	}
+		if err := u.preparer.Release(context.Background(), exited.ID); err != nil {
+			slog.Error("remove agent launch files", "agent", exited.ID, "error", err)
+		}
+		u.startWaiting(exited.ProjectID)
+	}()
 	return started, nil
 }
 
-// List returns the agents oldest first; an empty projectID lists every project.
+// startWaiting starts the agents at the head of a project's line while it has room and is not frozen. A program that
+// cannot start ends as "start failed" and the next one is tried.
+func (u *AgentUseCase) startWaiting(projectID string) {
+	for {
+		u.mutex.Lock()
+		if u.stopping {
+			u.mutex.Unlock()
+			return
+		}
+		next, found := u.queue.NextToStart(projectID)
+		if !found {
+			u.mutex.Unlock()
+			return
+		}
+		u.inFlight.Add(1)
+		u.mutex.Unlock()
+
+		_, err := u.launch(context.Background(), next, false)
+		if err != nil {
+			u.mutex.Lock()
+			u.queue.Release(projectID)
+			next.MarkStartFailed(time.Now())
+			failed := next.ToEntity()
+			if updateErr := u.repository.Update(context.Background(), &failed); updateErr != nil {
+				slog.Error("record agent start failure", "agent", failed.ID, "error", updateErr)
+			}
+			u.mutex.Unlock()
+			slog.Error("start queued agent", "agent", failed.ID, "error", err)
+		}
+		u.inFlight.Done()
+	}
+}
+
+// List returns the agents oldest first, queued ones with their place in line; an empty projectID lists every project.
 func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, error) {
 	records, err := u.repository.FindAll(ctx, projectID)
 	if err != nil {
@@ -199,9 +290,25 @@ func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, 
 	}
 	dtos := make([]AgentDto, 0, len(records))
 	for index := range records {
-		dtos = append(dtos, records[index].ToDomain().ToDto())
+		dtos = append(dtos, u.withQueuePosition(records[index].ToDomain().ToDto()))
 	}
 	return dtos, nil
+}
+
+// FrozenProjectIDs lists the projects that are frozen right now, sorted.
+func (u *AgentUseCase) FrozenProjectIDs() []string {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	return u.queue.FrozenProjectIDs()
+}
+
+func (u *AgentUseCase) withQueuePosition(dto AgentDto) AgentDto {
+	if dto.Status == AgentStatusQueued {
+		u.mutex.Lock()
+		dto.QueuePosition = u.queue.Position(dto.ProjectID, dto.ID)
+		u.mutex.Unlock()
+	}
+	return dto
 }
 
 // Get returns one agent or ErrAgentNotFound.
@@ -210,7 +317,7 @@ func (u *AgentUseCase) Get(ctx context.Context, id string) (AgentDto, error) {
 	if err != nil {
 		return AgentDto{}, err
 	}
-	return record.ToDomain().ToDto(), nil
+	return u.withQueuePosition(record.ToDomain().ToDto()), nil
 }
 
 // Stop ends a running agent and everything it started: a polite request first, forced after the grace period or
@@ -218,7 +325,7 @@ func (u *AgentUseCase) Get(ctx context.Context, id string) (AgentDto, error) {
 func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 	live, found := u.liveAgent(id)
 	if !found {
-		return u.Get(ctx, id)
+		return u.stopWaiting(ctx, id)
 	}
 	if !live.requestStop() {
 		// The program already ended on its own; only its output is still being collected.
@@ -229,6 +336,13 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 		return u.Get(context.WithoutCancel(ctx), id)
 	}
 	_ = live.process.Signal(ProcessSignalTerminate)
+	u.mutex.Lock()
+	frozen := live.domain.IsFrozen()
+	u.mutex.Unlock()
+	if frozen {
+		// A paused group must run to act on the request.
+		_ = live.process.Signal(ProcessSignalResume)
+	}
 	select {
 	case <-live.done:
 	case <-time.After(u.stopGracePeriod):
@@ -243,10 +357,119 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 	return u.Get(context.WithoutCancel(ctx), id)
 }
 
-// StopAll stops every running agent concurrently and waits for all of them.
+// stopWaiting handles Stop for an agent that is not live: a queued agent leaves its line and ends as stopped;
+// anything else is reported as it is.
+func (u *AgentUseCase) stopWaiting(ctx context.Context, id string) (AgentDto, error) {
+	record, err := u.repository.FindByID(ctx, id)
+	if err != nil {
+		return AgentDto{}, err
+	}
+	domain := record.ToDomain()
+	if !domain.IsQueued() {
+		return domain.ToDto(), nil
+	}
+	u.mutex.Lock()
+	removed := u.queue.Remove(domain.ProjectID(), id)
+	u.mutex.Unlock()
+	if !removed {
+		return u.Get(ctx, id)
+	}
+	domain.MarkStoppedWhileQueued(time.Now())
+	stopped := domain.ToEntity()
+	if err := u.repository.Update(ctx, &stopped); err != nil {
+		return AgentDto{}, err
+	}
+	return domain.ToDto(), nil
+}
+
+// Freeze pauses every live agent of one project, or of every project that has agents, and keeps the project from
+// admitting new agents until it is thawed. Freezing a project without agents only marks it.
+func (u *AgentUseCase) Freeze(ctx context.Context, dto FreezeDto) (FreezeResultDto, error) {
+	projectIDs, err := u.targetProjects(ctx, dto, func() []string { return u.queue.ProjectIDsWithAgents() })
+	if err != nil {
+		return FreezeResultDto{}, err
+	}
+	changed := 0
+	u.mutex.Lock()
+	for _, projectID := range projectIDs {
+		u.queue.Freeze(projectID)
+		for _, live := range u.running {
+			if live.domain.ProjectID() == projectID && !live.domain.IsExited() && !live.domain.IsFrozen() {
+				_ = live.process.Signal(ProcessSignalPause)
+				live.domain.MarkFrozen()
+				u.recordFreezeState(ctx, live.domain)
+				changed++
+			}
+		}
+	}
+	u.mutex.Unlock()
+	return FreezeResultDto{ProjectIDs: projectIDs, AgentCount: changed}, nil
+}
+
+// Thaw resumes the frozen agents of one project, or of every frozen project, and lets their Spawn Queues run.
+func (u *AgentUseCase) Thaw(ctx context.Context, dto FreezeDto) (FreezeResultDto, error) {
+	projectIDs, err := u.targetProjects(ctx, dto, func() []string { return u.queue.FrozenProjectIDs() })
+	if err != nil {
+		return FreezeResultDto{}, err
+	}
+	changed := 0
+	u.mutex.Lock()
+	for _, projectID := range projectIDs {
+		u.queue.Thaw(projectID)
+		for _, live := range u.running {
+			if live.domain.ProjectID() == projectID && live.domain.IsFrozen() {
+				_ = live.process.Signal(ProcessSignalResume)
+				live.domain.MarkThawed()
+				u.recordFreezeState(ctx, live.domain)
+				changed++
+			}
+		}
+	}
+	u.mutex.Unlock()
+	for _, projectID := range projectIDs {
+		u.startWaiting(projectID)
+	}
+	return FreezeResultDto{ProjectIDs: projectIDs, AgentCount: changed}, nil
+}
+
+// targetProjects resolves what a freeze or thaw names: exactly one project (found through the project reader), or
+// the projects allProjects lists, which is asked while the lock is held.
+func (u *AgentUseCase) targetProjects(ctx context.Context, dto FreezeDto, allProjects func() []string) ([]string, error) {
+	if (dto.ProjectReference != "") == dto.All {
+		return nil, ErrFreezeTargetRequired
+	}
+	if dto.All {
+		u.mutex.Lock()
+		defer u.mutex.Unlock()
+		return allProjects(), nil
+	}
+	project, err := u.projects.Get(ctx, dto.ProjectReference)
+	if err != nil {
+		return nil, err
+	}
+	return []string{project.ProjectID}, nil
+}
+
+// recordFreezeState stores the agent's new state; a failure is logged because the process has already changed state.
+func (u *AgentUseCase) recordFreezeState(ctx context.Context, domain *AgentDomain) {
+	record := domain.ToEntity()
+	if err := u.repository.Update(ctx, &record); err != nil {
+		slog.Error("record agent freeze state", "agent", record.ID, "error", err)
+	}
+}
+
+// StopAll stops every running agent concurrently and waits for all of them; agents still waiting in a Spawn Queue
+// end as stopped without ever starting.
 func (u *AgentUseCase) StopAll(ctx context.Context) {
 	u.mutex.Lock()
 	u.stopping = true
+	for _, waiting := range u.queue.DrainAll() {
+		waiting.MarkStoppedWhileQueued(time.Now())
+		record := waiting.ToEntity()
+		if err := u.repository.Update(ctx, &record); err != nil {
+			slog.Error("record queued agent stop", "agent", record.ID, "error", err)
+		}
+	}
 	u.mutex.Unlock()
 	u.inFlight.Wait()
 
@@ -317,7 +540,8 @@ func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDoma
 	return replay, watcher, nil
 }
 
-// RecoverInterrupted marks every agent recorded as starting or running as interrupted by a restart.
+// RecoverInterrupted marks every agent recorded as queued, starting, running or frozen as interrupted by a restart
+// and removes the launch files it left behind.
 func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
 	records, err := u.repository.FindActive(ctx)
 	if err != nil {
@@ -330,6 +554,9 @@ func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
 		record := domain.ToEntity()
 		if err := u.repository.Update(ctx, &record); err != nil {
 			return err
+		}
+		if err := u.preparer.Release(ctx, record.ID); err != nil {
+			slog.Error("remove agent launch files", "agent", record.ID, "error", err)
 		}
 	}
 	return nil

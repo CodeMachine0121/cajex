@@ -15,7 +15,7 @@ message TeamAgent {
   string agent_id = 1;
   string name = 2;
   string role = 3;
-  // "starting" | "running" | "exited"
+  // "queued" | "starting" | "running" | "frozen" | "exited"
   string status = 4;
   // Empty for a root agent.
   string parent_agent_id = 5;
@@ -25,6 +25,8 @@ message TeamAgent {
   string base_branch = 8;
   string working_directory = 9;
   int64 created_at_unix_milli = 10;
+  // 1-based place in the Spawn Queue; 0 unless queued.
+  uint32 queue_position = 11;
 }
 
 message SpawnAgentRequest {
@@ -89,3 +91,55 @@ message ReportResultResponse {
   string parent_agent_id = 2;
   DiffStats stats = 3;
 }
+
+// Served to the Developer on the owner-only socket; no agent token is involved.
+service MessageService {
+  rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse);
+  rpc ListRateLimitWarnings(ListRateLimitWarningsRequest) returns (ListRateLimitWarningsResponse);
+  rpc ClearRateLimitWarning(ClearRateLimitWarningRequest) returns (ClearRateLimitWarningResponse);
+}
+
+message ListMessagesRequest {
+  // Project id or name.
+  string project = 1;
+  // 0 means 200; capped at 1000.
+  uint32 limit = 2;
+}
+
+message ProjectMessage {
+  string message_id = 1;
+  string sender_agent_id = 2;
+  string sender_name = 3;
+  string recipient_agent_id = 4;
+  string recipient_name = 5;
+  MessageKind kind = 6;
+  string body = 7;
+  int64 sent_at_unix_milli = 8;
+  bool read = 9;
+}
+
+message RateLimitWarning {
+  string project_id = 1;
+  uint32 refused_count = 2;
+  int64 last_refused_at_unix_milli = 3;
+  uint32 limit_per_minute = 4;
+}
+
+message ListMessagesResponse {
+  // Oldest first.
+  repeated ProjectMessage messages = 1;
+  // Unset when the project carries no warning.
+  RateLimitWarning warning = 2;
+}
+
+message ListRateLimitWarningsRequest {}
+
+message ListRateLimitWarningsResponse {
+  repeated RateLimitWarning warnings = 1;
+}
+
+message ClearRateLimitWarningRequest {
+  string project = 1;
+}
+
+message ClearRateLimitWarningResponse {}

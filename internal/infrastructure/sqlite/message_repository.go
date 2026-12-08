@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -52,5 +53,20 @@ func (r *MessageRepository) TakeUnread(ctx context.Context, projectID, recipient
 	if err != nil {
 		return nil, err
 	}
+	return records, nil
+}
+
+// ListByProject returns the newest limit messages of the project, oldest first; nothing is marked read.
+func (r *MessageRepository) ListByProject(ctx context.Context, projectID string, limit int) ([]orchestrator.Message, error) {
+	var records []orchestrator.Message
+	err := r.db.WithContext(ctx).
+		Where(&orchestrator.Message{ProjectID: projectID}).
+		Order("created_at DESC").Order("id DESC").
+		Limit(limit).
+		Find(&records).Error
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(records)
 	return records, nil
 }

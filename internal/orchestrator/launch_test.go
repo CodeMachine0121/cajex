@@ -109,3 +109,40 @@ func TestAgentLaunchPreparer_Prepare(t *testing.T) {
 		assert.Contains(t, string(written), additions.Environment["CAJEX_AGENT_TOKEN"])
 	})
 }
+
+func TestAgentLaunchPreparer_Release(t *testing.T) {
+	settings := LaunchSettingsVo{AgentFilesDirectory: "/home/.cajex/agents"}
+	tests := []struct {
+		name          string
+		agentID       string
+		removeError   error
+		expectedPath  string
+		expectedError bool
+	}{
+		{name: "Success: the agent's folder is removed", agentID: "a1", expectedPath: "/home/.cajex/agents/a1"},
+		{name: "Fail: the folder cannot be removed", agentID: "a1", removeError: errBoom, expectedPath: "/home/.cajex/agents/a1", expectedError: true},
+		{name: "Fail: an empty id is refused", agentID: "", expectedError: true},
+		{name: "Fail: a parent folder is refused", agentID: "..", expectedError: true},
+		{name: "Fail: the folder itself is refused", agentID: ".", expectedError: true},
+		{name: "Fail: a path is refused", agentID: "../other", expectedError: true},
+		{name: "Fail: a nested path is refused", agentID: "a/b", expectedError: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := new(MockPrivateFileProxy)
+			if tt.expectedPath != "" {
+				files.On("RemoveDirectory", tt.expectedPath).Return(tt.removeError)
+			}
+			preparer := NewAgentLaunchPreparer(newTestKey(t), files, settings, func() time.Time { return now })
+
+			err := preparer.Release(context.Background(), tt.agentID)
+
+			if tt.expectedError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+			files.AssertExpectations(t)
+		})
+	}
+}

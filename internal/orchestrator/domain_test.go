@@ -252,7 +252,7 @@ func TestSpawnPlanDomain_AgentRequest(t *testing.T) {
 			assert.Equal(t, agent.StartAgentDto{
 				ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
 				Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "add login"},
-				ParentAgentID: tt.caller.AgentID, SpawnDepth: tt.expectedDepth,
+				ParentAgentID: tt.caller.AgentID, SpawnDepth: tt.expectedDepth, QueueWhenFull: true,
 			}, request)
 		})
 	}
@@ -389,5 +389,111 @@ func TestClaudeLaunchFilesDomain(t *testing.T) {
 		files := NewClaudeLaunchFilesDomain("/opt/it's here/cajex", "token-1", "/h")
 
 		assert.Contains(t, string(files.Settings()), `'/opt/it'\\''s here/cajex' inbox --hook`)
+	})
+}
+
+func TestSpawnDepthLimitDomain_Check(t *testing.T) {
+	tests := []struct {
+		name          string
+		maximum       int
+		callerDepth   int
+		expectedError string
+	}{
+		{name: "A root agent may spawn at max 2", maximum: 2, callerDepth: 0},
+		{name: "A depth-1 agent may spawn at max 2", maximum: 2, callerDepth: 1},
+		{name: "A depth-2 agent is told to finish the task itself", maximum: 2, callerDepth: 2,
+			expectedError: "spawn depth limit reached: max 2, finish the task yourself instead of spawning another agent"},
+		{name: "Max 1 stops depth-1 agents", maximum: 1, callerDepth: 1,
+			expectedError: "spawn depth limit reached: max 1, finish the task yourself instead of spawning another agent"},
+		{name: "Max 0 means no limit", maximum: 0, callerDepth: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := NewSpawnDepthLimitDomain(tt.maximum).Check(tt.callerDepth)
+
+			if tt.expectedError == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorIs(t, err, ErrSpawnDepthLimit)
+			assert.EqualError(t, err, tt.expectedError)
+		})
+	}
+}
+
+func TestMessageRateDomain(t *testing.T) {
+	start := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	t.Run("Messages under the limit are allowed, the next one is refused and flags the project", func(t *testing.T) {
+		rate := NewMessageRateDomain(3)
+
+		for range 3 {
+			assert.True(t, rate.Allow("shop", start))
+		}
+		refusedAt := start.Add(time.Second)
+		assert.False(t, rate.Allow("shop", refusedAt))
+
+		warning, flagged := rate.Warning("shop")
+		require.True(t, flagged)
+		assert.Equal(t, RateLimitWarningDto{ProjectID: "shop", RefusedCount: 1, LastRefusedAt: refusedAt, LimitPerMinute: 3}, warning)
+		assert.False(t, rate.Allow("shop", refusedAt.Add(time.Second)))
+		warning, _ = rate.Warning("shop")
+		assert.Equal(t, 2, warning.RefusedCount)
+	})
+	t.Run("Messages older than a minute no longer count", func(t *testing.T) {
+		rate := NewMessageRateDomain(3)
+		rate.Allow("shop", start)
+		rate.Allow("shop", start.Add(10*time.Second))
+		rate.Allow("shop", start.Add(20*time.Second))
+
+		assert.False(t, rate.Allow("shop", start.Add(59*time.Second)), "the oldest is still inside the window")
+		assert.True(t, rate.Allow("shop", start.Add(60*time.Second)), "exactly a minute old no longer counts")
+	})
+	t.Run("The limit is per project", func(t *testing.T) {
+		rate := NewMessageRateDomain(1)
+		rate.Allow("shop", start)
+
+		assert.False(t, rate.Allow("shop", start))
+		assert.True(t, rate.Allow("blog", start))
+		_, flagged := rate.Warning("blog")
+		assert.False(t, flagged)
+	})
+	t.Run("A limit of 0 means no limit", func(t *testing.T) {
+		rate := NewMessageRateDomain(0)
+		for range 30 {
+			assert.True(t, rate.Allow("shop", start))
+		}
+		assert.Empty(t, rate.Warnings())
+		assert.Equal(t, 0, rate.Limit())
+	})
+	t.Run("Warnings are listed by project and clearing removes only that project's", func(t *testing.T) {
+		rate := NewMessageRateDomain(1)
+		for _, project := range []string{"shop", "blog"} {
+			rate.Allow(project, start)
+			rate.Allow(project, start)
+		}
+
+		warnings := rate.Warnings()
+		require.Len(t, warnings, 2)
+		assert.Equal(t, []string{"blog", "shop"}, []string{warnings[0].ProjectID, warnings[1].ProjectID})
+
+		rate.Clear("shop")
+		rate.Clear("ghost")
+		_, flagged := rate.Warning("shop")
+		assert.False(t, flagged)
+		_, flagged = rate.Warning("ghost")
+		assert.False(t, flagged)
+		assert.Len(t, rate.Warnings(), 1)
+		assert.Equal(t, 1, rate.Limit())
+	})
+	t.Run("A new warning starts again from one after it was cleared", func(t *testing.T) {
+		rate := NewMessageRateDomain(1)
+		rate.Allow("shop", start)
+		rate.Allow("shop", start)
+		rate.Clear("shop")
+
+		rate.Allow("shop", start)
+
+		warning, _ := rate.Warning("shop")
+		assert.Equal(t, 1, warning.RefusedCount)
 	})
 }

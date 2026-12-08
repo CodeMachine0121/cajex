@@ -66,7 +66,37 @@ func TestNewToolServer(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
 			"worktree_path": "/repo/.worktrees/wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
+			"status": "", "queue_position": float64(0),
 		}, result.StructuredContent)
+	})
+	t.Run("spawn tells a queued agent its place in line", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/worker", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{ID: "a2", Name: "Worker", Status: agent.AgentStatusQueued, QueuePosition: 1, ParentAgentID: "h1", SpawnDepth: 2}, nil)
+		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{"name": "Worker", "role": "coder", "task_prompt": "add login"}})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		output := result.StructuredContent.(map[string]any)
+		assert.Equal(t, "queued", output["status"])
+		assert.Equal(t, float64(1), output["queue_position"])
+	})
+	t.Run("list shows the place of a queued agent", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "q", Name: "Q", Status: agent.AgentStatusQueued, QueuePosition: 3}}, nil)
+		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
+
+		require.NoError(t, err)
+		listed := result.StructuredContent.(map[string]any)["agents"].([]any)
+		assert.Equal(t, float64(3), listed[0].(map[string]any)["queue_position"])
 	})
 	t.Run("list answers for the token's project", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

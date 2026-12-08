@@ -49,3 +49,36 @@ func TestHomeDomain_DatabaseDsn(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardrailSettingsDomain(t *testing.T) {
+	tests := []struct {
+		name                                             string
+		chosenDepth, environmentDepth                    string
+		chosenConcurrency, environmentConcurrency        string
+		chosenRate, environmentRate                      string
+		expectedDepth, expectedConcurrency, expectedRate int
+		expectedError                                    string
+	}{
+		{name: "Defaults apply when nothing is chosen", expectedDepth: 2, expectedConcurrency: 6, expectedRate: 20},
+		{name: "The environment is used when nothing is chosen", environmentDepth: "1", environmentConcurrency: "4", environmentRate: "9", expectedDepth: 1, expectedConcurrency: 4, expectedRate: 9},
+		{name: "A start option wins over the environment", chosenDepth: "3", environmentDepth: "1", expectedDepth: 3, expectedConcurrency: 6, expectedRate: 20},
+		{name: "0 removes a limit", chosenDepth: "0", chosenConcurrency: "0", chosenRate: "0"},
+		{name: "A negative depth is refused", chosenDepth: "-1", expectedError: `invalid max spawn depth "-1" (use a whole number, 0 for no limit)`},
+		{name: "A concurrency that is not a number is refused", chosenConcurrency: "many", expectedError: `invalid project concurrency "many" (use a whole number, 0 for no limit)`},
+		{name: "A bad environment rate is refused", environmentRate: "1.5", expectedError: `invalid message rate "1.5" (use a whole number, 0 for no limit)`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, err := NewGuardrailSettingsDomain(tt.chosenDepth, tt.environmentDepth, tt.chosenConcurrency, tt.environmentConcurrency, tt.chosenRate, tt.environmentRate)
+
+			if tt.expectedError != "" {
+				assert.EqualError(t, err, tt.expectedError)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expectedDepth, settings.MaxSpawnDepth())
+			assert.Equal(t, tt.expectedConcurrency, settings.ProjectConcurrency())
+			assert.Equal(t, tt.expectedRate, settings.MessageRatePerMinute())
+		})
+	}
+}

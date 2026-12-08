@@ -41,6 +41,7 @@ type featureSettings struct {
 	Home        daemon.HomeDomain
 	Spawn       orchestrator.SpawnSettingsDomain
 	ProgramPath string
+	Guardrails  daemon.GuardrailSettingsDomain
 }
 
 // registerFeatures is the only place features are wired: one statement (or block) per feature. It returns the
@@ -83,6 +84,7 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 	agentUseCase, err := agent.Register(mux, agent.Deps{
 		AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy(),
 		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer,
+		ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
 	})
 	if err != nil {
 		return nil, nil, err
@@ -99,6 +101,9 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 	orchestrator.Register(mux, orchestrator.Deps{
 		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeManager: worktreeUseCase, AgentRunner: agentUseCase,
 		MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, SpawnSettings: settings.Spawn,
+		Limits: orchestrator.GuardrailLimitsVo{
+			MaxSpawnDepth: settings.Guardrails.MaxSpawnDepth(), MessageRatePerMinute: settings.Guardrails.MessageRatePerMinute(),
+		},
 	})
 
 	jobs := []job.IBackgroundJob{
@@ -117,7 +122,16 @@ func runDaemon(args []string, stderr io.Writer) int {
 	chosenWorktreeInterval := flags.String("worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
 	chosenSpawnProgram := flags.String("spawn-program", "", "program spawned agents run (default $CAJEX_SPAWN_PROGRAM, else claude)")
 	chosenSpawnArguments := flags.String("spawn-args", "", "extra options spawned agents receive, separated by spaces (default $CAJEX_SPAWN_ARGS, else none)")
+	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")
+	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 6)")
+	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
 	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	guardrails, err := daemon.NewGuardrailSettingsDomain(*chosenMaxSpawnDepth, os.Getenv("CAJEX_MAX_SPAWN_DEPTH"),
+		*chosenProjectConcurrency, os.Getenv("CAJEX_PROJECT_CONCURRENCY"), *chosenMessageRate, os.Getenv("CAJEX_MESSAGE_RATE"))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 2
 	}
 	jobSettings, err := job.NewBackgroundJobSettingsDomain(*chosenBackgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
@@ -178,7 +192,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 
 	mux := http.NewServeMux()
 	jobs, stopHooks, err := registerFeatures(mux, store, featureSettings{
-		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath,
+		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails,
 		Spawn: orchestrator.NewSpawnSettingsDomain(*chosenSpawnProgram, os.Getenv("CAJEX_SPAWN_PROGRAM"), *chosenSpawnArguments, os.Getenv("CAJEX_SPAWN_ARGS")),
 	})
 	if err != nil {
@@ -195,6 +209,8 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}()
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
+	logger.Info("guardrails", "max_spawn_depth", guardrails.MaxSpawnDepth(), "project_concurrency", guardrails.ProjectConcurrency(),
+		"message_rate_per_minute", guardrails.MessageRatePerMinute())
 	serveContext, cancelServe := context.WithCancel(context.Background())
 	defer cancelServe()
 	served := make(chan error, 1)
