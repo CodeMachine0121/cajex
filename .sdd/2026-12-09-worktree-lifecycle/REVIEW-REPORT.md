@@ -55,6 +55,40 @@ No Important findings. No Pre-existing findings.
 
 ---
 
+## Round 2 — PASS
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (review-agent) — fresh context: partial (same session as round 1; did not write the fix)
+- Reviewed: `cce6cfd..bd00321` · working tree dirty only by `SECURITY-SCAN.json` (ignored path). Code change is
+  `fca6716`; `bd00321` touches only `.sdd/**/AC-REPORT.md` (ignored).
+- Files reviewed: 2 (`internal/worktree/usecase.go`, `internal/worktree/usecase_test.go`; ignored: 1)
+- Scanners: none installed; built-in secret checks ran, 0 candidates · KEV data: 2026-12-09
+- Ceiling: manual pass only; 0 outside-diff candidates. Verified with `go vet ./...`, `go test ./...`,
+  `go test -race -count=3 ./internal/worktree/`, and the worktree acceptance suite — all pass.
+- Actively exploited (KEV), anywhere in the repo: none
+
+### Findings
+
+None new. Checked: `context.WithoutCancel` keeps the request's values but drops its cancellation only from the point the
+worktree exists on disk (usecase.go:108-114), so a cancelled request can no longer strand an unrecorded worktree, while
+cancellation before `AddWorktree` still aborts early. A daemon shutdown is not delayed in any meaningful way (one SQLite
+insert, or two git commands on the rollback path). The new serialization test only asserts that the second create has
+not progressed, so a slow machine can at worst false-pass, never false-fail; it passes under `-race`.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open | fixed in round 2 | usecase.go:108-114 uses `context.WithoutCancel(ctx)` for the insert and both rollback calls; usecase_test.go `TestWorktreeUseCase_Create_ClientCancellationAfterAdd` cancels inside `AddWorktree` and asserts the insert (and rollback) get a live context |
+| R1-2 | open | open (Nit, unchanged) | usecase.go:62-67 — empty repository still surfaces as `internal error` |
+| R1-3 | open | open (Nit, unchanged) | cmd/cajex/worktree.go:31-44 — owner names starting with `-` still need `--` |
+
+### Spec gaps
+
+- Unchanged from round 1 (repository with no commits).
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -67,7 +101,7 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 1 of max 3)
-- Open Important: none
+- Current verdict: PASS (round 2 of max 3), reviewed head `bd00321`
+- Open Important: none (open Nits: R1-2, R1-3)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0

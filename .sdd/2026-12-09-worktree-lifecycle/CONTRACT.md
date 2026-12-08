@@ -5,7 +5,7 @@ Design map: ARCH.md (§8 Traceability)
 Implementation: `internal/worktree/`, `internal/job/`, `internal/infrastructure/{git,sqlite,uds}/`, `cmd/cajex/{worktree,daemon,main}.go`
 Oracle: Acceptance Criteria — 47 clauses (38 AC, 6 BR, 3 NFR)
 Evidence: AC-REPORT.md (38/38 pass); mapped acceptance subtests re-run on HEAD `1543950` — all PASS; `go test ./...` PASS.
-Reviewed HEAD: `1543950`
+Reviewed HEAD: `bd00321` (BR-5 re-audited; all other rows from `1543950`, code unchanged for them)
 
 > **Ceiling.** Static conformance audit: the test assertions and code paths were judged against the spec oracle by
 > reading; only the tests already mapped to clauses were run, as corroboration. No new probes were written.
@@ -59,7 +59,7 @@ with confidence. `Status` and `Route` are as returned by `jev_audit.py`.
 | BR-2 | Remove flow (dirty check unless forced; tolerate missing folder; delete unmerged branch; forget record) | That sequence | usecase.go:138-163, worktree_proxy.go:127-143 | usecase_test.go:255 | asserts-oracle | produces-oracle | asserts-oracle 0.31 | produces-oracle 0.85 | ✅ conforms | escalate (low confidence) |
 | BR-3 | Clean-up: forget vanished, prune per repo, vanished repo forgotten, failures isolated, branches kept | That behaviour | usecase.go:165-203 | usecase_test.go:360 | asserts-oracle | produces-oracle | asserts-oracle 0.35 | produces-oracle 0.39 | ✅ conforms | escalate (low confidence) |
 | BR-4 | Identifier `wt-` + 8 lower-case hex, unique among remembered Worktrees | Format; no two records share an id | usecase.go:47-51, entity.go:8 | worktree_test.go:23,140; usecase_test.go:174 | asserts-oracle | produces-oracle | asserts-oracle 0.61 | diverges 0.49 | 🔴 violation | escalate (violation) |
-| BR-5 | Creates and removes in the same repository never overlap | Serialized per repository | usecase.go:29-40, 60, 145 | — | no-test | produces-oracle | no-test 1.00 | produces-oracle 0.76 | 🟡 partial | recheck |
+| BR-5 | Creates and removes in the same repository never overlap | Serialized per repository | usecase.go:29-40, 60, 147 | usecase_test.go:483 | asserts-oracle | produces-oracle | asserts-oracle 0.65 | produces-oracle 0.83 | ✅ conforms | recheck |
 | BR-6 | Record store error → internal error, no detail leaks | Internal, message "internal error" | rpcerror/interceptor.go:69-70 | interceptor_test.go:34 | asserts-oracle | produces-oracle | asserts-oracle 0.87 | produces-oracle 0.85 | ✅ conforms | accept |
 | NFR-1 | Create < 1 s on a small repository | Elapsed < 1 s | usecase.go:43-116 | worktree_test.go:144 | asserts-oracle | produces-oracle | asserts-oracle 0.97 | unclear 0.76 | ❔ unclear | escalate (disagree) |
 | NFR-2 | Worktree folders always inside `<repository>/.worktrees/` | Checkout = root/.worktrees/<generated id> | domain.go:64 | worktree_test.go:141,227 | asserts-oracle | produces-oracle | asserts-oracle 1.00 | produces-oracle 0.29 | ✅ conforms | escalate (low confidence) |
@@ -82,8 +82,9 @@ with confidence. `Status` and `Route` are as returned by `jev_audit.py`.
   - AC-27/28: interval `0` clamps to 0 and the scheduler skips `Interval() <= 0`; master switch off returns before any loop.
   - AC-29/30: file DSN keeps the table (AutoMigrate is idempotent); `file::memory:` is F0 behaviour.
   - NFR-1: AC-1 asserts < 1 s; observed 0.15–0.59 s.
-- **BR-5** has no test of the overlap guarantee; code holds the per-root mutex for the whole create (after root
-  resolution) and remove. Recommend a unit test with a blocking proxy mock (non-blocking).
+- **BR-5** (re-audited at `bd00321`): `TestWorktreeUseCase_Create_SerializesPerRepository` blocks the first create
+  inside `AddWorktree` and asserts the second has not reached the branch lookup; passes under `-race`. It pins
+  create/create; remove takes the same `lock(root)` (usecase.go:147), which the test does not exercise directly.
 - **NFR-3** has no version pin test; `worktree add -b`, `worktree remove --force`, `worktree prune`,
   `symbolic-ref --short`, `rev-parse --git-path` all predate git 2.30.
 
@@ -98,10 +99,10 @@ No orphan matches an Out-of-Scope item (GC keeps branches; no Project/Agent link
 
 ## Summary
 
-- Conforms: 30/47 clauses ✅ (64% as returned by Jev routing)
+- Conforms: 31/47 clauses ✅ (66% as returned by Jev routing)
 - Violations: AC-3, AC-14, AC-31, AC-33, AC-34, BR-4 — all Jev low-confidence; contradicted by passing asserts-oracle tests
 - Mis-asserted: none
-- Partial: BR-5, NFR-3
+- Partial: NFR-3
 - Gaps: AC-15 — Jev 0.29; contradicted by passing asserts-oracle test
 - Unclear: AC-11, AC-27, AC-28, AC-29, AC-30, AC-32, AC-36, NFR-1 — Jev disagree at low confidence; all tests pass
 - Orphans: 2 (both documented in ARCH, harmless)
@@ -110,5 +111,5 @@ No orphan matches an Out-of-Scope item (GC keeps branches; no Project/Agent link
   AC-33, AC-34, AC-35, AC-36, AC-37, BR-1, BR-2, BR-3, BR-4, NFR-1, NFR-2 (escalated by route rules: Jev low
   confidence / disagreement). Claude's shadow verdict for all of them is `asserts-oracle` + `produces-oracle`,
   corroborated by the mapped tests passing on HEAD.
-- **Claude verdict:** no real violation, gap or mis-assertion found. Contract is satisfied; the only true shortfalls
-  are the two 🟡 partials (BR-5, NFR-3), which do not block.
+- **Claude verdict:** no real violation, gap or mis-assertion found. Contract is satisfied; the only remaining
+  shortfall is the 🟡 partial NFR-3, which does not block.
