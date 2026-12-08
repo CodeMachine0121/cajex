@@ -730,6 +730,38 @@ func TestAgent_US07_Records(t *testing.T) {
 		assert.Equal(t, a.AgentId, listed[0].AgentId)
 		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, listed[0].Status)
 	})
+
+	t.Run("A Daemon that is stopping refuses new agents", func(t *testing.T) {
+		pathEnv := agentPathEnv(t)
+		home := NewTempHome(t)
+		d := StartDaemon(t, WithHome(home), WithFileDatabase(), WithEnv(pathEnv))
+		rig := rigOn(t, d, pathEnv)
+		stubborn := rig.start(t, shRequest(NewTempHome(t), "p1", `trap "" TERM; echo pid=$$; while :; do sleep 1; done`))
+		m := rig.watch(t, stubborn.AgentId).waitMatch(t, regexp.MustCompile(`pid=(\d+)`))
+		pid, err := strconv.Atoi(m[1])
+		require.NoError(t, err)
+		killGroupOnCleanup(t, pid)
+
+		// Ask the Daemon to stop; it stays "stopping" while it works on the agent that ignores the request.
+		require.NoError(t, syscall.Kill(d.PID, syscall.SIGTERM))
+
+		var refusal error
+		deadline := time.Now().Add(2500 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			started, startErr := rig.tryStart(sleepRequest(NewTempHome(t), "p2"))
+			if startErr != nil {
+				refusal = startErr
+				break
+			}
+			// The signal had not been handled yet; this agent is stopped with the Daemon, retry.
+			rig.stopOnCleanup(t, started.AgentId)
+			time.Sleep(25 * time.Millisecond)
+		}
+		requireRefused(t, refusal, connect.CodeFailedPrecondition, "daemon is stopping")
+
+		d.Stop(t) // waits for the Daemon to have exited
+		pollUntil(t, 5*time.Second, "no program left running", func() bool { return processGone(pid) })
+	})
 }
 
 // ---- US-08 -----------------------------------------------------------------------------------

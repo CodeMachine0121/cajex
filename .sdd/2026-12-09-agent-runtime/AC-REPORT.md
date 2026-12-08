@@ -1,7 +1,9 @@
 # AC Report — Agent Runtime
 
 **Suite:** `go test -tags acceptance -count=1 ./test/acceptance/...` (file: `test/acceptance/agent_test.go`)
-**Result:** 45 / 45 agent scenarios PASS (plus the existing skeleton scenarios). Also green with `-race` (no data races reported).
+**Round:** 2 (HEAD 2fff0c6, after the "daemon is stopping" implementation fix)
+**Result:** 46 / 46 agent scenarios PASS (plus the existing skeleton scenarios). Also green with `-race` (no data races reported).
+**Round history:** round 1 — 45 / 45 PASS. Round 2 — PRD gained "A Daemon that is stopping refuses new agents"; it failed against the previous HEAD (starts were still accepted while stopping, a code gap, test unchanged) and passes after 2fff0c6.
 **Leftover processes after the run:** none observed.
 **Test changes needed after implementation landed:** none.
 
@@ -46,6 +48,7 @@
 | US-07 | An exited agent is remembered after a restart | PASS |
 | US-07 | A running agent of a crashed Daemon is shown as interrupted | PASS |
 | US-07 | A Daemon that is asked to stop stops its agents first | PASS |
+| US-07 | A Daemon that is stopping refuses new agents | PASS |
 | US-08 | Starting an agent from the command line | PASS |
 | US-08 | Listing agents from the command line | PASS |
 | US-08 | Following an agent's output from the command line | PASS |
