@@ -14,8 +14,8 @@
 ## Summary
 
 `cajex tui` opens a full-screen terminal window onto the Daemon. The left rail lists every registered project with an
-open/closed marker and its live agent count; the middle column lists the selected project's agents (status + name, as a
-tree once agents record a parent, flat otherwise) and its worktrees; the right pane is a live, low-fidelity preview of
+open/closed marker and its live agent count; the middle column lists the selected project's agents (status + name, spawned
+sub-agents indented under their parent) and its worktrees; the right pane is a live, low-fidelity preview of
 the selected agent's output. A status bar shows daemon state, the last action's outcome and key hints; `ctrl+k` opens a
 command palette for every action. From the window the Developer adds / opens / closes projects, starts (default program
 `claude`, default folder = project root) and stops agents, attaches to an agent (the window steps aside for
@@ -33,12 +33,12 @@ the Daemon is not running a dedicated screen says where it looked and how to sta
 
 ## Testing
 
-- `go test ./...` on `4a6ac21`: 17/17 packages with tests ok
+- `go test ./...` on the final head: all packages with tests ok
 - `go vet ./...`, `golangci-lint run`: 0 issues
-- `go test -tags acceptance ./test/acceptance/...` on `4a6ac21` (full suite, all features): 273 passed, 1 skipped, 0 failed.
-  TUI: 33 pass, 1 skip (parent/child tree — no public way to create a parent link until the orchestrator lands; covered by unit tests)
+- `go test -tags acceptance ./test/acceptance/...` (full suite, all features, after rebase onto the orchestrator): 0 failed, 0 skipped;
+  all 34 TUI scenarios pass, including the parent/child tree driven through the orchestrator's spawn
 - Spec conformance: 30 conform · AC-11 disputed (see Risk) · 2 mis-asserted (auditor disagreement) · 2 partial (NFRs) · 0 gaps
-- Independent review: 3 rounds, reviewer Claude Opus (different model from the author); 0 Important, 4 Nits (3 fixed in round 2, 1 open)
+- Independent review: 3 rounds + post-rebase check, reviewer Claude Opus (different model from the author); 0 Important, 4 Nits (3 fixed in round 2, 1 open)
 
 ## How to revert
 
@@ -58,6 +58,5 @@ No schema, proto or daemon change. Revert the squash commit; `cajex tui` returns
 - Open Nit R3-1 (`tui/delivery.go:143-147`): when `cajex attach` fails, the TUI redraws over its stderr and the status
   bar shows only `✗ exit status 1`.
 - Refresh is polling (1 s); no daemon change feed exists yet. Preview is plain text (no colours, no scrollback paging).
-- Agent tree shows flat until the orchestrator adds a parent id to agent records (one mapping line in `DaemonProxy`).
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
