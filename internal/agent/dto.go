@@ -16,6 +16,20 @@ type StartAgentDto struct {
 	ParentAgentID string
 	SpawnDepth    int
 	Role          string
+	// QueueWhenFull is set only by the orchestrator: a full project makes the agent wait instead of refusing it.
+	QueueWhenFull bool
+}
+
+// FreezeDto names what to freeze or thaw: one project (id or name) or all of them, never both.
+type FreezeDto struct {
+	ProjectReference string
+	All              bool
+}
+
+// FreezeResultDto says which projects were frozen or thawed and how many agents changed state.
+type FreezeResultDto struct {
+	ProjectIDs []string
+	AgentCount int
 }
 
 // AgentDto is the agent as clients see it.
@@ -34,6 +48,8 @@ type AgentDto struct {
 	ParentAgentID    string
 	SpawnDepth       int
 	Role             string
+	// QueuePosition is the 1-based place in the Spawn Queue; 0 unless the agent is queued.
+	QueuePosition int
 }
 
 // ProcessSpecDto is what the process proxy needs to start a program.

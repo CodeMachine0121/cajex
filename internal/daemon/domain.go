@@ -1,7 +1,12 @@
 // Package daemon holds the Cajex home folder rules shared by the daemon and its clients.
 package daemon
 
-import "path/filepath"
+import (
+	"cmp"
+	"fmt"
+	"path/filepath"
+	"strconv"
+)
 
 const (
 	hiddenDirectoryName = ".cajex"
@@ -63,3 +68,53 @@ func (h HomeDomain) AgentTokenSecretPath() string {
 func (h HomeDomain) AgentFilesDirectory() string {
 	return filepath.Join(h.directory, agentFilesFolder)
 }
+
+const (
+	defaultMaxSpawnDepth      = 2
+	defaultProjectConcurrency = 6
+	defaultMessageRate        = 20
+)
+
+// GuardrailSettingsDomain holds the three limits chosen when the daemon starts; 0 means no limit.
+type GuardrailSettingsDomain struct {
+	maxSpawnDepth        int
+	projectConcurrency   int
+	messageRatePerMinute int
+}
+
+// NewGuardrailSettingsDomain resolves each limit: chosen at start-up, else from the environment, else the default.
+// A value that is not a whole number of zero or more is refused, naming the setting.
+func NewGuardrailSettingsDomain(chosenDepth, environmentDepth, chosenConcurrency, environmentConcurrency, chosenRate, environmentRate string) (GuardrailSettingsDomain, error) {
+	settings := GuardrailSettingsDomain{}
+	for _, limit := range []struct {
+		name                string
+		chosen, environment string
+		fallback            int
+		target              *int
+	}{
+		{"max spawn depth", chosenDepth, environmentDepth, defaultMaxSpawnDepth, &settings.maxSpawnDepth},
+		{"project concurrency", chosenConcurrency, environmentConcurrency, defaultProjectConcurrency, &settings.projectConcurrency},
+		{"message rate", chosenRate, environmentRate, defaultMessageRate, &settings.messageRatePerMinute},
+	} {
+		*limit.target = limit.fallback
+		text := cmp.Or(limit.chosen, limit.environment)
+		if text == "" {
+			continue
+		}
+		value, err := strconv.Atoi(text)
+		if err != nil || value < 0 {
+			return GuardrailSettingsDomain{}, fmt.Errorf("invalid %s %q (use a whole number, 0 for no limit)", limit.name, text)
+		}
+		*limit.target = value
+	}
+	return settings, nil
+}
+
+// MaxSpawnDepth is the deepest Spawn Depth an agent may have.
+func (g GuardrailSettingsDomain) MaxSpawnDepth() int { return g.maxSpawnDepth }
+
+// ProjectConcurrency is the most live agents a project may have.
+func (g GuardrailSettingsDomain) ProjectConcurrency() int { return g.projectConcurrency }
+
+// MessageRatePerMinute is the most messages a project's agents may send in a minute.
+func (g GuardrailSettingsDomain) MessageRatePerMinute() int { return g.messageRatePerMinute }

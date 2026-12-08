@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -143,4 +144,32 @@ func TestRunningProcess_ReleasedTerminalMeansNotRunning(t *testing.T) {
 
 	assert.ErrorIs(t, writeErr, agent.ErrAgentNotRunning)
 	assert.ErrorIs(t, resizeErr, agent.ErrAgentNotRunning)
+}
+
+func TestRunningProcess_PauseStopsTheProgramAndResumeLetsItRunAgain(t *testing.T) {
+	counterFile := t.TempDir() + "/counter"
+	process, err := NewProcessProxy().Start(spec(t, "sh", "-c", "while true; do echo x >> "+counterFile+"; sleep 0.05; done"))
+	require.NoError(t, err)
+	go func() { _, _ = io.Copy(io.Discard, process) }()
+	size := func() int64 {
+		info, statErr := os.Stat(counterFile)
+		if statErr != nil {
+			return 0
+		}
+		return info.Size()
+	}
+	require.Eventually(t, func() bool { return size() > 0 }, 5*time.Second, 20*time.Millisecond)
+
+	require.NoError(t, process.Signal(agent.ProcessSignalPause))
+	time.Sleep(200 * time.Millisecond) // anything already written settles
+	paused := size()
+	time.Sleep(500 * time.Millisecond)
+	assert.Equal(t, paused, size(), "a paused program makes no progress")
+
+	require.NoError(t, process.Signal(agent.ProcessSignalResume))
+	require.Eventually(t, func() bool { return size() > paused }, 5*time.Second, 20*time.Millisecond, "a resumed program makes progress again")
+
+	require.NoError(t, process.Signal(agent.ProcessSignalKill))
+	process.Wait()
+	require.NoError(t, process.Close())
 }

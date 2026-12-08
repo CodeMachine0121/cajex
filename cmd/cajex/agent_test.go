@@ -126,8 +126,8 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 	assert.Equal(t, 0, code)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 2)
-	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "running", "-"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT", "QUEUE"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "running", "-", "-"}, strings.Fields(lines[1]))
 	assert.NotContains(t, stdout, talker)
 
 	code, stdout, stderr = runAgentCommand("logs", "--home", home, talker)
@@ -136,7 +136,7 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 
 	code, stdout, stderr = runAgentCommand("stop", "--home", home, sleeper)
 	assert.Equal(t, 0, code, stderr)
-	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "exited", "143"}, strings.Fields(stdout))
+	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "exited", "143", "-"}, strings.Fields(stdout))
 
 	code, stdout, _ = runAgentCommand("list", "--home", home)
 	assert.Equal(t, 0, code)
@@ -193,9 +193,12 @@ func TestAgentLine(t *testing.T) {
 		listed   *agentv1.Agent
 		expected []string
 	}{
-		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-"}},
-		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3"}},
-		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted"}},
+		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-", "-"}},
+		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3", "-"}},
+		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted", "-"}},
+		{name: "a program that could not start", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_START_FAILED}, expected: []string{"a", "p", "n", "exited", "start", "failed", "-"}},
+		{name: "queued shows its place in line", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, QueuePosition: 2}, expected: []string{"a", "p", "n", "queued", "-", "#2"}},
+		{name: "frozen is named", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_FROZEN}, expected: []string{"a", "p", "n", "frozen", "-", "-"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

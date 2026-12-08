@@ -19,6 +19,12 @@ const (
 	ActionStopAgent     = "stop-agent"
 	ActionAttachAgent   = "attach-agent"
 	ActionMergeWorktree = "merge-worktree"
+	ActionFreezeProject = "freeze-project"
+	ActionThawProject   = "thaw-project"
+	ActionFreezeAll     = "freeze-all"
+	ActionThawAll       = "thaw-all"
+	ActionShowMessages  = "show-messages"
+	ActionClearWarning  = "clear-warning"
 	ActionRefresh       = "refresh"
 	ActionQuit          = "quit"
 )
@@ -27,10 +33,16 @@ var actionCatalogue = []ActionVo{
 	{ID: ActionAddProject, Title: "Add project", Group: "PROJECT", Key: "a"},
 	{ID: ActionOpenProject, Title: "Open project", Group: "PROJECT", Key: "o"},
 	{ID: ActionCloseProject, Title: "Close project", Group: "PROJECT", Key: "o"},
+	{ID: ActionFreezeProject, Title: "Freeze project", Group: "PROJECT", Key: "f"},
+	{ID: ActionThawProject, Title: "Thaw project", Group: "PROJECT", Key: "f"},
+	{ID: ActionShowMessages, Title: "Show messages", Group: "PROJECT", Key: "v"},
+	{ID: ActionClearWarning, Title: "Clear rate-limit warning", Group: "PROJECT", Key: "c"},
 	{ID: ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
 	{ID: ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
 	{ID: ActionAttachAgent, Title: "Attach to agent", Group: "AGENT", Key: "enter"},
 	{ID: ActionMergeWorktree, Title: "Merge worktree", Group: "WORKTREE", Key: "m"},
+	{ID: ActionFreezeAll, Title: "Freeze all projects", Group: "APP", Key: "F"},
+	{ID: ActionThawAll, Title: "Thaw all projects", Group: "APP", Key: "—"},
 	{ID: ActionRefresh, Title: "Refresh", Group: "APP", Key: "r"},
 	{ID: ActionQuit, Title: "Quit", Group: "APP", Key: "q"},
 }

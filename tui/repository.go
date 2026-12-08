@@ -18,6 +18,12 @@ type IDaemonProxy interface {
 	CloseProject(ctx context.Context, projectID string) error
 	StartAgent(ctx context.Context, request StartAgentDto) error
 	StopAgent(ctx context.Context, agentID string) error
+	// Freeze pauses every agent of the project; an empty projectID freezes all projects. Thaw undoes it.
+	Freeze(ctx context.Context, projectID string) error
+	Thaw(ctx context.Context, projectID string) error
+	// ListMessages lists the project's messages and result reports, oldest first, without marking them read.
+	ListMessages(ctx context.Context, projectID string) ([]MessageDto, error)
+	ClearRateLimitWarning(ctx context.Context, projectID string) error
 	// StreamOutput calls onOutput for every chunk until the stream ends, ctx is cancelled or an error occurs.
 	StreamOutput(ctx context.Context, agentID string, onOutput func([]byte)) error
 }

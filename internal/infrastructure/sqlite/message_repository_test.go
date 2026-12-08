@@ -83,3 +83,52 @@ func TestMessageRepository_TakeUnread(t *testing.T) {
 		assert.Error(t, takeErr)
 	})
 }
+
+func TestMessageRepository_ListByProject(t *testing.T) {
+	ctx := context.Background()
+	start := time.Now()
+	repository := newMessageRepository(t)
+	for index, body := range []string{"a", "b", "c"} {
+		require.NoError(t, repository.Create(ctx, message("m"+body, "p1", "h1", body, start.Add(time.Duration(index)*time.Second))))
+	}
+	require.NoError(t, repository.Create(ctx, message("mx", "p2", "b1", "other project", start)))
+
+	t.Run("the newest messages come back oldest first and stay unread", func(t *testing.T) {
+		listed, err := repository.ListByProject(ctx, "p1", 2)
+
+		require.NoError(t, err)
+		require.Len(t, listed, 2)
+		assert.Equal(t, []string{"b", "c"}, []string{listed[0].Body, listed[1].Body})
+		assert.Nil(t, listed[0].ReadAt)
+		taken, err := repository.TakeUnread(ctx, "p1", "h1", start.Add(time.Minute))
+		require.NoError(t, err)
+		assert.Len(t, taken, 3, "listing marked nothing read")
+	})
+	t.Run("only the project's own messages are listed", func(t *testing.T) {
+		listed, err := repository.ListByProject(ctx, "p2", 10)
+
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		assert.Equal(t, "other project", listed[0].Body)
+	})
+	t.Run("a project without messages lists none", func(t *testing.T) {
+		listed, err := repository.ListByProject(ctx, "p9", 10)
+
+		require.NoError(t, err)
+		assert.Empty(t, listed)
+	})
+}
+
+func TestMessageRepository_ListByProject_StoreFailure(t *testing.T) {
+	db, err := Open("file::memory:")
+	require.NoError(t, err)
+	repository, err := NewMessageRepository(db)
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	_, err = repository.ListByProject(context.Background(), "p1", 10)
+
+	assert.Error(t, err)
+}

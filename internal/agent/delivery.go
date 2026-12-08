@@ -21,12 +21,15 @@ var protoStatuses = map[AgentStatus]agentv1.AgentStatus{
 	AgentStatusStarting: agentv1.AgentStatus_AGENT_STATUS_STARTING,
 	AgentStatusRunning:  agentv1.AgentStatus_AGENT_STATUS_RUNNING,
 	AgentStatusExited:   agentv1.AgentStatus_AGENT_STATUS_EXITED,
+	AgentStatusQueued:   agentv1.AgentStatus_AGENT_STATUS_QUEUED,
+	AgentStatusFrozen:   agentv1.AgentStatus_AGENT_STATUS_FROZEN,
 }
 
 var protoExitReasons = map[ExitReason]agentv1.ExitReason{
 	ExitReasonProcessExited:        agentv1.ExitReason_EXIT_REASON_PROCESS_EXITED,
 	ExitReasonStopped:              agentv1.ExitReason_EXIT_REASON_STOPPED,
 	ExitReasonInterruptedByRestart: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART,
+	ExitReasonStartFailed:          agentv1.ExitReason_EXIT_REASON_START_FAILED,
 }
 
 // Deps is everything Register needs from the composition root.
@@ -35,6 +38,8 @@ type Deps struct {
 	ProcessProxy    IProcessProxy
 	ProjectReader   IProjectReader
 	LaunchPreparer  IAgentLaunchPreparer
+	// ConcurrencyCap is the most live agents a project may have; 0 for no limit.
+	ConcurrencyCap int
 }
 
 // Handler serves the Connect-RPC agent service.
@@ -62,6 +67,7 @@ func toProtoAgent(dto AgentDto) *agentv1.Agent {
 		ParentAgentId:      dto.ParentAgentID,
 		SpawnDepth:         uint32(dto.SpawnDepth),
 		Role:               dto.Role,
+		QueuePosition:      uint32(dto.QueuePosition),
 	}
 	if dto.ExitCode != nil {
 		code := int32(*dto.ExitCode)
@@ -113,7 +119,25 @@ func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agent
 	for _, dto := range dtos {
 		agents = append(agents, toProtoAgent(dto))
 	}
-	return connect.NewResponse(&agentv1.ListAgentsResponse{Agents: agents}), nil
+	return connect.NewResponse(&agentv1.ListAgentsResponse{Agents: agents, FrozenProjectIds: h.useCase.FrozenProjectIDs()}), nil
+}
+
+// FreezeProjects pauses the agents of one project or all projects.
+func (h *Handler) FreezeProjects(ctx context.Context, request *connect.Request[agentv1.FreezeProjectsRequest]) (*connect.Response[agentv1.FreezeProjectsResponse], error) {
+	result, err := h.useCase.Freeze(ctx, FreezeDto{ProjectReference: request.Msg.GetProject(), All: request.Msg.GetAll()})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.FreezeProjectsResponse{ProjectIds: result.ProjectIDs, AgentCount: uint32(result.AgentCount)}), nil
+}
+
+// ThawProjects resumes the agents of one project or all frozen projects.
+func (h *Handler) ThawProjects(ctx context.Context, request *connect.Request[agentv1.ThawProjectsRequest]) (*connect.Response[agentv1.ThawProjectsResponse], error) {
+	result, err := h.useCase.Thaw(ctx, FreezeDto{ProjectReference: request.Msg.GetProject(), All: request.Msg.GetAll()})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.ThawProjectsResponse{ProjectIds: result.ProjectIDs, AgentCount: uint32(result.AgentCount)}), nil
 }
 
 // GetAgent returns one agent.
@@ -187,7 +211,7 @@ func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[age
 // Register recovers interrupted agents, mounts the agent service and returns the use case it builds
 // (its StopAll is the hook that stops every running agent).
 func Register(mux *http.ServeMux, deps Deps) (*AgentUseCase, error) {
-	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, stopGracePeriod, ScrollbackCapacity)
+	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
 	if err := useCase.RecoverInterrupted(context.Background()); err != nil {
 		return nil, err
 	}

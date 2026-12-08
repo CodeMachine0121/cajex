@@ -1,5 +1,13 @@
 package tui
 
+import (
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+)
+
 // AgentStatus is the lifecycle state of an agent as the window shows it.
 type AgentStatus string
 
@@ -8,6 +16,8 @@ const (
 	AgentStatusStarting AgentStatus = "starting"
 	AgentStatusRunning  AgentStatus = "running"
 	AgentStatusExited   AgentStatus = "exited"
+	AgentStatusQueued   AgentStatus = "queued"
+	AgentStatusFrozen   AgentStatus = "frozen"
 )
 
 // ProjectDto is one registered project.
@@ -27,6 +37,8 @@ type AgentDto struct {
 	Status             AgentStatus
 	ExitCode           *int
 	CreatedAtUnixMilli int64
+	// QueuePosition is the 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
+	QueuePosition int
 }
 
 // WorktreeDto is one worktree of the selected project.
@@ -42,6 +54,32 @@ type WorkspaceSnapshotDto struct {
 	Projects       []ProjectDto
 	Agents         []AgentDto
 	Worktrees      []WorktreeDto
+	// FrozenProjectIDs are the projects that are frozen right now.
+	FrozenProjectIDs []string
+	// Warnings are the projects whose agents hit the message rate limit.
+	Warnings []RateLimitWarningDto
+}
+
+// RateLimitWarningDto says that a project's agents hit the message rate limit.
+type RateLimitWarningDto struct {
+	ProjectID    string
+	RefusedCount int
+}
+
+// MessageDto is one message or result report between two agents of a project.
+type MessageDto struct {
+	SenderName      string
+	RecipientName   string
+	IsReport        bool
+	Body            string
+	SentAtUnixMilli int64
+}
+
+// BodyLines is the message text made safe and wrapped to the width: control and escape sequences an agent put in
+// the text are dropped so it can never repaint the window.
+func (m MessageDto) BodyLines(width int) []string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return strings.Split(ansi.Wrap(sanitizer.Sanitize(m.Body), max(width, 1), ""), "\n")
 }
 
 // RegisterProjectDto is the input of adding a project.

@@ -28,6 +28,8 @@ type TeamAgentDto struct {
 	BaseBranch       string
 	WorkingDirectory string
 	CreatedAt        time.Time
+	// QueuePosition is the 1-based place in the Spawn Queue; 0 unless the agent is queued.
+	QueuePosition int
 }
 
 // InboxMessageDto is one message handed to its recipient.
@@ -52,4 +54,38 @@ type LaunchSettingsVo struct {
 	ProgramPath         string
 	HomeDirectory       string
 	AgentFilesDirectory string
+}
+
+// GuardrailLimitsVo are the two limits the orchestrator enforces; 0 means no limit.
+type GuardrailLimitsVo struct {
+	MaxSpawnDepth        int
+	MessageRatePerMinute int
+}
+
+// RateLimitWarningDto says that a project's agents hit the message rate limit.
+type RateLimitWarningDto struct {
+	ProjectID      string
+	RefusedCount   int
+	LastRefusedAt  time.Time
+	LimitPerMinute int
+}
+
+// ProjectMessageDto is one message of a project as the Developer reads it.
+type ProjectMessageDto struct {
+	MessageID        string
+	SenderAgentID    string
+	SenderName       string
+	RecipientAgentID string
+	RecipientName    string
+	Kind             MessageKind
+	Body             string
+	SentAt           time.Time
+	Read             bool
+}
+
+// ProjectMessagesDto is a project's messages, oldest first, with its rate-limit warning when it has one.
+type ProjectMessagesDto struct {
+	ProjectID string
+	Messages  []ProjectMessageDto
+	Warning   *RateLimitWarningDto
 }

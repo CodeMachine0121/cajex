@@ -49,6 +49,12 @@ const (
 	// AgentServiceStreamOutputProcedure is the fully-qualified name of the AgentService's StreamOutput
 	// RPC.
 	AgentServiceStreamOutputProcedure = "/cajex.agent.v1.AgentService/StreamOutput"
+	// AgentServiceFreezeProjectsProcedure is the fully-qualified name of the AgentService's
+	// FreezeProjects RPC.
+	AgentServiceFreezeProjectsProcedure = "/cajex.agent.v1.AgentService/FreezeProjects"
+	// AgentServiceThawProjectsProcedure is the fully-qualified name of the AgentService's ThawProjects
+	// RPC.
+	AgentServiceThawProjectsProcedure = "/cajex.agent.v1.AgentService/ThawProjects"
 )
 
 // AgentServiceClient is a client for the cajex.agent.v1.AgentService service.
@@ -60,6 +66,8 @@ type AgentServiceClient interface {
 	SendInput(context.Context, *connect.Request[v1.SendInputRequest]) (*connect.Response[v1.SendInputResponse], error)
 	ResizeAgent(context.Context, *connect.Request[v1.ResizeAgentRequest]) (*connect.Response[v1.ResizeAgentResponse], error)
 	StreamOutput(context.Context, *connect.Request[v1.StreamOutputRequest]) (*connect.ServerStreamForClient[v1.StreamOutputResponse], error)
+	FreezeProjects(context.Context, *connect.Request[v1.FreezeProjectsRequest]) (*connect.Response[v1.FreezeProjectsResponse], error)
+	ThawProjects(context.Context, *connect.Request[v1.ThawProjectsRequest]) (*connect.Response[v1.ThawProjectsResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the cajex.agent.v1.AgentService service. By
@@ -115,18 +123,32 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("StreamOutput")),
 			connect.WithClientOptions(opts...),
 		),
+		freezeProjects: connect.NewClient[v1.FreezeProjectsRequest, v1.FreezeProjectsResponse](
+			httpClient,
+			baseURL+AgentServiceFreezeProjectsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("FreezeProjects")),
+			connect.WithClientOptions(opts...),
+		),
+		thawProjects: connect.NewClient[v1.ThawProjectsRequest, v1.ThawProjectsResponse](
+			httpClient,
+			baseURL+AgentServiceThawProjectsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ThawProjects")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // agentServiceClient implements AgentServiceClient.
 type agentServiceClient struct {
-	startAgent   *connect.Client[v1.StartAgentRequest, v1.StartAgentResponse]
-	listAgents   *connect.Client[v1.ListAgentsRequest, v1.ListAgentsResponse]
-	getAgent     *connect.Client[v1.GetAgentRequest, v1.GetAgentResponse]
-	stopAgent    *connect.Client[v1.StopAgentRequest, v1.StopAgentResponse]
-	sendInput    *connect.Client[v1.SendInputRequest, v1.SendInputResponse]
-	resizeAgent  *connect.Client[v1.ResizeAgentRequest, v1.ResizeAgentResponse]
-	streamOutput *connect.Client[v1.StreamOutputRequest, v1.StreamOutputResponse]
+	startAgent     *connect.Client[v1.StartAgentRequest, v1.StartAgentResponse]
+	listAgents     *connect.Client[v1.ListAgentsRequest, v1.ListAgentsResponse]
+	getAgent       *connect.Client[v1.GetAgentRequest, v1.GetAgentResponse]
+	stopAgent      *connect.Client[v1.StopAgentRequest, v1.StopAgentResponse]
+	sendInput      *connect.Client[v1.SendInputRequest, v1.SendInputResponse]
+	resizeAgent    *connect.Client[v1.ResizeAgentRequest, v1.ResizeAgentResponse]
+	streamOutput   *connect.Client[v1.StreamOutputRequest, v1.StreamOutputResponse]
+	freezeProjects *connect.Client[v1.FreezeProjectsRequest, v1.FreezeProjectsResponse]
+	thawProjects   *connect.Client[v1.ThawProjectsRequest, v1.ThawProjectsResponse]
 }
 
 // StartAgent calls cajex.agent.v1.AgentService.StartAgent.
@@ -164,6 +186,16 @@ func (c *agentServiceClient) StreamOutput(ctx context.Context, req *connect.Requ
 	return c.streamOutput.CallServerStream(ctx, req)
 }
 
+// FreezeProjects calls cajex.agent.v1.AgentService.FreezeProjects.
+func (c *agentServiceClient) FreezeProjects(ctx context.Context, req *connect.Request[v1.FreezeProjectsRequest]) (*connect.Response[v1.FreezeProjectsResponse], error) {
+	return c.freezeProjects.CallUnary(ctx, req)
+}
+
+// ThawProjects calls cajex.agent.v1.AgentService.ThawProjects.
+func (c *agentServiceClient) ThawProjects(ctx context.Context, req *connect.Request[v1.ThawProjectsRequest]) (*connect.Response[v1.ThawProjectsResponse], error) {
+	return c.thawProjects.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the cajex.agent.v1.AgentService service.
 type AgentServiceHandler interface {
 	StartAgent(context.Context, *connect.Request[v1.StartAgentRequest]) (*connect.Response[v1.StartAgentResponse], error)
@@ -173,6 +205,8 @@ type AgentServiceHandler interface {
 	SendInput(context.Context, *connect.Request[v1.SendInputRequest]) (*connect.Response[v1.SendInputResponse], error)
 	ResizeAgent(context.Context, *connect.Request[v1.ResizeAgentRequest]) (*connect.Response[v1.ResizeAgentResponse], error)
 	StreamOutput(context.Context, *connect.Request[v1.StreamOutputRequest], *connect.ServerStream[v1.StreamOutputResponse]) error
+	FreezeProjects(context.Context, *connect.Request[v1.FreezeProjectsRequest]) (*connect.Response[v1.FreezeProjectsResponse], error)
+	ThawProjects(context.Context, *connect.Request[v1.ThawProjectsRequest]) (*connect.Response[v1.ThawProjectsResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -224,6 +258,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("StreamOutput")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceFreezeProjectsHandler := connect.NewUnaryHandler(
+		AgentServiceFreezeProjectsProcedure,
+		svc.FreezeProjects,
+		connect.WithSchema(agentServiceMethods.ByName("FreezeProjects")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceThawProjectsHandler := connect.NewUnaryHandler(
+		AgentServiceThawProjectsProcedure,
+		svc.ThawProjects,
+		connect.WithSchema(agentServiceMethods.ByName("ThawProjects")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/cajex.agent.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceStartAgentProcedure:
@@ -240,6 +286,10 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceResizeAgentHandler.ServeHTTP(w, r)
 		case AgentServiceStreamOutputProcedure:
 			agentServiceStreamOutputHandler.ServeHTTP(w, r)
+		case AgentServiceFreezeProjectsProcedure:
+			agentServiceFreezeProjectsHandler.ServeHTTP(w, r)
+		case AgentServiceThawProjectsProcedure:
+			agentServiceThawProjectsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -275,4 +325,12 @@ func (UnimplementedAgentServiceHandler) ResizeAgent(context.Context, *connect.Re
 
 func (UnimplementedAgentServiceHandler) StreamOutput(context.Context, *connect.Request[v1.StreamOutputRequest], *connect.ServerStream[v1.StreamOutputResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.StreamOutput is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) FreezeProjects(context.Context, *connect.Request[v1.FreezeProjectsRequest]) (*connect.Response[v1.FreezeProjectsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.FreezeProjects is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ThawProjects(context.Context, *connect.Request[v1.ThawProjectsRequest]) (*connect.Response[v1.ThawProjectsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.ThawProjects is not implemented"))
 }

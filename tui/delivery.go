@@ -22,8 +22,11 @@ const (
 
 // Messages handled by Model.Update.
 type (
-	tickMsg          struct{}
-	snapshotMsg      struct{ snapshot WorkspaceSnapshotDto }
+	tickMsg     struct{}
+	snapshotMsg struct {
+		snapshot WorkspaceSnapshotDto
+		messages []MessageDto
+	}
 	refreshFailedMsg struct{ err error }
 	outputMsg        struct {
 		generation int
@@ -77,6 +80,10 @@ type Model struct {
 	streamGeneration int
 	streamEnded      bool
 
+	// showMessages switches the right-hand pane from the agent preview to the project's messages.
+	showMessages bool
+	messages     []MessageDto
+
 	width, height int
 	loaded        bool
 	away          bool
@@ -107,6 +114,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.refreshing, m.away, m.loaded = false, false, true
 		m.workspace.Apply(msg.snapshot)
+		m.messages = msg.messages
 		return m, tea.Batch(m.afterRefresh(), m.syncPreview())
 	case refreshFailedMsg:
 		m.refreshing, m.loaded = false, true
@@ -168,6 +176,10 @@ func (m *Model) refresh() tea.Cmd {
 		repositoryPath = project.RootPath
 	}
 	daemon := m.cfg.DaemonProxy
+	messagesOf := ""
+	if project, found := m.workspace.SelectedProject(); found && m.showMessages {
+		messagesOf = project.ProjectID
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 		defer cancel()
@@ -175,7 +187,14 @@ func (m *Model) refresh() tea.Cmd {
 		if err != nil {
 			return refreshFailedMsg{err: err}
 		}
-		return snapshotMsg{snapshot: snapshot}
+		if messagesOf == "" {
+			return snapshotMsg{snapshot: snapshot}
+		}
+		messages, err := daemon.ListMessages(ctx, messagesOf)
+		if err != nil {
+			return refreshFailedMsg{err: err}
+		}
+		return snapshotMsg{snapshot: snapshot, messages: messages}
 	}
 }
 
@@ -323,6 +342,17 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.runAction(ActionAttachAgent)
 		}
 		return m.runAction(ActionMergeWorktree)
+	case "f":
+		if project, found := m.workspace.SelectedProject(); found && m.workspace.IsFrozen(project.ProjectID) {
+			return m.runAction(ActionThawProject)
+		}
+		return m.runAction(ActionFreezeProject)
+	case "F", "shift+f":
+		return m.runAction(ActionFreezeAll)
+	case "v":
+		return m.runAction(ActionShowMessages)
+	case "c":
+		return m.runAction(ActionClearWarning)
 	case "r":
 		return m.runAction(ActionRefresh)
 	case "q":
@@ -334,6 +364,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *Model) move(delta int) tea.Cmd {
 	if m.workspace.Focus() == FocusRail {
 		m.workspace.MoveProject(delta)
+		m.messages = nil
 		return tea.Batch(m.refresh(), m.syncPreview())
 	}
 	m.workspace.MoveRow(delta)
@@ -451,6 +482,28 @@ func (m *Model) runAction(id string) tea.Cmd {
 			return m.setStatus("merge is not available yet", levelWarning)
 		}
 		return m.merge(worktree.WorktreeID)
+	case ActionFreezeProject, ActionThawProject, ActionClearWarning:
+		if err := m.workspace.CanToggleProject(); err != nil {
+			return m.setStatus(err.Error(), levelWarning)
+		}
+		switch id {
+		case ActionFreezeProject:
+			return m.call("froze "+project.Name, func(ctx context.Context) error { return daemon.Freeze(ctx, project.ProjectID) })
+		case ActionThawProject:
+			return m.call("thawed "+project.Name, func(ctx context.Context) error { return daemon.Thaw(ctx, project.ProjectID) })
+		}
+		return m.call("cleared warning of "+project.Name, func(ctx context.Context) error { return daemon.ClearRateLimitWarning(ctx, project.ProjectID) })
+	case ActionFreezeAll:
+		return m.call("froze all projects", func(ctx context.Context) error { return daemon.Freeze(ctx, "") })
+	case ActionThawAll:
+		return m.call("thawed all projects", func(ctx context.Context) error { return daemon.Thaw(ctx, "") })
+	case ActionShowMessages:
+		if err := m.workspace.CanToggleProject(); err != nil {
+			return m.setStatus(err.Error(), levelWarning)
+		}
+		m.showMessages = !m.showMessages
+		m.messages = nil
+		return m.refresh()
 	case ActionRefresh:
 		return m.refresh()
 	case ActionQuit:

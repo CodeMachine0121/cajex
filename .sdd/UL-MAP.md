@@ -57,6 +57,16 @@
 | Live Agent Count | `WorkspaceDomain.LiveAgentCount` | count | Number of a Project's agents that have not exited. | Archeology |
 | Preview | `PreviewDomain` | Preview | Simplified live rendering of the selected agent's output (scrollback replay, then live). Read-only; attach is the way to interact. | Archeology |
 | Command Palette | `PaletteDomain` | Cajex Everywhere (ctrl+k) | Overlay listing every Terminal UI action by name, filtered as the Developer types. | Archeology |
+| Concurrency Cap | `SpawnQueueDomain` capacity (`--project-concurrency`) | Concurrency cap | Most live agents (starting, running or frozen) a project may have before spawns wait; default 6, 0 = none. The Developer's own agents never wait but count. | Archeology |
+| Queue Position | `queue_position` | #n | 1-based place of a queued Sub-agent in its project's Spawn Queue. | Archeology |
+| Max Spawn Depth | `SpawnDepthLimitDomain` (`--max-spawn-depth`) | Max depth | Deepest Spawn Depth a spawn may create; default 2, 0 = none. Checked before anything else. | Archeology |
+| Message Rate Limit | `MessageRateDomain` (`--message-rate`) | Rate limit | Messages agents of one project may send in any 60 s; default 20, 0 = none. Result reports never count. | Archeology |
+| Rate-limit Warning | `RateLimitWarningDto` | ! rate limit hit | Mark on a project whose message was refused for the rate limit: refused count and last time; stays until the Developer clears it. | Archeology |
+| Frozen Project | `SpawnQueueDomain.Freeze` / `frozen_project_ids` | ‖ frozen | A project whose agents are paused by the kill switch; it accepts no new agent and holds its Spawn Queue until thawed. | Archeology |
+| Thaw | `ThawProjects` / `cajex thaw` | thaw | Resume the agents of a frozen project (or all) and let its Spawn Queue move. | Archeology |
+| Launch Files | `<home>/agents/<agent_id>/` | — | Per-agent bridge and hook files written at start; removed when the agent ends or is found interrupted. | Archeology |
+| Messages View | `tui` right pane (`v`) / `cajex messages` | Messages | The Developer's read-only list of a project's messages and result reports; never marks them read. | Archeology |
+| Guardrail Settings | `GuardrailSettingsDomain` | — | The three limits chosen at Daemon start: option > environment > default. | Archeology |
 
 ---
 
@@ -81,7 +91,7 @@
 | List worktrees | `WorktreeService.ListWorktrees` / `cajex worktree list` | User / TUI | Read-only, per repository, oldest first | |
 | Stop an agent | `StopAgent` | User | Process group terminated | Polite request, forced after 5 s; no-op on an exited agent |
 | Watch an agent | `StreamOutput` | Client / `cajex agent logs` | Scrollback replay then live output | Read-only |
-| Kill switch | `FreezeProject` / `FreezeAll` | User hotkey | All agent process groups `SIGSTOP`ped, state preserved | |
+| Kill switch | `AgentService.FreezeProjects` / `cajex freeze` | User key `f` / `F` (TUI) or CLI | All agent process groups of one / all projects `SIGSTOP`ped, state preserved; project frozen | Thaw with `ThawProjects` / `cajex thaw` |
 
 ---
 
@@ -106,6 +116,7 @@
 | Agent Status | `idle` | WAIT | Alive, waiting for input |
 | Agent Status | `queued` | Queued | Waiting in the spawn queue |
 | Agent Status | `frozen` | Frozen | Stopped by kill switch (`SIGSTOP`) |
+| Exit Reason | `start_failed` | could not start | A queued Sub-agent whose program could not be started |
 | Agent Status | `exited` | Exited | Process ended |
 | Agent Role | `architect` / `coder` / `reviewer` / `tester` / `researcher` | Role | Spawn templates |
 | Guardrail | `max_spawn_depth = 2` | Max depth | Root → sub-agent → helper |

@@ -34,6 +34,8 @@ var statusNames = map[agentv1.AgentStatus]string{
 	agentv1.AgentStatus_AGENT_STATUS_STARTING: "starting",
 	agentv1.AgentStatus_AGENT_STATUS_RUNNING:  "running",
 	agentv1.AgentStatus_AGENT_STATUS_EXITED:   "exited",
+	agentv1.AgentStatus_AGENT_STATUS_QUEUED:   "queued",
+	agentv1.AgentStatus_AGENT_STATUS_FROZEN:   "frozen",
 }
 
 // agentCommand carries what every agent sub-command shares: the daemon client and the output streams.
@@ -136,7 +138,7 @@ func (c *agentCommand) list(project string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(c.stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "ID\tPROJECT\tNAME\tSTATUS\tEXIT")
+	_, _ = fmt.Fprintln(table, "ID\tPROJECT\tNAME\tSTATUS\tEXIT\tQUEUE")
 	for _, listed := range response.Msg.GetAgents() {
 		_, _ = fmt.Fprintln(table, agentLine(listed))
 	}
@@ -180,6 +182,12 @@ func agentLine(listed *agentv1.Agent) string {
 		exit = fmt.Sprint(listed.GetExitCode())
 	case listed.GetExitReason() == agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART:
 		exit = "interrupted"
+	case listed.GetExitReason() == agentv1.ExitReason_EXIT_REASON_START_FAILED:
+		exit = "start failed"
 	}
-	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(), listed.GetName(), statusNames[listed.GetStatus()], exit)
+	queue := "-"
+	if listed.GetQueuePosition() > 0 {
+		queue = fmt.Sprintf("#%d", listed.GetQueuePosition())
+	}
+	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(), listed.GetName(), statusNames[listed.GetStatus()], exit, queue)
 }

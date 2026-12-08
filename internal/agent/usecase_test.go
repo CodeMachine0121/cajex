@@ -86,6 +86,12 @@ type useCaseFixture struct {
 // newFixture builds the use case on mocks; every Update is reported on fixture.updates.
 func newFixture(t *testing.T) *useCaseFixture {
 	t.Helper()
+	return newFixtureWithCap(t, 0)
+}
+
+// newFixtureWithCap is newFixture for a daemon whose projects may have at most concurrencyCap live agents.
+func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
+	t.Helper()
 	fixture := &useCaseFixture{
 		repository: new(MockAgentRepository), proxy: new(MockProcessProxy), projects: new(MockProjectReader),
 		preparer: new(MockAgentLaunchPreparer), updates: make(chan Agent, 10),
@@ -95,7 +101,8 @@ func newFixture(t *testing.T) *useCaseFixture {
 	}).Return(nil).Maybe()
 	fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil).Maybe()
 	fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
-	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, fixture.projects, fixture.preparer, testGrace, 1024)
+	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, fixture.projects, fixture.preparer, testGrace, 1024, concurrencyCap)
 	return fixture
 }
 
@@ -234,6 +241,7 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 				f.projects.On("Get", mock.Anything, "shop").Return(open, nil)
 				f.preparer.ExpectedCalls = nil
 				f.preparer.On("Prepare", mock.Anything, mock.Anything).Return(nil, errStorage)
+				f.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 			},
 			dto:           StartAgentDto{ProjectID: "shop", Command: "sleep"},
 			expectedError: errStorage,
@@ -268,6 +276,7 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.preparer.ExpectedCalls = nil
+	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 	fixture.preparer.On("Prepare", mock.Anything, mock.MatchedBy(func(dto LaunchDto) bool {
 		return dto.ProjectID == "p1" && dto.SpawnDepth == 2 && dto.Command == "claude" && len(dto.AgentID) == 12
 	})).Return(LaunchAdditionsDto{
@@ -590,10 +599,13 @@ func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 		active        []Agent
 		findError     error
 		updateError   error
+		releaseError  error
 		expectedError error
 		expectedIDs   []string
 	}{
 		{name: "Success: active agents become interrupted", active: []Agent{{ID: "a", Status: "running"}, {ID: "b", Status: "starting"}}, expectedIDs: []string{"a", "b"}},
+		{name: "Success: queued and frozen agents become interrupted too", active: []Agent{{ID: "q", Status: "queued"}, {ID: "f", Status: "frozen"}}, expectedIDs: []string{"q", "f"}},
+		{name: "Success: a launch folder that cannot be removed does not stop the recovery", active: []Agent{{ID: "a", Status: "running"}}, releaseError: errStorage, expectedIDs: []string{"a"}},
 		{name: "Success: nothing to recover", active: []Agent{}},
 		{name: "Fail: records cannot be read", findError: errStorage, expectedError: errStorage},
 		{name: "Fail: record cannot be saved", active: []Agent{{ID: "a", Status: "running"}}, updateError: errStorage, expectedError: errStorage},
@@ -606,7 +618,12 @@ func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 			repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				updated = append(updated, *args.Get(1).(*Agent))
 			}).Return(tt.updateError).Maybe()
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024)
+			preparer := new(MockAgentLaunchPreparer)
+			var released []string
+			preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+				released = append(released, args.String(1))
+			}).Return(tt.releaseError).Maybe()
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), preparer, testGrace, 1024, 0)
 
 			err := useCase.RecoverInterrupted(context.Background())
 
@@ -624,6 +641,7 @@ func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 				assert.NotNil(t, record.ExitedAt)
 			}
 			assert.Equal(t, tt.expectedIDs, append([]string(nil), ids...))
+			assert.Equal(t, tt.expectedIDs, released, "launch files of every interrupted agent are removed")
 		})
 	}
 }

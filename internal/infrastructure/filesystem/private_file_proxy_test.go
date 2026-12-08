@@ -91,3 +91,34 @@ func TestPrivateFileProxy_ReadOrCreateSecret(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+func TestPrivateFileProxy_RemoveDirectory(t *testing.T) {
+	proxy := NewPrivateFileProxy()
+
+	t.Run("the folder and everything in it goes away", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "agents", "a1")
+		require.NoError(t, proxy.WriteFile(filepath.Join(folder, "mcp.json"), []byte("{}")))
+
+		require.NoError(t, proxy.RemoveDirectory(folder))
+
+		_, err := os.Stat(folder)
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+	t.Run("a folder that is not there is success", func(t *testing.T) {
+		assert.NoError(t, proxy.RemoveDirectory(filepath.Join(t.TempDir(), "missing")))
+	})
+	t.Run("a folder that cannot be removed is an error naming it", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("the superuser can remove anything")
+		}
+		parent := t.TempDir()
+		folder := filepath.Join(parent, "locked")
+		require.NoError(t, proxy.WriteFile(filepath.Join(folder, "file"), []byte("x")))
+		require.NoError(t, os.Chmod(parent, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+
+		err := proxy.RemoveDirectory(folder)
+
+		assert.ErrorContains(t, err, folder)
+	})
+}

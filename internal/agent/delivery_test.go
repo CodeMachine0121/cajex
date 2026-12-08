@@ -30,6 +30,7 @@ func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
 	projects.On("Get", mock.Anything, mock.Anything).Return(project.ProjectDto{ProjectID: "p1", IsOpen: true}, nil).Maybe()
 	preparer := new(MockAgentLaunchPreparer)
 	preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
+	preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 	return Deps{AgentRepository: repository, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer}
 }
 
@@ -291,4 +292,64 @@ func TestToProtoAgent_CarriesTheLineage(t *testing.T) {
 	assert.Equal(t, "r1", message.GetParentAgentId())
 	assert.Equal(t, uint32(1), message.GetSpawnDepth())
 	assert.Equal(t, "coder", message.GetRole())
+}
+
+func TestToProtoAgent_CarriesTheGuardrailStates(t *testing.T) {
+	tests := []struct {
+		name     string
+		dto      AgentDto
+		status   agentv1.AgentStatus
+		reason   agentv1.ExitReason
+		position uint32
+	}{
+		{name: "queued with its place in line", dto: AgentDto{Status: AgentStatusQueued, QueuePosition: 2}, status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, position: 2},
+		{name: "frozen", dto: AgentDto{Status: AgentStatusFrozen}, status: agentv1.AgentStatus_AGENT_STATUS_FROZEN},
+		{name: "could not start", dto: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonStartFailed}, status: agentv1.AgentStatus_AGENT_STATUS_EXITED, reason: agentv1.ExitReason_EXIT_REASON_START_FAILED},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			message := toProtoAgent(tt.dto)
+
+			assert.Equal(t, tt.status, message.GetStatus())
+			assert.Equal(t, tt.reason, message.GetExitReason())
+			assert.Equal(t, tt.position, message.GetQueuePosition())
+		})
+	}
+}
+
+func TestHandler_FreezeAndThaw(t *testing.T) {
+	fixture := newDeliveryFixture(t)
+	ctx := context.Background()
+
+	frozen, err := fixture.client.FreezeProjects(ctx, connect.NewRequest(&agentv1.FreezeProjectsRequest{Project: "shop"}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p1"}, frozen.Msg.GetProjectIds())
+	assert.Equal(t, uint32(0), frozen.Msg.GetAgentCount())
+
+	fixture.repository.On("FindAll", mock.Anything, "").Return([]Agent{}, nil)
+	listed, err := fixture.client.ListAgents(ctx, connect.NewRequest(&agentv1.ListAgentsRequest{}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p1"}, listed.Msg.GetFrozenProjectIds())
+
+	thawed, err := fixture.client.ThawProjects(ctx, connect.NewRequest(&agentv1.ThawProjectsRequest{All: true}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p1"}, thawed.Msg.GetProjectIds())
+
+	_, err = fixture.client.FreezeProjects(ctx, connect.NewRequest(&agentv1.FreezeProjectsRequest{}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.ErrorContains(t, err, "name a project or all projects")
+	_, err = fixture.client.ThawProjects(ctx, connect.NewRequest(&agentv1.ThawProjectsRequest{Project: "shop", All: true}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestHandler_RefusesToStartAnAgentInAFrozenProject(t *testing.T) {
+	fixture := newDeliveryFixture(t)
+	ctx := context.Background()
+	_, err := fixture.client.FreezeProjects(ctx, connect.NewRequest(&agentv1.FreezeProjectsRequest{Project: "shop"}))
+	require.NoError(t, err)
+
+	_, err = fixture.client.StartAgent(ctx, connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Command: "sleep"}))
+
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	assert.ErrorContains(t, err, "project is frozen")
 }

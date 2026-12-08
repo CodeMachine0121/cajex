@@ -10,6 +10,8 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
@@ -20,6 +22,8 @@ var agentStatuses = map[agentv1.AgentStatus]AgentStatus{
 	agentv1.AgentStatus_AGENT_STATUS_STARTING: AgentStatusStarting,
 	agentv1.AgentStatus_AGENT_STATUS_RUNNING:  AgentStatusRunning,
 	agentv1.AgentStatus_AGENT_STATUS_EXITED:   AgentStatusExited,
+	agentv1.AgentStatus_AGENT_STATUS_QUEUED:   AgentStatusQueued,
+	agentv1.AgentStatus_AGENT_STATUS_FROZEN:   AgentStatusFrozen,
 }
 
 // DaemonProxy is the Connect implementation of IDaemonProxy.
@@ -27,6 +31,7 @@ type DaemonProxy struct {
 	projects  projectv1connect.ProjectServiceClient
 	agents    agentv1connect.AgentServiceClient
 	worktrees worktreev1connect.WorktreeServiceClient
+	messages  orchestratorv1connect.MessageServiceClient
 }
 
 // NewDaemonProxy builds the proxy over one HTTP client (h2c over the Daemon's socket).
@@ -35,6 +40,7 @@ func NewDaemonProxy(httpClient connect.HTTPClient, baseURL string) *DaemonProxy 
 		projects:  projectv1connect.NewProjectServiceClient(httpClient, baseURL),
 		agents:    agentv1connect.NewAgentServiceClient(httpClient, baseURL),
 		worktrees: worktreev1connect.NewWorktreeServiceClient(httpClient, baseURL),
+		messages:  orchestratorv1connect.NewMessageServiceClient(httpClient, baseURL),
 	}
 }
 
@@ -48,7 +54,15 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 		return WorkspaceSnapshotDto{}, p.translate(err)
 	}
 
-	snapshot := WorkspaceSnapshotDto{RepositoryPath: repositoryPath}
+	listedWarnings, err := p.messages.ListRateLimitWarnings(ctx, connect.NewRequest(&orchestratorv1.ListRateLimitWarningsRequest{}))
+	if err != nil {
+		return WorkspaceSnapshotDto{}, p.translate(err)
+	}
+
+	snapshot := WorkspaceSnapshotDto{RepositoryPath: repositoryPath, FrozenProjectIDs: listedAgents.Msg.GetFrozenProjectIds()}
+	for _, warning := range listedWarnings.Msg.GetWarnings() {
+		snapshot.Warnings = append(snapshot.Warnings, RateLimitWarningDto{ProjectID: warning.GetProjectId(), RefusedCount: int(warning.GetRefusedCount())})
+	}
 	for _, listed := range listedProjects.Msg.GetProjects() {
 		snapshot.Projects = append(snapshot.Projects, ProjectDto{
 			ProjectID: listed.GetProjectId(), Name: listed.GetName(), RootPath: listed.GetRootPath(), Open: listed.GetOpen(),
@@ -58,6 +72,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 		agent := AgentDto{
 			AgentID: listed.GetAgentId(), ProjectID: listed.GetProjectId(), ParentAgentID: listed.GetParentAgentId(), Name: listed.GetName(),
 			Status: agentStatuses[listed.GetStatus()], CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
+			QueuePosition: int(listed.GetQueuePosition()),
 		}
 		if listed.ExitCode != nil {
 			code := int(listed.GetExitCode())
@@ -110,6 +125,37 @@ func (p *DaemonProxy) StartAgent(ctx context.Context, request StartAgentDto) err
 
 func (p *DaemonProxy) StopAgent(ctx context.Context, agentID string) error {
 	_, err := p.agents.StopAgent(ctx, connect.NewRequest(&agentv1.StopAgentRequest{AgentId: agentID}))
+	return p.translate(err)
+}
+
+func (p *DaemonProxy) Freeze(ctx context.Context, projectID string) error {
+	_, err := p.agents.FreezeProjects(ctx, connect.NewRequest(&agentv1.FreezeProjectsRequest{Project: projectID, All: projectID == ""}))
+	return p.translate(err)
+}
+
+func (p *DaemonProxy) Thaw(ctx context.Context, projectID string) error {
+	_, err := p.agents.ThawProjects(ctx, connect.NewRequest(&agentv1.ThawProjectsRequest{Project: projectID, All: projectID == ""}))
+	return p.translate(err)
+}
+
+func (p *DaemonProxy) ListMessages(ctx context.Context, projectID string) ([]MessageDto, error) {
+	response, err := p.messages.ListMessages(ctx, connect.NewRequest(&orchestratorv1.ListMessagesRequest{Project: projectID}))
+	if err != nil {
+		return nil, p.translate(err)
+	}
+	messages := make([]MessageDto, 0, len(response.Msg.GetMessages()))
+	for _, listed := range response.Msg.GetMessages() {
+		messages = append(messages, MessageDto{
+			SenderName: listed.GetSenderName(), RecipientName: listed.GetRecipientName(),
+			IsReport: listed.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
+			Body:     listed.GetBody(), SentAtUnixMilli: listed.GetSentAtUnixMilli(),
+		})
+	}
+	return messages, nil
+}
+
+func (p *DaemonProxy) ClearRateLimitWarning(ctx context.Context, projectID string) error {
+	_, err := p.messages.ClearRateLimitWarning(ctx, connect.NewRequest(&orchestratorv1.ClearRateLimitWarningRequest{Project: projectID}))
 	return p.translate(err)
 }
 

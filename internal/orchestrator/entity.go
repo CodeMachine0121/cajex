@@ -30,6 +30,21 @@ func (m Message) ToDto() InboxMessageDto {
 	}
 }
 
+// ToProjectMessageDto turns the record into the shape the Developer reads; the recipient's name is not stored.
+func (m Message) ToProjectMessageDto(recipientName string) ProjectMessageDto {
+	return ProjectMessageDto{
+		MessageID:        m.ID,
+		SenderAgentID:    m.SenderAgentID,
+		SenderName:       m.SenderName,
+		RecipientAgentID: m.RecipientAgentID,
+		RecipientName:    recipientName,
+		Kind:             MessageKind(m.Kind),
+		Body:             m.Body,
+		SentAt:           m.CreatedAt,
+		Read:             m.ReadAt != nil,
+	}
+}
+
 // AgentWorktree is the stored link between a spawned agent and the worktree it works in.
 type AgentWorktree struct {
 	AgentID      string `gorm:"primaryKey"`

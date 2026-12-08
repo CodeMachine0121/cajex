@@ -32,6 +32,8 @@ type SpawnAgentOutput struct {
 	WorktreePath  string `json:"worktree_path"`
 	ParentAgentID string `json:"parent_agent_id"`
 	SpawnDepth    uint32 `json:"spawn_depth"`
+	Status        string `json:"status" jsonschema:"running, or queued when your project is full"`
+	QueuePosition uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
 }
 
 // NoInput is the input of tools that take nothing.
@@ -47,6 +49,7 @@ type ListedAgent struct {
 	SpawnDepth       uint32 `json:"spawn_depth"`
 	Branch           string `json:"branch"`
 	WorkingDirectory string `json:"working_directory"`
+	QueuePosition    uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
 }
 
 // ListAgentsOutput is what the list tool answers.
@@ -126,7 +129,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_spawn_agent",
-		Description: "Spawn a Sub-agent in its own worktree and branch with a task. It becomes your child agent.",
+		Description: "Spawn a Sub-agent in its own worktree and branch with a task. It becomes your child agent. When your project is full the agent is queued and starts by itself when a place frees up.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SpawnAgentInput) (*mcp.CallToolResult, SpawnAgentOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.SpawnAgentRequest{
 			Name: input.Name, Role: input.Role, TaskPrompt: input.TaskPrompt, BaseBranch: input.BaseBranch,
@@ -139,6 +142,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			AgentID: spawned.GetAgentId(), Name: spawned.GetName(), Role: spawned.GetRole(), Branch: spawned.GetBranch(),
 			BaseBranch: spawned.GetBaseBranch(), WorktreePath: spawned.GetWorkingDirectory(),
 			ParentAgentID: spawned.GetParentAgentId(), SpawnDepth: spawned.GetSpawnDepth(),
+			Status: spawned.GetStatus(), QueuePosition: spawned.GetQueuePosition(),
 		}, nil
 	})
 
@@ -155,7 +159,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			output.Agents = append(output.Agents, ListedAgent{
 				AgentID: listed.GetAgentId(), Name: listed.GetName(), Role: listed.GetRole(), Status: listed.GetStatus(),
 				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(),
-				WorkingDirectory: listed.GetWorkingDirectory(),
+				WorkingDirectory: listed.GetWorkingDirectory(), QueuePosition: listed.GetQueuePosition(),
 			})
 		}
 		return nil, output, nil

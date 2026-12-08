@@ -26,6 +26,12 @@ func (m *MockMessageRepository) TakeUnread(ctx context.Context, projectID, recip
 	return records, args.Error(1)
 }
 
+func (m *MockMessageRepository) ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error) {
+	args := m.Called(ctx, projectID, limit)
+	records, _ := args.Get(0).([]Message)
+	return records, args.Error(1)
+}
+
 // MockAgentWorktreeRepository is a testify mock of IAgentWorktreeRepository.
 type MockAgentWorktreeRepository struct {
 	mock.Mock
@@ -60,6 +66,10 @@ func (m *MockPrivateFileProxy) ReadOrCreateSecret(path string) ([]byte, error) {
 	args := m.Called(path)
 	secret, _ := args.Get(0).([]byte)
 	return secret, args.Error(1)
+}
+
+func (m *MockPrivateFileProxy) RemoveDirectory(path string) error {
+	return m.Called(path).Error(0)
 }
 
 // MockProjectReader is a testify mock of IProjectReader.
@@ -121,4 +131,8 @@ func (m *MockAgentRunner) Stop(ctx context.Context, id string) (agent.AgentDto, 
 	args := m.Called(ctx, id)
 	stopped, _ := args.Get(0).(agent.AgentDto)
 	return stopped, args.Error(1)
+}
+
+func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
+	return m.Called(projectID).Bool(0)
 }

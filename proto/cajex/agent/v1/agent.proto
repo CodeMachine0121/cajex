@@ -10,6 +10,8 @@ service AgentService {
   rpc SendInput(SendInputRequest) returns (SendInputResponse);
   rpc ResizeAgent(ResizeAgentRequest) returns (ResizeAgentResponse);
   rpc StreamOutput(StreamOutputRequest) returns (stream StreamOutputResponse);
+  rpc FreezeProjects(FreezeProjectsRequest) returns (FreezeProjectsResponse);
+  rpc ThawProjects(ThawProjectsRequest) returns (ThawProjectsResponse);
 }
 
 message TerminalSize {
@@ -38,6 +40,8 @@ message Agent {
   uint32 spawn_depth = 13;
   // Empty for a root agent.
   string role = 14;
+  // 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
+  uint32 queue_position = 15;
 }
 
 enum AgentStatus {
@@ -45,6 +49,8 @@ enum AgentStatus {
   AGENT_STATUS_STARTING = 1;
   AGENT_STATUS_RUNNING = 2;
   AGENT_STATUS_EXITED = 3;
+  AGENT_STATUS_QUEUED = 4;
+  AGENT_STATUS_FROZEN = 5;
 }
 
 enum ExitReason {
@@ -52,6 +58,7 @@ enum ExitReason {
   EXIT_REASON_PROCESS_EXITED = 1;
   EXIT_REASON_STOPPED = 2;
   EXIT_REASON_INTERRUPTED_BY_RESTART = 3;
+  EXIT_REASON_START_FAILED = 4;
 }
 
 message StartAgentRequest {
@@ -77,6 +84,8 @@ message ListAgentsRequest {
 
 message ListAgentsResponse {
   repeated Agent agents = 1;
+  // Projects that are frozen right now, sorted.
+  repeated string frozen_project_ids = 2;
 }
 
 message GetAgentRequest {
@@ -115,4 +124,25 @@ message StreamOutputRequest {
 
 message StreamOutputResponse {
   bytes data = 1;
+}
+
+// Exactly one of project (id or name) and all must be given.
+message FreezeProjectsRequest {
+  string project = 1;
+  bool all = 2;
+}
+
+message FreezeProjectsResponse {
+  repeated string project_ids = 1;
+  uint32 agent_count = 2;
+}
+
+message ThawProjectsRequest {
+  string project = 1;
+  bool all = 2;
+}
+
+message ThawProjectsResponse {
+  repeated string project_ids = 1;
+  uint32 agent_count = 2;
 }

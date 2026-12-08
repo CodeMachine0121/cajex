@@ -3,15 +3,26 @@ package sqlite
 
 import (
 	"fmt"
+	"log"
+	"os"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
+
+const slowQueryThreshold = 200 * time.Millisecond
 
 // Open opens the record store at dsn and verifies it answers, so the file exists on return.
 // The pool is limited to one connection, which is required for file::memory: and harmless for files.
 func Open(dsn string) (*gorm.DB, error) {
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	// A lookup that finds nothing is an ordinary answer, not an error worth a log line; real failures and slow queries
+	// are still reported.
+	queryLogger := logger.New(log.New(os.Stderr, "\r\n", log.LstdFlags), logger.Config{
+		SlowThreshold: slowQueryThreshold, LogLevel: logger.Warn, IgnoreRecordNotFoundError: true,
+	})
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: queryLogger})
 	if err != nil {
 		return nil, fmt.Errorf("open record store %q: %w", dsn, err)
 	}

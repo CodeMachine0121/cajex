@@ -100,10 +100,12 @@ func (r *runningProcess) Resize(size agent.TerminalSizeVo) error {
 
 // Signal reaches the whole process group; a group that is already gone is not an error.
 func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
-	operatingSystemSignal := syscall.SIGTERM
-	if signal == agent.ProcessSignalKill {
-		operatingSystemSignal = syscall.SIGKILL
-	}
+	operatingSystemSignal := map[agent.ProcessSignal]syscall.Signal{
+		agent.ProcessSignalTerminate: syscall.SIGTERM,
+		agent.ProcessSignalKill:      syscall.SIGKILL,
+		agent.ProcessSignalPause:     syscall.SIGSTOP,
+		agent.ProcessSignalResume:    syscall.SIGCONT,
+	}[signal]
 	err := syscall.Kill(-r.command.Process.Pid, operatingSystemSignal)
 	if errors.Is(err, syscall.ESRCH) {
 		return nil

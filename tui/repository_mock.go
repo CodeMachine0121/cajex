@@ -37,6 +37,24 @@ func (m *MockDaemonProxy) StopAgent(ctx context.Context, agentID string) error {
 	return m.Called(ctx, agentID).Error(0)
 }
 
+func (m *MockDaemonProxy) Freeze(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
+}
+
+func (m *MockDaemonProxy) Thaw(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
+}
+
+func (m *MockDaemonProxy) ListMessages(ctx context.Context, projectID string) ([]MessageDto, error) {
+	args := m.Called(ctx, projectID)
+	messages, _ := args.Get(0).([]MessageDto)
+	return messages, args.Error(1)
+}
+
+func (m *MockDaemonProxy) ClearRateLimitWarning(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
+}
+
 func (m *MockDaemonProxy) StreamOutput(ctx context.Context, agentID string, onOutput func([]byte)) error {
 	return m.Called(ctx, agentID, onOutput).Error(0)
 }

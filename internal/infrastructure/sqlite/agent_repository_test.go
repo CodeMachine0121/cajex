@@ -98,6 +98,8 @@ func TestAgentRepository_FindActive(t *testing.T) {
 		record("starting", "p1", now, "starting"),
 		record("running", "p1", now, "running"),
 		record("exited", "p1", now, "exited"),
+		record("queued", "p1", now, "queued"),
+		record("frozen", "p1", now, "frozen"),
 	} {
 		require.NoError(t, repository.Create(context.Background(), created))
 	}
@@ -109,5 +111,5 @@ func TestAgentRepository_FindActive(t *testing.T) {
 	for _, each := range found {
 		ids = append(ids, each.ID)
 	}
-	assert.ElementsMatch(t, []string{"starting", "running"}, ids)
+	assert.ElementsMatch(t, []string{"starting", "running", "queued", "frozen"}, ids)
 }

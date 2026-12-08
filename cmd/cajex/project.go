@@ -23,7 +23,7 @@ actions:
   add <folder> [--name <name>]   register the repository containing <folder>
   list                           list projects
   open <project>                 open a project (identifier or name)
-  close <project>                close a project
+  close <project>                close a project (its agents keep running)
   remove <project>               unregister a closed project
 `
 
