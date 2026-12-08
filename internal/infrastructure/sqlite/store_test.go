@@ -1,12 +1,14 @@
 package sqlite
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type probeRecord struct {
@@ -51,4 +53,28 @@ func TestOpen(t *testing.T) {
 
 		assert.Error(t, err)
 	})
+}
+
+func TestOpen_LogsRealQueryFailuresButNotLookupsThatFindNothing(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stderr
+	os.Stderr = writer
+	t.Cleanup(func() { os.Stderr = original })
+	db, err := Open("file::memory:")
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&probeRecord{}))
+
+	var missing probeRecord
+	notFound := db.First(&missing, "name = ?", "nobody").Error
+	brokenQuery := db.Exec("SELECT * FROM table_that_does_not_exist").Error
+	os.Stderr = original
+	require.NoError(t, writer.Close())
+	logged, err := io.ReadAll(reader)
+	require.NoError(t, err)
+
+	assert.ErrorIs(t, notFound, gorm.ErrRecordNotFound, "the caller still sees the lookup found nothing")
+	assert.Error(t, brokenQuery)
+	assert.NotContains(t, string(logged), "record not found")
+	assert.Contains(t, string(logged), "table_that_does_not_exist", "a real failure is still logged")
 }
