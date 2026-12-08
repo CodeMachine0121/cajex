@@ -274,6 +274,15 @@ func (u *WorktreeUseCase) Diff(ctx context.Context, worktreeID string) ([]FileCh
 	return u.proxy.DiffStat(ctx, domain.RepositoryPath(), domain.BaseBranch(), domain.Branch())
 }
 
+// DiffStats counts what the worktree changed against its base branch.
+func (u *WorktreeUseCase) DiffStats(ctx context.Context, worktreeID string) (DiffStatsDto, error) {
+	record, err := u.repository.FindByID(ctx, worktreeID)
+	if err != nil {
+		return DiffStatsDto{}, err
+	}
+	return u.proxy.DiffStats(ctx, record.CheckoutPath, record.BaseBranch)
+}
+
 // CollectGarbage forgets every record whose folder is gone and tells git to prune what it still lists.
 // A failing repository does not stop the others; the failures come back joined.
 func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollectionDto, error) {

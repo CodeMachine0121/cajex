@@ -871,3 +871,50 @@ func TestWorktreeUseCase_Diff(t *testing.T) {
 		})
 	}
 }
+
+func TestWorktreeUseCase_DiffStats(t *testing.T) {
+	record := &Worktree{ID: "wt-1", CheckoutPath: "/repo/.worktrees/wt-1", BaseBranch: "main"}
+	tests := []struct {
+		name          string
+		setup         func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy)
+		expected      DiffStatsDto
+		expectedError error
+	}{
+		{
+			name: "Success: counts come from the checkout against its base branch",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-1", "main").Return(DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
+			},
+			expected: DiffStatsDto{FilesChanged: 1, Insertions: 3},
+		},
+		{
+			name: "Fail: unknown worktree",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(nil, ErrWorktreeNotFound)
+			},
+			expectedError: ErrWorktreeNotFound,
+		},
+		{
+			name: "Fail: the base branch is gone",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("DiffStats", mock.Anything, mock.Anything, mock.Anything).Return(DiffStatsDto{}, ErrBaseBranchNotFound)
+			},
+			expectedError: ErrBaseBranchNotFound,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+			tt.setup(repository, proxy)
+
+			stats, err := NewWorktreeUseCase(repository, proxy).DiffStats(context.Background(), "wt-1")
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expected, stats)
+			repository.AssertExpectations(t)
+			proxy.AssertExpectations(t)
+		})
+	}
+}

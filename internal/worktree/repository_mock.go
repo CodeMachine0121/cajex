@@ -131,3 +131,9 @@ func (m *MockWorktreeProxy) DiffStat(ctx context.Context, repositoryPath, baseBr
 	changes, _ := args.Get(0).([]FileChangeDto)
 	return changes, args.Error(1)
 }
+
+func (m *MockWorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBranch string) (DiffStatsDto, error) {
+	args := m.Called(ctx, checkoutPath, baseBranch)
+	stats, _ := args.Get(0).(DiffStatsDto)
+	return stats, args.Error(1)
+}
