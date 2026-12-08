@@ -166,4 +166,46 @@ func TestServe(t *testing.T) {
 
 		assert.Error(t, err)
 	})
+
+	t.Run("a connection still busy after the grace period is cut off and the stop is clean", func(t *testing.T) {
+		previous := shutdownTimeout
+		shutdownTimeout = 100 * time.Millisecond
+		t.Cleanup(func() { shutdownTimeout = previous })
+		directory := shortDirectory(t)
+		listener, err := Listen(filepath.Join(directory, "s.sock"), filepath.Join(directory, "s.lock"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = listener.Close() })
+		started := make(chan struct{})
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			<-r.Context().Done()
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- Serve(ctx, listener, handler) }()
+		client := &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(directory, "s.sock"))
+			},
+		}}
+		requestFailed := make(chan error, 1)
+		go func() {
+			response, err := client.Get("http://cajex/")
+			if err == nil {
+				_ = response.Body.Close()
+			}
+			requestFailed <- err
+		}()
+		<-started
+
+		cancel()
+
+		select {
+		case err := <-done:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("serve did not stop after the grace period")
+		}
+		assert.Error(t, <-requestFailed, "the busy request is cut off")
+	})
 }

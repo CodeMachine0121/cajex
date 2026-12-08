@@ -11,6 +11,17 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
 )
 
+// connectCodes maps each domain error kind to its Connect code; an unlisted kind reads as internal.
+var connectCodes = map[domainerror.Kind]connect.Code{
+	domainerror.InvalidArgument:    connect.CodeInvalidArgument,
+	domainerror.NotFound:           connect.CodeNotFound,
+	domainerror.AlreadyExists:      connect.CodeAlreadyExists,
+	domainerror.FailedPrecondition: connect.CodeFailedPrecondition,
+	domainerror.PermissionDenied:   connect.CodePermissionDenied,
+	domainerror.Unauthenticated:    connect.CodeUnauthenticated,
+	domainerror.ResourceExhausted:  connect.CodeResourceExhausted,
+}
+
 // ErrorMappingInterceptor turns domain errors into Connect errors for unary and streaming handlers.
 type ErrorMappingInterceptor struct{}
 
@@ -49,29 +60,12 @@ func (i *ErrorMappingInterceptor) mapError(err error) error {
 	}
 	var domainError *domainerror.Error
 	if errors.As(err, &domainError) {
-		return connect.NewError(codeOf(domainError.Kind), domainError)
+		code := connect.CodeInternal
+		if mapped, ok := connectCodes[domainError.Kind]; ok {
+			code = mapped
+		}
+		return connect.NewError(code, domainError)
 	}
 	slog.Error("unhandled error", "error", err)
 	return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-}
-
-func codeOf(kind domainerror.Kind) connect.Code {
-	switch kind {
-	case domainerror.InvalidArgument:
-		return connect.CodeInvalidArgument
-	case domainerror.NotFound:
-		return connect.CodeNotFound
-	case domainerror.AlreadyExists:
-		return connect.CodeAlreadyExists
-	case domainerror.FailedPrecondition:
-		return connect.CodeFailedPrecondition
-	case domainerror.PermissionDenied:
-		return connect.CodePermissionDenied
-	case domainerror.Unauthenticated:
-		return connect.CodeUnauthenticated
-	case domainerror.ResourceExhausted:
-		return connect.CodeResourceExhausted
-	default:
-		return connect.CodeInternal
-	}
 }

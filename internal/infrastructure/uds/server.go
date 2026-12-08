@@ -8,9 +8,11 @@ import (
 	"time"
 )
 
-const shutdownTimeout = 5 * time.Second
+// shutdownTimeout bounds the graceful stop; connections still open after it are closed by force.
+var shutdownTimeout = 5 * time.Second
 
-// Serve serves handler on listener over HTTP/1 and unencrypted HTTP/2 until ctx ends, then shuts down gracefully.
+// Serve serves handler on listener over HTTP/1 and unencrypted HTTP/2 until ctx ends, then shuts down gracefully, forcing
+// connections closed once the grace period ends.
 func Serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
@@ -27,6 +29,10 @@ func Serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 		shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		err := server.Shutdown(shutdownContext)
+		if errors.Is(err, context.DeadlineExceeded) {
+			// Clients still connected after the grace period are cut off; that is a clean stop, not a failure.
+			err = server.Close()
+		}
 		if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
 			err = errors.Join(err, serveErr)
 		}
