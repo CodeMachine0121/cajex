@@ -95,7 +95,7 @@ A conflict is a **successful response** with `MERGE_OUTCOME_CONFLICT` (PRD: a co
 | Method | git | Notes |
 | :--- | :--- | :--- |
 | `BranchTip(ctx, repo, branch) (BranchTipVo, error)` | `rev-parse --verify --end-of-options <b>^{commit}` and `<b>^{tree}` | |
-| `MergeTree(ctx, repo, baseBranch, branch) (MergeTreeVo, error)` | `merge-tree --write-tree --name-only --no-messages -z <base> <branch>` | exit 0 → clean (tree id only); exit 1 → conflict: first NUL field is the tree id, following fields are conflicting paths; other exit → error. Writes objects only; no ref / index / file touched |
+| `MergeTree(ctx, repo, baseRevision, branch) (MergeTreeVo, error)` | `merge-tree --write-tree --name-only --no-messages -z <base tip commit> <branch>` | exit 0 → clean (tree id only); exit 1 → conflict: first NUL field is the tree id, following fields are conflicting paths; other exit → error. Writes objects only; no ref / index / file touched |
 | `CommitTree(ctx, CommitTreeDto) (string, error)` | `commit-tree <tree> -p <parent> -F -` (message on stdin) | author/committer = repository config |
 | `CheckoutOfBranch(ctx, repo, branch) (path string, found bool, err error)` | `worktree list --porcelain -z`: the entry whose `branch refs/heads/<b>` matches (main folder included; `prunable` entries whose folder is missing are skipped) | |
 | `HasUncommittedTrackedChanges(ctx, checkout) (bool, error)` | `status --porcelain --untracked-files=no` non-empty | |
@@ -103,7 +103,7 @@ A conflict is a **successful response** with `MERGE_OUTCOME_CONFLICT` (PRD: a co
 | `UpdateBranch(ctx, repo, branch, newCommitID, oldCommitID) error` | `update-ref refs/heads/<b> <new> <old>` | CAS failure (tip ≠ old) → `ErrBaseBranchMoved` |
 | `DiffStat(ctx, repo, baseBranch, branch) ([]FileChangeDto, error)` | `diff --numstat -z --no-renames <base>...<branch>` | `-\t-\t` → `Binary: true`, 0/0; ordered as git prints (path order) |
 
-Branch names come only from our own records (`cajex/<slug>`, base validated at create), still passed after
+All git commands run with `LC_ALL=C` so stderr classification is locale-independent (review R1-2). Branch names come only from our own records (`cajex/<slug>`, base validated at create), still passed after
 `--end-of-options` / as revisions, never through a shell.
 
 ### 3.4 `internal/attach/` (package `attach`)
@@ -170,8 +170,10 @@ Branch names come only from our own records (`cajex/<slug>`, base validated at c
 1. `FindByID` → domain; `lock(repositoryPath)` for the whole merge (incl. removal).
 2. If `PathExists(checkout)` and `HasUncommittedChanges(checkout)` → `ErrWorktreeHasUncommittedChanges`.
 3. `BranchExists(base)` false → `ErrBaseBranchNotFound`.
-4. `merge := MergeTree(repo, base, branch)`; `HasConflicts()` → return `{Outcome: Conflict, BaseBranch, ConflictingPaths}` (nothing changed; no removal).
-5. `tip := BranchTip(repo, base)`; `tip.AlreadyContains(merge)` → `ErrNothingToMerge`.
+4. `tip := BranchTip(repo, base)` — read **once**; the dry run, the parent and the compare-and-swap all use this commit
+   (review R1-1: a later read could silently revert work committed to the base meanwhile).
+5. `merge := MergeTree(repo, tip.CommitID(), branch)`; `HasConflicts()` → return `{Outcome: Conflict, BaseBranch, ConflictingPaths}`
+   (nothing changed; no removal). `tip.AlreadyContains(merge)` → `ErrNothingToMerge`.
 6. `folder, open := CheckoutOfBranch(repo, base)`; open and `HasUncommittedTrackedChanges(folder)` →
    `ErrBaseCheckoutHasUncommittedChanges.WithDetail(folder)`.
 7. `commit := CommitTree({repo, merge.TreeID(), tip.CommitID, domain.MergeMessage(dto.Message)})` (dangling until a ref points at it — harmless).
@@ -235,6 +237,7 @@ Size: last resize wins.
 | `ErrAgentNotRunning` | attach | FailedPrecondition | `agent is not running` |
 | `ErrDaemonUnreachable` | attach | FailedPrecondition | `cannot reach the cajex daemon` |
 | `ErrConnectionLost` | attach | FailedPrecondition | `connection to the cajex daemon was lost` |
+| `ErrTerminalWriteFailed` | attach | FailedPrecondition | `cannot write to the terminal` (review R1-3) |
 
 ### Notes for ac-agent (public surface only)
 
