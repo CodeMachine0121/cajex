@@ -54,6 +54,45 @@ None (first round).
 
 ---
 
+## Round 2 — BLOCKED
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (review-agent) — fresh context: yes (wrote no code in the diff)
+- Reviewed: `eabba02..c8e496b` (excluding `.sdd/`) · working tree clean
+- Files reviewed: 3 (`internal/infrastructure/uds/server.go`, `internal/infrastructure/uds/uds_test.go`,
+  `internal/utilities/rpcerror/interceptor.go`; ignored: 0)
+- Scanners: none installed (built-in secret checks ran: 0 candidates) · KEV data: 2026-12-09
+- Ceiling: no SAST or dependency scanner ran; 0 outside-diff candidates. `go vet ./...`, `go test -race ./...` and
+  the acceptance suite are green at `c8e496b`. R2-1 was reproduced against a real binary built from `c8e496b`
+  (steps below). The scenario has no acceptance test, so a green suite does not show it.
+- Actively exploited (KEV), anywhere in the repo: none
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Important | | internal/infrastructure/uds/server.go:21,31-34; cmd/cajex/daemon.go:67,87; internal/infrastructure/uds/listener.go:59-67 | `runDaemon` passes the `*uds.Listener` itself to `http.Server.Serve`. `net/http` closes the listeners it serves at the **start** of `Shutdown` (and again from `Close` and when `Serve` returns), so `uds.Listener.Close` runs right away. It removes the socket and releases the home `flock` while the grace period is still running. ARCH §7 requires the opposite order: serve → close DB → `Listener.Close`. **Reproduced:** daemon A on home H; a client holds a request open (partial HTTP request on the socket); SIGTERM A → A stays alive during the grace period but has already released the lock and removed the socket; daemon B starts on H and succeeds (lock + new `cajex.sock`) while A still has its record store open; A then exits 0 and its deferred `listener.Close()` (`daemon.go:67`) runs `os.Remove(socketPath)` again and **deletes B's socket**. Result: B is alive and holds the lock but has no address. Every client gets "cannot reach the Daemon", and every new start is refused with "a cajex daemon is already running" until B is killed by hand. This breaks "one Daemon per home folder" (PRD BR-3, US-05) and the clean-stop guarantee (BR-4). It came in with round 1's code and was missed then. R1-1's fix sits on the same shutdown path, and a full-length grace window is exactly the case R1-1 now handles. Fix direction: give `http.Server` the inner `net.Listener` (so it cannot release the lock or remove the socket), release lock and socket only from the explicit `listener.Close()` after the store is closed, and have `Close` remove the socket only if it is still the file this listener created (compare with `os.SameFile`). Worth an acceptance scenario: "a Daemon started while the previous one is still stopping is refused, or stays reachable." | open |
+| R2-2 | Nit | | internal/infrastructure/uds/server.go:12 | `shutdownTimeout` became a mutable package variable only so a test can shorten it. Safe today because no test in the package runs `t.Parallel()`, but a future parallel test in `uds` would race on it. Passing the timeout in (for example as a field or parameter) would avoid the global. | open |
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open | fixed | `server.go:32-35`: on `context.DeadlineExceeded`, `server.Close()` force-closes remaining connections and the result counts as a clean stop. `Close` after `Shutdown` returns nil because `Serve` already untracked the listener. Covered by `uds_test.go:170-210` (busy request cut off, `Serve` returns nil). Caveat: `Close` does not wait for handler goroutines, so a handler can still be running briefly while the deferred store close runs. That is harmless in F0 and becomes relevant once handlers write records. The lock/socket ordering problem on this same path is tracked separately as R2-1. |
+| R1-2 | open | open | not addressed (Nit, non-blocking) |
+| R1-3 | open | open | not addressed (Nit, non-blocking) |
+| R1-4 | open | fixed | `interceptor.go:15-23,63-67`: `codeOf` removed; mapping is a `connectCodes` table read inline in `mapError`. Unknown kinds still map to `internal`; behavior unchanged. Existing interceptor tests pass. |
+| R1-5 | open | open | not addressed (Nit, non-blocking) |
+
+### Spec gaps
+
+- PRD US-05 does not cover a start attempted while the previous Daemon on the same home folder is still stopping.
+  Suggested scenario: "Given a Daemon on home folder A is stopping with a question still in flight, when the
+  Developer starts a Daemon with home folder A, then either the start is refused, or the new Daemon keeps
+  answering that it is serving after the old one has ended."
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -66,7 +105,7 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 1 of max 3)
-- Open Important: none
+- Current verdict: BLOCKED (round 2 of max 3)
+- Open Important: R2-1
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
