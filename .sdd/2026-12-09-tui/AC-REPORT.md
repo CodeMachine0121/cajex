@@ -1,6 +1,6 @@
 # AC Report — Terminal UI
 
-Command: `go test -tags acceptance ./test/acceptance/...` — all pass; 33 TUI scenarios pass, 1 skipped, 0 fail.
+Command: `go test -tags acceptance ./test/acceptance/...` at HEAD a8fc933 — all pass; 33 TUI scenarios pass, 1 skipped, 0 fail.
 Tests: `test/acceptance/tui_test.go` (black-box via `tui.New`, teatest v2, vt emulator screen).
 
 | Story | Scenario | Result |
