@@ -1,0 +1,119 @@
+// Package pty starts agent programs in a pseudo terminal, each in its own session and process group.
+package pty
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+	"syscall"
+
+	creackpty "github.com/creack/pty"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+)
+
+const terminalType = "TERM=xterm-256color"
+
+// ProcessProxy implements agent.IProcessProxy with a pseudo terminal.
+type ProcessProxy struct{}
+
+// NewProcessProxy creates the proxy.
+func NewProcessProxy() *ProcessProxy {
+	return &ProcessProxy{}
+}
+
+// Start runs the program in a new session, so its pid is also its process group id and a group signal reaches
+// everything it started. The environment is the daemon's, plus the terminal type, plus the extra settings (which win).
+func (p *ProcessProxy) Start(spec agent.ProcessSpecDto) (agent.IRunningProcess, error) {
+	info, err := os.Stat(spec.WorkingDirectory)
+	if err != nil || !info.IsDir() {
+		return nil, agent.ErrWorkingDirectoryMissing
+	}
+
+	environment := map[string]string{}
+	keys := []string{}
+	extras := make([]string, 0, len(spec.Environment))
+	for key, value := range spec.Environment {
+		extras = append(extras, key+"="+value)
+	}
+	sort.Strings(extras)
+	for _, entry := range append(append(os.Environ(), terminalType), extras...) {
+		key, value, _ := strings.Cut(entry, "=")
+		if _, seen := environment[key]; !seen {
+			keys = append(keys, key)
+		}
+		environment[key] = value
+	}
+	merged := make([]string, 0, len(keys))
+	for _, key := range keys {
+		merged = append(merged, key+"="+environment[key])
+	}
+
+	command := exec.Command(spec.Command, spec.Arguments...)
+	command.Dir = spec.WorkingDirectory
+	command.Env = merged
+	terminal, err := creackpty.StartWithAttrs(command,
+		&creackpty.Winsize{Cols: uint16(spec.Size.Columns), Rows: uint16(spec.Size.Rows)},
+		&syscall.SysProcAttr{Setsid: true, Setctty: true})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", agent.ErrCannotStart, err)
+	}
+	return &runningProcess{command: command, terminal: terminal}, nil
+}
+
+// runningProcess is one program with its pseudo terminal.
+type runningProcess struct {
+	command  *exec.Cmd
+	terminal *os.File
+}
+
+// Read returns terminal output; the terminal hanging up (EIO on Linux) is the end of the output.
+func (r *runningProcess) Read(p []byte) (int, error) {
+	count, err := r.terminal.Read(p)
+	if errors.Is(err, syscall.EIO) {
+		return count, io.EOF
+	}
+	return count, err
+}
+
+// Write sends keystrokes to the program.
+func (r *runningProcess) Write(p []byte) (int, error) {
+	return r.terminal.Write(p)
+}
+
+// Resize changes the terminal size.
+func (r *runningProcess) Resize(size agent.TerminalSizeVo) error {
+	return creackpty.Setsize(r.terminal, &creackpty.Winsize{Cols: uint16(size.Columns), Rows: uint16(size.Rows)})
+}
+
+// Signal reaches the whole process group; a group that is already gone is not an error.
+func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
+	operatingSystemSignal := syscall.SIGTERM
+	if signal == agent.ProcessSignalKill {
+		operatingSystemSignal = syscall.SIGKILL
+	}
+	err := syscall.Kill(-r.command.Process.Pid, operatingSystemSignal)
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
+}
+
+// Wait blocks until the program ends; a signal death reads as 128 plus the signal number.
+func (r *runningProcess) Wait() int {
+	_ = r.command.Wait()
+	status, ok := r.command.ProcessState.Sys().(syscall.WaitStatus)
+	if ok && status.Signaled() {
+		return 128 + int(status.Signal())
+	}
+	return r.command.ProcessState.ExitCode()
+}
+
+// Close releases the terminal.
+func (r *runningProcess) Close() error {
+	return r.terminal.Close()
+}
