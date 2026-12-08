@@ -92,6 +92,41 @@ goroutine without an end; no REVIEW.md Fail condition other than R2-1 is touched
   Consider making the PRD say the Daemon's stop is bounded (it currently says nothing about how long a stop may
   take; ARCH uses 3 s).
 
+## Round 3 — PASS
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (Anthropic), as review-agent — fresh context: yes for the code (this session wrote no
+  code; same caveat as rounds 1–2: it also ran `/contract` and read `PRD.md`)
+- Reviewed: `4c62182..586da2f` (750d462 fix, 586da2f AC report) · working tree clean
+- Files reviewed: 2 (ignored: `.sdd/**`)
+- Scanners: none configured or installed (built-in secret checks only, 0 candidates) · KEV data: 2026-12-09
+- Ceiling: no SAST or dependency scanner ran. `go vet` clean; `go test -race -count=5 ./internal/agent/...` and
+  `-count=2` over `./internal/... ./cmd/...` green. No end-to-end probe of the daemon stop was run this round.
+- Actively exploited (KEV), anywhere in the repo: none reported
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R3-1 | Nit | concurrency | internal/agent/usecase.go:234 | `StopAll` waits for in-flight starts with `inFlight.Wait()`, which ignores its context, so the daemon's 3 s stop budget does not bound that wait. Given an in-flight start whose record write is held up (e.g. SQLite busy for longer than the budget) when the daemon is asked to stop → daemon stop takes as long as that write. Bounded by the store's own timeout and the fork/exec time, so not blocking. | open |
+| R3-2 | Nit | | internal/agent/usecase.go:116-119, 169-173 | A start that is refused *while in flight* has already created its record before `refused` is detected. Given `StartAgent` racing a daemon stop → the client receives "daemon is stopping", yet after the restart `cajex agent list` shows an agent (exited, stopped) for that request. The `Start` doc comment ("A failed start records nothing") no longer holds for this case. Spec gap below. | open |
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R2-1 | open | fixed | `Start` adds itself to `inFlight` under the mutex that guards `stopping` and only after checking it (usecase.go:86-93); `StopAll` sets `stopping` under that mutex, then `inFlight.Wait()`s (231-234), so no `Add` can follow the `Wait` and every accepted start is registered before the snapshot. The refused start no longer stops itself with the request context; `StopAll` stops it with its own deadline, and the stop hook returns only when it has ended and been recorded. Test "a start already in progress is refused and StopAll waits until its program ended" (usecase_test.go:553) pins it; AC 46/46 at 750d462. |
+| R1-1, R1-3, R1-4 | fixed in round 2 | still fixed | Code paths unchanged by 750d462. |
+
+Checked and not raised: `WaitGroup` usage is valid (every `Add` happens-before `stopping` is set, `Done` is
+deferred on every return path including proxy and record errors); no lock is held across `inFlight.Wait()`, so no
+deadlock with `Start`; the removed `isStopping` helper has no other callers.
+
+### Spec gaps
+
+- Say whether a start refused because the Daemon is stopping may leave a record (R3-2), or add "nothing is
+  recorded" to the "daemon is stopping" scenario.
+
 ---
 
 ## Dismissals
@@ -106,7 +141,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 2 of max 3)
-- Open Important: R2-1 (R1-1, R1-3, R1-4 fixed in round 2; R1-2 superseded by R2-1)
+- Current verdict: PASS (round 3 of max 3)
+- Open Important: none (R1-1, R1-3, R1-4 fixed in round 2; R1-2 superseded by R2-1; R2-1 fixed in round 3)
+- Open Nit: R3-1, R3-2
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0

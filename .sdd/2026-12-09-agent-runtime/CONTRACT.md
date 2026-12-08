@@ -5,7 +5,7 @@ Design map: ARCH.md (§9 Traceability)
 Implementation: `internal/agent/`, `internal/infrastructure/{pty,sqlite,uds}/`, `cmd/cajex/{agent,daemon,main}.go`
 Evidence: AC-REPORT.md (round 2: 46/46 PASS, also with `-race`)
 Oracle: Acceptance Criteria + Core Business Rules + Edge Cases + NFR (60 clauses)
-Reviewed HEAD: `a558058` (round 1), `fc2c033` (round 2: AC-46, BR-11, BR-12 added; other rows unchanged)
+Reviewed HEAD: `a558058` (round 1), `fc2c033` (round 2: AC-46, BR-11, BR-12 added), `750d462` (round 3: BR-12 re-audited; other rows unchanged)
 
 > **Ceiling.** Static conformance audit. Each clause's oracle was derived from the PRD alone, then the mapped
 > acceptance test and the production path were judged against it independently. No new scenario was executed
@@ -78,7 +78,7 @@ Test paths are `test/acceptance/agent_test.go` (`AT`) unless stated; `UT` = `int
 | BR-9 | Failed start (missing folder, program not found, invalid size, missing project) → refused, nothing recorded | Refused; no record | usecase.go:53-60 | UT:122, AT:345-381 | asserts-oracle | produces-oracle | asserts-oracle 0.96 | produces-oracle 0.97 | ✅ conforms | accept |
 | BR-10 | Record store error while an agent ends → logged; the agent still ends | Logged; agent ends | usecase.go:117-126 | UT:204 | asserts-oracle | produces-oracle | asserts-oracle 0.48 | produces-oracle 0.96 | ✅ conforms | escalate (low confidence) |
 | BR-11 | An agent counts as stopped only when the stop reached it while its program was still running; a program that already ended on its own keeps "ended by itself" even if a stop arrives just after | Reason "stopped" only for a stop that reached a running program; otherwise "ended by itself", no signal | usecase.go:18-51, 133-136, 200-207 | UT:578-614 | asserts-oracle | produces-oracle | asserts-oracle 0.99 | diverges 0.51 | 🔴 violation | escalate (violation) |
-| BR-12 | Once the Daemon is asked to stop, it refuses new agents ("daemon is stopping") and stops every agent it owns, including one whose start was in progress | Refusal; every owned agent, in-flight ones included, ended before the Daemon exits | usecase.go:84-86, 108-111, 161-167, 224-245 | UT:532-576, AT:734 | shallow | diverges | asserts-oracle 0.64 | produces-oracle 0.44 | ✅ conforms | escalate (disagree) |
+| BR-12 | Once the Daemon is asked to stop, it refuses new agents ("daemon is stopping") and stops every agent it owns, including one whose start was in progress | Refusal; every owned agent, in-flight ones included, ended before the Daemon exits | usecase.go:86-93, 169-173, 230-255 | UT:532-592, AT:734 | asserts-oracle | produces-oracle | asserts-oracle 0.95 | produces-oracle 0.56 | ✅ conforms | escalate (low confidence) |
 | NFR-1 | Live output reaches a watcher with no perceptible delay (< 100 ms locally) | < 100 ms | usecase.go:84-96, domain.go:233-242 | — | no-test | produces-oracle | no-test 1.00 | produces-oracle 0.28 | 🟡 partial | escalate (low confidence) |
 | NFR-2 | Reachable only through the Daemon's owner-only private address; agents run as the Developer | Socket-only, no privilege change | delivery.go:183-192, daemon.go:96-110 | — (inherited F0 tests) | no-test | produces-oracle | no-test 1.00 | produces-oracle 0.57 | 🟡 partial | escalate (low confidence) |
 
@@ -127,6 +127,18 @@ Not extracted: NFR "Compatibility: macOS first; Linux best-effort" (not statical
   shallow for this clause: it asserts the refusal and the TERM signal, not that the agent has ended when
   `StopAll` returns.
 
+### Round 3 notes (HEAD `750d462`)
+
+- **BR-12 re-audited.** `Start` registers itself in a `WaitGroup` under the same mutex that guards `stopping`
+  (usecase.go:86-93); `StopAll` sets `stopping`, waits for every accepted start to register (usecase.go:231-234),
+  then snapshots and stops all live agents with its own deadline. The unit test now asserts that `StopAll` does
+  not return while a start is in flight and that the in-flight program's exit is recorded (forced by `StopAll`'s
+  budget) before it returns. Shadow and Jev agree: conforms (Jev code confidence 0.56 → escalate, low confidence).
+  This replaces the round-2 note on BR-12.
+- **Observation (not a clause verdict).** A start refused *while in flight* still leaves an agent record (exited,
+  stopped), although the client was told "daemon is stopping". The PRD's "failed start records nothing" edge case
+  lists other causes only, so this is not a violation; raised as a spec gap / Nit in REVIEW-REPORT.md (R3-2).
+
 ## Orphans (code with no clause)
 
 | Code | Description | Verdict |
@@ -143,13 +155,13 @@ No orphan matches an Out of Scope item (no project check, worktree, token, resta
   the recorded main-agent decision
 - Violations: AC-2, AC-4, AC-41 (judged false positives by main-agent and reviewer); BR-11 (Jev 0.51, reviewer
   recheck says false positive — escalated)
-- Mis-asserted: none by status (reviewer shadow flags BR-3, AC-46, BR-12 tests as shallow)
+- Mis-asserted: none by status (reviewer shadow flags BR-3 and AC-46 tests as shallow)
 - Partial: NFR-1, NFR-2
 - Gaps: none
 - Unclear: AC-3, AC-5, AC-9, AC-15, AC-16, AC-25, AC-35, AC-37, AC-42, AC-43, BR-1
 - Orphans: 3 (all undocumented, none out of scope)
 - Jev: ran on 60 clauses
-- Needs James: BR-11 (violation, 0.51); AC-46, BR-12 (disagree); AC-2, AC-4, AC-41 resolved by main-agent
+- Needs James: BR-11 (violation, 0.51); AC-46 (disagree); BR-12 (low confidence, round 3); AC-2, AC-4, AC-41 resolved by main-agent
   decision (false positives, round 2); AC-3, AC-5, AC-9, AC-15, AC-16, AC-25, AC-35,
   AC-37, AC-42, AC-43, BR-1, BR-3, BR-8 (disagree); AC-1, AC-6, AC-7, AC-8, AC-10, AC-14, AC-17, AC-22, AC-23,
   AC-24, AC-30, AC-33, AC-39, BR-2, BR-10, NFR-1, NFR-2 (low confidence)
