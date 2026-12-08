@@ -19,19 +19,31 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/job"
 	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
-// registerFeatures is the only place features are wired: one statement per feature.
-func registerFeatures(mux *http.ServeMux, store *gorm.DB, programVersion string) error {
+// registerFeatures is the only place features are wired: one statement per feature. It returns the background jobs
+// the features bring.
+func registerFeatures(mux *http.ServeMux, store *gorm.DB, programVersion string, settings job.BackgroundJobSettingsDomain) ([]job.IBackgroundJob, error) {
 	health.Register(mux, health.Deps{Version: programVersion})
 
 	projectRepository, err := sqlite.NewProjectRepository(store)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
-	return nil
+
+	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
+	if err != nil {
+		return nil, err
+	}
+	worktreeUseCase := worktree.Register(mux, worktree.Deps{WorktreeRepository: worktreeRepository, WorktreeProxy: git.NewWorktreeProxy()})
+
+	return []job.IBackgroundJob{
+		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.WorktreeGarbageCollectionInterval()),
+	}, nil
 }
 
 // runDaemon owns the home folder, serves the features on the private socket until stopped, and returns the exit code.
@@ -40,7 +52,15 @@ func runDaemon(args []string, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
 	chosenDatabase := flags.String("database", "", "record store location (default $CAJEX_DATABASE, else <home>/cajex.db)")
+	chosenBackgroundJobs := flags.String("background-jobs", "", "background jobs switch: on or off (default $CAJEX_BACKGROUND_JOBS, else on)")
+	chosenWorktreeInterval := flags.String("worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
 	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	settings, err := job.NewBackgroundJobSettingsDomain(*chosenBackgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
+		*chosenWorktreeInterval, os.Getenv("CAJEX_WORKTREE_GC_INTERVAL"))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 2
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
@@ -86,10 +106,19 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}()
 
 	mux := http.NewServeMux()
-	if err := registerFeatures(mux, store, version); err != nil {
+	jobs, err := registerFeatures(mux, store, version, settings)
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
+	jobContext, stopJobs := context.WithCancel(ctx)
+	scheduler := job.NewJobScheduler(jobs, settings, logger)
+	scheduler.Start(jobContext)
+	// Runs before the store closes (deferred later than it), so no job touches a closed store.
+	defer func() {
+		stopJobs()
+		scheduler.Wait()
+	}()
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
 	if err := uds.Serve(ctx, listener.NetListener(), mux); err != nil {

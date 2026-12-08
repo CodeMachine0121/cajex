@@ -103,6 +103,27 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		assert.ErrorIs(t, err, os.ErrNotExist)
 	})
 
+	t.Run("an unusable background jobs setting is a usage error", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			args     []string
+			fragment string
+		}{
+			{name: "switch", args: []string{"--background-jobs", "maybe"}, fragment: "invalid background jobs switch"},
+			{name: "interval", args: []string{"--worktree-gc-interval", "soon"}, fragment: "invalid worktree gc interval"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				var stderr bytes.Buffer
+
+				code := runDaemon(append([]string{"--home", shortHome(t)}, tt.args...), &stderr)
+
+				assert.Equal(t, 2, code)
+				assert.Contains(t, stderr.String(), "cajex daemon: "+tt.fragment)
+			})
+		}
+	})
+
 	t.Run("socket path too long", func(t *testing.T) {
 		long := filepath.Join(shortHome(t), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 		var stderr bytes.Buffer
