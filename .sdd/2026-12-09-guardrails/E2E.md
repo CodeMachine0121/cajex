@@ -39,7 +39,13 @@ Manual run with the real Claude Code program (not an acceptance test), done by m
 
 ## Fixes
 
-TBD — filled in after the fix round.
+- Bug 1 (`dd749fe`): the exit waiter removes the launch files before it signals the exit as recorded, so `Stop` /
+  `StopAll` return only after the files are gone (unit test pins it). Launch failures after the files were written
+  release them too.
+- Bug 2 (`501b331`): the record store's logger ignores "record not found"; real errors and slow queries still log.
+- **Re-verified with real Claude** on the fixed binary (fresh home `/tmp/cjx-home2`): root agent + one spawned Haiku
+  sub-agent (`cajex orchestrator spawn` with the root's token) → `<home>/agents/` held both folders; after SIGTERM the
+  folder was empty, no Claude process remained, and the daemon log had 0 `record not found` lines.
 
 ## Notes for the owner
 
