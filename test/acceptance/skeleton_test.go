@@ -4,13 +4,16 @@ package acceptance
 
 import (
 	"context"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -165,6 +168,53 @@ func TestSkeleton_US05_OneDaemonPerHome(t *testing.T) {
 		assert.Contains(t, res.Stderr, "a cajex daemon is already running")
 		assert.NotEqual(t, 0, res.ExitCode)
 		requireServing(t, first)
+	})
+
+	t.Run("A Daemon that is still stopping keeps its home folder", func(t *testing.T) {
+		homeA := NewTempHome(t)
+		first := StartDaemon(t, WithHome(homeA))
+
+		// Hold an unfinished request open: headers promise a body that never arrives.
+		held, err := net.Dial("unix", first.SocketPath)
+		require.NoError(t, err)
+		defer held.Close()
+		_, err = held.Write([]byte("POST /cajex.health.v1.HealthService/Check HTTP/1.1\r\n" +
+			"Host: cajex\r\nContent-Type: application/proto\r\nContent-Length: 10\r\n\r\n"))
+		require.NoError(t, err)
+
+		// The server gives no signal when it has read the request, so give it a
+		// moment to mark the connection active before asking it to stop.
+		time.Sleep(300 * time.Millisecond)
+
+		require.NoError(t, first.cmd.Process.Signal(syscall.SIGTERM))
+		// Wait until the first Daemon has stopped accepting new connections,
+		// which proves it is in its stopping phase while still alive.
+		require.Eventually(t, func() bool {
+			conn, dialErr := net.Dial("unix", first.SocketPath)
+			if dialErr != nil {
+				return true
+			}
+			_ = conn.Close()
+			return false
+		}, 3*time.Second, 20*time.Millisecond, "daemon should stop accepting new connections")
+		select {
+		case <-first.done:
+			t.Fatalf("first daemon ended before the unfinished request was released; cannot exercise stopping phase")
+		default:
+		}
+
+		res := RunCLI(t, nil, "daemon", "--home", homeA, "--database", "file::memory:")
+		assert.Contains(t, res.Stderr, "a cajex daemon is already running")
+		assert.NotEqual(t, 0, res.ExitCode)
+
+		_ = held.Close()
+		select {
+		case <-first.done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("first daemon did not end after the unfinished request was released")
+		}
+		restarted := StartDaemon(t, WithHome(homeA))
+		requireServing(t, restarted)
 	})
 
 	t.Run("A leftover address from a crashed Daemon does not block a start", func(t *testing.T) {

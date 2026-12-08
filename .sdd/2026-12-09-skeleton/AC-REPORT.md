@@ -1,8 +1,8 @@
 # AC Report — Skeleton
 
-**HEAD tested:** c8e496b (re-run after review Nit R1-1 fix; previously 0cb7638)
+**HEAD tested:** 939d1e3 (re-run after review R2-1 fix; earlier: 0cb7638, c8e496b)
 **Command:** `go test -tags acceptance -count=1 -race -v ./test/acceptance/...`
-**Result:** PASS — 22 of 22 scenarios pass, no failures, no race reports.
+**Result:** PASS — 23 of 23 scenarios pass, no failures, no race reports. The full suite was run 3 times with `-count=1 -race`; all 3 runs were green (new US-05 scenario not flaky).
 
 | Story | Scenario | Result |
 | :--- | :--- | :--- |
@@ -20,6 +20,7 @@
 | US-04 | The private address is owner-only | PASS |
 | US-04 | The Daemon opens no network address | PASS (uses `lsof`; skipped if not installed) |
 | US-05 | A second Daemon on the same home folder is refused | PASS |
+| US-05 | A Daemon that is still stopping keeps its home folder | PASS (holds an unfinished request open, 300ms settle before SIGTERM) |
 | US-05 | A leftover address from a crashed Daemon does not block a start | PASS |
 | US-05 | Daemons on different home folders run side by side | PASS |
 | US-06 | Asked to stop, the Daemon exits successfully and removes its address | PASS |
