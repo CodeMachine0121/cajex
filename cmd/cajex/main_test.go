@@ -16,7 +16,7 @@ func TestRun(t *testing.T) {
 		expectedStderr []string
 	}{
 		{name: "tui is not implemented", args: []string{"tui"}, expectedCode: 1, expectedStderr: []string{"tui: not implemented yet"}},
-		{name: "attach is not implemented", args: []string{"attach"}, expectedCode: 1, expectedStderr: []string{"attach: not implemented yet"}},
+		{name: "attach without an agent shows its usage", args: []string{"attach"}, expectedCode: 2, expectedStderr: []string{"usage: cajex attach"}},
 		{name: "mcp is not implemented", args: []string{"mcp"}, expectedCode: 1, expectedStderr: []string{"mcp: not implemented yet"}},
 		{name: "unknown command shows the command list", args: []string{"frobnicate"}, expectedCode: 2, expectedStderr: []string{"daemon", "tui", "attach", "mcp"}},
 		{name: "no command shows the command list", args: nil, expectedCode: 2, expectedStderr: []string{"daemon", "tui", "attach", "mcp"}},

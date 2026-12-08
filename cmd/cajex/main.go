@@ -45,7 +45,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "cajex %s\n", version)
 		return 0
-	case "tui", "attach", "mcp":
+	case "attach":
+		return runAttach(args[1:], os.Stdin, os.Stdout, stderr)
+	case "tui", "mcp":
 		_, _ = fmt.Fprintf(stderr, "cajex %s: not implemented yet\n", command)
 		return 1
 	default:
