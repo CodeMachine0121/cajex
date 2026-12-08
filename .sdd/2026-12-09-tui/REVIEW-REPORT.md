@@ -87,6 +87,58 @@ before; the palette still reaches attach / merge from any focus, which DESIGN al
 
 ---
 
+## Round 3 — PASS
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (review-agent) — fresh context: yes relative to the author (this session wrote no code)
+- Reviewed: `3de9537..5ef828d` (`cmd/cajex/tui.go`) plus the rebase resolutions against `origin/main` (`e5e338c`) in
+  `cmd/cajex/main.go`, `cmd/cajex/main_test.go`, `test/acceptance/skeleton_test.go`, `.sdd/UL-MAP.md` · working tree
+  clean (only the scan output)
+- Files reviewed: 5 (`.sdd/UL-MAP.md` read for the conflict resolution although `.sdd/**` is an ignore path)
+- Scanners: none installed (built-in secret checks ran: 0 candidates) · KEV data: 2026-12-09
+- Ceiling: no SAST or dependency scanner. The TUI acceptance tests drive attach / merge through a recording script, not
+  the real `cajex` binary, so the CLI match below was checked by reading both sides. `go build ./...`, `go vet ./...`,
+  `go test -race ./...` and the full acceptance suite (`go test -tags acceptance ./test/acceptance/...`, incl. the
+  merge and attach features from `origin/main`) all pass on `5ef828d`
+- Actively exploited (KEV), anywhere in the repo: none reported
+
+### Rebase resolutions
+
+| File | Result |
+|---|---|
+| cmd/cajex/main.go | Keeps `origin/main`'s `case "attach": runAttach(...)`, adds `case "tui": runTui(...)`, leaves only `mcp` as not implemented. Correct |
+| cmd/cajex/main_test.go | Keeps `origin/main`'s attach-usage row; replaces only the old `tui` not-implemented row. Correct |
+| test/acceptance/skeleton_test.go | Removes only the `tui` row; the `attach` row was already removed on `origin/main`; `mcp` remains. Correct |
+| .sdd/UL-MAP.md | The five TUI terms are appended after `origin/main`'s merge/attach terms; nothing from `origin/main` lost. Correct |
+
+### TUI invocation vs the real CLIs
+
+| TUI side | CLI side | Match |
+|---|---|---|
+| `exec.Command(exe, "attach", <agent-id>)` + `CAJEX_HOME=<home>` (tui/cajex_command_proxy.go:22-26), run with `tea.ExecProcess` (tui/delivery.go:441), which hands the program's own terminal to the child | `cajex attach <agent-id> [--home]` (cmd/cajex/attach.go:21-36): exactly one positional; home from `$CAJEX_HOME` via the same `daemon.NewHomeDomain`; uses `os.Stdin`/`os.Stdout` (cmd/cajex/main.go `runAttach(args[1:], os.Stdin, os.Stdout, stderr)`). Detach (ctrl+]) or agent exit → exit 0 → TUI refreshes and restarts the preview | ✅ |
+| `exec.CommandContext(ctx, exe, "worktree", "merge", <worktree-id>)` + `CAJEX_HOME`, `CombinedOutput`, exit 0 → succeeded, non-zero exit → failed with the output as message (tui/cajex_command_proxy.go:28-40) | `cajex worktree merge <worktree-id> [--message] [--remove]` (cmd/cajex/worktree.go:21-26, 101-103, 159-186): success prints `merged <wt> into <base> as <id>` and exits 0; conflict prints `conflict: nothing was merged` + paths and exits 1; Daemon refusal / unreachable → stderr, exit 1. `--remove` not passed, so the worktree stays listed | ✅ → status `✓ merge <wt> succeeded: merged <wt> into main as <id>` / `✗ merge <wt> failed: conflict: nothing was merged a.txt` |
+| `AttachEnabled: true`, `MergeEnabled: true` (cmd/cajex/tui.go:39-40) | Both commands exist on this branch | ✅ |
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R3-1 | Nit | | tui/delivery.go:143-147 with cmd/cajex/attach.go:48-55 | Attach fails (e.g. the Daemon stops, or the agent id vanished): `cajex attach` writes its reason to the terminal's stderr and exits 1, then the TUI redraws over it and the status bar shows only `✗ exit status 1`, so the Developer never sees why. Fix: capture the child's stderr for the status (or show a fixed hint such as "attach ended with an error") | open |
+
+No Important or security findings.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1..R1-3 | fixed in round 2 | still fixed | The rebase changed no `tui/` file (`git diff 3de9537..HEAD` touches only cmd/cajex/tui.go) |
+
+### Spec gaps
+
+- None new.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -99,8 +151,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 2 of max 3)
-- Open Important: none (R1-1..R1-3 Nits fixed in round 2)
+- Current verdict: PASS (round 3 of max 3)
+- Open Important: none (R1-1..R1-3 fixed in round 2; R3-1 is a Nit)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
 - Note: round 2 of the contract matrix still records Jev's low-confidence `violation` on AC-11 (Claude found no
