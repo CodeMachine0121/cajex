@@ -79,9 +79,24 @@ func TestListen(t *testing.T) {
 		directory := shortDirectory(t)
 		listener, err := Listen(filepath.Join(directory, "s.sock"), filepath.Join(directory, "s.lock"))
 		require.NoError(t, err)
-		require.NoError(t, listener.Listener.Close())
+		require.NoError(t, listener.NetListener().Close())
 
 		assert.NoError(t, listener.Close())
+	})
+
+	t.Run("close does not delete a socket created by someone else", func(t *testing.T) {
+		directory := shortDirectory(t)
+		socketPath := filepath.Join(directory, "s.sock")
+		listener, err := Listen(socketPath, filepath.Join(directory, "s.lock"))
+		require.NoError(t, err)
+		require.NoError(t, os.Remove(socketPath))
+		require.NoError(t, os.WriteFile(socketPath, []byte("not ours"), 0o600))
+
+		require.NoError(t, listener.Close())
+
+		content, readErr := os.ReadFile(socketPath)
+		require.NoError(t, readErr)
+		assert.Equal(t, "not ours", string(content))
 	})
 
 	t.Run("a too-long socket path is rejected", func(t *testing.T) {
@@ -129,7 +144,7 @@ func TestServe(t *testing.T) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.Proto)) })
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- Serve(ctx, listener, handler) }()
+		go func() { done <- Serve(ctx, listener.NetListener(), handler) }()
 
 		for _, expected := range []string{"HTTP/1.1", "HTTP/2.0"} {
 			protocols := new(http.Protocols)
@@ -160,9 +175,9 @@ func TestServe(t *testing.T) {
 		directory := shortDirectory(t)
 		listener, err := Listen(filepath.Join(directory, "s.sock"), filepath.Join(directory, "s.lock"))
 		require.NoError(t, err)
-		require.NoError(t, listener.Listener.Close())
+		require.NoError(t, listener.NetListener().Close())
 
-		err = Serve(context.Background(), listener, http.NotFoundHandler())
+		err = Serve(context.Background(), listener.NetListener(), http.NotFoundHandler())
 
 		assert.Error(t, err)
 	})
@@ -182,7 +197,7 @@ func TestServe(t *testing.T) {
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- Serve(ctx, listener, handler) }()
+		go func() { done <- Serve(ctx, listener.NetListener(), handler) }()
 		client := &http.Client{Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(directory, "s.sock"))
@@ -207,5 +222,52 @@ func TestServe(t *testing.T) {
 			t.Fatal("serve did not stop after the grace period")
 		}
 		assert.Error(t, <-requestFailed, "the busy request is cut off")
+	})
+
+	t.Run("lock and socket stay in place while the grace period runs", func(t *testing.T) {
+		previous := shutdownTimeout
+		shutdownTimeout = 3 * time.Second
+		t.Cleanup(func() { shutdownTimeout = previous })
+		directory := shortDirectory(t)
+		socketPath, lockPath := filepath.Join(directory, "s.sock"), filepath.Join(directory, "s.lock")
+		listener, err := Listen(socketPath, lockPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = listener.Close() })
+		started := make(chan struct{})
+		release := make(chan struct{})
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			<-release
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- Serve(ctx, listener.NetListener(), handler) }()
+		client := &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+			},
+		}}
+		go func() {
+			if response, err := client.Get("http://cajex/"); err == nil {
+				_ = response.Body.Close()
+			}
+		}()
+		<-started
+
+		cancel()
+		time.Sleep(300 * time.Millisecond) // the server is now inside its grace period
+
+		_, err = Listen(socketPath, lockPath)
+		assert.ErrorIs(t, err, ErrAlreadyRunning, "a second daemon must still be refused while the first is stopping")
+		_, statErr := os.Stat(socketPath)
+		assert.NoError(t, statErr, "the socket must stay until the explicit close")
+
+		close(release)
+		require.NoError(t, <-done)
+		_, statErr = os.Stat(socketPath)
+		assert.NoError(t, statErr, "serving ending must not release the socket either")
+		require.NoError(t, listener.Close())
+		_, statErr = os.Stat(socketPath)
+		assert.ErrorIs(t, statErr, os.ErrNotExist)
 	})
 }

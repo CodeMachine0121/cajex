@@ -84,7 +84,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
-	if err := uds.Serve(ctx, listener, mux); err != nil {
+	if err := uds.Serve(ctx, listener.NetListener(), mux); err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
