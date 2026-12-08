@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -66,7 +67,8 @@ func (s *terminalScreen) typeKeys(t *testing.T, keys string) {
 // startAgentIn starts an agent through the CLI and returns its identifier.
 func startAgentIn(t *testing.T, home string, program ...string) string {
 	t.Helper()
-	code, stdout, stderr := runAgentCommand(append([]string{"start", "--home", home, "--project", "p1", "--dir", t.TempDir(), "--"}, program...)...)
+	project := openProject(t, home, fmt.Sprintf("p%d", time.Now().UnixNano()))
+	code, stdout, stderr := runAgentCommand(append([]string{"start", "--home", home, "--project", project, "--dir", t.TempDir(), "--"}, program...)...)
 	require.Equal(t, 0, code, stderr)
 	return strings.TrimSpace(stdout)
 }
@@ -163,7 +165,7 @@ func TestRunAttach_Session(t *testing.T) {
 		assert.Equal(t, "\r\ndetached from agent "+agentID+"; it keeps running\n", stderr.String())
 		code, stdout, _ := runAgentCommand("list", "--home", home)
 		assert.Equal(t, 0, code)
-		assert.Regexp(t, agentID+`\s+p1\s+cat\s+running`, stdout)
+		assert.Regexp(t, agentID+`\s+\S+\s+cat\s+running`, stdout)
 	})
 	t.Run("the agent takes the size of the window, and again when it changes", func(t *testing.T) {
 		agentID := startAgentIn(t, home, "sh", "-c", "while read l; do stty size; done")

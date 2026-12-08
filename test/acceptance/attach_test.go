@@ -29,7 +29,7 @@ const (
 
 func atAgent(t *testing.T, rig *agentRig, script string) *agentv1.Agent {
 	t.Helper()
-	return rig.start(t, shRequest(NewTempHome(t), "p1", script))
+	return rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), script))
 }
 
 func atAttach(t *testing.T, rig *agentRig, agentID string, columns, rows uint16) *PTYSession {
