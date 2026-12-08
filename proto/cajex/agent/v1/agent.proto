@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package cajex.agent.v1;
+
+service AgentService {
+  rpc StartAgent(StartAgentRequest) returns (StartAgentResponse);
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  rpc GetAgent(GetAgentRequest) returns (GetAgentResponse);
+  rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
+  rpc SendInput(SendInputRequest) returns (SendInputResponse);
+  rpc ResizeAgent(ResizeAgentRequest) returns (ResizeAgentResponse);
+  rpc StreamOutput(StreamOutputRequest) returns (stream StreamOutputResponse);
+}
+
+message TerminalSize {
+  uint32 columns = 1;
+  uint32 rows = 2;
+}
+
+message Agent {
+  string agent_id = 1;
+  string project_id = 2;
+  string name = 3;
+  string working_directory = 4;
+  string command = 5;
+  repeated string args = 6;
+  AgentStatus status = 7;
+  // Set only when the process ended and its code is known.
+  optional int32 exit_code = 8;
+  // Unspecified while the agent has not exited.
+  ExitReason exit_reason = 9;
+  int64 created_at_unix_milli = 10;
+  // Zero while the agent has not exited.
+  int64 exited_at_unix_milli = 11;
+}
+
+enum AgentStatus {
+  AGENT_STATUS_UNSPECIFIED = 0;
+  AGENT_STATUS_STARTING = 1;
+  AGENT_STATUS_RUNNING = 2;
+  AGENT_STATUS_EXITED = 3;
+}
+
+enum ExitReason {
+  EXIT_REASON_UNSPECIFIED = 0;
+  EXIT_REASON_PROCESS_EXITED = 1;
+  EXIT_REASON_STOPPED = 2;
+  EXIT_REASON_INTERRUPTED_BY_RESTART = 3;
+}
+
+message StartAgentRequest {
+  string project_id = 1;
+  string name = 2;
+  string working_directory = 3;
+  // Empty means the Claude Code agent.
+  string command = 4;
+  repeated string args = 5;
+  map<string, string> env = 6;
+  // Absent means 80 columns by 24 rows; present, both sides must be 1..1000.
+  TerminalSize size = 7;
+}
+
+message StartAgentResponse {
+  Agent agent = 1;
+}
+
+message ListAgentsRequest {
+  // Empty lists every project.
+  string project_id = 1;
+}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+
+message GetAgentRequest {
+  string agent_id = 1;
+}
+
+message GetAgentResponse {
+  Agent agent = 1;
+}
+
+message StopAgentRequest {
+  string agent_id = 1;
+}
+
+message StopAgentResponse {
+  Agent agent = 1;
+}
+
+message SendInputRequest {
+  string agent_id = 1;
+  bytes data = 2;
+}
+
+message SendInputResponse {}
+
+message ResizeAgentRequest {
+  string agent_id = 1;
+  TerminalSize size = 2;
+}
+
+message ResizeAgentResponse {}
+
+message StreamOutputRequest {
+  string agent_id = 1;
+}
+
+message StreamOutputResponse {
+  bytes data = 1;
+}
