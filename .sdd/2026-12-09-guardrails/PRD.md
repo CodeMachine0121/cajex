@@ -400,7 +400,7 @@ Follows `.sdd/2026-12-09-tui/DESIGN.md`; additions are recorded in its section 6
 - Agent badges: `QUEUE` (amber) with `#<position>` on the right; `FROZEN` (cyan).
 - Project Rail: frozen mark `‖` (cyan) and warning mark `!` (rose) before the live count.
 - Status bar: a persistent rose warning `! rate limit hit in <project> (<n> refused) · c clear` while any project is
-  flagged (other projects' warnings are counted).
+  flagged; with several flagged projects it reads `! rate limit hit in <first project> and <k> more`.
 - Right pane: `v` switches between Preview and Messages; Messages shows `HH:MM:SS sender → recipient` (`report` tag for
   result reports) then the text, newest at the bottom; empty: `No messages`.
 - Keys: `f` freeze / thaw selected project, `F` freeze all projects, `v` messages view, `c` clear warning of the
