@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package cajex.health.v1;
+
+service HealthService {
+  rpc Check(CheckRequest) returns (CheckResponse);
+}
+
+message CheckRequest {}
+
+message CheckResponse {
+  ServingStatus status = 1;
+  string version = 2;
+}
+
+enum ServingStatus {
+  SERVING_STATUS_UNSPECIFIED = 0;
+  SERVING_STATUS_SERVING = 1;
+}

@@ -1,0 +1,130 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	healthv1 "github.com/CodeMachine0121/cajex/gen/cajex/health/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
+)
+
+type lockedBuffer struct {
+	mutex  sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.String()
+}
+
+func shortHome(t *testing.T) string {
+	t.Helper()
+	directory, err := os.MkdirTemp("", "cajex-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	return directory
+}
+
+func TestRunDaemon_ServesThenStopsCleanly(t *testing.T) {
+	home := filepath.Join(shortHome(t), "home")
+	var stderr lockedBuffer
+	exit := make(chan int, 1)
+	go func() { exit <- runDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr) }()
+
+	socketPath := filepath.Join(home, "cajex.sock")
+	require.Eventually(t, func() bool { _, err := os.Stat(socketPath); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	info, err := os.Stat(home)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+
+	client := healthv1connect.NewHealthServiceClient(&http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+		},
+	}}, "http://cajex")
+	response, err := client.Check(context.Background(), connect.NewRequest(&healthv1.CheckRequest{}))
+	require.NoError(t, err)
+	assert.Equal(t, healthv1.ServingStatus_SERVING_STATUS_SERVING, response.Msg.GetStatus())
+	assert.Equal(t, version, response.Msg.GetVersion())
+	assert.Contains(t, stderr.String(), "cajex daemon listening on "+socketPath)
+
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+	select {
+	case code := <-exit:
+		assert.Equal(t, 0, code)
+	case <-time.After(10 * time.Second):
+		t.Fatal("daemon did not stop")
+	}
+	_, err = os.Stat(socketPath)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestRunDaemon_Refusals(t *testing.T) {
+	t.Run("home that cannot be created", func(t *testing.T) {
+		blocker := filepath.Join(shortHome(t), "file")
+		require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+		var stderr bytes.Buffer
+
+		code := runDaemon([]string{"--home", filepath.Join(blocker, "home")}, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr.String(), "cannot create home")
+	})
+
+	t.Run("record store that cannot be opened leaves no address behind", func(t *testing.T) {
+		home := shortHome(t)
+		var stderr bytes.Buffer
+
+		code := runDaemon([]string{"--home", home, "--database", filepath.Join(home, "missing", "x.db")}, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr.String(), "record store")
+		_, err := os.Stat(filepath.Join(home, "cajex.sock"))
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+
+	t.Run("socket path too long", func(t *testing.T) {
+		long := filepath.Join(shortHome(t), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+		var stderr bytes.Buffer
+
+		code := runDaemon([]string{"--home", long}, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr.String(), "too long")
+	})
+
+	t.Run("the environment chooses the home and the default database", func(t *testing.T) {
+		home := shortHome(t)
+		t.Setenv("CAJEX_HOME", home)
+		t.Setenv("CAJEX_DATABASE", "file::memory:")
+		exit := make(chan int, 1)
+		var stderr lockedBuffer
+		go func() { exit <- runDaemon(nil, &stderr) }()
+		require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
+		_, err := os.Stat(filepath.Join(home, "cajex.db"))
+		assert.ErrorIs(t, err, os.ErrNotExist)
+
+		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+		assert.Equal(t, 0, <-exit)
+	})
+}
