@@ -29,6 +29,8 @@
 | Scrollback | `Scrollback` | — | Ring buffer of an agent's recent terminal output kept by the daemon so clients can attach late. | Archeology |
 | Daemon | `cajex daemon` | Daemon | The local control plane process; owns all project contexts, agents and worktrees. | Archeology |
 | Spawn Queue | `SpawnQueue` | Queued | Per-project FIFO of spawn requests waiting because the project hit its concurrency cap. | Archeology |
+| Cajex Home | `HomeDomain` (`--home` > `CAJEX_HOME` > `~/.cajex`) | Home | The owner-only folder holding one Daemon's socket, lock and record store. At most one Daemon runs per Cajex Home. | Archeology |
+| Health Check | `HealthService.Check` | — | A client asking the Daemon whether it is alive; the answer is `serving` plus the Daemon's version. | Archeology |
 
 ---
 
