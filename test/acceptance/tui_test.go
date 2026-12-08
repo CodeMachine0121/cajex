@@ -477,8 +477,32 @@ func TestTUI_US03_ProjectAgentsAndWorktrees(t *testing.T) {
 	})
 
 	t.Run("Agents that record who started them are shown as a tree", func(t *testing.T) {
-		t.Skip("no public entry point can record a starter agent before F5 (AgentService has no parent field); " +
-			"covered by the WorkspaceDomain unit tests")
+		rig := newOrchRig(t)
+		rig.project(t, "alpha")
+		p1 := rig.startRoot(t, "alpha", "p1")
+		rig.spawn(t, p1, "c1", "coder", "do the thing", "")
+		s := launchTUI(t, &launchOptions{handle: rig.daemon, width: 140, height: 40, executablePath: BinaryPath})
+
+		s.waitMatch(s.middle, agentRowPattern("RUN", "p1"))
+		s.waitMatch(s.middle, agentRowPattern("RUN", "c1"))
+
+		rowOf := func(pattern string) (int, string) {
+			re := regexp.MustCompile(pattern)
+			for i, row := range s.middle() {
+				if re.MatchString(row) {
+					return i, row
+				}
+			}
+			return -1, ""
+		}
+		parentLine, parentRow := rowOf(agentRowPattern("RUN", "p1"))
+		childLine, childRow := rowOf(agentRowPattern("RUN", "c1"))
+		require.GreaterOrEqual(t, parentLine, 0)
+		require.GreaterOrEqual(t, childLine, 0)
+		assert.Equal(t, parentLine+1, childLine, "c1 is shown directly below p1")
+		parentColumn := len([]rune(parentRow[:strings.Index(parentRow, "p1")]))
+		childColumn := len([]rune(childRow[:strings.Index(childRow, "c1")]))
+		assert.Greater(t, childColumn, parentColumn, "c1 is indented further than p1")
 	})
 
 	t.Run("Agents without a recorded starter are listed flat, oldest first", func(t *testing.T) {

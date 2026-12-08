@@ -1,6 +1,6 @@
 # AC Report — Terminal UI
 
-Command: `go test -tags acceptance ./test/acceptance/...` (full suite, all features) at HEAD 5ef828d — all pass (49 top-level tests, 224 passing subtests, 1 skip, 0 fail); of these 33 TUI scenarios pass, 1 skipped.
+Command: `go test -tags acceptance ./test/acceptance/...` (full suite, all features) at HEAD ddcba5c — all pass (57 top-level tests, 262 passing subtests, 0 skip, 0 fail); of these all 34 TUI scenarios pass.
 Tests: `test/acceptance/tui_test.go` (black-box via `tui.New`, teatest v2, vt emulator screen).
 
 | Story | Scenario | Result |
@@ -14,7 +14,7 @@ Tests: `test/acceptance/tui_test.go` (black-box via `tui.New`, teatest v2, vt em
 | US-02 | Adding a folder that is not a repository is refused | PASS |
 | US-03 | Only the selected project's agents are listed | PASS |
 | US-03 | A project without agents | PASS |
-| US-03 | Agents that record who started them are shown as a tree | SKIP (no public way to record a starter before F5; covered by unit tests) |
+| US-03 | Agents that record who started them are shown as a tree | PASS (root p1 spawns c1 via OrchestratorService; c1 directly below p1, indented further) |
 | US-03 | Agents without a recorded starter are listed flat, oldest first | PASS |
 | US-03 | The selected project's worktrees are listed | PASS |
 | US-04 | Starting an agent in an open project | PASS |
