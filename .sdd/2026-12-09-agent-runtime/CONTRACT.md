@@ -3,9 +3,9 @@
 Contract: PRD.md (v1.0)
 Design map: ARCH.md (§9 Traceability)
 Implementation: `internal/agent/`, `internal/infrastructure/{pty,sqlite,uds}/`, `cmd/cajex/{agent,daemon,main}.go`
-Evidence: AC-REPORT.md (45/45 PASS, also with `-race`)
-Oracle: Acceptance Criteria + Core Business Rules + Edge Cases + NFR (57 clauses)
-Reviewed HEAD: `a558058`
+Evidence: AC-REPORT.md (round 2: 46/46 PASS, also with `-race`)
+Oracle: Acceptance Criteria + Core Business Rules + Edge Cases + NFR (60 clauses)
+Reviewed HEAD: `a558058` (round 1), `fc2c033` (round 2: AC-46, BR-11, BR-12 added; other rows unchanged)
 
 > **Ceiling.** Static conformance audit. Each clause's oracle was derived from the PRD alone, then the mapped
 > acceptance test and the production path were judged against it independently. No new scenario was executed
@@ -60,6 +60,7 @@ Test paths are `test/acceptance/agent_test.go` (`AT`) unless stated; `UT` = `int
 | AC-37 | An exited agent is remembered after a restart | Listed exited, exit code 0 | sqlite/agent_repository.go:32-34, usecase.go:240-255 | AT:675 | asserts-oracle | produces-oracle | asserts-oracle 0.84 | unclear 0.15 | ❔ unclear | escalate (disagree) |
 | AC-38 | A running agent of a crashed Daemon is shown as interrupted | Listed exited, interrupted by restart (no code) | usecase.go:240-255, domain.go:151-156 | AT:691 | asserts-oracle | produces-oracle | asserts-oracle 1.00 | produces-oracle 0.83 | ✅ conforms | recheck |
 | AC-39 | A Daemon that is asked to stop stops its agents first | Program gone; listed exited after restart | daemon.go:108-118, usecase.go:177-196 | AT:713 | asserts-oracle | produces-oracle | asserts-oracle 0.97 | produces-oracle 0.43 | ✅ conforms | escalate (low confidence) |
+| AC-46 | A Daemon that is stopping refuses new agents | Start refused "daemon is stopping"; no program left running after the Daemon exits | usecase.go:84-86, 224-245 | AT:734 | shallow | produces-oracle | asserts-oracle 0.85 | produces-oracle 0.56 | ✅ conforms | escalate (disagree) |
 | AC-40 | Starting an agent from the command line | Prints new identity; ends successfully | cmd/cajex/agent.go:116-131 | AT:740 | asserts-oracle | produces-oracle | asserts-oracle 0.91 | produces-oracle 0.88 | ✅ conforms | accept |
 | AC-41 | Listing agents from the command line | Shows first id with "running"; not the second | cmd/cajex/agent.go:133-144, 176-185 | AT:755 | asserts-oracle | produces-oracle | asserts-oracle 0.91 | diverges 0.29 | 🔴 violation | escalate (violation) |
 | AC-42 | Following an agent's output from the command line | "hello" then "world"; ends successfully after exit | cmd/cajex/agent.go:156-173 | AT:773 | asserts-oracle | produces-oracle | asserts-oracle 0.85 | unclear 0.37 | ❔ unclear | escalate (disagree) |
@@ -76,6 +77,8 @@ Test paths are `test/acceptance/agent_test.go` (`AT`) unless stated; `UT` = `int
 | BR-8 | Daemon stop: stop every running agent, then stop. Daemon start: starting/running → exited, interrupted by restart | Every running agent ended before daemon exits; active records interrupted at start | daemon.go:108-118, usecase.go:177-196, 240-255 | cmd/cajex/agent_test.go:124, AT:713 | asserts-oracle | diverges | asserts-oracle 0.64 | produces-oracle 0.15 | ✅ conforms | escalate (disagree) |
 | BR-9 | Failed start (missing folder, program not found, invalid size, missing project) → refused, nothing recorded | Refused; no record | usecase.go:53-60 | UT:122, AT:345-381 | asserts-oracle | produces-oracle | asserts-oracle 0.96 | produces-oracle 0.97 | ✅ conforms | accept |
 | BR-10 | Record store error while an agent ends → logged; the agent still ends | Logged; agent ends | usecase.go:117-126 | UT:204 | asserts-oracle | produces-oracle | asserts-oracle 0.48 | produces-oracle 0.96 | ✅ conforms | escalate (low confidence) |
+| BR-11 | An agent counts as stopped only when the stop reached it while its program was still running; a program that already ended on its own keeps "ended by itself" even if a stop arrives just after | Reason "stopped" only for a stop that reached a running program; otherwise "ended by itself", no signal | usecase.go:18-51, 133-136, 200-207 | UT:578-614 | asserts-oracle | produces-oracle | asserts-oracle 0.99 | diverges 0.51 | 🔴 violation | escalate (violation) |
+| BR-12 | Once the Daemon is asked to stop, it refuses new agents ("daemon is stopping") and stops every agent it owns, including one whose start was in progress | Refusal; every owned agent, in-flight ones included, ended before the Daemon exits | usecase.go:84-86, 108-111, 161-167, 224-245 | UT:532-576, AT:734 | shallow | diverges | asserts-oracle 0.64 | produces-oracle 0.44 | ✅ conforms | escalate (disagree) |
 | NFR-1 | Live output reaches a watcher with no perceptible delay (< 100 ms locally) | < 100 ms | usecase.go:84-96, domain.go:233-242 | — | no-test | produces-oracle | no-test 1.00 | produces-oracle 0.28 | 🟡 partial | escalate (low confidence) |
 | NFR-2 | Reachable only through the Daemon's owner-only private address; agents run as the Developer | Socket-only, no privilege change | delivery.go:183-192, daemon.go:96-110 | — (inherited F0 tests) | no-test | produces-oracle | no-test 1.00 | produces-oracle 0.57 | 🟡 partial | escalate (low confidence) |
 
@@ -102,6 +105,28 @@ Not extracted: NFR "Compatibility: macOS first; Linux best-effort" (not statical
   `domain.MarkExited` (`usecase.go:115` vs `usecase.go:128`). Confirmed by `go test -race` with a probe; see
   REVIEW-REPORT.md. The acceptance test still asserts the oracle ("running or exited").
 
+### Round 2 notes (HEAD `fc2c033`)
+
+- **Decision recorded — AC-2, AC-4, AC-41 are false positives.** main-agent judged (round 2), concurring with the
+  reviewer's round-1 recheck, that Jev's low-confidence "diverges" picks on AC-2, AC-4 and AC-41 are false
+  positives: each mapped acceptance test asserts the oracle and passes, and the traced code produces it. The
+  Status column keeps Jev's output as the script requires; for the feature gate these three count as conforming.
+- **AC-46 (shadow test `shallow`).** The acceptance test proves the refusal and that the stubborn agent's program
+  is gone after the Daemon exits, but does not check the agents its retry loop may have started before the
+  signal was handled ("no program is left running" covers them too). The refused start itself never spawns a
+  program (refused at usecase.go:84-86 before `proxy.Start`).
+- **BR-11 (Jev "diverges", 0.51).** Reviewer re-traced: `requestStop` and `markProgramEnded` race on one CAS
+  (usecase.go:37-46); the waiter marks the end right after `Wait` returns (usecase.go:133-136), and `Stop` on an
+  ended program waits for the record without signalling (usecase.go:200-207). Unit tests pin both outcomes.
+  Reviewer believes produces-oracle; left as Jev returned, escalated.
+- **BR-12 (shadow code `diverges`).** Refusal and the in-flight registration check are correct, but `StopAll`
+  does not wait for an in-flight start it refused: the refused `Start` stops its own agent with the *request*
+  context and the 5 s grace (usecase.go:161-167), while the daemon's stop hook has already returned
+  (`TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping` itself calls `StopAll` to completion before the
+  in-flight start proceeds, usecase_test.go:565-566). Raised as R2-1 in REVIEW-REPORT.md. The unit test is
+  shallow for this clause: it asserts the refusal and the TERM signal, not that the agent has ended when
+  `StopAll` returns.
+
 ## Orphans (code with no clause)
 
 | Code | Description | Verdict |
@@ -114,14 +139,17 @@ No orphan matches an Out of Scope item (no project check, worktree, token, resta
 
 ## Summary
 
-- Conforms: 41/57 clauses ✅ (72%)
-- Violations: AC-2, AC-4, AC-41 (Jev, low confidence; reviewer recheck says false positives — see Notes)
-- Mis-asserted: none by status (reviewer shadow flags BR-3 as shallow)
+- Conforms: 43/60 clauses ✅ (72%) by Jev status; 46/60 (77%) counting AC-2, AC-4, AC-41 as conforming per
+  the recorded main-agent decision
+- Violations: AC-2, AC-4, AC-41 (judged false positives by main-agent and reviewer); BR-11 (Jev 0.51, reviewer
+  recheck says false positive — escalated)
+- Mis-asserted: none by status (reviewer shadow flags BR-3, AC-46, BR-12 tests as shallow)
 - Partial: NFR-1, NFR-2
 - Gaps: none
 - Unclear: AC-3, AC-5, AC-9, AC-15, AC-16, AC-25, AC-35, AC-37, AC-42, AC-43, BR-1
 - Orphans: 3 (all undocumented, none out of scope)
-- Jev: ran on 57 clauses
-- Needs James: AC-2, AC-4, AC-41 (violation, low confidence); AC-3, AC-5, AC-9, AC-15, AC-16, AC-25, AC-35,
+- Jev: ran on 60 clauses
+- Needs James: BR-11 (violation, 0.51); AC-46, BR-12 (disagree); AC-2, AC-4, AC-41 resolved by main-agent
+  decision (false positives, round 2); AC-3, AC-5, AC-9, AC-15, AC-16, AC-25, AC-35,
   AC-37, AC-42, AC-43, BR-1, BR-3, BR-8 (disagree); AC-1, AC-6, AC-7, AC-8, AC-10, AC-14, AC-17, AC-22, AC-23,
   AC-24, AC-30, AC-33, AC-39, BR-2, BR-10, NFR-1, NFR-2 (low confidence)

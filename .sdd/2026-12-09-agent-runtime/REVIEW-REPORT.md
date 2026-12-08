@@ -55,6 +55,43 @@ Checked and not raised:
 - PRD names only the "interrupted by restart" exit reason; the API also exposes "process exited" vs "stopped".
   Consider a rule stating when an agent counts as stopped (relevant to R1-3).
 
+## Round 2 — BLOCKED
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (Anthropic), as review-agent — fresh context: yes for the code (this session wrote no
+  code; same caveat as round 1: it also ran `/contract` and read `PRD.md`)
+- Reviewed: `f55c922..fc2c033` (ce12680, 1ba659a, 2fff0c6, fc2c033) · working tree clean
+- Files reviewed: 6 (ignored: `.sdd/**`)
+- Scanners: none configured or installed (built-in secret checks only, 0 candidates) · KEV data: 2026-12-09
+- Ceiling: no SAST or dependency scanner ran. `go vet` clean; `go test -race -count=3 ./internal/... ./cmd/...`
+  green. R2-1 is shown by the code path and by the structure of the new unit test; no end-to-end probe was run.
+- Actively exploited (KEV), anywhere in the repo: none reported
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Important | concurrency, fail-condition | internal/agent/usecase.go:161-167 and :224-245; cmd/cajex/daemon.go:113-118; internal/infrastructure/uds/server.go (5 s shutdown) | The R1-2 fix refuses an in-flight start correctly, but `StopAll` does not wait for it: an agent registered after `StopAll` took its snapshot is stopped by its own `Start` call, using the **request** context and the 5 s grace, while the daemon's stop hook has already returned (the 3 s `stopFeaturesDeadline` does not apply to it). The daemon then relies on HTTP graceful shutdown (also 5 s) waiting for that `StartAgent` handler. Given a `StartAgent` whose `proxy.Start`/record write straddles the moment `StopAll` begins, for a program that ignores SIGTERM → the grace and the shutdown timeout expire together; `server.Close` cancels the request context, and the SIGKILL is sent from the handler goroutine while `runDaemon` is already returning (store closed, process exiting) — the program can survive the daemon and its exit is not recorded. Even when it does not survive, daemon stop takes ~5 s instead of the 3 s budget. PRD rule "stops every agent it owns, including one whose start was in progress" and REVIEW.md "subprocess left behind on a normal stop". `TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping` ("a start already in progress") shows the gap: `StopAll` returns before the in-flight program is even created (usecase_test.go:565-566). Fix direction: have `StopAll` also wait for in-flight starts (e.g. count them under the use-case mutex and let `StopAll` stop/await refused ones with its own ctx), so the hook returns only when every owned agent has ended. | open |
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open | fixed | DTO is taken at usecase.go:108 before the pump/waiter goroutines start; the waiter is the only writer of `domain` afterwards. New test `TestAgentUseCase_Start_ProgramThatEndsAtOnceDoesNotRaceTheResponse` (usecase_test.go:518) is green under `-race -count=3`. |
+| R1-2 | open | partly fixed → superseded by R2-1 | `stopping` flag set under the mutex together with the snapshot (usecase.go:225-226); `Start` refuses early (:84-86) and re-checks at registration (:110), so no agent can escape both the snapshot and the refusal. Remaining gap: the refused in-flight agent is not awaited by `StopAll` (R2-1). |
+| R1-3 | open | fixed | `programState` CAS (usecase.go:37-46): the waiter marks "ended" right after `Wait` (:133-136); `Stop` on an ended program sends no signal and waits for the record (:200-207). Covered by `TestAgentUseCase_ProgramThatEndedOnItsOwn`. |
+| R1-4 | open | fixed | `SendInput`/`Resize` refuse once the program ended (usecase.go:252-254, 263-265); a write/resize racing `Close` is mapped to `ErrAgentNotRunning` in the proxy (process_proxy.go:84-99). Covered by `TestRunningProcess_ReleasedTerminalMeansNotRunning`. |
+
+Checked and not raised: `ErrDaemonStopping` is a `FailedPrecondition` domain error, mapped by `rpcerror`; the
+`stopping` flag is only read/written under `u.mutex`; `requestStop`/`markProgramEnded` cannot both win; no new
+goroutine without an end; no REVIEW.md Fail condition other than R2-1 is touched.
+
+### Spec gaps
+
+- None new. (Round 1 gaps are now PRD rules: the "daemon is stopping" scenario and the "counts as stopped" rule.)
+  Consider making the PRD say the Daemon's stop is bounded (it currently says nothing about how long a stop may
+  take; ARCH uses 3 s).
+
 ---
 
 ## Dismissals
@@ -69,7 +106,7 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: R1-1, R1-2
+- Current verdict: BLOCKED (round 2 of max 3)
+- Open Important: R2-1 (R1-1, R1-3, R1-4 fixed in round 2; R1-2 superseded by R2-1)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
