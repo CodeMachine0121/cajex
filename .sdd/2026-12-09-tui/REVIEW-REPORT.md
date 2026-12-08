@@ -139,6 +139,30 @@ No Important or security findings.
 
 ---
 
+## Post-rebase check — PASS
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (review-agent) — fresh context: yes relative to the author
+- Reviewed head: `41eb252` (rebased onto `origin/main` `d558039`, orchestrator feature) · working tree clean
+- Scope: commits `ddcba5c`, `41eb252`; rebase resolutions `git diff origin/main...HEAD -- cmd/cajex/main.go go.mod
+  test/acceptance/skeleton_test.go .sdd/UL-MAP.md`
+- Scanners: none installed (built-in secret checks ran: 0 candidates) · KEV data: 2026-12-09
+- Corroboration: `go build ./...`, `go vet ./...`, `go test -race ./...` and the full acceptance suite pass on `41eb252`;
+  the tree scenario now runs (no longer skipped) and passes
+
+| Item | Result |
+|---|---|
+| `ddcba5c` tui/daemon_proxy.go:59 | Maps `parent_agent_id` from the Agent proto into `AgentDto.ParentAgentID` — the one-line change ARCH §8 planned; `AgentRows` already builds the tree, and a parent outside the project falls back to a root. Unit test pins the mapping (tui/daemon_proxy_test.go:99, 182). ✅ |
+| `41eb252` test/acceptance/tui_test.go:479-506 | Replaces the skip with a real scenario: root agent p1 spawns c1 through the orchestrator rig (fake `claude` on PATH, no real agent); asserts c1 is directly below p1 and indented further. ✅ |
+| cmd/cajex/main.go | Keeps `origin/main`'s `inbox` / `orchestrator` / `attach` routes; replaces `origin/main`'s `tui` "not implemented" case with `runTui`. ✅ |
+| go.mod | Only the TUI's charm / x/vt / teatest requirements and their indirects are added on top of `origin/main`'s module list; nothing from `origin/main` dropped. ✅ |
+| test/acceptance/skeleton_test.go | `origin/main` had only the `tui` row left in the not-implemented table; the resolution removes that table and loop entirely, leaving the usage checks. ✅ |
+| .sdd/UL-MAP.md | The five TUI terms appended after `origin/main`'s orchestrator terms; nothing lost. ✅ |
+
+No new findings. R3-1 (Nit) remains open; nothing Important is open.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -151,7 +175,7 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 3 of max 3)
+- Current verdict: PASS (round 3 of max 3; post-rebase check PASS on `41eb252`)
 - Open Important: none (R1-1..R1-3 fixed in round 2; R3-1 is a Nit)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
