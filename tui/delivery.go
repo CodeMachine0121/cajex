@@ -315,9 +315,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.runAction(ActionStartAgent)
 	case "x":
 		return m.runAction(ActionStopAgent)
-	case "enter":
-		return m.runAction(ActionAttachAgent)
-	case "m":
+	case "enter", "m":
+		if m.workspace.Focus() != FocusMiddle {
+			return nil
+		}
+		if key == "enter" {
+			return m.runAction(ActionAttachAgent)
+		}
 		return m.runAction(ActionMergeWorktree)
 	case "r":
 		return m.runAction(ActionRefresh)

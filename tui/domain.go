@@ -41,7 +41,7 @@ func NewWorkspaceDomain() *WorkspaceDomain {
 	return &WorkspaceDomain{focus: FocusRail}
 }
 
-// Apply replaces the data and keeps the selection by id, falling back to the first project / first row.
+// Apply replaces the data, drops worktrees that do not belong to the selected project, and keeps the selection by id, falling back to the first project / first row.
 func (w *WorkspaceDomain) Apply(snapshot WorkspaceSnapshotDto) {
 	w.snapshot = snapshot
 	if _, found := w.SelectedProject(); !found {
@@ -49,6 +49,10 @@ func (w *WorkspaceDomain) Apply(snapshot WorkspaceSnapshotDto) {
 		if len(snapshot.Projects) > 0 {
 			w.selectedProjectID = snapshot.Projects[0].ProjectID
 		}
+	}
+	// Worktrees listed for another project's repository (a refresh that was already in flight) are not shown.
+	if project, _ := w.SelectedProject(); snapshot.RepositoryPath != project.RootPath {
+		w.snapshot.Worktrees = nil
 	}
 	if w.selectedRow() < 0 {
 		w.selectedItemID = ""
@@ -101,12 +105,8 @@ func (w *WorkspaceDomain) AgentRows() []AgentRowVo {
 			inProject[agent.AgentID] = true
 		}
 	}
-	sort.SliceStable(agents, func(i, j int) bool {
-		if agents[i].CreatedAtUnixMilli != agents[j].CreatedAtUnixMilli {
-			return agents[i].CreatedAtUnixMilli < agents[j].CreatedAtUnixMilli
-		}
-		return agents[i].AgentID < agents[j].AgentID
-	})
+	// Stable on the timestamp only: agents started in the same millisecond keep the Daemon's creation order.
+	sort.SliceStable(agents, func(i, j int) bool { return agents[i].CreatedAtUnixMilli < agents[j].CreatedAtUnixMilli })
 
 	children := map[string][]AgentDto{}
 	var roots []AgentDto

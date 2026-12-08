@@ -140,7 +140,8 @@ func (h harness) show(snapshot WorkspaceSnapshotDto) {
 }
 
 var alphaAndBeta = WorkspaceSnapshotDto{
-	Projects: []ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true}, {ProjectID: "p2", Name: "beta", RootPath: "/beta"}},
+	RepositoryPath: "/alpha",
+	Projects:       []ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true}, {ProjectID: "p2", Name: "beta", RootPath: "/beta"}},
 	Agents: []AgentDto{
 		agentOf("a1", "p1", "", AgentStatusRunning, 1),
 		agentOf("a2", "p1", "", AgentStatusRunning, 2),
@@ -282,7 +283,7 @@ func TestModel_Navigation(t *testing.T) {
 		h.show(alphaAndBeta)
 		betaSnapshot := alphaAndBeta
 		betaSnapshot.Agents = append(append([]AgentDto{}, alphaAndBeta.Agents...), agentOf("b1", "p2", "", AgentStatusRunning, 4))
-		betaSnapshot.Worktrees = nil
+		betaSnapshot.RepositoryPath, betaSnapshot.Worktrees = "/beta", nil
 		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(betaSnapshot, nil)
 
 		press(h.model, key("j"))
@@ -612,7 +613,7 @@ func TestModel_Attach(t *testing.T) {
 		h.expectStream("a1", "")
 		h.show(alphaAndBeta)
 
-		press(h.model, key("enter"))
+		press(h.model, key("tab"), key("enter"))
 
 		assert.Contains(t, screen(h.model), "attach is not available yet")
 		h.commands.AssertNotCalled(t, "AttachCommand", mock.Anything)
@@ -622,7 +623,7 @@ func TestModel_Attach(t *testing.T) {
 		h := newHarness(t, func(c *Config) { c.AttachEnabled = true })
 		h.show(WorkspaceSnapshotDto{Projects: alphaAndBeta.Projects})
 
-		press(h.model, key("enter"))
+		press(h.model, key("tab"), key("enter"))
 
 		assert.Contains(t, screen(h.model), "select an agent first")
 	})
@@ -633,6 +634,7 @@ func TestModel_Attach(t *testing.T) {
 		h.show(alphaAndBeta)
 		h.commands.On("AttachCommand", "a1").Return(exec.Command("true"))
 
+		h.model.Update(key("tab"))
 		_, cmd := h.model.Update(key("enter"))
 
 		assert.NotNil(t, cmd)
@@ -663,6 +665,60 @@ func TestModel_Attach(t *testing.T) {
 		settle(h.model, cmd)
 
 		assert.Contains(t, screen(h.model), "✗ exit status 1")
+	})
+}
+
+func TestModel_EnterAndMergeNeedTheMiddleColumn(t *testing.T) {
+	tests := []struct {
+		name string
+		key  string
+	}{
+		{"enter does not attach while the rail is focused", "enter"},
+		{"m does not merge while the rail is focused", "m"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, func(c *Config) { c.AttachEnabled, c.MergeEnabled = true, true })
+			h.show(alphaAndBeta)
+
+			_, cmd := h.model.Update(key(tt.key))
+
+			assert.Nil(t, cmd)
+			assert.Empty(t, h.model.status.text)
+			h.commands.AssertNotCalled(t, "AttachCommand", mock.Anything)
+			h.commands.AssertNotCalled(t, "Merge", mock.Anything, mock.Anything)
+		})
+	}
+
+	t.Run("The palette still attaches and merges whatever has focus", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaAndBeta)
+
+		press(h.model, key("ctrl+k"))
+		text(h.model, "attach")
+		press(h.model, key("enter"))
+		attach := screen(h.model)
+		press(h.model, key("ctrl+k"))
+		text(h.model, "merge")
+		press(h.model, key("enter"))
+
+		assert.Contains(t, attach, "attach is not available yet")
+		assert.Equal(t, FocusRail, h.model.workspace.Focus())
+		assert.Contains(t, screen(h.model), "select a worktree first")
+	})
+}
+
+func TestModel_StaleWorktrees(t *testing.T) {
+	t.Run("A snapshot asked for the previous project does not list its worktrees under the new one", func(t *testing.T) {
+		h := newHarness(t)
+		h.daemon.On("Snapshot", mock.Anything, mock.Anything).Return(alphaAndBeta, nil).Maybe()
+		h.show(alphaAndBeta)
+		press(h.model, key("j"))
+
+		h.show(alphaAndBeta)
+
+		assert.NotContains(t, screen(h.model), "cajex/feature-x")
+		assert.Contains(t, screen(h.model), "Agents · beta")
 	})
 }
 
@@ -714,7 +770,7 @@ func TestModel_Merge(t *testing.T) {
 		h.expectStream("a1", "")
 		h.show(alphaAndBeta)
 
-		press(h.model, key("m"))
+		press(h.model, key("tab"), key("m"))
 
 		assert.Contains(t, screen(h.model), "select a worktree first")
 	})

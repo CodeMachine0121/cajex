@@ -82,12 +82,12 @@ func TestWorkspaceDomain_AgentRows(t *testing.T) {
 			expectedDepths: []int{0},
 		},
 		{
-			name: "Equal creation times fall back to id order",
+			name: "Equal creation times keep the order the Daemon listed them in",
 			agents: []AgentDto{
-				agentOf("b", "p1", "", AgentStatusRunning, 1),
-				agentOf("a", "p1", "", AgentStatusRunning, 1),
+				agentOf("zz-first", "p1", "", AgentStatusRunning, 1),
+				agentOf("aa-second", "p1", "", AgentStatusRunning, 1),
 			},
-			expectedIDs:    []string{"a", "b"},
+			expectedIDs:    []string{"zz-first", "aa-second"},
 			expectedDepths: []int{0, 0},
 		},
 		{name: "No agents", expectedIDs: []string{}, expectedDepths: []int{}},
@@ -204,6 +204,31 @@ func TestWorkspaceDomain_Selection(t *testing.T) {
 		assert.Equal(t, "p2", project.ProjectID)
 		assert.Empty(t, workspace.Worktrees())
 		assert.Equal(t, "p1", back.ProjectID)
+	})
+
+	t.Run("Worktrees listed for another project's repository are dropped", func(t *testing.T) {
+		tests := []struct {
+			name              string
+			repositoryPath    string
+			expectedWorktrees int
+		}{
+			{"Worktrees of the selected project's repository are kept", "/alpha", 1},
+			{"Worktrees of another repository are dropped", "/beta", 0},
+			{"A snapshot asked for no repository carries no worktrees", "", 0},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				workspace := NewWorkspaceDomain()
+
+				workspace.Apply(WorkspaceSnapshotDto{
+					RepositoryPath: tt.repositoryPath,
+					Projects:       []ProjectDto{{ProjectID: "p1", RootPath: "/alpha"}},
+					Worktrees:      []WorktreeDto{{WorktreeID: "wt-1"}},
+				})
+
+				assert.Len(t, workspace.Worktrees(), tt.expectedWorktrees)
+			})
+		}
 	})
 
 	t.Run("Moving with nothing to move over does nothing", func(t *testing.T) {

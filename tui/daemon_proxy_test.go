@@ -171,13 +171,14 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			for index, agent := range snapshot.Agents {
 				agentIDs[index] = agent.AgentID
 			}
-			assert.Equal(t, []string{"a", "c", "b"}, agentIDs)
-			assert.Equal(t, AgentStatusRunning, snapshot.Agents[0].Status)
-			assert.Equal(t, AgentStatusStarting, snapshot.Agents[1].Status)
-			assert.Equal(t, AgentStatusExited, snapshot.Agents[2].Status)
-			require.NotNil(t, snapshot.Agents[2].ExitCode)
-			assert.Equal(t, 3, *snapshot.Agents[2].ExitCode)
-			assert.Nil(t, snapshot.Agents[0].ExitCode)
+			assert.Equal(t, []string{"b", "a", "c"}, agentIDs, "the Daemon's order is kept")
+			assert.Equal(t, tt.repository, snapshot.RepositoryPath)
+			assert.Equal(t, AgentStatusExited, snapshot.Agents[0].Status)
+			assert.Equal(t, AgentStatusRunning, snapshot.Agents[1].Status)
+			assert.Equal(t, AgentStatusStarting, snapshot.Agents[2].Status)
+			require.NotNil(t, snapshot.Agents[0].ExitCode)
+			assert.Equal(t, 3, *snapshot.Agents[0].ExitCode)
+			assert.Nil(t, snapshot.Agents[1].ExitCode)
 			assert.Equal(t, tt.expectedWts, snapshot.Worktrees)
 		})
 	}

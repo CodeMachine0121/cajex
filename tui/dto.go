@@ -37,9 +37,11 @@ type WorktreeDto struct {
 
 // WorkspaceSnapshotDto is everything one refresh learns from the Daemon.
 type WorkspaceSnapshotDto struct {
-	Projects  []ProjectDto
-	Agents    []AgentDto
-	Worktrees []WorktreeDto
+	// RepositoryPath is the repository the worktrees were listed for ("" when none were asked for).
+	RepositoryPath string
+	Projects       []ProjectDto
+	Agents         []AgentDto
+	Worktrees      []WorktreeDto
 }
 
 // RegisterProjectDto is the input of adding a project.

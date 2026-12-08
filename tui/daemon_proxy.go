@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"sort"
 
 	"connectrpc.com/connect"
 
@@ -49,7 +48,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 		return WorkspaceSnapshotDto{}, p.translate(err)
 	}
 
-	snapshot := WorkspaceSnapshotDto{}
+	snapshot := WorkspaceSnapshotDto{RepositoryPath: repositoryPath}
 	for _, listed := range listedProjects.Msg.GetProjects() {
 		snapshot.Projects = append(snapshot.Projects, ProjectDto{
 			ProjectID: listed.GetProjectId(), Name: listed.GetName(), RootPath: listed.GetRootPath(), Open: listed.GetOpen(),
@@ -66,13 +65,6 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 		}
 		snapshot.Agents = append(snapshot.Agents, agent)
 	}
-	sort.SliceStable(snapshot.Agents, func(i, j int) bool {
-		if snapshot.Agents[i].CreatedAtUnixMilli != snapshot.Agents[j].CreatedAtUnixMilli {
-			return snapshot.Agents[i].CreatedAtUnixMilli < snapshot.Agents[j].CreatedAtUnixMilli
-		}
-		return snapshot.Agents[i].AgentID < snapshot.Agents[j].AgentID
-	})
-
 	if repositoryPath == "" {
 		return snapshot, nil
 	}
