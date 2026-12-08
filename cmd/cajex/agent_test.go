@@ -16,12 +16,14 @@ import (
 )
 
 // startTestDaemon runs a daemon in this process on a fresh home and stops it when the test ends.
-func startTestDaemon(t *testing.T) string {
+func startTestDaemon(t *testing.T, extraArguments ...string) string {
 	t.Helper()
 	home := filepath.Join(shortHome(t), "home")
 	var stderr lockedBuffer
 	exit := make(chan int, 1)
-	go func() { exit <- runDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr) }()
+	go func() {
+		exit <- runDaemon(append([]string{"--home", home, "--database", "file::memory:"}, extraArguments...), &stderr)
+	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {
 		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
@@ -41,9 +43,13 @@ func openProject(t *testing.T, home, name string) string {
 	t.Helper()
 	repository, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	initialize := exec.Command("git", "-C", repository, "init", "-q", "-b", "main")
-	output, err := initialize.CombinedOutput()
-	require.NoError(t, err, string(output))
+	for _, arguments := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "initial"},
+	} {
+		output, err := exec.Command("git", append([]string{"-C", repository}, arguments...)...).CombinedOutput()
+		require.NoError(t, err, string(output))
+	}
 	for _, arguments := range [][]string{{"add", repository, "--name", name}, {"open", name}} {
 		var stdout, stderr lockedBuffer
 		require.Equal(t, 0, runProject(append(arguments, "--home", home), &stdout, &stderr), stderr.String())

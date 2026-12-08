@@ -1,0 +1,191 @@
+package orchestrator
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+// connectBridge runs the tool server against the delivery fixture's daemon and returns an MCP client session.
+func connectBridge(t *testing.T, fixture *deliveryFixture, client orchestratorv1connect.OrchestratorServiceClient, token string) *mcp.ClientSession {
+	t.Helper()
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = NewToolServer(client, token, "test").Run(ctx, serverTransport) }()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil).Connect(ctx, clientTransport, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+	return session
+}
+
+func TestNewToolServer(t *testing.T) {
+	ctx := context.Background()
+	created := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+
+	t.Run("it offers the five tools", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		listed, err := session.ListTools(ctx, nil)
+
+		require.NoError(t, err)
+		names := []string{}
+		for _, tool := range listed.Tools {
+			names = append(names, tool.Name)
+		}
+		assert.ElementsMatch(t, []string{"cajex_spawn_agent", "cajex_list_agents", "cajex_send_message", "cajex_read_inbox", "cajex_report_result"}, names)
+		assert.Equal(t, "cajex-orchestrator", session.InitializeResult().ServerInfo.Name)
+	})
+	t.Run("spawn answers with the new agent's identity and branch", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/worker", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{ID: "a2", Name: "Worker", Role: "coder", ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2"}, nil)
+		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{"name": "Worker", "role": "coder", "task_prompt": "add login"}})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		assert.Equal(t, map[string]any{
+			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
+			"worktree_path": "/repo/.worktrees/wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
+		}, result.StructuredContent)
+	})
+	t.Run("list answers for the token's project", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1", Status: agent.AgentStatusRunning}}, nil)
+		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		listed := result.StructuredContent.(map[string]any)["agents"].([]any)
+		require.Len(t, listed, 1)
+		assert.Equal(t, "r1", listed[0].(map[string]any)["agent_id"])
+		assert.Equal(t, "running", listed[0].(map[string]any)["status"])
+	})
+	t.Run("an empty project lists an empty array", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("List", mock.Anything, "p1").Return(nil, nil)
+		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		assert.Equal(t, []any{}, result.StructuredContent.(map[string]any)["agents"])
+	})
+	t.Run("send answers with the message identifier", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+		fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1"}, nil)
+		fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_send_message", Arguments: map[string]any{"target_agent_id": "r1", "body": "use JWT"}})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		assert.Regexp(t, `^msg-[0-9a-f]{12}$`, result.StructuredContent.(map[string]any)["message_id"])
+	})
+	t.Run("inbox answers with messages, their kind and RFC 3339 time", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", mock.Anything).Return([]Message{
+			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "message", Body: "use JWT", CreatedAt: created},
+			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "done", CreatedAt: created},
+		}, nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_read_inbox"})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		inbox := result.StructuredContent.(map[string]any)["messages"].([]any)
+		require.Len(t, inbox, 2)
+		assert.Equal(t, map[string]any{
+			"message_id": "m1", "from_agent_id": "r1", "from_name": "R1", "kind": "message", "body": "use JWT", "sent_at": "2026-12-01T09:30:00Z",
+		}, inbox[0])
+		assert.Equal(t, "result_report", inbox[1].(map[string]any)["kind"])
+	})
+	t.Run("report answers with the change counts", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Name: "H1", ParentAgentID: "r1"}, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{WorktreeID: "wt-1"}, nil)
+		fixture.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
+		fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_report_result", Arguments: map[string]any{"summary": "login done"}})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		output := result.StructuredContent.(map[string]any)
+		assert.Equal(t, "r1", output["parent_agent_id"])
+		assert.Equal(t, float64(1), output["files_changed"])
+		assert.Equal(t, float64(3), output["insertions"])
+		assert.Equal(t, float64(0), output["deletions"])
+	})
+	t.Run("a refusal becomes a tool error with the daemon's message", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{"name": "Boss", "role": "manager", "task_prompt": "t"}})
+
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "role must be one of architect, coder, reviewer, tester, researcher")
+	})
+	t.Run("a token the daemon refuses is a tool error", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		session := connectBridge(t, fixture, fixture.client, "not-a-token")
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_read_inbox"})
+
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "agent token is missing or invalid")
+	})
+	t.Run("an unreachable daemon is a tool error saying so, for every tool", func(t *testing.T) {
+		server := httptest.NewServer(http.NotFoundHandler())
+		url := server.URL
+		server.Close()
+		client := orchestratorv1connect.NewOrchestratorServiceClient(http.DefaultClient, url)
+		session := connectBridge(t, newDeliveryFixture(t), client, "token")
+		calls := map[string]map[string]any{
+			"cajex_spawn_agent": {"name": "W", "role": "coder", "task_prompt": "t"}, "cajex_list_agents": nil,
+			"cajex_send_message": {"target_agent_id": "r1", "body": "x"}, "cajex_read_inbox": nil, "cajex_report_result": {"summary": "x"},
+		}
+
+		for name, arguments := range calls {
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+
+			require.NoError(t, err, name)
+			require.True(t, result.IsError, name)
+			assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "cannot reach the cajex daemon", name)
+		}
+	})
+	t.Run("a failure that is not a refusal keeps its own text", func(t *testing.T) {
+		assert.EqualError(t, toolErrorOf(assert.AnError), assert.AnError.Error())
+		assert.EqualError(t, toolErrorOf(connect.NewError(connect.CodeUnavailable, assert.AnError)), "cannot reach the cajex daemon")
+	})
+}

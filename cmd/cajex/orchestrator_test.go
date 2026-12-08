@@ -1,0 +1,297 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+)
+
+// teamRig is a daemon whose spawned agents run a harmless long sleep, with one open project and its root agent.
+type teamRig struct {
+	home        string
+	projectID   string
+	rootAgentID string
+	key         orchestrator.AgentTokenKeyDomain
+}
+
+func newTeamRig(t *testing.T) *teamRig {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "fake-agent")
+	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\nexec sleep 300\n"), 0o755))
+	home := startTestDaemon(t, "--spawn-program", program)
+	projectID := openProject(t, home, "shop")
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", t.TempDir(), "--", "sleep", "300")
+	require.Equal(t, 0, code, stderr)
+	secret, err := os.ReadFile(filepath.Join(home, "agent-token.key"))
+	require.NoError(t, err)
+	key, err := orchestrator.NewAgentTokenKeyDomain(secret)
+	require.NoError(t, err)
+	return &teamRig{home: home, projectID: projectID, rootAgentID: strings.TrimSpace(stdout), key: key}
+}
+
+// tokenOf is the Agent Token of an agent of the rig's project.
+func (r *teamRig) tokenOf(agentID string, depth int) string {
+	return r.key.Issue(orchestrator.AgentTokenClaimsVo{ProjectID: r.projectID, AgentID: agentID, SpawnDepth: depth, ExpiresAt: time.Now().Add(time.Hour)})
+}
+
+type commandResult struct {
+	code           int
+	stdout, stderr string
+}
+
+func (r *teamRig) orchestrate(t *testing.T, token string, args ...string) commandResult {
+	t.Helper()
+	t.Setenv("CAJEX_AGENT_TOKEN", token)
+	var stdout, stderr bytes.Buffer
+	code := runOrchestrator(append(args, "--home", r.home), &stdout, &stderr)
+	return commandResult{code, stdout.String(), stderr.String()}
+}
+
+func (r *teamRig) inbox(t *testing.T, token, stdin string, args ...string) commandResult {
+	t.Helper()
+	t.Setenv("CAJEX_AGENT_TOKEN", token)
+	var stdout, stderr bytes.Buffer
+	code := runInbox(append(args, "--home", r.home), strings.NewReader(stdin), &stdout, &stderr)
+	return commandResult{code, stdout.String(), stderr.String()}
+}
+
+func TestRunOrchestrator_UsageAndMissingToken(t *testing.T) {
+	t.Setenv("CAJEX_AGENT_TOKEN", "")
+	home := filepath.Join(shortHome(t), "nothing")
+	tests := []struct {
+		name         string
+		args         []string
+		expectedCode int
+		expectedText string
+	}{
+		{name: "no sub-command", expectedCode: 2, expectedText: "usage: cajex orchestrator"},
+		{name: "unknown sub-command", args: []string{"frobnicate"}, expectedCode: 2, expectedText: "usage: cajex orchestrator"},
+		{name: "send needs two words", args: []string{"send", "a1"}, expectedCode: 2, expectedText: "usage: cajex orchestrator"},
+		{name: "report needs one word", args: []string{"report"}, expectedCode: 2, expectedText: "usage: cajex orchestrator"},
+		{name: "bad flag", args: []string{"list", "--nope"}, expectedCode: 2, expectedText: "usage: cajex orchestrator"},
+		{name: "spawn without a token", args: []string{"spawn", "--name", "W", "--home", home}, expectedCode: 1, expectedText: "cajex orchestrator: CAJEX_AGENT_TOKEN is not set"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+
+			code := runOrchestrator(tt.args, &stdout, &stderr)
+
+			assert.Equal(t, tt.expectedCode, code)
+			assert.Empty(t, stdout.String())
+			assert.Contains(t, stderr.String(), tt.expectedText)
+		})
+	}
+}
+
+func TestRunOrchestrator_WithoutADaemon(t *testing.T) {
+	t.Setenv("CAJEX_AGENT_TOKEN", "token")
+	home := filepath.Join(shortHome(t), "nothing")
+	var stdout, stderr bytes.Buffer
+
+	code := runOrchestrator([]string{"list", "--home", home}, &stdout, &stderr)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), "cajex orchestrator: cannot reach the cajex daemon at "+filepath.Join(home, "cajex.sock"))
+}
+
+func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
+	rig := newTeamRig(t)
+	root := rig.tokenOf(rig.rootAgentID, 0)
+
+	spawned := rig.orchestrate(t, root, "spawn", "--name", "Worker", "--role", "coder", "--task", "add login")
+	require.Equal(t, 0, spawned.code, spawned.stderr)
+	fields := strings.Split(strings.TrimSpace(spawned.stdout), "\t")
+	require.Len(t, fields, 3)
+	workerID, branch, folder := fields[0], fields[1], fields[2]
+	assert.Equal(t, "cajex/worker", branch)
+	assert.DirExists(t, folder)
+	worker := rig.tokenOf(workerID, 1)
+
+	t.Run("the list shows the whole team with a dash for what is empty", func(t *testing.T) {
+		listed := rig.orchestrate(t, root, "list")
+
+		require.Equal(t, 0, listed.code, listed.stderr)
+		lines := strings.Split(strings.TrimSpace(listed.stdout), "\n")
+		require.Len(t, lines, 3)
+		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH"}, strings.Fields(lines[0]))
+		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-"}, strings.Fields(lines[1]))
+		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker"}, strings.Fields(lines[2]))
+	})
+	t.Run("a message is read once, as text, and then there is none", func(t *testing.T) {
+		sent := rig.orchestrate(t, root, "send", workerID, "use JWT")
+		require.Equal(t, 0, sent.code, sent.stderr)
+		assert.Regexp(t, `^sent msg-[0-9a-f]{12}\n$`, sent.stdout)
+
+		first := rig.inbox(t, worker, "")
+		again := rig.inbox(t, worker, "")
+
+		assert.Equal(t, 0, first.code, first.stderr)
+		assert.Contains(t, first.stdout, "[cajex] 1 unread message(s)")
+		assert.Regexp(t, `--- message from R1 \(`+rig.rootAgentID+`\) at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ---\nuse JWT`, first.stdout)
+		assert.Equal(t, "no unread messages\n", again.stdout)
+	})
+	t.Run("an empty message is refused", func(t *testing.T) {
+		refused := rig.orchestrate(t, root, "send", workerID, "")
+
+		assert.Equal(t, 1, refused.code)
+		assert.Empty(t, refused.stdout)
+		assert.Equal(t, "cajex orchestrator: message body is required\n", refused.stderr)
+	})
+	t.Run("a Sub-agent reports and its parent reads a result report", func(t *testing.T) {
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "login.txt"), []byte("a\nb\nc\n"), 0o644))
+
+		reported := rig.orchestrate(t, worker, "report", "login done")
+
+		require.Equal(t, 0, reported.code, reported.stderr)
+		assert.Equal(t, "reported to "+rig.rootAgentID+" (1 files changed, 3 insertions(+), 0 deletions(-))\n", reported.stdout)
+		read := rig.inbox(t, root, "")
+		assert.Contains(t, read.stdout, "--- result report from Worker ("+workerID+")")
+		assert.Contains(t, read.stdout, "login done")
+	})
+	t.Run("a root agent cannot report", func(t *testing.T) {
+		refused := rig.orchestrate(t, root, "report", "done")
+
+		assert.Equal(t, 1, refused.code)
+		assert.Equal(t, "cajex orchestrator: agent has no parent to report to\n", refused.stderr)
+	})
+}
+
+func TestRunInbox(t *testing.T) {
+	rig := newTeamRig(t)
+	root := rig.tokenOf(rig.rootAgentID, 0)
+	spawned := rig.orchestrate(t, root, "spawn", "--name", "Worker", "--role", "coder", "--task", "add login")
+	require.Equal(t, 0, spawned.code, spawned.stderr)
+	workerID := strings.Split(strings.TrimSpace(spawned.stdout), "\t")[0]
+	worker := rig.tokenOf(workerID, 1)
+	deliver := func(body string) {
+		sent := rig.orchestrate(t, root, "send", workerID, body)
+		require.Equal(t, 0, sent.code, sent.stderr)
+	}
+
+	t.Run("hook: unread messages are shown when a turn begins and marked read", func(t *testing.T) {
+		deliver("use JWT")
+
+		shown := rig.inbox(t, worker, `{"hook_event_name":"UserPromptSubmit"}`, "--hook")
+
+		assert.Equal(t, 0, shown.code)
+		assert.Contains(t, shown.stdout, "use JWT")
+		assert.NotContains(t, shown.stdout, `"decision"`)
+		assert.Empty(t, rig.inbox(t, worker, `{"hook_event_name":"UserPromptSubmit"}`, "--hook").stdout)
+	})
+	t.Run("hook: an agent about to stop is told to continue with the message as the reason", func(t *testing.T) {
+		deliver("use JWT")
+
+		held := rig.inbox(t, worker, `{"hook_event_name":"Stop"}`, "--hook")
+
+		assert.Equal(t, 0, held.code)
+		assert.JSONEq(t, `{"decision":"block","reason":"[cajex] 1 unread message(s)\n--- message from R1 (`+rig.rootAgentID+`) at `+
+			strings.TrimSpace(strings.SplitN(strings.SplitN(held.stdout, " at ", 2)[1], " ---", 2)[0])+` ---\nuse JWT"}`, held.stdout)
+	})
+	t.Run("hook: nothing is shown and nobody is held back when there is nothing unread", func(t *testing.T) {
+		for _, event := range []string{"UserPromptSubmit", "Stop"} {
+			quiet := rig.inbox(t, worker, `{"hook_event_name":"`+event+`"}`, "--hook")
+
+			assert.Equal(t, 0, quiet.code)
+			assert.Empty(t, quiet.stdout)
+		}
+	})
+	t.Run("hook: input that cannot be read is treated like a turn that begins", func(t *testing.T) {
+		deliver("hello")
+
+		shown := rig.inbox(t, worker, "not json", "--hook")
+
+		assert.Equal(t, 0, shown.code)
+		assert.Contains(t, shown.stdout, "hello")
+		assert.NotContains(t, shown.stdout, `"decision"`)
+	})
+	t.Run("hook: every failure stays quiet on stdout and exits 0", func(t *testing.T) {
+		missing := rig.inbox(t, "", "", "--hook")
+		refused := rig.inbox(t, "not-a-token", `{"hook_event_name":"Stop"}`, "--hook")
+		t.Setenv("CAJEX_AGENT_TOKEN", worker)
+		var stdout, stderr bytes.Buffer
+		unreachable := runInbox([]string{"--hook", "--home", filepath.Join(shortHome(t), "nothing")}, strings.NewReader(""), &stdout, &stderr)
+
+		assert.Equal(t, 0, missing.code)
+		assert.Contains(t, missing.stderr, "CAJEX_AGENT_TOKEN is not set")
+		assert.Equal(t, 0, refused.code)
+		assert.Contains(t, refused.stderr, "agent token is missing or invalid")
+		assert.Equal(t, 0, unreachable)
+		assert.Contains(t, stderr.String(), "cannot reach the cajex daemon")
+		assert.Empty(t, missing.stdout+refused.stdout+stdout.String())
+	})
+	t.Run("without --hook failures are unsuccessful and usage errors are refused", func(t *testing.T) {
+		missing := rig.inbox(t, "", "")
+		refused := rig.inbox(t, "not-a-token", "")
+		var stdout, stderr bytes.Buffer
+		usage := runInbox([]string{"unexpected"}, strings.NewReader(""), &stdout, &stderr)
+
+		assert.Equal(t, 1, missing.code)
+		assert.Equal(t, 1, refused.code)
+		assert.Equal(t, 2, usage)
+		assert.Contains(t, stderr.String(), "usage: cajex inbox")
+	})
+}
+
+func TestRunMcp(t *testing.T) {
+	t.Run("without an Agent Token it ends at once", func(t *testing.T) {
+		t.Setenv("CAJEX_AGENT_TOKEN", "")
+		var stdout, stderr bytes.Buffer
+
+		code := runMcp([]string{"--home", t.TempDir()}, strings.NewReader(""), &stdout, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr.String(), "cajex mcp: CAJEX_AGENT_TOKEN is not set")
+	})
+	t.Run("a stray argument is a usage error", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+
+		code := runMcp([]string{"extra"}, strings.NewReader(""), &stdout, &stderr)
+
+		assert.Equal(t, 2, code)
+		assert.Contains(t, stderr.String(), "usage: cajex mcp")
+	})
+	t.Run("it serves the tools for the token's agent until stdin closes", func(t *testing.T) {
+		rig := newTeamRig(t)
+		t.Setenv("CAJEX_AGENT_TOKEN", rig.tokenOf(rig.rootAgentID, 0))
+		stdinReader, stdinWriter := io.Pipe()
+		stdoutReader, stdoutWriter := io.Pipe()
+		exit := make(chan int, 1)
+		var stderr lockedBuffer
+		go func() {
+			exit <- runMcp([]string{"--home", rig.home}, stdinReader, stdoutWriter, &stderr)
+			_ = stdoutWriter.Close()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.IOTransport{Reader: stdoutReader, Writer: stdinWriter}, nil)
+		require.NoError(t, err)
+
+		listed, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
+
+		require.NoError(t, err)
+		require.False(t, listed.IsError)
+		agents := listed.StructuredContent.(map[string]any)["agents"].([]any)
+		require.Len(t, agents, 1)
+		assert.Equal(t, rig.rootAgentID, agents[0].(map[string]any)["agent_id"])
+
+		require.NoError(t, stdinWriter.Close())
+		select {
+		case code := <-exit:
+			assert.Equal(t, 0, code, stderr.String())
+		case <-time.After(10 * time.Second):
+			t.Fatal("the bridge did not stop when stdin closed")
+		}
+	})
+}

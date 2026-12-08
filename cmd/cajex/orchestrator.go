@@ -1,0 +1,160 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"text/tabwriter"
+
+	"connectrpc.com/connect"
+
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/internal/daemon"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+)
+
+const orchestratorUsage = `usage: cajex orchestrator <spawn|list|send|report> [flags]
+
+  spawn --name <name> --role <role> --task <task> [--base <branch>]   spawn a Sub-agent
+  list                                                                list the agents of your project
+  send <agent-id> <body>                                              send a message to an agent
+  report <summary>                                                    report your finished task to your parent
+
+these act as the agent holding $CAJEX_AGENT_TOKEN; all sub-commands accept --home <folder>
+`
+
+// orchestratorSession is a client of the orchestrator service acting as the agent holding the Agent Token.
+type orchestratorSession struct {
+	client     orchestratorv1connect.OrchestratorServiceClient
+	socketPath string
+	token      string
+}
+
+// newOrchestratorSession finds the daemon through the home folder and the Agent Token in the environment.
+func newOrchestratorSession(chosenHome string) orchestratorSession {
+	userHome, _ := os.UserHomeDir()
+	socketPath := daemon.NewHomeDomain(chosenHome, os.Getenv(orchestrator.EnvironmentHome), userHome).SocketPath()
+	return orchestratorSession{
+		client:     orchestratorv1connect.NewOrchestratorServiceClient(uds.NewHTTPClient(socketPath), "http://cajex"),
+		socketPath: socketPath,
+		token:      os.Getenv(orchestrator.EnvironmentToken),
+	}
+}
+
+// authorize puts the Agent Token on a request.
+func authorize[T any](session orchestratorSession, message *T) *connect.Request[T] {
+	request := connect.NewRequest(message)
+	request.Header().Set("Authorization", "Bearer "+session.token)
+	return request
+}
+
+// describeFailure is the one line a failed call ends with.
+func (s orchestratorSession) describeFailure(commandName string, err error) string {
+	var connectError *connect.Error
+	switch {
+	case connect.CodeOf(err) == connect.CodeUnavailable || errors.As(err, new(*net.OpError)):
+		return fmt.Sprintf("cajex %s: cannot reach the cajex daemon at %s", commandName, s.socketPath)
+	case errors.As(err, &connectError):
+		return fmt.Sprintf("cajex %s: %s", commandName, connectError.Message())
+	default:
+		return fmt.Sprintf("cajex %s: %v", commandName, err)
+	}
+}
+
+// dash shows an empty value as "-".
+func dash(value string) string {
+	if value == "" {
+		return "-"
+	}
+	return value
+}
+
+// runOrchestrator lets a person act as an agent by hand and returns the exit code.
+func runOrchestrator(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, orchestratorUsage)
+		return 2
+	}
+	subCommand := args[0]
+	flags := flag.NewFlagSet("cajex orchestrator "+subCommand, flag.ContinueOnError)
+	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	var name, role, task, base *string
+	wantedPositionals := 0
+	switch subCommand {
+	case "spawn":
+		name = flags.String("name", "", "name of the new agent")
+		role = flags.String("role", "", "architect, coder, reviewer, tester or researcher")
+		task = flags.String("task", "", "the task the new agent starts with")
+		base = flags.String("base", "", "base branch (default: your own branch)")
+	case "list":
+	case "send":
+		wantedPositionals = 2
+	case "report":
+		wantedPositionals = 1
+	default:
+		_, _ = io.WriteString(stderr, orchestratorUsage)
+		return 2
+	}
+	positionals, err := parseInterspersed(flags, args[1:])
+	if err != nil || len(positionals) != wantedPositionals {
+		_, _ = io.WriteString(stderr, orchestratorUsage)
+		return 2
+	}
+	session := newOrchestratorSession(*chosenHome)
+	commandName := "orchestrator"
+	if session.token == "" {
+		_, _ = fmt.Fprintf(stderr, "cajex %s: %s is not set\n", commandName, orchestrator.EnvironmentToken)
+		return 1
+	}
+
+	ctx := context.Background()
+	var callErr error
+	switch subCommand {
+	case "spawn":
+		var response *connect.Response[orchestratorv1.SpawnAgentResponse]
+		response, callErr = session.client.SpawnAgent(ctx, authorize(session, &orchestratorv1.SpawnAgentRequest{
+			Name: *name, Role: *role, TaskPrompt: *task, BaseBranch: *base,
+		}))
+		if callErr == nil {
+			spawned := response.Msg.GetAgent()
+			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\n", spawned.GetAgentId(), spawned.GetBranch(), spawned.GetWorkingDirectory())
+		}
+	case "list":
+		var response *connect.Response[orchestratorv1.ListAgentsResponse]
+		response, callErr = session.client.ListAgents(ctx, authorize(session, &orchestratorv1.ListAgentsRequest{}))
+		if callErr == nil {
+			table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+			_, _ = fmt.Fprintln(table, "ID\tNAME\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH")
+			for _, listed := range response.Msg.GetAgents() {
+				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetRole()),
+					dash(listed.GetStatus()), dash(listed.GetParentAgentId()), listed.GetSpawnDepth(), dash(listed.GetBranch()))
+			}
+			_ = table.Flush()
+		}
+	case "send":
+		var response *connect.Response[orchestratorv1.SendMessageResponse]
+		response, callErr = session.client.SendMessage(ctx, authorize(session, &orchestratorv1.SendMessageRequest{TargetAgentId: positionals[0], Body: positionals[1]}))
+		if callErr == nil {
+			_, _ = fmt.Fprintf(stdout, "sent %s\n", response.Msg.GetMessageId())
+		}
+	case "report":
+		var response *connect.Response[orchestratorv1.ReportResultResponse]
+		response, callErr = session.client.ReportResult(ctx, authorize(session, &orchestratorv1.ReportResultRequest{Summary: positionals[0]}))
+		if callErr == nil {
+			stats := response.Msg.GetStats()
+			_, _ = fmt.Fprintf(stdout, "reported to %s (%d files changed, %d insertions(+), %d deletions(-))\n",
+				response.Msg.GetParentAgentId(), stats.GetFilesChanged(), stats.GetInsertions(), stats.GetDeletions())
+		}
+	}
+	if callErr != nil {
+		_, _ = fmt.Fprintln(stderr, session.describeFailure(commandName, callErr))
+		return 1
+	}
+	return 0
+}

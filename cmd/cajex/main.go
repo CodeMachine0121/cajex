@@ -18,7 +18,9 @@ commands:
   worktree  manage git worktrees
   agent     manage agents (start, list, stop, logs)
   attach    attach to an agent session
-  mcp       run the agent bridge
+  mcp       run the agent bridge (stdio MCP server)
+  inbox     show the calling agent's unread messages
+  orchestrator  act as an agent: spawn, list, send, report
   project   manage registered projects
   version   print the version
 `
@@ -42,12 +44,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runWorktree(args[1:], stdout, stderr)
 	case "agent":
 		return runAgent(args[1:], stdout, stderr)
+	case "mcp":
+		return runMcp(args[1:], os.Stdin, stdout, stderr)
+	case "inbox":
+		return runInbox(args[1:], os.Stdin, stdout, stderr)
+	case "orchestrator":
+		return runOrchestrator(args[1:], stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "cajex %s\n", version)
 		return 0
 	case "attach":
 		return runAttach(args[1:], os.Stdin, os.Stdout, stderr)
-	case "tui", "mcp":
+	case "tui":
 		_, _ = fmt.Fprintf(stderr, "cajex %s: not implemented yet\n", command)
 		return 1
 	default:
