@@ -1,0 +1,171 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
+)
+
+// startTestDaemon runs a daemon in this process on a fresh home and stops it when the test ends.
+func startTestDaemon(t *testing.T) string {
+	t.Helper()
+	home := filepath.Join(shortHome(t), "home")
+	var stderr lockedBuffer
+	exit := make(chan int, 1)
+	go func() { exit <- runDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr) }()
+	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	t.Cleanup(func() {
+		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+		select {
+		case code := <-exit:
+			assert.Equal(t, 0, code, stderr.String())
+		case <-time.After(10 * time.Second):
+			t.Error("daemon did not stop")
+		}
+	})
+	return home
+}
+
+func runAgentCommand(args ...string) (int, string, string) {
+	var stdout, stderr lockedBuffer
+	code := runAgent(args, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func TestRunAgent_UsageErrors(t *testing.T) {
+	tests := []struct {
+		name           string
+		args           []string
+		expectedStderr string
+	}{
+		{name: "no sub-command", args: nil, expectedStderr: "usage: cajex agent"},
+		{name: "unknown sub-command", args: []string{"frobnicate"}, expectedStderr: `unknown command "frobnicate"`},
+		{name: "start without project and folder", args: []string{"start", "--", "sleep", "30"}, expectedStderr: "cajex agent start: --project and --dir are required"},
+		{name: "start without a folder", args: []string{"start", "--project", "p1", "--", "sleep", "30"}, expectedStderr: "--project and --dir are required"},
+		{name: "stop without an id", args: []string{"stop"}, expectedStderr: "exactly one agent id is required"},
+		{name: "logs without an id", args: []string{"logs"}, expectedStderr: "exactly one agent id is required"},
+		{name: "bad flag", args: []string{"list", "--nope"}, expectedStderr: "nope"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, stdout, stderr := runAgentCommand(tt.args...)
+
+			assert.Equal(t, 2, code)
+			assert.Empty(t, stdout)
+			assert.Contains(t, stderr, tt.expectedStderr)
+		})
+	}
+}
+
+func TestRunAgent_WithoutADaemon(t *testing.T) {
+	home := filepath.Join(shortHome(t), "nothing")
+
+	code, stdout, stderr := runAgentCommand("list", "--home", home)
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "cajex agent: cannot reach the daemon at "+filepath.Join(home, "cajex.sock"))
+}
+
+func TestRunAgent_StartListLogsAndStop(t *testing.T) {
+	home := startTestDaemon(t)
+	folder := t.TempDir()
+
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--name", "talker", "--", "sh", "-c", "echo hello; sleep 1; echo world")
+	require.Equal(t, 0, code, stderr)
+	talker := strings.TrimSpace(stdout)
+	assert.Len(t, talker, 12)
+	assert.NotContains(t, talker, "\n")
+
+	code, stdout, stderr = runAgentCommand("start", "--home", home, "--project", "p2", "--dir", folder, "--", "sleep", "30")
+	require.Equal(t, 0, code, stderr)
+	sleeper := strings.TrimSpace(stdout)
+
+	code, stdout, _ = runAgentCommand("list", "--home", home, "--project", "p2")
+	assert.Equal(t, 0, code)
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	require.Len(t, lines, 2)
+	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{sleeper, "p2", "sleep", "running", "-"}, strings.Fields(lines[1]))
+	assert.NotContains(t, stdout, talker)
+
+	code, stdout, stderr = runAgentCommand("logs", "--home", home, talker)
+	assert.Equal(t, 0, code, stderr)
+	assert.Regexp(t, `hello[\s\S]*world`, stdout)
+
+	code, stdout, stderr = runAgentCommand("stop", "--home", home, sleeper)
+	assert.Equal(t, 0, code, stderr)
+	assert.Equal(t, []string{sleeper, "p2", "sleep", "exited", "143"}, strings.Fields(stdout))
+
+	code, stdout, _ = runAgentCommand("list", "--home", home)
+	assert.Equal(t, 0, code)
+	assert.Contains(t, stdout, talker)
+	assert.Contains(t, stdout, sleeper)
+}
+
+func TestRunAgent_ServerRefusalsAreOneLine(t *testing.T) {
+	home := startTestDaemon(t)
+
+	code, stdout, stderr := runAgentCommand("stop", "--home", home, "no-such-agent")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "cajex agent: agent not found\n", stderr)
+}
+
+func TestRunDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
+	home := filepath.Join(shortHome(t), "home")
+	database := filepath.Join(shortHome(t), "cajex.db")
+	var stderr lockedBuffer
+	exit := make(chan int, 1)
+	go func() { exit <- runDaemon([]string{"--home", home, "--database", database}, &stderr) }()
+	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	code, _, startErr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", t.TempDir(), "--", "sleep", "30")
+	require.Equal(t, 0, code, startErr)
+
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+	select {
+	case code := <-exit:
+		assert.Equal(t, 0, code, stderr.String())
+	case <-time.After(10 * time.Second):
+		t.Fatal("daemon did not stop")
+	}
+
+	second := make(chan int, 1)
+	go func() { second <- runDaemon([]string{"--home", home, "--database", database}, &stderr) }()
+	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	t.Cleanup(func() {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		<-second
+	})
+	code, stdout, listErr := runAgentCommand("list", "--home", home)
+	require.Equal(t, 0, code, listErr)
+	assert.Contains(t, stdout, "exited")
+	assert.Contains(t, stdout, "143")
+}
+
+func TestAgentLine(t *testing.T) {
+	code := int32(3)
+	tests := []struct {
+		name     string
+		listed   *agentv1.Agent
+		expected []string
+	}{
+		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-"}},
+		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3"}},
+		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, strings.Fields(agentLine(tt.listed)))
+		})
+	}
+}

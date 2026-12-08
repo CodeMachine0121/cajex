@@ -11,12 +11,15 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/health"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/pty"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/job"
@@ -24,26 +27,40 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
-// registerFeatures is the only place features are wired: one statement per feature. It returns the background jobs
-// the features bring.
-func registerFeatures(mux *http.ServeMux, store *gorm.DB, programVersion string, settings job.BackgroundJobSettingsDomain) ([]job.IBackgroundJob, error) {
+// stopFeaturesDeadline bounds how long running agents get to end when the daemon is asked to stop.
+const stopFeaturesDeadline = 3 * time.Second
+
+// registerFeatures is the only place features are wired: one statement (or block) per feature. It returns the
+// background jobs the features bring, and the stop hooks that run when the daemon is asked to stop, before serving
+// ends and the store closes.
+func registerFeatures(mux *http.ServeMux, store *gorm.DB, programVersion string, settings job.BackgroundJobSettingsDomain) ([]job.IBackgroundJob, []func(context.Context), error) {
 	health.Register(mux, health.Deps{Version: programVersion})
 
 	projectRepository, err := sqlite.NewProjectRepository(store)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
 
 	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	worktreeUseCase := worktree.Register(mux, worktree.Deps{WorktreeRepository: worktreeRepository, WorktreeProxy: git.NewWorktreeProxy()})
 
-	return []job.IBackgroundJob{
+	agentRepository, err := sqlite.NewAgentRepository(store)
+	if err != nil {
+		return nil, nil, err
+	}
+	stopAgents, err := agent.Register(mux, agent.Deps{AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy()})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.WorktreeGarbageCollectionInterval()),
-	}, nil
+	}
+	return jobs, []func(context.Context){stopAgents}, nil
 }
 
 // runDaemon owns the home folder, serves the features on the private socket until stopped, and returns the exit code.
@@ -106,7 +123,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}()
 
 	mux := http.NewServeMux()
-	jobs, err := registerFeatures(mux, store, version, settings)
+	jobs, stopHooks, err := registerFeatures(mux, store, version, settings)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
@@ -121,7 +138,26 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}()
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
-	if err := uds.Serve(ctx, listener.NetListener(), mux); err != nil {
+	serveContext, cancelServe := context.WithCancel(context.Background())
+	defer cancelServe()
+	served := make(chan error, 1)
+	go func() { served <- uds.Serve(serveContext, listener.NetListener(), mux) }()
+
+	// Features stop first (running agents end and their exits are recorded), then serving ends, then the store closes.
+	select {
+	case <-ctx.Done():
+	case err = <-served:
+	}
+	stopContext, cancelStop := context.WithTimeout(context.Background(), stopFeaturesDeadline)
+	for _, stopHook := range stopHooks {
+		stopHook(stopContext)
+	}
+	cancelStop()
+	cancelServe()
+	if err == nil {
+		err = <-served
+	}
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
