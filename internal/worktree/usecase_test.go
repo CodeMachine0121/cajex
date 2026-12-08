@@ -3,7 +3,9 @@ package worktree
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -432,4 +434,86 @@ func TestWorktreeUseCase_CollectGarbage(t *testing.T) {
 			proxy.AssertExpectations(t)
 		})
 	}
+}
+
+// expectCreateUpToAdd sets the proxy answers every successful Create needs before git adds the worktree.
+func expectCreateUpToAdd(proxy *MockWorktreeProxy) {
+	proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
+	proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
+	proxy.On("BranchExists", mock.Anything, "/repo", mock.Anything).Return(false, nil)
+	proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
+}
+
+func TestWorktreeUseCase_Create_ClientCancellationAfterAdd(t *testing.T) {
+	stillLive := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
+	tests := []struct {
+		name          string
+		insertError   error
+		expectedError error
+	}{
+		{name: "the record is still inserted", insertError: nil},
+		{name: "the rollback still runs when the insert fails", insertError: errBoom, expectedError: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			expectCreateUpToAdd(proxy)
+			proxy.On("AddWorktree", mock.Anything, mock.Anything).Run(func(mock.Arguments) { cancel() }).Return(nil)
+			repository.On("Create", stillLive, mock.Anything).Return(tt.insertError)
+			if tt.insertError != nil {
+				proxy.On("RemoveWorktree", stillLive, "/repo", mock.Anything).Return(nil)
+				proxy.On("DeleteBranch", stillLive, "/repo", "cajex/alice").Return(nil)
+			}
+
+			_, err := NewWorktreeUseCase(repository, proxy).Create(ctx, CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"})
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+			} else {
+				assert.NoError(t, err)
+			}
+			repository.AssertExpectations(t)
+			proxy.AssertExpectations(t)
+		})
+	}
+}
+
+func TestWorktreeUseCase_Create_SerializesPerRepository(t *testing.T) {
+	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	var reachedBranchLookups atomic.Int32
+	addStarted, releaseAdd := make(chan struct{}), make(chan struct{})
+	proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
+	proxy.On("CurrentBranch", mock.Anything, "/repo").Run(func(mock.Arguments) { reachedBranchLookups.Add(1) }).Return("main", nil)
+	proxy.On("BranchExists", mock.Anything, "/repo", mock.Anything).Return(false, nil)
+	proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
+	proxy.On("AddWorktree", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
+		close(addStarted)
+		<-releaseAdd
+	}).Return(nil).Once()
+	proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil).Once()
+	repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	useCase := NewWorktreeUseCase(repository, proxy)
+	results := make(chan error, 2)
+
+	go func() {
+		_, err := useCase.Create(context.Background(), CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"})
+		results <- err
+	}()
+	<-addStarted
+	go func() {
+		_, err := useCase.Create(context.Background(), CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Bob"})
+		results <- err
+	}()
+
+	// The second create must still be waiting for the repository while the first one is inside git.
+	time.Sleep(100 * time.Millisecond)
+	assert.EqualValues(t, 1, reachedBranchLookups.Load())
+
+	close(releaseAdd)
+	for range 2 {
+		assert.NoError(t, <-results)
+	}
+	assert.EqualValues(t, 2, reachedBranchLookups.Load())
 }

@@ -105,10 +105,12 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	}); err != nil {
 		return WorktreeDto{}, err
 	}
-	if err := u.repository.Create(ctx, domain.ToEntity()); err != nil {
+	// The worktree now exists on disk: a client that goes away from here on must not leave it without a record.
+	persistContext := context.WithoutCancel(ctx)
+	if err := u.repository.Create(persistContext, domain.ToEntity()); err != nil {
 		rollbackErr := errors.Join(
-			u.proxy.RemoveWorktree(ctx, root, domain.CheckoutPath()),
-			u.proxy.DeleteBranch(ctx, root, domain.Branch()),
+			u.proxy.RemoveWorktree(persistContext, root, domain.CheckoutPath()),
+			u.proxy.DeleteBranch(persistContext, root, domain.Branch()),
 		)
 		return WorktreeDto{}, errors.Join(err, rollbackErr)
 	}
