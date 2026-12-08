@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cajex — 多專案隔離與多 Agent 並行編排 IDE 技術規格書</title>
+  <style>
+    :root {
+      --bg-base: #0b0d12;
+      --bg-surface: #121620;
+      --bg-elevated: #181e2c;
+      --bg-glass: rgba(24, 30, 44, 0.72);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-accent: rgba(245, 158, 11, 0.35);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-amber: #f59e0b;
+      --accent-amber-soft: rgba(245, 158, 11, 0.14);
+      --accent-cyan: #38bdf8;
+      --accent-cyan-soft: rgba(56, 189, 248, 0.14);
+      --accent-emerald: #10b981;
+      --accent-emerald-soft: rgba(16, 185, 129, 0.14);
+      --accent-rose: #f43f5e;
+      --accent-rose-soft: rgba(244, 63, 94, 0.14);
+      --accent-purple: #a78bfa;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(245, 158, 11, 0.08), transparent 36%),
+        radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.07), transparent 40%);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      min-height: 100vh;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    /* Sidebar Navigation */
+    aside.sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 2rem 1.5rem;
+      border-right: 1px solid var(--border-subtle);
+      background: rgba(11, 13, 18, 0.85);
+      backdrop-filter: blur(16px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow-y: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      margin-bottom: 2rem;
+    }
+
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 50%, #0ea5e9 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: 1.15rem;
+      color: #0b0d12;
+      box-shadow: 0 8px 24px rgba(245, 158, 11, 0.25);
+    }
+
+    .brand-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    nav.toc ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    nav.toc a {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.55rem 0.8rem;
+      border-radius: 8px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-size: 0.88rem;
+      transition: all 0.2s ease;
+    }
+
+    nav.toc a:hover {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+
+    nav.toc a span.num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--accent-amber);
+    }
+
+    .sidebar-footer {
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .sidebar-footer strong {
+      color: var(--text-secondary);
+      display: block;
+      margin-bottom: 0.2rem;
+    }
+
+    /* Main Content */
+    main.content {
+      padding: 3rem 4rem 6rem;
+      max-width: 1060px;
+    }
+
+    header.hero {
+      padding: 2.5rem;
+      border-radius: 20px;
+      background: linear-gradient(145deg, rgba(24, 30, 44, 0.9), rgba(15, 19, 28, 0.95));
+      border: 1px solid var(--border-accent);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      margin-bottom: 3.5rem;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.3rem 0.8rem;
+      border-radius: 999px;
+      background: var(--accent-amber-soft);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: var(--accent-amber);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 1.2rem;
+    }
+
+    .hero h1 {
+      font-size: 2.4rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      margin-bottom: 0.9rem;
+    }
+
+    .hero h1 span {
+      background: linear-gradient(90deg, #fbbf24, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p.lead {
+      color: var(--text-secondary);
+      font-size: 1.05rem;
+      max-width: 720px;
+      margin-bottom: 1.8rem;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .meta-item span {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .meta-item strong {
+      font-size: 0.92rem;
+      color: var(--text-primary);
+    }
+
+    section {
+      margin-bottom: 4rem;
+      scroll-margin-top: 2rem;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      gap: 0.8rem;
+      margin-bottom: 1.5rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .section-num {
+      font-family: var(--font-mono);
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--accent-amber);
+    }
+
+    h2 {
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    h3 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin: 1.8rem 0 0.8rem;
+    }
+
+    p {
+      color: var(--text-secondary);
+      margin-bottom: 1rem;
+    }
+
+    /* Cards & Grids */
+    .card-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1.25rem;
+      margin: 1.2rem 0;
+    }
+
+    .card-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.25rem;
+      margin: 1.2rem 0;
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 1.4rem;
+    }
+
+    .card-title {
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--text-primary);
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+
+    .tag-amber { background: var(--accent-amber-soft); color: var(--accent-amber); }
+    .tag-cyan { background: var(--accent-cyan-soft); color: var(--accent-cyan); }
+    .tag-emerald { background: var(--accent-emerald-soft); color: var(--accent-emerald); }
+    .tag-rose { background: var(--accent-rose-soft); color: var(--accent-rose); }
+
+    /* Interactive UI Mockup */
+    .ide-window {
+      background: #090b10;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+      margin: 1.5rem 0 2rem;
+    }
+
+    .ide-titlebar {
+      background: #10131c;
+      padding: 0.65rem 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 0.8rem;
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 0.45rem;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+
+    .dot-r { background: #ef4444; }
+    .dot-y { background: #f59e0b; }
+    .dot-g { background: #10b981; }
+
+    .cmd-bar {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-subtle);
+      padding: 0.25rem 1.2rem;
+      border-radius: 8px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .ide-body {
+      display: grid;
+      grid-template-columns: 64px 230px 1fr;
+      min-height: 440px;
+    }
+
+    /* Project Rail (JetBrains Toolbox / Fleet style) */
+    .project-rail {
+      background: #0c0f16;
+      border-right: 1px solid var(--border-subtle);
+      padding: 1rem 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.9rem;
+    }
+
+    .proj-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 0.85rem;
+      font-family: var(--font-mono);
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    .proj-icon.active {
+      box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent-amber);
+    }
+
+    .proj-badge {
+      position: absolute;
+      bottom: -4px;
+      right: -4px;
+      background: var(--bg-base);
+      border: 1px solid var(--border-subtle);
+      color: var(--accent-emerald);
+      font-size: 0.65rem;
+      padding: 0 4px;
+      border-radius: 6px;
+    }
+
+    /* Agent Tree & Worktree Sidebar */
+    .agent-sidebar {
+      background: #10141f;
+      border-right: 1px solid var(--border-subtle);
+      padding: 1rem;
+      font-size: 0.82rem;
+    }
+
+    .sidebar-label {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 0.6rem;
+    }
+
+    .agent-node {
+      padding: 0.55rem 0.65rem;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-subtle);
+      margin-bottom: 0.5rem;
+    }
+
+    .agent-node.selected {
+      background: var(--accent-amber-soft);
+      border-color: rgba(245, 158, 11, 0.4);
+    }
+
+    .agent-node.child {
+      margin-left: 1rem;
+      border-left: 2px solid var(--accent-cyan);
+    }
+
+    .agent-name {
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .wt-path {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 0.2rem;
+    }
+
+    /* Workspace Canvas */
+    .workspace-main {
+      padding: 1.2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      background: radial-gradient(circle at top right, rgba(56, 189, 248, 0.05), transparent 50%);
+    }
+
+    .topology-strip {
+      background: rgba(18, 22, 32, 0.9);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+    }
+
+    .flow-nodes {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-family: var(--font-mono);
+    }
+
+    .pill {
+      padding: 0.25rem 0.6rem;
+      border-radius: 6px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .split-panes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.9rem;
+      flex: 1;
+    }
+
+    .pane {
+      background: #0d1017;
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 0.9rem;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .pane-header {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-muted);
+      padding-bottom: 0.4rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    /* Tables & Code Blocks */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1.2rem 0;
+      font-size: 0.88rem;
+      background: var(--bg-surface);
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+    }
+
+    th, td {
+      padding: 0.85rem 1rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    th {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-weight: 600;
+      font-size: 0.82rem;
+      font-family: var(--font-mono);
+    }
+
+    td {
+      color: var(--text-secondary);
+    }
+
+    pre {
+      background: #090b10;
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 1.2rem;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      line-height: 1.55;
+      color: #e2e8f0;
+      margin: 1rem 0 1.5rem;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      background: rgba(255, 255, 255, 0.06);
+      padding: 0.15rem 0.4rem;
+      border-radius: 5px;
+      font-size: 0.84em;
+      color: var(--accent-amber);
+    }
+
+    pre code {
+      background: transparent;
+      padding: 0;
+      color: inherit;
+    }
+
+    .callout {
+      padding: 1.1rem 1.3rem;
+      border-radius: 12px;
+      background: var(--accent-amber-soft);
+      border-left: 4px solid var(--accent-amber);
+      margin: 1.2rem 0;
+      font-size: 0.9rem;
+    }
+
+    .callout strong {
+      color: var(--accent-amber);
+    }
+
+    /* Interactive Tabs for MCP / Worktree / Architecture */
+    .tab-bar {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 0.5rem;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      padding: 0.45rem 0.9rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      background: var(--bg-elevated);
+      border-color: var(--border-accent);
+      color: var(--accent-amber);
+    }
+
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    @media (max-width: 1024px) {
+      .layout { grid-template-columns: 1fr; }
+      aside.sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border-subtle); }
+      main.content { padding: 2rem 1.5rem; }
+      .meta-grid, .card-grid-2, .card-grid-3, .ide-body, .split-panes { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <!-- Left Navigation -->
+    <aside class="sidebar">
+      <div>
+        <div class="brand">
+          <div class="brand-logo">Cx</div>
+          <div>
+            <div class="brand-title">Cajex IDE</div>
+            <div class="brand-sub">v1.0 Architecture Spec</div>
+          </div>
+        </div>
+
+        <nav class="toc">
+          <ul>
+            <li><a href="#vision"><span class="num">01</span> 產品願景與命名基因</a></li>
+            <li><a href="#ui-ux"><span class="num">02</span> 介面佈局與操作模式</a></li>
+            <li><a href="#architecture"><span class="num">03</span> 系統架構與跨專案隔離</a></li>
+            <li><a href="#mcp-protocol"><span class="num">04</span> Local MCP 編排協議規範</a></li>
+            <li><a href="#worktree"><span class="num">05</span> Git Worktree 併發生命週期</a></li>
+            <li><a href="#guardrails"><span class="num">06</span> 安全防失控與可觀測性</a></li>
+            <li><a href="#roadmap"><span class="num">07</span> 實作技術棧與里程碑</a></li>
+          </ul>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <strong>Author &amp; Brand</strong>
+        JamesHsueh · Coding Afternoon<br />
+        Spec Date: 2026-12-08
+      </div>
+    </aside>
+
+    <!-- Main Specification Content -->
+    <main class="content">
+      <!-- Hero Banner -->
+      <header class="hero">
+        <div class="hero-badge">SPECIFICATION · MULTI-PROJECT AGENT ORCHESTRATOR</div>
+        <h1><span>Cajex</span> 技術架構與介面規格書</h1>
+        <p class="lead">
+          融合 JetBrains AIR / Fleet 的現代無邊界設計美學與本地高併發隔離引擎。讓開發者在多個獨立專案之間零阻力切換，並在單一專案內透過 MCP 動態孵化（Spawn）與編排多個具備獨立 Git Worktree 的 AI Agent。
+        </p>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span>PRODUCT NAME</span>
+            <strong>Cajex (CA + J + ex)</strong>
+          </div>
+          <div class="meta-item">
+            <span>ISOLATION MODEL</span>
+            <strong>Strict Project-Scoped Bus</strong>
+          </div>
+          <div class="meta-item">
+            <span>WORKSPACE ENGINE</span>
+            <strong>1 Agent = 1 Git Worktree</strong>
+          </div>
+          <div class="meta-item">
+            <span>DESKTOP STACK</span>
+            <strong>Tauri + Go / Rust Daemon</strong>
+          </div>
+        </div>
+      </header>
+
+      <!-- Section 1: Vision -->
+      <section id="vision">
+        <div class="section-header">
+          <span class="section-num">01</span>
+          <h2>產品願景與命名基因</h2>
+        </div>
+        <p>
+          <strong>Cajex</strong> 是一個原創開發者工具名稱，結合了 <strong>CA</strong>（Coding Afternoon 午後寫程式的從容開發節奏）、<strong>J</strong>（JamesHsueh）與 <strong>ex</strong>（Execution / Multiplexer 多工執行交匯）。它的核心哲學是將開發者從「逐行編寫程式碼的執行者」升級為「跨專案多 Agent 艦隊的指揮官」。
+        </p>
+        <div class="card-grid-3">
+          <div class="card">
+            <div class="card-title"><span class="tag tag-amber">隔離性</span> 跨專案零干擾</div>
+            <p style="font-size:0.88rem; margin:0;">每個開啟的專案擁有獨立的記憶體匯流排（ProjectContext）與狀態空間，嚴禁跨專案讀取上下文或發送 IPC 訊息。</p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="tag tag-cyan">自組織</span> MCP 動態擴展</div>
+            <p style="font-size:0.88rem; margin:0;">同專案內的 Agent 可透過本地 MCP Server 主動呼叫 <code>spawn_agent</code> 建立子任務助手，並透過訊息通道進行架構對齊與 Code Review。</p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="tag tag-emerald">零衝突</span> Worktree 原生綁定</div>
+            <p style="font-size:0.88rem; margin:0;">每位 Agent 啟動時自動掛載專屬的 <code>git worktree</code> 目錄與分支，徹底消滅多 Agent 同時改檔造成的 Git 鎖死與覆寫問題。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: UI & UX -->
+      <section id="ui-ux">
+        <div class="section-header">
+          <span class="section-num">02</span>
+          <h2>介面佈局與操作模式（JetBrains 風格參考）</h2>
+        </div>
+        <p>
+          介面借鏡 JetBrains Toolbox、Fleet 與新版 UI 的雙層導航精髓：以極簡毛玻璃質感（Glassmorphism）搭配午後琥珀金（Amber）與深海藍（Slate/Cyan）視覺語言，確保在同時開啟 5 個專案、15 個 Agent 時依然保持視覺秩序。
+        </p>
+
+        <!-- Interactive IDE Wireframe Preview -->
+        <div class="ide-window">
+          <div class="ide-titlebar">
+            <div class="window-dots">
+              <div class="dot dot-r"></div>
+              <div class="dot dot-y"></div>
+              <div class="dot dot-g"></div>
+            </div>
+            <div class="cmd-bar">
+              <span>⌘K</span>
+              <span>Cajex Everywhere — 搜尋專案、切換 Agent、或輸入 /spawn 指令...</span>
+            </div>
+            <div style="font-family:var(--font-mono); color:var(--accent-amber);">Daemon: Online (3 Projects)</div>
+          </div>
+
+          <div class="ide-body">
+            <!-- Project Rail -->
+            <div class="project-rail">
+              <div class="proj-icon active" style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#0b0d12;" title="Project A: QuantBot Engine">
+                QB
+                <span class="proj-badge">3</span>
+              </div>
+              <div class="proj-icon" style="background:linear-gradient(135deg,#0ea5e9,#2563eb); color:#fff;" title="Project B: Weather Portal">
+                WP
+                <span class="proj-badge">2</span>
+              </div>
+              <div class="proj-icon" style="background:linear-gradient(135deg,#10b981,#059669); color:#0b0d12;" title="Project C: Cajex Core">
+                CX
+                <span class="proj-badge">1</span>
+              </div>
+              <div class="proj-icon" style="border:1px dashed var(--border-subtle); color:var(--text-muted);" title="開啟新專案">+</div>
+            </div>
+
+            <!-- Agent & Worktree Hierarchy -->
+            <div class="agent-sidebar">
+              <div class="sidebar-label">PROJECT · QUANTBOT (ISOLATED)</div>
+              <div class="agent-node selected">
+                <div class="agent-name">
+                  <span>Architect-01</span>
+                  <span class="tag tag-amber">ROOT</span>
+                </div>
+                <div class="wt-path">wt: main (read-only plan)</div>
+              </div>
+              <div class="agent-node child">
+                <div class="agent-name">
+                  <span>Worker-Auth</span>
+                  <span class="tag tag-emerald">RUN</span>
+                </div>
+                <div class="wt-path">wt: .worktrees/ag-8f2a</div>
+              </div>
+              <div class="agent-node child">
+                <div class="agent-name">
+                  <span>Tester-E2E</span>
+                  <span class="tag tag-cyan">WAIT</span>
+                </div>
+                <div class="wt-path">wt: .worktrees/ag-9c41</div>
+              </div>
+            </div>
+
+            <!-- Main Workspace -->
+            <div class="workspace-main">
+              <div class="topology-strip">
+                <div class="flow-nodes">
+                  <span class="pill" style="border-color:var(--accent-amber);">Architect-01</span>
+                  <span>── spawn_agent ──▶</span>
+                  <span class="pill" style="border-color:var(--accent-emerald);">Worker-Auth</span>
+                  <span>◀── send_message ──▶</span>
+                  <span class="pill" style="border-color:var(--accent-cyan);">Tester-E2E</span>
+                </div>
+                <span class="tag tag-emerald">Merge Ready: +142 / -18</span>
+              </div>
+
+              <div class="split-panes">
+                <div class="pane">
+                  <div class="pane-header">
+                    <span>[Architect-01] MCP Orchestration Stream</span>
+                    <span>claude-sonnet / opus</span>
+                  </div>
+                  <div style="color:#94a3b8;">&gt; 分析需求：重構 JWT 刷新機制並補齊單元測試。</div>
+                  <div style="color:#38bdf8;">⚡ MCP Call: <code>spawn_agent(role="backend", branch="feat/jwt-refresh")</code></div>
+                  <div style="color:#10b981;">✓ Spawned <strong>Worker-Auth</strong> at <code>.worktrees/ag-8f2a</code></div>
+                  <div style="color:#fbbf24;">✉ Message to <strong>Tester-E2E</strong>: 「請監聽 feat/jwt-refresh 的介面契約並撰寫測試案例。」</div>
+                </div>
+
+                <div class="pane">
+                  <div class="pane-header">
+                    <span>[Worker-Auth] Isolated Worktree PTY</span>
+                    <span>branch: agent/ag-8f2a</span>
+                  </div>
+                  <div style="color:#94a3b8;">$ pwd -&gt; /Users/james/projects/quantbot/.worktrees/ag-8f2a</div>
+                  <div style="color:#e2e8f0;">Modifying <code>internal/auth/token_service.go</code>...</div>
+                  <div style="color:#10b981;">PASS: TestTokenRotation (0.04s)</div>
+                  <div style="color:#38bdf8;">⚡ MCP Call: <code>report_result(status="ready_for_merge")</code></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h3>核心交互模式定義</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>交互模組</th>
+              <th>JetBrains 參考原型</th>
+              <th>Cajex 專屬行為規範</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Project Rail（左側專案列）</strong></td>
+              <td>JetBrains Toolbox / Fleet 專案識別徽章</td>
+              <td>自動依專案路徑雜湊生成漸層幾何圖示（Identicon），右上角顯示活躍 Agent 數量；點擊即切換整組 <code>ProjectContext</code> 視圖，支援拖曳排序與休眠凍結。</td>
+            </tr>
+            <tr>
+              <td><strong>Cajex Everywhere（⌘K 面板）</strong></td>
+              <td>JetBrains Search Everywhere (Double Shift)</td>
+              <td>全域懸浮指令中心：支援模糊跳轉專案、直接向指定 Agent 發送插隊指令、或一鍵觸發 <code>Merge Worktree</code> 與 <code>Diff Review</code>。</td>
+            </tr>
+            <tr>
+              <td><strong>Agent 拓撲泳道（Topology Strip）</strong></td>
+              <td>JetBrains Profiler / Git Graph 視覺化</td>
+              <td>即時繪製父子 Agent 的孵化關係（Spawn Tree）與同專案內的 MCP 訊息氣泡流；點擊任一連線可檢視 Agent 之間的溝通 Payload。</td>
+            </tr>
+            <tr>
+              <td><strong>多維分屏工作區（Split Panes）</strong></td>
+              <td>Fleet / AIR 彈性分屏與獨立終端</td>
+              <td>支援「1 主控 + N 監視器」佈局；左側鎖定 Root Agent 對話，右側並排顯示各 Sub-agent 的即時 PTY 終端機輸出與 Git Diff 變更摘要。</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Section 3: Architecture & Isolation -->
+      <section id="architecture">
+        <div class="section-header">
+          <span class="section-num">03</span>
+          <h2>系統架構與跨專案隔離機制</h2>
+        </div>
+        <p>
+          為確保多個專案同時運行數十個 Agent 時不會發生記憶體洩漏或狀態污染，Cajex 採用 <strong>Thin UI + Local Control Plane Daemon</strong> 的微核心架構：
+        </p>
+
+        <pre><code>┌─────────────────────────────────────────────────────────────────────────┐
+│                        Cajex Desktop UI (Tauri + React)                 │
+│   [Project Rail]   [Topology Canvas]   [Multi-PTY Grid]   [Diff Viewer] │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │ Local gRPC / Unix Domain Socket
+┌───────────────────────────────────▼─────────────────────────────────────┐
+│                     Cajex Control Plane Daemon (Go / Rust)              │
+│                                                                         │
+│  ┌───────────────────────────────┐   ┌───────────────────────────────┐  │
+│  │ ProjectContext: "proj_alpha"  │   │ ProjectContext: "proj_beta"   │  │
+│  │  ├─ Scoped Event Bus (Isolated)│   │  ├─ Scoped Event Bus (Isolated)│  │
+│  │  ├─ Worktree Registry         │   │  ├─ Worktree Registry         │  │
+│  │  ├─ Agent A1 (Root) ──┐       │   │  └─ Agent B1 (Root)           │  │
+│  │  └─ Agent A2 (Sub)  ◀─┘ (IPC) │   │     (Zero route to proj_alpha)│  │
+│  └───────────────────────────────┘   └───────────────────────────────┘  │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │ Injects CAJEX_PROJECT_ID &amp; AGENT_TOKEN
+┌───────────────────────────────────▼─────────────────────────────────────┐
+│                  Per-Agent Local MCP Server (Stdio / SSE)               │
+└─────────────────────────────────────────────────────────────────────────┘</code></pre>
+
+        <h3>嚴格隔離邊界規則（Security &amp; Isolation Invariants）</h3>
+        <div class="card-grid-2">
+          <div class="card">
+            <div class="card-title"><span class="tag tag-rose">硬隔離</span> 專案級路由邊界</div>
+            <p style="font-size:0.88rem; margin:0;">Daemon 在啟動每個 Agent 子進程時，簽發一張綁定 <code>(project_id, agent_id, spawn_depth)</code> 的短期 JWT/HMAC Token。所有 MCP 請求在進入 Daemon 路由器時，強制以 Token 內的 <code>project_id</code> 作為查詢 Namespace，API 層根本不接受外部傳入 <code>target_project_id</code> 參數。</p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="tag tag-cyan">目錄鎖</span> 檔案系統存取限制</div>
+            <p style="font-size:0.88rem; margin:0;">每個 Sub-agent 的工作目錄（<code>cwd</code>）強制鎖定於其專屬的 <code>.worktrees/&lt;agent_id&gt;</code>，並在系統提示詞與 MCP 檔案工具層驗證路徑前綴，防止 Agent 越權修改主分支或鄰近 Agent 的 Worktree。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: MCP Protocol -->
+      <section id="mcp-protocol">
+        <div class="section-header">
+          <span class="section-num">04</span>
+          <h2>Local MCP 編排協議規範</h2>
+        </div>
+        <p>
+          每個由 Cajex 啟動的 CLI Agent（如 Claude Code、Codex CLI、OpenCode 等）都會自動掛載名為 <code>cajex-orchestrator</code> 的本地 MCP Server，賦予其自我拆解任務與同專案協作的能力。
+        </p>
+
+        <div class="tab-bar">
+          <button class="tab-btn active" onclick="switchTab(event, 'tab-tools')">MCP Tools 清單</button>
+          <button class="tab-btn" onclick="switchTab(event, 'tab-schema')">JSON Schema 定義</button>
+          <button class="tab-btn" onclick="switchTab(event, 'tab-ipc')">同專案通訊流程</button>
+        </div>
+
+        <div id="tab-tools" class="tab-panel active">
+          <table>
+            <thead>
+              <tr>
+                <th>MCP Tool 名稱</th>
+                <th>權限範圍</th>
+                <th>功能說明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>cajex_spawn_agent</code></td>
+                <td>當前 Project 內</td>
+                <td>建立新的 Sub-agent，自動建立獨立 Git Worktree 與分支，並指派角色、初始 Prompt 與模型等級。</td>
+              </tr>
+              <tr>
+                <td><code>cajex_send_message</code></td>
+                <td>同 Project 內任意 Agent</td>
+                <td>向指定的 <code>target_agent_id</code> 發送非同步或同步（等待回覆）的技術問題、介面規格或 Review 請求。</td>
+              </tr>
+              <tr>
+                <td><code>cajex_list_agents</code></td>
+                <td>當前 Project 內</td>
+                <td>列出同專案內所有活躍的 Agent、任務摘要、所屬分支、當前狀態（Running / Idle / Blocked）。</td>
+              </tr>
+              <tr>
+                <td><code>cajex_report_result</code></td>
+                <td>回報給 Parent Agent</td>
+                <td>標記當前子任務完成，產生變更摘要與 Diff 統計，通知父 Agent 進行驗收與 Worktree 合併。</td>
+              </tr>
+              <tr>
+                <td><code>cajex_worktree_sync</code></td>
+                <td>自身 Worktree</td>
+                <td>安全地將主分支（或父分支）的最新提交 Rebase / Merge 進當前 Agent 的 Worktree，避免偏離主線過遠。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="tab-schema" class="tab-panel">
+          <pre><code>{
+  "name": "cajex_spawn_agent",
+  "description": "在當前專案內建立一個具備獨立 Git Worktree 的子 Agent 執行平行任務",
+  "inputSchema": {
+    "type": "object",
+    "required": ["name", "role", "task_prompt"],
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "子 Agent 識別名稱，例如 Worker-Auth 或 Tester-API"
+      },
+      "role": {
+        "type": "string",
+        "enum": ["architect", "coder", "reviewer", "tester", "researcher"],
+        "description": "預設系統角色模板與權限集"
+      },
+      "base_branch": {
+        "type": "string",
+        "description": "建立 Worktree 的基準分支，預設為當前父 Agent 所在分支"
+      },
+      "task_prompt": {
+        "type": "string",
+        "description": "指派給該 Agent 的完整任務目標與驗收標準"
+      },
+      "auto_merge_on_success": {
+        "type": "boolean",
+        "default": false,
+        "description": "測試通過且無衝突時是否自動合併回父分支"
+      }
+    }
+  }
+}</code></pre>
+        </div>
+
+        <div id="tab-ipc" class="tab-panel">
+          <pre><code>// 1. Worker-Backend 透過 MCP 詢問 Worker-Frontend API 欄位格式
+Worker-Backend ──[MCP: cajex_send_message(to="Worker-Frontend")]──▶ Cajex Daemon
+                                                                        │
+  驗證: sender.project_id == target.project_id ("proj_alpha") ──────────┤ (通過)
+  驗證: sender.project_id == "proj_beta" ───────────────────────────────┘ (直接回傳 403 Forbidden)
+                                                                        │
+Worker-Frontend ◀──[Injects Event into Agent Input / Inbox]─────────────┘
+
+// 2. Worker-Frontend 回覆後，雙方各自在自己的 Worktree 內完成實作，互不踩檔</code></pre>
+        </div>
+      </section>
+
+      <!-- Section 5: Git Worktree -->
+      <section id="worktree">
+        <div class="section-header">
+          <span class="section-num">05</span>
+          <h2>Git Worktree 併發生命週期與依賴優化</h2>
+        </div>
+        <p>
+          多 Agent 並行開發最大的效能瓶頸在於頻繁建立 Worktree 時重複安裝龐大依賴（如 <code>node_modules</code>、<code>.venv</code>、Rust <code>target/</code>），以及任務結束後的合併衝突處理。Cajex 在底層內建四階段 Worktree 生命週期引擎：
+        </p>
+
+        <div class="card-grid-2">
+          <div class="card">
+            <div class="card-title"><span class="tag tag-amber">Stage 1</span> 瞬間建立與依賴共享（CoW / Symlink）</div>
+            <p style="font-size:0.88rem; margin:0;">執行 <code>git worktree add -b cajex/&lt;agent-slug&gt; .worktrees/&lt;agent-id&gt;</code> 後，Daemon 自動偵測專案類型，透過 Copy-on-Write（macOS APFS <code>cp -c</code>）或唯讀 Symlink 掛載主目錄的依賴快取，讓新 Agent 在 <strong>&lt; 300ms</strong> 內即可執行測試與編譯。</p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="tag tag-cyan">Stage 2</span> 變更隔離與自動檢查點</div>
+            <p style="font-size:0.88rem; margin:0;">Agent 在專屬 Worktree 內的所有修改皆獨立存在。每當 Agent 完成一輪工具呼叫或通過單元測試，Daemon 自動建立輕量級 Git WIP Commit，方便使用者在 UI 時間軸上隨時回溯。</p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="tag tag-emerald">Stage 3</span> 智慧合併與衝突仲裁</div>
+            <p style="font-size:0.88rem; margin:0;">任務完成後，UI 顯示「Merge to Parent」按鈕。執行時先在背景進行 Dry-run Merge；若無衝突則直接 Squash Merge 回主線；若偵測到衝突，Cajex 可自動孵化一隻專職的 <strong>Conflict-Resolver Agent</strong> 讀取雙方意圖並自動解衝突。</p>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="tag tag-rose">Stage 4</span> 垃圾回收（Worktree GC）</div>
+            <p style="font-size:0.88rem; margin:0;">當合併完成或使用者關閉 Agent 卡片時，Daemon 自動執行 <code>git worktree remove --force</code> 並清理暫存分支，確保磁碟空間與 <code>git status</code> 永遠保持乾淨。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 6: Guardrails -->
+      <section id="guardrails">
+        <div class="section-header">
+          <span class="section-num">06</span>
+          <h2>安全防失控機制（Guardrails）與可觀測性</h2>
+        </div>
+        <div class="callout">
+          <strong>核心設計原則：</strong> 允許 Agent 透過 MCP 自主 Spawn 子代理是極強大的能力，但若缺乏邊界，容易陷入「A 叫 B、B 叫 C、C 又叫 A」的無限遞迴與 Token 爆炸。
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>防護機制</th>
+              <th>預設閾值</th>
+              <th>觸發行為</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>最大孵化深度（Max Spawn Depth）</strong></td>
+              <td><code>Depth &lt;= 2</code>（Root -&gt; Worker -&gt; Helper）</td>
+              <td>第 2 層 Agent 呼叫 <code>cajex_spawn_agent</code> 時，MCP 直接回傳錯誤提示，要求其自行完成任務而非繼續拆包。</td>
+            </tr>
+            <tr>
+              <td><strong>單專案併發上限（Project Concurrency）</strong></td>
+              <td>同時最多 <code>6</code> 個活躍 Agent</td>
+              <td>超過上限的 Spawn 請求會進入專案級 FIFO 佇列等待，並在 UI 上顯示排隊狀態。</td>
+            </tr>
+            <tr>
+              <td><strong>訊息風暴熔斷（IPC Rate Limit）</strong></td>
+              <td>每分鐘最多 <code>20</code> 則跨 Agent 訊息</td>
+              <td>防止兩個 Agent 陷入無意義的禮貌性對話或無窮爭論迴圈，超過閾值自動暫停並通知使用者介入。</td>
+            </tr>
+            <tr>
+              <td><strong>全域緊急煞車（Kill Switch）</strong></td>
+              <td>快捷鍵 <code>⌘ + .</code></td>
+              <td>一鍵向當前專案（或全部專案）的所有 Agent 進程發送 <code>SIGSTOP</code> 凍結執行，保留所有現場供人工檢視。</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Section 7: Roadmap -->
+      <section id="roadmap">
+        <div class="section-header">
+          <span class="section-num">07</span>
+          <h2>實作技術棧與開發里程碑</h2>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>階段</th>
+              <th>核心目標</th>
+              <th>關鍵交付物</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Phase 1 · Core Daemon</strong></td>
+              <td>建立多專案隔離引擎與 Worktree 管理器</td>
+              <td>Go / Rust 本地 Daemon、<code>ProjectContext</code> 記憶體隔離、<code>git worktree</code> 自動建立/銷毀與 APFS 依賴快取。</td>
+            </tr>
+            <tr>
+              <td><strong>Phase 2 · MCP Orchestrator</strong></td>
+              <td>打通 Agent 自我孵化與專案內通訊</td>
+              <td><code>cajex-orchestrator</code> MCP Server、Token 專案綁定驗證、<code>spawn_agent</code> / <code>send_message</code> 與遞迴深度防護。</td>
+            </tr>
+            <tr>
+              <td><strong>Phase 3 · Fancy Desktop UI</strong></td>
+              <td>打造 JetBrains 風格現代控制台</td>
+              <td>Tauri + React + Tailwind 前端、左側專案切換 Rail、<code>⌘K</code> 指令面板、即時 Agent 拓撲圖與多路 PTY 終端串流。</td>
+            </tr>
+            <tr>
+              <td><strong>Phase 4 · Auto-Merge &amp; Diff</strong></td>
+              <td>完善多分支視覺化驗收體驗</td>
+              <td>並排 Diff 檢視器、一鍵 Squash Merge、Conflict-Resolver Agent 自動解衝突工作流。</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    function switchTab(event, panelId) {
+      const container = event.target.closest('section');
+      container.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      container.querySelectorAll('.tab-panel').forEach(panel => panel.classList.remove('active'));
+      event.target.classList.add('active');
+      document.getElementById(panelId).classList.add('active');
+    }
+  </script>
+</body>
+</html>

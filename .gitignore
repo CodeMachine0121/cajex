@@ -1,0 +1,5 @@
+.DS_Store
+.worktrees/
+/bin/
+*.db
+.claude/settings.local.json

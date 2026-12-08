@@ -1,0 +1,54 @@
+# Cajex — Tech Stack
+
+Product spec: [spec.html](spec.html). This file records the technical decisions that refine it.
+
+## Shape
+
+One Go binary, several sub-commands. The daemon is the product; every UI is a client of it.
+
+| Sub-command | Role |
+|---|---|
+| `cajex daemon` | Control plane: ProjectContext isolation, worktrees, agent PTYs, MCP orchestration, guardrails |
+| `cajex tui` | First UI (Bubble Tea): project rail, agent tree, message stream, low-fidelity PTY preview |
+| `cajex attach <agent>` | Full-screen raw attach to one agent's PTY (tmux-attach style) |
+| `cajex mcp` | stdio MCP shim launched by each agent; forwards to the daemon over UDS with `CAJEX_AGENT_TOKEN` |
+
+## Decisions
+
+| Concern | Choice | Why |
+|---|---|---|
+| Language | Go only (spec's "Go / Rust" narrowed) | One toolchain for a solo project |
+| Client ↔ daemon | Connect-RPC + protobuf (buf) over Unix Domain Socket | gRPC-compatible, also callable from a TS desktop client later |
+| MCP | `github.com/modelcontextprotocol/go-sdk` | Official SDK |
+| Agent → MCP | stdio shim (`cajex mcp`) instead of one MCP server per agent | stdio works in Claude Code, Codex CLI, OpenCode; orchestration logic lives once, in the daemon |
+| PTY | `github.com/creack/pty`, owned by the daemon, with a scrollback ring buffer | Agents survive client restarts; TUI, attach and desktop read the same stream |
+| Git | Shell out to the `git` CLI behind `IWorktreeProxy` | go-git's worktree support is incomplete; CLI behaves exactly like the user's git |
+| Dependency cache | Copy-on-write clone (APFS `clonefile`, Linux reflink, plain copy fallback) | Not symlinks: an agent running `npm install` would write into a shared dir and break isolation |
+| Persistence | SQLite via GORM + pure-Go driver (`github.com/glebarez/sqlite`), `AutoMigrate` | No cgo; Code First per `.claude/rules/persistence.md`; `file::memory:` for acceptance tests |
+| Event bus | In-process channels, one set per ProjectContext | Single machine; the isolation boundary is the ProjectContext struct |
+| Agent token | HMAC over `(project_id, agent_id, spawn_depth, exp)` | Router trusts only the token's project_id; no `target_project_id` parameter exists |
+| Kill switch | One process group per agent (`Setpgid`), `SIGSTOP` the group | Freezes the agent and everything it spawned |
+| TUI | Bubble Tea v2, Lip Gloss, Bubbles; preview via `charmbracelet/x/vt` | De-facto Go TUI stack |
+| Desktop (Phase 4) | Wails v3 + React + xterm.js + React Flow + Monaco diff | Stays Go-native (no Rust toolchain); re-verify Wails v3 stability before starting |
+| Tests | testify; acceptance tests behind `//go:build acceptance` | See `.claude/rules/testing/go-package-by-feature.md` |
+
+## Spec amendments
+
+1. **Message delivery into an agent.** CLI agents have no reliable push input; writing into PTY stdin mid-output corrupts it. Delivery is:
+   pull via a `cajex_read_inbox` MCP tool, plus Claude Code hooks (`UserPromptSubmit` / `Stop`) that inject unread messages each turn,
+   and a one-line PTY nudge only while the agent is idle.
+2. **`.worktrees/`** is added to `.git/info/exclude` automatically so the main repo's `git status` stays clean.
+3. **Conflict-Resolver Agent** moves to Phase 4. Until then a merge conflict is handed to the user with an attach window.
+4. **TUI cannot embed an agent's full TUI losslessly.** Panes show a low-fidelity preview; Enter switches to `cajex attach`.
+
+## Milestones
+
+| Milestone | Delivers | Done when |
+|---|---|---|
+| M1 Core Daemon | Multiple ProjectContexts, worktree create/GC, agent in PTY, SQLite, `cajex attach` | Two projects each run agents via CLI without interfering |
+| M2 MCP Orchestrator | stdio shim, token, spawn/send/list/report/sync/read_inbox, depth limit, queue, rate limit, kill switch | Claude Code spawns a sub-agent and finishes a task through it |
+| M3 TUI | Project rail, agent tree, message stream, preview panes, command palette, merge action | Daily dogfooding |
+| M4 Desktop | Wails app: xterm grid, topology graph, diff viewer, Conflict-Resolver | Full spec experience |
+
+Each milestone is split into features that go through the SDD workflow in `CLAUDE.md`
+(e.g. M1 → `project-context`, `worktree-lifecycle`, `agent-pty`).

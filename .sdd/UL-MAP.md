@@ -1,0 +1,89 @@
+# 📔 Ubiquitous Language Map
+
+**Project:** Cajex
+**Bounded Context:** Local multi-project agent orchestration (control plane daemon + clients)
+**Maintainer:** CodeMachine0121
+**Last Updated:** 2026-12-09
+
+---
+
+## 1. Nouns & Concepts
+
+| Domain Term | Technical Name | User-Facing Label | Definition & Business Rules | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| Project | `Project` / `ProjectDomain` | Project | A local git repository registered with Cajex. Identified by `project_id`; its root path is unique across registered projects. | Archeology |
+| Project Context | `ProjectContext` | — | The isolated runtime space of one open project: its agents, worktrees, inbox and event stream. Nothing crosses from one Project Context to another. | Archeology |
+| Agent | `Agent` / `AgentDomain` | Agent | One coding-agent process (MVP: Claude Code) running in a PTY on behalf of a project. Belongs to exactly one project for its whole life. | Archeology |
+| Root Agent | `Agent` with `spawn_depth = 0` | ROOT | An agent started by the user, not by another agent. | Archeology |
+| Sub-agent | `Agent` with `parent_agent_id` set | — | An agent spawned by another agent of the same project. | Archeology |
+| Parent Agent | `parent_agent_id` | — | The agent that spawned a sub-agent; receives its result report. | Archeology |
+| Spawn Depth | `spawn_depth` | Depth | Distance from the root agent (root = 0). Spawning is refused when the new depth would exceed the max spawn depth (default 2). | Archeology |
+| Agent Role | `role` | Role | Template of the agent's purpose: `architect`, `coder`, `reviewer`, `tester`, `researcher`. | Archeology |
+| Agent Status | `status` | RUN / WAIT / … | Lifecycle state of an agent (see §4). | Archeology |
+| Worktree | `Worktree` / `WorktreeDomain` | wt | A git worktree checked out at `.worktrees/<agent_id>` on branch `cajex/<agent-slug>`, owned by exactly one agent. An agent's working directory is locked to it. | Archeology |
+| Base Branch | `base_branch` | Base | The branch a worktree is created from; defaults to the parent agent's branch. Merge target of the worktree. | Archeology |
+| Agent Token | `AgentToken` | — | HMAC-signed credential binding `(project_id, agent_id, spawn_depth, expiry)`, injected as `CAJEX_AGENT_TOKEN`. The router trusts only the project inside the token. | Archeology |
+| Message | `Message` | ✉ message | A note from one agent to another agent **of the same project**. Cross-project delivery is forbidden. | Archeology |
+| Inbox | `Inbox` | Inbox | Per-agent queue of unread messages, pulled by the agent via `cajex_read_inbox`. | Archeology |
+| Result Report | `Report` | Merge Ready | A sub-agent's declaration that its task is finished, with change summary and diff stats, addressed to its parent. | Archeology |
+| Scrollback | `Scrollback` | — | Ring buffer of an agent's recent terminal output kept by the daemon so clients can attach late. | Archeology |
+| Daemon | `cajex daemon` | Daemon | The local control plane process; owns all project contexts, agents and worktrees. | Archeology |
+| Spawn Queue | `SpawnQueue` | Queued | Per-project FIFO of spawn requests waiting because the project hit its concurrency cap. | Archeology |
+
+---
+
+## 2. Actions & Processes
+
+| Business Action | Technical Method | Trigger | Business Impact | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| Register a project | `RegisterProject` | User adds a repo | New project with its own context | Path must be a git work tree |
+| Open / close a project | `OpenProject` / `CloseProject` | User switches in the rail | Context loaded / frozen | |
+| Start an agent | `StartAgent` | User starts a root agent | Agent process + PTY + token | |
+| Spawn a sub-agent | `cajex_spawn_agent` | An agent calls the MCP tool | Worktree + branch + child agent, or queued, or refused at max depth | |
+| Send a message | `cajex_send_message` | An agent calls the MCP tool | Message lands in the target's inbox | Same project only; rate-limited |
+| Read inbox | `cajex_read_inbox` | Agent tool call or hook | Messages marked read | |
+| List agents | `cajex_list_agents` | Agent tool call / TUI | Read-only | Scoped to the caller's project |
+| Report result | `cajex_report_result` | Sub-agent finishes | Parent notified; worktree becomes merge-ready | |
+| Attach to an agent | `cajex attach` | User | Live raw terminal of the agent | |
+| Merge a worktree | `MergeWorktree` | User | Dry-run first; clean → squash into base branch; conflict → handed to user | |
+| Remove a worktree (GC) | `RemoveWorktree` | Merge done or agent closed | Worktree + temp branch deleted | |
+| Stop an agent | `StopAgent` | User | Process group terminated | |
+| Kill switch | `FreezeProject` / `FreezeAll` | User hotkey | All agent process groups `SIGSTOP`ped, state preserved | |
+
+---
+
+## 3. Ambiguities & Conflicts
+
+| Ambiguous Term | Meaning in Context A | Meaning in Context B | Resolution |
+| :--- | :--- | :--- | :--- |
+| Worker | Spec UI: any non-root agent | Spec roles: no `worker` role exists | Use **Sub-agent** for the relationship and **Role** for its purpose; drop "Worker" in code |
+| Session | Claude Code session inside an agent | herdr / tmux terminal session | Avoid "session" in Cajex domain code; say **Agent** for the process |
+| Merge | Git merge of branches | "Merge Ready" report status | **Merge** = the git action; **Result Report** = the readiness signal |
+| Project | Cajex registered project | Go module / proto package | **Project** only means a registered repo in domain code |
+| Workspace | herdr / IDE layout concept | Spec "Workspace Canvas" UI area | Not a domain term; UI-only word |
+
+---
+
+## 4. External & Enum Mapping
+
+| Category | Code Value / Key | Domain Label | Description |
+| :--- | :--- | :--- | :--- |
+| Agent Status | `starting` | Starting | Process launching |
+| Agent Status | `running` | RUN | Process alive and working |
+| Agent Status | `idle` | WAIT | Alive, waiting for input |
+| Agent Status | `queued` | Queued | Waiting in the spawn queue |
+| Agent Status | `frozen` | Frozen | Stopped by kill switch (`SIGSTOP`) |
+| Agent Status | `exited` | Exited | Process ended |
+| Agent Role | `architect` / `coder` / `reviewer` / `tester` / `researcher` | Role | Spawn templates |
+| Guardrail | `max_spawn_depth = 2` | Max depth | Root → sub-agent → helper |
+| Guardrail | `project_concurrency = 6` | Concurrency cap | Active agents per project |
+| Guardrail | `message_rate = 20/min` | Message rate limit | Cross-agent messages per project per minute |
+| Env var | `CAJEX_AGENT_TOKEN` | Agent token | Injected into every agent process |
+| Path | `.worktrees/<agent_id>` | Worktree path | Auto-excluded via `.git/info/exclude` |
+| Branch | `cajex/<agent-slug>` | Agent branch | Created per worktree |
+
+---
+
+## Notes
+
+All 18 nouns are `Archeology`: derived from the spec, not yet confirmed with the domain expert (the owner).
