@@ -2,7 +2,7 @@
 
 Command: `go test -tags acceptance ./test/acceptance/... -count=1` — **ok, whole suite passes** (~80 s), including the
 older feature tests (no older test needed changes for the new statuses).
-HEAD at run: 884a1f5 + the test commit.
+HEAD at run: dd749fe (re-run after the review fixes 5783c14..dd749fe; all scenarios still pass, ~88 s).
 
 First run: 1 failure, a test mistake (fixed): US-06 "The freeze key toggles the selected project" waited for the badge
 `RUNNING`; the Terminal UI badge is `RUN`. No code bug found.
