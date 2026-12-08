@@ -107,24 +107,34 @@ func toolErrorOf(err error) error {
 	return err
 }
 
+// callDaemon sends one request to the daemon as the agent holding the token; a failure comes back as the error the
+// model reads.
+func callDaemon[Request, Response any](ctx context.Context, token string, message *Request,
+	invoke func(context.Context, *connect.Request[Request]) (*connect.Response[Response], error)) (*Response, error) {
+	request := connect.NewRequest(message)
+	request.Header().Set("Authorization", bearerPrefix+token)
+	response, err := invoke(ctx, request)
+	if err != nil {
+		return nil, toolErrorOf(err)
+	}
+	return response.Msg, nil
+}
+
 // NewToolServer is the MCP tool server an agent loads: five tools that call the daemon with the agent's token.
 func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token, version string) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: BridgeName, Version: version}, nil)
-	authorize := func(header interface{ Set(key, value string) }) { header.Set("Authorization", bearerPrefix+token) }
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_spawn_agent",
 		Description: "Spawn a Sub-agent in its own worktree and branch with a task. It becomes your child agent.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SpawnAgentInput) (*mcp.CallToolResult, SpawnAgentOutput, error) {
-		request := connect.NewRequest(&orchestratorv1.SpawnAgentRequest{
+		response, err := callDaemon(ctx, token, &orchestratorv1.SpawnAgentRequest{
 			Name: input.Name, Role: input.Role, TaskPrompt: input.TaskPrompt, BaseBranch: input.BaseBranch,
-		})
-		authorize(request.Header())
-		response, err := client.SpawnAgent(ctx, request)
+		}, client.SpawnAgent)
 		if err != nil {
-			return nil, SpawnAgentOutput{}, toolErrorOf(err)
+			return nil, SpawnAgentOutput{}, err
 		}
-		spawned := response.Msg.GetAgent()
+		spawned := response.GetAgent()
 		return nil, SpawnAgentOutput{
 			AgentID: spawned.GetAgentId(), Name: spawned.GetName(), Role: spawned.GetRole(), Branch: spawned.GetBranch(),
 			BaseBranch: spawned.GetBaseBranch(), WorktreePath: spawned.GetWorkingDirectory(),
@@ -136,14 +146,12 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		Name:        "cajex_list_agents",
 		Description: "List the agents of your project: who they are, their role and state, and whom they report to.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ NoInput) (*mcp.CallToolResult, ListAgentsOutput, error) {
-		request := connect.NewRequest(&orchestratorv1.ListAgentsRequest{})
-		authorize(request.Header())
-		response, err := client.ListAgents(ctx, request)
+		response, err := callDaemon(ctx, token, &orchestratorv1.ListAgentsRequest{}, client.ListAgents)
 		if err != nil {
-			return nil, ListAgentsOutput{}, toolErrorOf(err)
+			return nil, ListAgentsOutput{}, err
 		}
-		output := ListAgentsOutput{Agents: make([]ListedAgent, 0, len(response.Msg.GetAgents()))}
-		for _, listed := range response.Msg.GetAgents() {
+		output := ListAgentsOutput{Agents: make([]ListedAgent, 0, len(response.GetAgents()))}
+		for _, listed := range response.GetAgents() {
 			output.Agents = append(output.Agents, ListedAgent{
 				AgentID: listed.GetAgentId(), Name: listed.GetName(), Role: listed.GetRole(), Status: listed.GetStatus(),
 				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(),
@@ -157,27 +165,23 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		Name:        "cajex_send_message",
 		Description: "Send a message to another agent of your project; it reads it at its next turn.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SendMessageInput) (*mcp.CallToolResult, SendMessageOutput, error) {
-		request := connect.NewRequest(&orchestratorv1.SendMessageRequest{TargetAgentId: input.TargetAgentID, Body: input.Body})
-		authorize(request.Header())
-		response, err := client.SendMessage(ctx, request)
+		response, err := callDaemon(ctx, token, &orchestratorv1.SendMessageRequest{TargetAgentId: input.TargetAgentID, Body: input.Body}, client.SendMessage)
 		if err != nil {
-			return nil, SendMessageOutput{}, toolErrorOf(err)
+			return nil, SendMessageOutput{}, err
 		}
-		return nil, SendMessageOutput{MessageID: response.Msg.GetMessageId()}, nil
+		return nil, SendMessageOutput{MessageID: response.GetMessageId()}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_read_inbox",
 		Description: "Read your unread messages, oldest first. Reading marks them read.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ NoInput) (*mcp.CallToolResult, ReadInboxOutput, error) {
-		request := connect.NewRequest(&orchestratorv1.ReadInboxRequest{})
-		authorize(request.Header())
-		response, err := client.ReadInbox(ctx, request)
+		response, err := callDaemon(ctx, token, &orchestratorv1.ReadInboxRequest{}, client.ReadInbox)
 		if err != nil {
-			return nil, ReadInboxOutput{}, toolErrorOf(err)
+			return nil, ReadInboxOutput{}, err
 		}
-		output := ReadInboxOutput{Messages: make([]InboxEntry, 0, len(response.Msg.GetMessages()))}
-		for _, received := range response.Msg.GetMessages() {
+		output := ReadInboxOutput{Messages: make([]InboxEntry, 0, len(response.GetMessages()))}
+		for _, received := range response.GetMessages() {
 			kind := string(MessageKindMessage)
 			if received.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT {
 				kind = string(MessageKindResultReport)
@@ -194,16 +198,14 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		Name:        "cajex_report_result",
 		Description: "Call when your assigned task is finished; your parent agent receives your summary and change counts.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ReportResultInput) (*mcp.CallToolResult, ReportResultOutput, error) {
-		request := connect.NewRequest(&orchestratorv1.ReportResultRequest{Summary: input.Summary})
-		authorize(request.Header())
-		response, err := client.ReportResult(ctx, request)
+		response, err := callDaemon(ctx, token, &orchestratorv1.ReportResultRequest{Summary: input.Summary}, client.ReportResult)
 		if err != nil {
-			return nil, ReportResultOutput{}, toolErrorOf(err)
+			return nil, ReportResultOutput{}, err
 		}
 		return nil, ReportResultOutput{
-			MessageID: response.Msg.GetMessageId(), ParentAgentID: response.Msg.GetParentAgentId(),
-			FilesChanged: response.Msg.GetStats().GetFilesChanged(), Insertions: response.Msg.GetStats().GetInsertions(),
-			Deletions: response.Msg.GetStats().GetDeletions(),
+			MessageID: response.GetMessageId(), ParentAgentID: response.GetParentAgentId(),
+			FilesChanged: response.GetStats().GetFilesChanged(), Insertions: response.GetStats().GetInsertions(),
+			Deletions: response.GetStats().GetDeletions(),
 		}, nil
 	})
 	return server
