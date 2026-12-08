@@ -64,9 +64,13 @@ Read first: `CLAUDE.md`, `.sdd/PROJECT.md`, `.sdd/UL-MAP.md`, `docs/mvp-plan.md`
    go build ./... && go test ./... && go test -tags acceptance ./test/acceptance/...
    git push -u origin HEAD --force-with-lease
    gh pr create --base main --head <branch> --title "<conventional title>" --body-file .sdd/2026-12-09-<slug>/PR.md
-   gh pr merge <number> --squash
+   # Squash LOCALLY so author and committer stay CodeMachine0121 (gh pr merge makes GitHub the committer):
+   git reset --soft origin/main && git commit -m "<conventional title> (#<number>)"
+   git push origin HEAD --force-with-lease            # the PR now shows the single squashed commit
+   git push origin HEAD:main                          # fast-forward main; GitHub marks the PR merged
    git push origin --delete <branch>
    ```
+   Never use `gh pr merge` or the GitHub merge button.
    If `main` moved again before the merge, repeat the rebase + tests.
 
 8. **Tear down your team** — `herdr pane close <pane_id>` for every pane **you** created (never your own pane).
