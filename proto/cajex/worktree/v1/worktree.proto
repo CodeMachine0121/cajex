@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package cajex.worktree.v1;
+
+service WorktreeService {
+  rpc CreateWorktree(CreateWorktreeRequest) returns (CreateWorktreeResponse);
+  rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
+  rpc RemoveWorktree(RemoveWorktreeRequest) returns (RemoveWorktreeResponse);
+}
+
+message Worktree {
+  string worktree_id = 1;
+  // Repository top folder as git reports it (symlinks resolved).
+  string repository_path = 2;
+  string owner_name = 3;
+  // "cajex/<slug>"
+  string branch = 4;
+  string base_branch = 5;
+  // "<repository_path>/.worktrees/<worktree_id>"
+  string checkout_path = 6;
+}
+
+message CreateWorktreeRequest {
+  string repository_path = 1;
+  string owner_name = 2;
+  string base_branch = 3;
+}
+
+message CreateWorktreeResponse {
+  Worktree worktree = 1;
+}
+
+message ListWorktreesRequest {
+  string repository_path = 1;
+}
+
+message ListWorktreesResponse {
+  repeated Worktree worktrees = 1;
+}
+
+message RemoveWorktreeRequest {
+  string worktree_id = 1;
+  bool force = 2;
+}
+
+message RemoveWorktreeResponse {}
