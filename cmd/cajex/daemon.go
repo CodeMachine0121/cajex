@@ -16,13 +16,21 @@ import (
 
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/health"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
 // registerFeatures is the only place features are wired: one statement per feature.
-func registerFeatures(mux *http.ServeMux, _ *gorm.DB, programVersion string) error {
+func registerFeatures(mux *http.ServeMux, store *gorm.DB, programVersion string) error {
 	health.Register(mux, health.Deps{Version: programVersion})
+
+	projectRepository, err := sqlite.NewProjectRepository(store)
+	if err != nil {
+		return err
+	}
+	project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
 	return nil
 }
 

@@ -1,0 +1,37 @@
+// Package git runs the developer's git program for features that need repository facts.
+package git
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/CodeMachine0121/cajex/internal/project"
+)
+
+// RepositoryProxy finds a repository's top folder with the git program.
+type RepositoryProxy struct{}
+
+// NewRepositoryProxy creates the proxy.
+func NewRepositoryProxy() *RepositoryProxy {
+	return &RepositoryProxy{}
+}
+
+// TopLevel returns the top folder of the repository containing path, links resolved.
+func (p *RepositoryProxy) TopLevel(ctx context.Context, path string) (string, error) {
+	output, err := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) {
+			return "", project.ErrNotARepository
+		}
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(strings.TrimSpace(string(output)))
+	if err != nil {
+		return "", project.ErrNotARepository
+	}
+	return filepath.Clean(resolved), nil
+}

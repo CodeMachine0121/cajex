@@ -1,0 +1,37 @@
+syntax = "proto3";
+package cajex.project.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service ProjectService {
+  rpc RegisterProject(RegisterProjectRequest) returns (RegisterProjectResponse);
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
+  rpc OpenProject(OpenProjectRequest) returns (OpenProjectResponse);
+  rpc CloseProject(CloseProjectRequest) returns (CloseProjectResponse);
+  rpc UnregisterProject(UnregisterProjectRequest) returns (UnregisterProjectResponse);
+}
+
+message Project {
+  string project_id = 1;
+  string name = 2;
+  string root_path = 3;
+  bool open = 4;
+  google.protobuf.Timestamp opened_at = 5;
+}
+
+message RegisterProjectRequest {
+  string path = 1;
+  optional string name = 2;
+}
+message RegisterProjectResponse { Project project = 1; }
+message ListProjectsRequest {}
+message ListProjectsResponse { repeated Project projects = 1; }
+message GetProjectRequest { string project = 1; }
+message GetProjectResponse { Project project = 1; }
+message OpenProjectRequest { string project = 1; }
+message OpenProjectResponse { Project project = 1; }
+message CloseProjectRequest { string project = 1; }
+message CloseProjectResponse { Project project = 1; }
+message UnregisterProjectRequest { string project = 1; }
+message UnregisterProjectResponse {}
