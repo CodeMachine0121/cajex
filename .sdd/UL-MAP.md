@@ -47,6 +47,11 @@
 | Diff Summary | `FileChangeDto` | diff | Per-file lines added / removed by a Worktree's saved work since it left its Base Branch. | Archeology |
 | Attached Client | `AttachUseCase` | attach | A terminal connected to an agent: replay + live output, keystrokes and window size forwarded. Many per agent; leaving never stops the agent. | Archeology |
 | Detach Key | `KeystrokeFilterDomain` (ctrl+], byte `0x1d`) | ctrl+] | Ends attach and leaves the agent running. | Archeology |
+| Bridge | `cajex mcp` / `orchestrator.NewToolServer` | cajex-orchestrator | The stdio MCP server every Claude Code agent loads; forwards each tool call to the Daemon with the caller's Agent Token. | Archeology |
+| Agent Token Secret | `<home>/agent-token.key` | — | Owner-only random secret in the Cajex Home that signs every Agent Token. | Archeology |
+| Turn Reminder | `cajex inbox --hook` | — | Claude Code hook (turn start, about to stop) that shows the agent its unread messages and marks them read. | Archeology |
+| Change Counts | `DiffStatsDto` | Diff stats | Files changed, lines added, lines removed in a Sub-agent's Worktree against the point its branch left the Base Branch (committed, uncommitted and new files). | Archeology |
+| Spawn Settings | `SpawnSettingsDomain` (`--spawn-program`, `--spawn-args`) | — | The Developer's choice of program (default `claude`) and extra arguments for spawned agents. | Archeology |
 
 ---
 
