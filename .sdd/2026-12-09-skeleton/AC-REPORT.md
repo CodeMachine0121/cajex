@@ -1,6 +1,6 @@
 # AC Report — Skeleton
 
-**HEAD tested:** 0cb7638
+**HEAD tested:** c8e496b (re-run after review Nit R1-1 fix; previously 0cb7638)
 **Command:** `go test -tags acceptance -count=1 -race -v ./test/acceptance/...`
 **Result:** PASS — 22 of 22 scenarios pass, no failures, no race reports.
 
