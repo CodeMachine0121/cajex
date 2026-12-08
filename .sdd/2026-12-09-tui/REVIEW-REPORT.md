@@ -54,6 +54,39 @@ No Important findings. No security findings.
 
 ---
 
+## Round 2 — PASS
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (review-agent) — fresh context: yes relative to the author (this session wrote no code;
+  it also ran `/contract`, so it had read PRD.md)
+- Reviewed: `f3aa797..68e5cb1` · working tree clean (only the untracked round-1 scan output)
+- Files reviewed: 7 (ignored: 1 — `.sdd/2026-12-09-tui/AC-REPORT.md`)
+- Scanners: none installed (built-in secret checks ran: 0 candidates) · KEV data: 2026-12-09
+- Ceiling: no SAST or dependency scanner; 0 outside-diff candidates. `go vet ./tui/` ok, `go test -race ./tui/...
+  ./cmd/...` ok, TUI acceptance suite ok
+- Actively exploited (KEV), anywhere in the repo: none reported
+
+### Findings
+
+No new findings. The fix touches only `tui/` (no new dependency, no subprocess or shell change, no Fail-condition
+hit). Checked: the `RepositoryPath` guard in `Apply` (tui/domain.go:53-56) also holds when the selection falls back
+to the first project, and on the first refresh (asked with `""`) worktrees are simply loaded on the next tick, as
+before; the palette still reaches attach / merge from any focus, which DESIGN allows.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open | fixed | Proxy no longer re-sorts (tui/daemon_proxy.go:42-70); `AgentRows` sorts stably on the millisecond only (tui/domain.go:108-109); tests tui/domain_test.go:85-92, tui/daemon_proxy_test.go:174 |
+| R1-2 | open | fixed | Snapshot carries `RepositoryPath` (tui/dto.go:40-41, tui/daemon_proxy.go:51); `Apply` drops worktrees not listed for the selected project's root (tui/domain.go:53-56); tests tui/domain_test.go:209-232, tui/delivery_test.go `TestModel_StaleWorktrees` |
+| R1-3 | open | fixed | `enter` / `m` ignored unless the middle column has focus (tui/delivery.go:318-325); tests tui/delivery_test.go `TestModel_EnterAndMergeNeedTheMiddleColumn` |
+
+### Spec gaps
+
+- None new. The round-1 gap (define "oldest first" as the Daemon's creation order) still applies to PRD.md.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -66,9 +99,9 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 1 of max 3)
-- Open Important: none
+- Current verdict: PASS (round 2 of max 3)
+- Open Important: none (R1-1..R1-3 Nits fixed in round 2)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
-- Note: the contract matrix (CONTRACT.md) records AC-11 as a violation (same root cause as R1-1); the feature gate
-  stays open until that is fixed or a human accepts it
+- Note: round 2 of the contract matrix still records Jev's low-confidence `violation` on AC-11 (Claude found no
+  remaining divergence); it is escalated to James to accept

@@ -92,3 +92,23 @@ worktrees) is implemented.
   - AC-11 (violation) — actionable: keep the Daemon's creation order on equal-millisecond ties
   - AC-4, AC-14, AC-20, AC-21, AC-22, AC-31, AC-33, AC-34, BR-2, NFR-1, NFR-2, NFR-3 (disagree)
   - AC-6, AC-7, AC-10, AC-13, AC-16, AC-17, AC-18, AC-27, AC-28, AC-29, BR-1, BR-3 (low confidence)
+
+---
+
+## Round 2 — re-check of AC-11 after the fix (`f3aa797..68e5cb1`)
+
+Reviewed head: `68e5cb1` (code fix in `a8fc933`; `68e5cb1` only refreshes AC-REPORT.md). Only AC-11 was re-audited;
+every other row above stands as recorded in round 1. Corroboration: `go test -race ./tui/... ./cmd/...` ok;
+`go test -tags acceptance -run TestTUI ./test/acceptance/...` ok.
+
+| ID | Clause | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Jev test | Jev code | Status | Route | Notes |
+|----|--------|------------------------|------|------|------------|------------|----------|----------|--------|-------|-------|
+| AC-11 | US-03 Agents without a recorded starter are listed flat, oldest first | "first" above "second", same indentation | tui/domain.go:108-109 (stable sort on the millisecond only), tui/daemon_proxy.go:42-70 (no re-sort; Daemon order kept), internal/infrastructure/sqlite/agent_repository.go:50-51 (`created_at ASC`) | AT:484, tui/domain_test.go:85-92 (same-ms tie keeps input order), tui/daemon_proxy_test.go:174 (Daemon order kept) | asserts-oracle | produces-oracle | asserts-oracle 0.91 | diverges 0.44 | 🔴 violation | escalate (violation) | Claude re-check: the round-1 divergence (random-id tie-break) is removed; the Daemon lists `created_at ASC` and the window keeps that order on equal milliseconds; roots all have depth 0. No remaining divergence found by reading or by test. A `--verbose` re-run gave Jev `diverges 0.53` with no stated cause. Status left as Jev returned it; **Needs James** to accept or name the divergence |
+
+### Round 2 summary
+
+- AC-11: Jev still `violation` (low confidence, 0.44–0.53), Claude `conforms`; escalated to James. The concrete defect
+  found in round 1 is fixed and pinned by unit tests.
+- Totals otherwise unchanged from round 1: 30 conforms · 1 violation (AC-11, disputed) · 2 mis-asserted · 2 partial ·
+  0 gaps · 8 unclear.
+- Needs James: AC-11 (Jev violation vs Claude conforms), plus the round-1 escalations.
