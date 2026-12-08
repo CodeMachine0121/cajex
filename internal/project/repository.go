@@ -1,0 +1,19 @@
+package project
+
+import "context"
+
+// IProjectRepository stores registered Projects. Lookups return ErrProjectNotFound when nothing matches.
+type IProjectRepository interface {
+	Create(ctx context.Context, record Project) error
+	FindByID(ctx context.Context, projectID string) (*Project, error)
+	FindByName(ctx context.Context, name string) (*Project, error)
+	FindByRootPath(ctx context.Context, rootPath string) (*Project, error)
+	List(ctx context.Context) ([]Project, error)
+	Delete(ctx context.Context, projectID string) error
+}
+
+// IRepositoryProxy finds the repository a folder belongs to.
+type IRepositoryProxy interface {
+	// TopLevel returns the repository's top folder with links resolved, or ErrNotARepository.
+	TopLevel(ctx context.Context, path string) (string, error)
+}

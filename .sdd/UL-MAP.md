@@ -13,6 +13,9 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Project | `Project` / `ProjectDomain` | Project | A local git repository registered with Cajex. Identified by `project_id`; its root path is unique across registered projects. | Archeology |
 | Project Context | `ProjectContext` | — | The isolated runtime space of one open project: its agents, worktrees, inbox and event stream. Nothing crosses from one Project Context to another. | Archeology |
+| Top Folder | `root_path` | Folder | The repository's top-level folder (links resolved) that a Project stands for. Unique across Projects. | Archeology |
+| Display Name | `name` | Name | Short unique name of a Project; defaults to the Top Folder's name. Commands accept it in place of the identifier. | Archeology |
+| Open / Closed Project | `ProjectContextRegistry` / `ProjectContextDomain` | open / closed | A Project is open while it has a Project Context. Open state lives only in the running Daemon; every Project is closed after a restart. | Archeology |
 | Agent | `Agent` / `AgentDomain` | Agent | One coding-agent process (MVP: Claude Code) running in a PTY on behalf of a project. Belongs to exactly one project for its whole life. | Archeology |
 | Root Agent | `Agent` with `spawn_depth = 0` | ROOT | An agent started by the user, not by another agent. | Archeology |
 | Sub-agent | `Agent` with `parent_agent_id` set | — | An agent spawned by another agent of the same project. | Archeology |
@@ -40,6 +43,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Register a project | `RegisterProject` | User adds a repo | New project with its own context | Path must be a git work tree |
 | Open / close a project | `OpenProject` / `CloseProject` | User switches in the rail | Context loaded / frozen | |
+| Unregister a project | `UnregisterProject` / `cajex project remove` | User removes a repo | Cajex forgets the Project; the repository is untouched | Refused while the Project is open |
 | Start an agent | `StartAgent` | User starts a root agent | Agent process + PTY + token | |
 | Spawn a sub-agent | `cajex_spawn_agent` | An agent calls the MCP tool | Worktree + branch + child agent, or queued, or refused at max depth | |
 | Send a message | `cajex_send_message` | An agent calls the MCP tool | Message lands in the target's inbox | Same project only; rate-limited |

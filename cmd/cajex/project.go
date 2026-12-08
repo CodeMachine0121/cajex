@@ -1,0 +1,141 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"connectrpc.com/connect"
+
+	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
+	"github.com/CodeMachine0121/cajex/internal/daemon"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+)
+
+const projectUsage = `usage: cajex project <action> [--home <dir>]
+
+actions:
+  add <folder> [--name <name>]   register the repository containing <folder>
+  list                           list projects
+  open <project>                 open a project (identifier or name)
+  close <project>                close a project
+  remove <project>               unregister a closed project
+`
+
+// projectActionArguments is how many positional arguments each action takes.
+var projectActionArguments = map[string]int{"add": 1, "list": 0, "open": 1, "close": 1, "remove": 1}
+
+// runProject runs one `cajex project` action against the daemon and returns the exit code.
+func runProject(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, projectUsage)
+		return 2
+	}
+	action := args[0]
+	wanted, known := projectActionArguments[action]
+	if !known {
+		_, _ = fmt.Fprintf(stderr, "cajex project: unknown action %q\n\n%s", action, projectUsage)
+		return 2
+	}
+
+	flags := flag.NewFlagSet("cajex project "+action, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	chosenHome := flags.String("home", "", "")
+	chosenName := flags.String("name", "", "")
+	positional := []string{}
+	remaining := args[1:]
+	for len(remaining) > 0 {
+		if err := flags.Parse(remaining); err != nil {
+			_, _ = io.WriteString(stderr, projectUsage)
+			return 2
+		}
+		remaining = flags.Args()
+		if len(remaining) > 0 {
+			positional = append(positional, remaining[0])
+			remaining = remaining[1:]
+		}
+	}
+	nameGiven := false
+	flags.Visit(func(f *flag.Flag) { nameGiven = nameGiven || f.Name == "name" })
+	if len(positional) != wanted || (nameGiven && action != "add") {
+		_, _ = io.WriteString(stderr, projectUsage)
+		return 2
+	}
+
+	userHome, _ := os.UserHomeDir()
+	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
+	client := projectv1connect.NewProjectServiceClient(uds.NewHTTPClient(socketPath), "http://cajex")
+	ctx := context.Background()
+
+	output, err := runProjectAction(ctx, client, action, positional, chosenName, nameGiven)
+	if err != nil {
+		if connect.CodeOf(err) == connect.CodeUnavailable {
+			_, _ = fmt.Fprintf(stderr, "cajex project: cannot reach the cajex daemon at %s\n", socketPath)
+			return 1
+		}
+		var connectError *connect.Error
+		if errors.As(err, &connectError) {
+			err = errors.New(connectError.Message())
+		}
+		_, _ = fmt.Fprintf(stderr, "cajex project: %v\n", err)
+		return 1
+	}
+	_, _ = io.WriteString(stdout, output)
+	return 0
+}
+
+func runProjectAction(ctx context.Context, client projectv1connect.ProjectServiceClient, action string, positional []string, chosenName *string, nameGiven bool) (string, error) {
+	switch action {
+	case "add":
+		folder, err := filepath.Abs(positional[0])
+		if err != nil {
+			return "", err
+		}
+		request := &projectv1.RegisterProjectRequest{Path: folder}
+		if nameGiven {
+			request.Name = chosenName
+		}
+		response, err := client.RegisterProject(ctx, connect.NewRequest(request))
+		if err != nil {
+			return "", err
+		}
+		added := response.Msg.GetProject()
+		return fmt.Sprintf("registered %s %s %s\n", added.GetName(), added.GetProjectId(), added.GetRootPath()), nil
+	case "list":
+		response, err := client.ListProjects(ctx, connect.NewRequest(&projectv1.ListProjectsRequest{}))
+		if err != nil {
+			return "", err
+		}
+		lines := ""
+		for _, listed := range response.Msg.GetProjects() {
+			state := "closed"
+			if listed.GetOpen() {
+				state = "open"
+			}
+			lines += fmt.Sprintf("%s\t%s\t%s\t%s\n", listed.GetProjectId(), listed.GetName(), state, listed.GetRootPath())
+		}
+		return lines, nil
+	case "open":
+		response, err := client.OpenProject(ctx, connect.NewRequest(&projectv1.OpenProjectRequest{Project: positional[0]}))
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("opened %s\n", response.Msg.GetProject().GetName()), nil
+	case "close":
+		response, err := client.CloseProject(ctx, connect.NewRequest(&projectv1.CloseProjectRequest{Project: positional[0]}))
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("closed %s\n", response.Msg.GetProject().GetName()), nil
+	default:
+		if _, err := client.UnregisterProject(ctx, connect.NewRequest(&projectv1.UnregisterProjectRequest{Project: positional[0]})); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("removed %s\n", positional[0]), nil
+	}
+}

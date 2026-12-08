@@ -17,6 +17,7 @@ commands:
   tui       open the terminal UI
   attach    attach to an agent session
   mcp       run the agent bridge
+  project   manage registered projects
   version   print the version
 `
 
@@ -33,6 +34,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch command := args[0]; command {
 	case "daemon":
 		return runDaemon(args[1:], stderr)
+	case "project":
+		return runProject(args[1:], stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "cajex %s\n", version)
 		return 0

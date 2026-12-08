@@ -1,0 +1,267 @@
+package project
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+)
+
+type useCaseFixture struct {
+	repository *MockProjectRepository
+	proxy      *MockRepositoryProxy
+	useCase    *ProjectUseCase
+}
+
+func newFixture() useCaseFixture {
+	repository := new(MockProjectRepository)
+	proxy := new(MockRepositoryProxy)
+	return useCaseFixture{repository, proxy, NewProjectUseCase(repository, proxy, NewProjectContextRegistry())}
+}
+
+var shopRecord = &Project{ProjectID: "id-shop", Name: "shop", RootPath: "/w/shop"}
+
+func TestProjectUseCase_Register(t *testing.T) {
+	text := func(value string) *string { return &value }
+	boom := errors.New("store down")
+	tests := []struct {
+		name        string
+		dto         RegisterProjectDto
+		setup       func(f useCaseFixture)
+		expectedErr error
+		expectName  string
+	}{
+		{name: "blank folder is refused", dto: RegisterProjectDto{Path: " "}, setup: func(useCaseFixture) {}, expectedErr: ErrFolderRequired},
+		{name: "relative folder is refused", dto: RegisterProjectDto{Path: "src"}, setup: func(useCaseFixture) {}, expectedErr: ErrFolderNotAbsolute},
+		{
+			name: "plain folder is refused", dto: RegisterProjectDto{Path: "/w/notes"}, expectedErr: ErrNotARepository,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/w/notes").Return("", ErrNotARepository)
+			},
+		},
+		{
+			name: "already registered repository is refused", dto: RegisterProjectDto{Path: "/w/shop/src"}, expectedErr: ErrProjectAlreadyRegistered,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop/src").Return("/w/shop", nil)
+				f.repository.On("FindByRootPath", mock.Anything, "/w/shop").Return(shopRecord, nil)
+			},
+		},
+		{
+			name: "root path lookup failure passes through", dto: RegisterProjectDto{Path: "/w/shop"}, expectedErr: boom,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+				f.repository.On("FindByRootPath", mock.Anything, "/w/shop").Return(nil, boom)
+			},
+		},
+		{
+			name: "blank name is refused", dto: RegisterProjectDto{Path: "/w/shop", Name: text(" ")}, expectedErr: ErrProjectNameBlank,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+				f.repository.On("FindByRootPath", mock.Anything, "/w/shop").Return(nil, ErrProjectNotFound)
+			},
+		},
+		{
+			name: "taken default name is refused", dto: RegisterProjectDto{Path: "/x/shop"}, expectedErr: ErrProjectNameTaken,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/x/shop").Return("/x/shop", nil)
+				f.repository.On("FindByRootPath", mock.Anything, "/x/shop").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "shop").Return(shopRecord, nil)
+			},
+		},
+		{
+			name: "name lookup failure passes through", dto: RegisterProjectDto{Path: "/x/shop"}, expectedErr: boom,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/x/shop").Return("/x/shop", nil)
+				f.repository.On("FindByRootPath", mock.Anything, "/x/shop").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "shop").Return(nil, boom)
+			},
+		},
+		{
+			name: "store failure on create passes through", dto: RegisterProjectDto{Path: "/w/shop"}, expectedErr: boom,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+				f.repository.On("FindByRootPath", mock.Anything, "/w/shop").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+				f.repository.On("Create", mock.Anything, mock.Anything).Return(boom)
+			},
+		},
+		{
+			name: "folder inside a repository registers the top folder with a chosen name", dto: RegisterProjectDto{Path: "/w/shop/src/api", Name: text("storefront")}, expectName: "storefront",
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop/src/api").Return("/w/shop", nil)
+				f.repository.On("FindByRootPath", mock.Anything, "/w/shop").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "storefront").Return(nil, ErrProjectNotFound)
+				f.repository.On("Create", mock.Anything, mock.MatchedBy(func(record Project) bool {
+					return record.RootPath == "/w/shop" && record.Name == "storefront" && record.ProjectID != ""
+				})).Return(nil)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture()
+			tt.setup(f)
+
+			dto, err := f.useCase.Register(context.Background(), tt.dto)
+
+			if tt.expectedErr != nil {
+				assert.ErrorIs(t, err, tt.expectedErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expectName, dto.Name)
+			assert.Equal(t, "/w/shop", dto.RootPath)
+			assert.NotEmpty(t, dto.ProjectID)
+			assert.False(t, dto.IsOpen)
+			f.repository.AssertExpectations(t)
+		})
+	}
+}
+
+func TestProjectUseCase_OpenCloseListUnregister(t *testing.T) {
+	ctx := context.Background()
+	blogRecord := Project{ProjectID: "id-blog", Name: "blog", RootPath: "/w/blog"}
+
+	t.Run("open gives a context, is idempotent, close drops it", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("FindByID", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+		f.repository.On("FindByName", mock.Anything, "shop").Return(shopRecord, nil)
+		f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil).Once()
+
+		opened, err := f.useCase.Open(ctx, "shop")
+		assert.NoError(t, err)
+		assert.True(t, opened.IsOpen)
+		assert.False(t, opened.OpenedAt.IsZero())
+
+		again, err := f.useCase.Open(ctx, "shop")
+		assert.NoError(t, err)
+		assert.Equal(t, opened.OpenedAt, again.OpenedAt)
+
+		closed, err := f.useCase.Close(ctx, "shop")
+		assert.NoError(t, err)
+		assert.False(t, closed.IsOpen)
+		closedAgain, err := f.useCase.Close(ctx, "shop")
+		assert.NoError(t, err)
+		assert.False(t, closedAgain.IsOpen)
+	})
+
+	refusals := []struct {
+		name      string
+		reference string
+		setup     func(f useCaseFixture)
+		call      func(u *ProjectUseCase) error
+		expected  error
+	}{
+		{
+			name: "opening an unknown project is refused", reference: "ghost", expected: ErrProjectNotFound,
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+			},
+			call: func(u *ProjectUseCase) error { _, err := u.Open(ctx, "ghost"); return err },
+		},
+		{
+			name: "a blank reference is not found", expected: ErrProjectNotFound, setup: func(useCaseFixture) {},
+			call: func(u *ProjectUseCase) error { _, err := u.Get(ctx, " "); return err },
+		},
+		{
+			name: "store failure on lookup passes through", expected: errBoom,
+			setup: func(f useCaseFixture) { f.repository.On("FindByID", mock.Anything, "x").Return(nil, errBoom) },
+			call:  func(u *ProjectUseCase) error { _, err := u.Close(ctx, "x"); return err },
+		},
+		{
+			name: "opening a project whose repository is gone is refused", expected: ErrRepositoryMissing,
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("", ErrNotARepository)
+			},
+			call: func(u *ProjectUseCase) error { _, err := u.Open(ctx, "id-shop"); return err },
+		},
+		{
+			name: "opening a project whose folder is no longer a top folder is refused", expected: ErrRepositoryMissing,
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w", nil)
+			},
+			call: func(u *ProjectUseCase) error { _, err := u.Open(ctx, "id-shop"); return err },
+		},
+		{
+			name: "removing an unknown project is refused", expected: ErrProjectNotFound,
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+			},
+			call: func(u *ProjectUseCase) error { return u.Unregister(ctx, "ghost") },
+		},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture()
+			tt.setup(f)
+
+			assert.ErrorIs(t, tt.call(f.useCase), tt.expected)
+		})
+	}
+
+	t.Run("an open project cannot be removed, a closed one can", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+		f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+		f.repository.On("Delete", mock.Anything, "id-shop").Return(nil)
+
+		_, err := f.useCase.Open(ctx, "id-shop")
+		assert.NoError(t, err)
+		assert.ErrorIs(t, f.useCase.Unregister(ctx, "id-shop"), ErrProjectOpen)
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+
+		_, err = f.useCase.Close(ctx, "id-shop")
+		assert.NoError(t, err)
+		assert.NoError(t, f.useCase.Unregister(ctx, "id-shop"))
+		f.repository.AssertCalled(t, "Delete", mock.Anything, "id-shop")
+	})
+
+	t.Run("listing shows open state per project in the stored order", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("List", mock.Anything).Return([]Project{blogRecord, *shopRecord}, nil)
+		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+		f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+		_, err := f.useCase.Open(ctx, "id-shop")
+		assert.NoError(t, err)
+
+		dtos, err := f.useCase.List(ctx)
+
+		assert.NoError(t, err)
+		assert.Len(t, dtos, 2)
+		assert.Equal(t, "blog", dtos[0].Name)
+		assert.False(t, dtos[0].IsOpen)
+		assert.Equal(t, "shop", dtos[1].Name)
+		assert.True(t, dtos[1].IsOpen)
+	})
+
+	t.Run("listing with no projects is empty and a store failure passes through", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("List", mock.Anything).Return(nil, errBoom).Once()
+		_, err := f.useCase.List(ctx)
+		assert.ErrorIs(t, err, errBoom)
+
+		f.repository.On("List", mock.Anything).Return([]Project{}, nil)
+		dtos, err := f.useCase.List(ctx)
+		assert.NoError(t, err)
+		assert.Empty(t, dtos)
+	})
+
+	t.Run("get finds by identifier", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+
+		dto, err := f.useCase.Get(ctx, "id-shop")
+
+		assert.NoError(t, err)
+		assert.Equal(t, "shop", dto.Name)
+		assert.False(t, dto.IsOpen)
+	})
+}
+
+var errBoom = errors.New("store down")
