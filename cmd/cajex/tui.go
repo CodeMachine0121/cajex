@@ -13,12 +13,6 @@ import (
 	"github.com/CodeMachine0121/cajex/tui"
 )
 
-// attachEnabled and mergeEnabled flip to true once `cajex attach` and `cajex worktree merge` exist on this branch.
-const (
-	attachEnabled = false
-	mergeEnabled  = false
-)
-
 // runTui opens the terminal UI against the daemon and returns the process exit code.
 func runTui(args []string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex tui", flag.ContinueOnError)
@@ -42,8 +36,8 @@ func runTui(args []string, stderr io.Writer) int {
 		SocketPath:     home.SocketPath(),
 		Home:           home.Directory(),
 		ExecutablePath: executable,
-		AttachEnabled:  attachEnabled,
-		MergeEnabled:   mergeEnabled,
+		AttachEnabled:  true,
+		MergeEnabled:   true,
 	})
 	if _, err := tea.NewProgram(model).Run(); err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex tui: %v\n", err)
