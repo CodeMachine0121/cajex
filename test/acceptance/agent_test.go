@@ -20,6 +20,7 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
 )
 
 const agentWait = 15 * time.Second
@@ -27,9 +28,25 @@ const agentWait = 15 * time.Second
 // ---- helpers ---------------------------------------------------------------------------------
 
 type agentRig struct {
-	daemon  *Daemon
-	client  agentv1connect.AgentServiceClient
-	pathEnv string
+	daemon   *Daemon
+	client   agentv1connect.AgentServiceClient
+	pathEnv  string
+	projects map[string]string
+}
+
+// pid returns the identifier of the registered, open project called name, registering and opening it on first use
+// (agents may only start for registered, open projects).
+func (r *agentRig) pid(t *testing.T, name string) string {
+	t.Helper()
+	if id, ok := r.projects[name]; ok {
+		return id
+	}
+	c := NewClient(r.daemon, projectv1connect.NewProjectServiceClient)
+	registered := mustRegister(t, c, newNamedRepo(t, name), nil)
+	_, err := openProject(c, name)
+	require.NoError(t, err)
+	r.projects[name] = registered.GetProjectId()
+	return registered.GetProjectId()
 }
 
 // agentPathEnv returns a PATH whose first entry holds a fake `claude` that just sleeps (never the real one).
@@ -45,13 +62,13 @@ func newAgentRig(t *testing.T) *agentRig {
 	t.Helper()
 	pathEnv := agentPathEnv(t)
 	d := StartDaemon(t, WithEnv(pathEnv))
-	return &agentRig{daemon: d, client: NewClient(d, agentv1connect.NewAgentServiceClient), pathEnv: pathEnv}
+	return &agentRig{daemon: d, client: NewClient(d, agentv1connect.NewAgentServiceClient), pathEnv: pathEnv, projects: map[string]string{}}
 }
 
 // rigOn builds a rig for a daemon started by the test itself (restart scenarios).
 func rigOn(t *testing.T, d *Daemon, pathEnv string) *agentRig {
 	t.Helper()
-	return &agentRig{daemon: d, client: NewClient(d, agentv1connect.NewAgentServiceClient), pathEnv: pathEnv}
+	return &agentRig{daemon: d, client: NewClient(d, agentv1connect.NewAgentServiceClient), pathEnv: pathEnv, projects: map[string]string{}}
 }
 
 func agentCtx() context.Context { return context.Background() }
@@ -293,10 +310,10 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 		rig := newAgentRig(t)
 		dir := NewTempHome(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: "p1", Name: "greeter", WorkingDirectory: dir, Command: "echo", Args: []string{"hello"},
+			ProjectId: rig.pid(t, "p1"), Name: "greeter", WorkingDirectory: dir, Command: "echo", Args: []string{"hello"},
 		})
 		assert.NotEmpty(t, a.AgentId)
-		assert.Equal(t, "p1", a.ProjectId)
+		assert.Equal(t, rig.pid(t, "p1"), a.ProjectId)
 		assert.Equal(t, "greeter", a.Name)
 		assert.Equal(t, realPath(t, dir), realPath(t, a.WorkingDirectory))
 		assert.Equal(t, "echo", a.Command)
@@ -309,26 +326,26 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 	t.Run("Without a name the agent is named after its program", func(t *testing.T) {
 		rig := newAgentRig(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: "p1", WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
 		})
 		assert.Equal(t, "sleep", a.Name)
 	})
 
 	t.Run("Without a program the agent runs the Claude Code agent", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, &agentv1.StartAgentRequest{ProjectId: "p1", WorkingDirectory: NewTempHome(t)})
+		a := rig.start(t, &agentv1.StartAgentRequest{ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t)})
 		assert.Equal(t, "claude", a.Command)
 	})
 
 	t.Run("Without a terminal size the agent gets 80 by 24", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "stty size; sleep 30"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "stty size; sleep 30"))
 		rig.watch(t, a.AgentId).waitFor(t, "24 80")
 	})
 
 	t.Run("The chosen terminal size is used", func(t *testing.T) {
 		rig := newAgentRig(t)
-		req := shRequest(NewTempHome(t), "p1", "stty size; sleep 30")
+		req := shRequest(NewTempHome(t), rig.pid(t, "p1"), "stty size; sleep 30")
 		req.Size = &agentv1.TerminalSize{Columns: 120, Rows: 40}
 		a := rig.start(t, req)
 		rig.watch(t, a.AgentId).waitFor(t, "40 120")
@@ -336,7 +353,7 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 
 	t.Run("Extra settings reach the agent", func(t *testing.T) {
 		rig := newAgentRig(t)
-		req := shRequest(NewTempHome(t), "p1", "echo value=$GREETING; sleep 30")
+		req := shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo value=$GREETING; sleep 30")
 		req.Env = map[string]string{"GREETING": "hi"}
 		a := rig.start(t, req)
 		rig.watch(t, a.AgentId).waitFor(t, "value=hi")
@@ -355,7 +372,7 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 		rig := newAgentRig(t)
 		missing := filepath.Join(NewTempHome(t), "does-not-exist")
 		_, err := rig.tryStart(&agentv1.StartAgentRequest{
-			ProjectId: "p1", WorkingDirectory: missing, Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: missing, Command: "sleep", Args: []string{"30"},
 		})
 		requireRefused(t, err, connect.CodeInvalidArgument, "working directory does not exist")
 		assert.Empty(t, rig.list(t, ""))
@@ -364,7 +381,7 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 	t.Run("A program that cannot be found is refused", func(t *testing.T) {
 		rig := newAgentRig(t)
 		_, err := rig.tryStart(&agentv1.StartAgentRequest{
-			ProjectId: "p1", WorkingDirectory: NewTempHome(t), Command: "no-such-program-xyz",
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "no-such-program-xyz",
 		})
 		requireRefused(t, err, connect.CodeFailedPrecondition, "cannot start")
 		assert.Empty(t, rig.list(t, ""))
@@ -373,7 +390,7 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 	t.Run("A zero terminal size is refused", func(t *testing.T) {
 		rig := newAgentRig(t)
 		_, err := rig.tryStart(&agentv1.StartAgentRequest{
-			ProjectId: "p1", WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
 			Size: &agentv1.TerminalSize{Columns: 0, Rows: 24},
 		})
 		requireRefused(t, err, connect.CodeInvalidArgument, "invalid terminal size")
@@ -386,13 +403,13 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 func TestAgent_US02_ExitCode(t *testing.T) {
 	t.Run("A program that finishes successfully", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "exit 0"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "exit 0"))
 		requireExitCode(t, rig.waitExited(t, a.AgentId), 0)
 	})
 
 	t.Run("A program that finishes with a failure code", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "exit 3"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "exit 3"))
 		requireExitCode(t, rig.waitExited(t, a.AgentId), 3)
 	})
 }
@@ -403,7 +420,7 @@ func TestAgent_US03_Stop(t *testing.T) {
 	t.Run("Stopping a running agent", func(t *testing.T) {
 		rig := newAgentRig(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: "p1", WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
 		})
 		stopped, err := rig.stop(a.AgentId)
 		require.NoError(t, err)
@@ -413,7 +430,7 @@ func TestAgent_US03_Stop(t *testing.T) {
 
 	t.Run("Stopping also ends the agent's helper processes", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "sleep 300 & echo helper=$!; wait"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "sleep 300 & echo helper=$!; wait"))
 		m := rig.watch(t, a.AgentId).waitMatch(t, regexp.MustCompile(`helper=(\d+)`))
 		helperPID, err := strconv.Atoi(m[1])
 		require.NoError(t, err)
@@ -428,7 +445,7 @@ func TestAgent_US03_Stop(t *testing.T) {
 
 	t.Run("An agent that ignores the polite request is forced to end", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", `trap "" TERM; echo armed; while :; do sleep 1; done`))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), `trap "" TERM; echo armed; while :; do sleep 1; done`))
 		rig.watch(t, a.AgentId).waitFor(t, "armed")
 
 		started := time.Now()
@@ -441,7 +458,7 @@ func TestAgent_US03_Stop(t *testing.T) {
 
 	t.Run("Stopping an exited agent changes nothing", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "exit 3"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "exit 3"))
 		rig.waitExited(t, a.AgentId)
 
 		stopped, err := rig.stop(a.AgentId)
@@ -462,7 +479,7 @@ func TestAgent_US03_Stop(t *testing.T) {
 func TestAgent_US04_Watch(t *testing.T) {
 	t.Run("A watcher first sees the recent output, then new output", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "echo ready; read line; echo next; sleep 30"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo ready; read line; echo next; sleep 30"))
 		// Wait until "ready" is certainly in the recent output, then watch late.
 		first := rig.watch(t, a.AgentId)
 		first.waitFor(t, "ready")
@@ -477,7 +494,7 @@ func TestAgent_US04_Watch(t *testing.T) {
 
 	t.Run("Two watchers see the same output", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "read line; echo ping; sleep 30"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "read line; echo ping; sleep 30"))
 		one := rig.watch(t, a.AgentId)
 		two := rig.watch(t, a.AgentId)
 
@@ -488,7 +505,7 @@ func TestAgent_US04_Watch(t *testing.T) {
 
 	t.Run("Watching an exited agent replays its output and ends", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "echo bye"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo bye"))
 		rig.waitExited(t, a.AgentId)
 
 		w := rig.watch(t, a.AgentId)
@@ -500,7 +517,7 @@ func TestAgent_US04_Watch(t *testing.T) {
 
 	t.Run("A watch ends when the agent exits", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "echo started; read line"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo started; read line"))
 		w := rig.watch(t, a.AgentId)
 		w.waitFor(t, "started")
 		assert.False(t, w.isDone())
@@ -512,7 +529,7 @@ func TestAgent_US04_Watch(t *testing.T) {
 
 	t.Run("The agent keeps running after its last watcher leaves", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "echo started; sleep 30"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo started; sleep 30"))
 		w := rig.watch(t, a.AgentId)
 		w.waitFor(t, "started")
 
@@ -528,7 +545,7 @@ func TestAgent_US04_Watch(t *testing.T) {
 	t.Run("Only the most recent output is kept", func(t *testing.T) {
 		rig := newAgentRig(t)
 		script := `echo the-start; head -c 3145728 /dev/zero | tr '\0' a; echo the-end`
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", script))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), script))
 		rig.waitExited(t, a.AgentId)
 
 		w := rig.watch(t, a.AgentId)
@@ -554,7 +571,7 @@ func TestAgent_US04_Watch(t *testing.T) {
 func TestAgent_US05_InputAndResize(t *testing.T) {
 	t.Run("Keystrokes reach the agent", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, &agentv1.StartAgentRequest{ProjectId: "p1", WorkingDirectory: NewTempHome(t), Command: "cat"})
+		a := rig.start(t, &agentv1.StartAgentRequest{ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "cat"})
 		w := rig.watch(t, a.AgentId)
 
 		require.NoError(t, rig.sendInput(a.AgentId, "hello\n"))
@@ -563,7 +580,7 @@ func TestAgent_US05_InputAndResize(t *testing.T) {
 
 	t.Run("Resizing a running agent", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "while :; do stty size; sleep 0.2; done"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "while :; do stty size; sleep 0.2; done"))
 		w := rig.watch(t, a.AgentId)
 		w.waitFor(t, "24 80")
 
@@ -573,7 +590,7 @@ func TestAgent_US05_InputAndResize(t *testing.T) {
 
 	t.Run("Keystrokes to an exited agent are refused", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "exit 0"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "exit 0"))
 		rig.waitExited(t, a.AgentId)
 
 		requireRefused(t, rig.sendInput(a.AgentId, "hello\n"), connect.CodeFailedPrecondition, "agent is not running")
@@ -581,7 +598,7 @@ func TestAgent_US05_InputAndResize(t *testing.T) {
 
 	t.Run("Resizing an exited agent is refused", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "exit 0"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "exit 0"))
 		rig.waitExited(t, a.AgentId)
 
 		requireRefused(t, rig.resize(a.AgentId, 100, 30), connect.CodeFailedPrecondition, "agent is not running")
@@ -590,7 +607,7 @@ func TestAgent_US05_InputAndResize(t *testing.T) {
 	t.Run("A zero terminal size is refused on resize", func(t *testing.T) {
 		rig := newAgentRig(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: "p1", WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
 		})
 		requireRefused(t, rig.resize(a.AgentId, 100, 0), connect.CodeInvalidArgument, "invalid terminal size")
 	})
@@ -623,24 +640,24 @@ func agentIDs(agents []*agentv1.Agent) []string {
 func TestAgent_US06_ListAndGet(t *testing.T) {
 	t.Run("Listing all agents", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, sleepRequest(NewTempHome(t), "p1"))
+		a := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p1")))
 		time.Sleep(20 * time.Millisecond)
-		b := rig.start(t, sleepRequest(NewTempHome(t), "p2"))
+		b := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p2")))
 
 		assert.Equal(t, []string{a.AgentId, b.AgentId}, agentIDs(rig.list(t, "")))
 	})
 
 	t.Run("Listing one project's agents", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, sleepRequest(NewTempHome(t), "p1"))
-		rig.start(t, sleepRequest(NewTempHome(t), "p2"))
+		a := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p1")))
+		rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p2")))
 
-		assert.Equal(t, []string{a.AgentId}, agentIDs(rig.list(t, "p1")))
+		assert.Equal(t, []string{a.AgentId}, agentIDs(rig.list(t, rig.pid(t, "p1"))))
 	})
 
 	t.Run("Listing a project with no agents", func(t *testing.T) {
 		rig := newAgentRig(t)
-		rig.start(t, sleepRequest(NewTempHome(t), "p1"))
+		rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p1")))
 
 		assert.Empty(t, rig.list(t, "p9"))
 	})
@@ -648,13 +665,13 @@ func TestAgent_US06_ListAndGet(t *testing.T) {
 	t.Run("Looking at one agent", func(t *testing.T) {
 		rig := newAgentRig(t)
 		dir := NewTempHome(t)
-		req := sleepRequest(dir, "p1")
+		req := sleepRequest(dir, rig.pid(t, "p1"))
 		req.Name = "greeter"
 		a := rig.start(t, req)
 
 		got := rig.get(t, a.AgentId)
 		assert.Equal(t, a.AgentId, got.AgentId)
-		assert.Equal(t, "p1", got.ProjectId)
+		assert.Equal(t, rig.pid(t, "p1"), got.ProjectId)
 		assert.Equal(t, "greeter", got.Name)
 		assert.Equal(t, realPath(t, dir), realPath(t, got.WorkingDirectory))
 		assert.Equal(t, "sleep", got.Command)
@@ -677,7 +694,7 @@ func TestAgent_US07_Records(t *testing.T) {
 		home := NewTempHome(t)
 		first := StartDaemon(t, WithHome(home), WithFileDatabase(), WithEnv(pathEnv))
 		rig := rigOn(t, first, pathEnv)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "exit 0"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "exit 0"))
 		requireExitCode(t, rig.waitExited(t, a.AgentId), 0)
 
 		first.Stop(t)
@@ -693,7 +710,7 @@ func TestAgent_US07_Records(t *testing.T) {
 		home := NewTempHome(t)
 		first := StartDaemon(t, WithHome(home), WithFileDatabase(), WithEnv(pathEnv))
 		rig := rigOn(t, first, pathEnv)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "echo pid=$$; sleep 300"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo pid=$$; sleep 300"))
 		m := rig.watch(t, a.AgentId).waitMatch(t, regexp.MustCompile(`pid=(\d+)`))
 		pid, err := strconv.Atoi(m[1])
 		require.NoError(t, err)
@@ -715,7 +732,7 @@ func TestAgent_US07_Records(t *testing.T) {
 		home := NewTempHome(t)
 		first := StartDaemon(t, WithHome(home), WithFileDatabase(), WithEnv(pathEnv))
 		rig := rigOn(t, first, pathEnv)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "echo pid=$$; sleep 30"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo pid=$$; sleep 30"))
 		m := rig.watch(t, a.AgentId).waitMatch(t, regexp.MustCompile(`pid=(\d+)`))
 		pid, err := strconv.Atoi(m[1])
 		require.NoError(t, err)
@@ -736,11 +753,13 @@ func TestAgent_US07_Records(t *testing.T) {
 		home := NewTempHome(t)
 		d := StartDaemon(t, WithHome(home), WithFileDatabase(), WithEnv(pathEnv))
 		rig := rigOn(t, d, pathEnv)
-		stubborn := rig.start(t, shRequest(NewTempHome(t), "p1", `trap "" TERM; echo pid=$$; while :; do sleep 1; done`))
+		stubborn := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), `trap "" TERM; echo pid=$$; while :; do sleep 1; done`))
 		m := rig.watch(t, stubborn.AgentId).waitMatch(t, regexp.MustCompile(`pid=(\d+)`))
 		pid, err := strconv.Atoi(m[1])
 		require.NoError(t, err)
 		killGroupOnCleanup(t, pid)
+
+		otherProject := rig.pid(t, "p2")
 
 		// Ask the Daemon to stop; it stays "stopping" while it works on the agent that ignores the request.
 		require.NoError(t, syscall.Kill(d.PID, syscall.SIGTERM))
@@ -748,7 +767,7 @@ func TestAgent_US07_Records(t *testing.T) {
 		var refusal error
 		deadline := time.Now().Add(2500 * time.Millisecond)
 		for time.Now().Before(deadline) {
-			started, startErr := rig.tryStart(sleepRequest(NewTempHome(t), "p2"))
+			started, startErr := rig.tryStart(sleepRequest(NewTempHome(t), otherProject))
 			if startErr != nil {
 				refusal = startErr
 				break
@@ -770,7 +789,7 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 	t.Run("Starting an agent from the command line", func(t *testing.T) {
 		rig := newAgentRig(t)
 		dir := NewTempHome(t)
-		res := RunCLI(t, cliEnv(rig.daemon), "agent", "start", "--project", "p1", "--dir", dir, "--", "sleep", "30")
+		res := RunCLI(t, cliEnv(rig.daemon), "agent", "start", "--project", rig.pid(t, "p1"), "--dir", dir, "--", "sleep", "30")
 		require.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
 
 		id := strings.TrimSpace(res.Stdout)
@@ -778,16 +797,16 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 		assert.NotContains(t, id, "\n", "the identity is alone on one line")
 		rig.stopOnCleanup(t, id)
 		got := rig.get(t, id)
-		assert.Equal(t, "p1", got.ProjectId)
+		assert.Equal(t, rig.pid(t, "p1"), got.ProjectId)
 		assert.Equal(t, "sleep", got.Command)
 	})
 
 	t.Run("Listing agents from the command line", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, sleepRequest(NewTempHome(t), "p1"))
-		b := rig.start(t, sleepRequest(NewTempHome(t), "p2"))
+		a := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p1")))
+		b := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p2")))
 
-		res := RunCLI(t, cliEnv(rig.daemon), "agent", "list", "--project", "p1")
+		res := RunCLI(t, cliEnv(rig.daemon), "agent", "list", "--project", rig.pid(t, "p1"))
 		require.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
 		var line string
 		for _, l := range strings.Split(res.Stdout, "\n") {
@@ -802,7 +821,7 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 
 	t.Run("Following an agent's output from the command line", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, shRequest(NewTempHome(t), "p1", "echo hello; sleep 1; echo world"))
+		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), "echo hello; sleep 1; echo world"))
 
 		res := RunCLI(t, cliEnv(rig.daemon), "agent", "logs", a.AgentId)
 		require.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
@@ -815,7 +834,7 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 
 	t.Run("Stopping an agent from the command line", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, sleepRequest(NewTempHome(t), "p1"))
+		a := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p1")))
 
 		res := RunCLI(t, cliEnv(rig.daemon), "agent", "stop", a.AgentId)
 		require.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
