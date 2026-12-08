@@ -1,0 +1,59 @@
+package tui
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func titlesOf(matches []ActionVo) []string {
+	titles := make([]string, len(matches))
+	for index, match := range matches {
+		titles[index] = match.Title
+	}
+	return titles
+}
+
+func TestPaletteDomain_Filter(t *testing.T) {
+	tests := []struct {
+		name     string
+		query    string
+		expected []string
+	}{
+		{"Empty query lists everything", "", []string{"Add project", "Open project", "Close project", "Start agent", "Stop agent", "Attach to agent", "Merge worktree", "Refresh", "Quit"}},
+		{"A word matches case-insensitively", "STOP", []string{"Stop agent"}},
+		{"Every word must match", "open project", []string{"Open project"}},
+		{"Words may match anywhere in the title", "agent st", []string{"Start agent", "Stop agent"}},
+		{"Nothing matches", "zzzz", []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			palette := NewPaletteDomain()
+
+			palette.Filter(tt.query)
+
+			assert.Equal(t, tt.expected, titlesOf(palette.Matches()))
+		})
+	}
+}
+
+func TestPaletteDomain_Cursor(t *testing.T) {
+	palette := NewPaletteDomain()
+	palette.Filter("agent")
+
+	palette.Move(-1)
+	first, _ := palette.Chosen()
+	palette.Move(1)
+	second, _ := palette.Chosen()
+	palette.Move(10)
+	last, _ := palette.Chosen()
+	palette.Filter("zzzz")
+	palette.Move(1)
+	_, chosen := palette.Chosen()
+
+	assert.Equal(t, ActionStartAgent, first.ID)
+	assert.Equal(t, ActionStopAgent, second.ID)
+	assert.Equal(t, ActionAttachAgent, last.ID)
+	assert.False(t, chosen)
+	assert.Equal(t, 0, palette.Cursor())
+}
