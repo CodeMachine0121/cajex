@@ -36,11 +36,11 @@ Agents can now only be started for a registered, open project.
 
 ## Testing
 
-- `go test ./...` on `c1debe0`: all 15 packages with tests pass
-- `go test -tags acceptance ./test/acceptance/...` on `c1debe0`: 222/222 passed (no real Claude Code; fake `claude` on PATH)
+- `go test ./...` after rebase on main: all packages with tests pass
+- `go test -tags acceptance ./test/acceptance/...` after rebase on main: 276/276 passed (incl. attach and merge suites) (no real Claude Code; fake `claude` on PATH)
 - Spec conformance: every PRD scenario has a passing test; expired / six-day token scenarios are unit-tested only (no clock control from outside)
 - Independent review: 1 round, reviewer Opus; 0 Important, 2 Nit
-- Re-run after rebase on `main` before merge (see branch history)
+- After rebase, attach unit and acceptance tests were adjusted to start agents in registered, open projects (new rule)
 
 ## How to revert
 
