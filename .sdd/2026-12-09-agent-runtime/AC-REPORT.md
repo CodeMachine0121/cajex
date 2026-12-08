@@ -1,9 +1,9 @@
 # AC Report — Agent Runtime
 
 **Suite:** `go test -tags acceptance -count=1 ./test/acceptance/...` (file: `test/acceptance/agent_test.go`)
-**Round:** 2 (HEAD 2fff0c6, after the "daemon is stopping" implementation fix)
+**Round:** 3 (HEAD 750d462, after the fix that waits for in-flight starts before the daemon stops its agents)
 **Result:** 46 / 46 agent scenarios PASS (plus the existing skeleton scenarios). Also green with `-race` (no data races reported).
-**Round history:** round 1 — 45 / 45 PASS. Round 2 — PRD gained "A Daemon that is stopping refuses new agents"; it failed against the previous HEAD (starts were still accepted while stopping, a code gap, test unchanged) and passes after 2fff0c6.
+**Round history:** round 1 — 45 / 45 PASS. Round 2 — PRD gained "A Daemon that is stopping refuses new agents"; it failed against the previous HEAD (starts were still accepted while stopping, a code gap, test unchanged) and passes after 2fff0c6. Round 3 — 46 / 46 PASS again on 750d462, also with `-race`; no test changes.
 **Leftover processes after the run:** none observed.
 **Test changes needed after implementation landed:** none.
 
