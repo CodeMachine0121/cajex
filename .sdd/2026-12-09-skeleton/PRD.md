@@ -143,6 +143,13 @@ Scenario: Daemons on different home folders run side by side
   Given a Daemon is running with home folder A
   When the Developer starts a Daemon with home folder B
   Then both Daemons answer that they are serving
+
+Scenario: A Daemon that is still stopping keeps its home folder
+  Given a Daemon with home folder A was asked to stop while a client's question is still unfinished
+  When the Developer starts a second Daemon with home folder A before the first has ended
+  Then the second Daemon says "a cajex daemon is already running"
+  And the second Daemon ends unsuccessfully
+  And once the first Daemon has ended, a new Daemon with home folder A answers that it is serving
 ```
 
 ### US-06 — Stop the Daemon cleanly [P0]

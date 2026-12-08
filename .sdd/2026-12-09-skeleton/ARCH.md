@@ -260,6 +260,9 @@ Rules:
   listening closes the listener (socket removed) before exiting 1.
 - **Shutdown:** `signal.NotifyContext(SIGINT, SIGTERM)` → `Serve` returns after graceful shutdown → close DB → `Listener.Close`
   (socket removed, lock released; the lock file itself stays) → exit 0.
+  `http.Server` is given the **inner** `net.Listener`, never `*uds.Listener`, because `net/http` closes served listeners
+  at the start of `Shutdown`; the lock and the socket file are released only by the explicit `Listener.Close()`.
+  `Close` removes the socket only if it is still the file this listener created (`os.SameFile`).
 - **No TCP:** the only listener is the UDS.
 
 ---
@@ -300,6 +303,7 @@ Rules:
 | A second Daemon on the same home folder is refused | `uds.Listen` flock | AC: second `RunCLI daemon` exit 1, stderr `already running`; first still serves |
 | A leftover address from a crashed Daemon does not block a start | `uds.Listen` | AC: `Kill` → socket file remains → new daemon serves |
 | Daemons on different home folders run side by side | `uds`, `HomeDomain` | AC: two `StartDaemon` both serve |
+| A Daemon that is still stopping keeps its home folder | `uds.Listener` (lock held until explicit `Close` after store close; `http.Server` gets the inner listener) | AC: hold a partial HTTP request open on the socket, SIGTERM A, start B → exit 1 `already running`; after A exits, a fresh daemon on A serves |
 | Asked to stop, the Daemon exits successfully and removes its address | `runDaemon`, `uds` | AC: `Stop` exit 0, socket gone |
 | Records survive a clean restart | `sqlite.Open` file DSN | AC `WithFileDatabase`: `cajex.db` exists; same inode/size not reset after restart; serves |
 | A fresh home folder gets a record store | `sqlite.Open` | AC `WithFileDatabase`: `<home>/cajex.db` exists |
