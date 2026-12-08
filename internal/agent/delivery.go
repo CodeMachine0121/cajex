@@ -1,0 +1,192 @@
+package agent
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"connectrpc.com/connect"
+
+	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
+)
+
+const (
+	replayChunkBytes = 32 * 1024
+	stopGracePeriod  = 5 * time.Second
+)
+
+var protoStatuses = map[AgentStatus]agentv1.AgentStatus{
+	AgentStatusStarting: agentv1.AgentStatus_AGENT_STATUS_STARTING,
+	AgentStatusRunning:  agentv1.AgentStatus_AGENT_STATUS_RUNNING,
+	AgentStatusExited:   agentv1.AgentStatus_AGENT_STATUS_EXITED,
+}
+
+var protoExitReasons = map[ExitReason]agentv1.ExitReason{
+	ExitReasonProcessExited:        agentv1.ExitReason_EXIT_REASON_PROCESS_EXITED,
+	ExitReasonStopped:              agentv1.ExitReason_EXIT_REASON_STOPPED,
+	ExitReasonInterruptedByRestart: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART,
+}
+
+// Deps is everything Register needs from the composition root.
+type Deps struct {
+	AgentRepository IAgentRepository
+	ProcessProxy    IProcessProxy
+}
+
+// Handler serves the Connect-RPC agent service.
+type Handler struct {
+	useCase *AgentUseCase
+}
+
+// NewHandler creates the handler around its use case.
+func NewHandler(useCase *AgentUseCase) *Handler {
+	return &Handler{useCase: useCase}
+}
+
+// toProtoAgent turns the client-facing shape into the wire message.
+func toProtoAgent(dto AgentDto) *agentv1.Agent {
+	message := &agentv1.Agent{
+		AgentId:            dto.ID,
+		ProjectId:          dto.ProjectID,
+		Name:               dto.Name,
+		WorkingDirectory:   dto.WorkingDirectory,
+		Command:            dto.Command,
+		Args:               dto.Arguments,
+		Status:             protoStatuses[dto.Status],
+		ExitReason:         protoExitReasons[dto.ExitReason],
+		CreatedAtUnixMilli: dto.CreatedAt.UnixMilli(),
+	}
+	if dto.ExitCode != nil {
+		code := int32(*dto.ExitCode)
+		message.ExitCode = &code
+	}
+	if dto.ExitedAt != nil {
+		message.ExitedAtUnixMilli = dto.ExitedAt.UnixMilli()
+	}
+	return message
+}
+
+// toTerminalSize validates a wire size; an absent size is invalid.
+func toTerminalSize(size *agentv1.TerminalSize) (TerminalSizeVo, error) {
+	return NewTerminalSizeVo(size.GetColumns(), size.GetRows())
+}
+
+// StartAgent starts a program as an agent.
+func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agentv1.StartAgentRequest]) (*connect.Response[agentv1.StartAgentResponse], error) {
+	message := request.Msg
+	dto := StartAgentDto{
+		ProjectID:        message.GetProjectId(),
+		Name:             message.GetName(),
+		WorkingDirectory: message.GetWorkingDirectory(),
+		Command:          message.GetCommand(),
+		Arguments:        message.GetArgs(),
+		Environment:      message.GetEnv(),
+	}
+	if message.GetSize() != nil {
+		size, err := toTerminalSize(message.GetSize())
+		if err != nil {
+			return nil, err
+		}
+		dto.Size = &size
+	}
+	started, err := h.useCase.Start(ctx, dto)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: toProtoAgent(started)}), nil
+}
+
+// ListAgents lists agents, all or one project's.
+func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agentv1.ListAgentsRequest]) (*connect.Response[agentv1.ListAgentsResponse], error) {
+	dtos, err := h.useCase.List(ctx, request.Msg.GetProjectId())
+	if err != nil {
+		return nil, err
+	}
+	agents := make([]*agentv1.Agent, 0, len(dtos))
+	for _, dto := range dtos {
+		agents = append(agents, toProtoAgent(dto))
+	}
+	return connect.NewResponse(&agentv1.ListAgentsResponse{Agents: agents}), nil
+}
+
+// GetAgent returns one agent.
+func (h *Handler) GetAgent(ctx context.Context, request *connect.Request[agentv1.GetAgentRequest]) (*connect.Response[agentv1.GetAgentResponse], error) {
+	dto, err := h.useCase.Get(ctx, request.Msg.GetAgentId())
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: toProtoAgent(dto)}), nil
+}
+
+// StopAgent stops an agent and everything it started.
+func (h *Handler) StopAgent(ctx context.Context, request *connect.Request[agentv1.StopAgentRequest]) (*connect.Response[agentv1.StopAgentResponse], error) {
+	dto, err := h.useCase.Stop(ctx, request.Msg.GetAgentId())
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.StopAgentResponse{Agent: toProtoAgent(dto)}), nil
+}
+
+// SendInput types into an agent.
+func (h *Handler) SendInput(ctx context.Context, request *connect.Request[agentv1.SendInputRequest]) (*connect.Response[agentv1.SendInputResponse], error) {
+	if err := h.useCase.SendInput(ctx, request.Msg.GetAgentId(), request.Msg.GetData()); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.SendInputResponse{}), nil
+}
+
+// ResizeAgent changes an agent's terminal size.
+func (h *Handler) ResizeAgent(ctx context.Context, request *connect.Request[agentv1.ResizeAgentRequest]) (*connect.Response[agentv1.ResizeAgentResponse], error) {
+	size, err := toTerminalSize(request.Msg.GetSize())
+	if err != nil {
+		return nil, err
+	}
+	if err := h.useCase.Resize(ctx, request.Msg.GetAgentId(), size); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.ResizeAgentResponse{}), nil
+}
+
+// StreamOutput sends the recent output, then live output until the agent exits or the client leaves.
+func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[agentv1.StreamOutputRequest], stream *connect.ServerStream[agentv1.StreamOutputResponse]) error {
+	replay, watcher, err := h.useCase.Watch(ctx, request.Msg.GetAgentId())
+	if err != nil {
+		return err
+	}
+	defer watcher.Stop()
+
+	for len(replay) > 0 {
+		chunk := replay[:min(replayChunkBytes, len(replay))]
+		replay = replay[len(chunk):]
+		if err := stream.Send(&agentv1.StreamOutputResponse{Data: chunk}); err != nil {
+			return err
+		}
+	}
+	for {
+		select {
+		case chunk, open := <-watcher.Output():
+			if !open {
+				return watcher.Err()
+			}
+			if err := stream.Send(&agentv1.StreamOutputResponse{Data: chunk}); err != nil {
+				return err
+			}
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// Register recovers interrupted agents, mounts the agent service and returns the hook that stops every running agent.
+func Register(mux *http.ServeMux, deps Deps) (func(context.Context), error) {
+	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, stopGracePeriod, ScrollbackCapacity)
+	if err := useCase.RecoverInterrupted(context.Background()); err != nil {
+		return nil, err
+	}
+	path, handler := agentv1connect.NewAgentServiceHandler(NewHandler(useCase),
+		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
+	mux.Handle(path, handler)
+	return useCase.StopAll, nil
+}

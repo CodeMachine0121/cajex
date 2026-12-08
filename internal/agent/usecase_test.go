@@ -1,0 +1,502 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+const testGrace = 50 * time.Millisecond
+
+var errStorage = errors.New("storage failed")
+
+// scriptedProcess is a mocked program that prints its output, then runs until end is called.
+type scriptedProcess struct {
+	*MockRunningProcess
+	release chan struct{}
+	// speak lets the program print its late chunk.
+	speak chan struct{}
+	once  sync.Once
+}
+
+func newScriptedProcess(exitCode int, output ...string) *scriptedProcess {
+	return newScriptedProcessWithLateOutput(exitCode, "", output...)
+}
+
+// newScriptedProcessWithLateOutput also prints late once speak is closed.
+func newScriptedProcessWithLateOutput(exitCode int, late string, output ...string) *scriptedProcess {
+	process := &scriptedProcess{MockRunningProcess: new(MockRunningProcess), release: make(chan struct{}), speak: make(chan struct{})}
+	for _, chunk := range output {
+		process.On("Read", mock.Anything).Run(func(args mock.Arguments) { copy(args.Get(0).([]byte), chunk) }).Return(len(chunk), nil).Once()
+	}
+	if late != "" {
+		process.On("Read", mock.Anything).Run(func(args mock.Arguments) {
+			<-process.speak
+			copy(args.Get(0).([]byte), late)
+		}).Return(len(late), nil).Once()
+	}
+	process.On("Read", mock.Anything).Run(func(mock.Arguments) { <-process.release }).Return(0, io.EOF).Maybe()
+	process.On("Wait").Run(func(mock.Arguments) { <-process.release }).Return(exitCode).Once()
+	process.On("Close").Return(nil).Maybe()
+	return process
+}
+
+// end makes the program finish.
+func (p *scriptedProcess) end() {
+	p.once.Do(func() { close(p.release) })
+}
+
+// endsOn makes the program finish when the signal arrives.
+func (p *scriptedProcess) endsOn(signal ProcessSignal) {
+	p.On("Signal", signal).Run(func(mock.Arguments) { p.end() }).Return(nil).Maybe()
+}
+
+type useCaseFixture struct {
+	useCase    *AgentUseCase
+	repository *MockAgentRepository
+	proxy      *MockProcessProxy
+	updates    chan Agent
+}
+
+// newFixture builds the use case on mocks; every Update is reported on fixture.updates.
+func newFixture(t *testing.T) *useCaseFixture {
+	t.Helper()
+	fixture := &useCaseFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy), updates: make(chan Agent, 10)}
+	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		fixture.updates <- *args.Get(1).(*Agent)
+	}).Return(nil).Maybe()
+	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, testGrace, 1024)
+	return fixture
+}
+
+func (f *useCaseFixture) expectCreate() {
+	f.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+}
+
+func (f *useCaseFixture) nextUpdate(t *testing.T) Agent {
+	t.Helper()
+	select {
+	case record := <-f.updates:
+		return record
+	case <-time.After(5 * time.Second):
+		t.Fatal("no record update")
+		return Agent{}
+	}
+}
+
+// startScripted starts an agent whose program is the given script and returns its dto.
+func (f *useCaseFixture) startScripted(t *testing.T, process IRunningProcess) AgentDto {
+	t.Helper()
+	f.expectCreate()
+	f.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+	dto, err := f.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep", Arguments: []string{"30"}})
+	require.NoError(t, err)
+	return dto
+}
+
+// watchUntilReplayed watches until the replay equals expected (the pump is asynchronous) and returns that watcher.
+func (f *useCaseFixture) watchUntilReplayed(t *testing.T, id, expected string) *WatchDomain {
+	t.Helper()
+	var found *WatchDomain
+	require.Eventually(t, func() bool {
+		replay, watcher, err := f.useCase.Watch(context.Background(), id)
+		if err == nil && string(replay) == expected {
+			found = watcher
+			return true
+		}
+		if err == nil {
+			watcher.Stop()
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond)
+	return found
+}
+
+func TestAgentUseCase_Start(t *testing.T) {
+	tests := []struct {
+		name          string
+		dto           StartAgentDto
+		proxyError    error
+		createError   error
+		expectedError error
+	}{
+		{name: "Success: agent starts running", dto: StartAgentDto{ProjectID: "p1", Name: "greeter", WorkingDirectory: "/work", Command: "echo", Arguments: []string{"hello"}}},
+		{name: "Fail: project is required", dto: StartAgentDto{Command: "echo"}, expectedError: ErrProjectRequired},
+		{name: "Fail: working directory missing", dto: StartAgentDto{ProjectID: "p1", Command: "echo"}, proxyError: ErrWorkingDirectoryMissing, expectedError: ErrWorkingDirectoryMissing},
+		{name: "Fail: program cannot start", dto: StartAgentDto{ProjectID: "p1", Command: "nope"}, proxyError: ErrCannotStart, expectedError: ErrCannotStart},
+		{name: "Fail: record cannot be stored", dto: StartAgentDto{ProjectID: "p1", Command: "echo"}, createError: errStorage, expectedError: errStorage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			process := newScriptedProcess(0)
+			if tt.proxyError != nil {
+				fixture.proxy.On("Start", mock.Anything).Return(nil, tt.proxyError)
+			} else if tt.dto.ProjectID != "" {
+				fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+			}
+			fixture.repository.On("Create", mock.Anything, mock.Anything).Return(tt.createError).Maybe()
+			process.On("Signal", ProcessSignalKill).Run(func(mock.Arguments) { process.end() }).Return(nil).Maybe()
+
+			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				if tt.createError != nil {
+					process.AssertCalled(t, "Signal", ProcessSignalKill)
+				} else {
+					fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, dto.ID, 12)
+			assert.Equal(t, "p1", dto.ProjectID)
+			assert.Equal(t, "greeter", dto.Name)
+			assert.Equal(t, "echo", dto.Command)
+			assert.Equal(t, []string{"hello"}, dto.Arguments)
+			assert.Equal(t, AgentStatusRunning, dto.Status)
+			fixture.repository.AssertCalled(t, "Create", mock.Anything, mock.MatchedBy(func(record *Agent) bool {
+				return record.ID == dto.ID && record.Status == "running"
+			}))
+			process.end()
+			fixture.nextUpdate(t)
+		})
+	}
+}
+
+func TestAgentUseCase_RecordsHowTheProgramEnded(t *testing.T) {
+	tests := []struct {
+		name           string
+		exitCode       int
+		expectedCode   int
+		expectedReason string
+	}{
+		{name: "Success: finished successfully", exitCode: 0, expectedCode: 0, expectedReason: "process_exited"},
+		{name: "Success: finished with a failure code", exitCode: 3, expectedCode: 3, expectedReason: "process_exited"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			process := newScriptedProcess(tt.exitCode)
+			dto := fixture.startScripted(t, process)
+
+			process.end()
+			record := fixture.nextUpdate(t)
+
+			assert.Equal(t, dto.ID, record.ID)
+			assert.Equal(t, "exited", record.Status)
+			require.NotNil(t, record.ExitCode)
+			assert.Equal(t, tt.expectedCode, *record.ExitCode)
+			assert.Equal(t, tt.expectedReason, record.ExitReason)
+			assert.NotNil(t, record.ExitedAt)
+		})
+	}
+}
+
+func TestAgentUseCase_ExitIsStillRecordedWhenTheStoreFails(t *testing.T) {
+	fixture := &useCaseFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy)}
+	updated := make(chan struct{})
+	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(mock.Arguments) { close(updated) }).Return(errStorage)
+	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, testGrace, 1024)
+	process := newScriptedProcess(0, "bye")
+	fixture.startScripted(t, process)
+
+	process.end()
+	<-updated
+
+	// The agent has ended anyway: input is refused as not running (after the live entry is gone).
+	assert.Eventually(t, func() bool {
+		fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{ID: "x"}, nil).Once()
+		return errors.Is(fixture.useCase.SendInput(context.Background(), "x", nil), ErrAgentNotRunning)
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestAgentUseCase_Stop(t *testing.T) {
+	tests := []struct {
+		name           string
+		endsOn         []ProcessSignal
+		exitCode       int
+		expectedKilled bool
+	}{
+		{name: "Success: polite request ends the agent", endsOn: []ProcessSignal{ProcessSignalTerminate}, exitCode: 143},
+		{name: "Success: forced after the grace period", endsOn: []ProcessSignal{ProcessSignalKill}, exitCode: 137, expectedKilled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			process := newScriptedProcess(tt.exitCode)
+			for _, signal := range tt.endsOn {
+				process.endsOn(signal)
+			}
+			process.On("Signal", ProcessSignalTerminate).Return(nil).Maybe()
+			dto := fixture.startScripted(t, process)
+			fixture.repository.On("FindByID", mock.Anything, dto.ID).Return(&Agent{ID: dto.ID, Status: "exited", ExitCode: &tt.exitCode, ExitReason: "stopped"}, nil)
+
+			stopped, err := fixture.useCase.Stop(context.Background(), dto.ID)
+
+			require.NoError(t, err)
+			assert.Equal(t, AgentStatusExited, stopped.Status)
+			require.NotNil(t, stopped.ExitCode)
+			assert.Equal(t, tt.exitCode, *stopped.ExitCode)
+			record := fixture.nextUpdate(t)
+			assert.Equal(t, "stopped", record.ExitReason)
+			process.AssertCalled(t, "Signal", ProcessSignalTerminate)
+			if tt.expectedKilled {
+				process.AssertCalled(t, "Signal", ProcessSignalKill)
+			} else {
+				process.AssertNotCalled(t, "Signal", ProcessSignalKill)
+			}
+		})
+	}
+}
+
+func TestAgentUseCase_Stop_ForcesWhenTheCallerGivesUp(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.useCase.stopGracePeriod = time.Hour
+	process := newScriptedProcess(137)
+	process.On("Signal", ProcessSignalTerminate).Return(nil)
+	process.endsOn(ProcessSignalKill)
+	dto := fixture.startScripted(t, process)
+	fixture.repository.On("FindByID", mock.Anything, dto.ID).Return(&Agent{ID: dto.ID, Status: "exited"}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := fixture.useCase.Stop(ctx, dto.ID)
+
+	require.NoError(t, err)
+	process.AssertCalled(t, "Signal", ProcessSignalKill)
+}
+
+func TestAgentUseCase_Stop_NotLive(t *testing.T) {
+	tests := []struct {
+		name          string
+		found         *Agent
+		findError     error
+		expectedError error
+	}{
+		{name: "Success: an exited agent is returned unchanged", found: &Agent{ID: "a1", Status: "exited", ExitCode: new(3)}},
+		{name: "Fail: unknown agent", findError: ErrAgentNotFound, expectedError: ErrAgentNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			fixture.repository.On("FindByID", mock.Anything, "a1").Return(tt.found, tt.findError)
+
+			dto, err := fixture.useCase.Stop(context.Background(), "a1")
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, AgentStatusExited, dto.Status)
+			assert.Equal(t, 3, *dto.ExitCode)
+			fixture.repository.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestAgentUseCase_StopAll(t *testing.T) {
+	fixture := newFixture(t)
+	first, second := newScriptedProcess(143), newScriptedProcess(143)
+	for _, process := range []*scriptedProcess{first, second} {
+		process.endsOn(ProcessSignalTerminate)
+		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+	}
+	firstDto := fixture.startScripted(t, first)
+	secondDto := fixture.startScripted(t, second)
+	fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
+
+	fixture.useCase.StopAll(context.Background())
+
+	first.AssertCalled(t, "Signal", ProcessSignalTerminate)
+	second.AssertCalled(t, "Signal", ProcessSignalTerminate)
+	assert.ElementsMatch(t, []string{firstDto.ID, secondDto.ID}, []string{fixture.nextUpdate(t).ID, fixture.nextUpdate(t).ID})
+}
+
+func TestAgentUseCase_SendInputAndResize(t *testing.T) {
+	size := TerminalSizeVo{Columns: 100, Rows: 30}
+	tests := []struct {
+		name          string
+		act           func(useCase *AgentUseCase, id string) error
+		expectedCall  string
+		expectedError error
+	}{
+		{name: "Success: keystrokes reach the program", act: func(u *AgentUseCase, id string) error { return u.SendInput(context.Background(), id, []byte("hi\n")) }, expectedCall: "Write"},
+		{name: "Success: resize reaches the program", act: func(u *AgentUseCase, id string) error { return u.Resize(context.Background(), id, size) }, expectedCall: "Resize"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			process := newScriptedProcess(0)
+			process.On("Write", []byte("hi\n")).Return(3, nil).Maybe()
+			process.On("Resize", size).Return(nil).Maybe()
+			dto := fixture.startScripted(t, process)
+
+			require.NoError(t, tt.act(fixture.useCase, dto.ID))
+
+			process.AssertCalled(t, tt.expectedCall, mock.Anything)
+			process.end()
+			fixture.nextUpdate(t)
+		})
+	}
+}
+
+func TestAgentUseCase_SendInputAndResize_NotLive(t *testing.T) {
+	size := TerminalSizeVo{Columns: 100, Rows: 30}
+	actions := map[string]func(useCase *AgentUseCase, id string) error{
+		"input":  func(u *AgentUseCase, id string) error { return u.SendInput(context.Background(), id, []byte("x")) },
+		"resize": func(u *AgentUseCase, id string) error { return u.Resize(context.Background(), id, size) },
+	}
+	tests := []struct {
+		name          string
+		found         *Agent
+		findError     error
+		expectedError error
+	}{
+		{name: "an exited agent is not running", found: &Agent{ID: "a1", Status: "exited"}, expectedError: ErrAgentNotRunning},
+		{name: "an unknown agent is not found", findError: ErrAgentNotFound, expectedError: ErrAgentNotFound},
+	}
+	for action, act := range actions {
+		for _, tt := range tests {
+			t.Run("Fail: "+action+" to "+tt.name, func(t *testing.T) {
+				fixture := newFixture(t)
+				fixture.repository.On("FindByID", mock.Anything, "a1").Return(tt.found, tt.findError)
+
+				assert.ErrorIs(t, act(fixture.useCase, "a1"), tt.expectedError)
+			})
+		}
+	}
+}
+
+func TestAgentUseCase_Watch(t *testing.T) {
+	t.Run("Success: replay of recent output, then live output, then the end", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0, "ready")
+		dto := fixture.startScripted(t, process)
+
+		watcher := fixture.watchUntilReplayed(t, dto.ID, "ready")
+		defer watcher.Stop()
+
+		process.end()
+		fixture.nextUpdate(t)
+		_, open := <-watcher.Output()
+		assert.False(t, open, "the watch ends when the agent exits")
+	})
+
+	t.Run("Success: an agent that exited during this life replays its output and ends", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0, "bye")
+		dto := fixture.startScripted(t, process)
+		fixture.watchUntilReplayed(t, dto.ID, "bye").Stop()
+		process.end()
+		fixture.nextUpdate(t)
+
+		watcher := fixture.watchUntilReplayed(t, dto.ID, "bye")
+		_, open := <-watcher.Output()
+		assert.False(t, open)
+	})
+
+	t.Run("Success: a recorded agent from before a restart has an empty replay and ends", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.repository.On("FindByID", mock.Anything, "old").Return(&Agent{ID: "old", Status: "exited"}, nil)
+
+		replay, watcher, err := fixture.useCase.Watch(context.Background(), "old")
+
+		require.NoError(t, err)
+		assert.Empty(t, replay)
+		_, open := <-watcher.Output()
+		assert.False(t, open)
+	})
+
+	t.Run("Fail: unknown agent", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.repository.On("FindByID", mock.Anything, "nope").Return(nil, ErrAgentNotFound)
+
+		_, _, err := fixture.useCase.Watch(context.Background(), "nope")
+
+		assert.ErrorIs(t, err, ErrAgentNotFound)
+	})
+}
+
+func TestAgentUseCase_ListAndGet(t *testing.T) {
+	fixture := newFixture(t)
+	records := []Agent{{ID: "a", ProjectID: "p1", Status: "running"}, {ID: "b", ProjectID: "p2", Status: "exited"}}
+	fixture.repository.On("FindAll", mock.Anything, "").Return(records, nil)
+	fixture.repository.On("FindAll", mock.Anything, "p9").Return([]Agent{}, nil)
+	fixture.repository.On("FindAll", mock.Anything, "broken").Return(nil, errStorage)
+	fixture.repository.On("FindByID", mock.Anything, "a").Return(&records[0], nil)
+	fixture.repository.On("FindByID", mock.Anything, "nope").Return(nil, ErrAgentNotFound)
+
+	all, err := fixture.useCase.List(context.Background(), "")
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	assert.Equal(t, "a", all[0].ID)
+	assert.Equal(t, AgentStatusExited, all[1].Status)
+
+	none, err := fixture.useCase.List(context.Background(), "p9")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+
+	_, err = fixture.useCase.List(context.Background(), "broken")
+	assert.ErrorIs(t, err, errStorage)
+
+	one, err := fixture.useCase.Get(context.Background(), "a")
+	require.NoError(t, err)
+	assert.Equal(t, "p1", one.ProjectID)
+
+	_, err = fixture.useCase.Get(context.Background(), "nope")
+	assert.ErrorIs(t, err, ErrAgentNotFound)
+}
+
+func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
+	tests := []struct {
+		name          string
+		active        []Agent
+		findError     error
+		updateError   error
+		expectedError error
+		expectedIDs   []string
+	}{
+		{name: "Success: active agents become interrupted", active: []Agent{{ID: "a", Status: "running"}, {ID: "b", Status: "starting"}}, expectedIDs: []string{"a", "b"}},
+		{name: "Success: nothing to recover", active: []Agent{}},
+		{name: "Fail: records cannot be read", findError: errStorage, expectedError: errStorage},
+		{name: "Fail: record cannot be saved", active: []Agent{{ID: "a", Status: "running"}}, updateError: errStorage, expectedError: errStorage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := new(MockAgentRepository)
+			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
+			var updated []Agent
+			repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+				updated = append(updated, *args.Get(1).(*Agent))
+			}).Return(tt.updateError).Maybe()
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), testGrace, 1024)
+
+			err := useCase.RecoverInterrupted(context.Background())
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			ids := make([]string, 0, len(updated))
+			for _, record := range updated {
+				ids = append(ids, record.ID)
+				assert.Equal(t, "exited", record.Status)
+				assert.Equal(t, "interrupted_by_restart", record.ExitReason)
+				assert.Nil(t, record.ExitCode)
+				assert.NotNil(t, record.ExitedAt)
+			}
+			assert.Equal(t, tt.expectedIDs, append([]string(nil), ids...))
+		})
+	}
+}

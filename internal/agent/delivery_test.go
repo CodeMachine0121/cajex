@@ -1,0 +1,277 @@
+package agent
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+)
+
+type deliveryFixture struct {
+	client     agentv1connect.AgentServiceClient
+	repository *MockAgentRepository
+	proxy      *MockProcessProxy
+	stopAll    func(context.Context)
+}
+
+func newDeliveryFixture(t *testing.T) *deliveryFixture {
+	t.Helper()
+	fixture := &deliveryFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy)}
+	fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+	mux := http.NewServeMux()
+	stopAll, err := Register(mux, Deps{AgentRepository: fixture.repository, ProcessProxy: fixture.proxy})
+	require.NoError(t, err)
+	fixture.stopAll = stopAll
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	fixture.client = agentv1connect.NewAgentServiceClient(server.Client(), server.URL)
+	return fixture
+}
+
+func TestRegister_RecoversInterruptedAgentsBeforeServing(t *testing.T) {
+	repository := new(MockAgentRepository)
+	repository.On("FindActive", mock.Anything).Return([]Agent{{ID: "a", Status: "running"}}, nil)
+	repository.On("Update", mock.Anything, mock.MatchedBy(func(record *Agent) bool {
+		return record.ID == "a" && record.Status == "exited" && record.ExitReason == "interrupted_by_restart"
+	})).Return(nil)
+
+	stopAll, err := Register(http.NewServeMux(), Deps{AgentRepository: repository, ProcessProxy: new(MockProcessProxy)})
+
+	require.NoError(t, err)
+	assert.NotNil(t, stopAll)
+	repository.AssertExpectations(t)
+}
+
+func TestRegister_FailsWhenRecordsCannotBeRecovered(t *testing.T) {
+	repository := new(MockAgentRepository)
+	repository.On("FindActive", mock.Anything).Return(nil, errStorage)
+
+	_, err := Register(http.NewServeMux(), Deps{AgentRepository: repository, ProcessProxy: new(MockProcessProxy)})
+
+	assert.ErrorIs(t, err, errStorage)
+}
+
+func TestHandler_ErrorsKeepTheirMeaning(t *testing.T) {
+	tests := []struct {
+		name         string
+		call         func(client agentv1connect.AgentServiceClient) error
+		expectedCode connect.Code
+		expectedText string
+	}{
+		{
+			name: "Fail: start without a project",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{Command: "echo"}))
+				return err
+			},
+			expectedCode: connect.CodeInvalidArgument, expectedText: "project is required",
+		},
+		{
+			name: "Fail: start with a zero terminal size",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{
+					ProjectId: "p1", Size: &agentv1.TerminalSize{Columns: 0, Rows: 24}}))
+				return err
+			},
+			expectedCode: connect.CodeInvalidArgument, expectedText: "invalid terminal size",
+		},
+		{
+			name: "Fail: resize without a size",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.ResizeAgent(context.Background(), connect.NewRequest(&agentv1.ResizeAgentRequest{AgentId: "a1"}))
+				return err
+			},
+			expectedCode: connect.CodeInvalidArgument, expectedText: "invalid terminal size",
+		},
+		{
+			name: "Fail: resize an exited agent",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.ResizeAgent(context.Background(), connect.NewRequest(&agentv1.ResizeAgentRequest{AgentId: "a1", Size: &agentv1.TerminalSize{Columns: 100, Rows: 30}}))
+				return err
+			},
+			expectedCode: connect.CodeFailedPrecondition, expectedText: "agent is not running",
+		},
+		{
+			name: "Fail: input to an exited agent",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.SendInput(context.Background(), connect.NewRequest(&agentv1.SendInputRequest{AgentId: "a1", Data: []byte("x")}))
+				return err
+			},
+			expectedCode: connect.CodeFailedPrecondition, expectedText: "agent is not running",
+		},
+		{
+			name: "Fail: look at an unknown agent",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.GetAgent(context.Background(), connect.NewRequest(&agentv1.GetAgentRequest{AgentId: "nope"}))
+				return err
+			},
+			expectedCode: connect.CodeNotFound, expectedText: "agent not found",
+		},
+		{
+			name: "Fail: stop an unknown agent",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: "nope"}))
+				return err
+			},
+			expectedCode: connect.CodeNotFound, expectedText: "agent not found",
+		},
+		{
+			name: "Fail: watch an unknown agent",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				stream, err := c.StreamOutput(context.Background(), connect.NewRequest(&agentv1.StreamOutputRequest{AgentId: "nope"}))
+				require.NoError(t, err)
+				for stream.Receive() {
+				}
+				return stream.Err()
+			},
+			expectedCode: connect.CodeNotFound, expectedText: "agent not found",
+		},
+		{
+			name: "Fail: program cannot start",
+			call: func(c agentv1connect.AgentServiceClient) error {
+				_, err := c.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Command: "nope"}))
+				return err
+			},
+			expectedCode: connect.CodeFailedPrecondition, expectedText: "cannot start",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newDeliveryFixture(t)
+			fixture.repository.On("FindByID", mock.Anything, "a1").Return(&Agent{ID: "a1", Status: "exited"}, nil)
+			fixture.repository.On("FindByID", mock.Anything, "nope").Return(nil, ErrAgentNotFound)
+			fixture.proxy.On("Start", mock.Anything).Return(nil, ErrCannotStart)
+
+			err := tt.call(fixture.client)
+
+			require.Error(t, err)
+			assert.Equal(t, tt.expectedCode, connect.CodeOf(err))
+			assert.Contains(t, err.Error(), tt.expectedText)
+		})
+	}
+}
+
+func TestHandler_ListFailsWhenRecordsCannotBeRead(t *testing.T) {
+	fixture := newDeliveryFixture(t)
+	fixture.repository.On("FindAll", mock.Anything, "").Return(nil, errStorage)
+
+	_, err := fixture.client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{}))
+
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+}
+
+func TestHandler_StartListGetAndStop(t *testing.T) {
+	fixture := newDeliveryFixture(t)
+	process := newScriptedProcess(143)
+	process.endsOn(ProcessSignalTerminate)
+	process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+	updated := make(chan Agent, 1)
+	fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { updated <- *args.Get(1).(*Agent) }).Return(nil)
+	fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool {
+		return spec.Command == "sleep" && spec.Environment["GREETING"] == "hi" && spec.Size == TerminalSizeVo{Columns: 120, Rows: 40} && spec.WorkingDirectory == "/work"
+	})).Return(process, nil)
+
+	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{
+		ProjectId: "p1", Name: "napper", WorkingDirectory: "/work", Command: "sleep", Args: []string{"30"},
+		Env: map[string]string{"GREETING": "hi"}, Size: &agentv1.TerminalSize{Columns: 120, Rows: 40},
+	}))
+	require.NoError(t, err)
+	agent := started.Msg.GetAgent()
+	assert.Len(t, agent.GetAgentId(), 12)
+	assert.Equal(t, "napper", agent.GetName())
+	assert.Equal(t, []string{"30"}, agent.GetArgs())
+	assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, agent.GetStatus())
+	assert.Nil(t, agent.ExitCode)
+	assert.Equal(t, int64(0), agent.GetExitedAtUnixMilli())
+	assert.Equal(t, agentv1.ExitReason_EXIT_REASON_UNSPECIFIED, agent.GetExitReason())
+
+	exitedCode := 143
+	exitedAt := time.UnixMilli(1700000000000)
+	exited := &Agent{ID: agent.GetAgentId(), ProjectID: "p1", Status: "exited", ExitCode: &exitedCode, ExitReason: "stopped", ExitedAt: &exitedAt}
+	fixture.repository.On("FindByID", mock.Anything, agent.GetAgentId()).Return(exited, nil)
+	fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{*exited}, nil)
+
+	stopped, err := fixture.client.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: agent.GetAgentId()}))
+	require.NoError(t, err)
+	assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, stopped.Msg.GetAgent().GetStatus())
+	assert.Equal(t, int32(143), stopped.Msg.GetAgent().GetExitCode())
+	assert.Equal(t, agentv1.ExitReason_EXIT_REASON_STOPPED, stopped.Msg.GetAgent().GetExitReason())
+	assert.Equal(t, int64(1700000000000), stopped.Msg.GetAgent().GetExitedAtUnixMilli())
+	<-updated
+
+	listed, err := fixture.client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: "p1"}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.GetAgents(), 1)
+	assert.Equal(t, agent.GetAgentId(), listed.Msg.GetAgents()[0].GetAgentId())
+
+	got, err := fixture.client.GetAgent(context.Background(), connect.NewRequest(&agentv1.GetAgentRequest{AgentId: agent.GetAgentId()}))
+	require.NoError(t, err)
+	assert.Equal(t, "p1", got.Msg.GetAgent().GetProjectId())
+}
+
+func TestHandler_InputAndResizeReachTheProgram(t *testing.T) {
+	fixture := newDeliveryFixture(t)
+	process := newScriptedProcess(0)
+	process.On("Write", []byte("hello\n")).Return(6, nil)
+	process.On("Resize", TerminalSizeVo{Columns: 100, Rows: 30}).Return(nil)
+	updated := make(chan struct{})
+	fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(mock.Arguments) { close(updated) }).Return(nil)
+	fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1"}))
+	require.NoError(t, err)
+	id := started.Msg.GetAgent().GetAgentId()
+
+	_, err = fixture.client.SendInput(context.Background(), connect.NewRequest(&agentv1.SendInputRequest{AgentId: id, Data: []byte("hello\n")}))
+	require.NoError(t, err)
+	_, err = fixture.client.ResizeAgent(context.Background(), connect.NewRequest(&agentv1.ResizeAgentRequest{AgentId: id, Size: &agentv1.TerminalSize{Columns: 100, Rows: 30}}))
+	require.NoError(t, err)
+
+	process.AssertExpectations(t)
+	process.end()
+	<-updated
+}
+
+func TestHandler_StreamOutputSendsReplayInChunksThenLiveOutput(t *testing.T) {
+	fixture := newDeliveryFixture(t)
+	process := newScriptedProcessWithLateOutput(0, "next", strings.Repeat("a", replayChunkBytes), strings.Repeat("b", 10))
+	updated := make(chan struct{})
+	fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(mock.Arguments) { close(updated) }).Return(nil)
+	fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1"}))
+	require.NoError(t, err)
+	id := started.Msg.GetAgent().GetAgentId()
+
+	// The pump is asynchronous: watch until the replay holds both printed chunks.
+	require.Eventually(t, func() bool {
+		stream, err := fixture.client.StreamOutput(context.Background(), connect.NewRequest(&agentv1.StreamOutputRequest{AgentId: id}))
+		require.NoError(t, err)
+		defer func() { _ = stream.Close() }()
+		return stream.Receive() && len(stream.Msg().GetData()) == replayChunkBytes && stream.Receive() && len(stream.Msg().GetData()) == 10
+	}, 5*time.Second, 10*time.Millisecond)
+
+	stream, err := fixture.client.StreamOutput(context.Background(), connect.NewRequest(&agentv1.StreamOutputRequest{AgentId: id}))
+	require.NoError(t, err)
+	require.True(t, stream.Receive())
+	require.True(t, stream.Receive())
+	close(process.speak)
+	require.True(t, stream.Receive())
+	assert.Equal(t, "next", string(stream.Msg().GetData()))
+
+	process.end()
+	<-updated
+	assert.False(t, stream.Receive(), "the stream ends when the agent exits")
+	assert.NoError(t, stream.Err())
+}

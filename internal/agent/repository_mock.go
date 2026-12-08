@@ -1,0 +1,88 @@
+package agent
+
+import (
+	"context"
+
+	"github.com/stretchr/testify/mock"
+)
+
+// MockAgentRepository is a testify mock of IAgentRepository.
+type MockAgentRepository struct {
+	mock.Mock
+}
+
+func (m *MockAgentRepository) Create(ctx context.Context, record *Agent) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockAgentRepository) Update(ctx context.Context, record *Agent) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockAgentRepository) FindByID(ctx context.Context, id string) (*Agent, error) {
+	args := m.Called(ctx, id)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*Agent), args.Error(1)
+}
+
+func (m *MockAgentRepository) FindAll(ctx context.Context, projectID string) ([]Agent, error) {
+	args := m.Called(ctx, projectID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]Agent), args.Error(1)
+}
+
+func (m *MockAgentRepository) FindActive(ctx context.Context) ([]Agent, error) {
+	args := m.Called(ctx)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]Agent), args.Error(1)
+}
+
+// MockProcessProxy is a testify mock of IProcessProxy.
+type MockProcessProxy struct {
+	mock.Mock
+}
+
+func (m *MockProcessProxy) Start(spec ProcessSpecDto) (IRunningProcess, error) {
+	args := m.Called(spec)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(IRunningProcess), args.Error(1)
+}
+
+// MockRunningProcess is a testify mock of IRunningProcess.
+type MockRunningProcess struct {
+	mock.Mock
+}
+
+func (m *MockRunningProcess) Read(p []byte) (int, error) {
+	args := m.Called(p)
+	return args.Int(0), args.Error(1)
+}
+
+func (m *MockRunningProcess) Write(p []byte) (int, error) {
+	args := m.Called(p)
+	return args.Int(0), args.Error(1)
+}
+
+func (m *MockRunningProcess) Resize(size TerminalSizeVo) error {
+	return m.Called(size).Error(0)
+}
+
+func (m *MockRunningProcess) Signal(signal ProcessSignal) error {
+	return m.Called(signal).Error(0)
+}
+
+func (m *MockRunningProcess) Wait() int {
+	return m.Called().Int(0)
+}
+
+func (m *MockRunningProcess) Close() error {
+	return m.Called().Error(0)
+}

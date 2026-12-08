@@ -1,0 +1,46 @@
+package agent
+
+import "context"
+
+// IAgentRepository stores agent records.
+type IAgentRepository interface {
+	Create(ctx context.Context, record *Agent) error
+	Update(ctx context.Context, record *Agent) error
+	// FindByID returns ErrAgentNotFound when the agent does not exist.
+	FindByID(ctx context.Context, id string) (*Agent, error)
+	// FindAll lists agents oldest first; an empty projectID lists every project.
+	FindAll(ctx context.Context, projectID string) ([]Agent, error)
+	// FindActive lists the agents recorded as starting or running.
+	FindActive(ctx context.Context) ([]Agent, error)
+}
+
+// ProcessSignal is a request to end or interrupt a process group.
+type ProcessSignal int
+
+const (
+	// ProcessSignalTerminate politely asks the process group to end.
+	ProcessSignalTerminate ProcessSignal = iota + 1
+	// ProcessSignalKill forces the process group to end.
+	ProcessSignalKill
+)
+
+// IProcessProxy starts programs in their own terminal and session.
+type IProcessProxy interface {
+	// Start returns ErrWorkingDirectoryMissing when the folder is missing and a wrapped ErrCannotStart for any other failure.
+	Start(spec ProcessSpecDto) (IRunningProcess, error)
+}
+
+// IRunningProcess is a started program with its terminal.
+type IRunningProcess interface {
+	// Read returns terminal output and io.EOF once the output is finished.
+	Read(p []byte) (int, error)
+	// Write sends keystrokes.
+	Write(p []byte) (int, error)
+	Resize(size TerminalSizeVo) error
+	// Signal reaches the whole process group.
+	Signal(signal ProcessSignal) error
+	// Wait blocks until the program ends and returns its exit code (128 + signal number when killed by a signal).
+	Wait() int
+	// Close releases the terminal and unblocks Read.
+	Close() error
+}
