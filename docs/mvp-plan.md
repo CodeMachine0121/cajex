@@ -49,7 +49,7 @@ F0 skeleton ──┬─▶ F1 project-context ──┐
 | Wave | Mode | Features | Why |
 |---|---|---|---|
 | 0 | Sequential, on `main` | F0 | Every feature touches `go.mod`, `main.go`, proto conventions and the AC harness; these must exist before anyone branches |
-| 1 | Parallel, 3 worktrees | F1, F2 + F4, F3 | Depend on each other only through consumer-side interfaces; F4 is small and rides with F2 |
+| 1 | Parallel, 3 worktrees | F1, F2, F3 | Depend on each other only through consumer-side interfaces. F4 moved into F5: it has no public entry point before F5 |
 | 2 | Parallel, 3 worktrees | F5, F7 + F9, F8 | Branch from `main` after all of Wave 1 has merged. F8 (TUI) moves up so a usable IDE exists as early as possible; it covers projects, agents, preview, attach and merge; message views arrive with F6 |
 | 3 | Sequential | F6 (+ TUI views for messages / freeze) | F6 changes F5's routing |
 | Dogfood | Cajex builds Cajex | Deferred list | Parallelism from here on runs through Cajex's own spawn + worktrees |
