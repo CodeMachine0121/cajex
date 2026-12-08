@@ -9,10 +9,10 @@ Plan: [mvp-plan.md](mvp-plan.md). Each feature: worktree `.worktrees/<slug>` on 
 | 1 | F1 project-context | done | [#2](https://github.com/CodeMachine0121/cajex/pull/2) |
 | 1 | F2 worktree-lifecycle | done | [#3](https://github.com/CodeMachine0121/cajex/pull/3) |
 | 1 | F3 agent-runtime | done | [#4](https://github.com/CodeMachine0121/cajex/pull/4) |
-| 2 | F5 orchestrator-mcp (+ F4 agent-token) | in progress | |
-| 2 | F7 merge + F9 attach-cli | in progress | |
-| 2 | F8 tui | in progress | |
-| 3 | F6 guardrails | pending | |
+| 2 | F5 orchestrator-mcp (+ F4 agent-token) | done | [#6](https://github.com/CodeMachine0121/cajex/pull/6) |
+| 2 | F7 merge + F9 attach-cli | done | [#5](https://github.com/CodeMachine0121/cajex/pull/5) |
+| 2 | F8 tui | done | [#7](https://github.com/CodeMachine0121/cajex/pull/7) |
+| 3 | F6 guardrails (+ TUI messages/freeze, real Claude end-to-end check) | in progress | |
 
 ## How to try it
 
