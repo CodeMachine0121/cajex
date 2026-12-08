@@ -309,8 +309,8 @@ Scenario: A command-line refusal ends unsuccessfully
     (Base Branch: given, else the caller's branch, else the repository's current branch) → the Sub-agent starts in it
     with Spawn Depth = caller's + 1 and Parent Agent = caller. If the Sub-agent cannot start, the new Worktree is
     removed again.
-  - Spawned agents run the spawn program (default Claude Code) with: the Developer's extra spawn options, then the
-    bridge set-up (Claude Code only), then the task as first message.
+  - Spawned agents run the spawn program (default Claude Code) with: the
+    bridge set-up (Claude Code only), then the Developer's extra spawn options, then the task as first message.
   - Inbox: unread messages for the reading agent within its project, oldest first; reading marks them read atomically.
   - Result Report: addressed to the Parent Agent, kind "result report", text includes the summary, the branch and the
     change counts (files changed, lines added, lines removed) of the Sub-agent's Worktree against the point where its
