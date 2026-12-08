@@ -80,14 +80,22 @@ func (r *runningProcess) Read(p []byte) (int, error) {
 	return count, err
 }
 
-// Write sends keystrokes to the program.
+// Write sends keystrokes to the program; a released terminal means the agent is no longer running.
 func (r *runningProcess) Write(p []byte) (int, error) {
-	return r.terminal.Write(p)
+	count, err := r.terminal.Write(p)
+	if errors.Is(err, os.ErrClosed) {
+		return count, agent.ErrAgentNotRunning
+	}
+	return count, err
 }
 
 // Resize changes the terminal size.
 func (r *runningProcess) Resize(size agent.TerminalSizeVo) error {
-	return creackpty.Setsize(r.terminal, &creackpty.Winsize{Cols: uint16(size.Columns), Rows: uint16(size.Rows)})
+	err := creackpty.Setsize(r.terminal, &creackpty.Winsize{Cols: uint16(size.Columns), Rows: uint16(size.Rows)})
+	if errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EBADF) {
+		return agent.ErrAgentNotRunning
+	}
+	return err
 }
 
 // Signal reaches the whole process group; a group that is already gone is not an error.

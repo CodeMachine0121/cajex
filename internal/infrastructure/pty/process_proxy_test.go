@@ -131,3 +131,16 @@ func TestRunningProcess_InputAndResize(t *testing.T) {
 	assert.Contains(t, output, "got-hello")
 	assert.Contains(t, output, "30 100")
 }
+
+func TestRunningProcess_ReleasedTerminalMeansNotRunning(t *testing.T) {
+	process, err := NewProcessProxy().Start(spec(t, "sh", "-c", "exit 0"))
+	require.NoError(t, err)
+	process.Wait()
+	require.NoError(t, process.Close())
+
+	_, writeErr := process.Write([]byte("x"))
+	resizeErr := process.Resize(agent.TerminalSizeVo{Columns: 100, Rows: 30})
+
+	assert.ErrorIs(t, writeErr, agent.ErrAgentNotRunning)
+	assert.ErrorIs(t, resizeErr, agent.ErrAgentNotRunning)
+}
