@@ -50,14 +50,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runInbox(args[1:], os.Stdin, stdout, stderr)
 	case "orchestrator":
 		return runOrchestrator(args[1:], stdout, stderr)
+	case "tui":
+		return runTui(args[1:], stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "cajex %s\n", version)
 		return 0
 	case "attach":
 		return runAttach(args[1:], os.Stdin, os.Stdout, stderr)
-	case "tui":
-		_, _ = fmt.Fprintf(stderr, "cajex %s: not implemented yet\n", command)
-		return 1
 	default:
 		_, _ = fmt.Fprintf(stderr, "cajex: unknown command %q\n\n%s", command, usage)
 		return 2

@@ -15,7 +15,7 @@ func TestRun(t *testing.T) {
 		expectedStdout string
 		expectedStderr []string
 	}{
-		{name: "tui is not implemented", args: []string{"tui"}, expectedCode: 1, expectedStderr: []string{"tui: not implemented yet"}},
+		{name: "tui with a bad flag is a usage error", args: []string{"tui", "--nope"}, expectedCode: 2, expectedStderr: []string{"nope"}},
 		{name: "attach without an agent shows its usage", args: []string{"attach"}, expectedCode: 2, expectedStderr: []string{"usage: cajex attach"}},
 		{name: "unknown command shows the command list", args: []string{"frobnicate"}, expectedCode: 2, expectedStderr: []string{"daemon", "tui", "attach", "mcp", "inbox", "orchestrator"}},
 		{name: "no command shows the command list", args: nil, expectedCode: 2, expectedStderr: []string{"daemon", "tui", "attach", "mcp"}},
