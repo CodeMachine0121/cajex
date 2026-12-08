@@ -1,0 +1,35 @@
+package domainerror
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestError(t *testing.T) {
+	sentinel := New(NotFound, "project not found")
+
+	tests := []struct {
+		name    string
+		err     error
+		matches bool
+	}{
+		{name: "sentinel matches itself", err: sentinel, matches: true},
+		{name: "wrapped sentinel still matches", err: fmt.Errorf("load: %w", sentinel), matches: true},
+		{name: "another error with the same text does not match", err: New(NotFound, "project not found"), matches: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.matches, errors.Is(tt.err, sentinel))
+		})
+	}
+
+	t.Run("carries kind and message", func(t *testing.T) {
+		var found *Error
+		assert.True(t, errors.As(fmt.Errorf("wrap: %w", sentinel), &found))
+		assert.Equal(t, NotFound, found.Kind)
+		assert.Equal(t, "project not found", found.Error())
+	})
+}

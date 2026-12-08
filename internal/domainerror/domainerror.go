@@ -1,0 +1,38 @@
+// Package domainerror holds the business-neutral error categories every feature's sentinel errors are built from.
+package domainerror
+
+// Kind is the category of a domain error.
+type Kind int
+
+const (
+	// InvalidArgument marks malformed input.
+	InvalidArgument Kind = iota + 1
+	// NotFound marks an unknown identifier.
+	NotFound
+	// AlreadyExists marks a uniqueness violation.
+	AlreadyExists
+	// FailedPrecondition marks valid input in the wrong state.
+	FailedPrecondition
+	// PermissionDenied marks access outside what the caller may touch.
+	PermissionDenied
+	// Unauthenticated marks a missing or bad credential.
+	Unauthenticated
+	// ResourceExhausted marks a limit that has been reached.
+	ResourceExhausted
+)
+
+// Error is a categorised business error. Compare sentinels with errors.Is.
+type Error struct {
+	Kind    Kind
+	message string
+}
+
+// New creates a sentinel error of the given kind.
+func New(kind Kind, message string) *Error {
+	return &Error{Kind: kind, message: message}
+}
+
+// Error returns the business message.
+func (e *Error) Error() string {
+	return e.message
+}
