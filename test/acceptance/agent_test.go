@@ -766,8 +766,6 @@ func TestAgent_US07_Records(t *testing.T) {
 
 // ---- US-08 -----------------------------------------------------------------------------------
 
-func cliEnv(d *Daemon) []string { return []string{"CAJEX_HOME=" + d.Home} }
-
 func TestAgent_US08_CommandLine(t *testing.T) {
 	t.Run("Starting an agent from the command line", func(t *testing.T) {
 		rig := newAgentRig(t)
