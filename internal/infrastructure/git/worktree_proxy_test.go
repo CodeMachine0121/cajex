@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -182,6 +183,305 @@ func TestWorktreeProxy_WorktreeLifecycle(t *testing.T) {
 		err := proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
 			RepositoryPath: repository, CheckoutPath: filepath.Join(repository, ".worktrees", "wt-3"), Branch: "cajex/carol", BaseBranch: "nope",
 		})
+
+		assert.Error(t, err)
+	})
+}
+
+// commitFile writes the file in dir and saves it as one change.
+func commitFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+	runGit(t, dir, "add", name)
+	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "add "+name)
+}
+
+func addWorktree(t *testing.T, proxy *WorktreeProxy, repository, name string) string {
+	t.Helper()
+	checkout := filepath.Join(repository, ".worktrees", name)
+	require.NoError(t, proxy.AddWorktree(context.Background(), worktree.AddWorktreeDto{
+		RepositoryPath: repository, CheckoutPath: checkout, Branch: "cajex/" + name, BaseBranch: "main",
+	}))
+	return checkout
+}
+
+func TestWorktreeProxy_MergeTree(t *testing.T) {
+	proxy := NewWorktreeProxy()
+	ctx := context.Background()
+
+	t.Run("a clean merge returns the tree and no conflicts", func(t *testing.T) {
+		repository := newRepository(t)
+		checkout := addWorktree(t, proxy, repository, "alice")
+		commitFile(t, checkout, "a.txt", "a\n")
+		commitFile(t, repository, "c.txt", "c\n")
+
+		merge, err := proxy.MergeTree(ctx, repository, "main", "cajex/alice")
+
+		require.NoError(t, err)
+		assert.False(t, merge.HasConflicts())
+		files := runGit(t, repository, "ls-tree", "--name-only", merge.TreeID())
+		assert.Equal(t, "a.txt\nc.txt\n", files)
+	})
+	t.Run("every conflicting file is listed and no ref moves", func(t *testing.T) {
+		repository := newRepository(t)
+		commitFile(t, repository, "one.txt", "base\n")
+		commitFile(t, repository, "two.txt", "base\n")
+		checkout := addWorktree(t, proxy, repository, "alice")
+		commitFile(t, checkout, "one.txt", "theirs\n")
+		commitFile(t, checkout, "two.txt", "theirs\n")
+		commitFile(t, repository, "one.txt", "mine\n")
+		commitFile(t, repository, "two.txt", "mine\n")
+		before := runGit(t, repository, "rev-parse", "main")
+
+		merge, err := proxy.MergeTree(ctx, repository, "main", "cajex/alice")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"one.txt", "two.txt"}, merge.ConflictingPaths())
+		assert.Equal(t, before, runGit(t, repository, "rev-parse", "main"))
+		assert.Empty(t, runGit(t, repository, "status", "--porcelain", "--untracked-files=no"))
+	})
+	t.Run("an unknown branch fails", func(t *testing.T) {
+		_, err := proxy.MergeTree(ctx, newRepository(t), "main", "nope")
+
+		assert.Error(t, err)
+	})
+}
+
+func TestWorktreeProxy_BranchTipAndCommit(t *testing.T) {
+	proxy := NewWorktreeProxy()
+	ctx := context.Background()
+	repository := newRepository(t)
+	checkout := addWorktree(t, proxy, repository, "alice")
+	commitFile(t, checkout, "a.txt", "a\n")
+
+	t.Run("the tip names the latest change and its tree", func(t *testing.T) {
+		tip, err := proxy.BranchTip(ctx, repository, "cajex/alice")
+
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace(runGit(t, repository, "rev-parse", "cajex/alice")), tip.CommitID())
+		assert.Equal(t, strings.TrimSpace(runGit(t, repository, "rev-parse", "cajex/alice^{tree}")), tip.TreeID())
+	})
+	t.Run("an unknown branch has no tip", func(t *testing.T) {
+		_, err := proxy.BranchTip(ctx, repository, "nope")
+
+		assert.Error(t, err)
+	})
+	t.Run("a change is written on top of the parent with the message", func(t *testing.T) {
+		mainTip, err := proxy.BranchTip(ctx, repository, "main")
+		require.NoError(t, err)
+		aliceTip, err := proxy.BranchTip(ctx, repository, "cajex/alice")
+		require.NoError(t, err)
+
+		commitID, err := proxy.CommitTree(ctx, worktree.CommitTreeDto{
+			RepositoryPath: repository, TreeID: aliceTip.TreeID(), ParentCommitID: mainTip.CommitID(), Message: "add a",
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, mainTip.CommitID(), strings.TrimSpace(runGit(t, repository, "log", "-1", "--format=%P", commitID)))
+		assert.Equal(t, "add a", strings.TrimSpace(runGit(t, repository, "log", "-1", "--format=%s", commitID)))
+	})
+	t.Run("a bad tree fails", func(t *testing.T) {
+		_, err := proxy.CommitTree(ctx, worktree.CommitTreeDto{RepositoryPath: repository, TreeID: "nope", ParentCommitID: "nope", Message: "x"})
+
+		assert.Error(t, err)
+	})
+}
+
+func TestWorktreeProxy_CheckoutOfBranch(t *testing.T) {
+	proxy := NewWorktreeProxy()
+	ctx := context.Background()
+
+	t.Run("the repository folder is found when the branch is open there", func(t *testing.T) {
+		repository := newRepository(t)
+
+		folder, found, err := proxy.CheckoutOfBranch(ctx, repository, "main")
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, repository, folder)
+	})
+	t.Run("another worktree is found when the branch was switched there", func(t *testing.T) {
+		repository := newRepository(t)
+		runGit(t, repository, "switch", "-c", "develop")
+		first := addWorktree(t, proxy, repository, "alice")
+		runGit(t, first, "switch", "main")
+		addWorktree(t, proxy, repository, "bob")
+
+		folder, found, err := proxy.CheckoutOfBranch(ctx, repository, "main")
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, first, folder)
+	})
+	t.Run("a branch open nowhere is not found", func(t *testing.T) {
+		repository := newRepository(t)
+		runGit(t, repository, "branch", "develop")
+
+		_, found, err := proxy.CheckoutOfBranch(ctx, repository, "develop")
+
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+	t.Run("a worktree whose folder is gone does not count", func(t *testing.T) {
+		repository := newRepository(t)
+		runGit(t, repository, "switch", "-c", "develop")
+		gone := addWorktree(t, proxy, repository, "alice")
+		runGit(t, gone, "switch", "main")
+		require.NoError(t, os.RemoveAll(gone))
+
+		_, found, err := proxy.CheckoutOfBranch(ctx, repository, "main")
+
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+	t.Run("a folder that is not a repository fails", func(t *testing.T) {
+		_, _, err := proxy.CheckoutOfBranch(ctx, t.TempDir(), "main")
+
+		assert.Error(t, err)
+	})
+}
+
+func TestWorktreeProxy_MovingTheBaseBranch(t *testing.T) {
+	proxy := NewWorktreeProxy()
+	ctx := context.Background()
+	// prepare cuts a worktree with one saved file and returns the repository, the base tip and the merged change.
+	prepare := func(t *testing.T) (repository string, tip worktree.BranchTipVo, merged string) {
+		repository = newRepository(t)
+		checkout := addWorktree(t, proxy, repository, "alice")
+		commitFile(t, checkout, "a.txt", "theirs\n")
+		merge, err := proxy.MergeTree(ctx, repository, "main", "cajex/alice")
+		require.NoError(t, err)
+		tip, err = proxy.BranchTip(ctx, repository, "main")
+		require.NoError(t, err)
+		merged, err = proxy.CommitTree(ctx, worktree.CommitTreeDto{RepositoryPath: repository, TreeID: merge.TreeID(), ParentCommitID: tip.CommitID(), Message: "merge"})
+		require.NoError(t, err)
+		return repository, tip, merged
+	}
+
+	t.Run("update moves the branch while it is unchanged", func(t *testing.T) {
+		repository, tip, merged := prepare(t)
+
+		require.NoError(t, proxy.UpdateBranch(ctx, repository, "main", merged, tip.CommitID()))
+
+		assert.Equal(t, merged, strings.TrimSpace(runGit(t, repository, "rev-parse", "main")))
+	})
+	t.Run("update is refused when the branch moved meanwhile", func(t *testing.T) {
+		repository, tip, merged := prepare(t)
+		commitFile(t, repository, "c.txt", "c\n")
+		moved := runGit(t, repository, "rev-parse", "main")
+
+		err := proxy.UpdateBranch(ctx, repository, "main", merged, tip.CommitID())
+
+		assert.ErrorIs(t, err, worktree.ErrBaseBranchMoved)
+		assert.Equal(t, moved, runGit(t, repository, "rev-parse", "main"))
+	})
+	t.Run("update fails for another reason", func(t *testing.T) {
+		assert.Error(t, proxy.UpdateBranch(ctx, t.TempDir(), "main", "a", "b"))
+	})
+	t.Run("fast-forward brings the files of an open folder along", func(t *testing.T) {
+		repository, _, merged := prepare(t)
+
+		require.NoError(t, proxy.FastForwardCheckout(ctx, repository, merged))
+
+		assert.FileExists(t, filepath.Join(repository, "a.txt"))
+		changed, err := proxy.HasUncommittedTrackedChanges(ctx, repository)
+		require.NoError(t, err)
+		assert.False(t, changed)
+	})
+	t.Run("fast-forward keeps an untracked file the merge does not touch", func(t *testing.T) {
+		repository, _, merged := prepare(t)
+		require.NoError(t, os.WriteFile(filepath.Join(repository, "notes.txt"), []byte("mine"), 0o644))
+
+		require.NoError(t, proxy.FastForwardCheckout(ctx, repository, merged))
+
+		assert.FileExists(t, filepath.Join(repository, "notes.txt"))
+	})
+	t.Run("fast-forward refuses to overwrite an untracked file", func(t *testing.T) {
+		repository, tip, merged := prepare(t)
+		require.NoError(t, os.WriteFile(filepath.Join(repository, "a.txt"), []byte("mine"), 0o644))
+
+		err := proxy.FastForwardCheckout(ctx, repository, merged)
+
+		assert.ErrorIs(t, err, worktree.ErrUntrackedFileWouldBeOverwritten)
+		assert.Equal(t, tip.CommitID(), strings.TrimSpace(runGit(t, repository, "rev-parse", "main")))
+		content, readErr := os.ReadFile(filepath.Join(repository, "a.txt"))
+		require.NoError(t, readErr)
+		assert.Equal(t, "mine", string(content))
+	})
+	t.Run("fast-forward refuses when the branch is no longer behind the change", func(t *testing.T) {
+		repository, _, merged := prepare(t)
+		commitFile(t, repository, "c.txt", "c\n")
+
+		err := proxy.FastForwardCheckout(ctx, repository, merged)
+
+		assert.ErrorIs(t, err, worktree.ErrBaseBranchMoved)
+	})
+	t.Run("fast-forward fails for another reason", func(t *testing.T) {
+		assert.Error(t, proxy.FastForwardCheckout(ctx, t.TempDir(), "abc"))
+	})
+	t.Run("an edit to a tracked file counts, an untracked file does not", func(t *testing.T) {
+		repository := newRepository(t)
+		commitFile(t, repository, "README", "x\n")
+		require.NoError(t, os.WriteFile(filepath.Join(repository, "notes.txt"), []byte("n"), 0o644))
+		clean, err := proxy.HasUncommittedTrackedChanges(ctx, repository)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(repository, "README"), []byte("y\n"), 0o644))
+		dirty, err := proxy.HasUncommittedTrackedChanges(ctx, repository)
+		require.NoError(t, err)
+
+		assert.False(t, clean)
+		assert.True(t, dirty)
+	})
+	t.Run("the tracked-change check fails outside a repository", func(t *testing.T) {
+		_, err := proxy.HasUncommittedTrackedChanges(ctx, t.TempDir())
+
+		assert.Error(t, err)
+	})
+}
+
+func TestWorktreeProxy_DiffStat(t *testing.T) {
+	proxy := NewWorktreeProxy()
+	ctx := context.Background()
+
+	t.Run("each file lists its added and removed lines and base work is left out", func(t *testing.T) {
+		repository := newRepository(t)
+		commitFile(t, repository, "README", "one\n")
+		checkout := addWorktree(t, proxy, repository, "alice")
+		commitFile(t, checkout, "a.txt", "1\n2\n3\n")
+		commitFile(t, checkout, "README", "uno\n")
+		commitFile(t, repository, "c.txt", "c\n")
+
+		changes, err := proxy.DiffStat(ctx, repository, "main", "cajex/alice")
+
+		require.NoError(t, err)
+		assert.Equal(t, []worktree.FileChangeDto{
+			{Path: "README", AddedLines: 1, RemovedLines: 1},
+			{Path: "a.txt", AddedLines: 3},
+		}, changes)
+	})
+	t.Run("a binary file counts as zero lines", func(t *testing.T) {
+		repository := newRepository(t)
+		checkout := addWorktree(t, proxy, repository, "alice")
+		require.NoError(t, os.WriteFile(filepath.Join(checkout, "blob.bin"), []byte{0, 1, 2, 0}, 0o644))
+		runGit(t, checkout, "add", "blob.bin")
+		runGit(t, checkout, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "blob")
+
+		changes, err := proxy.DiffStat(ctx, repository, "main", "cajex/alice")
+
+		require.NoError(t, err)
+		assert.Equal(t, []worktree.FileChangeDto{{Path: "blob.bin", Binary: true}}, changes)
+	})
+	t.Run("no saved work is an empty list", func(t *testing.T) {
+		repository := newRepository(t)
+		addWorktree(t, proxy, repository, "alice")
+
+		changes, err := proxy.DiffStat(ctx, repository, "main", "cajex/alice")
+
+		require.NoError(t, err)
+		assert.Empty(t, changes)
+	})
+	t.Run("an unknown branch fails", func(t *testing.T) {
+		_, err := proxy.DiffStat(ctx, newRepository(t), "main", "nope")
 
 		assert.Error(t, err)
 	})

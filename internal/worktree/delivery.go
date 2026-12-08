@@ -23,6 +23,32 @@ func (d WorktreeDto) ToProto() *worktreev1.Worktree {
 	}
 }
 
+var mergeOutcomes = map[MergeOutcome]worktreev1.MergeOutcome{
+	MergeOutcomeMerged:   worktreev1.MergeOutcome_MERGE_OUTCOME_MERGED,
+	MergeOutcomeConflict: worktreev1.MergeOutcome_MERGE_OUTCOME_CONFLICT,
+}
+
+// ToProto is the wire shape of the merge answer.
+func (d MergeResultDto) ToProto() *worktreev1.MergeWorktreeResponse {
+	return &worktreev1.MergeWorktreeResponse{
+		Outcome:          mergeOutcomes[d.Outcome],
+		BaseBranch:       d.BaseBranch,
+		MergedCommit:     d.MergedCommitID,
+		ConflictingPaths: d.ConflictingPaths,
+		Removed:          d.Removed,
+	}
+}
+
+// ToProto is the wire shape of the file change.
+func (d FileChangeDto) ToProto() *worktreev1.FileChange {
+	return &worktreev1.FileChange{
+		Path:         d.Path,
+		AddedLines:   int32(d.AddedLines),
+		RemovedLines: int32(d.RemovedLines),
+		Binary:       d.Binary,
+	}
+}
+
 // Deps is everything Register needs from the composition root.
 type Deps struct {
 	WorktreeRepository IWorktreeRepository
@@ -75,6 +101,32 @@ func (h *Handler) RemoveWorktree(ctx context.Context, request *connect.Request[w
 		return nil, err
 	}
 	return connect.NewResponse(&worktreev1.RemoveWorktreeResponse{}), nil
+}
+
+// MergeWorktree merges one worktree into its base branch.
+func (h *Handler) MergeWorktree(ctx context.Context, request *connect.Request[worktreev1.MergeWorktreeRequest]) (*connect.Response[worktreev1.MergeWorktreeResponse], error) {
+	result, err := h.useCase.Merge(ctx, MergeWorktreeDto{
+		WorktreeID: request.Msg.GetWorktreeId(),
+		Message:    request.Msg.GetMessage(),
+		Remove:     request.Msg.GetRemove(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(result.ToProto()), nil
+}
+
+// DiffWorktree summarises what one worktree changed.
+func (h *Handler) DiffWorktree(ctx context.Context, request *connect.Request[worktreev1.DiffWorktreeRequest]) (*connect.Response[worktreev1.DiffWorktreeResponse], error) {
+	changes, err := h.useCase.Diff(ctx, request.Msg.GetWorktreeId())
+	if err != nil {
+		return nil, err
+	}
+	files := make([]*worktreev1.FileChange, 0, len(changes))
+	for _, change := range changes {
+		files = append(files, change.ToProto())
+	}
+	return connect.NewResponse(&worktreev1.DiffWorktreeResponse{Files: files}), nil
 }
 
 // Register mounts the worktree service on the mux and returns the use case, so the composition root can hand it to the

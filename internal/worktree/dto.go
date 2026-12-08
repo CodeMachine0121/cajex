@@ -35,3 +35,45 @@ type AddWorktreeDto struct {
 type GarbageCollectionDto struct {
 	ForgottenCount int
 }
+
+// MergeWorktreeDto is what a caller gives to merge a worktree. Message may be empty; Remove drops the worktree after.
+type MergeWorktreeDto struct {
+	WorktreeID string
+	Message    string
+	Remove     bool
+}
+
+// MergeOutcome tells how a merge ended.
+type MergeOutcome int
+
+const (
+	// MergeOutcomeMerged means the base branch received the merged change.
+	MergeOutcomeMerged MergeOutcome = iota + 1
+	// MergeOutcomeConflict means nothing changed because files conflict.
+	MergeOutcomeConflict
+)
+
+// MergeResultDto is the answer of a merge.
+type MergeResultDto struct {
+	Outcome          MergeOutcome
+	BaseBranch       string
+	MergedCommitID   string
+	ConflictingPaths []string
+	Removed          bool
+}
+
+// CommitTreeDto is what the proxy needs to make one change from a tree on top of a parent change.
+type CommitTreeDto struct {
+	RepositoryPath string
+	TreeID         string
+	ParentCommitID string
+	Message        string
+}
+
+// FileChangeDto is one file of a diff summary. Binary files count as zero lines.
+type FileChangeDto struct {
+	Path         string
+	AddedLines   int
+	RemovedLines int
+	Binary       bool
+}

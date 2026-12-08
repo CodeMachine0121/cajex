@@ -32,4 +32,22 @@ type IWorktreeProxy interface {
 	// DeleteBranch deletes the branch; one that is already gone is not an error.
 	DeleteBranch(ctx context.Context, repositoryPath, branch string) error
 	Prune(ctx context.Context, repositoryPath string) error
+
+	// BranchTip returns the latest change of the branch and its tree.
+	BranchTip(ctx context.Context, repositoryPath, branch string) (BranchTipVo, error)
+	// MergeTree merges the branch into the base branch in memory; no ref, index or file is touched.
+	MergeTree(ctx context.Context, repositoryPath, baseBranch, branch string) (MergeTreeVo, error)
+	// CommitTree writes one change holding the tree on top of the parent; no ref points at it yet.
+	CommitTree(ctx context.Context, dto CommitTreeDto) (string, error)
+	// CheckoutOfBranch returns the folder where the branch is the current branch, if there is one.
+	CheckoutOfBranch(ctx context.Context, repositoryPath, branch string) (string, bool, error)
+	// HasUncommittedTrackedChanges ignores untracked files.
+	HasUncommittedTrackedChanges(ctx context.Context, checkoutPath string) (bool, error)
+	// FastForwardCheckout moves the folder's branch and files to the change, or returns
+	// ErrUntrackedFileWouldBeOverwritten / ErrBaseBranchMoved with nothing changed.
+	FastForwardCheckout(ctx context.Context, checkoutPath, commitID string) error
+	// UpdateBranch moves the branch only while it still points at oldCommitID, else ErrBaseBranchMoved.
+	UpdateBranch(ctx context.Context, repositoryPath, branch, newCommitID, oldCommitID string) error
+	// DiffStat lists the files the branch changed since it left the base branch.
+	DiffStat(ctx context.Context, repositoryPath, baseBranch, branch string) ([]FileChangeDto, error)
 }

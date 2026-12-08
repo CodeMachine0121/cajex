@@ -10,7 +10,10 @@ import (
 	"sync"
 )
 
-const worktreeIDPrefix = "wt-"
+const (
+	worktreeIDPrefix          = "wt-"
+	mergedCommitDisplayLength = 12
+)
 
 // WorktreeUseCase sequences worktree creation, listing, removal and clean-up. Work on one repository never overlaps.
 type WorktreeUseCase struct {
@@ -155,6 +158,11 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 			return ErrWorktreeHasUncommittedChanges
 		}
 	}
+	return u.removeLocked(ctx, domain)
+}
+
+// removeLocked removes the folder, branch and record; the caller holds the repository lock.
+func (u *WorktreeUseCase) removeLocked(ctx context.Context, domain WorktreeDomain) error {
 	if err := u.proxy.RemoveWorktree(ctx, domain.RepositoryPath(), domain.CheckoutPath()); err != nil {
 		return err
 	}
@@ -162,6 +170,106 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 		return err
 	}
 	return u.repository.Delete(ctx, domain.WorktreeID())
+}
+
+// Merge lands the worktree's saved work on its base branch as one change. A conflict is an answer, not a refusal:
+// nothing changes and the conflicting files come back.
+func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (MergeResultDto, error) {
+	record, err := u.repository.FindByID(ctx, dto.WorktreeID)
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	domain := record.ToDomain()
+	defer u.lock(domain.RepositoryPath())()
+
+	if u.proxy.PathExists(ctx, domain.CheckoutPath()) {
+		dirty, err := u.proxy.HasUncommittedChanges(ctx, domain.CheckoutPath())
+		if err != nil {
+			return MergeResultDto{}, err
+		}
+		if dirty {
+			return MergeResultDto{}, ErrWorktreeHasUncommittedChanges
+		}
+	}
+	baseExists, err := u.proxy.BranchExists(ctx, domain.RepositoryPath(), domain.BaseBranch())
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if !baseExists {
+		return MergeResultDto{}, ErrBaseBranchNotFound
+	}
+
+	merge, err := u.proxy.MergeTree(ctx, domain.RepositoryPath(), domain.BaseBranch(), domain.Branch())
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if merge.HasConflicts() {
+		return MergeResultDto{Outcome: MergeOutcomeConflict, BaseBranch: domain.BaseBranch(), ConflictingPaths: merge.ConflictingPaths()}, nil
+	}
+	tip, err := u.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if tip.AlreadyContains(merge) {
+		return MergeResultDto{}, ErrNothingToMerge
+	}
+	folder, open, err := u.proxy.CheckoutOfBranch(ctx, domain.RepositoryPath(), domain.BaseBranch())
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if open {
+		dirty, err := u.proxy.HasUncommittedTrackedChanges(ctx, folder)
+		if err != nil {
+			return MergeResultDto{}, err
+		}
+		if dirty {
+			return MergeResultDto{}, ErrBaseCheckoutHasUncommittedChanges.WithDetail(folder)
+		}
+	}
+
+	commitID, err := u.proxy.CommitTree(ctx, CommitTreeDto{
+		RepositoryPath: domain.RepositoryPath(),
+		TreeID:         merge.TreeID(),
+		ParentCommitID: tip.CommitID(),
+		Message:        domain.MergeMessage(dto.Message),
+	})
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if open {
+		err = u.proxy.FastForwardCheckout(ctx, folder, commitID)
+	} else {
+		err = u.proxy.UpdateBranch(ctx, domain.RepositoryPath(), domain.BaseBranch(), commitID, tip.CommitID())
+	}
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+
+	result := MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: domain.BaseBranch(), MergedCommitID: commitID}
+	if dto.Remove {
+		if err := u.removeLocked(ctx, domain); err != nil {
+			return result, errors.Join(ErrMergedButNotRemoved.WithDetail(commitID[:min(len(commitID), mergedCommitDisplayLength)]), err)
+		}
+		result.Removed = true
+	}
+	return result, nil
+}
+
+// Diff lists the files the worktree's branch changed since it left its base branch.
+func (u *WorktreeUseCase) Diff(ctx context.Context, worktreeID string) ([]FileChangeDto, error) {
+	record, err := u.repository.FindByID(ctx, worktreeID)
+	if err != nil {
+		return nil, err
+	}
+	domain := record.ToDomain()
+	baseExists, err := u.proxy.BranchExists(ctx, domain.RepositoryPath(), domain.BaseBranch())
+	if err != nil {
+		return nil, err
+	}
+	if !baseExists {
+		return nil, ErrBaseBranchNotFound
+	}
+	return u.proxy.DiffStat(ctx, domain.RepositoryPath(), domain.BaseBranch(), domain.Branch())
 }
 
 // CollectGarbage forgets every record whose folder is gone and tells git to prune what it still lists.

@@ -25,6 +25,7 @@ const (
 type Error struct {
 	Kind    Kind
 	message string
+	cause   *Error
 }
 
 // New creates a sentinel error of the given kind.
@@ -35,4 +36,17 @@ func New(kind Kind, message string) *Error {
 // Error returns the business message.
 func (e *Error) Error() string {
 	return e.message
+}
+
+// WithDetail returns a refusal of the same kind whose message adds the detail; errors.Is still matches the original.
+func (e *Error) WithDetail(detail string) *Error {
+	return &Error{Kind: e.Kind, message: e.message + ": " + detail, cause: e}
+}
+
+// Unwrap returns the sentinel this error was derived from, nil for a sentinel itself.
+func (e *Error) Unwrap() error {
+	if e.cause == nil {
+		return nil
+	}
+	return e.cause
 }

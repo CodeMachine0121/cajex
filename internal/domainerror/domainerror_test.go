@@ -33,3 +33,16 @@ func TestError(t *testing.T) {
 		assert.Equal(t, "project not found", found.Error())
 	})
 }
+
+func TestError_WithDetail(t *testing.T) {
+	sentinel := New(FailedPrecondition, "folder has uncommitted changes")
+
+	detailed := sentinel.WithDetail("/repo")
+
+	assert.Equal(t, "folder has uncommitted changes: /repo", detailed.Error())
+	assert.Equal(t, FailedPrecondition, detailed.Kind)
+	assert.ErrorIs(t, detailed, sentinel)
+	assert.ErrorIs(t, fmt.Errorf("wrap: %w", detailed), sentinel)
+	assert.NotErrorIs(t, sentinel, detailed)
+	assert.Nil(t, errors.Unwrap(sentinel))
+}

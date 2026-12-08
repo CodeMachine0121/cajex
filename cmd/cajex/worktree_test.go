@@ -31,6 +31,9 @@ func TestRunWorktree_UsageErrors(t *testing.T) {
 		{name: "create with too many positionals", args: []string{"create", "/repo", "alice", "extra"}},
 		{name: "list without a repository", args: []string{"list"}},
 		{name: "remove without an identifier", args: []string{"remove"}},
+		{name: "merge without an identifier", args: []string{"merge"}},
+		{name: "diff without an identifier", args: []string{"diff"}},
+		{name: "merge with too many positionals", args: []string{"merge", "wt-1", "wt-2"}},
 		{name: "unknown flag", args: []string{"list", "/repo", "--nope"}},
 	}
 	for _, tt := range tests {
@@ -41,7 +44,7 @@ func TestRunWorktree_UsageErrors(t *testing.T) {
 
 			assert.Equal(t, 2, code)
 			assert.Empty(t, stdout.String())
-			assert.True(t, strings.HasPrefix(stderr.String(), "usage: cajex worktree <create|list|remove>"))
+			assert.True(t, strings.HasPrefix(stderr.String(), "usage: cajex worktree <create|list|remove|merge|diff>"))
 		})
 	}
 }
@@ -52,6 +55,8 @@ func TestRunWorktree_NoDaemon(t *testing.T) {
 		{"create", "/repo", "alice", "--home", home},
 		{"list", "/repo", "--home", home},
 		{"remove", "wt-1", "--home", home},
+		{"merge", "wt-1", "--home", home},
+		{"diff", "wt-1", "--home", home},
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -134,5 +139,116 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 
 		assert.Equal(t, 1, code)
 		assert.Equal(t, "cajex worktree: worktree not found\n", errOut)
+	})
+
+	t.Run("diff of an unknown worktree shows the refusal", func(t *testing.T) {
+		code, _, errOut := run("diff", "wt-missing")
+
+		assert.Equal(t, 1, code)
+		assert.Equal(t, "cajex worktree: worktree not found\n", errOut)
+	})
+	t.Run("merge of an unknown worktree shows the refusal", func(t *testing.T) {
+		code, _, errOut := run("merge", "wt-missing")
+
+		assert.Equal(t, 1, code)
+		assert.Equal(t, "cajex worktree: worktree not found\n", errOut)
+	})
+}
+
+func TestRunWorktree_MergeAndDiffAgainstDaemon(t *testing.T) {
+	home := shortHome(t)
+	var daemonStderr lockedBuffer
+	exit := make(chan int, 1)
+	go func() {
+		exit <- runDaemon([]string{"--home", home, "--database", "file::memory:", "--background-jobs", "off"}, &daemonStderr)
+	}()
+	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	t.Cleanup(func() {
+		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+		assert.Equal(t, 0, <-exit)
+	})
+
+	repository, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	gitIn(t, repository, "init", "-b", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(repository, "shared.txt"), []byte("base\n"), 0o644))
+	gitIn(t, repository, "add", "shared.txt")
+	gitIn(t, repository, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "initial")
+
+	run := func(args ...string) (int, string, string) {
+		var out, errOut bytes.Buffer
+		code := runWorktree(append(args, "--home", home), &out, &errOut)
+		return code, out.String(), errOut.String()
+	}
+	newWorktree := func(t *testing.T, owner string) (identifier, folder string) {
+		code, out, errOut := run("create", repository, owner)
+		require.Equal(t, 0, code, errOut)
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		return strings.TrimPrefix(lines[0], "worktree "), strings.TrimPrefix(lines[1], "folder ")
+	}
+	save := func(t *testing.T, folder, name, content string) {
+		require.NoError(t, os.WriteFile(filepath.Join(folder, name), []byte(content), 0o644))
+		gitIn(t, folder, "add", name)
+		gitIn(t, folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "add "+name)
+	}
+
+	t.Run("diff prints a line per file and the totals", func(t *testing.T) {
+		identifier, folder := newWorktree(t, "Diffy")
+		save(t, folder, "a.txt", "1\n2\n3\n")
+
+		code, out, _ := run("diff", identifier)
+
+		assert.Equal(t, 0, code)
+		assert.Equal(t, "3\t0\ta.txt\n1 file changed, 3 insertions(+), 0 deletions(-)\n", out)
+	})
+	t.Run("diff of a worktree without saved work prints nothing", func(t *testing.T) {
+		identifier, _ := newWorktree(t, "Idle")
+
+		code, out, _ := run("diff", identifier)
+
+		assert.Equal(t, 0, code)
+		assert.Empty(t, out)
+	})
+	t.Run("diff marks a binary file and uses the singular", func(t *testing.T) {
+		identifier, folder := newWorktree(t, "Binary")
+		save(t, folder, "blob.bin", "\x00\x01")
+		save(t, folder, "one.txt", "x\n")
+
+		_, out, _ := run("diff", identifier)
+
+		assert.Equal(t, "-\t-\tblob.bin\n1\t0\tone.txt\n2 files changed, 1 insertion(+), 0 deletions(-)\n", out)
+	})
+	t.Run("merge reports the merged change and can remove the worktree", func(t *testing.T) {
+		identifier, folder := newWorktree(t, "Merger")
+		save(t, folder, "m.txt", "m\n")
+
+		code, out, errOut := run("merge", identifier, "--message", "add m", "--remove")
+
+		assert.Equal(t, 0, code, errOut)
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		require.Len(t, lines, 2)
+		assert.Regexp(t, "^merged "+identifier+" into main as [0-9a-f]{12}$", lines[0])
+		assert.Equal(t, "removed "+identifier, lines[1])
+		_, statErr := os.Stat(folder)
+		assert.True(t, os.IsNotExist(statErr))
+	})
+	t.Run("merge refuses when there is nothing new", func(t *testing.T) {
+		identifier, _ := newWorktree(t, "Nothing")
+
+		code, out, errOut := run("merge", identifier)
+
+		assert.Equal(t, 1, code)
+		assert.Empty(t, out)
+		assert.Equal(t, "cajex worktree: nothing to merge\n", errOut)
+	})
+	t.Run("merge lists the conflicting files and exits unsuccessfully", func(t *testing.T) {
+		identifier, folder := newWorktree(t, "Clash")
+		save(t, folder, "shared.txt", "theirs\n")
+		save(t, repository, "shared.txt", "mine\n")
+
+		code, out, _ := run("merge", identifier)
+
+		assert.Equal(t, 1, code)
+		assert.Equal(t, "conflict: nothing was merged\nshared.txt\n", out)
 	})
 }
