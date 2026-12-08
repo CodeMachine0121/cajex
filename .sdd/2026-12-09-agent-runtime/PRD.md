@@ -270,6 +270,13 @@ Scenario: A Daemon that is asked to stop stops its agents first
   When the Daemon is asked to stop
   Then the agent's program is no longer running
   And after the Daemon starts again the agent is listed as exited
+
+Scenario: A Daemon that is stopping refuses new agents
+  Given a Daemon with an agent that ignores the polite request to end
+  And the Daemon has been asked to stop and is still stopping that agent
+  When the Developer starts another agent
+  Then the start is refused with "daemon is stopping"
+  And no program is left running after the Daemon has exited
 ```
 
 ### US-08 — Try agents by hand from the command line [P1]
@@ -321,6 +328,10 @@ Scenario: Starting without a project or folder is a usage error
   - Exit code: the program's own code; ended by a signal → 128 + signal number (polite request 143, forced 137).
     Interrupted by a Daemon restart → no exit code, reason "interrupted by restart".
   - Stop: polite request to the agent's whole process group; forced after 5 seconds. Stopping an exited agent is a no-op.
+  - An agent counts as **stopped** only when the Developer's (or the Daemon's) stop reached it while its program was
+    still running; a program that already ended on its own keeps "ended by itself" even if a stop arrives just after.
+  - Once the Daemon is asked to stop, it refuses new agents ("daemon is stopping") and stops every agent it owns,
+    including one whose start was in progress.
   - Recent output: at most 2 MiB per agent, newest kept; in memory only.
   - Watchers: replay recent output, then live output, until the agent exits or the watcher leaves. A watcher that cannot
     keep up is disconnected. Watchers never keep an agent alive and their leaving never stops it.

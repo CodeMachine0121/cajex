@@ -152,6 +152,7 @@ Kept scrollbacks of exited agents are bounded by the same 2 MiB each; this memor
 | `ErrAgentNotFound` | `NotFound` | `agent not found` |
 | `ErrAgentNotRunning` | `FailedPrecondition` | `agent is not running` |
 | `ErrWatcherTooSlow` | `ResourceExhausted` | `watcher fell behind and was disconnected` |
+| `ErrDaemonStopping` | `FailedPrecondition` | `daemon is stopping` (round-1 fix: `StopAll` sets a closing flag under the use-case mutex; `Start` checks it when registering the live agent and kills an in-flight start) |
 
 Note: check how `rpcerror` treats wrapped domain errors — it must use `errors.As`, so wrapped sentinels keep their kind.
 
@@ -303,6 +304,7 @@ flowchart TD
 | Looking at one agent / unknown agent | `Get` | AC |
 | An exited agent is remembered after a restart | `sqlite.AgentRepository` | AC file DB + `Stop`/restart |
 | A running agent of a crashed Daemon is shown as interrupted | `RecoverInterrupted` | AC `Kill` + restart |
+| A Daemon that is stopping refuses new agents | closing flag, `ErrDaemonStopping` | AC: trap-TERM agent, SIGTERM daemon, `StartAgent` → `failed_precondition` "daemon is stopping" |
 | A Daemon that is asked to stop stops its agents first | stop hooks → `StopAll` | AC: agent prints `$$`; after daemon `Stop`, pid gone; after restart listed exited |
 | CLI start / list / logs / stop | `runAgent` | AC `RunCLI` with `CAJEX_HOME` |
 | Agent commands without a Daemon | `runAgent` unreachable mapping | AC: exit 1, stderr `cannot reach the daemon` |
