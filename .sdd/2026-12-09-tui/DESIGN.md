@@ -117,3 +117,31 @@ flow `starting a new coding agent task`.
 | text-muted | `#64748b` | muted, borders of unfocused panes, `EXIT`, hints |
 
 No background colours are painted (the user's terminal background stays); Lip Gloss degrades colours automatically.
+
+## 6. Guardrails additions (F6)
+
+Spec section 06 asks for a "⌘ + ." emergency brake; terminals cannot send ⌘, so the kill switch is `F` (shift+f).
+
+```
+┌ Projects ───────┐┌ Agents · alpha ─────────────┐┌ Messages · alpha · 3 ────────────────┐
+│● alpha   ‖ !  2 ││ FROZEN architect            ││12:01:07 architect → worker-auth       │
+│○ beta        0  ││  └ FROZEN worker-auth       ││  use JWT                              │
+│● gamma       1  ││  └ QUEUE  tester        #1  ││12:03:40 worker-auth → architect report│
+│                 ││                              ││  login done · 1 file, +3 −0           │
+└─────────────────┘└──────────────────────────────┘└───────────────────────────────────────┘
+ ● daemon online · 3 projects │ ! rate limit hit in alpha (2 refused) · c clear   f freeze · F freeze all · v messages
+```
+
+- Agent badges: `QUEUE` amber with `#<position>` right-aligned muted (where the exit code goes); `FROZEN` cyan.
+- Project Rail: before the live count, `‖` cyan when the project is frozen, `!` rose when it carries a rate-limit warning.
+- Status bar: while any project carries a warning, a rose `! rate limit hit in <project> (<n> refused) · c clear`
+  replaces the middle message area whenever no fresher action message is shown (it is not cleared after 5 s). With
+  several flagged projects: `! rate limit hit in <first> and <k> more`.
+- Right pane: `v` toggles **Preview ⇄ Messages** of the selected project. Title `Messages · <project> · <count>`.
+  Each message: muted `HH:MM:SS` (local time), `sender → recipient`, a muted `report` tag for result reports, then the
+  text indented two spaces (wrapped to the pane, all lines). Oldest at the top, scrolled so the newest is visible.
+  Empty: `No messages`. Viewing never marks messages read.
+- Keys added to §3: `f` freeze / thaw selected project, `F` freeze all projects, `v` messages view, `c` clear the
+  selected project's rate-limit warning. Thaw all is in the palette ("Thaw all projects").
+- Status messages: `✓ froze <name>` / `✓ thawed <name>` / `✓ froze all projects` / `✓ thawed all projects` /
+  `✓ cleared warning of <name>`; a refusal is the usual rose `✗ <daemon reason>`.
