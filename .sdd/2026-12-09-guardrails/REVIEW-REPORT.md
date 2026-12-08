@@ -52,6 +52,50 @@ running on a normal stop.
 
 ---
 
+## Round 2 — PASS
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (review-agent) — fresh context: yes for the code (this session wrote no code)
+- Reviewed: `2299481..0cf5f7b` (fix commits 0172292, 5783c14, 501b331, dd749fe; 0cf5f7b is AC-REPORT only) · working
+  tree clean apart from untracked `.sdd/` files
+- Files reviewed: 15 (ignored: 4 — `.sdd/**`)
+- Scanners: none installed; built-in secret checks only (round 1 scan, 0 hits; no new dependency added) · KEV data: 2026-12-09
+- Ceiling: no SAST / dependency scanner installed. Corroboration on 0cf5f7b: `go vet ./...` clean,
+  `go test -race -count=1 ./...` green, `go test -tags acceptance -count=1 ./test/acceptance/...` green (79 s)
+- Actively exploited (KEV), anywhere in the repo: none
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Nit | | internal/agent/usecase.go:236-240 | Cap 2, agent A's program exits; the waiter now frees A's place at once (good for NFR-1) but A stays in `running` with status `running` until the drain ends (≤ 2 s). In that window `ListAgents` shows three running agents in a cap-2 project, and a `freeze` sends SIGSTOP to A's dead group (ESRCH, ignored), records A as `frozen` and counts it in `agent_count`; the waiter then overwrites A as `exited`. Display/count only; no process or file is left behind. | open |
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open (Important, security) | fixed | `cmd/cajex/messages.go:85-101` runs body through `TerminalTextSanitizer.Sanitize` and names/ids through `SanitizeLine` (`internal/utilities/terminaltext/sanitizer.go`: `ansi.Strip` then drops every `unicode.IsControl` rune, which includes C1 such as U+009B). `messages_test.go:122-137` feeds CSI erase, OSC 52, `\r` and a newline in a name and asserts no ESC/CR remain. The TUI now uses the same sanitizer (`tui/dto.go:80-83`), so both Developer-facing surfaces share one rule. |
+| R1-2 | open (Nit) | fixed | `orchestrator/usecase.go:60-62` refuses a frozen project via `IsProjectFrozen` before `worktrees.Create`; `usecase_test.go:602` asserts `Create` is not called; a freeze after the check still cleans up. |
+| R1-3 | open (Nit) | fixed | `usecase.go:134-141` calls `rate.Withdraw(project, sentAt)` when `messages.Create` fails; `domain_test.go:501`, `usecase_test.go:765`. Residue: a doomed insert briefly holds a slot (concurrent sender could be refused in that instant) — accepted, not reported. |
+| R1-4 | open (Nit) | fixed | waiter releases the place and starts the line right after `process.Wait()` (`agent/usecase.go:236-240`); `guardrails_test.go:593`. Side effect recorded as R2-1. |
+| R1-5 | open (Nit) | fixed | `Stop` on an agent that left the line at that moment polls (5 ms) until it is live, then stops it, or returns it when its start failed; bounded by the grace period and ctx (`agent/usecase.go:373-389`); `guardrails_test.go:612`. |
+| R1-6 | open (Nit) | fixed | `launch` releases the launch files on every error after `Prepare` (deferred on the named `err`; the inner `if err := save(...)` returns explicitly, so the named result is set) — `agent/usecase.go:162-174`; `guardrails_test.go:548`. |
+| R1-7 | open (Nit) | fixed | `Start` refuses to enqueue once `stopping` is set (`agent/usecase.go:120-124`); `guardrails_test.go:646`. |
+| R1-8 | open (Nit) | fixed | `MessageRateDomain.window` inlined into `Allow`; `stopWaiting` inlined into `Stop`. |
+| R1-9 | recorded (Pre-existing) | recorded | unchanged trust model. |
+| E2E bug 1 | — | fixed | waiter removes launch files before `close(live.done)` (`agent/usecase.go:262-265`), so `Stop`/`StopAll` return only after the files are gone; `guardrails_test.go:499` covers Stop and StopAll. |
+| E2E bug 2 | — | fixed | `sqlite/store.go:19-25` GORM logger at Warn with `IgnoreRecordNotFoundError`; real failures and slow queries still logged (`store_test.go`). Not-found is still returned to callers as `gorm.ErrRecordNotFound`. |
+
+Fail conditions re-checked on the fix diff: `internal/utilities/terminaltext` is a stateless, domain-free text tool (fits
+the `utilities/` threshold in code-style.md); `orchestrator` → `agent` import already existed (`agent.ErrProjectFrozen`
+is a feature error, not infrastructure); mocks only call `m.Called`; no new listener, SQL string or secret in logs.
+
+### Spec gaps
+
+- none new (round-1 status-bar wording gap closed by 0172292; BR-1 order now matches the PRD).
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -64,7 +108,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: R1-1
-- Security findings, all rounds: 1 found · 0 fixed · 0 dismissed (plus 1 pre-existing recorded)
+- Current verdict: PASS (round 2 of max 3)
+- Open Important: none
+- Security findings, all rounds: 1 found · 1 fixed · 0 dismissed (plus 1 pre-existing recorded)
 - Pre-existing recorded: 1
+- Open Nit: R2-1
