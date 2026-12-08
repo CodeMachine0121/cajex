@@ -56,7 +56,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 	}
 	for _, listed := range listedAgents.Msg.GetAgents() {
 		agent := AgentDto{
-			AgentID: listed.GetAgentId(), ProjectID: listed.GetProjectId(), Name: listed.GetName(),
+			AgentID: listed.GetAgentId(), ProjectID: listed.GetProjectId(), ParentAgentID: listed.GetParentAgentId(), Name: listed.GetName(),
 			Status: agentStatuses[listed.GetStatus()], CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
 		}
 		if listed.ExitCode != nil {

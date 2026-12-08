@@ -96,7 +96,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{Agents: []*agentv1.Agent{
 		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, CreatedAtUnixMilli: 20},
 		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10},
-		{AgentId: "c", ProjectId: "p1", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
+		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
 	}})
 	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{WorktreeId: "wt-1", Branch: "cajex/x"}}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
@@ -179,6 +179,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			require.NotNil(t, snapshot.Agents[0].ExitCode)
 			assert.Equal(t, 3, *snapshot.Agents[0].ExitCode)
 			assert.Nil(t, snapshot.Agents[1].ExitCode)
+			assert.Equal(t, []string{"", "", "b"}, []string{snapshot.Agents[0].ParentAgentID, snapshot.Agents[1].ParentAgentID, snapshot.Agents[2].ParentAgentID})
 			assert.Equal(t, tt.expectedWts, snapshot.Worktrees)
 		})
 	}
