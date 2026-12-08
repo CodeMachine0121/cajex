@@ -30,6 +30,9 @@
 | Inbox | `Inbox` | Inbox | Per-agent queue of unread messages, pulled by the agent via `cajex_read_inbox`. | Archeology |
 | Result Report | `Report` | Merge Ready | A sub-agent's declaration that its task is finished, with change summary and diff stats, addressed to its parent. | Archeology |
 | Scrollback | `Scrollback` | — | Ring buffer of an agent's recent terminal output kept by the daemon so clients can attach late. | Archeology |
+| Watcher | `WatchDomain` | — | A client following an agent's output: it first receives the scrollback, then live output, until the agent exits or it leaves. Many watchers per agent; watchers never keep an agent alive. A watcher that falls behind is disconnected. | Archeology |
+| Exit Code | `exit_code` | Exit | How an exited agent's program ended: its own code, or 128 + signal number when ended by a signal (stop: 143, forced: 137). Absent when interrupted by restart. | Archeology |
+| Exit Reason | `ExitReason` | — | Why an agent is exited: `process_exited` (ended by itself), `stopped` (the Developer stopped it), `interrupted_by_restart` (the Daemon that owned it went away). | Archeology |
 | Daemon | `cajex daemon` | Daemon | The local control plane process; owns all project contexts, agents and worktrees. | Archeology |
 | Spawn Queue | `SpawnQueue` | Queued | Per-project FIFO of spawn requests waiting because the project hit its concurrency cap. | Archeology |
 | Cajex Home | `HomeDomain` (`--home` > `CAJEX_HOME` > `~/.cajex`) | Home | The owner-only folder holding one Daemon's socket, lock and record store. At most one Daemon runs per Cajex Home. | Archeology |
@@ -59,7 +62,8 @@
 | Remove a worktree (GC) | `RemoveWorktree` | Merge done or agent closed | Worktree + temp branch deleted | |
 | Create a worktree | `WorktreeService.CreateWorktree` / `cajex worktree create` | User or (later) spawn | New branch `cajex/<slug>` + checkout from the Base Branch | Refused if the branch exists |
 | List worktrees | `WorktreeService.ListWorktrees` / `cajex worktree list` | User / TUI | Read-only, per repository, oldest first | |
-| Stop an agent | `StopAgent` | User | Process group terminated | |
+| Stop an agent | `StopAgent` | User | Process group terminated | Polite request, forced after 5 s; no-op on an exited agent |
+| Watch an agent | `StreamOutput` | Client / `cajex agent logs` | Scrollback replay then live output | Read-only |
 | Kill switch | `FreezeProject` / `FreezeAll` | User hotkey | All agent process groups `SIGSTOP`ped, state preserved | |
 
 ---

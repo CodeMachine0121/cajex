@@ -1,0 +1,236 @@
+package agent
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestNewTerminalSizeVo(t *testing.T) {
+	tests := []struct {
+		name          string
+		columns, rows uint32
+		expectedError error
+	}{
+		{name: "Success: ordinary size", columns: 120, rows: 40},
+		{name: "Success: smallest size", columns: 1, rows: 1},
+		{name: "Success: largest size", columns: 1000, rows: 1000},
+		{name: "Fail: zero columns", columns: 0, rows: 24, expectedError: ErrInvalidTerminalSize},
+		{name: "Fail: zero rows", columns: 100, rows: 0, expectedError: ErrInvalidTerminalSize},
+		{name: "Fail: too many columns", columns: 1001, rows: 24, expectedError: ErrInvalidTerminalSize},
+		{name: "Fail: too many rows", columns: 80, rows: 1001, expectedError: ErrInvalidTerminalSize},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			size, err := NewTerminalSizeVo(tt.columns, tt.rows)
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, TerminalSizeVo{Columns: tt.columns, Rows: tt.rows}, size)
+		})
+	}
+}
+
+func TestNewAgentDomain(t *testing.T) {
+	chosenSize := TerminalSizeVo{Columns: 120, Rows: 40}
+	tests := []struct {
+		name             string
+		dto              StartAgentDto
+		expectedError    error
+		expectedName     string
+		expectedCommand  string
+		expectedSize     TerminalSizeVo
+		expectedArgument []string
+	}{
+		{
+			name:            "Success: details are kept",
+			dto:             StartAgentDto{ProjectID: "p1", Name: "greeter", WorkingDirectory: "/work", Command: "echo", Arguments: []string{"hello"}, Size: &chosenSize},
+			expectedName:    "greeter",
+			expectedCommand: "echo", expectedSize: chosenSize, expectedArgument: []string{"hello"},
+		},
+		{
+			name:         "Success: name defaults to the program name",
+			dto:          StartAgentDto{ProjectID: "p1", Command: "/usr/bin/sleep", Arguments: []string{"30"}},
+			expectedName: "sleep", expectedCommand: "/usr/bin/sleep", expectedSize: DefaultTerminalSize, expectedArgument: []string{"30"},
+		},
+		{
+			name:         "Success: program defaults to the Claude Code agent",
+			dto:          StartAgentDto{ProjectID: "p1"},
+			expectedName: "claude", expectedCommand: "claude", expectedSize: DefaultTerminalSize,
+		},
+		{name: "Fail: project is required", dto: StartAgentDto{Command: "echo"}, expectedError: ErrProjectRequired},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			now := time.Now()
+			domain, err := NewAgentDomain(tt.dto, now)
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			dto := domain.ToDto()
+			assert.Len(t, dto.ID, 12)
+			assert.Equal(t, strings.ToLower(dto.ID), dto.ID)
+			assert.Equal(t, tt.expectedName, dto.Name)
+			assert.Equal(t, AgentStatusStarting, dto.Status)
+			assert.Equal(t, now, dto.CreatedAt)
+			spec := domain.ProcessSpec()
+			assert.Equal(t, tt.expectedCommand, spec.Command)
+			assert.Equal(t, tt.expectedSize, spec.Size)
+			assert.Equal(t, tt.dto.WorkingDirectory, spec.WorkingDirectory)
+			assert.Equal(t, tt.expectedArgument, spec.Arguments)
+		})
+	}
+}
+
+func TestNewAgentDomain_IdentitiesAreUnique(t *testing.T) {
+	first, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, time.Now())
+	require.NoError(t, err)
+	second, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, time.Now())
+	require.NoError(t, err)
+	assert.NotEqual(t, first.ToDto().ID, second.ToDto().ID)
+}
+
+func TestAgentDomain_Life(t *testing.T) {
+	now := time.Now()
+	tests := []struct {
+		name           string
+		act            func(domain *AgentDomain)
+		expectedStatus AgentStatus
+		expectedCode   *int
+		expectedReason ExitReason
+		expectedExited bool
+	}{
+		{name: "Running after the program starts", act: func(domain *AgentDomain) { domain.MarkRunning() }, expectedStatus: AgentStatusRunning},
+		{
+			name:           "Exited with the program's own code",
+			act:            func(domain *AgentDomain) { domain.MarkRunning(); domain.MarkExited(3, ExitReasonProcessExited, now) },
+			expectedStatus: AgentStatusExited, expectedCode: new(3), expectedReason: ExitReasonProcessExited, expectedExited: true,
+		},
+		{
+			name:           "Exited after a stop",
+			act:            func(domain *AgentDomain) { domain.MarkExited(143, ExitReasonStopped, now) },
+			expectedStatus: AgentStatusExited, expectedCode: new(143), expectedReason: ExitReasonStopped, expectedExited: true,
+		},
+		{
+			name:           "Interrupted by a restart has no exit code",
+			act:            func(domain *AgentDomain) { domain.MarkRunning(); domain.MarkInterrupted(now) },
+			expectedStatus: AgentStatusExited, expectedReason: ExitReasonInterruptedByRestart, expectedExited: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain, err := NewAgentDomain(StartAgentDto{ProjectID: "p1", Command: "echo", Arguments: []string{"hi"}}, now)
+			require.NoError(t, err)
+			tt.act(domain)
+
+			assert.Equal(t, tt.expectedExited, domain.IsExited())
+			dto := domain.ToDto()
+			assert.Equal(t, tt.expectedStatus, dto.Status)
+			assert.Equal(t, tt.expectedCode, dto.ExitCode)
+			assert.Equal(t, tt.expectedReason, dto.ExitReason)
+			if tt.expectedExited {
+				require.NotNil(t, dto.ExitedAt)
+				assert.Equal(t, now, *dto.ExitedAt)
+			} else {
+				assert.Nil(t, dto.ExitedAt)
+			}
+
+			// The record round-trips to the same agent.
+			record := domain.ToEntity()
+			assert.Equal(t, dto, record.ToDomain().ToDto())
+		})
+	}
+}
+
+func TestScrollbackDomain_KeepsTheNewestOutput(t *testing.T) {
+	tests := []struct {
+		name     string
+		capacity int
+		writes   []string
+		expected string
+	}{
+		{name: "Success: everything fits", capacity: 10, writes: []string{"abc", "def"}, expected: "abcdef"},
+		{name: "Success: exactly full", capacity: 6, writes: []string{"abc", "def"}, expected: "abcdef"},
+		{name: "Success: oldest bytes dropped past capacity", capacity: 6, writes: []string{"abcd", "efgh"}, expected: "cdefgh"},
+		{name: "Success: wraps repeatedly", capacity: 4, writes: []string{"ab", "cd", "ef", "g"}, expected: "defg"},
+		{name: "Success: one write larger than capacity", capacity: 4, writes: []string{"ab", "cdefghij"}, expected: "ghij"},
+		{name: "Success: empty", capacity: 4, writes: nil, expected: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scrollback := NewScrollbackDomain(tt.capacity)
+			for _, chunk := range tt.writes {
+				scrollback.Write([]byte(chunk))
+			}
+			replay, watcher := scrollback.Watch()
+			defer watcher.Stop()
+			assert.Equal(t, tt.expected, string(replay))
+		})
+	}
+}
+
+func TestScrollbackDomain_WatchersSeeReplayThenLiveOutput(t *testing.T) {
+	scrollback := NewScrollbackDomain(100)
+	scrollback.Write([]byte("ready"))
+
+	replay, first := scrollback.Watch()
+	_, second := scrollback.Watch()
+	assert.Equal(t, "ready", string(replay))
+
+	scrollback.Write([]byte("next"))
+	assert.Equal(t, "next", string(<-first.Output()))
+	assert.Equal(t, "next", string(<-second.Output()))
+
+	second.Stop()
+	_, open := <-second.Output()
+	assert.False(t, open, "a stopped watcher's output ends")
+	scrollback.Write([]byte("more"))
+	assert.Equal(t, "more", string(<-first.Output()), "the other watcher is unaffected")
+
+	scrollback.Close()
+	_, open = <-first.Output()
+	assert.False(t, open)
+	assert.NoError(t, first.Err())
+	first.Stop()
+}
+
+func TestScrollbackDomain_WatchAfterCloseReplaysAndEnds(t *testing.T) {
+	scrollback := NewScrollbackDomain(100)
+	scrollback.Write([]byte("bye"))
+	scrollback.Close()
+	scrollback.Close()
+	scrollback.Write([]byte("ignored"))
+
+	replay, watcher := scrollback.Watch()
+	assert.Equal(t, "bye", string(replay))
+	_, open := <-watcher.Output()
+	assert.False(t, open)
+	assert.NoError(t, watcher.Err())
+}
+
+func TestScrollbackDomain_SlowWatcherIsDroppedWithoutHurtingOthers(t *testing.T) {
+	scrollback := NewScrollbackDomain(1 << 20)
+	_, slow := scrollback.Watch()
+	_, quick := scrollback.Watch()
+
+	for range watcherBufferChunks + 1 {
+		scrollback.Write([]byte("x"))
+		<-quick.Output()
+	}
+
+	assert.ErrorIs(t, slow.Err(), ErrWatcherTooSlow)
+	for range watcherBufferChunks {
+		<-slow.Output()
+	}
+	_, open := <-slow.Output()
+	assert.False(t, open)
+	scrollback.Write([]byte("y"))
+	assert.Equal(t, "y", string(<-quick.Output()))
+}

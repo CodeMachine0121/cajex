@@ -1,0 +1,36 @@
+package agent
+
+import "time"
+
+// Agent is the persisted record of one agent. Extra environment and terminal size are deliberately not stored:
+// the environment may hold secrets and the size is live state.
+type Agent struct {
+	ID               string `gorm:"primaryKey"`
+	ProjectID        string `gorm:"index"`
+	Name             string
+	WorkingDirectory string
+	Command          string
+	Arguments        []string `gorm:"serializer:json"`
+	Status           string
+	ExitCode         *int
+	ExitReason       string
+	CreatedAt        time.Time
+	ExitedAt         *time.Time
+}
+
+// ToDomain turns the record into the agent's business model.
+func (a *Agent) ToDomain() *AgentDomain {
+	return &AgentDomain{
+		id:               a.ID,
+		projectID:        a.ProjectID,
+		name:             a.Name,
+		workingDirectory: a.WorkingDirectory,
+		command:          a.Command,
+		arguments:        a.Arguments,
+		status:           AgentStatus(a.Status),
+		exitCode:         a.ExitCode,
+		exitReason:       ExitReason(a.ExitReason),
+		createdAt:        a.CreatedAt,
+		exitedAt:         a.ExitedAt,
+	}
+}
