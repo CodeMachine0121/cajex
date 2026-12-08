@@ -70,6 +70,9 @@ func (u *AttachUseCase) Attach(ctx context.Context, dto AttachDto) (AttachResult
 		if ctx.Err() != nil {
 			return AttachResultDto{Ending: AttachEndingInterrupted}, nil
 		}
+		if errors.Is(endedWith, ErrTerminalWriteFailed) {
+			return AttachResultDto{}, ErrTerminalWriteFailed
+		}
 		if !errors.Is(endedWith, io.EOF) {
 			return AttachResultDto{}, ErrConnectionLost
 		}
@@ -91,7 +94,7 @@ func (u *AttachUseCase) showOutput(stream IOutputStream, ended chan<- error) {
 			return
 		}
 		if _, err := u.terminal.Write(data); err != nil {
-			ended <- err
+			ended <- errors.Join(ErrTerminalWriteFailed, err)
 			return
 		}
 	}

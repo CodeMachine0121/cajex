@@ -28,6 +28,8 @@ func NewWorktreeProxy() *WorktreeProxy {
 // an exit failure still returns what git printed so callers can read a meaningful non-zero status.
 func (p *WorktreeProxy) capture(ctx context.Context, dir, stdin string, arguments ...string) (string, string, error) {
 	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, arguments...)...)
+	// Failures are told apart by git's English messages, so never let a translation change them.
+	command.Env = append(os.Environ(), "LC_ALL=C")
 	var output, failure bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = &failure
@@ -176,10 +178,10 @@ func (p *WorktreeProxy) BranchTip(ctx context.Context, repositoryPath, branch st
 	return worktree.NewBranchTipVo(commitID, treeID), nil
 }
 
-// MergeTree merges the branch into the base branch in memory: git writes objects only and exits 1 on conflict, with the
+// MergeTree merges the branch into the base revision (a branch name or a change id) in memory: git writes objects only and exits 1 on conflict, with the
 // tree id and then every conflicting file name as NUL-terminated fields.
-func (p *WorktreeProxy) MergeTree(ctx context.Context, repositoryPath, baseBranch, branch string) (worktree.MergeTreeVo, error) {
-	output, _, err := p.capture(ctx, repositoryPath, "", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", baseBranch, branch)
+func (p *WorktreeProxy) MergeTree(ctx context.Context, repositoryPath, baseRevision, branch string) (worktree.MergeTreeVo, error) {
+	output, _, err := p.capture(ctx, repositoryPath, "", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", baseRevision, branch)
 	// Exit 1 also reports an unusable branch, but then git prints no tree id.
 	if err != nil && (!exitedWith(err, 1) || output == "") {
 		return worktree.MergeTreeVo{}, err

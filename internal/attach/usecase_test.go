@@ -256,7 +256,7 @@ func TestAttachUseCase_AgentOutput(t *testing.T) {
 		assert.ErrorIs(t, err, ErrConnectionLost)
 		assert.Equal(t, int32(1), s.restored.Load())
 	})
-	t.Run("a terminal that cannot show output ends attach with a lost connection", func(t *testing.T) {
+	t.Run("a terminal that cannot show output ends attach with a local error, not a lost connection", func(t *testing.T) {
 		s := newSession(t)
 		s.terminal.ExpectedCalls = nil
 		s.terminal.On("IsTerminal").Return(true)
@@ -271,7 +271,8 @@ func TestAttachUseCase_AgentOutput(t *testing.T) {
 
 		_, err := s.attach(context.Background())
 
-		assert.ErrorIs(t, err, ErrConnectionLost)
+		assert.ErrorIs(t, err, ErrTerminalWriteFailed)
+		assert.NotErrorIs(t, err, ErrConnectionLost)
 	})
 	t.Run("a failing look at the agent after its output ended is reported", func(t *testing.T) {
 		s := newSession(t)

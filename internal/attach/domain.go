@@ -12,11 +12,12 @@ const detachByte = 0x1d
 
 // Refusals and endings the attach feature raises.
 var (
-	ErrNotATerminal      = domainerror.New(domainerror.InvalidArgument, "standard input is not a terminal")
-	ErrAgentNotFound     = domainerror.New(domainerror.NotFound, "agent not found")
-	ErrAgentNotRunning   = domainerror.New(domainerror.FailedPrecondition, "agent is not running")
-	ErrDaemonUnreachable = domainerror.New(domainerror.FailedPrecondition, "cannot reach the cajex daemon")
-	ErrConnectionLost    = domainerror.New(domainerror.FailedPrecondition, "connection to the cajex daemon was lost")
+	ErrNotATerminal        = domainerror.New(domainerror.InvalidArgument, "standard input is not a terminal")
+	ErrAgentNotFound       = domainerror.New(domainerror.NotFound, "agent not found")
+	ErrAgentNotRunning     = domainerror.New(domainerror.FailedPrecondition, "agent is not running")
+	ErrDaemonUnreachable   = domainerror.New(domainerror.FailedPrecondition, "cannot reach the cajex daemon")
+	ErrTerminalWriteFailed = domainerror.New(domainerror.FailedPrecondition, "cannot write to the terminal")
+	ErrConnectionLost      = domainerror.New(domainerror.FailedPrecondition, "connection to the cajex daemon was lost")
 )
 
 // KeystrokeFilterDomain decides which keystrokes go to the agent: all of them, up to the detach key.

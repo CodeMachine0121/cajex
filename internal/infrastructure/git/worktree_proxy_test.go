@@ -240,6 +240,18 @@ func TestWorktreeProxy_MergeTree(t *testing.T) {
 		assert.Equal(t, before, runGit(t, repository, "rev-parse", "main"))
 		assert.Empty(t, runGit(t, repository, "status", "--porcelain", "--untracked-files=no"))
 	})
+	t.Run("merging against a change id ignores what the branch gained after it", func(t *testing.T) {
+		repository := newRepository(t)
+		checkout := addWorktree(t, proxy, repository, "alice")
+		commitFile(t, checkout, "a.txt", "a\n")
+		pinned := strings.TrimSpace(runGit(t, repository, "rev-parse", "main"))
+		commitFile(t, repository, "c.txt", "c\n")
+
+		merge, err := proxy.MergeTree(ctx, repository, pinned, "cajex/alice")
+
+		require.NoError(t, err)
+		assert.Equal(t, "a.txt\n", runGit(t, repository, "ls-tree", "--name-only", merge.TreeID()))
+	})
 	t.Run("an unknown branch fails", func(t *testing.T) {
 		_, err := proxy.MergeTree(ctx, newRepository(t), "main", "nope")
 

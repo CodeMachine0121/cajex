@@ -35,8 +35,9 @@ type IWorktreeProxy interface {
 
 	// BranchTip returns the latest change of the branch and its tree.
 	BranchTip(ctx context.Context, repositoryPath, branch string) (BranchTipVo, error)
-	// MergeTree merges the branch into the base branch in memory; no ref, index or file is touched.
-	MergeTree(ctx context.Context, repositoryPath, baseBranch, branch string) (MergeTreeVo, error)
+	// MergeTree merges the branch into the base revision (a branch name or a change id) in memory; no ref, index or
+	// file is touched.
+	MergeTree(ctx context.Context, repositoryPath, baseRevision, branch string) (MergeTreeVo, error)
 	// CommitTree writes one change holding the tree on top of the parent; no ref points at it yet.
 	CommitTree(ctx context.Context, dto CommitTreeDto) (string, error)
 	// CheckoutOfBranch returns the folder where the branch is the current branch, if there is one.

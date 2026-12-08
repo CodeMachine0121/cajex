@@ -199,16 +199,18 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 		return MergeResultDto{}, ErrBaseBranchNotFound
 	}
 
-	merge, err := u.proxy.MergeTree(ctx, domain.RepositoryPath(), domain.BaseBranch(), domain.Branch())
+	// Read the tip first and merge against that exact change, so the tree, the parent and the compare-and-swap value
+	// all come from the same commit even when someone commits on the base branch meanwhile.
+	tip, err := u.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	merge, err := u.proxy.MergeTree(ctx, domain.RepositoryPath(), tip.CommitID(), domain.Branch())
 	if err != nil {
 		return MergeResultDto{}, err
 	}
 	if merge.HasConflicts() {
 		return MergeResultDto{Outcome: MergeOutcomeConflict, BaseBranch: domain.BaseBranch(), ConflictingPaths: merge.ConflictingPaths()}, nil
-	}
-	tip, err := u.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
-	if err != nil {
-		return MergeResultDto{}, err
 	}
 	if tip.AlreadyContains(merge) {
 		return MergeResultDto{}, ErrNothingToMerge

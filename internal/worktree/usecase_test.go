@@ -531,7 +531,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 		proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
 		proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
 		proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
-		proxy.On("MergeTree", mock.Anything, "/repo", "main", "cajex/coder-1").Return(cleanMerge, nil)
+		proxy.On("MergeTree", mock.Anything, "/repo", "tip-commit", "cajex/coder-1").Return(cleanMerge, nil)
 		proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(tip, nil)
 	}
 	removalSucceeds := func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
@@ -602,7 +602,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(false)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
-				proxy.On("MergeTree", mock.Anything, "/repo", "main", "cajex/coder-1").Return(cleanMerge, nil)
+				proxy.On("MergeTree", mock.Anything, "/repo", "tip-commit", "cajex/coder-1").Return(cleanMerge, nil)
 				proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(tip, nil)
 				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil)
 				proxy.On("CommitTree", mock.Anything, commitDto("m")).Return("new-commit", nil)
@@ -618,7 +618,8 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
 				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
-				proxy.On("MergeTree", mock.Anything, "/repo", "main", "cajex/coder-1").Return(NewMergeTreeVo("t", []string{"two.txt", "one.txt"}), nil)
+				proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(tip, nil)
+				proxy.On("MergeTree", mock.Anything, "/repo", "tip-commit", "cajex/coder-1").Return(NewMergeTreeVo("t", []string{"two.txt", "one.txt"}), nil)
 			},
 			expected: MergeResultDto{Outcome: MergeOutcomeConflict, BaseBranch: "main", ConflictingPaths: []string{"one.txt", "two.txt"}},
 		},
@@ -680,7 +681,8 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
 				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
-				proxy.On("MergeTree", mock.Anything, "/repo", "main", "cajex/coder-1").Return(nil, errBoom)
+				proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(tip, nil)
+				proxy.On("MergeTree", mock.Anything, "/repo", "tip-commit", "cajex/coder-1").Return(nil, errBoom)
 			},
 			expectedError: errBoom,
 		},
@@ -692,7 +694,6 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
 				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
-				proxy.On("MergeTree", mock.Anything, "/repo", "main", "cajex/coder-1").Return(cleanMerge, nil)
 				proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(nil, errBoom)
 			},
 			expectedError: errBoom,
@@ -705,7 +706,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
 				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
-				proxy.On("MergeTree", mock.Anything, "/repo", "main", "cajex/coder-1").Return(NewMergeTreeVo("tip-tree", nil), nil)
+				proxy.On("MergeTree", mock.Anything, "/repo", "tip-commit", "cajex/coder-1").Return(NewMergeTreeVo("tip-tree", nil), nil)
 				proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(tip, nil)
 			},
 			expectedError: ErrNothingToMerge,

@@ -97,8 +97,8 @@ func (m *MockWorktreeProxy) BranchTip(ctx context.Context, repositoryPath, branc
 	return tip, args.Error(1)
 }
 
-func (m *MockWorktreeProxy) MergeTree(ctx context.Context, repositoryPath, baseBranch, branch string) (MergeTreeVo, error) {
-	args := m.Called(ctx, repositoryPath, baseBranch, branch)
+func (m *MockWorktreeProxy) MergeTree(ctx context.Context, repositoryPath, baseRevision, branch string) (MergeTreeVo, error) {
+	args := m.Called(ctx, repositoryPath, baseRevision, branch)
 	merge, _ := args.Get(0).(MergeTreeVo)
 	return merge, args.Error(1)
 }
