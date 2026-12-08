@@ -1,0 +1,27 @@
+package tui
+
+import "charm.land/lipgloss/v2"
+
+// Colour tokens (docs/spec.html palette).
+var (
+	colourAmber         = lipgloss.Color("#f59e0b")
+	colourCyan          = lipgloss.Color("#38bdf8")
+	colourEmerald       = lipgloss.Color("#10b981")
+	colourRose          = lipgloss.Color("#f43f5e")
+	colourText          = lipgloss.Color("#f1f5f9")
+	colourTextSecondary = lipgloss.Color("#94a3b8")
+	colourTextMuted     = lipgloss.Color("#64748b")
+)
+
+var (
+	styleAmber     = lipgloss.NewStyle().Foreground(colourAmber)
+	styleAmberBold = lipgloss.NewStyle().Foreground(colourAmber).Bold(true)
+	styleCyan      = lipgloss.NewStyle().Foreground(colourCyan)
+	styleEmerald   = lipgloss.NewStyle().Foreground(colourEmerald)
+	styleRose      = lipgloss.NewStyle().Foreground(colourRose)
+	styleRoseBold  = lipgloss.NewStyle().Foreground(colourRose).Bold(true)
+	styleText      = lipgloss.NewStyle().Foreground(colourText)
+	styleTextBold  = lipgloss.NewStyle().Foreground(colourText).Bold(true)
+	styleSecondary = lipgloss.NewStyle().Foreground(colourTextSecondary)
+	styleMuted     = lipgloss.NewStyle().Foreground(colourTextMuted)
+)

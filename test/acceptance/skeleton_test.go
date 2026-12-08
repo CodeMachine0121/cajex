@@ -44,17 +44,6 @@ func requireSocket(t *testing.T, path string) os.FileInfo {
 }
 
 func TestSkeleton_US01_Commands(t *testing.T) {
-	notImplemented := []struct{ scenario, command string }{
-		{"The terminal UI command is not available yet", "tui"},
-	}
-	for _, tc := range notImplemented {
-		t.Run(tc.scenario, func(t *testing.T) {
-			res := RunCLI(t, nil, tc.command)
-			assert.Contains(t, res.Stderr, tc.command+": not implemented yet")
-			assert.NotEqual(t, 0, res.ExitCode)
-		})
-	}
-
 	usage := []struct {
 		scenario string
 		args     []string

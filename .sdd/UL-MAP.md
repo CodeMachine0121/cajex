@@ -52,6 +52,11 @@
 | Turn Reminder | `cajex inbox --hook` | — | Claude Code hook (turn start, about to stop) that shows the agent its unread messages and marks them read. | Archeology |
 | Change Counts | `DiffStatsDto` | Diff stats | Files changed, lines added, lines removed in a Sub-agent's Worktree against the point its branch left the Base Branch (committed, uncommitted and new files). | Archeology |
 | Spawn Settings | `SpawnSettingsDomain` (`--spawn-program`, `--spawn-args`) | — | The Developer's choice of program (default `claude`) and extra arguments for spawned agents. | Archeology |
+| Terminal UI | `tui.Model` / `cajex tui` | Cajex TUI | The full-screen terminal window that shows and drives everything the Daemon holds. A client of the Daemon only. | Archeology |
+| Project Rail | `WorkspaceDomain.Projects` | Projects | Left column of the Terminal UI: every Project with its open/closed marker and Live Agent Count. | Archeology |
+| Live Agent Count | `WorkspaceDomain.LiveAgentCount` | count | Number of a Project's agents that have not exited. | Archeology |
+| Preview | `PreviewDomain` | Preview | Simplified live rendering of the selected agent's output (scrollback replay, then live). Read-only; attach is the way to interact. | Archeology |
+| Command Palette | `PaletteDomain` | Cajex Everywhere (ctrl+k) | Overlay listing every Terminal UI action by name, filtered as the Developer types. | Archeology |
 
 ---
 

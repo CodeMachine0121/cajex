@@ -1,0 +1,84 @@
+package tui
+
+import "strings"
+
+// ActionVo is one entry of the action catalogue.
+type ActionVo struct {
+	ID    string
+	Title string
+	Group string
+	Key   string
+}
+
+// The action ids; keys and the palette both dispatch through them.
+const (
+	ActionAddProject    = "add-project"
+	ActionOpenProject   = "open-project"
+	ActionCloseProject  = "close-project"
+	ActionStartAgent    = "start-agent"
+	ActionStopAgent     = "stop-agent"
+	ActionAttachAgent   = "attach-agent"
+	ActionMergeWorktree = "merge-worktree"
+	ActionRefresh       = "refresh"
+	ActionQuit          = "quit"
+)
+
+var actionCatalogue = []ActionVo{
+	{ID: ActionAddProject, Title: "Add project", Group: "PROJECT", Key: "a"},
+	{ID: ActionOpenProject, Title: "Open project", Group: "PROJECT", Key: "o"},
+	{ID: ActionCloseProject, Title: "Close project", Group: "PROJECT", Key: "o"},
+	{ID: ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
+	{ID: ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
+	{ID: ActionAttachAgent, Title: "Attach to agent", Group: "AGENT", Key: "enter"},
+	{ID: ActionMergeWorktree, Title: "Merge worktree", Group: "WORKTREE", Key: "m"},
+	{ID: ActionRefresh, Title: "Refresh", Group: "APP", Key: "r"},
+	{ID: ActionQuit, Title: "Quit", Group: "APP", Key: "q"},
+}
+
+// PaletteDomain filters the action catalogue and tracks the highlighted match.
+type PaletteDomain struct {
+	matches []ActionVo
+	cursor  int
+}
+
+// NewPaletteDomain starts with every action listed.
+func NewPaletteDomain() *PaletteDomain {
+	palette := &PaletteDomain{}
+	palette.Filter("")
+	return palette
+}
+
+// Filter keeps the actions whose title contains every word of the query, ignoring case, and highlights the first.
+func (p *PaletteDomain) Filter(query string) {
+	words := strings.Fields(strings.ToLower(query))
+	p.matches = nil
+	p.cursor = 0
+	for _, action := range actionCatalogue {
+		title := strings.ToLower(action.Title)
+		matched := true
+		for _, word := range words {
+			matched = matched && strings.Contains(title, word)
+		}
+		if matched {
+			p.matches = append(p.matches, action)
+		}
+	}
+}
+
+func (p *PaletteDomain) Matches() []ActionVo { return p.matches }
+
+func (p *PaletteDomain) Cursor() int { return p.cursor }
+
+func (p *PaletteDomain) Move(delta int) {
+	if len(p.matches) == 0 {
+		return
+	}
+	p.cursor = min(max(p.cursor+delta, 0), len(p.matches)-1)
+}
+
+func (p *PaletteDomain) Chosen() (ActionVo, bool) {
+	if p.cursor < len(p.matches) {
+		return p.matches[p.cursor], true
+	}
+	return ActionVo{}, false
+}
