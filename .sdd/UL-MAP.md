@@ -34,6 +34,10 @@
 | Spawn Queue | `SpawnQueue` | Queued | Per-project FIFO of spawn requests waiting because the project hit its concurrency cap. | Archeology |
 | Cajex Home | `HomeDomain` (`--home` > `CAJEX_HOME` > `~/.cajex`) | Home | The owner-only folder holding one Daemon's socket, lock and record store. At most one Daemon runs per Cajex Home. | Archeology |
 | Health Check | `HealthService.Check` | — | A client asking the Daemon whether it is alive; the answer is `serving` plus the Daemon's version. | Archeology |
+| Worktree Owner | `owner_name` | Owner | Who a Worktree is for (later: the agent). Its slug names the branch `cajex/<slug>`. | Archeology |
+| Worktree Identifier | `worktree_id` | wt id | `wt-` + 8 lower-case hex characters; names the folder `.worktrees/<worktree_id>`. Until agents own worktrees (F5) it is independent of `agent_id`. | Archeology |
+| Private Ignore List | `.git/info/exclude` | — | The repository's uncommitted ignore list; Cajex keeps the line `.worktrees/` in it exactly once. | Archeology |
+| Worktree Clean-up | `WorktreeGarbageCollectionJob` | GC | Background job forgetting Worktree records whose folder vanished and running `git worktree prune`; interval from config, 0 disables. Keeps branches. | Archeology |
 
 ---
 
@@ -53,6 +57,8 @@
 | Attach to an agent | `cajex attach` | User | Live raw terminal of the agent | |
 | Merge a worktree | `MergeWorktree` | User | Dry-run first; clean → squash into base branch; conflict → handed to user | |
 | Remove a worktree (GC) | `RemoveWorktree` | Merge done or agent closed | Worktree + temp branch deleted | |
+| Create a worktree | `WorktreeService.CreateWorktree` / `cajex worktree create` | User or (later) spawn | New branch `cajex/<slug>` + checkout from the Base Branch | Refused if the branch exists |
+| List worktrees | `WorktreeService.ListWorktrees` / `cajex worktree list` | User / TUI | Read-only, per repository, oldest first | |
 | Stop an agent | `StopAgent` | User | Process group terminated | |
 | Kill switch | `FreezeProject` / `FreezeAll` | User hotkey | All agent process groups `SIGSTOP`ped, state preserved | |
 

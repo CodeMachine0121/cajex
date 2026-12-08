@@ -15,6 +15,7 @@ const usage = `usage: cajex <command>
 commands:
   daemon    run the Cajex daemon
   tui       open the terminal UI
+  worktree  manage git worktrees
   attach    attach to an agent session
   mcp       run the agent bridge
   project   manage registered projects
@@ -36,6 +37,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runDaemon(args[1:], stderr)
 	case "project":
 		return runProject(args[1:], stdout, stderr)
+	case "worktree":
+		return runWorktree(args[1:], stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "cajex %s\n", version)
 		return 0
