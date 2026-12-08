@@ -2,9 +2,10 @@ package tui
 
 import (
 	"strings"
-	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 // AgentStatus is the lifecycle state of an agent as the window shows it.
@@ -77,18 +78,8 @@ type MessageDto struct {
 // BodyLines is the message text made safe and wrapped to the width: control and escape sequences an agent put in
 // the text are dropped so it can never repaint the window.
 func (m MessageDto) BodyLines(width int) []string {
-	printable := strings.Map(func(character rune) rune {
-		switch {
-		case character == '\n':
-			return character
-		case character == '\t':
-			return ' '
-		case unicode.IsControl(character):
-			return -1
-		}
-		return character
-	}, ansi.Strip(m.Body))
-	return strings.Split(ansi.Wrap(printable, max(width, 1), ""), "\n")
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return strings.Split(ansi.Wrap(sanitizer.Sanitize(m.Body), max(width, 1), ""), "\n")
 }
 
 // RegisterProjectDto is the input of adding a project.

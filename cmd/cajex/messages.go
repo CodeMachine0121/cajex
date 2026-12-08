@@ -15,6 +15,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const messagesUsage = `usage: cajex messages <project> [--limit <n>] [--home <dir>]
@@ -81,6 +82,7 @@ func messagesOutput(ctx context.Context, client orchestratorv1connect.MessageSer
 	if err != nil {
 		return "", err
 	}
+	var sanitizer terminaltext.TerminalTextSanitizer
 	text := ""
 	if warning := response.Msg.GetWarning(); warning != nil {
 		text += fmt.Sprintf("! rate limit hit: %d message(s) refused, last at %s (limit %d/min)\n", warning.GetRefusedCount(),
@@ -95,7 +97,8 @@ func messagesOutput(ctx context.Context, client orchestratorv1connect.MessageSer
 			kind = "result report"
 		}
 		text += fmt.Sprintf("--- %s %s from %s (%s) to %s (%s) ---\n%s\n", time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339),
-			kind, message.GetSenderName(), message.GetSenderAgentId(), message.GetRecipientName(), message.GetRecipientAgentId(), message.GetBody())
+			kind, sanitizer.SanitizeLine(message.GetSenderName()), sanitizer.SanitizeLine(message.GetSenderAgentId()),
+			sanitizer.SanitizeLine(message.GetRecipientName()), sanitizer.SanitizeLine(message.GetRecipientAgentId()), sanitizer.Sanitize(message.GetBody()))
 	}
 	return text, nil
 }

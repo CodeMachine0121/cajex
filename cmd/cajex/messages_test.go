@@ -118,3 +118,20 @@ func TestMessagesOutput_WarningWithoutMessages(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "! rate limit hit: 1 message(s) refused, last at 1970-01-01T00:00:00Z (limit 1/min)\nno messages\n", output)
 }
+
+func TestMessagesOutput_ShowsAgentTextInert(t *testing.T) {
+	client := fakeMessageClient{response: &orchestratorv1.ListMessagesResponse{
+		Messages: []*orchestratorv1.ProjectMessage{{
+			SenderAgentId: "r1", SenderName: "R1\x1b[2K\nforged line", RecipientAgentId: "h1", RecipientName: "H1\x1b]52;c;aGk=\x07",
+			Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, SentAtUnixMilli: 0,
+			Body: "\x1b[2K\x1b[1A\x1b[2Khidden\r\x1b]52;c;aGVsbG8=\x07 done\nsecond line",
+		}},
+	}}
+
+	output, err := messagesOutput(context.Background(), client, "shop", 0, false)
+
+	assert.NoError(t, err)
+	assert.NotContains(t, output, "\x1b")
+	assert.NotContains(t, output, "\r")
+	assert.Equal(t, "--- 1970-01-01T00:00:00Z message from R1 forged line (r1) to H1 (h1) ---\nhidden done\nsecond line\n", output)
+}
