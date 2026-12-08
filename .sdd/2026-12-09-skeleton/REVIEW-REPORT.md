@@ -93,6 +93,49 @@ None (first round).
 
 ---
 
+## Round 3 — PASS
+
+- Date: 2026-12-09
+- Reviewer: Claude Opus 5.5 (review-agent) — fresh context: yes (wrote no code in the diff)
+- Reviewed: `c0391c4..409d9a2` excluding `.sdd/`, plus the PRD/ARCH change in `e37bf63` · working tree clean
+  (apart from this report)
+- Files reviewed: 4 code files (`cmd/cajex/daemon.go`, `internal/infrastructure/uds/listener.go`,
+  `internal/infrastructure/uds/uds_test.go`, `test/acceptance/skeleton_test.go`) + PRD.md / ARCH.md hunks
+- Scanners: none installed (built-in secret checks ran: 0 candidates) · KEV data: 2026-12-09
+- Ceiling: no SAST or dependency scanner ran; 0 outside-diff candidates. `go vet ./...`, `go test -race ./...` and
+  the full acceptance suite are green at `409d9a2`. The round 2 reproduction was re-run against a binary built from
+  `939d1e3` (see R2-1 below).
+- Actively exploited (KEV), anywhere in the repo: none
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R3-1 | Nit | | internal/infrastructure/uds/listener.go:59-71 | Unlink-on-close is now off. So when `Listen` fails *after* the socket is bound (the `chmod` at :61 or the `Lstat` at :66 fails), `listener.Close()` no longer removes the socket file, and a stale `cajex.sock` stays behind with nobody serving it. Harmless: the lock is released and the next start reclaims the stale file under the lock. An explicit `os.Remove(socketPath)` in those two error branches would keep the folder tidy. | open |
+
+No Important findings. No security findings.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R2-1 | open | fixed | `daemon.go:87` passes only `listener.NetListener()` to `uds.Serve`, so `net/http` can no longer release the lock or the socket. `listener.go:60` turns off unlink-on-close, so closing the inner listener at the start of `Shutdown` leaves the socket file in place. Lock and socket are released only by the deferred `listener.Close()` (`daemon.go:67`), which runs after the store-close defer. `Close` removes the socket only when `os.SameFile` matches the file this listener created (`listener.go:81-86`). **Re-ran the round 2 reproduction on `939d1e3`:** A held a request during its grace period; the second start printed "a cajex daemon is already running" and exited 1; A exited 0 and removed its socket; a third start served and stopped cleanly. Covered by the unit test `uds_test.go` "lock and socket stay in place while the grace period runs" and by the acceptance scenario "A Daemon that is still stopping keeps its home folder" (`skeleton_test.go:173-218`), which fails against the pre-fix code. The failure path (record store cannot open, `daemon.go:69-72`) still removes the socket, because the file is still this listener's (`cmd/cajex/daemon_test.go` refusal test green). |
+| R2-2 | open | open | `shutdownTimeout` is still a mutable package variable; the new unit test also sets it. Still no `t.Parallel()` in package `uds`. Nit, non-blocking. |
+| R1-2, R1-3, R1-5 | open | open | unchanged (Nits, non-blocking) |
+
+### PRD / ARCH change (`e37bf63`)
+
+- The new PRD scenario under US-05 matches the spec gap raised in round 2. It picks the "refused" option, and it is
+  written in business language with no implementation detail.
+- ARCH §7 now states why `http.Server` gets the inner listener and when the socket is removed. The §9 traceability
+  row names the acceptance approach that `skeleton_test.go:173-218` implements. The code matches both.
+
+### Spec gaps
+
+None new.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -105,7 +148,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 2 of max 3)
-- Open Important: R2-1
+- Current verdict: PASS (round 3 of max 3) at `409d9a2`
+- Open Important: none (R2-1 fixed in round 3)
+- Open Nits: R1-2, R1-3, R1-5, R2-2, R3-1
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0

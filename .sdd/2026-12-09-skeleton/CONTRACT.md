@@ -1,10 +1,10 @@
 # Contract Traceability Matrix — skeleton
 
-Contract: PRD.md (v1.0)
+Contract: PRD.md (v1.0 + scenario added in `e37bf63`)
 Design map: ARCH.md
-Implementation: `cmd/cajex/`, `internal/`, `test/acceptance/` at HEAD `ba70ce4`
-Oracle: Acceptance Criteria + Core Business Rules + Non-Functional Requirements (32 clauses: 22 AC, 7 BR, 3 NFR)
-Evidence: AC-REPORT.md (22/22 PASS at `0cb7638`); acceptance suite and unit suite re-run green at `ba70ce4` as corroboration only.
+Implementation: `cmd/cajex/`, `internal/`, `test/acceptance/` at HEAD `409d9a2` (first audited at `ba70ce4`; AC-23 and the shutdown path re-audited at `409d9a2`)
+Oracle: Acceptance Criteria + Core Business Rules + Non-Functional Requirements (33 clauses: 23 AC, 7 BR, 3 NFR)
+Evidence: AC-REPORT.md (23/23 PASS at `939d1e3`, three `-race` runs); acceptance and unit suites re-run green at `409d9a2` as corroboration only.
 
 > **Ceiling.** Static conformance audit. Each oracle was derived from PRD text before any code was read; test
 > assertions and code paths were then judged against that oracle independently. No new probes were written and no
@@ -36,6 +36,7 @@ recorded before Jev ran. `Jev test` / `Jev code`, `Status` and `Route` are copie
 | AC-14 | A second Daemon on the same home folder is refused | Second says "a cajex daemon is already running", ends unsuccessfully; first still serving | internal/infrastructure/uds/listener.go:34-38; cmd/cajex/daemon.go:59-61 | S:161-168 | asserts-oracle | produces-oracle | asserts-oracle 1.00 | produces-oracle 0.67 | ✅ conforms | recheck |
 | AC-15 | A leftover address from a crashed Daemon does not block a start | New Daemon answers serving | internal/infrastructure/uds/listener.go:41 | S:170-179 | asserts-oracle | produces-oracle | asserts-oracle 0.88 | produces-oracle 0.23 | ✅ conforms | escalate (low confidence) |
 | AC-16 | Daemons on different home folders run side by side | Both answer serving | internal/infrastructure/uds/listener.go:26-56; internal/daemon/domain.go:35-42 | S:181-186 | asserts-oracle | produces-oracle | asserts-oracle 0.52 | produces-oracle 0.59 | ✅ conforms | escalate (low confidence) |
+| AC-23 | A Daemon that is still stopping keeps its home folder | While the first Daemon on A is stopping with a question unfinished, a second Daemon on A says "a cajex daemon is already running" and ends unsuccessfully; once the first has ended, a new Daemon on A answers serving | internal/infrastructure/uds/listener.go:18-31,59-60,76-88; cmd/cajex/daemon.go:67,87 | S:173-218 | asserts-oracle | produces-oracle | asserts-oracle 0.97 | produces-oracle 0.80 | ✅ conforms | recheck |
 | AC-17 | Asked to stop, the Daemon exits successfully and removes its address | Ends successfully; private address gone from A | cmd/cajex/daemon.go:55,67,87-91; internal/infrastructure/uds/listener.go:64 | S:190-195 | asserts-oracle | produces-oracle | asserts-oracle 0.93 | produces-oracle 0.85 | ✅ conforms | accept |
 | AC-18 | Records survive a clean restart | New Daemon serving; record store in A is the same one as before | internal/infrastructure/sqlite/store.go:13-27; internal/daemon/domain.go:52 | S:197-210 | asserts-oracle | produces-oracle | asserts-oracle 0.37 | produces-oracle 0.67 | ✅ conforms | escalate (low confidence) |
 | AC-19 | A fresh home folder gets a record store | A record store exists inside A | internal/infrastructure/sqlite/store.go:23; cmd/cajex/daemon.go:69 | S:214-220 | asserts-oracle | produces-oracle | asserts-oracle 0.76 | produces-oracle 0.73 | ✅ conforms | recheck |
@@ -44,7 +45,7 @@ recorded before Jev ran. `Jev test` / `Jev code`, `Status` and `Route` are copie
 | AC-22 | A throwaway repository is ready to use | A repository with one commit on its main line | test/acceptance/harness.go:286-303 | S:249-257 | asserts-oracle | produces-oracle | asserts-oracle 0.87 | produces-oracle 0.89 | ✅ conforms | accept |
 | BR-1 | Home folder choice: start-up choice > environment > hidden Cajex folder in the user's home | That precedence holds | internal/daemon/domain.go:19-27 | internal/daemon/domain_test.go; S:76-110 | asserts-oracle | produces-oracle | asserts-oracle 0.80 | produces-oracle 0.96 | ✅ conforms | recheck |
 | BR-2 | The home folder is owner-only; the private address is owner-only; there is no network address | Owner-only folder and address; no network address | cmd/cajex/daemon.go:46-53; internal/infrastructure/uds/listener.go:45-55 | S:112-119, S:142-157 | asserts-oracle | produces-oracle | asserts-oracle 0.93 | produces-oracle 0.81 | ✅ conforms | recheck |
-| BR-3 | One Daemon per home folder. A running Daemon blocks a second; a leftover address with nobody behind it does not | Second blocked while first runs; leftover address reclaimed | internal/infrastructure/uds/listener.go:30-45 | S:160-186 | asserts-oracle | produces-oracle | asserts-oracle 0.91 | produces-oracle 0.64 | ✅ conforms | recheck |
+| BR-3 | One Daemon per home folder. A running Daemon blocks a second; a leftover address with nobody behind it does not | Second blocked while first runs; leftover address reclaimed | internal/infrastructure/uds/listener.go:38-53 | S:160-232 | asserts-oracle | produces-oracle | asserts-oracle 0.91 | produces-oracle 0.64 | ✅ conforms | recheck |
 | BR-4 | Stop request → finish in-flight questions, close the record store, remove the private address, end successfully | In-flight questions answered, store closed, address removed, ends successfully | internal/infrastructure/uds/server.go:26-33; cmd/cajex/daemon.go:67,74-78 | cmd/cajex/daemon_test.go:48-80; S:190-195 | shallow | produces-oracle | asserts-oracle 0.35 | produces-oracle 0.57 | ✅ conforms | escalate (disagree) |
 | BR-5 | Unavailable commands and unknown commands always end unsuccessfully | Non-success exit for tui/attach/mcp/unknown/none | cmd/cajex/main.go:28-46 | cmd/cajex/main_test.go:10-39 | asserts-oracle | produces-oracle | asserts-oracle 0.93 | produces-oracle 0.97 | ✅ conforms | accept |
 | BR-6 | Home folder cannot be created → the Daemon says why and ends unsuccessfully | A reason is shown; ends unsuccessfully | cmd/cajex/daemon.go:46-49 | cmd/cajex/daemon_test.go:83-92 | asserts-oracle | produces-oracle | asserts-oracle 0.35 | produces-oracle 0.89 | ✅ conforms | escalate (low confidence) |
@@ -75,6 +76,14 @@ messages (one stderr line prefixed by the command name; ready line naming the ad
   record store; there are no records yet in F0 to compare by content.
 - **AC-21** — two `t.Parallel()` subtests each start a daemon on its own temp home and assert serving; the outer
   test asserts two distinct homes. Passed under `-race`.
+- **AC-23** (added in `e37bf63`, test in `409d9a2`) — the test holds a Connect request whose body never arrives,
+  sends SIGTERM, confirms the first Daemon is alive but no longer accepting, then asserts the second start prints
+  "a cajex daemon is already running" with a non-zero exit, and that a fresh Daemon serves once the first has ended.
+  The assertion discriminates: against `c8e496b` (before the R2-1 fix) the second start would succeed. Code: the HTTP
+  server gets only the inner listener (`daemon.go:87`); `SetUnlinkOnClose(false)` keeps the socket file when
+  `net/http` closes it; the `flock` and the socket are released only by the deferred `listener.Close()` after the
+  store closes, and only if the socket is still this listener's file (`listener.go:80-86`). Mapped test run alone:
+  PASS under `-race`; reviewer also reproduced the scenario manually against a binary built from `939d1e3`.
 - **BR-4** — code does finish in-flight requests (`http.Server.Shutdown`, 5 s), close the store and remove the
   socket, then exit 0. Tests assert exit 0 and socket removal but no test holds a request in flight across a stop
   or observes the store being closed, hence the shadow verdict `shallow`.
@@ -97,14 +106,14 @@ behavior).
 
 ## Summary
 
-- Conforms: 29/32 clauses ✅ (91%)
+- Conforms: 30/33 clauses ✅ (91%)
 - Violations: none
 - Mis-asserted: none
 - Partial: none
 - Gaps: none
 - Unclear: AC-11, NFR-1, NFR-2
 - Orphans: 4 (all benign)
-- Jev: ran on 32 clauses
+- Jev: ran on 33 clauses
 - Needs owner review (routed `escalate`):
   - AC-11 — disagree (Jev: code unclear; no Cajex code on the path, acceptance test asserts the oracle and passes)
   - BR-4 — disagree (shadow: test shallow on in-flight / store-closed; Jev: asserts-oracle)
