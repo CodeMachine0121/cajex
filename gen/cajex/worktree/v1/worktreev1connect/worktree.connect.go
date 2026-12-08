@@ -42,6 +42,12 @@ const (
 	// WorktreeServiceRemoveWorktreeProcedure is the fully-qualified name of the WorktreeService's
 	// RemoveWorktree RPC.
 	WorktreeServiceRemoveWorktreeProcedure = "/cajex.worktree.v1.WorktreeService/RemoveWorktree"
+	// WorktreeServiceMergeWorktreeProcedure is the fully-qualified name of the WorktreeService's
+	// MergeWorktree RPC.
+	WorktreeServiceMergeWorktreeProcedure = "/cajex.worktree.v1.WorktreeService/MergeWorktree"
+	// WorktreeServiceDiffWorktreeProcedure is the fully-qualified name of the WorktreeService's
+	// DiffWorktree RPC.
+	WorktreeServiceDiffWorktreeProcedure = "/cajex.worktree.v1.WorktreeService/DiffWorktree"
 )
 
 // WorktreeServiceClient is a client for the cajex.worktree.v1.WorktreeService service.
@@ -49,6 +55,8 @@ type WorktreeServiceClient interface {
 	CreateWorktree(context.Context, *connect.Request[v1.CreateWorktreeRequest]) (*connect.Response[v1.CreateWorktreeResponse], error)
 	ListWorktrees(context.Context, *connect.Request[v1.ListWorktreesRequest]) (*connect.Response[v1.ListWorktreesResponse], error)
 	RemoveWorktree(context.Context, *connect.Request[v1.RemoveWorktreeRequest]) (*connect.Response[v1.RemoveWorktreeResponse], error)
+	MergeWorktree(context.Context, *connect.Request[v1.MergeWorktreeRequest]) (*connect.Response[v1.MergeWorktreeResponse], error)
+	DiffWorktree(context.Context, *connect.Request[v1.DiffWorktreeRequest]) (*connect.Response[v1.DiffWorktreeResponse], error)
 }
 
 // NewWorktreeServiceClient constructs a client for the cajex.worktree.v1.WorktreeService service.
@@ -80,6 +88,18 @@ func NewWorktreeServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(worktreeServiceMethods.ByName("RemoveWorktree")),
 			connect.WithClientOptions(opts...),
 		),
+		mergeWorktree: connect.NewClient[v1.MergeWorktreeRequest, v1.MergeWorktreeResponse](
+			httpClient,
+			baseURL+WorktreeServiceMergeWorktreeProcedure,
+			connect.WithSchema(worktreeServiceMethods.ByName("MergeWorktree")),
+			connect.WithClientOptions(opts...),
+		),
+		diffWorktree: connect.NewClient[v1.DiffWorktreeRequest, v1.DiffWorktreeResponse](
+			httpClient,
+			baseURL+WorktreeServiceDiffWorktreeProcedure,
+			connect.WithSchema(worktreeServiceMethods.ByName("DiffWorktree")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -88,6 +108,8 @@ type worktreeServiceClient struct {
 	createWorktree *connect.Client[v1.CreateWorktreeRequest, v1.CreateWorktreeResponse]
 	listWorktrees  *connect.Client[v1.ListWorktreesRequest, v1.ListWorktreesResponse]
 	removeWorktree *connect.Client[v1.RemoveWorktreeRequest, v1.RemoveWorktreeResponse]
+	mergeWorktree  *connect.Client[v1.MergeWorktreeRequest, v1.MergeWorktreeResponse]
+	diffWorktree   *connect.Client[v1.DiffWorktreeRequest, v1.DiffWorktreeResponse]
 }
 
 // CreateWorktree calls cajex.worktree.v1.WorktreeService.CreateWorktree.
@@ -105,11 +127,23 @@ func (c *worktreeServiceClient) RemoveWorktree(ctx context.Context, req *connect
 	return c.removeWorktree.CallUnary(ctx, req)
 }
 
+// MergeWorktree calls cajex.worktree.v1.WorktreeService.MergeWorktree.
+func (c *worktreeServiceClient) MergeWorktree(ctx context.Context, req *connect.Request[v1.MergeWorktreeRequest]) (*connect.Response[v1.MergeWorktreeResponse], error) {
+	return c.mergeWorktree.CallUnary(ctx, req)
+}
+
+// DiffWorktree calls cajex.worktree.v1.WorktreeService.DiffWorktree.
+func (c *worktreeServiceClient) DiffWorktree(ctx context.Context, req *connect.Request[v1.DiffWorktreeRequest]) (*connect.Response[v1.DiffWorktreeResponse], error) {
+	return c.diffWorktree.CallUnary(ctx, req)
+}
+
 // WorktreeServiceHandler is an implementation of the cajex.worktree.v1.WorktreeService service.
 type WorktreeServiceHandler interface {
 	CreateWorktree(context.Context, *connect.Request[v1.CreateWorktreeRequest]) (*connect.Response[v1.CreateWorktreeResponse], error)
 	ListWorktrees(context.Context, *connect.Request[v1.ListWorktreesRequest]) (*connect.Response[v1.ListWorktreesResponse], error)
 	RemoveWorktree(context.Context, *connect.Request[v1.RemoveWorktreeRequest]) (*connect.Response[v1.RemoveWorktreeResponse], error)
+	MergeWorktree(context.Context, *connect.Request[v1.MergeWorktreeRequest]) (*connect.Response[v1.MergeWorktreeResponse], error)
+	DiffWorktree(context.Context, *connect.Request[v1.DiffWorktreeRequest]) (*connect.Response[v1.DiffWorktreeResponse], error)
 }
 
 // NewWorktreeServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -137,6 +171,18 @@ func NewWorktreeServiceHandler(svc WorktreeServiceHandler, opts ...connect.Handl
 		connect.WithSchema(worktreeServiceMethods.ByName("RemoveWorktree")),
 		connect.WithHandlerOptions(opts...),
 	)
+	worktreeServiceMergeWorktreeHandler := connect.NewUnaryHandler(
+		WorktreeServiceMergeWorktreeProcedure,
+		svc.MergeWorktree,
+		connect.WithSchema(worktreeServiceMethods.ByName("MergeWorktree")),
+		connect.WithHandlerOptions(opts...),
+	)
+	worktreeServiceDiffWorktreeHandler := connect.NewUnaryHandler(
+		WorktreeServiceDiffWorktreeProcedure,
+		svc.DiffWorktree,
+		connect.WithSchema(worktreeServiceMethods.ByName("DiffWorktree")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/cajex.worktree.v1.WorktreeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WorktreeServiceCreateWorktreeProcedure:
@@ -145,6 +191,10 @@ func NewWorktreeServiceHandler(svc WorktreeServiceHandler, opts ...connect.Handl
 			worktreeServiceListWorktreesHandler.ServeHTTP(w, r)
 		case WorktreeServiceRemoveWorktreeProcedure:
 			worktreeServiceRemoveWorktreeHandler.ServeHTTP(w, r)
+		case WorktreeServiceMergeWorktreeProcedure:
+			worktreeServiceMergeWorktreeHandler.ServeHTTP(w, r)
+		case WorktreeServiceDiffWorktreeProcedure:
+			worktreeServiceDiffWorktreeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -164,4 +214,12 @@ func (UnimplementedWorktreeServiceHandler) ListWorktrees(context.Context, *conne
 
 func (UnimplementedWorktreeServiceHandler) RemoveWorktree(context.Context, *connect.Request[v1.RemoveWorktreeRequest]) (*connect.Response[v1.RemoveWorktreeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.worktree.v1.WorktreeService.RemoveWorktree is not implemented"))
+}
+
+func (UnimplementedWorktreeServiceHandler) MergeWorktree(context.Context, *connect.Request[v1.MergeWorktreeRequest]) (*connect.Response[v1.MergeWorktreeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.worktree.v1.WorktreeService.MergeWorktree is not implemented"))
+}
+
+func (UnimplementedWorktreeServiceHandler) DiffWorktree(context.Context, *connect.Request[v1.DiffWorktreeRequest]) (*connect.Response[v1.DiffWorktreeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.worktree.v1.WorktreeService.DiffWorktree is not implemented"))
 }

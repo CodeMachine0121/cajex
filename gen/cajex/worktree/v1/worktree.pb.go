@@ -21,6 +21,55 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type MergeOutcome int32
+
+const (
+	MergeOutcome_MERGE_OUTCOME_UNSPECIFIED MergeOutcome = 0
+	MergeOutcome_MERGE_OUTCOME_MERGED      MergeOutcome = 1
+	MergeOutcome_MERGE_OUTCOME_CONFLICT    MergeOutcome = 2
+)
+
+// Enum value maps for MergeOutcome.
+var (
+	MergeOutcome_name = map[int32]string{
+		0: "MERGE_OUTCOME_UNSPECIFIED",
+		1: "MERGE_OUTCOME_MERGED",
+		2: "MERGE_OUTCOME_CONFLICT",
+	}
+	MergeOutcome_value = map[string]int32{
+		"MERGE_OUTCOME_UNSPECIFIED": 0,
+		"MERGE_OUTCOME_MERGED":      1,
+		"MERGE_OUTCOME_CONFLICT":    2,
+	}
+)
+
+func (x MergeOutcome) Enum() *MergeOutcome {
+	p := new(MergeOutcome)
+	*p = x
+	return p
+}
+
+func (x MergeOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MergeOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_cajex_worktree_v1_worktree_proto_enumTypes[0].Descriptor()
+}
+
+func (MergeOutcome) Type() protoreflect.EnumType {
+	return &file_cajex_worktree_v1_worktree_proto_enumTypes[0]
+}
+
+func (x MergeOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MergeOutcome.Descriptor instead.
+func (MergeOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_cajex_worktree_v1_worktree_proto_rawDescGZIP(), []int{0}
+}
+
 type Worktree struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	WorktreeId string                 `protobuf:"bytes,1,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
@@ -388,6 +437,303 @@ func (*RemoveWorktreeResponse) Descriptor() ([]byte, []int) {
 	return file_cajex_worktree_v1_worktree_proto_rawDescGZIP(), []int{6}
 }
 
+type MergeWorktreeRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	WorktreeId string                 `protobuf:"bytes,1,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
+	// Empty means "Merge work of <owner> (<branch>)".
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// Remove the worktree after a successful merge.
+	Remove        bool `protobuf:"varint,3,opt,name=remove,proto3" json:"remove,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeWorktreeRequest) Reset() {
+	*x = MergeWorktreeRequest{}
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeWorktreeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeWorktreeRequest) ProtoMessage() {}
+
+func (x *MergeWorktreeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeWorktreeRequest.ProtoReflect.Descriptor instead.
+func (*MergeWorktreeRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_worktree_v1_worktree_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *MergeWorktreeRequest) GetWorktreeId() string {
+	if x != nil {
+		return x.WorktreeId
+	}
+	return ""
+}
+
+func (x *MergeWorktreeRequest) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *MergeWorktreeRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
+}
+
+type MergeWorktreeResponse struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Outcome    MergeOutcome           `protobuf:"varint,1,opt,name=outcome,proto3,enum=cajex.worktree.v1.MergeOutcome" json:"outcome,omitempty"`
+	BaseBranch string                 `protobuf:"bytes,2,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	// Full commit id; empty on conflict.
+	MergedCommit string `protobuf:"bytes,3,opt,name=merged_commit,json=mergedCommit,proto3" json:"merged_commit,omitempty"`
+	// Sorted, unique; empty when merged.
+	ConflictingPaths []string `protobuf:"bytes,4,rep,name=conflicting_paths,json=conflictingPaths,proto3" json:"conflicting_paths,omitempty"`
+	// True only when merged, removal was asked and it was done.
+	Removed       bool `protobuf:"varint,5,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeWorktreeResponse) Reset() {
+	*x = MergeWorktreeResponse{}
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeWorktreeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeWorktreeResponse) ProtoMessage() {}
+
+func (x *MergeWorktreeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeWorktreeResponse.ProtoReflect.Descriptor instead.
+func (*MergeWorktreeResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_worktree_v1_worktree_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *MergeWorktreeResponse) GetOutcome() MergeOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return MergeOutcome_MERGE_OUTCOME_UNSPECIFIED
+}
+
+func (x *MergeWorktreeResponse) GetBaseBranch() string {
+	if x != nil {
+		return x.BaseBranch
+	}
+	return ""
+}
+
+func (x *MergeWorktreeResponse) GetMergedCommit() string {
+	if x != nil {
+		return x.MergedCommit
+	}
+	return ""
+}
+
+func (x *MergeWorktreeResponse) GetConflictingPaths() []string {
+	if x != nil {
+		return x.ConflictingPaths
+	}
+	return nil
+}
+
+func (x *MergeWorktreeResponse) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
+type DiffWorktreeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorktreeId    string                 `protobuf:"bytes,1,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiffWorktreeRequest) Reset() {
+	*x = DiffWorktreeRequest{}
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiffWorktreeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiffWorktreeRequest) ProtoMessage() {}
+
+func (x *DiffWorktreeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiffWorktreeRequest.ProtoReflect.Descriptor instead.
+func (*DiffWorktreeRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_worktree_v1_worktree_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DiffWorktreeRequest) GetWorktreeId() string {
+	if x != nil {
+		return x.WorktreeId
+	}
+	return ""
+}
+
+type FileChange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	AddedLines    int32                  `protobuf:"varint,2,opt,name=added_lines,json=addedLines,proto3" json:"added_lines,omitempty"`
+	RemovedLines  int32                  `protobuf:"varint,3,opt,name=removed_lines,json=removedLines,proto3" json:"removed_lines,omitempty"`
+	Binary        bool                   `protobuf:"varint,4,opt,name=binary,proto3" json:"binary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileChange) Reset() {
+	*x = FileChange{}
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileChange) ProtoMessage() {}
+
+func (x *FileChange) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
+func (*FileChange) Descriptor() ([]byte, []int) {
+	return file_cajex_worktree_v1_worktree_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *FileChange) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FileChange) GetAddedLines() int32 {
+	if x != nil {
+		return x.AddedLines
+	}
+	return 0
+}
+
+func (x *FileChange) GetRemovedLines() int32 {
+	if x != nil {
+		return x.RemovedLines
+	}
+	return 0
+}
+
+func (x *FileChange) GetBinary() bool {
+	if x != nil {
+		return x.Binary
+	}
+	return false
+}
+
+type DiffWorktreeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Files         []*FileChange          `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiffWorktreeResponse) Reset() {
+	*x = DiffWorktreeResponse{}
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiffWorktreeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiffWorktreeResponse) ProtoMessage() {}
+
+func (x *DiffWorktreeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_worktree_v1_worktree_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiffWorktreeResponse.ProtoReflect.Descriptor instead.
+func (*DiffWorktreeResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_worktree_v1_worktree_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DiffWorktreeResponse) GetFiles() []*FileChange {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 var File_cajex_worktree_v1_worktree_proto protoreflect.FileDescriptor
 
 const file_cajex_worktree_v1_worktree_proto_rawDesc = "" +
@@ -419,11 +765,41 @@ const file_cajex_worktree_v1_worktree_proto_rawDesc = "" +
 	"\vworktree_id\x18\x01 \x01(\tR\n" +
 	"worktreeId\x12\x14\n" +
 	"\x05force\x18\x02 \x01(\bR\x05force\"\x18\n" +
-	"\x16RemoveWorktreeResponse2\xc3\x02\n" +
+	"\x16RemoveWorktreeResponse\"i\n" +
+	"\x14MergeWorktreeRequest\x12\x1f\n" +
+	"\vworktree_id\x18\x01 \x01(\tR\n" +
+	"worktreeId\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x16\n" +
+	"\x06remove\x18\x03 \x01(\bR\x06remove\"\xdf\x01\n" +
+	"\x15MergeWorktreeResponse\x129\n" +
+	"\aoutcome\x18\x01 \x01(\x0e2\x1f.cajex.worktree.v1.MergeOutcomeR\aoutcome\x12\x1f\n" +
+	"\vbase_branch\x18\x02 \x01(\tR\n" +
+	"baseBranch\x12#\n" +
+	"\rmerged_commit\x18\x03 \x01(\tR\fmergedCommit\x12+\n" +
+	"\x11conflicting_paths\x18\x04 \x03(\tR\x10conflictingPaths\x12\x18\n" +
+	"\aremoved\x18\x05 \x01(\bR\aremoved\"6\n" +
+	"\x13DiffWorktreeRequest\x12\x1f\n" +
+	"\vworktree_id\x18\x01 \x01(\tR\n" +
+	"worktreeId\"~\n" +
+	"\n" +
+	"FileChange\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1f\n" +
+	"\vadded_lines\x18\x02 \x01(\x05R\n" +
+	"addedLines\x12#\n" +
+	"\rremoved_lines\x18\x03 \x01(\x05R\fremovedLines\x12\x16\n" +
+	"\x06binary\x18\x04 \x01(\bR\x06binary\"K\n" +
+	"\x14DiffWorktreeResponse\x123\n" +
+	"\x05files\x18\x01 \x03(\v2\x1d.cajex.worktree.v1.FileChangeR\x05files*c\n" +
+	"\fMergeOutcome\x12\x1d\n" +
+	"\x19MERGE_OUTCOME_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14MERGE_OUTCOME_MERGED\x10\x01\x12\x1a\n" +
+	"\x16MERGE_OUTCOME_CONFLICT\x10\x022\x88\x04\n" +
 	"\x0fWorktreeService\x12e\n" +
 	"\x0eCreateWorktree\x12(.cajex.worktree.v1.CreateWorktreeRequest\x1a).cajex.worktree.v1.CreateWorktreeResponse\x12b\n" +
 	"\rListWorktrees\x12'.cajex.worktree.v1.ListWorktreesRequest\x1a(.cajex.worktree.v1.ListWorktreesResponse\x12e\n" +
-	"\x0eRemoveWorktree\x12(.cajex.worktree.v1.RemoveWorktreeRequest\x1a).cajex.worktree.v1.RemoveWorktreeResponseB\xcf\x01\n" +
+	"\x0eRemoveWorktree\x12(.cajex.worktree.v1.RemoveWorktreeRequest\x1a).cajex.worktree.v1.RemoveWorktreeResponse\x12b\n" +
+	"\rMergeWorktree\x12'.cajex.worktree.v1.MergeWorktreeRequest\x1a(.cajex.worktree.v1.MergeWorktreeResponse\x12_\n" +
+	"\fDiffWorktree\x12&.cajex.worktree.v1.DiffWorktreeRequest\x1a'.cajex.worktree.v1.DiffWorktreeResponseB\xcf\x01\n" +
 	"\x15com.cajex.worktree.v1B\rWorktreeProtoP\x01ZAgithub.com/CodeMachine0121/cajex/gen/cajex/worktree/v1;worktreev1\xa2\x02\x03CWX\xaa\x02\x11Cajex.Worktree.V1\xca\x02\x11Cajex\\Worktree\\V1\xe2\x02\x1dCajex\\Worktree\\V1\\GPBMetadata\xea\x02\x13Cajex::Worktree::V1b\x06proto3"
 
 var (
@@ -438,30 +814,43 @@ func file_cajex_worktree_v1_worktree_proto_rawDescGZIP() []byte {
 	return file_cajex_worktree_v1_worktree_proto_rawDescData
 }
 
-var file_cajex_worktree_v1_worktree_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_cajex_worktree_v1_worktree_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_cajex_worktree_v1_worktree_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_cajex_worktree_v1_worktree_proto_goTypes = []any{
-	(*Worktree)(nil),               // 0: cajex.worktree.v1.Worktree
-	(*CreateWorktreeRequest)(nil),  // 1: cajex.worktree.v1.CreateWorktreeRequest
-	(*CreateWorktreeResponse)(nil), // 2: cajex.worktree.v1.CreateWorktreeResponse
-	(*ListWorktreesRequest)(nil),   // 3: cajex.worktree.v1.ListWorktreesRequest
-	(*ListWorktreesResponse)(nil),  // 4: cajex.worktree.v1.ListWorktreesResponse
-	(*RemoveWorktreeRequest)(nil),  // 5: cajex.worktree.v1.RemoveWorktreeRequest
-	(*RemoveWorktreeResponse)(nil), // 6: cajex.worktree.v1.RemoveWorktreeResponse
+	(MergeOutcome)(0),              // 0: cajex.worktree.v1.MergeOutcome
+	(*Worktree)(nil),               // 1: cajex.worktree.v1.Worktree
+	(*CreateWorktreeRequest)(nil),  // 2: cajex.worktree.v1.CreateWorktreeRequest
+	(*CreateWorktreeResponse)(nil), // 3: cajex.worktree.v1.CreateWorktreeResponse
+	(*ListWorktreesRequest)(nil),   // 4: cajex.worktree.v1.ListWorktreesRequest
+	(*ListWorktreesResponse)(nil),  // 5: cajex.worktree.v1.ListWorktreesResponse
+	(*RemoveWorktreeRequest)(nil),  // 6: cajex.worktree.v1.RemoveWorktreeRequest
+	(*RemoveWorktreeResponse)(nil), // 7: cajex.worktree.v1.RemoveWorktreeResponse
+	(*MergeWorktreeRequest)(nil),   // 8: cajex.worktree.v1.MergeWorktreeRequest
+	(*MergeWorktreeResponse)(nil),  // 9: cajex.worktree.v1.MergeWorktreeResponse
+	(*DiffWorktreeRequest)(nil),    // 10: cajex.worktree.v1.DiffWorktreeRequest
+	(*FileChange)(nil),             // 11: cajex.worktree.v1.FileChange
+	(*DiffWorktreeResponse)(nil),   // 12: cajex.worktree.v1.DiffWorktreeResponse
 }
 var file_cajex_worktree_v1_worktree_proto_depIdxs = []int32{
-	0, // 0: cajex.worktree.v1.CreateWorktreeResponse.worktree:type_name -> cajex.worktree.v1.Worktree
-	0, // 1: cajex.worktree.v1.ListWorktreesResponse.worktrees:type_name -> cajex.worktree.v1.Worktree
-	1, // 2: cajex.worktree.v1.WorktreeService.CreateWorktree:input_type -> cajex.worktree.v1.CreateWorktreeRequest
-	3, // 3: cajex.worktree.v1.WorktreeService.ListWorktrees:input_type -> cajex.worktree.v1.ListWorktreesRequest
-	5, // 4: cajex.worktree.v1.WorktreeService.RemoveWorktree:input_type -> cajex.worktree.v1.RemoveWorktreeRequest
-	2, // 5: cajex.worktree.v1.WorktreeService.CreateWorktree:output_type -> cajex.worktree.v1.CreateWorktreeResponse
-	4, // 6: cajex.worktree.v1.WorktreeService.ListWorktrees:output_type -> cajex.worktree.v1.ListWorktreesResponse
-	6, // 7: cajex.worktree.v1.WorktreeService.RemoveWorktree:output_type -> cajex.worktree.v1.RemoveWorktreeResponse
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	1,  // 0: cajex.worktree.v1.CreateWorktreeResponse.worktree:type_name -> cajex.worktree.v1.Worktree
+	1,  // 1: cajex.worktree.v1.ListWorktreesResponse.worktrees:type_name -> cajex.worktree.v1.Worktree
+	0,  // 2: cajex.worktree.v1.MergeWorktreeResponse.outcome:type_name -> cajex.worktree.v1.MergeOutcome
+	11, // 3: cajex.worktree.v1.DiffWorktreeResponse.files:type_name -> cajex.worktree.v1.FileChange
+	2,  // 4: cajex.worktree.v1.WorktreeService.CreateWorktree:input_type -> cajex.worktree.v1.CreateWorktreeRequest
+	4,  // 5: cajex.worktree.v1.WorktreeService.ListWorktrees:input_type -> cajex.worktree.v1.ListWorktreesRequest
+	6,  // 6: cajex.worktree.v1.WorktreeService.RemoveWorktree:input_type -> cajex.worktree.v1.RemoveWorktreeRequest
+	8,  // 7: cajex.worktree.v1.WorktreeService.MergeWorktree:input_type -> cajex.worktree.v1.MergeWorktreeRequest
+	10, // 8: cajex.worktree.v1.WorktreeService.DiffWorktree:input_type -> cajex.worktree.v1.DiffWorktreeRequest
+	3,  // 9: cajex.worktree.v1.WorktreeService.CreateWorktree:output_type -> cajex.worktree.v1.CreateWorktreeResponse
+	5,  // 10: cajex.worktree.v1.WorktreeService.ListWorktrees:output_type -> cajex.worktree.v1.ListWorktreesResponse
+	7,  // 11: cajex.worktree.v1.WorktreeService.RemoveWorktree:output_type -> cajex.worktree.v1.RemoveWorktreeResponse
+	9,  // 12: cajex.worktree.v1.WorktreeService.MergeWorktree:output_type -> cajex.worktree.v1.MergeWorktreeResponse
+	12, // 13: cajex.worktree.v1.WorktreeService.DiffWorktree:output_type -> cajex.worktree.v1.DiffWorktreeResponse
+	9,  // [9:14] is the sub-list for method output_type
+	4,  // [4:9] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_cajex_worktree_v1_worktree_proto_init() }
@@ -474,13 +863,14 @@ func file_cajex_worktree_v1_worktree_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cajex_worktree_v1_worktree_proto_rawDesc), len(file_cajex_worktree_v1_worktree_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   7,
+			NumEnums:      1,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_cajex_worktree_v1_worktree_proto_goTypes,
 		DependencyIndexes: file_cajex_worktree_v1_worktree_proto_depIdxs,
+		EnumInfos:         file_cajex_worktree_v1_worktree_proto_enumTypes,
 		MessageInfos:      file_cajex_worktree_v1_worktree_proto_msgTypes,
 	}.Build()
 	File_cajex_worktree_v1_worktree_proto = out.File

@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/creack/pty"
+	"golang.org/x/term"
 
 	healthv1 "github.com/CodeMachine0121/cajex/gen/cajex/health/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
@@ -300,4 +302,157 @@ func NewGitRepo(t *testing.T) string {
 		}
 	}
 	return dir
+}
+
+// ---- PTY helpers (attach scenarios) ----------------------------------------------------------
+
+// PTYSession is a cajex CLI running with a pseudo terminal as stdin/stdout/stderr.
+type PTYSession struct {
+	// InitialState is the terminal's settings before the CLI started.
+	InitialState *term.State
+
+	cmd    *exec.Cmd
+	master *os.File
+	tty    *os.File
+	mu     sync.Mutex
+	output bytes.Buffer
+	done   chan struct{}
+	exit   int
+}
+
+// StartCLIInPTY runs the cajex binary under a PTY of the given window size. The process and the PTY are
+// cleaned up in t.Cleanup.
+func StartCLIInPTY(t *testing.T, env []string, columns, rows uint16, args ...string) *PTYSession {
+	t.Helper()
+	master, tty, err := pty.Open()
+	if err != nil {
+		t.Fatalf("open pty: %v", err)
+	}
+	if err := pty.Setsize(master, &pty.Winsize{Cols: columns, Rows: rows}); err != nil {
+		t.Fatalf("set pty size: %v", err)
+	}
+	initial, err := term.GetState(int(tty.Fd()))
+	if err != nil {
+		t.Fatalf("get terminal state: %v", err)
+	}
+
+	cmd := exec.Command(BinaryPath, args...)
+	cmd.Env = cleanEnv(env)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start cli in pty: %v", err)
+	}
+
+	session := &PTYSession{InitialState: initial, cmd: cmd, master: master, tty: tty, done: make(chan struct{})}
+	go func() {
+		chunk := make([]byte, 4096)
+		for {
+			n, readErr := master.Read(chunk)
+			if n > 0 {
+				session.mu.Lock()
+				session.output.Write(chunk[:n])
+				session.mu.Unlock()
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		err := cmd.Wait()
+		session.exit = exitCodeOf(err)
+		close(session.done)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-session.done:
+		default:
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-session.done:
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-session.done
+			}
+		}
+		_ = master.Close()
+		_ = tty.Close()
+	})
+	return session
+}
+
+// Write types the given text on the terminal.
+func (s *PTYSession) Write(text string) {
+	_, _ = s.master.WriteString(text)
+}
+
+// Output is everything the CLI has printed so far.
+func (s *PTYSession) Output() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.output.String()
+}
+
+// WaitFor blocks until the output contains substring, else t.Fatal.
+func (s *PTYSession) WaitFor(t *testing.T, substring string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if strings.Contains(s.Output(), substring) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out after %s waiting for %q in terminal output:\n%q", timeout, substring, s.Output())
+}
+
+// Resize changes the window size and raises SIGWINCH for the CLI. The child has no controlling terminal
+// (a controlling terminal is revoked on macOS when the child exits, which would make the final terminal state
+// unreadable), so the kernel does not deliver SIGWINCH itself and the harness sends it.
+func (s *PTYSession) Resize(t *testing.T, columns, rows uint16) {
+	t.Helper()
+	if err := pty.Setsize(s.master, &pty.Winsize{Cols: columns, Rows: rows}); err != nil {
+		t.Fatalf("resize pty: %v", err)
+	}
+	_ = s.cmd.Process.Signal(syscall.SIGWINCH)
+}
+
+// Signal sends a signal to the CLI process.
+func (s *PTYSession) Signal(sig syscall.Signal) {
+	_ = s.cmd.Process.Signal(sig)
+}
+
+// Wait waits (up to 10 s) for the CLI to end and returns its exit code.
+func (s *PTYSession) Wait(t *testing.T) int {
+	t.Helper()
+	select {
+	case <-s.done:
+		// give the reader a moment to drain the last output
+		time.Sleep(100 * time.Millisecond)
+		return s.exit
+	case <-time.After(10 * time.Second):
+		t.Fatalf("cli did not end within 10s; output:\n%q", s.Output())
+		return -1
+	}
+}
+
+// Ended reports whether the CLI has already ended.
+func (s *PTYSession) Ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// TerminalState is the terminal's current settings.
+func (s *PTYSession) TerminalState(t *testing.T) *term.State {
+	t.Helper()
+	state, err := term.GetState(int(s.tty.Fd()))
+	if err != nil {
+		t.Fatalf("get terminal state: %v", err)
+	}
+	return state
 }

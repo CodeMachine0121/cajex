@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/worktree"
@@ -22,16 +24,31 @@ func NewWorktreeProxy() *WorktreeProxy {
 	return &WorktreeProxy{}
 }
 
-// run executes git inside dir (never through a shell) and returns its trimmed output; stderr goes into the error.
-func (p *WorktreeProxy) run(ctx context.Context, dir string, arguments ...string) (string, error) {
+// capture executes git inside dir (never through a shell, message on stdin when given) and returns its raw output;
+// an exit failure still returns what git printed so callers can read a meaningful non-zero status.
+func (p *WorktreeProxy) capture(ctx context.Context, dir, stdin string, arguments ...string) (string, string, error) {
 	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, arguments...)...)
+	// Failures are told apart by git's English messages, so never let a translation change them.
+	command.Env = append(os.Environ(), "LC_ALL=C")
 	var output, failure bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = &failure
-	if err := command.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", arguments[0], err, strings.TrimSpace(failure.String()))
+	if stdin != "" {
+		command.Stdin = strings.NewReader(stdin)
 	}
-	return strings.TrimSpace(output.String()), nil
+	if err := command.Run(); err != nil {
+		return output.String(), failure.String(), fmt.Errorf("git %s: %w: %s", arguments[0], err, strings.TrimSpace(failure.String()))
+	}
+	return output.String(), failure.String(), nil
+}
+
+// run executes git inside dir and returns its trimmed output; stderr goes into the error.
+func (p *WorktreeProxy) run(ctx context.Context, dir string, arguments ...string) (string, error) {
+	output, _, err := p.capture(ctx, dir, "", arguments...)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(output), nil
 }
 
 func exitedWith(err error, code int) bool {
@@ -146,4 +163,116 @@ func (p *WorktreeProxy) DeleteBranch(ctx context.Context, repositoryPath, branch
 func (p *WorktreeProxy) Prune(ctx context.Context, repositoryPath string) error {
 	_, err := p.run(ctx, repositoryPath, "worktree", "prune")
 	return err
+}
+
+// BranchTip returns the latest change of the branch and its tree.
+func (p *WorktreeProxy) BranchTip(ctx context.Context, repositoryPath, branch string) (worktree.BranchTipVo, error) {
+	commitID, err := p.run(ctx, repositoryPath, "rev-parse", "--verify", "--end-of-options", branch+"^{commit}")
+	if err != nil {
+		return worktree.BranchTipVo{}, err
+	}
+	treeID, err := p.run(ctx, repositoryPath, "rev-parse", "--verify", "--end-of-options", branch+"^{tree}")
+	if err != nil {
+		return worktree.BranchTipVo{}, err
+	}
+	return worktree.NewBranchTipVo(commitID, treeID), nil
+}
+
+// MergeTree merges the branch into the base revision (a branch name or a change id) in memory: git writes objects only and exits 1 on conflict, with the
+// tree id and then every conflicting file name as NUL-terminated fields.
+func (p *WorktreeProxy) MergeTree(ctx context.Context, repositoryPath, baseRevision, branch string) (worktree.MergeTreeVo, error) {
+	output, _, err := p.capture(ctx, repositoryPath, "", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", baseRevision, branch)
+	// Exit 1 also reports an unusable branch, but then git prints no tree id.
+	if err != nil && (!exitedWith(err, 1) || output == "") {
+		return worktree.MergeTreeVo{}, err
+	}
+	fields := strings.Split(strings.TrimSuffix(output, "\x00"), "\x00")
+	return worktree.NewMergeTreeVo(fields[0], slices.DeleteFunc(fields[1:], func(field string) bool { return field == "" })), nil
+}
+
+// CommitTree writes one change holding the tree on top of the parent, with the message read from stdin.
+func (p *WorktreeProxy) CommitTree(ctx context.Context, dto worktree.CommitTreeDto) (string, error) {
+	output, _, err := p.capture(ctx, dto.RepositoryPath, dto.Message, "commit-tree", dto.TreeID, "-p", dto.ParentCommitID, "-F", "-")
+	return strings.TrimSpace(output), err
+}
+
+// CheckoutOfBranch finds the folder (the repository folder or any worktree) whose current branch is the branch.
+func (p *WorktreeProxy) CheckoutOfBranch(ctx context.Context, repositoryPath, branch string) (string, bool, error) {
+	output, _, err := p.capture(ctx, repositoryPath, "", "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return "", false, err
+	}
+	folder, matches, prunable := "", false, false
+	// A block ends with an empty field; a trailing sentinel flushes the last block.
+	for _, field := range append(strings.Split(output, "\x00"), "") {
+		switch {
+		case strings.HasPrefix(field, "worktree "):
+			folder, matches, prunable = strings.TrimPrefix(field, "worktree "), false, false
+		case field == "branch refs/heads/"+branch:
+			matches = true
+		case strings.HasPrefix(field, "prunable"):
+			prunable = true
+		case field == "" && matches && !prunable && p.PathExists(ctx, folder):
+			return folder, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// HasUncommittedTrackedChanges reports changed or staged tracked files, ignoring untracked ones.
+func (p *WorktreeProxy) HasUncommittedTrackedChanges(ctx context.Context, checkoutPath string) (bool, error) {
+	status, err := p.run(ctx, checkoutPath, "status", "--porcelain", "--untracked-files=no")
+	return status != "", err
+}
+
+// FastForwardCheckout moves the folder forward to the change; git refuses atomically when it would lose files.
+func (p *WorktreeProxy) FastForwardCheckout(ctx context.Context, checkoutPath, commitID string) error {
+	_, failure, err := p.capture(ctx, checkoutPath, "", "merge", "--ff-only", "--no-edit", commitID)
+	switch {
+	case err == nil:
+		return nil
+	case strings.Contains(failure, "would be overwritten"):
+		return worktree.ErrUntrackedFileWouldBeOverwritten
+	case strings.Contains(failure, "Not possible to fast-forward"):
+		return worktree.ErrBaseBranchMoved
+	}
+	return err
+}
+
+// UpdateBranch moves the branch only while it still points at oldCommitID.
+func (p *WorktreeProxy) UpdateBranch(ctx context.Context, repositoryPath, branch, newCommitID, oldCommitID string) error {
+	_, failure, err := p.capture(ctx, repositoryPath, "", "update-ref", "refs/heads/"+branch, newCommitID, oldCommitID)
+	if err != nil && strings.Contains(failure, "cannot lock ref") {
+		return worktree.ErrBaseBranchMoved
+	}
+	return err
+}
+
+// DiffStat lists, per file in path order, the lines the branch added and removed since it left the base branch.
+func (p *WorktreeProxy) DiffStat(ctx context.Context, repositoryPath, baseBranch, branch string) ([]worktree.FileChangeDto, error) {
+	output, _, err := p.capture(ctx, repositoryPath, "", "diff", "--numstat", "-z", "--no-renames", baseBranch+"..."+branch)
+	if err != nil {
+		return nil, err
+	}
+	changes := []worktree.FileChangeDto{}
+	for _, record := range strings.Split(output, "\x00") {
+		if record == "" {
+			continue
+		}
+		columns := strings.SplitN(record, "\t", 3)
+		if len(columns) != 3 {
+			return nil, fmt.Errorf("git diff: unexpected numstat record %q", record)
+		}
+		change := worktree.FileChangeDto{Path: columns[2], Binary: columns[0] == "-"}
+		if !change.Binary {
+			if change.AddedLines, err = strconv.Atoi(columns[0]); err != nil {
+				return nil, fmt.Errorf("git diff: %w", err)
+			}
+			if change.RemovedLines, err = strconv.Atoi(columns[1]); err != nil {
+				return nil, fmt.Errorf("git diff: %w", err)
+			}
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
 }

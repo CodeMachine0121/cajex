@@ -18,14 +18,47 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 )
 
-const worktreeUsage = `usage: cajex worktree <create|list|remove> [flags]
+const worktreeUsage = `usage: cajex worktree <create|list|remove|merge|diff> [flags]
 
   create <repository> <owner-name> [--base <branch>]   cut a new worktree
   list <repository>                                    list the repository's worktrees
   remove <worktree-id> [--force]                       remove a worktree
+  merge <worktree-id> [--message <text>] [--remove]    merge a worktree into its base branch as one change
+  diff <worktree-id>                                   summarise what a worktree changed
 
 all sub-commands accept --home <folder>
 `
+
+// mergedCommitDisplayLength is how many characters of a change id the merge command prints.
+const mergedCommitDisplayLength = 12
+
+// printDiffSummary writes one tab-separated line per file and git's closing totals line; no files print nothing.
+func printDiffSummary(stdout io.Writer, files []*worktreev1.FileChange) {
+	if len(files) == 0 {
+		return
+	}
+	var added, removed int32
+	for _, file := range files {
+		added += file.GetAddedLines()
+		removed += file.GetRemovedLines()
+		if file.GetBinary() {
+			_, _ = fmt.Fprintf(stdout, "-\t-\t%s\n", file.GetPath())
+			continue
+		}
+		_, _ = fmt.Fprintf(stdout, "%d\t%d\t%s\n", file.GetAddedLines(), file.GetRemovedLines(), file.GetPath())
+	}
+	_, _ = fmt.Fprintf(stdout, "%s, %s, %s\n",
+		pluralised(len(files), "file changed", "files changed"),
+		pluralised(int(added), "insertion(+)", "insertions(+)"),
+		pluralised(int(removed), "deletion(-)", "deletions(-)"))
+}
+
+func pluralised(count int, singular, plural string) string {
+	if count == 1 {
+		return fmt.Sprintf("%d %s", count, singular)
+	}
+	return fmt.Sprintf("%d %s", count, plural)
+}
 
 // parseInterspersed parses flags that may sit before or after the positional arguments and returns the positionals.
 func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
@@ -53,7 +86,8 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex worktree "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
 	var baseBranch *string
-	var force *bool
+	var force, removeAfterMerge *bool
+	var mergeMessage *string
 	var wantedPositionals int
 	switch subCommand {
 	case "create":
@@ -63,6 +97,12 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 		wantedPositionals = 1
 	case "remove":
 		force = flags.Bool("force", false, "discard unsaved edits")
+		wantedPositionals = 1
+	case "merge":
+		mergeMessage = flags.String("message", "", "message of the merged change (default: names the owner)")
+		removeAfterMerge = flags.Bool("remove", false, "remove the worktree after a successful merge")
+		wantedPositionals = 1
+	case "diff":
 		wantedPositionals = 1
 	default:
 		_, _ = io.WriteString(stderr, worktreeUsage)
@@ -115,6 +155,31 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 		callErr = err
 		if err == nil {
 			_, _ = fmt.Fprintf(stdout, "removed %s\n", positionals[0])
+		}
+	case "merge":
+		response, err := client.MergeWorktree(ctx, connect.NewRequest(&worktreev1.MergeWorktreeRequest{
+			WorktreeId: positionals[0], Message: *mergeMessage, Remove: *removeAfterMerge,
+		}))
+		callErr = err
+		if err == nil && response.Msg.GetOutcome() == worktreev1.MergeOutcome_MERGE_OUTCOME_CONFLICT {
+			_, _ = fmt.Fprintln(stdout, "conflict: nothing was merged")
+			for _, conflicting := range response.Msg.GetConflictingPaths() {
+				_, _ = fmt.Fprintln(stdout, conflicting)
+			}
+			return 1
+		}
+		if err == nil {
+			mergedCommit := response.Msg.GetMergedCommit()
+			_, _ = fmt.Fprintf(stdout, "merged %s into %s as %s\n", positionals[0], response.Msg.GetBaseBranch(), mergedCommit[:min(len(mergedCommit), mergedCommitDisplayLength)])
+			if response.Msg.GetRemoved() {
+				_, _ = fmt.Fprintf(stdout, "removed %s\n", positionals[0])
+			}
+		}
+	case "diff":
+		response, err := client.DiffWorktree(ctx, connect.NewRequest(&worktreev1.DiffWorktreeRequest{WorktreeId: positionals[0]}))
+		callErr = err
+		if err == nil {
+			printDiffSummary(stdout, response.Msg.GetFiles())
 		}
 	}
 	if callErr == nil {

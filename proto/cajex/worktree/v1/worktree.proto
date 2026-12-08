@@ -6,6 +6,8 @@ service WorktreeService {
   rpc CreateWorktree(CreateWorktreeRequest) returns (CreateWorktreeResponse);
   rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
   rpc RemoveWorktree(RemoveWorktreeRequest) returns (RemoveWorktreeResponse);
+  rpc MergeWorktree(MergeWorktreeRequest) returns (MergeWorktreeResponse);
+  rpc DiffWorktree(DiffWorktreeRequest) returns (DiffWorktreeResponse);
 }
 
 message Worktree {
@@ -44,3 +46,43 @@ message RemoveWorktreeRequest {
 }
 
 message RemoveWorktreeResponse {}
+
+enum MergeOutcome {
+  MERGE_OUTCOME_UNSPECIFIED = 0;
+  MERGE_OUTCOME_MERGED = 1;
+  MERGE_OUTCOME_CONFLICT = 2;
+}
+
+message MergeWorktreeRequest {
+  string worktree_id = 1;
+  // Empty means "Merge work of <owner> (<branch>)".
+  string message = 2;
+  // Remove the worktree after a successful merge.
+  bool remove = 3;
+}
+
+message MergeWorktreeResponse {
+  MergeOutcome outcome = 1;
+  string base_branch = 2;
+  // Full commit id; empty on conflict.
+  string merged_commit = 3;
+  // Sorted, unique; empty when merged.
+  repeated string conflicting_paths = 4;
+  // True only when merged, removal was asked and it was done.
+  bool removed = 5;
+}
+
+message DiffWorktreeRequest {
+  string worktree_id = 1;
+}
+
+message FileChange {
+  string path = 1;
+  int32 added_lines = 2;
+  int32 removed_lines = 3;
+  bool binary = 4;
+}
+
+message DiffWorktreeResponse {
+  repeated FileChange files = 1;
+}

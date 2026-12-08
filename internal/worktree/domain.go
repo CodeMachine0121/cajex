@@ -1,7 +1,9 @@
 package worktree
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
@@ -24,6 +26,12 @@ var (
 	ErrWorktreeBranchExists          = domainerror.New(domainerror.AlreadyExists, "worktree branch already exists")
 	ErrWorktreeNotFound              = domainerror.New(domainerror.NotFound, "worktree not found")
 	ErrWorktreeHasUncommittedChanges = domainerror.New(domainerror.FailedPrecondition, "worktree has uncommitted changes")
+
+	ErrNothingToMerge                    = domainerror.New(domainerror.FailedPrecondition, "nothing to merge")
+	ErrBaseCheckoutHasUncommittedChanges = domainerror.New(domainerror.FailedPrecondition, "base branch is checked out with uncommitted changes")
+	ErrUntrackedFileWouldBeOverwritten   = domainerror.New(domainerror.FailedPrecondition, "merge would overwrite untracked files in the base branch folder")
+	ErrBaseBranchMoved                   = domainerror.New(domainerror.FailedPrecondition, "base branch moved during the merge; try again")
+	ErrMergedButNotRemoved               = domainerror.New(domainerror.FailedPrecondition, "merged but the worktree could not be removed")
 )
 
 // WorktreeDomain is one worktree: whose it is, which branch it works on, and where its folder lives.
@@ -130,4 +138,56 @@ func (e ExcludeListDomain) WithLine(line string) (string, bool) {
 		content += "\n"
 	}
 	return content + line + "\n", true
+}
+
+// MergeMessage is the message of the merged change: the given one trimmed, else one that names the owner and branch.
+func (w WorktreeDomain) MergeMessage(given string) string {
+	if trimmed := strings.TrimSpace(given); trimmed != "" {
+		return trimmed
+	}
+	return fmt.Sprintf("Merge work of %s (%s)", w.ownerName, w.branch)
+}
+
+// MergeTreeVo is the outcome of a dry-run merge: the tree the merge would produce and the files that conflict.
+type MergeTreeVo struct {
+	treeID           string
+	conflictingPaths []string
+}
+
+// NewMergeTreeVo sorts and de-duplicates the conflicting paths.
+func NewMergeTreeVo(treeID string, conflictingPaths []string) MergeTreeVo {
+	paths := slices.Clone(conflictingPaths)
+	slices.Sort(paths)
+	return MergeTreeVo{treeID: treeID, conflictingPaths: slices.Compact(paths)}
+}
+
+// TreeID is the tree the merge produces.
+func (m MergeTreeVo) TreeID() string { return m.treeID }
+
+// ConflictingPaths lists the conflicting files, sorted and unique.
+func (m MergeTreeVo) ConflictingPaths() []string { return slices.Clone(m.conflictingPaths) }
+
+// HasConflicts reports whether any file conflicts.
+func (m MergeTreeVo) HasConflicts() bool { return len(m.conflictingPaths) > 0 }
+
+// BranchTipVo is the latest change of a branch and the tree it holds.
+type BranchTipVo struct {
+	commitID string
+	treeID   string
+}
+
+// NewBranchTipVo wraps a branch's latest change and its tree.
+func NewBranchTipVo(commitID, treeID string) BranchTipVo {
+	return BranchTipVo{commitID: commitID, treeID: treeID}
+}
+
+// CommitID is the branch's latest change.
+func (b BranchTipVo) CommitID() string { return b.commitID }
+
+// TreeID is the tree of the latest change.
+func (b BranchTipVo) TreeID() string { return b.treeID }
+
+// AlreadyContains reports whether the merge would leave the branch's files as they are, so there is nothing to merge.
+func (b BranchTipVo) AlreadyContains(merge MergeTreeVo) bool {
+	return b.treeID == merge.treeID
 }

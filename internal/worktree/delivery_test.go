@@ -76,3 +76,78 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	})
 }
+
+func TestHandler_MergeAndDiff(t *testing.T) {
+	record := &Worktree{ID: "wt-1", RepositoryPath: "/repo", OwnerName: "Alice", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}
+	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+	repository.On("FindByID", mock.Anything, "wt-missing").Return(nil, ErrWorktreeNotFound)
+	proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
+	proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
+	proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
+	proxy.On("MergeTree", mock.Anything, "/repo", "tip", "cajex/alice").Return(NewMergeTreeVo("t", []string{"shared.txt"}), nil).Once()
+	proxy.On("MergeTree", mock.Anything, "/repo", "tip", "cajex/alice").Return(NewMergeTreeVo("new-tree", nil), nil)
+	proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(NewBranchTipVo("tip", "tip-tree"), nil)
+	proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil)
+	proxy.On("CommitTree", mock.Anything, mock.Anything).Return("new-commit", nil)
+	proxy.On("UpdateBranch", mock.Anything, "/repo", "main", "new-commit", "tip").Return(nil)
+	proxy.On("DiffStat", mock.Anything, "/repo", "main", "cajex/alice").Return([]FileChangeDto{{Path: "a.txt", AddedLines: 3}, {Path: "blob", Binary: true}}, nil)
+
+	mux := http.NewServeMux()
+	Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)
+	ctx := context.Background()
+
+	t.Run("a conflict is an answer that lists the files", func(t *testing.T) {
+		response, err := client.MergeWorktree(ctx, connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: "wt-1"}))
+
+		require.NoError(t, err)
+		assert.Equal(t, worktreev1.MergeOutcome_MERGE_OUTCOME_CONFLICT, response.Msg.GetOutcome())
+		assert.Equal(t, []string{"shared.txt"}, response.Msg.GetConflictingPaths())
+		assert.Empty(t, response.Msg.GetMergedCommit())
+	})
+	t.Run("a merge answers the merged change", func(t *testing.T) {
+		response, err := client.MergeWorktree(ctx, connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: "wt-1", Message: "m"}))
+
+		require.NoError(t, err)
+		assert.Equal(t, worktreev1.MergeOutcome_MERGE_OUTCOME_MERGED, response.Msg.GetOutcome())
+		assert.Equal(t, "main", response.Msg.GetBaseBranch())
+		assert.Equal(t, "new-commit", response.Msg.GetMergedCommit())
+		assert.False(t, response.Msg.GetRemoved())
+	})
+	t.Run("a merge of an unknown worktree is not found", func(t *testing.T) {
+		_, err := client.MergeWorktree(ctx, connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: "wt-missing"}))
+
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	})
+	t.Run("a refusal is a failed precondition", func(t *testing.T) {
+		proxy.ExpectedCalls = nil
+		proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
+		proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(true, nil)
+
+		_, err := client.MergeWorktree(ctx, connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: "wt-1"}))
+
+		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+		assert.Equal(t, "worktree has uncommitted changes", err.(*connect.Error).Message())
+	})
+	t.Run("a diff answers every file", func(t *testing.T) {
+		proxy.ExpectedCalls = nil
+		proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
+		proxy.On("DiffStat", mock.Anything, "/repo", "main", "cajex/alice").Return([]FileChangeDto{{Path: "a.txt", AddedLines: 3}, {Path: "blob", Binary: true}}, nil)
+
+		response, err := client.DiffWorktree(ctx, connect.NewRequest(&worktreev1.DiffWorktreeRequest{WorktreeId: "wt-1"}))
+
+		require.NoError(t, err)
+		require.Len(t, response.Msg.GetFiles(), 2)
+		assert.Equal(t, "a.txt", response.Msg.GetFiles()[0].GetPath())
+		assert.Equal(t, int32(3), response.Msg.GetFiles()[0].GetAddedLines())
+		assert.True(t, response.Msg.GetFiles()[1].GetBinary())
+	})
+	t.Run("a diff of an unknown worktree is not found", func(t *testing.T) {
+		_, err := client.DiffWorktree(ctx, connect.NewRequest(&worktreev1.DiffWorktreeRequest{WorktreeId: "wt-missing"}))
+
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	})
+}

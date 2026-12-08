@@ -90,3 +90,44 @@ func (m *MockWorktreeProxy) DeleteBranch(ctx context.Context, repositoryPath, br
 func (m *MockWorktreeProxy) Prune(ctx context.Context, repositoryPath string) error {
 	return m.Called(ctx, repositoryPath).Error(0)
 }
+
+func (m *MockWorktreeProxy) BranchTip(ctx context.Context, repositoryPath, branch string) (BranchTipVo, error) {
+	args := m.Called(ctx, repositoryPath, branch)
+	tip, _ := args.Get(0).(BranchTipVo)
+	return tip, args.Error(1)
+}
+
+func (m *MockWorktreeProxy) MergeTree(ctx context.Context, repositoryPath, baseRevision, branch string) (MergeTreeVo, error) {
+	args := m.Called(ctx, repositoryPath, baseRevision, branch)
+	merge, _ := args.Get(0).(MergeTreeVo)
+	return merge, args.Error(1)
+}
+
+func (m *MockWorktreeProxy) CommitTree(ctx context.Context, dto CommitTreeDto) (string, error) {
+	args := m.Called(ctx, dto)
+	return args.String(0), args.Error(1)
+}
+
+func (m *MockWorktreeProxy) CheckoutOfBranch(ctx context.Context, repositoryPath, branch string) (string, bool, error) {
+	args := m.Called(ctx, repositoryPath, branch)
+	return args.String(0), args.Bool(1), args.Error(2)
+}
+
+func (m *MockWorktreeProxy) HasUncommittedTrackedChanges(ctx context.Context, checkoutPath string) (bool, error) {
+	args := m.Called(ctx, checkoutPath)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockWorktreeProxy) FastForwardCheckout(ctx context.Context, checkoutPath, commitID string) error {
+	return m.Called(ctx, checkoutPath, commitID).Error(0)
+}
+
+func (m *MockWorktreeProxy) UpdateBranch(ctx context.Context, repositoryPath, branch, newCommitID, oldCommitID string) error {
+	return m.Called(ctx, repositoryPath, branch, newCommitID, oldCommitID).Error(0)
+}
+
+func (m *MockWorktreeProxy) DiffStat(ctx context.Context, repositoryPath, baseBranch, branch string) ([]FileChangeDto, error) {
+	args := m.Called(ctx, repositoryPath, baseBranch, branch)
+	changes, _ := args.Get(0).([]FileChangeDto)
+	return changes, args.Error(1)
+}

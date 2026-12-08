@@ -46,7 +46,6 @@ func requireSocket(t *testing.T, path string) os.FileInfo {
 func TestSkeleton_US01_Commands(t *testing.T) {
 	notImplemented := []struct{ scenario, command string }{
 		{"The terminal UI command is not available yet", "tui"},
-		{"The attach command is not available yet", "attach"},
 		{"The agent bridge command is not available yet", "mcp"},
 	}
 	for _, tc := range notImplemented {

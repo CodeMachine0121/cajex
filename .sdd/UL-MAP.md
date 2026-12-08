@@ -41,6 +41,12 @@
 | Worktree Identifier | `worktree_id` | wt id | `wt-` + 8 lower-case hex characters; names the folder `.worktrees/<worktree_id>`. Until agents own worktrees (F5) it is independent of `agent_id`. | Archeology |
 | Private Ignore List | `.git/info/exclude` | — | The repository's uncommitted ignore list; Cajex keeps the line `.worktrees/` in it exactly once. | Archeology |
 | Worktree Clean-up | `WorktreeGarbageCollectionJob` | GC | Background job forgetting Worktree records whose folder vanished and running `git worktree prune`; interval from config, 0 disables. Keeps branches. | Archeology |
+| Merged Change | `MergeResultDto.MergedCommitID` | merged as | The single new change a successful merge adds on top of the Base Branch's latest change (one parent). Message given by the Developer or `Merge work of <owner> (<branch>)`. | Archeology |
+| Conflicting Files | `MergeTreeVo.ConflictingPaths` | conflict | Files both the Base Branch and the Worktree changed incompatibly; a conflicting merge changes nothing and hands these to the Developer. | Archeology |
+| Open Folder (of a branch) | `CheckoutOfBranch` | — | A folder (repository folder or a Worktree) whose current branch is the Base Branch. A merge keeps it in step, and refuses if it has unsaved edits to tracked files. | Archeology |
+| Diff Summary | `FileChangeDto` | diff | Per-file lines added / removed by a Worktree's saved work since it left its Base Branch. | Archeology |
+| Attached Client | `AttachUseCase` | attach | A terminal connected to an agent: replay + live output, keystrokes and window size forwarded. Many per agent; leaving never stops the agent. | Archeology |
+| Detach Key | `KeystrokeFilterDomain` (ctrl+], byte `0x1d`) | ctrl+] | Ends attach and leaves the agent running. | Archeology |
 
 ---
 
@@ -57,8 +63,9 @@
 | Read inbox | `cajex_read_inbox` | Agent tool call or hook | Messages marked read | |
 | List agents | `cajex_list_agents` | Agent tool call / TUI | Read-only | Scoped to the caller's project |
 | Report result | `cajex_report_result` | Sub-agent finishes | Parent notified; worktree becomes merge-ready | |
-| Attach to an agent | `cajex attach` | User | Live raw terminal of the agent | |
-| Merge a worktree | `MergeWorktree` | User | Dry-run first; clean → squash into base branch; conflict → handed to user | |
+| Attach to an agent | `AttachUseCase.Attach` / `cajex attach` | User | Live raw terminal of the agent | ctrl+] detaches; agent keeps running |
+| Merge a worktree | `WorktreeService.MergeWorktree` / `cajex worktree merge` | User | Dry-run first; clean → one Merged Change on the base branch; conflict → nothing changes, Conflicting Files handed to user | Optional removal after success |
+| Diff a worktree | `WorktreeService.DiffWorktree` / `cajex worktree diff` | User | Read-only Diff Summary | Saved work only |
 | Remove a worktree (GC) | `RemoveWorktree` | Merge done or agent closed | Worktree + temp branch deleted | |
 | Create a worktree | `WorktreeService.CreateWorktree` / `cajex worktree create` | User or (later) spawn | New branch `cajex/<slug>` + checkout from the Base Branch | Refused if the branch exists |
 | List worktrees | `WorktreeService.ListWorktrees` / `cajex worktree list` | User / TUI | Read-only, per repository, oldest first | |

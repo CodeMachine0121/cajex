@@ -78,3 +78,51 @@ func TestExcludeListDomain_WithLine(t *testing.T) {
 		})
 	}
 }
+
+func TestWorktreeDomain_MergeMessage(t *testing.T) {
+	domain, err := NewWorktreeDomain("wt-1", "/repo", "Coder 1", "main")
+	require.NoError(t, err)
+	tests := []struct {
+		name     string
+		given    string
+		expected string
+	}{
+		{name: "the given message is used", given: "add a and b", expected: "add a and b"},
+		{name: "the given message is trimmed", given: "  add a \n", expected: "add a"},
+		{name: "no message names the owner and branch", given: "", expected: "Merge work of Coder 1 (cajex/coder-1)"},
+		{name: "a blank message names the owner and branch", given: "  \n", expected: "Merge work of Coder 1 (cajex/coder-1)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, domain.MergeMessage(tt.given))
+		})
+	}
+}
+
+func TestMergeTreeVo(t *testing.T) {
+	t.Run("conflicting paths are sorted and unique", func(t *testing.T) {
+		merge := NewMergeTreeVo("tree", []string{"two.txt", "one.txt", "two.txt"})
+
+		assert.Equal(t, "tree", merge.TreeID())
+		assert.Equal(t, []string{"one.txt", "two.txt"}, merge.ConflictingPaths())
+		assert.True(t, merge.HasConflicts())
+	})
+	t.Run("no paths means no conflict", func(t *testing.T) {
+		assert.False(t, NewMergeTreeVo("tree", nil).HasConflicts())
+	})
+	t.Run("the returned paths cannot change the value", func(t *testing.T) {
+		merge := NewMergeTreeVo("tree", []string{"a.txt"})
+		merge.ConflictingPaths()[0] = "changed"
+
+		assert.Equal(t, []string{"a.txt"}, merge.ConflictingPaths())
+	})
+}
+
+func TestBranchTipVo_AlreadyContains(t *testing.T) {
+	tip := NewBranchTipVo("commit", "tree-1")
+
+	assert.Equal(t, "commit", tip.CommitID())
+	assert.Equal(t, "tree-1", tip.TreeID())
+	assert.True(t, tip.AlreadyContains(NewMergeTreeVo("tree-1", nil)))
+	assert.False(t, tip.AlreadyContains(NewMergeTreeVo("tree-2", nil)))
+}
