@@ -6,12 +6,12 @@ Plan: [mvp-plan.md](mvp-plan.md). Each feature: worktree `.worktrees/<slug>` on 
 |---|---|---|---|
 | prep | UL-MAP, PROJECT.md, plans | done | (direct to main) |
 | 0 | F0 skeleton | done | [#1](https://github.com/CodeMachine0121/cajex/pull/1) |
-| 1 | F1 project-context | in progress | |
-| 1 | F2 worktree-lifecycle | in progress | |
-| 1 | F3 agent-runtime | in progress | |
-| 2 | F5 orchestrator-mcp (+ F4 agent-token) | pending | |
-| 2 | F7 merge + F9 attach-cli | pending | |
-| 2 | F8 tui | pending | |
+| 1 | F1 project-context | done | [#2](https://github.com/CodeMachine0121/cajex/pull/2) |
+| 1 | F2 worktree-lifecycle | done | [#3](https://github.com/CodeMachine0121/cajex/pull/3) |
+| 1 | F3 agent-runtime | done | [#4](https://github.com/CodeMachine0121/cajex/pull/4) |
+| 2 | F5 orchestrator-mcp (+ F4 agent-token) | in progress | |
+| 2 | F7 merge + F9 attach-cli | in progress | |
+| 2 | F8 tui | in progress | |
 | 3 | F6 guardrails | pending | |
 
 ## How to try it
@@ -22,7 +22,15 @@ go build -o cajex ./cmd/cajex
 ./cajex daemon --home /tmp/cjx          # Ctrl-C stops it cleanly
 go test ./...                            # unit tests
 go test -tags acceptance ./test/acceptance/...
+
+export CAJEX_HOME=/tmp/cjx               # the CLI talks to the daemon in this home
+./cajex project add ~/some/repo && ./cajex project list && ./cajex project open <name>
+./cajex worktree create ~/some/repo "Coder 1" && ./cajex worktree list ~/some/repo
+./cajex agent start --project p1 --dir "$PWD" -- sh -c 'echo hello; sleep 2; echo world'
+./cajex agent list && ./cajex agent logs <id> && ./cajex agent stop <id>
 ```
+
+Per-feature hand-test notes and the assumptions taken: `.sdd/2026-12-09-<feature>/BRIEF.md` (Assumptions) and the PR descriptions.
 
 ## Assumptions to review
 
