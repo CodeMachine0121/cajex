@@ -77,3 +77,10 @@ type FileChangeDto struct {
 	RemovedLines int
 	Binary       bool
 }
+
+// DiffStatsDto counts what a worktree changed against the point where its branch left the base branch.
+type DiffStatsDto struct {
+	FilesChanged int
+	Insertions   int
+	Deletions    int
+}

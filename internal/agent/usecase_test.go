@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
 const testGrace = 50 * time.Millisecond
@@ -76,17 +78,24 @@ type useCaseFixture struct {
 	useCase    *AgentUseCase
 	repository *MockAgentRepository
 	proxy      *MockProcessProxy
+	projects   *MockProjectReader
+	preparer   *MockAgentLaunchPreparer
 	updates    chan Agent
 }
 
 // newFixture builds the use case on mocks; every Update is reported on fixture.updates.
 func newFixture(t *testing.T) *useCaseFixture {
 	t.Helper()
-	fixture := &useCaseFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy), updates: make(chan Agent, 10)}
+	fixture := &useCaseFixture{
+		repository: new(MockAgentRepository), proxy: new(MockProcessProxy), projects: new(MockProjectReader),
+		preparer: new(MockAgentLaunchPreparer), updates: make(chan Agent, 10),
+	}
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		fixture.updates <- *args.Get(1).(*Agent)
 	}).Return(nil).Maybe()
-	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, testGrace, 1024)
+	fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil).Maybe()
+	fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
+	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, fixture.projects, fixture.preparer, testGrace, 1024)
 	return fixture
 }
 
@@ -186,6 +195,110 @@ func TestAgentUseCase_Start(t *testing.T) {
 	}
 }
 
+func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
+	open := project.ProjectDto{ProjectID: "p-shop", Name: "shop", IsOpen: true}
+	tests := []struct {
+		name            string
+		setup           func(f *useCaseFixture)
+		dto             StartAgentDto
+		expectedError   error
+		expectStarted   bool
+		expectedProject string
+	}{
+		{
+			name:            "Success: a project named by its display name is recorded under its identifier",
+			setup:           func(f *useCaseFixture) { f.projects.On("Get", mock.Anything, "shop").Return(open, nil) },
+			dto:             StartAgentDto{ProjectID: "shop", Command: "sleep"},
+			expectStarted:   true,
+			expectedProject: "p-shop",
+		},
+		{
+			name: "Fail: unknown project records no agent",
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "ghost").Return(nil, project.ErrProjectNotFound)
+			},
+			dto:           StartAgentDto{ProjectID: "ghost", Command: "sleep"},
+			expectedError: project.ErrProjectNotFound,
+		},
+		{
+			name: "Fail: closed project records no agent",
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p-shop", IsOpen: false}, nil)
+			},
+			dto:           StartAgentDto{ProjectID: "shop", Command: "sleep"},
+			expectedError: ErrProjectNotOpen,
+		},
+		{
+			name: "Fail: launch preparation fails and nothing is started",
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "shop").Return(open, nil)
+				f.preparer.ExpectedCalls = nil
+				f.preparer.On("Prepare", mock.Anything, mock.Anything).Return(nil, errStorage)
+			},
+			dto:           StartAgentDto{ProjectID: "shop", Command: "sleep"},
+			expectedError: errStorage,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			tt.setup(fixture)
+			process := newScriptedProcess(0)
+			fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil).Maybe()
+			fixture.proxy.On("Start", mock.Anything).Return(process, nil).Maybe()
+
+			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+				fixture.proxy.AssertNotCalled(t, "Start", mock.Anything)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedProject, dto.ProjectID)
+			assert.Equal(t, 0, dto.SpawnDepth)
+			assert.Empty(t, dto.ParentAgentID)
+			process.end()
+			fixture.nextUpdate(t)
+		})
+	}
+}
+
+func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.preparer.ExpectedCalls = nil
+	fixture.preparer.On("Prepare", mock.Anything, mock.MatchedBy(func(dto LaunchDto) bool {
+		return dto.ProjectID == "p1" && dto.SpawnDepth == 2 && dto.Command == "claude" && len(dto.AgentID) == 12
+	})).Return(LaunchAdditionsDto{
+		Environment: map[string]string{"CAJEX_AGENT_TOKEN": "token-1"},
+		Arguments:   []string{"--mcp-config", "/m.json"},
+	}, nil)
+	process := newScriptedProcess(0)
+	fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool {
+		return assert.ObjectsAreEqual([]string{"--mcp-config", "/m.json", "do it"}, spec.Arguments) &&
+			spec.Environment["CAJEX_AGENT_TOKEN"] == "token-1" && spec.Environment["KEPT"] == "yes"
+	})).Return(process, nil)
+	fixture.repository.On("Create", mock.Anything, mock.MatchedBy(func(record *Agent) bool {
+		return assert.ObjectsAreEqual([]string{"do it"}, record.Arguments) &&
+			record.ParentAgentID == "parent-1" && record.SpawnDepth == 2 && record.Role == "coder"
+	})).Return(nil)
+
+	dto, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+		ProjectID: "p1", Arguments: []string{"do it"}, Environment: map[string]string{"KEPT": "yes"},
+		ParentAgentID: "parent-1", SpawnDepth: 2, Role: "coder",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "parent-1", dto.ParentAgentID)
+	assert.Equal(t, 2, dto.SpawnDepth)
+	assert.Equal(t, "coder", dto.Role)
+	process.end()
+	fixture.nextUpdate(t)
+	fixture.repository.AssertExpectations(t)
+	fixture.proxy.AssertExpectations(t)
+}
+
 func TestAgentUseCase_RecordsHowTheProgramEnded(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -216,10 +329,10 @@ func TestAgentUseCase_RecordsHowTheProgramEnded(t *testing.T) {
 }
 
 func TestAgentUseCase_ExitIsStillRecordedWhenTheStoreFails(t *testing.T) {
-	fixture := &useCaseFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy)}
+	fixture := newFixture(t)
 	updated := make(chan struct{})
+	fixture.repository.ExpectedCalls = nil
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(mock.Arguments) { close(updated) }).Return(errStorage)
-	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, testGrace, 1024)
 	process := newScriptedProcess(0, "bye")
 	fixture.startScripted(t, process)
 
@@ -493,7 +606,7 @@ func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 			repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				updated = append(updated, *args.Get(1).(*Agent))
 			}).Return(tt.updateError).Maybe()
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), testGrace, 1024)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024)
 
 			err := useCase.RecoverInterrupted(context.Background())
 

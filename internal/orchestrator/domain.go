@@ -1,0 +1,402 @@
+package orchestrator
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/domainerror"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+const (
+	// TokenLifetime is how long an Agent Token stays valid after it is issued.
+	TokenLifetime = 7 * 24 * time.Hour
+	// EnvironmentToken and EnvironmentHome are the settings every agent receives.
+	EnvironmentToken = "CAJEX_AGENT_TOKEN"
+	EnvironmentHome  = "CAJEX_HOME"
+	// BridgeName is the name of the MCP tool server agents load.
+	BridgeName = "cajex-orchestrator"
+
+	defaultSpawnProgram     = "claude"
+	tokenVersion            = "v1"
+	tokenParts              = 3
+	minimumSecretBytes      = 32
+	maximumMessageBodyBytes = 64 << 10
+	messageIdentityBytes    = 6
+	messageIDPrefix         = "msg-"
+)
+
+// Business errors of the orchestrator feature.
+var (
+	ErrAgentTokenInvalid     = domainerror.New(domainerror.Unauthenticated, "agent token is missing or invalid")
+	ErrNameRequired          = domainerror.New(domainerror.InvalidArgument, "name is required")
+	ErrRoleUnknown           = domainerror.New(domainerror.InvalidArgument, "role must be one of architect, coder, reviewer, tester, researcher")
+	ErrTaskRequired          = domainerror.New(domainerror.InvalidArgument, "task is required")
+	ErrMessageBodyRequired   = domainerror.New(domainerror.InvalidArgument, "message body is required")
+	ErrMessageBodyTooLong    = domainerror.New(domainerror.InvalidArgument, "message body is too long")
+	ErrProjectNotOpen        = domainerror.New(domainerror.FailedPrecondition, "project is not open")
+	ErrAgentNotFound         = domainerror.New(domainerror.NotFound, "agent not found")
+	ErrNoParent              = domainerror.New(domainerror.FailedPrecondition, "agent has no parent to report to")
+	ErrAgentWorktreeNotFound = domainerror.New(domainerror.NotFound, "agent has no worktree")
+	ErrSecretTooShort        = domainerror.New(domainerror.InvalidArgument, "agent token secret is too short")
+)
+
+// AgentTokenClaimsVo is what a verified Agent Token says: whose agent it is and until when it counts.
+type AgentTokenClaimsVo struct {
+	ProjectID  string
+	AgentID    string
+	SpawnDepth int
+	ExpiresAt  time.Time
+}
+
+// tokenPayload is the signed content of an Agent Token.
+type tokenPayload struct {
+	ProjectID  string `json:"p"`
+	AgentID    string `json:"a"`
+	SpawnDepth int    `json:"d"`
+	ExpiresAt  int64  `json:"e"`
+}
+
+// AgentTokenKeyDomain signs and verifies Agent Tokens. It never changes after creation, so it is safe to share.
+type AgentTokenKeyDomain struct {
+	secret []byte
+}
+
+// NewAgentTokenKeyDomain keeps the secret; one shorter than 32 bytes is refused.
+func NewAgentTokenKeyDomain(secret []byte) (AgentTokenKeyDomain, error) {
+	if len(secret) < minimumSecretBytes {
+		return AgentTokenKeyDomain{}, ErrSecretTooShort
+	}
+	return AgentTokenKeyDomain{secret: append([]byte(nil), secret...)}, nil
+}
+
+// Issue signs the claims into a token: "v1.<payload>.<signature>" (URL-safe base64 without padding).
+func (k AgentTokenKeyDomain) Issue(claims AgentTokenClaimsVo) string {
+	// A struct of strings and numbers always encodes, so there is no failure to report.
+	content, _ := json.Marshal(tokenPayload{
+		ProjectID: claims.ProjectID, AgentID: claims.AgentID, SpawnDepth: claims.SpawnDepth, ExpiresAt: claims.ExpiresAt.Unix(),
+	})
+	signedPart := tokenVersion + "." + base64.RawURLEncoding.EncodeToString(content)
+	return signedPart + "." + base64.RawURLEncoding.EncodeToString(k.sign(signedPart))
+}
+
+// Verify returns the claims of a token that is well formed, signed with this key and not expired at now.
+// Every failure is the same ErrAgentTokenInvalid, so a caller learns nothing about what was wrong.
+func (k AgentTokenKeyDomain) Verify(raw string, now time.Time) (AgentTokenClaimsVo, error) {
+	parts := strings.Split(raw, ".")
+	if len(parts) != tokenParts || parts[0] != tokenVersion {
+		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
+	}
+	content, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
+	if err != nil {
+		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
+	}
+	signature, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	if err != nil || !hmac.Equal(signature, k.sign(parts[0]+"."+parts[1])) {
+		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
+	}
+	var payload tokenPayload
+	if err := json.Unmarshal(content, &payload); err != nil || payload.ProjectID == "" || payload.AgentID == "" {
+		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
+	}
+	expiresAt := time.Unix(payload.ExpiresAt, 0)
+	if !now.Before(expiresAt) {
+		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
+	}
+	return AgentTokenClaimsVo{ProjectID: payload.ProjectID, AgentID: payload.AgentID, SpawnDepth: payload.SpawnDepth, ExpiresAt: expiresAt}, nil
+}
+
+func (k AgentTokenKeyDomain) sign(signedPart string) []byte {
+	mac := hmac.New(sha256.New, k.secret)
+	mac.Write([]byte(signedPart))
+	return mac.Sum(nil)
+}
+
+// AgentRole is the kind of work a Sub-agent is spawned for. It is recorded only.
+type AgentRole string
+
+const (
+	AgentRoleArchitect  AgentRole = "architect"
+	AgentRoleCoder      AgentRole = "coder"
+	AgentRoleReviewer   AgentRole = "reviewer"
+	AgentRoleTester     AgentRole = "tester"
+	AgentRoleResearcher AgentRole = "researcher"
+)
+
+// IsKnown reports whether the role is one of the five.
+func (r AgentRole) IsKnown() bool {
+	switch r {
+	case AgentRoleArchitect, AgentRoleCoder, AgentRoleReviewer, AgentRoleTester, AgentRoleResearcher:
+		return true
+	default:
+		return false
+	}
+}
+
+// SpawnSettingsDomain says which program spawned agents run and with which extra options.
+type SpawnSettingsDomain struct {
+	program   string
+	arguments []string
+}
+
+// NewSpawnSettingsDomain picks each setting from the start-up choice, else the environment, else the default
+// (program: claude, options: none). Options are split on white space.
+func NewSpawnSettingsDomain(chosenProgram, environmentProgram, chosenArguments, environmentArguments string) SpawnSettingsDomain {
+	program := defaultSpawnProgram
+	switch {
+	case chosenProgram != "":
+		program = chosenProgram
+	case environmentProgram != "":
+		program = environmentProgram
+	}
+	arguments := environmentArguments
+	if chosenArguments != "" {
+		arguments = chosenArguments
+	}
+	return SpawnSettingsDomain{program: program, arguments: strings.Fields(arguments)}
+}
+
+// Program is the program spawned agents run.
+func (s SpawnSettingsDomain) Program() string {
+	return s.program
+}
+
+// Arguments is a copy of the extra options spawned agents receive before their task.
+func (s SpawnSettingsDomain) Arguments() []string {
+	return append([]string(nil), s.arguments...)
+}
+
+// SpawnPlanDomain is a validated request to spawn a Sub-agent for a caller.
+type SpawnPlanDomain struct {
+	name       string
+	role       AgentRole
+	task       string
+	baseBranch string
+	caller     AgentTokenClaimsVo
+}
+
+// NewSpawnPlanDomain trims and validates the request: name, then role, then task.
+func NewSpawnPlanDomain(dto SpawnAgentDto, caller AgentTokenClaimsVo) (SpawnPlanDomain, error) {
+	name := strings.TrimSpace(dto.Name)
+	if name == "" {
+		return SpawnPlanDomain{}, ErrNameRequired
+	}
+	role := AgentRole(strings.TrimSpace(dto.Role))
+	if !role.IsKnown() {
+		return SpawnPlanDomain{}, ErrRoleUnknown
+	}
+	task := strings.TrimSpace(dto.TaskPrompt)
+	if task == "" {
+		return SpawnPlanDomain{}, ErrTaskRequired
+	}
+	return SpawnPlanDomain{name: name, role: role, task: task, baseBranch: strings.TrimSpace(dto.BaseBranch), caller: caller}, nil
+}
+
+// BaseBranch is the branch to cut from: the requested one, else the caller's own, else empty (the repository's
+// current branch).
+func (p SpawnPlanDomain) BaseBranch(callerBranch string) string {
+	if p.baseBranch != "" {
+		return p.baseBranch
+	}
+	return callerBranch
+}
+
+// WorktreeRequest is the worktree the Sub-agent works in.
+func (p SpawnPlanDomain) WorktreeRequest(repositoryPath, callerBranch string) worktree.CreateWorktreeDto {
+	return worktree.CreateWorktreeDto{RepositoryPath: repositoryPath, OwnerName: p.name, BaseBranch: p.BaseBranch(callerBranch)}
+}
+
+// AgentRequest is the Sub-agent to start in its worktree: the spawn program with the Developer's options, then the
+// task as first message, one level deeper than the caller.
+func (p SpawnPlanDomain) AgentRequest(settings SpawnSettingsDomain, checkoutPath string) agent.StartAgentDto {
+	return agent.StartAgentDto{
+		ProjectID:        p.caller.ProjectID,
+		Name:             p.name,
+		Role:             string(p.role),
+		WorkingDirectory: checkoutPath,
+		Command:          settings.Program(),
+		Arguments:        append(settings.Arguments(), p.task),
+		ParentAgentID:    p.caller.AgentID,
+		SpawnDepth:       p.caller.SpawnDepth + 1,
+	}
+}
+
+// TeamMemberDomain is an agent together with the worktree it was spawned into (none for a root agent).
+type TeamMemberDomain struct {
+	member agent.AgentDto
+	link   *AgentWorktree
+}
+
+// NewTeamMemberDomain joins an agent with its worktree link, which may be nil.
+func NewTeamMemberDomain(member agent.AgentDto, link *AgentWorktree) TeamMemberDomain {
+	return TeamMemberDomain{member: member, link: link}
+}
+
+// ToDto is the member as the team sees it.
+func (t TeamMemberDomain) ToDto() TeamAgentDto {
+	dto := TeamAgentDto{
+		AgentID:          t.member.ID,
+		Name:             t.member.Name,
+		Role:             t.member.Role,
+		Status:           string(t.member.Status),
+		ParentAgentID:    t.member.ParentAgentID,
+		SpawnDepth:       t.member.SpawnDepth,
+		WorkingDirectory: t.member.WorkingDirectory,
+		CreatedAt:        t.member.CreatedAt,
+	}
+	if t.link != nil {
+		dto.Branch = t.link.Branch
+		dto.BaseBranch = t.link.BaseBranch
+	}
+	return dto
+}
+
+// MessageKind tells a plain message from a Result Report.
+type MessageKind string
+
+const (
+	MessageKindMessage      MessageKind = "message"
+	MessageKindResultReport MessageKind = "result_report"
+)
+
+// MessageDomain is one message from an agent to another agent of the same project.
+type MessageDomain struct {
+	id          string
+	projectID   string
+	senderID    string
+	senderName  string
+	recipientID string
+	kind        MessageKind
+	body        string
+	createdAt   time.Time
+}
+
+// NewMessageDomain validates the body (not blank, at most 64 KiB) and gives the message a new identity.
+func NewMessageDomain(projectID string, sender agent.AgentDto, recipientID string, kind MessageKind, body string, now time.Time) (MessageDomain, error) {
+	if strings.TrimSpace(body) == "" {
+		return MessageDomain{}, ErrMessageBodyRequired
+	}
+	if len(body) > maximumMessageBodyBytes {
+		return MessageDomain{}, ErrMessageBodyTooLong
+	}
+	identity := make([]byte, messageIdentityBytes)
+	if _, err := rand.Read(identity); err != nil {
+		return MessageDomain{}, fmt.Errorf("generate message identity: %w", err)
+	}
+	return MessageDomain{
+		id:          messageIDPrefix + hex.EncodeToString(identity),
+		projectID:   projectID,
+		senderID:    sender.ID,
+		senderName:  sender.Name,
+		recipientID: recipientID,
+		kind:        kind,
+		body:        body,
+		createdAt:   now,
+	}, nil
+}
+
+// ID is the identity of the message.
+func (m MessageDomain) ID() string { return m.id }
+
+// ToEntity is the record to store; it starts unread.
+func (m MessageDomain) ToEntity() *Message {
+	return &Message{
+		ID:               m.id,
+		ProjectID:        m.projectID,
+		SenderAgentID:    m.senderID,
+		SenderName:       m.senderName,
+		RecipientAgentID: m.recipientID,
+		Kind:             string(m.kind),
+		Body:             m.body,
+		CreatedAt:        m.createdAt,
+	}
+}
+
+// ResultReportDomain is a Sub-agent's report of finished work.
+type ResultReportDomain struct {
+	sender  agent.AgentDto
+	link    *AgentWorktree
+	stats   worktree.DiffStatsDto
+	summary string
+}
+
+// NewResultReportDomain gathers what the report says; link is nil for an agent that was not spawned into a worktree.
+func NewResultReportDomain(sender agent.AgentDto, link *AgentWorktree, stats worktree.DiffStatsDto, summary string) ResultReportDomain {
+	return ResultReportDomain{sender: sender, link: link, stats: stats, summary: summary}
+}
+
+// Body is the text the parent agent reads.
+func (r ResultReportDomain) Body() string {
+	heading := fmt.Sprintf("Result report from %s (%s)", r.sender.Name, r.sender.ID)
+	if r.link != nil {
+		heading += fmt.Sprintf(" on branch %s (base %s)", r.link.Branch, r.link.BaseBranch)
+	}
+	return fmt.Sprintf("%s\n%d files changed, %d insertions(+), %d deletions(-)\n\n%s",
+		heading, r.stats.FilesChanged, r.stats.Insertions, r.stats.Deletions, r.summary)
+}
+
+// claudeServerConfig is one MCP server entry of Claude Code's configuration.
+type claudeServerConfig struct {
+	Type    string            `json:"type"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]string `json:"env"`
+}
+
+type claudeMcpConfig struct {
+	McpServers map[string]claudeServerConfig `json:"mcpServers"`
+}
+
+type claudeHookCommand struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+}
+
+type claudeHookGroup struct {
+	Hooks []claudeHookCommand `json:"hooks"`
+}
+
+type claudeSettings struct {
+	Hooks map[string][]claudeHookGroup `json:"hooks"`
+}
+
+// ClaudeLaunchFilesDomain is the set-up Claude Code is given: the bridge to load and the turn reminders.
+type ClaudeLaunchFilesDomain struct {
+	programPath   string
+	token         string
+	homeDirectory string
+}
+
+// NewClaudeLaunchFilesDomain keeps what the files are built from.
+func NewClaudeLaunchFilesDomain(programPath, token, homeDirectory string) ClaudeLaunchFilesDomain {
+	return ClaudeLaunchFilesDomain{programPath: programPath, token: token, homeDirectory: homeDirectory}
+}
+
+// McpConfig is the content of the file named by --mcp-config: the bridge runs "<program> mcp" with the agent's token.
+func (c ClaudeLaunchFilesDomain) McpConfig() []byte {
+	content, _ := json.Marshal(claudeMcpConfig{McpServers: map[string]claudeServerConfig{
+		BridgeName: {
+			Type: "stdio", Command: c.programPath, Args: []string{"mcp"},
+			Env: map[string]string{EnvironmentToken: c.token, EnvironmentHome: c.homeDirectory},
+		},
+	}})
+	return content
+}
+
+// Settings is the content of the file named by --settings: unread messages are shown when a turn begins and when the
+// agent is about to stop.
+func (c ClaudeLaunchFilesDomain) Settings() []byte {
+	hook := []claudeHookGroup{{Hooks: []claudeHookCommand{{
+		Type: "command", Command: "'" + strings.ReplaceAll(c.programPath, "'", `'\''`) + "' inbox --hook",
+	}}}}
+	content, _ := json.Marshal(claudeSettings{Hooks: map[string][]claudeHookGroup{"UserPromptSubmit": hook, "Stop": hook}})
+	return content
+}

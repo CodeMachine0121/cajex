@@ -6,7 +6,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,6 +21,7 @@ var (
 	ErrWorkingDirectoryMissing = domainerror.New(domainerror.InvalidArgument, "working directory does not exist")
 	ErrInvalidTerminalSize     = domainerror.New(domainerror.InvalidArgument, "invalid terminal size")
 	ErrCannotStart             = domainerror.New(domainerror.FailedPrecondition, "cannot start program")
+	ErrProjectNotOpen          = domainerror.New(domainerror.FailedPrecondition, "project is not open")
 	ErrAgentNotFound           = domainerror.New(domainerror.NotFound, "agent not found")
 	ErrAgentNotRunning         = domainerror.New(domainerror.FailedPrecondition, "agent is not running")
 	ErrWatcherTooSlow          = domainerror.New(domainerror.ResourceExhausted, "watcher fell behind and was disconnected")
@@ -87,6 +90,9 @@ type AgentDomain struct {
 	exitReason       ExitReason
 	createdAt        time.Time
 	exitedAt         *time.Time
+	parentAgentID    string
+	spawnDepth       int
+	role             string
 }
 
 // NewAgentDomain validates the request, fills in the defaults and gives the agent a new identity; it starts as starting.
@@ -121,16 +127,33 @@ func NewAgentDomain(dto StartAgentDto, now time.Time) (*AgentDomain, error) {
 		size:             size,
 		status:           AgentStatusStarting,
 		createdAt:        now,
+		parentAgentID:    dto.ParentAgentID,
+		spawnDepth:       dto.SpawnDepth,
+		role:             dto.Role,
 	}, nil
 }
 
-// ProcessSpec is what the process proxy needs to start this agent.
-func (a *AgentDomain) ProcessSpec() ProcessSpecDto {
+// AssignProject records the project the agent belongs to once it has been resolved to its identifier.
+func (a *AgentDomain) AssignProject(projectID string) {
+	a.projectID = projectID
+}
+
+// LaunchRequest is what the launch preparer needs to know about this agent.
+func (a *AgentDomain) LaunchRequest() LaunchDto {
+	return LaunchDto{AgentID: a.id, ProjectID: a.projectID, SpawnDepth: a.spawnDepth, Command: a.command}
+}
+
+// ProcessSpecWith is what the process proxy needs to start this agent: the additions' arguments come before the
+// agent's own, and the additions' environment wins over the agent's.
+func (a *AgentDomain) ProcessSpecWith(additions LaunchAdditionsDto) ProcessSpecDto {
+	environment := make(map[string]string, len(a.environment)+len(additions.Environment))
+	maps.Copy(environment, a.environment)
+	maps.Copy(environment, additions.Environment)
 	return ProcessSpecDto{
 		Command:          a.command,
-		Arguments:        a.arguments,
+		Arguments:        append(slices.Clone(additions.Arguments), a.arguments...),
 		WorkingDirectory: a.workingDirectory,
-		Environment:      a.environment,
+		Environment:      environment,
 		Size:             a.size,
 	}
 }
@@ -175,6 +198,9 @@ func (a *AgentDomain) ToEntity() Agent {
 		ExitReason:       string(a.exitReason),
 		CreatedAt:        a.createdAt,
 		ExitedAt:         a.exitedAt,
+		ParentAgentID:    a.parentAgentID,
+		SpawnDepth:       a.spawnDepth,
+		Role:             a.role,
 	}
 }
 
@@ -192,6 +218,9 @@ func (a *AgentDomain) ToDto() AgentDto {
 		ExitReason:       a.exitReason,
 		CreatedAt:        a.createdAt,
 		ExitedAt:         a.exitedAt,
+		ParentAgentID:    a.parentAgentID,
+		SpawnDepth:       a.spawnDepth,
+		Role:             a.role,
 	}
 }
 

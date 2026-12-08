@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,9 +28,14 @@ func NewWorktreeProxy() *WorktreeProxy {
 // capture executes git inside dir (never through a shell, message on stdin when given) and returns its raw output;
 // an exit failure still returns what git printed so callers can read a meaningful non-zero status.
 func (p *WorktreeProxy) capture(ctx context.Context, dir, stdin string, arguments ...string) (string, string, error) {
+	return p.captureWithEnvironment(ctx, dir, stdin, nil, arguments...)
+}
+
+// captureWithEnvironment is capture with extra environment settings added to the daemon's own.
+func (p *WorktreeProxy) captureWithEnvironment(ctx context.Context, dir, stdin string, environment []string, arguments ...string) (string, string, error) {
 	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, arguments...)...)
 	// Failures are told apart by git's English messages, so never let a translation change them.
-	command.Env = append(os.Environ(), "LC_ALL=C")
+	command.Env = append(append(os.Environ(), "LC_ALL=C"), environment...)
 	var output, failure bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = &failure
@@ -44,7 +50,12 @@ func (p *WorktreeProxy) capture(ctx context.Context, dir, stdin string, argument
 
 // run executes git inside dir and returns its trimmed output; stderr goes into the error.
 func (p *WorktreeProxy) run(ctx context.Context, dir string, arguments ...string) (string, error) {
-	output, _, err := p.capture(ctx, dir, "", arguments...)
+	return p.runWithEnvironment(ctx, dir, nil, arguments...)
+}
+
+// runWithEnvironment is run with extra environment settings added to the daemon's own.
+func (p *WorktreeProxy) runWithEnvironment(ctx context.Context, dir string, environment []string, arguments ...string) (string, error) {
+	output, _, err := p.captureWithEnvironment(ctx, dir, "", environment, arguments...)
 	if err != nil {
 		return "", err
 	}
@@ -275,4 +286,57 @@ func (p *WorktreeProxy) DiffStat(ctx context.Context, repositoryPath, baseBranch
 		changes = append(changes, change)
 	}
 	return changes, nil
+}
+
+var shortStatCount = regexp.MustCompile(`(\d+) (file|insertion|deletion)`)
+
+// DiffStats counts everything the checkout changed since its branch left baseBranch. Uncommitted and new files are
+// counted through a throw-away copy of the index, so the checkout's own staging area is never touched.
+func (p *WorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBranch string) (worktree.DiffStatsDto, error) {
+	mergeBase, err := p.run(ctx, checkoutPath, "merge-base", "HEAD", baseBranch)
+	if err != nil {
+		if ctx.Err() != nil {
+			return worktree.DiffStatsDto{}, ctx.Err()
+		}
+		return worktree.DiffStatsDto{}, worktree.ErrBaseBranchNotFound
+	}
+	indexPath, err := p.run(ctx, checkoutPath, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return worktree.DiffStatsDto{}, err
+	}
+	temporary, err := os.CreateTemp("", "cajex-index-*")
+	if err != nil {
+		return worktree.DiffStatsDto{}, err
+	}
+	defer func() { _ = os.Remove(temporary.Name()) }()
+	defer func() { _ = temporary.Close() }()
+	if content, readErr := os.ReadFile(indexPath); readErr == nil {
+		if _, err := temporary.Write(content); err != nil {
+			return worktree.DiffStatsDto{}, err
+		}
+	} else if !errors.Is(readErr, os.ErrNotExist) {
+		return worktree.DiffStatsDto{}, readErr
+	}
+
+	environment := []string{"GIT_INDEX_FILE=" + temporary.Name()}
+	if _, err := p.runWithEnvironment(ctx, checkoutPath, environment, "add", "-A"); err != nil {
+		return worktree.DiffStatsDto{}, err
+	}
+	summary, err := p.runWithEnvironment(ctx, checkoutPath, environment, "diff", "--cached", "--shortstat", mergeBase)
+	if err != nil {
+		return worktree.DiffStatsDto{}, err
+	}
+	stats := worktree.DiffStatsDto{}
+	for _, match := range shortStatCount.FindAllStringSubmatch(summary, -1) {
+		count, _ := strconv.Atoi(match[1])
+		switch match[2] {
+		case "file":
+			stats.FilesChanged = count
+		case "insertion":
+			stats.Insertions = count
+		case "deletion":
+			stats.Deletions = count
+		}
+	}
+	return stats, nil
 }

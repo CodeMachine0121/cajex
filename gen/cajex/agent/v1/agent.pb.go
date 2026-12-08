@@ -193,8 +193,14 @@ type Agent struct {
 	CreatedAtUnixMilli int64      `protobuf:"varint,10,opt,name=created_at_unix_milli,json=createdAtUnixMilli,proto3" json:"created_at_unix_milli,omitempty"`
 	// Zero while the agent has not exited.
 	ExitedAtUnixMilli int64 `protobuf:"varint,11,opt,name=exited_at_unix_milli,json=exitedAtUnixMilli,proto3" json:"exited_at_unix_milli,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Empty for a root agent.
+	ParentAgentId string `protobuf:"bytes,12,opt,name=parent_agent_id,json=parentAgentId,proto3" json:"parent_agent_id,omitempty"`
+	// 0 for a root agent, parent's depth + 1 for a sub-agent.
+	SpawnDepth uint32 `protobuf:"varint,13,opt,name=spawn_depth,json=spawnDepth,proto3" json:"spawn_depth,omitempty"`
+	// Empty for a root agent.
+	Role          string `protobuf:"bytes,14,opt,name=role,proto3" json:"role,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -302,6 +308,27 @@ func (x *Agent) GetExitedAtUnixMilli() int64 {
 		return x.ExitedAtUnixMilli
 	}
 	return 0
+}
+
+func (x *Agent) GetParentAgentId() string {
+	if x != nil {
+		return x.ParentAgentId
+	}
+	return ""
+}
+
+func (x *Agent) GetSpawnDepth() uint32 {
+	if x != nil {
+		return x.SpawnDepth
+	}
+	return 0
+}
+
+func (x *Agent) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
 }
 
 type StartAgentRequest struct {
@@ -978,7 +1005,7 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x1acajex/agent/v1/agent.proto\x12\x0ecajex.agent.v1\"<\n" +
 	"\fTerminalSize\x12\x18\n" +
 	"\acolumns\x18\x01 \x01(\rR\acolumns\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xb6\x03\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\x93\x04\n" +
 	"\x05Agent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -993,7 +1020,11 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"exitReason\x121\n" +
 	"\x15created_at_unix_milli\x18\n" +
 	" \x01(\x03R\x12createdAtUnixMilli\x12/\n" +
-	"\x14exited_at_unix_milli\x18\v \x01(\x03R\x11exitedAtUnixMilliB\f\n" +
+	"\x14exited_at_unix_milli\x18\v \x01(\x03R\x11exitedAtUnixMilli\x12&\n" +
+	"\x0fparent_agent_id\x18\f \x01(\tR\rparentAgentId\x12\x1f\n" +
+	"\vspawn_depth\x18\r \x01(\rR\n" +
+	"spawnDepth\x12\x12\n" +
+	"\x04role\x18\x0e \x01(\tR\x04roleB\f\n" +
 	"\n" +
 	"_exit_code\"\xc9\x02\n" +
 	"\x11StartAgentRequest\x12\x1d\n" +

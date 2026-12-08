@@ -12,6 +12,10 @@ type StartAgentDto struct {
 	Environment      map[string]string
 	// Size is nil when the client did not choose one.
 	Size *TerminalSizeVo
+	// ParentAgentID, SpawnDepth and Role are set only by the orchestrator; a root agent leaves them empty.
+	ParentAgentID string
+	SpawnDepth    int
+	Role          string
 }
 
 // AgentDto is the agent as clients see it.
@@ -27,6 +31,9 @@ type AgentDto struct {
 	ExitReason       ExitReason
 	CreatedAt        time.Time
 	ExitedAt         *time.Time
+	ParentAgentID    string
+	SpawnDepth       int
+	Role             string
 }
 
 // ProcessSpecDto is what the process proxy needs to start a program.
@@ -37,4 +44,19 @@ type ProcessSpecDto struct {
 	// Environment holds the extra settings only; the proxy adds them to the daemon's own environment.
 	Environment map[string]string
 	Size        TerminalSizeVo
+}
+
+// LaunchDto tells the launch preparer which agent is about to start.
+type LaunchDto struct {
+	AgentID    string
+	ProjectID  string
+	SpawnDepth int
+	Command    string
+}
+
+// LaunchAdditionsDto is what the launch preparer adds to a start: settings overlaid on the agent's environment and
+// arguments placed before the agent's own. Additions are never stored with the agent.
+type LaunchAdditionsDto struct {
+	Environment map[string]string
+	Arguments   []string
 }

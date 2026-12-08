@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 
+	"github.com/CodeMachine0121/cajex/internal/project"
+
 	"github.com/stretchr/testify/mock"
 )
 
@@ -85,4 +87,26 @@ func (m *MockRunningProcess) Wait() int {
 
 func (m *MockRunningProcess) Close() error {
 	return m.Called().Error(0)
+}
+
+// MockProjectReader is a testify mock of IProjectReader.
+type MockProjectReader struct {
+	mock.Mock
+}
+
+func (m *MockProjectReader) Get(ctx context.Context, reference string) (project.ProjectDto, error) {
+	args := m.Called(ctx, reference)
+	dto, _ := args.Get(0).(project.ProjectDto)
+	return dto, args.Error(1)
+}
+
+// MockAgentLaunchPreparer is a testify mock of IAgentLaunchPreparer.
+type MockAgentLaunchPreparer struct {
+	mock.Mock
+}
+
+func (m *MockAgentLaunchPreparer) Prepare(ctx context.Context, dto LaunchDto) (LaunchAdditionsDto, error) {
+	args := m.Called(ctx, dto)
+	additions, _ := args.Get(0).(LaunchAdditionsDto)
+	return additions, args.Error(1)
 }

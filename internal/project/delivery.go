@@ -94,10 +94,11 @@ func (h *Handler) UnregisterProject(ctx context.Context, request *connect.Reques
 	return connect.NewResponse(&projectv1.UnregisterProjectResponse{}), nil
 }
 
-// Register mounts the project service on the mux.
-func Register(mux *http.ServeMux, deps Deps) {
+// Register mounts the project service on the mux and returns the use case it builds.
+func Register(mux *http.ServeMux, deps Deps) *ProjectUseCase {
 	useCase := NewProjectUseCase(deps.ProjectRepository, deps.RepositoryProxy, NewProjectContextRegistry())
 	path, handler := projectv1connect.NewProjectServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)
+	return useCase
 }

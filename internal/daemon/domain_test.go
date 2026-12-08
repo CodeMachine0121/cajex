@@ -24,6 +24,8 @@ func TestHomeDomain_Directory(t *testing.T) {
 			assert.Equal(t, tt.expected, home.Directory())
 			assert.Equal(t, tt.expected+"/cajex.sock", home.SocketPath())
 			assert.Equal(t, tt.expected+"/cajex.lock", home.LockPath())
+			assert.Equal(t, tt.expected+"/agent-token.key", home.AgentTokenSecretPath())
+			assert.Equal(t, tt.expected+"/agents", home.AgentFilesDirectory())
 		})
 	}
 }

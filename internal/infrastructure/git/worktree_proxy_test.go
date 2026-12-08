@@ -498,3 +498,85 @@ func TestWorktreeProxy_DiffStat(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+func TestWorktreeProxy_DiffStats(t *testing.T) {
+	proxy := NewWorktreeProxy()
+	ctx := context.Background()
+	commit := func(t *testing.T, dir, message string) {
+		t.Helper()
+		runGit(t, dir, "add", "-A")
+		runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", message)
+	}
+	// branchCheckout returns a linked checkout on a new branch cut from main.
+	branchCheckout := func(t *testing.T) (repository, checkout string) {
+		t.Helper()
+		repository = newRepository(t)
+		checkout = filepath.Join(repository, ".worktrees", "wt-1")
+		require.NoError(t, proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
+			RepositoryPath: repository, CheckoutPath: checkout, Branch: "cajex/helper", BaseBranch: "main",
+		}))
+		return repository, checkout
+	}
+
+	t.Run("a checkout with no changes counts zero", func(t *testing.T) {
+		_, checkout := branchCheckout(t)
+
+		stats, err := proxy.DiffStats(ctx, checkout, "main")
+
+		require.NoError(t, err)
+		assert.Equal(t, worktree.DiffStatsDto{}, stats)
+	})
+	t.Run("a new uncommitted file of 3 lines counts 1 file and 3 insertions", func(t *testing.T) {
+		_, checkout := branchCheckout(t)
+		require.NoError(t, os.WriteFile(filepath.Join(checkout, "login.txt"), []byte("a\nb\nc\n"), 0o644))
+
+		stats, err := proxy.DiffStats(ctx, checkout, "main")
+
+		require.NoError(t, err)
+		assert.Equal(t, worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3, Deletions: 0}, stats)
+	})
+	t.Run("committed, uncommitted and removed lines all count; ignored files do not", func(t *testing.T) {
+		repository := newRepository(t)
+		require.NoError(t, os.WriteFile(filepath.Join(repository, "base.txt"), []byte("one\ntwo\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(repository, ".gitignore"), []byte("*.log\n"), 0o644))
+		commit(t, repository, "base files")
+		checkout := filepath.Join(repository, ".worktrees", "wt-1")
+		require.NoError(t, proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
+			RepositoryPath: repository, CheckoutPath: checkout, Branch: "cajex/helper", BaseBranch: "main",
+		}))
+		require.NoError(t, os.WriteFile(filepath.Join(checkout, "committed.txt"), []byte("x\n"), 0o644))
+		commit(t, checkout, "work")
+		require.NoError(t, os.WriteFile(filepath.Join(checkout, "base.txt"), []byte("one\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(checkout, "debug.log"), []byte("noise\nnoise\n"), 0o644))
+
+		stats, err := proxy.DiffStats(ctx, checkout, "main")
+
+		require.NoError(t, err)
+		assert.Equal(t, worktree.DiffStatsDto{FilesChanged: 2, Insertions: 1, Deletions: 1}, stats)
+	})
+	t.Run("counting leaves the checkout's own staging area alone", func(t *testing.T) {
+		_, checkout := branchCheckout(t)
+		require.NoError(t, os.WriteFile(filepath.Join(checkout, "login.txt"), []byte("a\n"), 0o644))
+
+		_, err := proxy.DiffStats(ctx, checkout, "main")
+
+		require.NoError(t, err)
+		assert.Equal(t, "?? login.txt\n", runGit(t, checkout, "status", "--porcelain"))
+	})
+	t.Run("a base branch that does not exist is refused", func(t *testing.T) {
+		_, checkout := branchCheckout(t)
+
+		_, err := proxy.DiffStats(ctx, checkout, "nope")
+
+		assert.ErrorIs(t, err, worktree.ErrBaseBranchNotFound)
+	})
+	t.Run("a cancelled call reports the cancellation", func(t *testing.T) {
+		_, checkout := branchCheckout(t)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+
+		_, err := proxy.DiffStats(cancelled, checkout, "main")
+
+		assert.ErrorIs(t, err, context.Canceled)
+	})
+}

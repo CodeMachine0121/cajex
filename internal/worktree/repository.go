@@ -51,4 +51,7 @@ type IWorktreeProxy interface {
 	UpdateBranch(ctx context.Context, repositoryPath, branch, newCommitID, oldCommitID string) error
 	// DiffStat lists the files the branch changed since it left the base branch.
 	DiffStat(ctx context.Context, repositoryPath, baseBranch, branch string) ([]FileChangeDto, error)
+	// DiffStats counts committed, uncommitted and new (not ignored) changes against where the checkout's branch left
+	// baseBranch, without touching the checkout's own index. A missing base branch returns ErrBaseBranchNotFound.
+	DiffStats(ctx context.Context, checkoutPath, baseBranch string) (DiffStatsDto, error)
 }

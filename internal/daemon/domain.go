@@ -8,6 +8,8 @@ const (
 	socketFileName      = "cajex.sock"
 	lockFileName        = "cajex.lock"
 	databaseFileName    = "cajex.db"
+	tokenSecretFileName = "agent-token.key"
+	agentFilesFolder    = "agents"
 )
 
 // HomeDomain is the Cajex home folder and every path derived from it.
@@ -50,4 +52,14 @@ func (h HomeDomain) DatabaseDsn(chosen, environment string) string {
 		return environment
 	}
 	return filepath.Join(h.directory, databaseFileName)
+}
+
+// AgentTokenSecretPath is the owner-only file holding the secret that signs Agent Tokens.
+func (h HomeDomain) AgentTokenSecretPath() string {
+	return filepath.Join(h.directory, tokenSecretFileName)
+}
+
+// AgentFilesDirectory is the folder holding each agent's launch files.
+func (h HomeDomain) AgentFilesDirectory() string {
+	return filepath.Join(h.directory, agentFilesFolder)
 }

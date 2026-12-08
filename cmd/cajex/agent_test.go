@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -15,12 +16,14 @@ import (
 )
 
 // startTestDaemon runs a daemon in this process on a fresh home and stops it when the test ends.
-func startTestDaemon(t *testing.T) string {
+func startTestDaemon(t *testing.T, extraArguments ...string) string {
 	t.Helper()
 	home := filepath.Join(shortHome(t), "home")
 	var stderr lockedBuffer
 	exit := make(chan int, 1)
-	go func() { exit <- runDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr) }()
+	go func() {
+		exit <- runDaemon(append([]string{"--home", home, "--database", "file::memory:"}, extraArguments...), &stderr)
+	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {
 		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
@@ -32,6 +35,34 @@ func startTestDaemon(t *testing.T) string {
 		}
 	})
 	return home
+}
+
+// openProject registers a throw-away git repository as project name, opens it and returns its identifier
+// (agents may only start for registered, open projects).
+func openProject(t *testing.T, home, name string) string {
+	t.Helper()
+	repository, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	for _, arguments := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "initial"},
+	} {
+		output, err := exec.Command("git", append([]string{"-C", repository}, arguments...)...).CombinedOutput()
+		require.NoError(t, err, string(output))
+	}
+	for _, arguments := range [][]string{{"add", repository, "--name", name}, {"open", name}} {
+		var stdout, stderr lockedBuffer
+		require.Equal(t, 0, runProject(append(arguments, "--home", home), &stdout, &stderr), stderr.String())
+	}
+	var listed, stderr lockedBuffer
+	require.Equal(t, 0, runProject([]string{"list", "--home", home}, &listed, &stderr), stderr.String())
+	for _, line := range strings.Split(listed.String(), "\n") {
+		if fields := strings.Split(line, "\t"); len(fields) > 1 && fields[1] == name {
+			return fields[0]
+		}
+	}
+	t.Fatalf("project %s is not listed", name)
+	return ""
 }
 
 func runAgentCommand(args ...string) (int, string, string) {
@@ -78,6 +109,8 @@ func TestRunAgent_WithoutADaemon(t *testing.T) {
 func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 	home := startTestDaemon(t)
 	folder := t.TempDir()
+	openProject(t, home, "p1")
+	secondProjectID := openProject(t, home, "p2")
 
 	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--name", "talker", "--", "sh", "-c", "echo hello; sleep 1; echo world")
 	require.Equal(t, 0, code, stderr)
@@ -89,12 +122,12 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 	sleeper := strings.TrimSpace(stdout)
 
-	code, stdout, _ = runAgentCommand("list", "--home", home, "--project", "p2")
+	code, stdout, _ = runAgentCommand("list", "--home", home, "--project", secondProjectID)
 	assert.Equal(t, 0, code)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 2)
 	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{sleeper, "p2", "sleep", "running", "-"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "running", "-"}, strings.Fields(lines[1]))
 	assert.NotContains(t, stdout, talker)
 
 	code, stdout, stderr = runAgentCommand("logs", "--home", home, talker)
@@ -103,7 +136,7 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 
 	code, stdout, stderr = runAgentCommand("stop", "--home", home, sleeper)
 	assert.Equal(t, 0, code, stderr)
-	assert.Equal(t, []string{sleeper, "p2", "sleep", "exited", "143"}, strings.Fields(stdout))
+	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "exited", "143"}, strings.Fields(stdout))
 
 	code, stdout, _ = runAgentCommand("list", "--home", home)
 	assert.Equal(t, 0, code)
@@ -128,6 +161,7 @@ func TestRunDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
 	exit := make(chan int, 1)
 	go func() { exit <- runDaemon([]string{"--home", home, "--database", database}, &stderr) }()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	openProject(t, home, "p1")
 	code, _, startErr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", t.TempDir(), "--", "sleep", "30")
 	require.Equal(t, 0, code, startErr)
 

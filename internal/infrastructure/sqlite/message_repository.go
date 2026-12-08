@@ -1,0 +1,56 @@
+package sqlite
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+)
+
+// MessageRepository implements orchestrator.IMessageRepository on the record store.
+type MessageRepository struct {
+	db *gorm.DB
+}
+
+// NewMessageRepository creates the repository and syncs the message table from the entity.
+func NewMessageRepository(db *gorm.DB) (*MessageRepository, error) {
+	if err := db.AutoMigrate(&orchestrator.Message{}); err != nil {
+		return nil, fmt.Errorf("sync message records: %w", err)
+	}
+	return &MessageRepository{db: db}, nil
+}
+
+// Create stores a new message.
+func (r *MessageRepository) Create(ctx context.Context, record *orchestrator.Message) error {
+	return r.db.WithContext(ctx).Create(record).Error
+}
+
+// TakeUnread returns the recipient's unread messages of the project oldest first and marks them read, in one
+// transaction, so two readers never receive the same message.
+func (r *MessageRepository) TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]orchestrator.Message, error) {
+	var records []orchestrator.Message
+	err := r.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		if err := transaction.
+			Where(&orchestrator.Message{ProjectID: projectID, RecipientAgentID: recipientAgentID}).
+			Where("read_at IS NULL").
+			Order("created_at ASC").Order("id ASC").
+			Find(&records).Error; err != nil {
+			return err
+		}
+		if len(records) == 0 {
+			return nil
+		}
+		identifiers := make([]string, 0, len(records))
+		for _, record := range records {
+			identifiers = append(identifiers, record.ID)
+		}
+		return transaction.Model(&orchestrator.Message{}).Where("id IN ?", identifiers).Update("read_at", readAt).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return records, nil
+}

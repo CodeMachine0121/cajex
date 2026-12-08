@@ -1,0 +1,54 @@
+package orchestrator
+
+import (
+	"context"
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+// IMessageRepository stores messages between agents.
+type IMessageRepository interface {
+	Create(ctx context.Context, record *Message) error
+	// TakeUnread returns, in one transaction, the recipient's unread messages of that project oldest first and marks
+	// them read at readAt.
+	TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]Message, error)
+}
+
+// IAgentWorktreeRepository stores which worktree each spawned agent works in.
+type IAgentWorktreeRepository interface {
+	Create(ctx context.Context, record *AgentWorktree) error
+	// FindByAgentID returns ErrAgentWorktreeNotFound for an agent that was not spawned.
+	FindByAgentID(ctx context.Context, agentID string) (*AgentWorktree, error)
+	ListByProject(ctx context.Context, projectID string) ([]AgentWorktree, error)
+}
+
+// IPrivateFileProxy writes files only their owner can read.
+type IPrivateFileProxy interface {
+	// WriteFile replaces the file, creating its folders (0700); the file is 0600.
+	WriteFile(path string, content []byte) error
+	// ReadOrCreateSecret returns the secret kept at path, creating 32 random bytes (0600) when there is none.
+	ReadOrCreateSecret(path string) ([]byte, error)
+}
+
+// IProjectReader finds a project by identifier or name.
+type IProjectReader interface {
+	Get(ctx context.Context, reference string) (project.ProjectDto, error)
+}
+
+// IWorktreeManager is what the orchestrator needs from worktrees.
+type IWorktreeManager interface {
+	Create(ctx context.Context, dto worktree.CreateWorktreeDto) (worktree.WorktreeDto, error)
+	Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error
+	DiffStats(ctx context.Context, worktreeID string) (worktree.DiffStatsDto, error)
+}
+
+// IAgentRunner is what the orchestrator needs from the agent runtime.
+type IAgentRunner interface {
+	Start(ctx context.Context, dto agent.StartAgentDto) (agent.AgentDto, error)
+	Get(ctx context.Context, id string) (agent.AgentDto, error)
+	List(ctx context.Context, projectID string) ([]agent.AgentDto, error)
+	Stop(ctx context.Context, id string) (agent.AgentDto, error)
+}
