@@ -1,7 +1,7 @@
 # AC Report — Merge & Attach
 
-**Code HEAD tested:** 924701d (tests added on top)
-**Command:** `go test -tags acceptance ./test/acceptance/...` (whole suite, run twice, both green)
+**Code HEAD tested:** 8de82ba (fix round 1 = d62803f; re-run after the fix, 46/46 merge+attach scenarios pass)
+**Command:** `go test -tags acceptance ./test/acceptance/...` (whole suite, green on the initial run and again after fix round 1)
 **Verdict:** PASS — every PRD scenario (US-01..US-09) passes; the rest of the acceptance suite passes too.
 
 ## Test corrections made (test mistakes, not code bugs)
