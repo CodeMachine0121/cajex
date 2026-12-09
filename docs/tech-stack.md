@@ -40,6 +40,19 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
 2. **`.worktrees/`** is added to `.git/info/exclude` automatically so the main repo's `git status` stays clean.
 3. **Conflict-Resolver Agent** moves to Phase 4. Until then a merge conflict is handed to the user with an attach window.
 4. **TUI cannot embed an agent's full TUI losslessly.** Panes show a low-fidelity preview; Enter switches to `cajex attach`.
+5. **A worktree per agent is a choice, not a rule (2026-12-09).** The spec's "1 Agent = 1 Git Worktree" is dropped.
+   `cajex_spawn_agent` (and `cajex orchestrator spawn --workspace`) takes `workspace`:
+   `new_worktree` (default when omitted; a worktree and branch `cajex/<slug>` of its own, from `base_branch`),
+   `shared_worktree` (joins the worktree of `share_with_agent_id`, an agent of the same project; the caller may name itself), or
+   `project_folder` (runs in the project folder, no worktree, no branch of its own).
+   The default stays `new_worktree` because it is the only choice that keeps agents from overwriting each other and keeps
+   existing callers working unchanged. `base_branch` is refused outside `new_worktree` and `share_with_agent_id` outside
+   `shared_worktree`, so a caller never silently gets something other than what it asked for.
+   Downstream: several agents may link to one worktree (`AgentWorktree` rows share a `WorktreeID`, no schema change);
+   `cajex_report_result` counts the whole worktree (sharers included) and reports zero in the project folder or once the
+   worktree was removed; a failed spawn removes a worktree only if that spawn cut it, so a shared worktree and the project
+   folder are never removed. Stopping or exiting an agent never removes any worktree. The Developer's own agents
+   (`cajex agent start --dir`, TUI `s start`) already pick any folder and are unchanged.
 
 ## Milestones
 

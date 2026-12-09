@@ -664,7 +664,7 @@
         <div class="hero-badge">SPECIFICATION · MULTI-PROJECT AGENT ORCHESTRATOR</div>
         <h1><span>Cajex</span> 技術架構與介面規格書</h1>
         <p class="lead">
-          融合 JetBrains AIR / Fleet 的現代無邊界設計美學與本地高併發隔離引擎。讓開發者在多個獨立專案之間零阻力切換，並在單一專案內透過 MCP 動態孵化（Spawn）與編排多個具備獨立 Git Worktree 的 AI Agent。
+          融合 JetBrains AIR / Fleet 的現代無邊界設計美學與本地高併發隔離引擎。讓開發者在多個獨立專案之間零阻力切換，並在單一專案內透過 MCP 動態孵化（Spawn）與編排多個 AI Agent——每個 Agent 可擁有獨立 Git Worktree、與其他 Agent 共用 Worktree，或直接在專案資料夾內工作。
         </p>
         <div class="meta-grid">
           <div class="meta-item">
@@ -677,7 +677,7 @@
           </div>
           <div class="meta-item">
             <span>WORKSPACE ENGINE</span>
-            <strong>1 Agent = 1 Git Worktree</strong>
+            <strong>Agent Workspace by Choice</strong>
           </div>
           <div class="meta-item">
             <span>DESKTOP STACK</span>
@@ -705,8 +705,8 @@
             <p style="font-size:0.88rem; margin:0;">同專案內的 Agent 可透過本地 MCP Server 主動呼叫 <code>spawn_agent</code> 建立子任務助手，並透過訊息通道進行架構對齊與 Code Review。</p>
           </div>
           <div class="card">
-            <div class="card-title"><span class="tag tag-emerald">零衝突</span> Worktree 原生綁定</div>
-            <p style="font-size:0.88rem; margin:0;">每位 Agent 啟動時自動掛載專屬的 <code>git worktree</code> 目錄與分支，徹底消滅多 Agent 同時改檔造成的 Git 鎖死與覆寫問題。</p>
+            <div class="card-title"><span class="tag tag-emerald">零衝突</span> Worktree 按需綁定</div>
+            <p style="font-size:0.88rem; margin:0;">孵化 Agent 時由呼叫者選擇工作位置：<code>new_worktree</code>（預設，專屬 <code>git worktree</code> 目錄與分支，徹底避免多 Agent 同時改檔的覆寫問題）、<code>shared_worktree</code>（加入同專案另一個 Agent 的 Worktree，即時看到彼此修改）、<code>project_folder</code>（直接在專案資料夾，適合唯讀的研究或審查）。不再強制每個 Agent 一個 Worktree。</p>
           </div>
         </div>
       </section>
@@ -893,7 +893,7 @@
           </div>
           <div class="card">
             <div class="card-title"><span class="tag tag-cyan">目錄鎖</span> 檔案系統存取限制</div>
-            <p style="font-size:0.88rem; margin:0;">每個 Sub-agent 的工作目錄（<code>cwd</code>）強制鎖定於其專屬的 <code>.worktrees/&lt;agent_id&gt;</code>，並在系統提示詞與 MCP 檔案工具層驗證路徑前綴，防止 Agent 越權修改主分支或鄰近 Agent 的 Worktree。</p>
+            <p style="font-size:0.88rem; margin:0;">每個 Sub-agent 的工作目錄（<code>cwd</code>）為孵化時選定的位置：專屬的 <code>.worktrees/&lt;worktree_id&gt;</code>、所共用 Agent 的 Worktree，或專案資料夾本身；三者都必須屬於同一個 Project。共用 Worktree 或專案資料夾即放棄彼此之間的檔案隔離，由呼叫者自行權衡。</p>
           </div>
         </div>
       </section>
@@ -927,7 +927,7 @@
               <tr>
                 <td><code>cajex_spawn_agent</code></td>
                 <td>當前 Project 內</td>
-                <td>建立新的 Sub-agent，自動建立獨立 Git Worktree 與分支，並指派角色、初始 Prompt 與模型等級。</td>
+                <td>建立新的 Sub-agent，並指派角色與初始 Prompt。以 <code>workspace</code> 選擇工作位置：<code>new_worktree</code>（預設，建立獨立 Git Worktree 與分支）、<code>shared_worktree</code>（加入 <code>share_with_agent_id</code> 的 Worktree）、<code>project_folder</code>（專案資料夾，不建立 Worktree）。</td>
               </tr>
               <tr>
                 <td><code>cajex_send_message</code></td>
@@ -942,7 +942,7 @@
               <tr>
                 <td><code>cajex_report_result</code></td>
                 <td>回報給 Parent Agent</td>
-                <td>標記當前子任務完成，產生變更摘要與 Diff 統計，通知父 Agent 進行驗收與 Worktree 合併。</td>
+                <td>標記當前子任務完成，產生變更摘要與 Diff 統計（所在 Worktree 的統計，含共用者的修改；專案資料夾內的 Agent 為 0），通知父 Agent 進行驗收與 Worktree 合併。</td>
               </tr>
               <tr>
                 <td><code>cajex_worktree_sync</code></td>
@@ -956,7 +956,7 @@
         <div id="tab-schema" class="tab-panel">
           <pre><code>{
   "name": "cajex_spawn_agent",
-  "description": "在當前專案內建立一個具備獨立 Git Worktree 的子 Agent 執行平行任務",
+  "description": "在當前專案內建立一個子 Agent 執行平行任務；工作位置由 workspace 決定（獨立 Worktree、共用 Worktree 或專案資料夾）",
   "inputSchema": {
     "type": "object",
     "required": ["name", "role", "task_prompt"],
@@ -970,9 +970,19 @@
         "enum": ["architect", "coder", "reviewer", "tester", "researcher"],
         "description": "預設系統角色模板與權限集"
       },
+      "workspace": {
+        "type": "string",
+        "enum": ["new_worktree", "shared_worktree", "project_folder"],
+        "default": "new_worktree",
+        "description": "new_worktree：獨立 Worktree 與分支（隔離、可單獨合併）；shared_worktree：加入另一個 Agent 的 Worktree（即時共享修改、共用分支與統計）；project_folder：直接在專案資料夾（無自有分支，適合唯讀工作）"
+      },
       "base_branch": {
         "type": "string",
-        "description": "建立 Worktree 的基準分支，預設為當前父 Agent 所在分支"
+        "description": "僅用於 new_worktree：建立 Worktree 的基準分支，預設為當前父 Agent 所在分支"
+      },
+      "share_with_agent_id": {
+        "type": "string",
+        "description": "僅用於 shared_worktree：同專案內、正在某個 Worktree 工作的 Agent（可為呼叫者自己）"
       },
       "task_prompt": {
         "type": "string",
@@ -1008,7 +1018,7 @@ Worker-Frontend ◀──[Injects Event into Agent Input / Inbox]─────
           <h2>Git Worktree 併發生命週期與依賴優化</h2>
         </div>
         <p>
-          多 Agent 並行開發最大的效能瓶頸在於頻繁建立 Worktree 時重複安裝龐大依賴（如 <code>node_modules</code>、<code>.venv</code>、Rust <code>target/</code>），以及任務結束後的合併衝突處理。Cajex 在底層內建四階段 Worktree 生命週期引擎：
+          多 Agent 並行開發最大的效能瓶頸在於頻繁建立 Worktree 時重複安裝龐大依賴（如 <code>node_modules</code>、<code>.venv</code>、Rust <code>target/</code>），以及任務結束後的合併衝突處理。Cajex 在底層內建四階段 Worktree 生命週期引擎。以下適用於以 <code>new_worktree</code>（預設）孵化的 Agent；<strong>規格修訂（2026-12-09）</strong>：孵化不再強制建立 Worktree，Agent 也可共用另一個 Agent 的 Worktree（<code>shared_worktree</code>）或直接在專案資料夾工作（<code>project_folder</code>），詳見 <code>docs/tech-stack.md</code> 的 Spec amendments。
         </p>
 
         <div class="card-grid-2">
@@ -1026,7 +1036,7 @@ Worker-Frontend ◀──[Injects Event into Agent Input / Inbox]─────
           </div>
           <div class="card">
             <div class="card-title"><span class="tag tag-rose">Stage 4</span> 垃圾回收（Worktree GC）</div>
-            <p style="font-size:0.88rem; margin:0;">當合併完成或使用者關閉 Agent 卡片時，Daemon 自動執行 <code>git worktree remove --force</code> 並清理暫存分支，確保磁碟空間與 <code>git status</code> 永遠保持乾淨。</p>
+            <p style="font-size:0.88rem; margin:0;">當合併完成或使用者關閉 Agent 卡片時，Daemon 自動執行 <code>git worktree remove --force</code> 並清理暫存分支，確保磁碟空間與 <code>git status</code> 永遠保持乾淨。Agent 停止或結束時不會自動移除 Worktree：仍可能有其他 Agent 共用它；專案資料夾永遠不會被移除。</p>
           </div>
         </div>
       </section>
