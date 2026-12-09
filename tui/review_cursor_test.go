@@ -269,3 +269,34 @@ func TestReviewCursorDomain_Anchor(t *testing.T) {
 		assert.Equal(t, 0, restored.Top())
 	})
 }
+
+func TestReviewCursorDomain_Scroll(t *testing.T) {
+	rows := unifiedRows("====================", make([]int, 20))
+	tests := []struct {
+		name                   string
+		startIndex, startTop   int
+		delta                  int
+		rows                   []ReviewRowVo
+		expectIndex, expectTop int
+	}{
+		{name: "Scrolling down takes the Current Line along when it would leave the top", startIndex: 0, delta: 3, rows: rows, expectIndex: 3, expectTop: 3},
+		{name: "A Current Line still on screen stays where it is", startIndex: 4, delta: 3, rows: rows, expectIndex: 4, expectTop: 3},
+		{name: "Scrolling never goes past the last screenful", startIndex: 0, delta: 100, rows: rows, expectIndex: 15, expectTop: 15},
+		{name: "Scrolling up takes the Current Line along when it would leave the bottom", startIndex: 19, startTop: 15, delta: -3, rows: rows, expectIndex: 16, expectTop: 12},
+		{name: "Scrolling up never goes past the first row", startIndex: 2, startTop: 1, delta: -3, rows: rows, expectIndex: 2, expectTop: 0},
+		{name: "A file shorter than the view does not scroll", startIndex: 1, delta: 3, rows: rows[:3], expectIndex: 1, expectTop: 0},
+		{name: "No rows leave the cursor at the start", delta: 3, rows: nil, expectIndex: 0, expectTop: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cursor := NewReviewCursorDomain()
+			cursor.Goto(tt.rows, tt.startTop, 5)
+			cursor.Move(tt.rows, tt.startIndex-cursor.Index(), 5)
+
+			cursor.Scroll(tt.rows, tt.delta, 5)
+
+			assert.Equal(t, tt.expectIndex, cursor.Index())
+			assert.Equal(t, tt.expectTop, cursor.Top())
+		})
+	}
+}

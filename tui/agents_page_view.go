@@ -105,7 +105,9 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 	top := border.Render("┌─") + title + border.Render(strings.Repeat("─", fill)) + right + border.Render("─┐")
 
 	bottomText := ""
-	switch {
+	switch stream := p.streams[tile.AgentID]; {
+	case stream != nil && stream.screen.ScrolledBack() > 0:
+		bottomText = styleAmber.Render(" " + stream.screen.ScrolledBackNote() + " ")
 	case p.lastLayout.Zoomed:
 		others := len(p.agents) - 1
 		noun := "agents"
@@ -116,6 +118,7 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 	case exited && tile.AgentID == p.focusedID:
 		bottomText = styleMuted.Render(" x close ")
 	}
+	bottomText = ansi.Truncate(bottomText, max(inner-1, 0), "…")
 	bottom := border.Render("└"+strings.Repeat("─", max(inner-1-ansi.StringWidth(bottomText), 0))) + bottomText + border.Render("─┘")
 
 	body := p.renderBody(agent, inner, max(height-2, 0))

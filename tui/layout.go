@@ -19,6 +19,16 @@ type RectVo struct{ X, Y, Width, Height int }
 // CursorPositionVo is a cell, counted from the top left corner of whatever it lies in.
 type CursorPositionVo struct{ Column, Row int }
 
+// Contains is true when the cell lies inside the rectangle.
+func (r RectVo) Contains(column, row int) bool {
+	return column >= r.X && column < r.X+r.Width && row >= r.Y && row < r.Y+r.Height
+}
+
+// Inside is the cell translated into the rectangle's own cells, held inside it.
+func (r RectVo) Inside(column, row int) CursorPositionVo {
+	return CursorPositionVo{Column: max(min(column-r.X, r.Width-1), 0), Row: max(min(row-r.Y, r.Height-1), 0)}
+}
+
 // GapTo is the distance from this rectangle to the candidate in a direction, and whether the candidate lies wholly in
 // that direction.
 func (r RectVo) GapTo(candidate RectVo, direction DirectionVo) (int, bool) {

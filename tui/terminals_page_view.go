@@ -23,7 +23,13 @@ func (p *TerminalsPage) View(width, height int) string {
 	blank := strings.Repeat(" ", width)
 	lines := make([]string, 0, height)
 	tabRow, underline := p.tabRows(width)
-	lines = append(lines, tabRow, underline, blank)
+	notice := blank
+	if current, found := p.tabs.Current(); found && p.streams[current.ShellID] != nil {
+		if note := p.streams[current.ShellID].screen.ScrolledBackNote(); note != "" {
+			notice = fit(spread("", styleAmber.Render(note)+" ", width), width)
+		}
+	}
+	lines = append(lines, tabRow, underline, notice)
 	lines = append(lines, p.areaLines(width, max(height-shellAreaTopRows, 0))...)
 	lines = lines[:min(len(lines), height)]
 	if p.chooser != nil {

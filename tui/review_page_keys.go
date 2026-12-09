@@ -89,6 +89,38 @@ func (p *ReviewPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 	return p.commonKey(text)
 }
 
+// HandleWheel scrolls what is under the pointer: the picker's list, the file list (one file per turn, opening it as j/k
+// do), or the changes area (the view scrolls and the Current Line stays on screen).
+func (p *ReviewPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
+	delta := 0
+	switch wheel.Button {
+	case tea.MouseWheelUp:
+		delta = -1
+	case tea.MouseWheelDown:
+		delta = 1
+	default:
+		return nil
+	}
+	panesHeight := p.height - 1
+	if p.searchOpen && panesHeight > 3 {
+		panesHeight--
+	}
+	switch {
+	case p.pickerOpen:
+		p.picker.Move(delta)
+		return nil
+	case !p.chosen || p.width < minimumPanesWidth || p.height < minimumPanesHeight || wheel.Y < 1 || wheel.Y > panesHeight:
+		return nil
+	case wheel.X < p.settings.FileListWidth(p.width):
+		if delta > 0 {
+			return p.openAfter(p.files.Next())
+		}
+		return p.openAfter(p.files.Prev())
+	}
+	p.cursor.Scroll(p.rows(), delta*wheelScrollLines, p.viewHeight())
+	return nil
+}
+
 // openAfter opens the selected file when the selection moved.
 func (p *ReviewPage) openAfter(moved bool) tea.Cmd {
 	if !moved {

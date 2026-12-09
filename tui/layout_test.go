@@ -302,3 +302,25 @@ func TestTileLayoutDomain_Neighbour(t *testing.T) {
 		assert.Equal(t, "upper", neighbour)
 	})
 }
+
+func TestRectVo_ContainsAndInside(t *testing.T) {
+	rect := RectVo{X: 10, Y: 5, Width: 4, Height: 3}
+	tests := []struct {
+		name           string
+		column, row    int
+		expectContains bool
+		expectInside   CursorPositionVo
+	}{
+		{name: "The top left cell", column: 10, row: 5, expectContains: true, expectInside: CursorPositionVo{Column: 0, Row: 0}},
+		{name: "The bottom right cell", column: 13, row: 7, expectContains: true, expectInside: CursorPositionVo{Column: 3, Row: 2}},
+		{name: "Left of it is held on the first column", column: 9, row: 6, expectInside: CursorPositionVo{Column: 0, Row: 1}},
+		{name: "Right of it is held on the last column", column: 14, row: 6, expectInside: CursorPositionVo{Column: 3, Row: 1}},
+		{name: "Below it is held on the last row", column: 11, row: 8, expectInside: CursorPositionVo{Column: 1, Row: 2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expectContains, rect.Contains(tt.column, tt.row))
+			assert.Equal(t, tt.expectInside, rect.Inside(tt.column, tt.row))
+		})
+	}
+}
