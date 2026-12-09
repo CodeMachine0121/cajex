@@ -89,8 +89,18 @@ func (s *AgentScreenDomain) Cursor() (CursorPositionVo, bool) {
 	return CursorPositionVo{Column: position.X, Row: position.Y}, inside && !s.emulator.CursorHidden()
 }
 
-// SendKey encodes a typed key for the agent's current terminal modes (application cursor keys, …).
+// lockModifiers are the modifiers a key carries from the keyboard's lock state, not from what the Developer pressed.
+const lockModifiers = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
+
+// SendKey encodes a typed key for the agent's current terminal modes (application cursor keys, …). The lock modifiers
+// are dropped, since the emulator has no encoding for them and would send nothing for a key that carries one.
+// Shift+Enter goes out as Alt+Enter (ESC CR), the newline an agent's prompt takes: the emulator has no encoding of its
+// own for Shift+Enter and would send a plain CR, which submits the prompt.
 func (s *AgentScreenDomain) SendKey(key tea.KeyPressMsg) {
+	key.Mod &^= lockModifiers
+	if key.Code == tea.KeyEnter && key.Mod == tea.ModShift {
+		key.Mod = key.Mod&^tea.ModShift | tea.ModAlt
+	}
 	s.emulator.SendKey(vt.KeyPressEvent(key))
 }
 

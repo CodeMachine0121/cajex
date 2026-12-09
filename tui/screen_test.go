@@ -129,6 +129,31 @@ func TestAgentScreenDomain_Sink(t *testing.T) {
 
 		assert.Eventually(t, func() bool { return received.received() == "hi\r" }, 2*time.Second, 5*time.Millisecond)
 	})
+	t.Run("Newline keys break the agent's prompt line, a plain enter submits it", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			key      tea.KeyPressMsg
+			expected string
+		}{
+			{name: "Enter submits", key: tea.KeyPressMsg{Code: tea.KeyEnter}, expected: "\r"},
+			{name: "Shift+Enter is a newline", key: tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift}, expected: "\x1b\r"},
+			{name: "Shift+Enter with Caps Lock on is a newline", key: tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift | tea.ModCapsLock}, expected: "\x1b\r"},
+			{name: "Enter with Caps Lock on submits", key: tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCapsLock}, expected: "\r"},
+			{name: "Alt+Enter is a newline", key: tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt}, expected: "\x1b\r"},
+			{name: "Ctrl+J is a line feed", key: tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}, expected: "\n"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				received := &collector{}
+				screen := NewAgentScreenDomain("a1", 20, 2, received.sink)
+				defer screen.Close()
+
+				screen.SendKey(tt.key)
+
+				assert.Eventually(t, func() bool { return received.received() == tt.expected }, 2*time.Second, 5*time.Millisecond)
+			})
+		}
+	})
 	t.Run("Keys are encoded for the agent's terminal modes", func(t *testing.T) {
 		received := &collector{}
 		screen := NewAgentScreenDomain("a1", 20, 2, received.sink)
