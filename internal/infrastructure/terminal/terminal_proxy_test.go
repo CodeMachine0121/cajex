@@ -52,6 +52,21 @@ func TestTerminalProxy_RawMode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 
+	t.Run("leaving tells the terminal to return to its plain keyboard mode, once", func(t *testing.T) {
+		master, slave := openTerminal(t)
+		proxy := NewTerminalProxy(slave, slave)
+		restore, err := proxy.MakeRaw()
+		require.NoError(t, err)
+
+		require.NoError(t, restore())
+		require.NoError(t, restore())
+
+		buffer := make([]byte, 64)
+		count, err := master.Read(buffer)
+		require.NoError(t, err)
+		assert.Equal(t, "\x1b[<99u\x1b[>4;0m", string(buffer[:count]))
+	})
+
 	t.Run("a file that is not a terminal cannot go raw", func(t *testing.T) {
 		file, err := os.CreateTemp(t.TempDir(), "input")
 		require.NoError(t, err)

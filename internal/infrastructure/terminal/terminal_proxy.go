@@ -29,8 +29,12 @@ func (p *TerminalProxy) IsTerminal() bool {
 	return term.IsTerminal(int(p.input.Fd()))
 }
 
-// MakeRaw passes every key to the program untouched, ctrl+c included. The returned restore puts the terminal back
-// exactly once, however often it is called.
+// keyboardModeReset pops every kitty keyboard protocol flag and turns xterm modifyOtherKeys off, so an agent that
+// switched the terminal into an enhanced keyboard mode cannot leave it that way.
+const keyboardModeReset = "\x1b[<99u\x1b[>4;0m"
+
+// MakeRaw passes every key to the program untouched, ctrl+c included. The returned restore resets the terminal's
+// keyboard mode and puts the terminal back exactly once, however often it is called.
 func (p *TerminalProxy) MakeRaw() (func() error, error) {
 	original, err := term.MakeRaw(int(p.input.Fd()))
 	if err != nil {
@@ -39,7 +43,10 @@ func (p *TerminalProxy) MakeRaw() (func() error, error) {
 	var once sync.Once
 	var restoreErr error
 	return func() error {
-		once.Do(func() { restoreErr = term.Restore(int(p.input.Fd()), original) })
+		once.Do(func() {
+			_, _ = p.output.WriteString(keyboardModeReset)
+			restoreErr = term.Restore(int(p.input.Fd()), original)
+		})
 		return restoreErr
 	}, nil
 }

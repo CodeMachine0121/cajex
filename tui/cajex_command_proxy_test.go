@@ -20,31 +20,6 @@ func recordingScript(t *testing.T, body string) (script, record string) {
 	return script, record
 }
 
-func TestCajexCommandProxy_AttachCommand(t *testing.T) {
-	tests := []struct {
-		name         string
-		home         string
-		expectedHome bool
-	}{
-		{"The home is passed on as CAJEX_HOME", "/tmp/cajex-home", true},
-		{"Without a home the environment is untouched", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			proxy := NewCajexCommandProxy("/usr/bin/cajex", tt.home)
-
-			command := proxy.AttachCommand("a1")
-
-			assert.Equal(t, []string{"/usr/bin/cajex", "attach", "a1"}, command.Args)
-			if tt.expectedHome {
-				assert.Contains(t, command.Env, "CAJEX_HOME="+tt.home)
-			} else {
-				assert.NotContains(t, command.Env, "CAJEX_HOME=")
-			}
-		})
-	}
-}
-
 func TestCajexCommandProxy_Merge(t *testing.T) {
 	tests := []struct {
 		name            string

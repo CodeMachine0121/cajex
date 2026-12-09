@@ -12,11 +12,12 @@ type Config struct {
 	BaseURL         string             // "http://cajex"
 	SocketPath      string             // shown on the daemon-away screen
 	Home            string             // passed to child commands as CAJEX_HOME
-	ExecutablePath  string             // the cajex binary used for attach and merge
-	AttachEnabled   bool               // false: attach answers "attach is not available yet"
+	ExecutablePath  string             // the cajex binary used for merge
 	MergeEnabled    bool               // false: merge answers "merge is not available yet"
 	RefreshInterval time.Duration      // default 1s
 	RetryInterval   time.Duration      // default 2s while the Daemon is away
+	CountsInterval  time.Duration      // default 5s: how often tile titles learn the lines changed
+	Clock           func() time.Time   // default time.Now: tells which agents ended before the window opened
 	DaemonProxy     IDaemonProxy       // optional override; nil builds the Connect proxy
 	CommandProxy    ICajexCommandProxy // optional override; nil builds the exec proxy
 }
@@ -29,11 +30,19 @@ func New(cfg Config) *Model {
 	if cfg.RetryInterval <= 0 {
 		cfg.RetryInterval = 2 * time.Second
 	}
+	if cfg.CountsInterval <= 0 {
+		cfg.CountsInterval = 5 * time.Second
+	}
+	if cfg.Clock == nil {
+		cfg.Clock = time.Now
+	}
 	if cfg.DaemonProxy == nil {
 		cfg.DaemonProxy = NewDaemonProxy(cfg.HTTPClient, cfg.BaseURL)
 	}
 	if cfg.CommandProxy == nil {
 		cfg.CommandProxy = NewCajexCommandProxy(cfg.ExecutablePath, cfg.Home)
 	}
-	return &Model{cfg: cfg, workspace: NewWorkspaceDomain(), palette: NewPaletteDomain()}
+	workspace := NewWorkspaceDomain()
+	pages := []IPage{NewAgentsPage(cfg, workspace), NewPlaceholderPage("Terminals"), NewPlaceholderPage("Review")}
+	return &Model{cfg: cfg, workspace: workspace, palette: NewPaletteDomain(), pages: pages}
 }

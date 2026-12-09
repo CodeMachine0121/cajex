@@ -16,4 +16,6 @@ type IProjectRepository interface {
 type IRepositoryProxy interface {
 	// TopLevel returns the repository's top folder with links resolved, or ErrNotARepository.
 	TopLevel(ctx context.Context, path string) (string, error)
+	// CurrentBranch returns the branch checked out in the repository at path; empty when HEAD is detached.
+	CurrentBranch(ctx context.Context, path string) (string, error)
 }

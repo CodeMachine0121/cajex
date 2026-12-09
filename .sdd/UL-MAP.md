@@ -67,6 +67,18 @@
 | Launch Files | `<home>/agents/<agent_id>/` | — | Per-agent bridge and hook files written at start; removed when the agent ends or is found interrupted. | Archeology |
 | Messages View | `tui` right pane (`v`) / `cajex messages` | Messages | The Developer's read-only list of a project's messages and result reports; never marks them read. | Archeology |
 | Guardrail Settings | `GuardrailSettingsDomain` | — | The three limits chosen at Daemon start: option > environment > default. | Archeology |
+| Page | `tui` page component (`IPage`) | 1 Agents · 2 Terminals · 3 Review | One full screen of the Terminal UI, switched with alt+1-3 from anywhere. The window opens on the Agents page. | Archeology |
+| Current Project | `WorkspaceDomain` current project | `<name> ▾` | The one Project every Page shows; nothing of another Project appears. Chosen in the Project Switcher. | Archeology |
+| Project Switcher | `ProjectSwitcherDomain` | Projects (ctrl+p) | Searchable overlay listing every Project; choosing one makes it the Current Project (opening it if closed); also offers Add project. Replaces the Project Rail. | Archeology |
+| Agents Page | `AgentsPage` | 1 Agents | Page showing every agent of the Current Project live, each in an Agent Tile, arranged by the Tile Layout. Replaces the Preview. | Archeology |
+| Agent Tile | `AgentScreenDomain` + tile view | tile | Bordered area showing one agent's live screen; title: status dot, name, status word, branch, line counts, `root` label. The agent's terminal is sized to the tile's inside. | Archeology |
+| Tile Layout | `TileLayoutDomain` | — | Automatic arrangement by hierarchy: one group per Root Agent side by side; the root takes the left (one group) or top (several groups) half, the agents it started share the rest. Minimum tile 60 columns × 12 rows. | Archeology |
+| Overflow Strip | `TileLayoutDomain` strip | +N more | One-line row of small cards for agents that have no room in the Tile Layout; tab cycles, enter swaps the card's agent into the focused tile. | Archeology |
+| Zoom | `TileLayoutDomain` zoom | ZOOMED | The focused tile fills the whole Page; `z` toggles. | Archeology |
+| Typing (into an agent) | `FocusTyping` | TYPING · ctrl+g to leave | Focus state in which every key goes to one agent, except alt+1-3 and the Leave Keys. Replaces full-screen attach inside the window. | Archeology |
+| Leave Key | `LeaveKeyDomain` (tui) / `DetachKeyDomain` (attach) | ctrl+g, ctrl+] | Key that returns from Typing (ctrl+g or ctrl+]) or ends `cajex attach` (ctrl+]); recognised as the plain control character, the kitty keyboard protocol form and the xterm modifyOtherKeys form. | Archeology |
+| Finished Tile | tile of an exited agent | EXIT <code> | The dimmed tile an ended agent keeps, with its last screen, until the Developer closes it with `x`. | Archeology |
+| Key Hints | `KeyHintVo` | bottom line / `?` | The keys that work for the place with focus plus the global keys; the bottom line shows them, `?` shows the full list. | Archeology |
 
 ---
 
@@ -92,6 +104,8 @@
 | Stop an agent | `StopAgent` | User | Process group terminated | Polite request, forced after 5 s; no-op on an exited agent |
 | Watch an agent | `StreamOutput` | Client / `cajex agent logs` | Scrollback replay then live output | Read-only |
 | Kill switch | `AgentService.FreezeProjects` / `cajex freeze` | User key `f` / `F` (TUI) or CLI | All agent process groups of one / all projects `SIGSTOP`ped, state preserved; project frozen | Thaw with `ThawProjects` / `cajex thaw` |
+| Type into an agent | `SendInput` via `AgentsPage` | User presses enter on a tile | Keys reach the agent until a Leave Key | Only running agents |
+| Resize an agent's terminal | `ResizeAgent` | Tile Layout, Zoom or window size changes | The agent redraws for its tile's size | Last resize wins |
 
 ---
 

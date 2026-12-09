@@ -13,11 +13,12 @@ type ActionVo struct {
 // The action ids; keys and the palette both dispatch through them.
 const (
 	ActionAddProject    = "add-project"
-	ActionOpenProject   = "open-project"
+	ActionSwitchProject = "switch-project"
 	ActionCloseProject  = "close-project"
 	ActionStartAgent    = "start-agent"
 	ActionStopAgent     = "stop-agent"
-	ActionAttachAgent   = "attach-agent"
+	ActionZoom          = "zoom"
+	ActionReviewChanges = "review-changes"
 	ActionMergeWorktree = "merge-worktree"
 	ActionFreezeProject = "freeze-project"
 	ActionThawProject   = "thaw-project"
@@ -25,25 +26,28 @@ const (
 	ActionThawAll       = "thaw-all"
 	ActionShowMessages  = "show-messages"
 	ActionClearWarning  = "clear-warning"
+	ActionShowKeys      = "show-keys"
 	ActionRefresh       = "refresh"
 	ActionQuit          = "quit"
 )
 
 var actionCatalogue = []ActionVo{
-	{ID: ActionAddProject, Title: "Add project", Group: "PROJECT", Key: "a"},
-	{ID: ActionOpenProject, Title: "Open project", Group: "PROJECT", Key: "o"},
-	{ID: ActionCloseProject, Title: "Close project", Group: "PROJECT", Key: "o"},
+	{ID: ActionAddProject, Title: "Add project", Group: "PROJECT", Key: "—"},
+	{ID: ActionSwitchProject, Title: "Switch project", Group: "PROJECT", Key: "ctrl+p"},
+	{ID: ActionCloseProject, Title: "Close project", Group: "PROJECT", Key: "—"},
 	{ID: ActionFreezeProject, Title: "Freeze project", Group: "PROJECT", Key: "f"},
 	{ID: ActionThawProject, Title: "Thaw project", Group: "PROJECT", Key: "f"},
 	{ID: ActionShowMessages, Title: "Show messages", Group: "PROJECT", Key: "v"},
 	{ID: ActionClearWarning, Title: "Clear rate-limit warning", Group: "PROJECT", Key: "c"},
 	{ID: ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
 	{ID: ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
-	{ID: ActionAttachAgent, Title: "Attach to agent", Group: "AGENT", Key: "enter"},
-	{ID: ActionMergeWorktree, Title: "Merge worktree", Group: "WORKTREE", Key: "m"},
+	{ID: ActionZoom, Title: "Zoom agent", Group: "AGENT", Key: "z"},
+	{ID: ActionReviewChanges, Title: "Review changes", Group: "AGENT", Key: "d"},
+	{ID: ActionMergeWorktree, Title: "Merge worktree", Group: "AGENT", Key: "—"},
 	{ID: ActionFreezeAll, Title: "Freeze all projects", Group: "APP", Key: "F"},
 	{ID: ActionThawAll, Title: "Thaw all projects", Group: "APP", Key: "—"},
-	{ID: ActionRefresh, Title: "Refresh", Group: "APP", Key: "r"},
+	{ID: ActionShowKeys, Title: "Show keys", Group: "APP", Key: "?"},
+	{ID: ActionRefresh, Title: "Refresh", Group: "APP", Key: "—"},
 	{ID: ActionQuit, Title: "Quit", Group: "APP", Key: "q"},
 }
 

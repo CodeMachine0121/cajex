@@ -56,7 +56,7 @@ func (u *ProjectUseCase) Register(ctx context.Context, dto RegisterProjectDto) (
 	if err := u.repository.Create(ctx, domain.ToEntity()); err != nil {
 		return ProjectDto{}, err
 	}
-	return domain.ToDto(nil), nil
+	return u.withBranch(ctx, domain.ToDto(nil)), nil
 }
 
 // List shows every Project ordered by name.
@@ -67,7 +67,7 @@ func (u *ProjectUseCase) List(ctx context.Context) ([]ProjectDto, error) {
 	}
 	dtos := make([]ProjectDto, 0, len(records))
 	for _, record := range records {
-		dtos = append(dtos, u.show(record.ToDomain()))
+		dtos = append(dtos, u.show(ctx, record.ToDomain()))
 	}
 	return dtos, nil
 }
@@ -78,7 +78,7 @@ func (u *ProjectUseCase) Get(ctx context.Context, reference string) (ProjectDto,
 	if err != nil {
 		return ProjectDto{}, err
 	}
-	return u.show(domain), nil
+	return u.show(ctx, domain), nil
 }
 
 // Open gives the Project a Project Context; opening an open Project changes nothing.
@@ -90,14 +90,14 @@ func (u *ProjectUseCase) Open(ctx context.Context, reference string) (ProjectDto
 		return ProjectDto{}, err
 	}
 	if existing, ok := u.registry.Get(domain.ProjectID); ok {
-		return domain.ToDto(&existing), nil
+		return u.withBranch(ctx, domain.ToDto(&existing)), nil
 	}
 	rootPath, err := u.proxy.TopLevel(ctx, domain.RootPath)
 	if err != nil || rootPath != domain.RootPath {
 		return ProjectDto{}, ErrRepositoryMissing
 	}
 	opened := u.registry.Open(domain.ProjectID, time.Now())
-	return domain.ToDto(&opened), nil
+	return u.withBranch(ctx, domain.ToDto(&opened)), nil
 }
 
 // Close drops the Project's context; closing a closed Project changes nothing.
@@ -109,7 +109,7 @@ func (u *ProjectUseCase) Close(ctx context.Context, reference string) (ProjectDt
 		return ProjectDto{}, err
 	}
 	u.registry.Close(domain.ProjectID)
-	return domain.ToDto(nil), nil
+	return u.withBranch(ctx, domain.ToDto(nil)), nil
 }
 
 // Unregister forgets a closed Project; the repository on disk is never touched.
@@ -126,11 +126,19 @@ func (u *ProjectUseCase) Unregister(ctx context.Context, reference string) error
 	return u.repository.Delete(ctx, domain.ProjectID)
 }
 
-func (u *ProjectUseCase) show(domain ProjectDomain) ProjectDto {
+func (u *ProjectUseCase) show(ctx context.Context, domain ProjectDomain) ProjectDto {
 	if opened, ok := u.registry.Get(domain.ProjectID); ok {
-		return domain.ToDto(&opened)
+		return u.withBranch(ctx, domain.ToDto(&opened))
 	}
-	return domain.ToDto(nil)
+	return u.withBranch(ctx, domain.ToDto(nil))
+}
+
+// withBranch adds the folder's current branch; a folder git cannot read simply shows no branch.
+func (u *ProjectUseCase) withBranch(ctx context.Context, dto ProjectDto) ProjectDto {
+	if branch, err := u.proxy.CurrentBranch(ctx, dto.RootPath); err == nil {
+		dto.CurrentBranch = branch
+	}
+	return dto
 }
 
 // resolve finds a Project by identifier first, then by name.

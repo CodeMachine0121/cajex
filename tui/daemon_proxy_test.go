@@ -87,6 +87,12 @@ func (m *mockWorktreeClient) ListWorktrees(ctx context.Context, request *connect
 	return response, args.Error(1)
 }
 
+func (m *mockWorktreeClient) DiffWorktree(ctx context.Context, request *connect.Request[worktreev1.DiffWorktreeRequest]) (*connect.Response[worktreev1.DiffWorktreeResponse], error) {
+	args := m.Called(ctx, request.Msg.GetWorktreeId())
+	response, _ := args.Get(0).(*connect.Response[worktreev1.DiffWorktreeResponse])
+	return response, args.Error(1)
+}
+
 type mockMessageClient struct {
 	mock.Mock
 	orchestratorv1connect.MessageServiceClient
@@ -116,6 +122,14 @@ func (m *mockAgentClient) ThawProjects(ctx context.Context, request *connect.Req
 	return nil, m.Called(ctx, request.Msg).Error(0)
 }
 
+func (m *mockAgentClient) SendInput(ctx context.Context, request *connect.Request[agentv1.SendInputRequest]) (*connect.Response[agentv1.SendInputResponse], error) {
+	return nil, m.Called(ctx, request.Msg.GetAgentId(), request.Msg.GetData()).Error(0)
+}
+
+func (m *mockAgentClient) ResizeAgent(ctx context.Context, request *connect.Request[agentv1.ResizeAgentRequest]) (*connect.Response[agentv1.ResizeAgentResponse], error) {
+	return nil, m.Called(ctx, request.Msg.GetAgentId(), request.Msg.GetSize().GetColumns(), request.Msg.GetSize().GetRows()).Error(0)
+}
+
 func newProxyWithMocks() (*DaemonProxy, *mockProjectClient, *mockAgentClient, *mockWorktreeClient) {
 	projects, agents, worktrees, messages := new(mockProjectClient), new(mockAgentClient), new(mockWorktreeClient), new(mockMessageClient)
 	messages.On("ListRateLimitWarnings", mock.Anything).Return(connect.NewResponse(&orchestratorv1.ListRateLimitWarningsResponse{}), nil).Maybe()
@@ -124,13 +138,13 @@ func newProxyWithMocks() (*DaemonProxy, *mockProjectClient, *mockAgentClient, *m
 
 func TestDaemonProxy_Snapshot(t *testing.T) {
 	exitCode := int32(3)
-	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha", RootPath: "/alpha", Open: true}}})
+	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}})
 	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{Agents: []*agentv1.Agent{
-		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, CreatedAtUnixMilli: 20},
+		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, CreatedAtUnixMilli: 20, WorkingDirectory: "/alpha", ExitedAtUnixMilli: 99},
 		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10},
 		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
 	}})
-	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{WorktreeId: "wt-1", Branch: "cajex/x"}}})
+	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{WorktreeId: "wt-1", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
 
 	tests := []struct {
@@ -147,7 +161,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "/alpha").Return(worktreesResponse, nil)
 			},
-			expectedWts: []WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/x"}},
+			expectedWts: []WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}},
 		},
 		{
 			name: "Without a repository no worktrees are asked for",
@@ -198,7 +212,9 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, []ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true}}, snapshot.Projects)
+			assert.Equal(t, []ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}, snapshot.Projects)
+			assert.Equal(t, "/alpha", snapshot.Agents[0].WorkingDirectory)
+			assert.Equal(t, int64(99), snapshot.Agents[0].ExitedAtUnixMilli)
 			agentIDs := make([]string, len(snapshot.Agents))
 			for index, agent := range snapshot.Agents {
 				agentIDs[index] = agent.AgentID
@@ -256,6 +272,21 @@ func TestDaemonProxy_Actions(t *testing.T) {
 		{"Stop", func(p *DaemonProxy) error { return p.StopAgent(context.Background(), "a1") }, func(_ *mockProjectClient, ac *mockAgentClient) {
 			ac.On("StopAgent", mock.Anything, "a1").Return(nil)
 		}, ""},
+		{"Send input types the bytes into the agent", func(p *DaemonProxy) error {
+			return p.SendInput(context.Background(), "a1", []byte("hi\r"))
+		}, func(_ *mockProjectClient, ac *mockAgentClient) {
+			ac.On("SendInput", mock.Anything, "a1", []byte("hi\r")).Return(nil)
+		}, ""},
+		{"Resize gives the agent's terminal the size", func(p *DaemonProxy) error {
+			return p.ResizeAgent(context.Background(), "a1", 158, 42)
+		}, func(_ *mockProjectClient, ac *mockAgentClient) {
+			ac.On("ResizeAgent", mock.Anything, "a1", uint32(158), uint32(42)).Return(nil)
+		}, ""},
+		{"A resize the Daemon refuses keeps only its reason", func(p *DaemonProxy) error {
+			return p.ResizeAgent(context.Background(), "a1", 10, 10)
+		}, func(_ *mockProjectClient, ac *mockAgentClient) {
+			ac.On("ResizeAgent", mock.Anything, "a1", uint32(10), uint32(10)).Return(connect.NewError(connect.CodeFailedPrecondition, errors.New("agent is not running")))
+		}, "agent is not running"},
 		{"A stream that cannot start is an error", func(p *DaemonProxy) error {
 			return p.StreamOutput(context.Background(), "a1", func([]byte) {})
 		}, func(_ *mockProjectClient, ac *mockAgentClient) {
@@ -297,4 +328,57 @@ func TestDaemonProxy_Translate(t *testing.T) {
 	assert.NoError(t, proxy.translate(nil))
 	assert.Equal(t, plain, proxy.translate(plain))
 	assert.ErrorIs(t, proxy.translate(&net.OpError{Op: "dial"}), ErrDaemonUnreachable)
+}
+
+func TestDaemonProxy_ChangeCounts(t *testing.T) {
+	diff := func(files ...*worktreev1.FileChange) *connect.Response[worktreev1.DiffWorktreeResponse] {
+		return connect.NewResponse(&worktreev1.DiffWorktreeResponse{Files: files})
+	}
+	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
+
+	tests := []struct {
+		name          string
+		setup         func(*mockWorktreeClient)
+		expected      map[string]ChangeCountsVo
+		expectedError error
+	}{
+		{
+			name: "Every file of a worktree is summed",
+			setup: func(w *mockWorktreeClient) {
+				w.On("DiffWorktree", mock.Anything, "wt-1").Return(diff(&worktreev1.FileChange{AddedLines: 40, RemovedLines: 1}, &worktreev1.FileChange{AddedLines: 2}), nil)
+				w.On("DiffWorktree", mock.Anything, "wt-2").Return(diff(), nil)
+			},
+			expected: map[string]ChangeCountsVo{"wt-1": {Added: 42, Removed: 1}, "wt-2": {}},
+		},
+		{
+			name: "A worktree that cannot be diffed is left out",
+			setup: func(w *mockWorktreeClient) {
+				w.On("DiffWorktree", mock.Anything, "wt-1").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("worktree not found")))
+				w.On("DiffWorktree", mock.Anything, "wt-2").Return(diff(&worktreev1.FileChange{AddedLines: 3, RemovedLines: 4}), nil)
+			},
+			expected: map[string]ChangeCountsVo{"wt-2": {Added: 3, Removed: 4}},
+		},
+		{
+			name: "A lost Daemon fails the call",
+			setup: func(w *mockWorktreeClient) {
+				w.On("DiffWorktree", mock.Anything, "wt-1").Return(nil, unavailable)
+			},
+			expectedError: ErrDaemonUnreachable,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			proxy, _, _, worktrees := newProxyWithMocks()
+			tt.setup(worktrees)
+
+			counts, err := proxy.ChangeCounts(context.Background(), []string{"wt-1", "wt-2"})
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, counts)
+		})
+	}
 }

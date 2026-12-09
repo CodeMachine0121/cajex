@@ -126,3 +126,44 @@ Chatbase, Cloudflare and Braintrust side-by-side agent panels (tile header: stat
 Codex, Cursor and Devin (per-agent change counts). The owner chose: hierarchy layout, overflow strip + zoom like tmux's
 prefix+z, one group per root, finished tiles stay until closed, alt+1-3 for pages, a top-bar project switcher.
 Sizing (Jev): large → clarify → prd → architecture → implement (code-first) → improve-codebase → contract.
+
+## Assumptions
+Decided by main-agent during `/prd` and `/architecture` (owner away). The brief's decisions above are unchanged.
+
+1. **Which finished agents get a tile:** agents that are live when the window opens, or end while it is open. An agent
+   that had already ended before the window opened gets no tile (otherwise every past agent would fill the page).
+   Closing a finished tile is remembered by this window only; the Daemon's record is untouched.
+2. **Line counts (Open Decision 1):** until the Review page's "All changes" exists, a tile's `+added −removed` comes from
+   the existing Diff Summary (the worktree's saved work against its base). Switch to "All changes" counts when the
+   Review feature lands. **Refresh pace (Open Decision 2):** counts every 5 s; agents and their states every 1 s.
+3. **Branch in the title:** an agent working in one of the project's worktrees shows that worktree's branch and counts;
+   an agent working in the project folder shows the folder's current branch (told by the Daemon, which already runs
+   `git`) and no counts; any other folder shows no branch.
+4. **Current project at start:** the first open project, else the first registered one. A closed current project's
+   Agents page says it is closed and that ctrl+p opens it.
+5. **Typing** is allowed only into a running agent; otherwise the bottom line says why (`<name> has ended`,
+   `<name> is waiting in the spawn queue`, `<name> is frozen`).
+6. **alt+1-3 while typing** ends typing (the agent keeps running) and switches page. While an overlay is open, alt+1-3
+   closes it and switches page.
+7. **ctrl+c** quits only while navigating; while typing it goes to the agent (Claude Code uses it to interrupt).
+8. **`cajex attach`** keeps its documented leave key ctrl+] (ctrl+g stays the agent's, e.g. Claude Code's editor key)
+   and now recognises it in the legacy byte, kitty keyboard protocol / CSI u and xterm modifyOtherKeys forms, also when a
+   sequence arrives split; on leaving it resets the terminal's keyboard mode.
+9. **Guardrail views in the new frame:** `v` opens the project's messages as a panel over the page (esc or `v` closes);
+   a frozen project shows `‖ frozen` after its name in the top bar and its agents' tiles say `FROZEN`; a rate-limit
+   warning shows `! rate limit hit (<n> refused) · c clear` in the top bar and `c` clears it; queued agents show
+   `QUEUE #<n>`.
+10. **Feedback messages** (`✓ …` / `✗ …` / refusals) appear at the left of the bottom line for 5 s, before the key hints.
+11. **Running count** in the top bar = the current project's agents that are starting, running or frozen (not queued,
+    not ended).
+12. **Small windows:** a group is split side by side only when each side gets 60 columns, otherwise stacked; children
+    only get a tile when it can be 60 × 12; the root of the first group always gets a tile, whatever the size.
+13. **Strip:** `tab` highlights the next card of the strip, `enter` swaps the highlighted agent into the focused tile,
+    `esc` or a move key ends the strip highlight. While zoomed, move keys do nothing.
+14. **`d`** switches to the Review page aimed at the focused agent's worktree (the page says "not available yet" until
+    the review-page feature lands); an agent without a worktree answers `<name> has no worktree to review`.
+15. **Terminal size:** every agent shown in a tile gets a terminal the size of the tile's inside (border excluded); a
+    zoomed agent gets the zoomed size; agents in the strip keep their last size. With two windows on the same agent the
+    last resize wins.
+16. Domain vocabulary flagged as "technical" by the Jev hook (worktree, branch, terminal, key names, Daemon) is kept: it
+    is this product's business language (see UL-MAP).

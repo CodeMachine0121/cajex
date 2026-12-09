@@ -38,6 +38,7 @@ func TestRunProject_AgainstADaemon(t *testing.T) {
 	proxy := new(project.MockRepositoryProxy)
 	shop := &project.Project{ProjectID: "id-shop", Name: "shop", RootPath: "/w/shop"}
 	proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+	proxy.On("CurrentBranch", mock.Anything, "/w/shop").Return("main", nil)
 	repository.On("FindByRootPath", mock.Anything, "/w/shop").Return(nil, project.ErrProjectNotFound)
 	repository.On("FindByName", mock.Anything, "storefront").Return(nil, project.ErrProjectNotFound)
 	repository.On("Create", mock.Anything, mock.Anything).Return(nil)

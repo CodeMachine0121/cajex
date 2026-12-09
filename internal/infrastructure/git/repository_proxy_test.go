@@ -58,3 +58,47 @@ func TestRepositoryProxy_TopLevel_GitMissing(t *testing.T) {
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, project.ErrNotARepository)
 }
+
+func TestRepositoryProxy_CurrentBranch(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	run := func(dir string, args ...string) {
+		command := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, string(output))
+	}
+	onBranch := filepath.Join(base, "onbranch")
+	require.NoError(t, os.Mkdir(onBranch, 0o755))
+	run(onBranch, "init", "-q", "-b", "trunk")
+	run(onBranch, "commit", "-q", "--allow-empty", "-m", "first")
+	detached := filepath.Join(base, "detached")
+	require.NoError(t, os.Mkdir(detached, 0o755))
+	run(detached, "init", "-q", "-b", "trunk")
+	run(detached, "commit", "-q", "--allow-empty", "-m", "first")
+	run(detached, "checkout", "-q", "--detach")
+	plain := filepath.Join(base, "notes")
+	require.NoError(t, os.Mkdir(plain, 0o755))
+
+	tests := []struct {
+		name      string
+		path      string
+		expected  string
+		expectErr bool
+	}{
+		{name: "a checked out branch", path: onBranch, expected: "trunk"},
+		{name: "a detached HEAD has no branch", path: detached},
+		{name: "a plain folder is an error", path: plain, expectErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			branch, err := NewRepositoryProxy().CurrentBranch(context.Background(), tt.path)
+
+			if tt.expectErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, branch)
+		})
+	}
+}

@@ -20,9 +20,9 @@ func TestPaletteDomain_Filter(t *testing.T) {
 		query    string
 		expected []string
 	}{
-		{"Empty query lists everything", "", []string{"Add project", "Open project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Start agent", "Stop agent", "Attach to agent", "Merge worktree", "Freeze all projects", "Thaw all projects", "Refresh", "Quit"}},
+		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Start agent", "Stop agent", "Zoom agent", "Review changes", "Merge worktree", "Freeze all projects", "Thaw all projects", "Show keys", "Refresh", "Quit"}},
 		{"A word matches case-insensitively", "STOP", []string{"Stop agent"}},
-		{"Every word must match", "open project", []string{"Open project"}},
+		{"Every word must match", "switch project", []string{"Switch project"}},
 		{"Words may match anywhere in the title", "agent st", []string{"Start agent", "Stop agent"}},
 		{"Nothing matches", "zzzz", []string{}},
 	}
@@ -53,7 +53,7 @@ func TestPaletteDomain_Cursor(t *testing.T) {
 
 	assert.Equal(t, ActionStartAgent, first.ID)
 	assert.Equal(t, ActionStopAgent, second.ID)
-	assert.Equal(t, ActionAttachAgent, last.ID)
+	assert.Equal(t, ActionZoom, last.ID)
 	assert.False(t, chosen)
 	assert.Equal(t, 0, palette.Cursor())
 }

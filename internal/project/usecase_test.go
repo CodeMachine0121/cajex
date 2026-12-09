@@ -18,6 +18,7 @@ type useCaseFixture struct {
 func newFixture() useCaseFixture {
 	repository := new(MockProjectRepository)
 	proxy := new(MockRepositoryProxy)
+	proxy.On("CurrentBranch", mock.Anything, mock.Anything).Return("main", nil).Maybe()
 	return useCaseFixture{repository, proxy, NewProjectUseCase(repository, proxy, NewProjectContextRegistry())}
 }
 
@@ -115,6 +116,7 @@ func TestProjectUseCase_Register(t *testing.T) {
 			assert.Equal(t, "/w/shop", dto.RootPath)
 			assert.NotEmpty(t, dto.ProjectID)
 			assert.False(t, dto.IsOpen)
+			assert.Equal(t, "main", dto.CurrentBranch)
 			f.repository.AssertExpectations(t)
 		})
 	}
@@ -262,6 +264,50 @@ func TestProjectUseCase_OpenCloseListUnregister(t *testing.T) {
 		assert.Equal(t, "shop", dto.Name)
 		assert.False(t, dto.IsOpen)
 	})
+}
+
+func TestProjectUseCase_CurrentBranch(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name     string
+		branch   string
+		err      error
+		expected string
+	}{
+		{name: "a checked out branch is shown", branch: "feat/x", expected: "feat/x"},
+		{name: "a detached HEAD shows no branch", branch: ""},
+		{name: "a folder git cannot read shows no branch instead of failing", err: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := new(MockProjectRepository)
+			proxy := new(MockRepositoryProxy)
+			useCase := NewProjectUseCase(repository, proxy, NewProjectContextRegistry())
+			repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+			repository.On("List", mock.Anything).Return([]Project{*shopRecord}, nil)
+			proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+			proxy.On("CurrentBranch", mock.Anything, "/w/shop").Return(tt.branch, tt.err)
+
+			got, err := useCase.Get(ctx, "id-shop")
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, got.CurrentBranch)
+
+			listed, err := useCase.List(ctx)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, listed[0].CurrentBranch)
+
+			opened, err := useCase.Open(ctx, "id-shop")
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, opened.CurrentBranch)
+			reopened, err := useCase.Open(ctx, "id-shop")
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, reopened.CurrentBranch)
+
+			closed, err := useCase.Close(ctx, "id-shop")
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, closed.CurrentBranch)
+		})
+	}
 }
 
 var errBoom = errors.New("store down")

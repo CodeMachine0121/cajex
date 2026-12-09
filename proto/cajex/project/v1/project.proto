@@ -18,6 +18,8 @@ message Project {
   string root_path = 3;
   bool open = 4;
   google.protobuf.Timestamp opened_at = 5;
+  // current_branch is the branch checked out in the project folder; empty when HEAD is detached or unknown.
+  string current_branch = 6;
 }
 
 message RegisterProjectRequest {

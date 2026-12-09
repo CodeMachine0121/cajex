@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -265,6 +266,93 @@ func TestAttach_US09_SeveralAttached(t *testing.T) {
 
 		second.WaitFor(t, "still here", atWait)
 		assert.False(t, second.Ended(), "second terminal should still be attached")
+		atRequireRunning(t, rig, a.AgentId)
+	})
+}
+
+// ---- US-12 (workspace pages PRD): leaving attach always works ----
+
+// atBytesReceived is the bytes the raw-mode fake agent (wsRawScript) reported, as a hex string ("68691b5b...").
+func atBytesReceived(output string) string {
+	var hex strings.Builder
+	for _, found := range regexp.MustCompile(`BYTE ([0-9a-f]{2})`).FindAllStringSubmatch(output, -1) {
+		hex.WriteString(found[1])
+	}
+	return hex.String()
+}
+
+// atRawAttached attaches to a raw-mode agent that switched the terminal into its enhanced keyboard mode, and
+// proves the keyboard path works by typing one key the agent reads.
+func atRawAttached(t *testing.T, rig *agentRig) (*agentv1.Agent, *PTYSession, *agentWatcher) {
+	t.Helper()
+	a := atAgent(t, rig, wsRawScript)
+	watcher := rig.watch(t, a.AgentId)
+	watcher.waitFor(t, "rawready")
+	session := atAttached(t, rig, a.AgentId, 100, 30)
+	session.Write("k")
+	watcher.waitFor(t, "BYTE 6b")
+	return a, session, watcher
+}
+
+func TestAttach_US12_LeaveInEveryKeyboardEncoding(t *testing.T) {
+	encodings := []struct{ name, bytes string }{
+		{"the plain control character", "\x1d"},
+		{"the kitty keyboard protocol form", "\x1b[93;5u"},
+		{"the xterm modifyOtherKeys form", "\x1b[27;5;93~"},
+	}
+	for _, tc := range encodings {
+		t.Run("ctrl+] leaves attach as "+tc.name, func(t *testing.T) {
+			rig := newAgentRig(t)
+			a, session, watcher := atRawAttached(t, rig)
+
+			session.Write(tc.bytes)
+
+			exit := session.Wait(t)
+			assert.Equal(t, 0, exit, session.Output())
+			assert.Contains(t, session.Output(), fmt.Sprintf("detached from agent %s; it keeps running", a.AgentId))
+			atRequireRunning(t, rig, a.AgentId)
+			received := atBytesReceived(watcher.output())
+			assert.Equal(t, "6b", received, "the agent should have received only the key typed before, not the leave key")
+		})
+	}
+
+	t.Run("The leave key arriving in two parts still leaves", func(t *testing.T) {
+		rig := newAgentRig(t)
+		a, session, watcher := atRawAttached(t, rig)
+
+		session.Write("\x1b[93")
+		time.Sleep(200 * time.Millisecond)
+		session.Write(";5u")
+
+		exit := session.Wait(t)
+		assert.Equal(t, 0, exit, session.Output())
+		assert.Contains(t, session.Output(), fmt.Sprintf("detached from agent %s; it keeps running", a.AgentId))
+		atRequireRunning(t, rig, a.AgentId)
+		assert.Equal(t, "6b", atBytesReceived(watcher.output()))
+	})
+
+	t.Run("The terminal's keyboard mode is reset on leaving", func(t *testing.T) {
+		rig := newAgentRig(t)
+		_, session, _ := atRawAttached(t, rig)
+		assert.NotContains(t, session.Output(), "\x1b[<99u", "nothing resets the keyboard mode before leaving")
+
+		session.Write(atDetach)
+
+		session.Wait(t)
+		assert.Contains(t, session.Output(), "\x1b[<99u", "the terminal is told to pop every kitty keyboard flag")
+		assert.Contains(t, session.Output(), "\x1b[>4;0m", "the terminal is told to turn modifyOtherKeys off")
+	})
+
+	t.Run("Other keys still reach the agent", func(t *testing.T) {
+		rig := newAgentRig(t)
+		a, session, watcher := atRawAttached(t, rig)
+
+		session.Write("hi\x1b[97;2u")
+
+		pollUntil(t, atWait, "the agent to receive hi and the kitty form of shift+a", func() bool {
+			return strings.Contains(atBytesReceived(watcher.output()), "6b68691b5b39373b3275")
+		})
+		assert.False(t, session.Ended(), "attach should still be running")
 		atRequireRunning(t, rig, a.AgentId)
 	})
 }

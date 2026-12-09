@@ -30,7 +30,7 @@ func NewHandler(useCase *ProjectUseCase) *Handler {
 
 // ToProto converts the Project as shown to clients into its wire form.
 func (d ProjectDto) ToProto() *projectv1.Project {
-	wire := &projectv1.Project{ProjectId: d.ProjectID, Name: d.Name, RootPath: d.RootPath, Open: d.IsOpen}
+	wire := &projectv1.Project{ProjectId: d.ProjectID, Name: d.Name, RootPath: d.RootPath, Open: d.IsOpen, CurrentBranch: d.CurrentBranch}
 	if d.IsOpen {
 		wire.OpenedAt = timestamppb.New(d.OpenedAt)
 	}

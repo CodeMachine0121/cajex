@@ -52,3 +52,8 @@ func (m *MockRepositoryProxy) TopLevel(ctx context.Context, path string) (string
 	args := m.Called(ctx, path)
 	return args.String(0), args.Error(1)
 }
+
+func (m *MockRepositoryProxy) CurrentBranch(ctx context.Context, path string) (string, error) {
+	args := m.Called(ctx, path)
+	return args.String(0), args.Error(1)
+}

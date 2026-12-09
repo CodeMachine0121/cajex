@@ -6,22 +6,7 @@ import (
 	"sort"
 )
 
-// Focus is the pane that receives movement keys.
-type Focus int
-
-// The panes that can take focus; the preview is display-only.
-const (
-	FocusRail Focus = iota
-	FocusMiddle
-)
-
-// AgentRowVo is one line of the agent tree.
-type AgentRowVo struct {
-	Agent AgentDto
-	Depth int
-}
-
-// The reasons an action is refused, shown verbatim in the status bar.
+// The reasons an action is refused, shown verbatim on the bottom line.
 var (
 	ErrSelectProject  = errors.New("select a project first")
 	ErrOpenProject    = errors.New("open the project first")
@@ -29,59 +14,79 @@ var (
 	ErrSelectWorktree = errors.New("select a worktree first")
 )
 
-// WorkspaceDomain holds the last snapshot, the selection and the rules about what may run.
+// TileTitleVo is what an agent's tile title says besides its name and status.
+type TileTitleVo struct {
+	// Branch is the branch the agent works on; empty when the agent works in some other folder.
+	Branch string
+	// Counts are the lines the agent's worktree added and removed; nil for an agent without a worktree or before the
+	// first counts arrived.
+	Counts *ChangeCountsVo
+	// Root is true for an agent nobody started.
+	Root bool
+}
+
+// WorkspaceDomain holds the last snapshot, the current project and the rules about what may run.
 type WorkspaceDomain struct {
-	snapshot          WorkspaceSnapshotDto
-	selectedProjectID string
-	selectedItemID    string
-	focus             Focus
+	snapshot         WorkspaceSnapshotDto
+	currentProjectID string
 }
 
-// NewWorkspaceDomain starts empty with the rail focused.
+// NewWorkspaceDomain starts empty.
 func NewWorkspaceDomain() *WorkspaceDomain {
-	return &WorkspaceDomain{focus: FocusRail}
+	return &WorkspaceDomain{}
 }
 
-// Apply replaces the data, drops worktrees that do not belong to the selected project, and keeps the selection by id, falling back to the first project / first row.
+// Apply replaces the data and keeps the current project by id. With no current project the first open project (else the
+// first registered one) becomes current; when the current project is gone the first project does. Worktrees listed for
+// another project's repository (a refresh that was already in flight) are dropped.
 func (w *WorkspaceDomain) Apply(snapshot WorkspaceSnapshotDto) {
 	w.snapshot = snapshot
-	if _, found := w.SelectedProject(); !found {
-		w.selectedProjectID = ""
-		if len(snapshot.Projects) > 0 {
-			w.selectedProjectID = snapshot.Projects[0].ProjectID
-		}
+	if _, found := w.CurrentProject(); !found {
+		w.currentProjectID = w.defaultProjectID(w.currentProjectID == "")
 	}
-	// Worktrees listed for another project's repository (a refresh that was already in flight) are not shown.
-	if project, _ := w.SelectedProject(); snapshot.RepositoryPath != project.RootPath {
+	if project, _ := w.CurrentProject(); snapshot.RepositoryPath != project.RootPath {
 		w.snapshot.Worktrees = nil
 	}
-	if w.selectedRow() < 0 {
-		w.selectedItemID = ""
-	}
 }
 
+func (w *WorkspaceDomain) defaultProjectID(preferOpen bool) string {
+	projects := w.snapshot.Projects
+	if len(projects) == 0 {
+		return ""
+	}
+	if preferOpen {
+		if index := slices.IndexFunc(projects, func(project ProjectDto) bool { return project.Open }); index >= 0 {
+			return projects[index].ProjectID
+		}
+	}
+	return projects[0].ProjectID
+}
+
+// Projects lists every registered project.
 func (w *WorkspaceDomain) Projects() []ProjectDto { return w.snapshot.Projects }
 
-func (w *WorkspaceDomain) Worktrees() []WorktreeDto { return w.snapshot.Worktrees }
-
-func (w *WorkspaceDomain) Focus() Focus { return w.focus }
-
-func (w *WorkspaceDomain) ToggleFocus() {
-	if w.focus == FocusRail {
-		w.focus = FocusMiddle
-		return
-	}
-	w.focus = FocusRail
-}
-
-// SelectedProject is the project the middle column shows.
-func (w *WorkspaceDomain) SelectedProject() (ProjectDto, bool) {
+// CurrentProject is the project every page shows.
+func (w *WorkspaceDomain) CurrentProject() (ProjectDto, bool) {
 	for _, project := range w.snapshot.Projects {
-		if project.ProjectID == w.selectedProjectID {
+		if project.ProjectID == w.currentProjectID {
 			return project, true
 		}
 	}
 	return ProjectDto{}, false
+}
+
+// SetCurrentProject makes a registered project current and forgets the old project's worktrees.
+func (w *WorkspaceDomain) SetCurrentProject(projectID string) {
+	if _, found := w.CurrentProject(); found && w.currentProjectID == projectID {
+		return
+	}
+	for _, project := range w.snapshot.Projects {
+		if project.ProjectID == projectID {
+			w.currentProjectID = projectID
+			w.snapshot.Worktrees = nil
+			return
+		}
+	}
 }
 
 // IsFrozen reports whether the project is frozen.
@@ -99,114 +104,69 @@ func (w *WorkspaceDomain) Warning(projectID string) (RateLimitWarningDto, bool) 
 	return RateLimitWarningDto{}, false
 }
 
-// Warnings lists every flagged project's warning.
-func (w *WorkspaceDomain) Warnings() []RateLimitWarningDto { return w.snapshot.Warnings }
-
-// LiveAgentCount counts the project's agents that have not exited and are not waiting in the Spawn Queue.
-func (w *WorkspaceDomain) LiveAgentCount(projectID string) int {
+// RunningCount counts the current project's agents that are starting, running or frozen.
+func (w *WorkspaceDomain) RunningCount() int {
 	count := 0
-	for _, agent := range w.snapshot.Agents {
-		if agent.ProjectID == projectID && agent.Status != AgentStatusExited && agent.Status != AgentStatusQueued {
+	for _, agent := range w.AgentsOfCurrent() {
+		if agent.Status == AgentStatusStarting || agent.Status == AgentStatusRunning || agent.Status == AgentStatusFrozen {
 			count++
 		}
 	}
 	return count
 }
 
-// AgentRows lists the selected project's agents as a tree: roots have no parent in the project, children sit under
-// their parent, siblings are ordered by creation.
-func (w *WorkspaceDomain) AgentRows() []AgentRowVo {
-	inProject := map[string]bool{}
+// AgentsOfCurrent lists the current project's agents, oldest first; agents started in the same millisecond keep the
+// Daemon's order.
+func (w *WorkspaceDomain) AgentsOfCurrent() []AgentDto {
 	var agents []AgentDto
 	for _, agent := range w.snapshot.Agents {
-		if agent.ProjectID == w.selectedProjectID {
+		if agent.ProjectID == w.currentProjectID {
 			agents = append(agents, agent)
-			inProject[agent.AgentID] = true
 		}
 	}
-	// Stable on the timestamp only: agents started in the same millisecond keep the Daemon's creation order.
 	sort.SliceStable(agents, func(i, j int) bool { return agents[i].CreatedAtUnixMilli < agents[j].CreatedAtUnixMilli })
+	return agents
+}
 
-	children := map[string][]AgentDto{}
-	var roots []AgentDto
-	for _, agent := range agents {
-		if agent.ParentAgentID == "" || !inProject[agent.ParentAgentID] {
-			roots = append(roots, agent)
-			continue
+// Ancestors maps every agent of the current project to the agent that started it.
+func (w *WorkspaceDomain) Ancestors() map[string]string {
+	ancestors := map[string]string{}
+	for _, agent := range w.AgentsOfCurrent() {
+		ancestors[agent.AgentID] = agent.ParentAgentID
+	}
+	return ancestors
+}
+
+// WorktreeOf is the worktree the agent works in, if it works in one.
+func (w *WorkspaceDomain) WorktreeOf(agent AgentDto) (WorktreeDto, bool) {
+	for _, worktree := range w.snapshot.Worktrees {
+		if worktree.CheckoutPath != "" && worktree.CheckoutPath == agent.WorkingDirectory {
+			return worktree, true
 		}
-		children[agent.ParentAgentID] = append(children[agent.ParentAgentID], agent)
-	}
-
-	var rows []AgentRowVo
-	pending := make([]AgentRowVo, 0, len(agents))
-	for i := len(roots) - 1; i >= 0; i-- {
-		pending = append(pending, AgentRowVo{Agent: roots[i]})
-	}
-	for len(pending) > 0 {
-		row := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		rows = append(rows, row)
-		kids := children[row.Agent.AgentID]
-		for i := len(kids) - 1; i >= 0; i-- {
-			pending = append(pending, AgentRowVo{Agent: kids[i], Depth: row.Depth + 1})
-		}
-	}
-	return rows
-}
-
-// SelectedRow is the cursor position across the agent rows followed by the worktree rows.
-func (w *WorkspaceDomain) SelectedRow() int {
-	return max(w.selectedRow(), 0)
-}
-
-func (w *WorkspaceDomain) SelectedAgent() (AgentDto, bool) {
-	rows := w.AgentRows()
-	if index := w.SelectedRow(); index < len(rows) {
-		return rows[index].Agent, true
-	}
-	return AgentDto{}, false
-}
-
-func (w *WorkspaceDomain) SelectedWorktree() (WorktreeDto, bool) {
-	index := w.SelectedRow() - len(w.AgentRows())
-	if index >= 0 && index < len(w.snapshot.Worktrees) {
-		return w.snapshot.Worktrees[index], true
 	}
 	return WorktreeDto{}, false
 }
 
-// MoveProject moves the project selection; a different project resets the row and forgets the old worktrees.
-func (w *WorkspaceDomain) MoveProject(delta int) {
-	projects := w.snapshot.Projects
-	if len(projects) == 0 {
-		return
-	}
-	current := 0
-	for index, project := range projects {
-		if project.ProjectID == w.selectedProjectID {
-			current = index
+// TileTitle says which branch and which counts the agent's tile title shows: a worktree's branch and counts, the project
+// folder's current branch, or nothing for any other folder.
+func (w *WorkspaceDomain) TileTitle(agent AgentDto, counts map[string]ChangeCountsVo) TileTitleVo {
+	title := TileTitleVo{Root: agent.ParentAgentID == ""}
+	if worktree, found := w.WorktreeOf(agent); found {
+		title.Branch = worktree.Branch
+		if total, fetched := counts[worktree.WorktreeID]; fetched {
+			title.Counts = &total
 		}
+		return title
 	}
-	target := min(max(current+delta, 0), len(projects)-1)
-	if target == current {
-		return
+	if project, found := w.CurrentProject(); found && agent.WorkingDirectory == project.RootPath {
+		title.Branch = project.CurrentBranch
 	}
-	w.selectedProjectID = projects[target].ProjectID
-	w.selectedItemID = ""
-	w.snapshot.Worktrees = nil
+	return title
 }
 
-// MoveRow moves the cursor across agents then worktrees, clamped at both ends.
-func (w *WorkspaceDomain) MoveRow(delta int) {
-	ids := w.itemIDs()
-	if len(ids) == 0 {
-		return
-	}
-	w.selectedItemID = ids[min(max(w.SelectedRow()+delta, 0), len(ids)-1)]
-}
-
+// CanStartAgent refuses while there is no current project or it is closed.
 func (w *WorkspaceDomain) CanStartAgent() error {
-	project, found := w.SelectedProject()
+	project, found := w.CurrentProject()
 	if !found {
 		return ErrSelectProject
 	}
@@ -216,49 +176,10 @@ func (w *WorkspaceDomain) CanStartAgent() error {
 	return nil
 }
 
-func (w *WorkspaceDomain) CanStopAgent() error {
-	if _, found := w.SelectedAgent(); !found {
-		return ErrSelectAgent
-	}
-	return nil
-}
-
-func (w *WorkspaceDomain) CanAttach() error { return w.CanStopAgent() }
-
-func (w *WorkspaceDomain) CanMerge() error {
-	if _, found := w.SelectedWorktree(); !found {
-		return ErrSelectWorktree
-	}
-	return nil
-}
-
+// CanToggleProject refuses while there is no current project.
 func (w *WorkspaceDomain) CanToggleProject() error {
-	if _, found := w.SelectedProject(); !found {
+	if _, found := w.CurrentProject(); !found {
 		return ErrSelectProject
 	}
 	return nil
-}
-
-func (w *WorkspaceDomain) itemIDs() []string {
-	var ids []string
-	for _, row := range w.AgentRows() {
-		ids = append(ids, row.Agent.AgentID)
-	}
-	for _, worktree := range w.snapshot.Worktrees {
-		ids = append(ids, worktree.WorktreeID)
-	}
-	return ids
-}
-
-// selectedRow is the index of the selected item, -1 when it is gone; no selection means the first row.
-func (w *WorkspaceDomain) selectedRow() int {
-	if w.selectedItemID == "" {
-		return 0
-	}
-	for index, id := range w.itemIDs() {
-		if id == w.selectedItemID {
-			return index
-		}
-	}
-	return -1
 }

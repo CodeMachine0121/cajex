@@ -36,7 +36,6 @@ func runTui(args []string, stderr io.Writer) int {
 		SocketPath:     home.SocketPath(),
 		Home:           home.Directory(),
 		ExecutablePath: executable,
-		AttachEnabled:  true,
 		MergeEnabled:   true,
 	})
 	if _, err := tea.NewProgram(model).Run(); err != nil {

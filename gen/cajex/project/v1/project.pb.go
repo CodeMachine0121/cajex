@@ -23,12 +23,14 @@ const (
 )
 
 type Project struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	RootPath      string                 `protobuf:"bytes,3,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
-	Open          bool                   `protobuf:"varint,4,opt,name=open,proto3" json:"open,omitempty"`
-	OpenedAt      *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	RootPath  string                 `protobuf:"bytes,3,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	Open      bool                   `protobuf:"varint,4,opt,name=open,proto3" json:"open,omitempty"`
+	OpenedAt  *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
+	// current_branch is the branch checked out in the project folder; empty when HEAD is detached or unknown.
+	CurrentBranch string `protobuf:"bytes,6,opt,name=current_branch,json=currentBranch,proto3" json:"current_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -96,6 +98,13 @@ func (x *Project) GetOpenedAt() *timestamppb.Timestamp {
 		return x.OpenedAt
 	}
 	return nil
+}
+
+func (x *Project) GetCurrentBranch() string {
+	if x != nil {
+		return x.CurrentBranch
+	}
+	return ""
 }
 
 type RegisterProjectRequest struct {
@@ -622,14 +631,15 @@ var File_cajex_project_v1_project_proto protoreflect.FileDescriptor
 
 const file_cajex_project_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x1ecajex/project/v1/project.proto\x12\x10cajex.project.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa6\x01\n" +
+	"\x1ecajex/project/v1/project.proto\x12\x10cajex.project.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcd\x01\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
 	"\troot_path\x18\x03 \x01(\tR\brootPath\x12\x12\n" +
 	"\x04open\x18\x04 \x01(\bR\x04open\x127\n" +
-	"\topened_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bopenedAt\"N\n" +
+	"\topened_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bopenedAt\x12%\n" +
+	"\x0ecurrent_branch\x18\x06 \x01(\tR\rcurrentBranch\"N\n" +
 	"\x16RegisterProjectRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +

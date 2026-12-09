@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"os/exec"
 
 	"github.com/stretchr/testify/mock"
 )
@@ -59,13 +58,23 @@ func (m *MockDaemonProxy) StreamOutput(ctx context.Context, agentID string, onOu
 	return m.Called(ctx, agentID, onOutput).Error(0)
 }
 
+func (m *MockDaemonProxy) SendInput(ctx context.Context, agentID string, data []byte) error {
+	return m.Called(ctx, agentID, data).Error(0)
+}
+
+func (m *MockDaemonProxy) ResizeAgent(ctx context.Context, agentID string, columns, rows int) error {
+	return m.Called(ctx, agentID, columns, rows).Error(0)
+}
+
+func (m *MockDaemonProxy) ChangeCounts(ctx context.Context, worktreeIDs []string) (map[string]ChangeCountsVo, error) {
+	args := m.Called(ctx, worktreeIDs)
+	counts, _ := args.Get(0).(map[string]ChangeCountsVo)
+	return counts, args.Error(1)
+}
+
 // MockCajexCommandProxy is a testify mock of ICajexCommandProxy.
 type MockCajexCommandProxy struct {
 	mock.Mock
-}
-
-func (m *MockCajexCommandProxy) AttachCommand(agentID string) *exec.Cmd {
-	return m.Called(agentID).Get(0).(*exec.Cmd)
 }
 
 func (m *MockCajexCommandProxy) Merge(ctx context.Context, worktreeID string) (MergeResultDto, error) {

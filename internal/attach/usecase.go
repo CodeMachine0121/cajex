@@ -12,12 +12,11 @@ import (
 type AttachUseCase struct {
 	terminal ITerminalProxy
 	sessions IAgentSessionProxy
-	filter   KeystrokeFilterDomain
 }
 
 // NewAttachUseCase creates the use case around the Developer's terminal and the daemon's agent sessions.
 func NewAttachUseCase(terminal ITerminalProxy, sessions IAgentSessionProxy) *AttachUseCase {
-	return &AttachUseCase{terminal: terminal, sessions: sessions, filter: NewKeystrokeFilterDomain()}
+	return &AttachUseCase{terminal: terminal, sessions: sessions}
 }
 
 // Attach returns how attach ended. The terminal is back to its original settings on every way out, and the agent is
@@ -103,11 +102,12 @@ func (u *AttachUseCase) showOutput(stream IOutputStream, ended chan<- error) {
 // forwardKeystrokes sends every keystroke before the detach key to the agent and signals the detach key.
 // Keystrokes for an agent that just exited are dropped.
 func (u *AttachUseCase) forwardKeystrokes(ctx context.Context, agentID string, detached chan<- struct{}) {
+	filter := NewKeystrokeFilterDomain()
 	buffer := make([]byte, 4096)
 	for {
 		count, err := u.terminal.Read(buffer)
 		if count > 0 {
-			forward, detach := u.filter.Filter(buffer[:count])
+			forward, detach := filter.Filter(buffer[:count])
 			if len(forward) > 0 {
 				_ = u.sessions.SendInput(ctx, agentID, slices.Clone(forward))
 			}

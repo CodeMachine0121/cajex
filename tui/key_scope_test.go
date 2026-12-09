@@ -1,0 +1,88 @@
+package tui
+
+import (
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+)
+
+func chord(code rune, mod tea.KeyMod) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: code, Mod: mod}
+}
+
+func plain(character rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: character, Text: string(character)}
+}
+
+func TestKeyScopeDomain_Resolve(t *testing.T) {
+	altOne, altTwo, altThree := chord('1', tea.ModAlt), chord('2', tea.ModAlt), chord('3', tea.ModAlt)
+	ctrlG, ctrlBracket := chord('g', tea.ModCtrl), chord(']', tea.ModCtrl)
+	ctrlK, ctrlP, ctrlC := chord('k', tea.ModCtrl), chord('p', tea.ModCtrl), chord('c', tea.ModCtrl)
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+
+	tests := []struct {
+		name     string
+		focus    FocusVo
+		key      tea.KeyPressMsg
+		expected KeyTargetVo
+	}{
+		{"alt+1 switches page while navigating", FocusNavigate, altOne, KeyTargetVo{Kind: TargetPage, Page: 1}},
+		{"alt+2 switches page while typing", FocusTyping, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"alt+3 switches page and closes an open palette", FocusPalette, altThree, KeyTargetVo{Kind: TargetPage, Page: 3}},
+		{"alt+2 switches page from the project switcher", FocusProjectSwitcher, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"alt+2 switches page from a form", FocusForm, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"alt+2 switches page from the key list", FocusKeyList, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"alt+2 switches page from the messages panel", FocusMessages, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"alt+2 does nothing while the Daemon is away", FocusAway, altTwo, KeyTargetVo{}},
+
+		{"ctrl+g leaves typing", FocusTyping, ctrlG, KeyTargetVo{Kind: TargetLeave}},
+		{"ctrl+] leaves typing", FocusTyping, ctrlBracket, KeyTargetVo{Kind: TargetLeave}},
+		{"ctrl+g leaves typing even with caps lock on", FocusTyping, chord('g', tea.ModCtrl|tea.ModCapsLock), KeyTargetVo{Kind: TargetLeave}},
+		{"ctrl+] leaves typing with num lock on", FocusTyping, chord(']', tea.ModCtrl|tea.ModNumLock), KeyTargetVo{Kind: TargetLeave}},
+		{"ctrl+shift+g is not the leave key", FocusTyping, chord('g', tea.ModCtrl|tea.ModShift), KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"plain g is not the leave key", FocusTyping, plain('g'), KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"ctrl+g while navigating does nothing", FocusNavigate, ctrlG, KeyTargetVo{Kind: TargetPageKey}},
+
+		{"q goes to the agent while typing", FocusTyping, plain('q'), KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"a goes to the agent while typing", FocusTyping, plain('a'), KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"ctrl+c goes to the agent while typing", FocusTyping, ctrlC, KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"ctrl+k goes to the agent while typing", FocusTyping, ctrlK, KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"enter goes to the agent while typing", FocusTyping, enter, KeyTargetVo{Kind: TargetForwardToAgent}},
+
+		{"ctrl+k opens the palette while navigating", FocusNavigate, ctrlK, KeyTargetVo{Kind: TargetGlobal, Action: GlobalPalette}},
+		{"ctrl+p opens the project switcher while navigating", FocusNavigate, ctrlP, KeyTargetVo{Kind: TargetGlobal, Action: GlobalProjects}},
+		{"? opens the key list while navigating", FocusNavigate, plain('?'), KeyTargetVo{Kind: TargetGlobal, Action: GlobalKeys}},
+		{"q quits while navigating", FocusNavigate, plain('q'), KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"ctrl+c quits while navigating", FocusNavigate, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"a belongs to the page while navigating", FocusNavigate, plain('a'), KeyTargetVo{Kind: TargetPageKey}},
+		{"enter belongs to the page while navigating", FocusNavigate, enter, KeyTargetVo{Kind: TargetPageKey}},
+		{"a belongs to the page while the strip is highlighted", FocusStrip, plain('a'), KeyTargetVo{Kind: TargetPageKey}},
+		{"q quits while the strip is highlighted", FocusStrip, plain('q'), KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+
+		{"q is typed in the palette", FocusPalette, plain('q'), KeyTargetVo{Kind: TargetOverlay}},
+		{"ctrl+p is typed in the palette", FocusPalette, ctrlP, KeyTargetVo{Kind: TargetOverlay}},
+		{"? is typed in the project switcher", FocusProjectSwitcher, plain('?'), KeyTargetVo{Kind: TargetOverlay}},
+		{"q is typed in a form", FocusForm, plain('q'), KeyTargetVo{Kind: TargetOverlay}},
+		{"ctrl+g belongs to the overlay in a form", FocusForm, ctrlG, KeyTargetVo{Kind: TargetOverlay}},
+		{"ctrl+c quits from the palette", FocusPalette, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"ctrl+c quits from a form", FocusForm, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+
+		{"ctrl+k replaces the key list with the palette", FocusKeyList, ctrlK, KeyTargetVo{Kind: TargetGlobal, Action: GlobalPalette}},
+		{"ctrl+p replaces the messages panel with the project switcher", FocusMessages, ctrlP, KeyTargetVo{Kind: TargetGlobal, Action: GlobalProjects}},
+		{"? toggles the key list", FocusKeyList, plain('?'), KeyTargetVo{Kind: TargetGlobal, Action: GlobalKeys}},
+		{"q quits from the key list", FocusKeyList, plain('q'), KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"esc belongs to the key list", FocusKeyList, tea.KeyPressMsg{Code: tea.KeyEscape}, KeyTargetVo{Kind: TargetOverlay}},
+		{"v belongs to the messages panel", FocusMessages, plain('v'), KeyTargetVo{Kind: TargetOverlay}},
+
+		{"q quits the away screen", FocusAway, plain('q'), KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"ctrl+c quits the away screen", FocusAway, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"r retries from the away screen", FocusAway, plain('r'), KeyTargetVo{Kind: TargetGlobal, Action: GlobalRefresh}},
+		{"anything else does nothing on the away screen", FocusAway, ctrlK, KeyTargetVo{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, KeyScopeDomain{}.Resolve(tt.focus, tt.key))
+		})
+	}
+}

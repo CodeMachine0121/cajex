@@ -35,3 +35,16 @@ func (p *RepositoryProxy) TopLevel(ctx context.Context, path string) (string, er
 	}
 	return filepath.Clean(resolved), nil
 }
+
+// CurrentBranch returns the branch checked out at path; a detached HEAD has none.
+func (p *RepositoryProxy) CurrentBranch(ctx context.Context, path string) (string, error) {
+	output, err := exec.CommandContext(ctx, "git", "-C", path, "symbolic-ref", "--short", "-q", "HEAD").Output()
+	if err != nil {
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) && exitError.ExitCode() == 1 {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(output)), nil
+}

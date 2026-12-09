@@ -19,12 +19,6 @@ func NewCajexCommandProxy(executablePath, home string) *CajexCommandProxy {
 	return &CajexCommandProxy{executablePath: executablePath, home: home}
 }
 
-func (p *CajexCommandProxy) AttachCommand(agentID string) *exec.Cmd {
-	command := exec.Command(p.executablePath, "attach", agentID)
-	command.Env = p.environment()
-	return command
-}
-
 func (p *CajexCommandProxy) Merge(ctx context.Context, worktreeID string) (MergeResultDto, error) {
 	command := exec.CommandContext(ctx, p.executablePath, "worktree", "merge", worktreeID)
 	command.Env = p.environment()

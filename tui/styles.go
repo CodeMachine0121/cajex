@@ -11,6 +11,9 @@ var (
 	colourText          = lipgloss.Color("#f1f5f9")
 	colourTextSecondary = lipgloss.Color("#94a3b8")
 	colourTextMuted     = lipgloss.Color("#64748b")
+	colourBorder        = lipgloss.Color("#475569")
+	colourBar           = lipgloss.Color("#1e293b")
+	colourOnAmber       = lipgloss.Color("#0b1220")
 )
 
 var (
@@ -24,4 +27,5 @@ var (
 	styleTextBold  = lipgloss.NewStyle().Foreground(colourText).Bold(true)
 	styleSecondary = lipgloss.NewStyle().Foreground(colourTextSecondary)
 	styleMuted     = lipgloss.NewStyle().Foreground(colourTextMuted)
+	styleBorder    = lipgloss.NewStyle().Foreground(colourBorder)
 )

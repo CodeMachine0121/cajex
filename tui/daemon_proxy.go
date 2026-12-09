@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -17,6 +18,9 @@ import (
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 )
+
+// diffTimeout is the one deadline all worktree diffs of a ChangeCounts call share.
+const diffTimeout = 2 * time.Second
 
 var agentStatuses = map[agentv1.AgentStatus]AgentStatus{
 	agentv1.AgentStatus_AGENT_STATUS_STARTING: AgentStatusStarting,
@@ -66,13 +70,15 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 	for _, listed := range listedProjects.Msg.GetProjects() {
 		snapshot.Projects = append(snapshot.Projects, ProjectDto{
 			ProjectID: listed.GetProjectId(), Name: listed.GetName(), RootPath: listed.GetRootPath(), Open: listed.GetOpen(),
+			CurrentBranch: listed.GetCurrentBranch(),
 		})
 	}
 	for _, listed := range listedAgents.Msg.GetAgents() {
 		agent := AgentDto{
 			AgentID: listed.GetAgentId(), ProjectID: listed.GetProjectId(), ParentAgentID: listed.GetParentAgentId(), Name: listed.GetName(),
 			Status: agentStatuses[listed.GetStatus()], CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
-			QueuePosition: int(listed.GetQueuePosition()),
+			QueuePosition: int(listed.GetQueuePosition()), WorkingDirectory: listed.GetWorkingDirectory(),
+			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(),
 		}
 		if listed.ExitCode != nil {
 			code := int(listed.GetExitCode())
@@ -92,7 +98,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 		return snapshot, nil
 	}
 	for _, listed := range listedWorktrees.Msg.GetWorktrees() {
-		snapshot.Worktrees = append(snapshot.Worktrees, WorktreeDto{WorktreeID: listed.GetWorktreeId(), Branch: listed.GetBranch()})
+		snapshot.Worktrees = append(snapshot.Worktrees, WorktreeDto{WorktreeID: listed.GetWorktreeId(), Branch: listed.GetBranch(), CheckoutPath: listed.GetCheckoutPath()})
 	}
 	return snapshot, nil
 }
@@ -172,6 +178,42 @@ func (p *DaemonProxy) StreamOutput(ctx context.Context, agentID string, onOutput
 		return nil
 	}
 	return p.translate(stream.Err())
+}
+
+func (p *DaemonProxy) SendInput(ctx context.Context, agentID string, data []byte) error {
+	_, err := p.agents.SendInput(ctx, connect.NewRequest(&agentv1.SendInputRequest{AgentId: agentID, Data: data}))
+	return p.translate(err)
+}
+
+func (p *DaemonProxy) ResizeAgent(ctx context.Context, agentID string, columns, rows int) error {
+	_, err := p.agents.ResizeAgent(ctx, connect.NewRequest(&agentv1.ResizeAgentRequest{
+		AgentId: agentID, Size: &agentv1.TerminalSize{Columns: uint32(columns), Rows: uint32(rows)},
+	}))
+	return p.translate(err)
+}
+
+// ChangeCounts asks for each worktree's Diff Summary one after another under one deadline. A worktree that cannot be
+// diffed is left out; only a lost Daemon fails the call.
+func (p *DaemonProxy) ChangeCounts(ctx context.Context, worktreeIDs []string) (map[string]ChangeCountsVo, error) {
+	ctx, cancel := context.WithTimeout(ctx, diffTimeout)
+	defer cancel()
+	counts := make(map[string]ChangeCountsVo, len(worktreeIDs))
+	for _, worktreeID := range worktreeIDs {
+		diff, err := p.worktrees.DiffWorktree(ctx, connect.NewRequest(&worktreev1.DiffWorktreeRequest{WorktreeId: worktreeID}))
+		if err != nil {
+			if translated := p.translate(err); errors.Is(translated, ErrDaemonUnreachable) {
+				return nil, translated
+			}
+			continue
+		}
+		var total ChangeCountsVo
+		for _, file := range diff.Msg.GetFiles() {
+			total.Added += int(file.GetAddedLines())
+			total.Removed += int(file.GetRemovedLines())
+		}
+		counts[worktreeID] = total
+	}
+	return counts, nil
 }
 
 // translate turns a transport error into a domain-recognisable one: a lost Daemon becomes ErrDaemonUnreachable,

@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
+
+	"charm.land/lipgloss/v2"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -26,6 +29,8 @@ type ProjectDto struct {
 	Name      string
 	RootPath  string
 	Open      bool
+	// CurrentBranch is the branch checked out in the project folder; empty when unknown or detached.
+	CurrentBranch string
 }
 
 // AgentDto is one agent. ParentAgentID is empty while the Daemon does not record who started an agent.
@@ -39,12 +44,66 @@ type AgentDto struct {
 	CreatedAtUnixMilli int64
 	// QueuePosition is the 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
 	QueuePosition int
+	// WorkingDirectory is the folder the agent works in: the project folder or one of its worktrees.
+	WorkingDirectory string
+	// ExitedAtUnixMilli is 0 while the agent has not exited.
+	ExitedAtUnixMilli int64
 }
 
-// WorktreeDto is one worktree of the selected project.
+// StatusWord is the status as a tile title shows it: RUN, START, QUEUE #n, FROZEN, EXIT n (EXIT when the code is unknown).
+func (a AgentDto) StatusWord() string {
+	switch a.Status {
+	case AgentStatusRunning:
+		return "RUN"
+	case AgentStatusStarting:
+		return "START"
+	case AgentStatusQueued:
+		return fmt.Sprintf("QUEUE #%d", a.QueuePosition)
+	case AgentStatusFrozen:
+		return "FROZEN"
+	}
+	if a.ExitCode == nil {
+		return "EXIT"
+	}
+	return fmt.Sprintf("EXIT %d", *a.ExitCode)
+}
+
+// StatusStyle is the colour of the status word: emerald running, amber starting or queued, cyan frozen, rose for a
+// failing exit, muted for a clean one.
+func (a AgentDto) StatusStyle() lipgloss.Style {
+	switch a.Status {
+	case AgentStatusRunning:
+		return styleEmerald
+	case AgentStatusStarting, AgentStatusQueued:
+		return styleAmber
+	case AgentStatusFrozen:
+		return styleCyan
+	}
+	if a.ExitCode != nil && *a.ExitCode != 0 {
+		return styleRose
+	}
+	return styleMuted
+}
+
+// StatusDot is ● in the status colour, ○ once the agent ended.
+func (a AgentDto) StatusDot() string {
+	if a.Status == AgentStatusExited {
+		return styleMuted.Render("○")
+	}
+	return a.StatusStyle().Render("●")
+}
+
+// WorktreeDto is one worktree of the current project.
 type WorktreeDto struct {
-	WorktreeID string
-	Branch     string
+	WorktreeID   string
+	Branch       string
+	CheckoutPath string
+}
+
+// ChangeCountsVo is how many lines a worktree's saved work added and removed.
+type ChangeCountsVo struct {
+	Added   int
+	Removed int
 }
 
 // WorkspaceSnapshotDto is everything one refresh learns from the Daemon.
@@ -100,4 +159,30 @@ type StartAgentDto struct {
 type MergeResultDto struct {
 	Succeeded bool
 	Message   string
+}
+
+// DisplayName is the project's name made safe to draw: escape and control sequences are dropped so a name can never
+// repaint the window.
+func (p ProjectDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(p.Name)
+}
+
+// DisplayName is the agent's name made safe to draw: escape and control sequences are dropped so a name can never
+// repaint the window.
+func (a AgentDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(a.Name)
+}
+
+// SenderDisplayName is the sender's name made safe to draw.
+func (m MessageDto) SenderDisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(m.SenderName)
+}
+
+// RecipientDisplayName is the recipient's name made safe to draw.
+func (m MessageDto) RecipientDisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(m.RecipientName)
 }

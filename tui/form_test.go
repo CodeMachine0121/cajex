@@ -81,3 +81,32 @@ func TestFormDomain(t *testing.T) {
 		assert.Contains(t, form.Input(1), "claude")
 	})
 }
+
+func TestFormDomain_Paste(t *testing.T) {
+	tests := []struct {
+		name     string
+		presses  func(*FormDomain)
+		expected []string
+	}{
+		{"Pasting replaces a suggestion", func(f *FormDomain) { f.Paste(tea.PasteMsg{Content: "/pasted"}) }, []string{"/pasted", "claude"}},
+		{"Pasting appends to what was typed", func(f *FormDomain) {
+			for _, key := range typed("/a") {
+				f.Press(key)
+			}
+			f.Paste(tea.PasteMsg{Content: "/b"})
+		}, []string{"/a/b", "claude"}},
+		{"Pasting goes to the focused field", func(f *FormDomain) {
+			f.Next()
+			f.Paste(tea.PasteMsg{Content: "sleep 5"})
+		}, []string{"/repo", "sleep 5"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			form := NewFormDomain("Start agent", []FormFieldVo{{Label: "Folder", Value: "/repo"}, {Label: "Program", Value: "claude"}})
+
+			tt.presses(form)
+
+			assert.Equal(t, tt.expected, form.Values())
+		})
+	}
+}

@@ -159,6 +159,18 @@ func TestAttachUseCase_Detach(t *testing.T) {
 		s.sessions.AssertNotCalled(t, "SendInput", mock.Anything, "agent-1", []byte("cd"))
 		s.stream.AssertCalled(t, "Close")
 	})
+	t.Run("ctrl+] in the kitty form arriving in two reads ends attach without reaching the agent", func(t *testing.T) {
+		s := newSession(t, "\x1b[93;", "5u")
+		s.outputBlocksUntilClosed()
+		s.sessions.On("Describe", mock.Anything, "agent-1").Return(running(), nil)
+		s.sessions.On("Resize", mock.Anything, "agent-1", mock.Anything).Return(nil)
+
+		result, err := s.attach(context.Background())
+
+		require.NoError(t, err)
+		assert.Equal(t, AttachEndingDetached, result.Ending)
+		s.sessions.AssertNotCalled(t, "SendInput", mock.Anything, mock.Anything, mock.Anything)
+	})
 	t.Run("keystrokes for an agent that just exited are dropped silently", func(t *testing.T) {
 		s := newSession(t, "x", "\x1d")
 		s.outputBlocksUntilClosed()

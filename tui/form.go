@@ -76,6 +76,15 @@ func (f *FormDomain) Press(key tea.KeyPressMsg) {
 	f.inputs[f.focus], _ = f.inputs[f.focus].Update(key)
 }
 
+// Paste feeds pasted text to the focused field; it replaces a suggested value.
+func (f *FormDomain) Paste(paste tea.PasteMsg) {
+	if f.pristine[f.focus] {
+		f.pristine[f.focus] = false
+		f.inputs[f.focus].SetValue("")
+	}
+	f.inputs[f.focus], _ = f.inputs[f.focus].Update(paste)
+}
+
 func (f *FormDomain) moveFocus(delta int) {
 	f.inputs[f.focus].Blur()
 	f.focus = (f.focus + delta + len(f.inputs)) % len(f.inputs)

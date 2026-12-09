@@ -15,4 +15,6 @@ type ProjectDto struct {
 	RootPath  string
 	IsOpen    bool
 	OpenedAt  time.Time
+	// CurrentBranch is the branch checked out in the project folder; empty when unknown or HEAD is detached.
+	CurrentBranch string
 }

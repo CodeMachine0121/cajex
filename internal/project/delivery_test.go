@@ -24,6 +24,7 @@ func TestHandler_MapsRequestsAndRefusals(t *testing.T) {
 	repository.On("FindByName", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
 	repository.On("List", mock.Anything).Return([]Project{*shopRecord}, nil)
 	proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+	proxy.On("CurrentBranch", mock.Anything, "/w/shop").Return("main", nil)
 	mux := http.NewServeMux()
 	Register(mux, Deps{ProjectRepository: repository, RepositoryProxy: proxy})
 	server := httptest.NewUnstartedServer(mux)
@@ -40,6 +41,7 @@ func TestHandler_MapsRequestsAndRefusals(t *testing.T) {
 	got, err := client.GetProject(ctx, connect.NewRequest(&projectv1.GetProjectRequest{Project: "id-shop"}))
 	require.NoError(t, err)
 	assert.Equal(t, "shop", got.Msg.GetProject().GetName())
+	assert.Equal(t, "main", got.Msg.GetProject().GetCurrentBranch())
 
 	listed, err := client.ListProjects(ctx, connect.NewRequest(&projectv1.ListProjectsRequest{}))
 	require.NoError(t, err)
