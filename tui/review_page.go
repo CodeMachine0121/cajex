@@ -52,6 +52,7 @@ type (
 		newVersion []DiffLineDto
 		// document is built where the answer was read, off the update loop; nil when there are no lines to show.
 		document *FileDocumentDomain
+		mouse    MouseSelectionDomain
 		// unchanged says the answer equals the one on screen, so nothing is swapped.
 		unchanged bool
 		err       error
@@ -83,6 +84,7 @@ type ReviewPage struct {
 	cursor   *ReviewCursorDomain
 	search   *ReviewSearchDomain
 	document *FileDocumentDomain
+	mouse    MouseSelectionDomain
 
 	projectID       string
 	worktree        WorktreeDto
@@ -156,6 +158,7 @@ func (p *ReviewPage) Show(target PageTargetVo) tea.Cmd {
 func (p *ReviewPage) Hide() tea.Cmd {
 	p.visible = false
 	p.searchTyping = false
+	p.mouse.Reset()
 	return nil
 }
 
@@ -181,6 +184,8 @@ func (p *ReviewPage) Update(msg tea.Msg) tea.Cmd {
 			p.pickerCounts = msg.counts
 			p.picker.Apply(p.workspace.Worktrees(), msg.counts)
 		}
+	case selectionScrollMsg:
+		return p.mouse.AutoScroll()
 	case reviewViewedMsg:
 		if msg.err != nil {
 			return tea.Batch(statusCmd(msg.err.Error(), levelError), p.loadList())
@@ -460,6 +465,7 @@ func (p *ReviewPage) fileLoaded(msg reviewFileMsg) {
 	}
 	file := msg.change.File
 	p.lastAnswer = nil
+	p.mouse.Reset()
 	switch {
 	case file.Binary:
 		p.fileState, p.document = fileStateBinary, nil

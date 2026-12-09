@@ -74,6 +74,7 @@ type TerminalsPage struct {
 	// known still starts typing into the current shell.
 	arriving bool
 	typingID string
+	mouse    MouseSelectionDomain
 
 	streams    map[string]*shellStream
 	generation int
@@ -114,6 +115,7 @@ func (p *TerminalsPage) Hide() tea.Cmd {
 	p.visible = false
 	p.arriving = false
 	p.chooser = nil
+	p.mouse.Reset()
 	return p.StopTyping()
 }
 
@@ -133,6 +135,7 @@ func (p *TerminalsPage) forgetShells() {
 	p.closing = map[string]bool{}
 	p.tabs.Reset()
 	p.typingID = ""
+	p.mouse.Reset()
 }
 
 func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
@@ -162,6 +165,8 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 		}
 		stream.ended = true
 		return p.requestList()
+	case selectionScrollMsg:
+		return p.mouse.AutoScroll()
 	case shellResizeResultMsg:
 		if msg.failed && p.sentSize[msg.shellID] == msg.size {
 			delete(p.sentSize, msg.shellID)
@@ -375,33 +380,70 @@ func (p *TerminalsPage) TextCursor() (CursorPositionVo, bool) {
 	return CursorPositionVo{Column: shellAreaLeftMargin + position.Column, Row: shellAreaTopRows + position.Row}, shown
 }
 
-// HandleWheel scrolls the current terminal when the wheel turns over its screen, or hands the wheel to its shell when the
-// program running there takes the mouse or is on its alternate screen.
-func (p *TerminalsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
+// currentPane is the current terminal's screen where it is drawn below the tab row; false with no terminal or while the
+// chooser covers it.
+func (p *TerminalsPage) currentPane() (MousePaneVo, bool) {
 	current, found := p.tabs.Current()
 	if !found || p.chooser != nil {
-		return nil
+		return MousePaneVo{}, false
 	}
 	stream := p.streams[current.ShellID]
 	if stream == nil {
-		return nil
+		return MousePaneVo{}, false
 	}
 	columns, rows := stream.screen.Size()
-	area := RectVo{X: shellAreaLeftMargin, Y: shellAreaTopRows, Width: columns, Height: rows}
-	if wheel.Y < area.Y {
+	pane := MousePaneVo{
+		ID: current.ShellID, Text: stream.screen, Screen: stream.screen,
+		Area: RectVo{X: shellAreaLeftMargin, Y: shellAreaTopRows, Width: columns, Height: rows},
+	}
+	if !current.Exited {
+		pane.Send = p.sendInput(current.ShellID)
+	}
+	return pane, true
+}
+
+// HandleWheel scrolls the current terminal when the wheel turns over its screen, or hands the wheel to its shell when the
+// program running there takes the mouse or is on its alternate screen. While a selection is dragged, the wheel scrolls
+// the terminal and the selection grows with it.
+func (p *TerminalsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
+	if p.mouse.Wheel(wheel) {
 		return nil
 	}
-	inside := area.Inside(wheel.X, wheel.Y)
+	pane, found := p.currentPane()
+	if !found || wheel.Y < pane.Area.Y {
+		return nil
+	}
+	inside := pane.Area.Inside(wheel.X, wheel.Y)
 	wheel.X, wheel.Y = inside.Column, inside.Row
-	input := stream.screen.Wheel(wheel)
-	if len(input) == 0 || current.Exited {
+	input := pane.Screen.Wheel(wheel)
+	if len(input) == 0 || pane.Send == nil {
 		return nil
 	}
-	send := p.sendInput(current.ShellID)
 	return func() tea.Msg {
-		send(input)
+		pane.Send(input)
 		return nil
 	}
+}
+
+// HandleMousePress starts selecting text in the current terminal's screen, or hands the press to the program running
+// there when it takes the mouse and Shift is not held.
+func (p *TerminalsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
+	pane, found := p.currentPane()
+	if !found || !pane.Area.Contains(press.X, press.Y) {
+		p.mouse.Reset()
+		return nil
+	}
+	return p.mouse.Press(pane, press)
+}
+
+// HandleMouseMotion follows a drag that started in the terminal.
+func (p *TerminalsPage) HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd {
+	return p.mouse.Motion(motion)
+}
+
+// HandleMouseRelease ends a drag: the selected text is copied.
+func (p *TerminalsPage) HandleMouseRelease(release tea.MouseReleaseMsg) tea.Cmd {
+	return p.mouse.Release(release)
 }
 
 func (p *TerminalsPage) StopTyping() tea.Cmd {

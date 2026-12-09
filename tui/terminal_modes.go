@@ -47,13 +47,46 @@ func (t *TerminalModesDomain) WheelInput(wheel tea.MouseWheelMsg) []byte {
 	if !t.ReportsMouse() {
 		return nil
 	}
-	button := ansi.EncodeMouseButton(ansi.MouseButton(wheel.Button), false,
-		wheel.Mod.Contains(tea.ModShift), wheel.Mod.Contains(tea.ModAlt), wheel.Mod.Contains(tea.ModCtrl))
-	column, row := max(wheel.X, 0), max(wheel.Y, 0)
-	if t.set[ansi.ModeMouseExtSgr] {
-		return []byte(ansi.MouseSgr(button, column, row, false))
+	return t.encode(tea.Mouse(wheel), false, false)
+}
+
+// MouseInput is the mouse report of a button pressed, dragged or released at a cell of the screen, in the encoding the
+// program asked for; empty when the program asked for no reports of that kind: X10 tracking reports presses only, and
+// a drag is reported only to a program that asked for button-event or any-event tracking.
+func (t *TerminalModesDomain) MouseInput(event tea.MouseMsg) []byte {
+	if !t.ReportsMouse() {
+		return nil
 	}
-	return []byte(ansi.MouseX10(button, column, row))
+	motion, release := false, false
+	switch event.(type) {
+	case tea.MouseMotionMsg:
+		if !t.set[ansi.ModeMouseButtonEvent] && !t.set[ansi.ModeMouseAnyEvent] {
+			return nil
+		}
+		motion = true
+	case tea.MouseReleaseMsg:
+		if !t.set[ansi.ModeMouseNormal] && !t.set[ansi.ModeMouseHighlight] && !t.set[ansi.ModeMouseButtonEvent] && !t.set[ansi.ModeMouseAnyEvent] {
+			return nil
+		}
+		release = true
+	}
+	return t.encode(event.Mouse(), motion, release)
+}
+
+// encode is one mouse report: SGR when the program asked for it, else the classic X10 bytes, where a release names no
+// button.
+func (t *TerminalModesDomain) encode(mouse tea.Mouse, motion, release bool) []byte {
+	button := ansi.MouseButton(mouse.Button)
+	sgr := t.set[ansi.ModeMouseExtSgr]
+	if release && !sgr {
+		button = ansi.MouseRelease
+	}
+	code := ansi.EncodeMouseButton(button, motion, mouse.Mod.Contains(tea.ModShift), mouse.Mod.Contains(tea.ModAlt), mouse.Mod.Contains(tea.ModCtrl))
+	column, row := max(mouse.X, 0), max(mouse.Y, 0)
+	if sgr {
+		return []byte(ansi.MouseSgr(code, column, row, release))
+	}
+	return []byte(ansi.MouseX10(code, column, row))
 }
 
 // CursorKeysInput is count presses of the up (or down) cursor key, in the form the program's cursor key mode expects:

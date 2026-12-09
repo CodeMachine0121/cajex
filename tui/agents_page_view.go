@@ -139,7 +139,7 @@ func (p *AgentsPage) renderBody(agent AgentDto, width, height int) []string {
 			lines[height/2] = strings.Repeat(" ", max((width-ansi.StringWidth(text))/2, 0)) + text
 		}
 	case stream != nil:
-		copy(lines, stream.screen.Lines(agent.Status == AgentStatusExited))
+		copy(lines, p.mouse.Highlight(agent.AgentID, stream.screen.Lines(agent.Status == AgentStatusExited)))
 	}
 	return lines
 }

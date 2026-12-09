@@ -446,7 +446,7 @@ func TestTerminalsPage_HintsAndHelp(t *testing.T) {
 	page := h.model.page()
 
 	assert.Equal(t, "Terminals", page.Title())
-	assert.Equal(t, []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}, {"enter", "type"}}, page.HelpKeys())
+	assert.Equal(t, []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}, {"enter", "type"}, {"drag", "select & copy"}, {"shift+drag", "select over a mouse app"}}, page.HelpKeys())
 	action, handled := page.RunAction("anything")
 	assert.Nil(t, action)
 	assert.False(t, handled)

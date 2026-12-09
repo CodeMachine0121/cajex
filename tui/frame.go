@@ -130,6 +130,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleClick(msg)
 	case tea.MouseWheelMsg:
 		return m, m.handleWheel(msg)
+	case tea.MouseMotionMsg:
+		return m, m.handleMotion(msg)
+	case tea.MouseReleaseMsg:
+		return m, m.handleRelease(msg)
 	case tickMsg:
 		m.tickPending = false
 		return m, m.refresh()
@@ -322,10 +326,21 @@ func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	return nil
 }
 
-// switchPage shows another page; an open overlay closes, typing ends (the agent keeps running).
-// handleClick switches to the page whose tab on the top bar was clicked, as alt+1-3 would.
+// handleClick switches to the page whose tab on the top bar was clicked, as alt+1-3 would; a press over the page goes to
+// the page (selecting text, or a program in a pane that takes the mouse).
 func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
-	if click.Button != tea.MouseLeft || click.Y != 0 || m.focus() == FocusAway {
+	if m.focus() == FocusAway {
+		return nil
+	}
+	if click.Y >= topBarHeight {
+		page, points := m.page().(IMousePointer)
+		if !points || m.overlay != overlayNone || click.Y >= topBarHeight+max(m.height-chromeHeight, 1) {
+			return nil
+		}
+		click.Y -= topBarHeight
+		return page.HandleMousePress(click)
+	}
+	if click.Button != tea.MouseLeft {
 		return nil
 	}
 	column := ansi.StringWidth(m.topBarLead())
@@ -337,6 +352,27 @@ func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
 		column += width + len(pageTabGap)
 	}
 	return nil
+}
+
+// handleMotion hands a drag to the page wherever the pointer is, in the page's own cells: past the page's edges a
+// selection keeps scrolling.
+func (m *Model) handleMotion(motion tea.MouseMotionMsg) tea.Cmd {
+	page, points := m.page().(IMousePointer)
+	if !points {
+		return nil
+	}
+	motion.Y -= topBarHeight
+	return page.HandleMouseMotion(motion)
+}
+
+// handleRelease hands a released button to the page, wherever the pointer is, so a drag always ends.
+func (m *Model) handleRelease(release tea.MouseReleaseMsg) tea.Cmd {
+	page, points := m.page().(IMousePointer)
+	if !points {
+		return nil
+	}
+	release.Y -= topBarHeight
+	return page.HandleMouseRelease(release)
 }
 
 // handleWheel hands a wheel turn over the page to the page, in the page's own cells. The wheel does nothing over the top
@@ -351,6 +387,7 @@ func (m *Model) handleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	return page.HandleWheel(wheel)
 }
 
+// switchPage shows another page; an open overlay closes, typing ends (the agent keeps running).
 func (m *Model) switchPage(index int, target PageTargetVo) tea.Cmd {
 	if index < 0 || index >= len(m.pages) {
 		return nil

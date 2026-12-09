@@ -23,7 +23,7 @@ var (
 	hintsReviewNothing = []KeyHintVo{{"w", "pick a worktree"}}
 
 	hintsReviewHelp = append(append([]KeyHintVo{}, hintsReviewChanges...),
-		KeyHintVo{"g/G", "top/bottom"}, KeyHintVo{"ctrl+d/u", "half page"}, KeyHintVo{"←/→", "sideways"}, KeyHintVo{"enter", "expand"})
+		KeyHintVo{"g/G", "top/bottom"}, KeyHintVo{"ctrl+d/u", "half page"}, KeyHintVo{"←/→", "sideways"}, KeyHintVo{"enter", "expand"}, hintsSelectText)
 )
 
 // HintPolicy ends the bottom line after the page's own hints when the global ones do not fit, and shows the picker's
@@ -92,6 +92,9 @@ func (p *ReviewPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 // HandleWheel scrolls what is under the pointer: the picker's list, the file list (one file per turn, opening it as j/k
 // do), or the changes area (the view scrolls and the Current Line stays on screen).
 func (p *ReviewPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
+	if p.mouse.Wheel(wheel) {
+		return nil
+	}
 	delta := 0
 	switch wheel.Button {
 	case tea.MouseWheelUp:
@@ -119,6 +122,26 @@ func (p *ReviewPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	}
 	p.cursor.Scroll(p.rows(), delta*wheelScrollLines, p.viewHeight())
 	return nil
+}
+
+// HandleMousePress starts selecting text in the changes area; elsewhere the press does nothing.
+func (p *ReviewPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
+	area, shown := p.changesArea()
+	if !shown || !area.Contains(press.X, press.Y) {
+		p.mouse.Reset()
+		return nil
+	}
+	return p.mouse.Press(MousePaneVo{ID: reviewChangesPane, Text: p, Area: area}, press)
+}
+
+// HandleMouseMotion follows a drag that started in the changes area.
+func (p *ReviewPage) HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd {
+	return p.mouse.Motion(motion)
+}
+
+// HandleMouseRelease ends a drag: the selected text is copied.
+func (p *ReviewPage) HandleMouseRelease(release tea.MouseReleaseMsg) tea.Cmd {
+	return p.mouse.Release(release)
 }
 
 // openAfter opens the selected file when the selection moved.
