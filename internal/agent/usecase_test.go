@@ -187,6 +187,7 @@ func TestAgentUseCase_Start(t *testing.T) {
 				assert.ErrorIs(t, err, tt.expectedError)
 				if tt.createError != nil {
 					process.AssertCalled(t, "Signal", ProcessSignalKill)
+					process.AssertCalled(t, "Wait")
 				} else {
 					fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
 				}
@@ -419,28 +420,33 @@ func TestAgentUseCase_Stop_ForcesWhenTheCallerGivesUp(t *testing.T) {
 
 func TestAgentUseCase_Stop_NotLive(t *testing.T) {
 	tests := []struct {
-		name          string
-		found         *Agent
-		findError     error
-		expectedError error
+		name           string
+		found          *Agent
+		findError      error
+		expectedStatus AgentStatus
+		expectedError  error
 	}{
-		{name: "Success: an exited agent is returned unchanged", found: &Agent{ID: "a1", Status: "exited", ExitCode: new(3)}},
+		{name: "Success: an exited agent is returned unchanged", found: &Agent{ID: "a1", Status: "exited", ExitCode: new(3)}, expectedStatus: AgentStatusExited},
+		{name: "Success: a record that says running though nothing runs (its exit was not stored) is returned at once", found: &Agent{ID: "a1", Status: "running"}, expectedStatus: AgentStatusRunning},
 		{name: "Fail: unknown agent", findError: ErrAgentNotFound, expectedError: ErrAgentNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newFixture(t)
+			fixture.useCase.stopGracePeriod = time.Hour
 			fixture.repository.On("FindByID", mock.Anything, "a1").Return(tt.found, tt.findError)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
 
-			dto, err := fixture.useCase.Stop(context.Background(), "a1")
+			dto, err := fixture.useCase.Stop(ctx, "a1")
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, AgentStatusExited, dto.Status)
-			assert.Equal(t, 3, *dto.ExitCode)
+			require.NoError(t, ctx.Err(), "nothing was waited for")
+			assert.Equal(t, tt.expectedStatus, dto.Status)
 			fixture.repository.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 		})
 	}
@@ -687,7 +693,7 @@ func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
 		<-stopped
 	})
 
-	t.Run("Fail: a start already in progress is refused and StopAll waits until its program ended", func(t *testing.T) {
+	t.Run("Success: a start already in progress returns its agent, and StopAll waits until that program ended", func(t *testing.T) {
 		fixture := newFixture(t)
 		fixture.useCase.stopGracePeriod = time.Hour
 		fixture.expectCreate()
@@ -697,10 +703,11 @@ func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
 		reached, proceed := make(chan struct{}), make(chan struct{})
 		fixture.proxy.On("Start", mock.Anything).Run(func(mock.Arguments) { close(reached); <-proceed }).Return(inFlight, nil)
 		fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
-		result := make(chan error, 1)
+		result := make(chan AgentDto, 1)
 		go func() {
-			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
-			result <- err
+			started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+			assert.NoError(t, err, "the agent started: the caller must know it, or it would undo what it set up for a live agent")
+			result <- started
 		}()
 		<-reached
 		// StopAll's own budget, not the start request's context, is what forces the program to end.
@@ -716,7 +723,7 @@ func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
 		}
 		close(proceed)
 
-		assert.ErrorIs(t, <-result, ErrDaemonStopping)
+		assert.NotEmpty(t, (<-result).ID)
 		<-stopped
 		select {
 		case record := <-fixture.updates:
@@ -884,7 +891,8 @@ func TestAgentUseCase_HasProgramEnded(t *testing.T) {
 		process.end()
 		fixture.updateOf(t, started.ID, string(AgentStatusExited))
 
-		assert.False(t, fixture.useCase.HasProgramEnded(started.ID))
+		// The agent leaves the live set right after its exit is recorded.
+		require.Eventually(t, func() bool { return !fixture.useCase.HasProgramEnded(started.ID) }, 5*time.Second, 5*time.Millisecond)
 	})
 	t.Run("an unknown agent has not ended", func(t *testing.T) {
 		fixture := newFixture(t)
@@ -1081,4 +1089,93 @@ func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
 			repository.AssertExpectations(t)
 		})
 	}
+}
+
+func TestAgentUseCase_Stop_WhileStarting(t *testing.T) {
+	t.Run("Success: an agent whose program runs but whose record is still being written is stopped once it is live", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.stopGracePeriod = time.Hour
+		process := newScriptedProcess(143)
+		process.endsOn(ProcessSignalTerminate)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+		recording, proceed := make(chan string, 1), make(chan struct{})
+		fixture.repository.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			recording <- args.Get(1).(*Agent).ID
+			<-proceed
+		}).Return(nil).Once()
+		looked := make(chan struct{}, 1)
+		var recorded atomic.Bool
+		fixture.repository.On("FindByID", mock.Anything, mock.MatchedBy(func(string) bool { return !recorded.Load() })).Run(func(mock.Arguments) {
+			select {
+			case looked <- struct{}{}:
+			default:
+			}
+		}).Return(nil, ErrAgentNotFound)
+		started := make(chan error, 1)
+		go func() {
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+			started <- err
+		}()
+		id := <-recording
+		stopped := make(chan error, 1)
+		go func() {
+			_, err := fixture.useCase.Stop(context.Background(), id)
+			stopped <- err
+		}()
+		<-looked
+
+		select {
+		case err := <-stopped:
+			t.Fatalf("Stop returned (%v) before the starting agent was live", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		fixture.repository.On("FindByID", mock.Anything, mock.MatchedBy(func(string) bool { return recorded.Load() })).
+			Return(&Agent{ID: id, ProjectID: "p1", Status: "running"}, nil)
+		recorded.Store(true)
+		close(proceed)
+
+		require.NoError(t, <-started)
+		require.NoError(t, <-stopped)
+		process.AssertCalled(t, "Signal", ProcessSignalTerminate)
+		assert.Equal(t, "stopped", fixture.nextUpdate(t).ExitReason)
+	})
+}
+
+func TestAgentUseCase_RecordsAreWrittenOutsideTheLock(t *testing.T) {
+	repository, proxy, projects, preparer := new(MockAgentRepository), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer)
+	projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil)
+	preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
+	preparer.On("Release", mock.Anything, mock.Anything).Return(nil)
+	repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	writing, proceed := make(chan struct{}), make(chan struct{})
+	repository.On("Update", mock.Anything, mock.MatchedBy(func(record *Agent) bool { return record.Status == "frozen" })).Run(func(mock.Arguments) {
+		close(writing)
+		<-proceed
+	}).Return(nil).Once()
+	repository.On("Update", mock.Anything, mock.Anything).Return(nil).Maybe()
+	running := newScriptedProcess(0)
+	running.On("Signal", ProcessSignalPause).Return(nil)
+	proxy.On("Start", mock.Anything).Return(running, nil)
+	useCase := NewAgentUseCase(repository, proxy, projects, preparer, testGrace, 1024, 0)
+	_, err := useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+	require.NoError(t, err)
+	frozen := make(chan error, 1)
+	go func() {
+		_, err := useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
+		frozen <- err
+	}()
+	<-writing
+
+	answered := make(chan bool, 1)
+	go func() { answered <- useCase.IsProjectFrozen("p1") }()
+
+	select {
+	case isFrozen := <-answered:
+		assert.True(t, isFrozen, "the freeze is in effect while its record is still being written")
+	case <-time.After(2 * time.Second):
+		t.Fatal("a slow record write holds the use case's lock")
+	}
+	close(proceed)
+	require.NoError(t, <-frozen)
+	running.end()
 }

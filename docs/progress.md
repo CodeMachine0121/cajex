@@ -110,6 +110,10 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   window was rebuilt as pages in #9 after the owner rejected the three-column layout.
 - "1 agent = 1 worktree" dropped in #17 (spec amendment 5 in [tech-stack.md](tech-stack.md)).
 - Small fixes no longer open a feature folder: process tiers in `CLAUDE.md` (Tier 1 one agent, Tier 2 full SDD).
+- Backend debt sweep (#27, `.sdd/2026-12-10-debt-backend/`): `IWorktreeManager` split into `IWorktreeProvisioner` +
+  `IWorktreeChangeCounter`; agent → worktree links deleted when their worktree is gone; branches left by older
+  clean-ups reclaimed; git revisions after `--end-of-options`; per-hook Daemon stop budgets; agent records written
+  outside the lock; oversized files split by responsibility.
 
 ## Open follow-ups
 
@@ -119,7 +123,6 @@ checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode s
 
 | Follow-up | Where | Kind |
 |---|---|---|
-| Rename `IWorktreeManager` → split into `IWorktreeProvisioner` (Create, Get, List, Remove) and `IWorktreeChangeCounter` (DiffStats), mocks likewise | `internal/orchestrator/repository.go`, `repository_mock.go`, `cmd/cajex/daemon.go` | naming (`naming.md`) |
 | Rename package `tui/workspace` and its `WorkspaceDomain` / `WorkspaceSnapshotDto` → `tui/window`, `WindowDomain` / `WindowSnapshotDto` (clashes with Agent Workspace) | `tui/workspace/` and users | naming (UL-MAP §3) |
 | Rename `WorkspaceDomain.RunningCount` → `LiveAgentCount`; top-bar label "N running" → "N live" (it counts starting and frozen agents too) | `tui/workspace/domain.go`, `tui/frame_view.go` | naming (UL-MAP §3) |
 | Agent Tile `+N −M` comes from the 5-second Diff Summary (committed work only), not from diff-content's line data, so uncommitted work is not counted | `tui/agents/agents_page_counts.go`, `tui/client/daemon_proxy.go` | behaviour gap |
@@ -127,8 +130,6 @@ checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode s
 | `ctrl+←/→` on the Terminals page needs the xterm or kitty key encoding | `tui/terminals/terminals_page_keys.go` | behaviour gap |
 | Terminals are not restored after a Daemon restart | `internal/shell` | behaviour gap |
 | The mock-up's 1-column gap between tiles is not drawn | `tui/agents/tile_layout.go`, `tui/agents/agents_page_view.go` | behaviour gap |
-| Stored agent → worktree links are never deleted (checked when a spawn uses them) | `internal/orchestrator` | #23 known issue |
-| Branches left by clean-ups before #23 are not reclaimed | `internal/worktree` | #23 known issue |
 | Spawned agents cannot choose a model; the "review by a different model" rule needs a sub-session. Consider a per-spawn model option bounded by the Spawn Settings | `internal/orchestrator` (spawn tool schema) | workflow gap (Tier 2) |
 | Claude Code's first "trust this folder?" prompt in a new repository must be answered by typing into the Root Agent | `internal/orchestrator/launch.go` | usability |
 

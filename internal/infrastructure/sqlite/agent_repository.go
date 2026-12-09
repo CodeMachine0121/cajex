@@ -50,7 +50,7 @@ func (r *AgentRepository) FindByID(ctx context.Context, id string) (*agent.Agent
 func (r *AgentRepository) FindAll(ctx context.Context, projectID string) ([]agent.Agent, error) {
 	query := r.db.WithContext(ctx).Order("created_at ASC")
 	if projectID != "" {
-		query = query.Where(&agent.Agent{ProjectID: projectID})
+		query = query.Where("project_id = ?", projectID)
 	}
 	var records []agent.Agent
 	if err := query.Find(&records).Error; err != nil {

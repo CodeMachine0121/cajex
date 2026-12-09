@@ -217,7 +217,7 @@ func TestNewToolServer(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Name: "H1", ParentAgentID: "r1"}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{WorktreeID: "wt-1"}, nil)
-		fixture.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
+		fixture.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
 		fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 

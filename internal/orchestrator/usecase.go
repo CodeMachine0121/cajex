@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"time"
@@ -18,7 +19,8 @@ import (
 type OrchestratorUseCase struct {
 	key       AgentTokenKeyDomain
 	projects  IProjectReader
-	worktrees IWorktreeManager
+	worktrees IWorktreeProvisioner
+	counter   IWorktreeChangeCounter
 	agents    IAgentRunner
 	messages  IMessageRepository
 	links     IAgentWorktreeRepository
@@ -29,10 +31,10 @@ type OrchestratorUseCase struct {
 }
 
 // NewOrchestratorUseCase creates the use case; limits are the guardrails it enforces and clock tells the current time.
-func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, worktrees IWorktreeManager, agents IAgentRunner,
+func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, worktrees IWorktreeProvisioner, counter IWorktreeChangeCounter, agents IAgentRunner,
 	messages IMessageRepository, links IAgentWorktreeRepository, settings SpawnSettingsDomain, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
 	return &OrchestratorUseCase{
-		key: key, projects: projects, worktrees: worktrees, agents: agents,
+		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents,
 		messages: messages, links: links, settings: settings,
 		depth: NewSpawnDepthLimitDomain(limits.MaxSpawnDepth), rate: NewMessageRateDomain(limits.MessageRatePerMinute), clock: clock,
 	}
@@ -66,6 +68,10 @@ func (u *OrchestratorUseCase) AgentOfToken(ctx context.Context, raw string, call
 
 // WorktreeCutFor returns the agent a spawn cut the worktree for; found is false when no spawn cut it.
 func (u *OrchestratorUseCase) WorktreeCutFor(ctx context.Context, worktreeID string) (authorization.CutWorktreeVo, bool, error) {
+	if worktreeID == "" {
+		// No worktree has an empty identifier, so no spawn cut it.
+		return authorization.CutWorktreeVo{}, false, nil
+	}
 	link, err := u.links.FindCutByWorktreeID(ctx, worktreeID)
 	if errors.Is(err, ErrAgentWorktreeNotFound) {
 		return authorization.CutWorktreeVo{}, false, nil
@@ -142,6 +148,11 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 				return candidate.CheckoutPath != "" && filepath.Clean(candidate.CheckoutPath) == filepath.Clean(target.WorkingDirectory)
 			})
 			if index < 0 {
+				// A spawned agent works in the project folder or in a worktree; elsewhere, its worktree was removed
+				// (and its link with it). An agent the Developer started may work in any folder.
+				if target.ParentAgentID != "" && filepath.Clean(target.WorkingDirectory) != filepath.Clean(project.RootPath) {
+					return TeamAgentDto{}, ErrSharedWorktreeGone
+				}
 				return TeamAgentDto{}, ErrNoWorktreeToShare
 			}
 			place = worktrees[index]
@@ -178,6 +189,14 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		return TeamAgentDto{}, errors.Join(err, stopErr, removeCut())
 	}
 	return NewTeamMemberDomain(started, link).ToDto(), nil
+}
+
+// WorktreeRemoved forgets which agents worked in a worktree that is gone (worktree.IWorktreeRemovalListener). The
+// worktree is already gone, so a failure is only logged: a stale link is still checked whenever it is used.
+func (u *OrchestratorUseCase) WorktreeRemoved(ctx context.Context, worktreeID string) {
+	if err := u.links.DeleteByWorktreeID(ctx, worktreeID); err != nil {
+		slog.Error("forget the agents of a removed worktree", "worktree", worktreeID, "error", err)
+	}
 }
 
 // ListAgents shows the agents of the caller's project, oldest first.
@@ -248,6 +267,10 @@ func (u *OrchestratorUseCase) ReadInbox(ctx context.Context, claims AgentTokenCl
 // zero for an agent in the project folder, and the whole worktree's counts for agents sharing one. Counts that cannot
 // be taken never stop the report: the parent is told why they are missing instead.
 func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentTokenClaimsVo, summary string) (ReportResultDto, error) {
+	resultSummary, err := NewResultSummaryVo(summary)
+	if err != nil {
+		return ReportResultDto{}, err
+	}
 	caller, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
 		return ReportResultDto{}, err
@@ -260,7 +283,7 @@ func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentToke
 	link, err := u.links.FindByAgentID(ctx, claims.AgentID)
 	switch {
 	case err == nil:
-		stats, countFailure = u.worktrees.DiffStats(ctx, link.WorktreeID)
+		stats, countFailure = u.counter.DiffStats(ctx, link.WorktreeID)
 		// A worktree removed or forgotten meanwhile (for instance by another agent sharing it) has nothing to count.
 		if errors.Is(countFailure, worktree.ErrWorktreeNotFound) {
 			countFailure = nil
@@ -273,7 +296,7 @@ func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentToke
 	default:
 		return ReportResultDto{}, err
 	}
-	report := NewResultReportDomain(caller, link, stats, countFailure, summary)
+	report := NewResultReportDomain(caller, link, stats, countFailure, resultSummary)
 	message, err := NewMessageDomain(claims.ProjectID, caller, caller.ParentAgentID, MessageKindResultReport, report.Body(), u.clock())
 	if err != nil {
 		return ReportResultDto{}, err

@@ -155,7 +155,7 @@ Kept scrollbacks of exited agents are bounded by the same 2 MiB each; this memor
 | `ErrAgentNotFound` | `NotFound` | `agent not found` |
 | `ErrAgentNotRunning` | `FailedPrecondition` | `agent is not running` |
 | `ErrWatcherTooSlow` | `ResourceExhausted` | `watcher fell behind and was disconnected` |
-| `ErrDaemonStopping` | `FailedPrecondition` | `daemon is stopping` (round-1 fix: `StopAll` sets a closing flag under the use-case mutex; `Start` checks it when registering the live agent and kills an in-flight start) |
+| `ErrDaemonStopping` | `FailedPrecondition` | `daemon is stopping` (round-1 fix: `StopAll` sets a closing flag under the use-case mutex). *2026-12-10 debt sweep:* only a start that begins after the flag is refused; a start already in flight returns its agent (its caller may have set things up for it, e.g. a cut worktree), and `StopAll`, which waits for in-flight starts, stops it. |
 
 Note: check how `rpcerror` treats wrapped domain errors — it must use `errors.As`, so wrapped sentinels keep their kind.
 
@@ -229,7 +229,14 @@ flowchart TD
 
 - **Exit codes recorded:** normal → program code; signal n → 128+n (SIGTERM 143, SIGKILL 137). Interrupted → none.
 - **Stop timings:** grace 5 s (`stopGracePeriod`, constructor parameter so unit tests use milliseconds); daemon stop
-  hook deadline 3 s.
+  hook deadline 3 s. *2026-12-10 debt sweep:* each stop hook has a budget of its own (`cmd/cajex/daemon.go`
+  `stopStages`): agents (3 s) and Terminals (their 2 s hang-up grace + 1 s) stop side by side, then the change
+  snapshots are removed. A program that ends when forced lets the Daemon stop within about 5 s; the waits after a
+  forced end are bounded (an agent's last output ≤ 2 s, a forced Terminal ≤ 3 s), so every stop ends.
+- **Records outside the lock (2026-12-10):** agent states are staged under the use-case mutex and written after it is
+  released by `orderedRecords`, which skips a write when a later state of the same agent is already stored.
+- **Stop on a starting agent (2026-12-10):** an agent whose program runs but which is not live yet (first record still
+  being written, or recorded and not registered) is waited for and stopped once live.
 - **Output drain:** after `Wait` returns, the pump gets ≤ 1 s to hit EOF before `Close` (a helper that inherited the PTY
   would otherwise keep the agent "running" forever). Closing the master hangs up remaining session members.
 - **macOS PTY caveat:** a short-lived program (`echo hello`) may exit before the first `Read`; the master still holds

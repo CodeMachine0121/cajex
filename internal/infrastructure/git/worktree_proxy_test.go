@@ -686,3 +686,91 @@ func TestWorktreeProxy_DefaultBranch(t *testing.T) {
 		})
 	}
 }
+
+// An option-shaped revision must reach git as a revision: git then refuses it as unknown instead of obeying it. Each
+// case would make git write the file named in --output if the revision were read as an option.
+func TestWorktreeProxy_RevisionsAreNeverReadAsOptions(t *testing.T) {
+	proxy := NewWorktreeProxy(t.TempDir())
+	ctx := context.Background()
+	repository := newRepository(t)
+	checkout := addWorktree(t, proxy, repository, "alice")
+	commitFile(t, checkout, "a.txt", "a\n")
+	outputFile := filepath.Join(t.TempDir(), "written")
+	optionShaped := "--output=" + outputFile
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"diff stat against an option-shaped base", func() error {
+			_, err := proxy.DiffStat(ctx, repository, optionShaped, "cajex/alice")
+			return err
+		}},
+		{"diff stat of an option-shaped branch", func() error {
+			_, err := proxy.DiffStat(ctx, repository, "main", optionShaped)
+			return err
+		}},
+		{"diff stats against an option-shaped base", func() error {
+			_, err := proxy.DiffStats(ctx, checkout, optionShaped)
+			return err
+		}},
+		{"merge tree onto an option-shaped base", func() error {
+			_, err := proxy.MergeTree(ctx, repository, optionShaped, "cajex/alice")
+			return err
+		}},
+		{"merge tree of an option-shaped branch", func() error {
+			_, err := proxy.MergeTree(ctx, repository, "main", optionShaped)
+			return err
+		}},
+		{"fast-forward to an option-shaped change", func() error {
+			return proxy.FastForwardCheckout(ctx, repository, optionShaped)
+		}},
+		{"commit an option-shaped tree", func() error {
+			_, err := proxy.CommitTree(ctx, worktree.CommitTreeDto{RepositoryPath: repository, TreeID: optionShaped, ParentCommitID: "main", Message: "m"})
+			return err
+		}},
+		{"branch tip of an option-shaped branch", func() error {
+			_, err := proxy.BranchTip(ctx, repository, optionShaped)
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.call()
+
+			assert.Error(t, err)
+			assert.NoFileExists(t, outputFile)
+		})
+	}
+}
+
+func TestWorktreeProxy_BranchesWithPrefix(t *testing.T) {
+	proxy := NewWorktreeProxy(t.TempDir())
+	ctx := context.Background()
+	repository := newRepository(t)
+	runGit(t, repository, "branch", "cajex/api")
+	runGit(t, repository, "branch", "cajex/web")
+	runGit(t, repository, "branch", "feature/cajex/x")
+
+	tests := []struct {
+		name     string
+		prefix   string
+		expected []string
+	}{
+		{"only the branches under the prefix are listed", "cajex/", []string{"cajex/api", "cajex/web"}},
+		{"no branch under an unused prefix", "nobody/", []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			branches, err := proxy.BranchesWithPrefix(ctx, repository, tt.prefix)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, branches)
+		})
+	}
+	t.Run("a folder outside any repository is an error", func(t *testing.T) {
+		_, err := proxy.BranchesWithPrefix(ctx, t.TempDir(), "cajex/")
+
+		assert.Error(t, err)
+	})
+}

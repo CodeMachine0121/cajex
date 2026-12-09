@@ -36,8 +36,8 @@ func (p *AgentLaunchPreparer) Prepare(_ context.Context, dto agent.LaunchDto) (a
 		ProjectID: dto.ProjectID, AgentID: dto.AgentID, SpawnDepth: dto.SpawnDepth, ExpiresAt: p.clock().Add(TokenLifetime),
 	})
 	additions := agent.LaunchAdditionsDto{Environment: map[string]string{
-		EnvironmentToken: token,
-		EnvironmentHome:  p.settings.HomeDirectory,
+		agent.EnvironmentToken: token,
+		EnvironmentHome:        p.settings.HomeDirectory,
 	}}
 	if filepath.Base(dto.Command) != claudeProgramName {
 		return additions, nil

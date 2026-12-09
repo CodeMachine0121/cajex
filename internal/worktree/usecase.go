@@ -7,10 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
-
-	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 const (
@@ -23,14 +22,25 @@ type WorktreeUseCase struct {
 	repository IWorktreeRepository
 	proxy      IWorktreeProxy
 	agents     IAgentPresenceReader
+	projects   IProjectLister
 
 	locksMutex sync.Mutex
 	locks      map[string]*sync.Mutex
+
+	listenersMutex sync.Mutex
+	listeners      []IWorktreeRemovalListener
 }
 
 // NewWorktreeUseCase creates the use case around its outside dependencies.
-func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader) *WorktreeUseCase {
-	return &WorktreeUseCase{repository: repository, proxy: proxy, agents: agents, locks: map[string]*sync.Mutex{}}
+func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader, projects IProjectLister) *WorktreeUseCase {
+	return &WorktreeUseCase{repository: repository, proxy: proxy, agents: agents, projects: projects, locks: map[string]*sync.Mutex{}}
+}
+
+// AddRemovalListener tells the listener whenever a worktree is gone; only the composition root calls it.
+func (u *WorktreeUseCase) AddRemovalListener(listener IWorktreeRemovalListener) {
+	u.listenersMutex.Lock()
+	defer u.listenersMutex.Unlock()
+	u.listeners = append(u.listeners, listener)
 }
 
 // refuseInUse refuses, naming them, while any agent that has not ended works in the worktree's folder.
@@ -216,7 +226,17 @@ func (u *WorktreeUseCase) removeLocked(ctx context.Context, domain WorktreeDomai
 			}
 		}
 	}
-	return u.repository.Delete(ctx, domain.WorktreeID())
+	if err := u.repository.Delete(ctx, domain.WorktreeID()); err != nil {
+		return err
+	}
+	u.listenersMutex.Lock()
+	listeners := slices.Clone(u.listeners)
+	u.listenersMutex.Unlock()
+	for _, listener := range listeners {
+		// The worktree is gone whatever the caller does next, so its listeners finish even if the caller goes away.
+		listener.WorktreeRemoved(context.WithoutCancel(ctx), domain.WorktreeID())
+	}
+	return nil
 }
 
 // liveBase returns the worktree counted from a base branch that exists. The recorded base is kept while it exists;
@@ -276,227 +296,4 @@ func (u *WorktreeUseCase) liveBaseLocked(ctx context.Context, domain WorktreeDom
 		return WorktreeDomain{}, err
 	}
 	return domain.WithBaseBranch(base), nil
-}
-
-// MergeTargetOf returns the base branch a merge of the worktree writes into (the base a merge would use, re-pointed
-// when the recorded one is gone) and the worktree whose branch that is, if any. Branch names are matched regardless
-// of letter case, so a branch that some file systems take for another one is never taken for nobody's.
-func (u *WorktreeUseCase) MergeTargetOf(ctx context.Context, worktreeID string) (authorization.MergeTargetVo, error) {
-	record, err := u.repository.FindByID(ctx, worktreeID)
-	if err != nil {
-		return authorization.MergeTargetVo{}, err
-	}
-	domain, err := u.liveBase(ctx, record)
-	if err != nil {
-		return authorization.MergeTargetVo{}, err
-	}
-	records, err := u.repository.ListByRepository(ctx, domain.RepositoryPath())
-	if err != nil {
-		return authorization.MergeTargetVo{}, err
-	}
-	target := authorization.MergeTargetVo{BaseBranch: domain.BaseBranch()}
-	for _, candidate := range records {
-		if candidate.ID != worktreeID && strings.EqualFold(candidate.Branch, domain.BaseBranch()) {
-			target.WorktreeID = candidate.ID
-			break
-		}
-	}
-	return target, nil
-}
-
-// Merge lands the worktree's saved work on its base branch as one change. A conflict is an answer, not a refusal:
-// nothing changes and the conflicting files come back. A merge that would also remove the worktree is refused up
-// front while an agent works in it, so nothing is merged.
-func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (MergeResultDto, error) {
-	record, err := u.repository.FindByID(ctx, dto.WorktreeID)
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-	defer u.lock(record.RepositoryPath)()
-	// A removal that held the lock meanwhile may have re-pointed the base: read the record again under the lock.
-	if record, err = u.repository.FindByID(ctx, dto.WorktreeID); err != nil {
-		return MergeResultDto{}, err
-	}
-	domain := record.ToDomain()
-
-	if dto.Remove {
-		if err := u.refuseInUse(ctx, domain); err != nil {
-			return MergeResultDto{}, err
-		}
-	}
-
-	if u.proxy.PathExists(ctx, domain.CheckoutPath()) {
-		dirty, err := u.proxy.HasUncommittedChanges(ctx, domain.CheckoutPath())
-		if err != nil {
-			return MergeResultDto{}, err
-		}
-		if dirty {
-			return MergeResultDto{}, ErrWorktreeHasUncommittedChanges
-		}
-	}
-	if domain, err = u.liveBaseLocked(ctx, domain); err != nil {
-		return MergeResultDto{}, err
-	}
-	if dto.ApprovedBaseBranch != "" && domain.BaseBranch() != dto.ApprovedBaseBranch {
-		return MergeResultDto{}, ErrMergeBaseChanged.WithDetail(domain.BaseBranch())
-	}
-
-	// Read the tip first and merge against that exact change, so the tree, the parent and the compare-and-swap value
-	// all come from the same commit even when someone commits on the base branch meanwhile.
-	tip, err := u.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-	merge, err := u.proxy.MergeTree(ctx, domain.RepositoryPath(), tip.CommitID(), domain.Branch())
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-	if merge.HasConflicts() {
-		return MergeResultDto{Outcome: MergeOutcomeConflict, BaseBranch: domain.BaseBranch(), ConflictingPaths: merge.ConflictingPaths()}, nil
-	}
-	if tip.AlreadyContains(merge) {
-		return MergeResultDto{}, ErrNothingToMerge
-	}
-	folder, open, err := u.proxy.CheckoutOfBranch(ctx, domain.RepositoryPath(), domain.BaseBranch())
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-	if open {
-		dirty, err := u.proxy.HasUncommittedTrackedChanges(ctx, folder)
-		if err != nil {
-			return MergeResultDto{}, err
-		}
-		if dirty {
-			return MergeResultDto{}, ErrBaseCheckoutHasUncommittedChanges.WithDetail(folder)
-		}
-	}
-
-	commitID, err := u.proxy.CommitTree(ctx, CommitTreeDto{
-		RepositoryPath: domain.RepositoryPath(),
-		TreeID:         merge.TreeID(),
-		ParentCommitID: tip.CommitID(),
-		Message:        domain.MergeMessage(dto.Message),
-	})
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-	if open {
-		err = u.proxy.FastForwardCheckout(ctx, folder, commitID)
-	} else {
-		err = u.proxy.UpdateBranch(ctx, domain.RepositoryPath(), domain.BaseBranch(), commitID, tip.CommitID())
-	}
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-
-	result := MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: domain.BaseBranch(), MergedCommitID: commitID}
-	if dto.Remove {
-		if err := u.removeLocked(ctx, domain); err != nil {
-			return result, errors.Join(ErrMergedButNotRemoved.WithDetail(commitID[:min(len(commitID), mergedCommitDisplayLength)]), err)
-		}
-		result.Removed = true
-	}
-	return result, nil
-}
-
-// Diff lists the files the worktree's branch changed since it left its base branch.
-func (u *WorktreeUseCase) Diff(ctx context.Context, worktreeID string) ([]FileChangeDto, error) {
-	record, err := u.repository.FindByID(ctx, worktreeID)
-	if err != nil {
-		return nil, err
-	}
-	domain, err := u.liveBase(ctx, record)
-	if err != nil {
-		return nil, err
-	}
-	return u.proxy.DiffStat(ctx, domain.RepositoryPath(), domain.BaseBranch(), domain.Branch())
-}
-
-// DiffStats counts what the worktree changed against its base branch.
-func (u *WorktreeUseCase) DiffStats(ctx context.Context, worktreeID string) (DiffStatsDto, error) {
-	record, err := u.repository.FindByID(ctx, worktreeID)
-	if err != nil {
-		return DiffStatsDto{}, err
-	}
-	domain, err := u.liveBase(ctx, record)
-	if err != nil {
-		return DiffStatsDto{}, err
-	}
-	stats, err := u.proxy.DiffStats(ctx, domain.CheckoutPath(), domain.BaseBranch())
-	if err != nil {
-		return DiffStatsDto{}, err
-	}
-	stats.BaseBranch = domain.BaseBranch()
-	return stats, nil
-}
-
-// CollectGarbage forgets every worktree whose folder is gone, together with its branch, unless the branch holds work
-// its base branch does not contain. A repository that cannot be reached is skipped. A failing worktree stays for the
-// next round and does not stop the others; the failures come back joined.
-func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollectionDto, error) {
-	records, err := u.repository.ListAll(ctx)
-	if err != nil {
-		return GarbageCollectionDto{}, err
-	}
-	repositoryOrder := make([]string, 0)
-	recordsByRepository := map[string][]Worktree{}
-	for _, record := range records {
-		if _, seen := recordsByRepository[record.RepositoryPath]; !seen {
-			repositoryOrder = append(repositoryOrder, record.RepositoryPath)
-		}
-		recordsByRepository[record.RepositoryPath] = append(recordsByRepository[record.RepositoryPath], record)
-	}
-
-	forgotten := 0
-	var failures error
-	for _, repositoryPath := range repositoryOrder {
-		unlock := u.lock(repositoryPath)
-		if u.proxy.PathExists(ctx, repositoryPath) {
-			for _, record := range recordsByRepository[repositoryPath] {
-				if u.proxy.PathExists(ctx, record.CheckoutPath) {
-					continue
-				}
-				removed, err := u.forgetVanishedLocked(ctx, record.ToDomain())
-				failures = errors.Join(failures, err)
-				if removed {
-					forgotten++
-				}
-			}
-		}
-		unlock()
-	}
-	return GarbageCollectionDto{ForgottenCount: forgotten}, failures
-}
-
-// forgetVanishedLocked removes a worktree whose folder is gone when its branch holds no unmerged work, and reports
-// whether it did. Work counts as merged exactly as Merge judges "nothing to merge" (Cajex lands work as one new change,
-// so the branch's own changes never become ancestors of the base): merging the branch into the base's tip would change
-// nothing. A conflict is unmerged work; a branch that is already gone holds none. The base it counts from falls back
-// like a merge's. The caller holds the repository lock.
-func (u *WorktreeUseCase) forgetVanishedLocked(ctx context.Context, domain WorktreeDomain) (bool, error) {
-	domain, err := u.liveBaseLocked(ctx, domain)
-	if err != nil {
-		return false, err
-	}
-	branchExists, err := u.proxy.BranchExists(ctx, domain.RepositoryPath(), domain.Branch())
-	if err != nil {
-		return false, err
-	}
-	if branchExists {
-		tip, err := u.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
-		if err != nil {
-			return false, err
-		}
-		merge, err := u.proxy.MergeTree(ctx, domain.RepositoryPath(), tip.CommitID(), domain.Branch())
-		if err != nil {
-			return false, err
-		}
-		if merge.HasConflicts() || !tip.AlreadyContains(merge) {
-			return false, nil
-		}
-	}
-	if err := u.removeLocked(ctx, domain); err != nil {
-		return false, err
-	}
-	return true, nil
 }

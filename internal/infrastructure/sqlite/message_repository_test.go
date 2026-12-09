@@ -132,3 +132,31 @@ func TestMessageRepository_ListByProject_StoreFailure(t *testing.T) {
 
 	assert.Error(t, err)
 }
+
+func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
+	ctx := context.Background()
+	repository := newMessageRepository(t)
+	require.NoError(t, repository.Create(ctx, message("m1", "p1", "c1", "hello", time.Now())))
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"taking with no project", func() error { _, err := repository.TakeUnread(ctx, "", "c1", time.Now()); return err }},
+		{"taking for no recipient", func() error { _, err := repository.TakeUnread(ctx, "p1", "", time.Now()); return err }},
+		{"listing no project", func() error { _, err := repository.ListByProject(ctx, "", 10); return err }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.call()
+
+			assert.ErrorIs(t, err, ErrEmptyIdentifier)
+		})
+	}
+	t.Run("the message is still unread for its recipient", func(t *testing.T) {
+		taken, err := repository.TakeUnread(ctx, "p1", "c1", time.Now())
+
+		require.NoError(t, err)
+		require.Len(t, taken, 1)
+	})
+}

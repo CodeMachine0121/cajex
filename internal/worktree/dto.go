@@ -31,9 +31,11 @@ type AddWorktreeDto struct {
 	BaseBranch     string
 }
 
-// GarbageCollectionDto reports one clean-up pass.
+// GarbageCollectionDto reports one clean-up pass: the worktrees forgotten and the branches no worktree owned that were
+// deleted.
 type GarbageCollectionDto struct {
-	ForgottenCount int
+	ForgottenCount       int
+	ReclaimedBranchCount int
 }
 
 // MergeWorktreeDto is what a caller gives to merge a worktree. Message may be empty; Remove drops the worktree after.

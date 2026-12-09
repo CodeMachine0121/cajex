@@ -2,8 +2,6 @@ package shell
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"slices"
 	"sync"
@@ -26,6 +24,24 @@ type liveShell struct {
 	done       chan struct{}
 }
 
+// write types into the shell's program; a program that has gone is a shell that is not running.
+func (s *liveShell) write(data []byte) error {
+	_, err := s.process.Write(data)
+	if errors.Is(err, agent.ErrAgentNotRunning) {
+		return ErrShellNotRunning
+	}
+	return err
+}
+
+// resize changes the size of the shell's terminal; a program that has gone is a shell that is not running.
+func (s *liveShell) resize(size agent.TerminalSizeVo) error {
+	err := s.process.Resize(size)
+	if errors.Is(err, agent.ErrAgentNotRunning) {
+		return ErrShellNotRunning
+	}
+	return err
+}
+
 // ShellUseCase opens, lists, feeds and closes the Developer's shells. Shells live in memory for as long as the Daemon.
 type ShellUseCase struct {
 	processProxy       IShellProcessProxy
@@ -42,6 +58,10 @@ type ShellUseCase struct {
 	order  []string
 	// pending holds the names reserved by terminals that are being started, so two opens never choose the same name.
 	pending map[string][]ShellDto
+	// stopping is set once StopAll begins; from then on no new shell is opened.
+	stopping bool
+	// opening counts the opens accepted before stopping began, so StopAll can wait for their shells to be held.
+	opening sync.WaitGroup
 }
 
 // NewShellUseCase creates the use case; program is the shell every terminal runs.
@@ -85,17 +105,24 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 	}
 
 	// The name is reserved under the lock; the program starts outside it, so a slow start never stalls other shells.
+	// An open accepted before the Daemon began stopping is waited for, so StopAll ends its shell too.
 	u.mutex.Lock()
+	if u.stopping {
+		u.mutex.Unlock()
+		return ShellDto{}, ErrDaemonStopping
+	}
+	u.opening.Add(1)
+	defer u.opening.Done()
 	number, name := u.naming.Choose(place.PlaceName, append(u.projectShellDtos(owner.ProjectID), u.pending[owner.ProjectID]...))
 	reservation := ShellDto{PlaceName: place.PlaceName, Number: number}
 	u.pending[owner.ProjectID] = append(u.pending[owner.ProjectID], reservation)
 	u.mutex.Unlock()
 	process, err := u.processProxy.Start(agent.ProcessSpecDto{
 		Command: u.program, WorkingDirectory: place.Directory, Size: size,
-		Environment: map[string]string{"CAJEX_AGENT_TOKEN": ""},
+		Environment: map[string]string{agent.EnvironmentToken: ""},
 	})
 	live := &liveShell{
-		domain:     NewShellDomain(newShellID(), owner.ProjectID, place, name, number, u.clock()),
+		domain:     NewShellDomain(owner.ProjectID, place, name, number, u.clock()),
 		process:    process,
 		scrollback: agent.NewScrollbackDomain(u.scrollbackCapacity),
 		done:       make(chan struct{}),
@@ -223,8 +250,7 @@ func (u *ShellUseCase) SendInput(_ context.Context, shellID string, data []byte)
 	if err != nil {
 		return err
 	}
-	_, err = live.process.Write(data)
-	return notRunningWhenGone(err)
+	return live.write(data)
 }
 
 // Resize changes the terminal size of a running shell.
@@ -233,10 +259,9 @@ func (u *ShellUseCase) Resize(_ context.Context, shellID string, size agent.Term
 	if err != nil {
 		return err
 	}
-	return notRunningWhenGone(live.process.Resize(size))
+	return live.resize(size)
 }
 
-// runningShell finds a shell that has not exited.
 // HasLiveShellAmongProcessIDs reports whether one of the identifiers is the program of a shell that has not ended.
 func (u *ShellUseCase) HasLiveShellAmongProcessIDs(ids []int) bool {
 	u.mutex.Lock()
@@ -249,6 +274,7 @@ func (u *ShellUseCase) HasLiveShellAmongProcessIDs(ids []int) bool {
 	return false
 }
 
+// runningShell finds a shell that has not exited.
 func (u *ShellUseCase) runningShell(shellID string) (*liveShell, error) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
@@ -260,13 +286,6 @@ func (u *ShellUseCase) runningShell(shellID string) (*liveShell, error) {
 		return nil, ErrShellNotRunning
 	}
 	return live, nil
-}
-
-func notRunningWhenGone(err error) error {
-	if errors.Is(err, agent.ErrAgentNotRunning) {
-		return ErrShellNotRunning
-	}
-	return err
 }
 
 // Watch returns the output kept so far and a watcher for what comes next; an exited shell still replays its last
@@ -287,8 +306,13 @@ func (u *ShellUseCase) ProjectClosed(ctx context.Context, projectID string) {
 	u.closeAll(ctx, func(dto ShellDto) bool { return dto.ProjectID == projectID })
 }
 
-// StopAll ends every shell; it is the Daemon's stop hook.
+// StopAll ends every shell, including those whose open was in progress, and refuses new ones; it is the Daemon's
+// stop hook.
 func (u *ShellUseCase) StopAll(ctx context.Context) {
+	u.mutex.Lock()
+	u.stopping = true
+	u.mutex.Unlock()
+	u.opening.Wait()
 	u.closeAll(ctx, func(ShellDto) bool { return true })
 }
 
@@ -312,10 +336,4 @@ func (u *ShellUseCase) closeAll(ctx context.Context, wanted func(ShellDto) bool)
 		}()
 	}
 	group.Wait()
-}
-
-func newShellID() string {
-	random := make([]byte, 4)
-	_, _ = rand.Read(random)
-	return "sh-" + hex.EncodeToString(random)
 }

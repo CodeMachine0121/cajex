@@ -55,6 +55,7 @@ type Deps struct {
 	WorktreeRepository  IWorktreeRepository
 	WorktreeProxy       IWorktreeProxy
 	AgentPresenceReader IAgentPresenceReader
+	ProjectLister       IProjectLister
 }
 
 // Handler serves the Connect-RPC worktree service.
@@ -145,7 +146,7 @@ func (h *Handler) DiffWorktree(ctx context.Context, request *connect.Request[wor
 // Register mounts the worktree service on the mux and returns the use case, so the composition root can hand it to the
 // clean-up job.
 func Register(mux *http.ServeMux, deps Deps) *WorktreeUseCase {
-	useCase := NewWorktreeUseCase(deps.WorktreeRepository, deps.WorktreeProxy, deps.AgentPresenceReader)
+	useCase := NewWorktreeUseCase(deps.WorktreeRepository, deps.WorktreeProxy, deps.AgentPresenceReader, deps.ProjectLister)
 	path, handler := worktreev1connect.NewWorktreeServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)

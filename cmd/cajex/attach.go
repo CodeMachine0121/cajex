@@ -32,7 +32,7 @@ func runAttach(args []string, input, output *os.File, stderr io.Writer) int {
 	}
 	agentID := positionals[0]
 
-	userHome, _ := os.UserHomeDir()
+	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
 	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
 	useCase := attach.NewAttachUseCase(
 		terminal.NewTerminalProxy(input, output),

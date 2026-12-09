@@ -27,6 +27,8 @@ type IAgentWorktreeRepository interface {
 	// FindCutByWorktreeID returns the link of the agent a spawn cut the worktree for, or ErrAgentWorktreeNotFound.
 	FindCutByWorktreeID(ctx context.Context, worktreeID string) (*AgentWorktree, error)
 	ListByProject(ctx context.Context, projectID string) ([]AgentWorktree, error)
+	// DeleteByWorktreeID deletes the links of every agent that worked in the worktree.
+	DeleteByWorktreeID(ctx context.Context, worktreeID string) error
 }
 
 // IPrivateFileProxy writes files only their owner can read.
@@ -44,14 +46,18 @@ type IProjectReader interface {
 	Get(ctx context.Context, reference string) (project.ProjectDto, error)
 }
 
-// IWorktreeManager is what the orchestrator needs from worktrees.
-type IWorktreeManager interface {
+// IWorktreeProvisioner cuts, finds, lists and removes the worktrees spawned agents work in.
+type IWorktreeProvisioner interface {
 	Create(ctx context.Context, dto worktree.CreateWorktreeDto) (worktree.WorktreeDto, error)
 	Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error
 	// Get returns worktree.ErrWorktreeNotFound for a worktree that was removed or forgotten.
 	Get(ctx context.Context, worktreeID string) (worktree.WorktreeDto, error)
 	// List returns the worktrees made for the repository.
 	List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error)
+}
+
+// IWorktreeChangeCounter counts what a worktree changed, for a Result Report.
+type IWorktreeChangeCounter interface {
 	// DiffStats returns worktree.ErrWorktreeNotFound for a worktree that was removed or forgotten.
 	DiffStats(ctx context.Context, worktreeID string) (worktree.DiffStatsDto, error)
 }

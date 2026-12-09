@@ -10,7 +10,7 @@ import (
 	"time"
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
-	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+	"github.com/CodeMachine0121/cajex/internal/agent"
 )
 
 const inboxUsage = "usage: cajex inbox [--home <folder>] [--hook]\n"
@@ -58,7 +58,7 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	session := newOrchestratorSession(*chosenHome)
 	if session.token == "" {
-		_, _ = fmt.Fprintf(stderr, "cajex inbox: %s is not set\n", orchestrator.EnvironmentToken)
+		_, _ = fmt.Fprintf(stderr, "cajex inbox: %s is not set\n", agent.EnvironmentToken)
 		return failureCode
 	}
 	input := hookInput{}

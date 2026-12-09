@@ -50,11 +50,13 @@ var patchOptions = []string{hunkContextLines, "--inter-hunk-context=0"}
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
-// diffSides is where a Range's diff reads from: the environment of the checkout's snapshot (if any) and the arguments
-// naming the two sides.
+// diffSides is where a Range's diff reads from: the environment of the checkout's snapshot (if any), the options that
+// pick the staging area as a side, and the revisions naming the other sides. Revisions always follow --end-of-options,
+// so none is ever read as an option.
 type diffSides struct {
 	environment []string
-	arguments   []string
+	options     []string
+	revisions   []string
 }
 
 // rawEntry is a changed file as git's raw output lists it, with the blob ids the sizes and contents are read by.
@@ -100,20 +102,17 @@ func (p *WorktreeProxy) withListing(ctx context.Context, query change.GitChangeQ
 		return action(sides, entries)
 	}
 	if query.Range == change.ChangeRangeCommitted {
-		return run(diffSides{arguments: []string{key.revision, key.head}})
+		return run(diffSides{revisions: []string{key.revision, key.head}})
 	}
 	return p.snapshots.With(ctx, query.CheckoutPath, func(state snapshotState) error {
 		key.folderTree = state.folderTree
-		return run(diffSides{environment: state.environment, arguments: []string{"--cached", key.revision}})
+		return run(diffSides{environment: state.environment, options: []string{"--cached"}, revisions: []string{key.revision}})
 	})
 }
 
 // splitOffPoint is the latest change the branch and its base branch have in common; a missing base is refused.
 func (p *WorktreeProxy) splitOffPoint(ctx context.Context, query change.GitChangeQueryDto) (string, error) {
-	if strings.HasPrefix(query.BaseBranch, "-") {
-		return "", worktree.ErrBaseBranchNotFound
-	}
-	splitOff, err := p.run(ctx, query.CheckoutPath, "merge-base", "HEAD", query.BaseBranch)
+	splitOff, err := p.run(ctx, query.CheckoutPath, "merge-base", "--end-of-options", "HEAD", query.BaseBranch)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -125,7 +124,7 @@ func (p *WorktreeProxy) splitOffPoint(ctx context.Context, query change.GitChang
 
 // diff runs git diff with the fixed options, the extra options, the sides and the pathspecs.
 func (p *WorktreeProxy) diff(ctx context.Context, checkoutPath string, sides diffSides, options []string, paths ...string) (string, error) {
-	arguments := append(append(append([]string{"diff"}, fixedDiffOptions...), options...), sides.arguments...)
+	arguments := slices.Concat([]string{"diff"}, fixedDiffOptions, options, sides.options, []string{"--end-of-options"}, sides.revisions)
 	if len(paths) > 0 {
 		arguments = append(append(arguments, "--"), paths...)
 	}
@@ -174,7 +173,7 @@ func (p *WorktreeProxy) ReadFileDiff(ctx context.Context, query change.GitFileQu
 			return err
 		}
 		if query.WithNewContent && !isZeroID(entry.newID) {
-			content, err := p.readOnlyGit(ctx, query.CheckoutPath, sides.environment, "", "cat-file", "blob", entry.newID)
+			content, err := p.readOnlyGit(ctx, query.CheckoutPath, sides.environment, "", "cat-file", "--end-of-options", "blob", entry.newID)
 			diff.NewContent = []byte(content)
 			return err
 		}

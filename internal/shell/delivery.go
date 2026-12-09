@@ -15,8 +15,8 @@ import (
 
 const (
 	replayChunkBytes = 32 * 1024
-	// closeGracePeriod is how long a hung-up shell may take to end before it is ended by force.
-	closeGracePeriod = 2 * time.Second
+	// CloseGracePeriod is how long a hung-up shell may take to end before it is ended by force.
+	CloseGracePeriod = 2 * time.Second
 )
 
 // Deps is everything Register needs from the composition root.
@@ -144,7 +144,7 @@ func (h *Handler) StreamShellOutput(ctx context.Context, request *connect.Reques
 // the use case is the project close listener).
 func Register(mux *http.ServeMux, deps Deps) *ShellUseCase {
 	useCase := NewShellUseCase(deps.ProcessProxy, deps.ProjectReader, deps.WorktreeLister, deps.Program,
-		agent.ScrollbackCapacity, closeGracePeriod, time.Now)
+		agent.ScrollbackCapacity, CloseGracePeriod, time.Now)
 	path, handler := shellv1connect.NewShellServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)

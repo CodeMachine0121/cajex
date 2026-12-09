@@ -1,11 +1,18 @@
 package change
 
+import "github.com/CodeMachine0121/cajex/internal/worktree"
+
 // ChangeQueryDto names the Worktree and the view of its Changes a caller wants.
 type ChangeQueryDto struct {
 	Project          string
 	WorktreeID       string
 	Range            ChangeRange
 	IgnoreWhitespace bool
+}
+
+// ToGit is what the proxy needs to read the Changes of the Worktree found for this query.
+func (q ChangeQueryDto) ToGit(found worktree.WorktreeDto) GitChangeQueryDto {
+	return GitChangeQueryDto{CheckoutPath: found.CheckoutPath, BaseBranch: found.BaseBranch, Range: q.Range, IgnoreWhitespace: q.IgnoreWhitespace}
 }
 
 // FileChangeQueryDto asks for one file's Changed Sections; IncludeLarge also asks for a large file's lines.

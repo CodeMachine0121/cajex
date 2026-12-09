@@ -32,11 +32,13 @@ func (r *MessageRepository) Create(ctx context.Context, record *orchestrator.Mes
 // TakeUnread returns the recipient's unread messages of the project oldest first and marks them read, in one
 // transaction, so two readers never receive the same message.
 func (r *MessageRepository) TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]orchestrator.Message, error) {
+	if projectID == "" || recipientAgentID == "" {
+		return nil, ErrEmptyIdentifier
+	}
 	var records []orchestrator.Message
 	err := r.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
 		if err := transaction.
-			Where(&orchestrator.Message{ProjectID: projectID, RecipientAgentID: recipientAgentID}).
-			Where("read_at IS NULL").
+			Where("project_id = ? AND recipient_agent_id = ? AND read_at IS NULL", projectID, recipientAgentID).
 			Order("created_at ASC").Order("id ASC").
 			Find(&records).Error; err != nil {
 			return err
@@ -58,9 +60,12 @@ func (r *MessageRepository) TakeUnread(ctx context.Context, projectID, recipient
 
 // ListByProject returns the newest limit messages of the project, oldest first; nothing is marked read.
 func (r *MessageRepository) ListByProject(ctx context.Context, projectID string, limit int) ([]orchestrator.Message, error) {
+	if projectID == "" {
+		return nil, ErrEmptyIdentifier
+	}
 	var records []orchestrator.Message
 	err := r.db.WithContext(ctx).
-		Where(&orchestrator.Message{ProjectID: projectID}).
+		Where("project_id = ?", projectID).
 		Order("created_at DESC").Order("id DESC").
 		Limit(limit).
 		Find(&records).Error

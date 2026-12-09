@@ -124,7 +124,7 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	userHome, _ := os.UserHomeDir()
+	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
 	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
 	client := worktreev1connect.NewWorktreeServiceClient(uds.NewHTTPClient(socketPath), "http://cajex")
 	ctx := context.Background()

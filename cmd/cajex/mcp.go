@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
@@ -33,7 +34,7 @@ func runMcp(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	session := newOrchestratorSession(*chosenHome)
 	if session.token == "" {
-		_, _ = fmt.Fprintf(stderr, "cajex mcp: %s is not set\n", orchestrator.EnvironmentToken)
+		_, _ = fmt.Fprintf(stderr, "cajex mcp: %s is not set\n", agent.EnvironmentToken)
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -45,27 +45,35 @@ func TestShellDomain(t *testing.T) {
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 
 	t.Run("Success: a new shell runs in its place", func(t *testing.T) {
-		domain := NewShellDomain("sh-1", "p1", NewWorktreePlaceVo("w1", "/wt/auth", "auth-worker"), "auth-worker", 1, now)
+		domain := NewShellDomain("p1", NewWorktreePlaceVo("w1", "/wt/auth", "auth-worker"), "auth-worker", 1, now)
 
 		dto := domain.ToDto()
 
 		assert.False(t, domain.IsExited())
+		assert.Regexp(t, `^sh-[0-9a-f]{8}$`, dto.ShellID)
 		assert.Equal(t, ShellDto{
-			ShellID: "sh-1", ProjectID: "p1", Name: "auth-worker", PlaceName: "auth-worker", Number: 1, WorktreeID: "w1",
+			ShellID: dto.ShellID, ProjectID: "p1", Name: "auth-worker", PlaceName: "auth-worker", Number: 1, WorktreeID: "w1",
 			WorkingDirectory: "/wt/auth", Status: ShellStatusRunning, CreatedAt: now,
 		}, dto)
 	})
 
 	t.Run("Success: the project folder place is called main", func(t *testing.T) {
-		domain := NewShellDomain("sh-1", "p1", NewProjectFolderPlaceVo("/w/alpha"), "main", 1, now)
+		domain := NewShellDomain("p1", NewProjectFolderPlaceVo("/w/alpha"), "main", 1, now)
 
 		assert.Equal(t, "main", domain.ToDto().PlaceName)
 		assert.Equal(t, "/w/alpha", domain.ToDto().WorkingDirectory)
 		assert.Empty(t, domain.ToDto().WorktreeID)
 	})
 
+	t.Run("Success: every shell gets an identity of its own", func(t *testing.T) {
+		first := NewShellDomain("p1", NewProjectFolderPlaceVo("/w/alpha"), "main", 1, now)
+		second := NewShellDomain("p1", NewProjectFolderPlaceVo("/w/alpha"), "main", 2, now)
+
+		assert.NotEqual(t, first.ID(), second.ID())
+	})
+
 	t.Run("Success: exiting records the exit code", func(t *testing.T) {
-		domain := NewShellDomain("sh-1", "p1", NewProjectFolderPlaceVo("/w/alpha"), "main", 1, now)
+		domain := NewShellDomain("p1", NewProjectFolderPlaceVo("/w/alpha"), "main", 1, now)
 
 		domain.MarkExited(3)
 

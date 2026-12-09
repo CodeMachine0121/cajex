@@ -25,7 +25,8 @@ var (
 type useCaseFixture struct {
 	useCase   *OrchestratorUseCase
 	projects  *MockProjectReader
-	worktrees *MockWorktreeManager
+	worktrees *MockWorktreeProvisioner
+	counter   *MockWorktreeChangeCounter
 	agents    *MockAgentRunner
 	messages  *MockMessageRepository
 	links     *MockAgentWorktreeRepository
@@ -40,12 +41,12 @@ func newUseCaseFixture(t *testing.T) *useCaseFixture {
 func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCaseFixture {
 	t.Helper()
 	fixture := &useCaseFixture{
-		projects: new(MockProjectReader), worktrees: new(MockWorktreeManager), agents: new(MockAgentRunner),
-		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
+		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter),
+		agents: new(MockAgentRunner), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
-	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.agents,
-		fixture.messages, fixture.links, NewSpawnSettingsDomain("/tmp/fake-agent", "", "--permission-mode acceptEdits", ""),
+	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.counter, fixture.agents,
+		fixture.messages, fixture.links, mustSpawnSettings(t, "/tmp/fake-agent", "", "--permission-mode acceptEdits", ""),
 		limits, func() time.Time { return now })
 	return fixture
 }
@@ -54,6 +55,7 @@ func (f *useCaseFixture) assertExpectations(t *testing.T) {
 	t.Helper()
 	f.projects.AssertExpectations(t)
 	f.worktrees.AssertExpectations(t)
+	f.counter.AssertExpectations(t)
 	f.agents.AssertExpectations(t)
 	f.messages.AssertExpectations(t)
 	f.links.AssertExpectations(t)
@@ -516,6 +518,36 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 			expectedError: ErrNoWorktreeToShare,
 		},
 		{
+			name: "Fail: sharing with a spawned agent whose worktree (and link) was removed says the worktree is gone", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", ParentAgentID: "r1", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("List", mock.Anything, "/repo").Return([]worktree.WorktreeDto{{WorktreeID: "wt-0", CheckoutPath: "/repo/.worktrees/wt-0"}}, nil)
+			},
+			expectedError: ErrSharedWorktreeGone,
+		},
+		{
+			name: "Fail: sharing with a spawned agent in the project folder is refused", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", ParentAgentID: "r1", WorkingDirectory: "/repo/"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("List", mock.Anything, "/repo").Return([]worktree.WorktreeDto{}, nil)
+			},
+			expectedError: ErrNoWorktreeToShare,
+		},
+		{
+			name: "Fail: sharing with a Developer's agent in a folder that is no worktree is refused", caller: rootCaller, input: sharedInput("r1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", WorkingDirectory: "/repo/docs"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("List", mock.Anything, "/repo").Return([]worktree.WorktreeDto{}, nil)
+			},
+			expectedError: ErrNoWorktreeToShare,
+		},
+		{
 			name: "Fail: the worktrees cannot be listed", caller: rootCaller, input: sharedInput("r1"),
 			setup: func(f *useCaseFixture) {
 				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
@@ -818,7 +850,7 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 			setup: func(f *useCaseFixture) {
 				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
-				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
+				f.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
 			},
 			expected:     ReportResultDto{ParentAgentID: "r1", Stats: worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}},
 			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 files changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
@@ -828,7 +860,7 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 			setup: func(f *useCaseFixture) {
 				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
-				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{}, nil)
+				f.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{}, nil)
 			},
 			expected:     ReportResultDto{ParentAgentID: "r1"},
 			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\nnothing to do",
@@ -867,7 +899,7 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 			setup: func(f *useCaseFixture) {
 				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
-				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(nil, worktree.ErrWorktreeNotFound)
+				f.counter.On("DiffStats", mock.Anything, "wt-1").Return(nil, worktree.ErrWorktreeNotFound)
 			},
 			expected:     ReportResultDto{ParentAgentID: "r1"},
 			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\ndone",
@@ -877,7 +909,7 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 			setup: func(f *useCaseFixture) {
 				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
-				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(nil, worktree.ErrBaseBranchNotFound)
+				f.counter.On("DiffStats", mock.Anything, "wt-1").Return(nil, worktree.ErrBaseBranchNotFound)
 			},
 			expected:     ReportResultDto{ParentAgentID: "r1"},
 			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\nchange counts unavailable: base branch not found\n\ndone",
@@ -887,18 +919,15 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 			setup: func(f *useCaseFixture) {
 				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", Branch: "cajex/h1", BaseBranch: "cajex/gone"}, nil)
-				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 1}, nil)
+				f.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 1}, nil)
 			},
 			expected:     ReportResultDto{ParentAgentID: "r1", Stats: worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 1}},
 			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 files changed, 0 insertions(+), 0 deletions(-)\n\ndone",
 		},
 		{
-			name: "Fail: a summary too long for a message is refused", summary: strings.Repeat("x", 64<<10),
-			setup: func(f *useCaseFixture) {
-				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
-				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
-			},
-			expectedError: ErrMessageBodyTooLong, expectNoMessage: true,
+			name: "Fail: a summary over 48 KiB is refused before anything is looked at", summary: strings.Repeat("x", 48<<10+1),
+			setup:         func(*useCaseFixture) {},
+			expectedError: ErrResultSummaryTooLong, expectNoMessage: true,
 		},
 		{
 			name: "Fail: the report cannot be stored", summary: "done",
@@ -1171,4 +1200,34 @@ func TestOrchestratorUseCase_SendMessage_AMessageThatIsNotStoredDoesNotCount(t *
 
 	assert.NoError(t, err, "the failed store did not use up the allowance of 1 per minute")
 	assert.Empty(t, fixture.useCase.RateLimitWarnings())
+}
+
+func TestOrchestratorUseCase_WorktreeRemoved(t *testing.T) {
+	tests := []struct {
+		name      string
+		deleteErr error
+	}{
+		{name: "Success: the links of the removed worktree are deleted"},
+		{name: "Success: a link that cannot be deleted does not fail the removal", deleteErr: errBoom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newUseCaseFixture(t)
+			f.links.On("DeleteByWorktreeID", mock.Anything, "wt-1").Return(tt.deleteErr).Once()
+
+			f.useCase.WorktreeRemoved(context.Background(), "wt-1")
+
+			f.assertExpectations(t)
+		})
+	}
+}
+
+func TestOrchestratorUseCase_WorktreeCutFor_EmptyIdentifier(t *testing.T) {
+	fixture := newUseCaseFixture(t)
+
+	_, found, err := fixture.useCase.WorktreeCutFor(context.Background(), "")
+
+	require.NoError(t, err)
+	assert.False(t, found, "no worktree has an empty identifier")
+	fixture.links.AssertNotCalled(t, "FindCutByWorktreeID", mock.Anything, mock.Anything)
 }

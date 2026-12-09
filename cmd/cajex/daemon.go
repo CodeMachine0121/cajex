@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -40,8 +41,43 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
-// stopFeaturesDeadline bounds how long running agents get to end when the daemon is asked to stop.
-const stopFeaturesDeadline = 3 * time.Second
+// The agents and the Terminals stop side by side, then the snapshots go. Each budget ends with a forced end; what
+// follows it is bounded too (an agent's last output: up to 2 s; a forced Terminal: up to 3 s), so a Daemon whose
+// programs end when forced stops within about 5 s, and every stop ends.
+const (
+	// agentsStopBudget is when an agent that ignores the polite request is forced to end during the Daemon's stop
+	// (sooner than a single Stop's grace, so the Daemon's stop stays short).
+	agentsStopBudget = 3 * time.Second
+	// terminalsStopBudget gives the Terminals their whole hang-up grace, then a second to end by force.
+	terminalsStopBudget = shell.CloseGracePeriod + time.Second
+	// snapshotsStopBudget bounds removing the change snapshots once nothing looks at a Worktree any more.
+	snapshotsStopBudget = 3 * time.Second
+)
+
+// stopHook is one feature's part of stopping the Daemon, with a budget of its own: one hook running long never takes
+// another's time, so the Terminals always get their hang-up grace however long the agents take.
+type stopHook struct {
+	stop   func(context.Context)
+	budget time.Duration
+}
+
+// stopStages stop the Daemon's features stage after stage; the hooks of one stage run side by side.
+type stopStages [][]stopHook
+
+// run runs every hook with a context of its own budget and returns once the last stage is done.
+func (s stopStages) run() {
+	for _, stage := range s {
+		var stopping sync.WaitGroup
+		for _, hook := range stage {
+			stopping.Go(func() {
+				hookContext, cancelHook := context.WithTimeout(context.Background(), hook.budget)
+				defer cancelHook()
+				hook.stop(hookContext)
+			})
+		}
+		stopping.Wait()
+	}
+}
 
 // featureSettings is everything the composition root hands to the features; a future feature adds a field here
 // instead of another parameter.
@@ -63,8 +99,9 @@ type servedFeatures struct {
 	// ConnContext identifies the caller of each connection for the guard.
 	ConnContext func(context.Context, net.Conn) context.Context
 	Jobs        []job.IBackgroundJob
-	// StopHooks run when the daemon is asked to stop, before serving ends and the store closes.
-	StopHooks []func(context.Context)
+	// StopStages run when the daemon is asked to stop, before serving ends and the store closes: stage after stage,
+	// the hooks of one stage side by side.
+	StopStages stopStages
 }
 
 // agentServices are the services agents may use whole: the Health Check and the agent tools.
@@ -131,6 +168,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	worktreeProxy := git.NewWorktreeProxy(settings.Home.SnapshotsDirectory())
 	worktreeUseCase := worktree.Register(mux, worktree.Deps{
 		WorktreeRepository: worktreeRepository, WorktreeProxy: worktreeProxy, AgentPresenceReader: agentUseCase,
+		ProjectLister: projectUseCase,
 	})
 
 	viewedMarkRepository, err := sqlite.NewViewedMarkRepository(store)
@@ -150,12 +188,14 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		return servedFeatures{}, err
 	}
 	orchestratorUseCase := orchestrator.Register(mux, orchestrator.Deps{
-		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeManager: worktreeUseCase, AgentRunner: agentUseCase,
+		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeProvisioner: worktreeUseCase, WorktreeChangeCounter: worktreeUseCase, AgentRunner: agentUseCase,
 		MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, SpawnSettings: settings.Spawn,
 		Limits: orchestrator.GuardrailLimitsVo{
 			MaxSpawnDepth: settings.Guardrails.MaxSpawnDepth(), MessageRatePerMinute: settings.Guardrails.MessageRatePerMinute(),
 		},
 	})
+
+	worktreeUseCase.AddRemovalListener(orchestratorUseCase)
 
 	shellUseCase := shell.Register(mux, shell.Deps{
 		ProcessProxy: pty.NewProcessProxy(), ProjectReader: projectUseCase, WorktreeLister: worktreeUseCase,
@@ -177,7 +217,10 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	return servedFeatures{
 		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs,
-		StopHooks: []func(context.Context){agentUseCase.StopAll, shellUseCase.StopAll, closeSnapshots},
+		StopStages: stopStages{
+			{{stop: agentUseCase.StopAll, budget: agentsStopBudget}, {stop: shellUseCase.StopAll, budget: terminalsStopBudget}},
+			{{stop: closeSnapshots, budget: snapshotsStopBudget}},
+		},
 	}, nil
 }
 
@@ -190,7 +233,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 	chosenBackgroundJobs := flags.String("background-jobs", "", "background jobs switch: on or off (default $CAJEX_BACKGROUND_JOBS, else on)")
 	chosenWorktreeInterval := flags.String("worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
 	chosenSpawnProgram := flags.String("spawn-program", "", "program spawned agents run (default $CAJEX_SPAWN_PROGRAM, else claude)")
-	chosenSpawnArguments := flags.String("spawn-args", "", "extra options spawned agents receive, separated by spaces (default $CAJEX_SPAWN_ARGS, else none)")
+	chosenSpawnArguments := flags.String("spawn-args", "", "extra options spawned agents receive, split like a shell splits words (default $CAJEX_SPAWN_ARGS, else none)")
 	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")
 	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 6)")
 	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
@@ -199,6 +242,12 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}
 	guardrails, err := daemon.NewGuardrailSettingsDomain(*chosenMaxSpawnDepth, os.Getenv("CAJEX_MAX_SPAWN_DEPTH"),
 		*chosenProjectConcurrency, os.Getenv("CAJEX_PROJECT_CONCURRENCY"), *chosenMessageRate, os.Getenv("CAJEX_MESSAGE_RATE"))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
+		return 2
+	}
+	spawnSettings, err := orchestrator.NewSpawnSettingsDomain(*chosenSpawnProgram, os.Getenv("CAJEX_SPAWN_PROGRAM"),
+		*chosenSpawnArguments, os.Getenv("CAJEX_SPAWN_ARGS"))
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 2
@@ -232,7 +281,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 
-	userHome, err := os.UserHomeDir()
+	userHome, err := userHomeFolder()
 	if err != nil && *chosenHome == "" && os.Getenv("CAJEX_HOME") == "" {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot find the user's home folder: %v\n", err)
 		return 1
@@ -288,7 +337,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 
 	served, err := registerFeatures(store, featureSettings{
 		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails, ShellProgram: shellProgram,
-		Spawn: orchestrator.NewSpawnSettingsDomain(*chosenSpawnProgram, os.Getenv("CAJEX_SPAWN_PROGRAM"), *chosenSpawnArguments, os.Getenv("CAJEX_SPAWN_ARGS")),
+		Spawn: spawnSettings,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
@@ -316,11 +365,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 	case <-ctx.Done():
 	case err = <-serving:
 	}
-	stopContext, cancelStop := context.WithTimeout(context.Background(), stopFeaturesDeadline)
-	for _, stopHook := range served.StopHooks {
-		stopHook(stopContext)
-	}
-	cancelStop()
+	served.StopStages.run()
 	cancelServe()
 	if err == nil {
 		err = <-serving

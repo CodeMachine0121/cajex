@@ -289,7 +289,7 @@ func TestHandler_StreamOutputSendsReplayInChunksThenLiveOutput(t *testing.T) {
 }
 
 func TestToProtoAgent_CarriesTheLineage(t *testing.T) {
-	message := toProtoAgent(AgentDto{ID: "h1", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder"})
+	message := AgentDto{ID: "h1", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder"}.ToProto()
 
 	assert.Equal(t, "r1", message.GetParentAgentId())
 	assert.Equal(t, uint32(1), message.GetSpawnDepth())
@@ -310,7 +310,7 @@ func TestToProtoAgent_CarriesTheGuardrailStates(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			message := toProtoAgent(tt.dto)
+			message := tt.dto.ToProto()
 
 			assert.Equal(t, tt.status, message.GetStatus())
 			assert.Equal(t, tt.reason, message.GetExitReason())

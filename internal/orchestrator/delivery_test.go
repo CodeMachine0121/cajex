@@ -24,7 +24,8 @@ type deliveryFixture struct {
 	messageClient orchestratorv1connect.MessageServiceClient
 	token         string
 	projects      *MockProjectReader
-	worktrees     *MockWorktreeManager
+	worktrees     *MockWorktreeProvisioner
+	counter       *MockWorktreeChangeCounter
 	agents        *MockAgentRunner
 	messages      *MockMessageRepository
 	links         *MockAgentWorktreeRepository
@@ -34,7 +35,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	t.Helper()
 	key := newTestKey(t)
 	fixture := &deliveryFixture{
-		projects: new(MockProjectReader), worktrees: new(MockWorktreeManager), agents: new(MockAgentRunner),
+		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter), agents: new(MockAgentRunner),
 		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
 		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
 	}
@@ -42,8 +43,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	fixture.agents.On("HasProgramEnded", mock.Anything).Return(false).Maybe()
 	mux := http.NewServeMux()
 	Register(mux, Deps{
-		TokenKey: key, ProjectReader: fixture.projects, WorktreeManager: fixture.worktrees, AgentRunner: fixture.agents,
-		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, SpawnSettings: NewSpawnSettingsDomain("", "", "", ""),
+		TokenKey: key, ProjectReader: fixture.projects, WorktreeProvisioner: fixture.worktrees, WorktreeChangeCounter: fixture.counter, AgentRunner: fixture.agents,
+		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, SpawnSettings: mustSpawnSettings(t, "", "", "", ""),
 		Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
 	server := httptest.NewServer(mux)
@@ -208,7 +209,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Name: "H1", ParentAgentID: "r1"}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{WorktreeID: "wt-1"}, nil)
-		fixture.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3, Deletions: 2}, nil)
+		fixture.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3, Deletions: 2}, nil)
 		fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
 
 		response, err := fixture.client.ReportResult(ctx, authorized(fixture, &orchestratorv1.ReportResultRequest{Summary: "login done"}))

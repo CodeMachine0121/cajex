@@ -495,3 +495,49 @@ func TestShellUseCase_HasLiveShellAmongProcessIDs(t *testing.T) {
 		assert.False(t, f.useCase.HasLiveShellAmongProcessIDs([]int{1234}))
 	})
 }
+
+func TestShellUseCase_StopAllWhileShellsOpen(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("Fail: a shell opened after StopAll began is refused and nothing starts", func(t *testing.T) {
+		f := newShellFixture()
+		f.useCase.StopAll(ctx)
+
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		assert.ErrorIs(t, err, ErrDaemonStopping)
+		f.processProxy.AssertNotCalled(t, "Start", mock.Anything)
+	})
+	t.Run("Success: a shell whose open was in progress is ended by StopAll too", func(t *testing.T) {
+		f := newShellFixture()
+		starting := newScriptedShell(true)
+		reached, proceed := make(chan struct{}), make(chan struct{})
+		f.processProxy.On("Start", mock.Anything).Run(func(mock.Arguments) {
+			close(reached)
+			<-proceed
+		}).Return(starting, nil).Once()
+		opened := make(chan error, 1)
+		go func() {
+			_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+			opened <- err
+		}()
+		<-reached
+		stopped := make(chan struct{})
+		go func() {
+			f.useCase.StopAll(ctx)
+			close(stopped)
+		}()
+
+		select {
+		case <-stopped:
+			t.Fatal("StopAll returned while a shell was still opening")
+		case <-time.After(50 * time.Millisecond):
+		}
+		close(proceed)
+		<-stopped
+
+		require.NoError(t, <-opened)
+		starting.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+		assert.Empty(t, f.useCase.List("alpha"), "no shell outlives the Daemon's stop")
+	})
+}

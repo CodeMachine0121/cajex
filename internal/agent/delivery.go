@@ -53,8 +53,8 @@ func NewHandler(useCase *AgentUseCase) *Handler {
 	return &Handler{useCase: useCase}
 }
 
-// toProtoAgent turns the client-facing shape into the wire message.
-func toProtoAgent(dto AgentDto) *agentv1.Agent {
+// ToProto turns the client-facing shape into the wire message.
+func (dto AgentDto) ToProto() *agentv1.Agent {
 	message := &agentv1.Agent{
 		AgentId:            dto.ID,
 		ProjectId:          dto.ProjectID,
@@ -107,7 +107,7 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: toProtoAgent(started)}), nil
+	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: started.ToProto()}), nil
 }
 
 // ListAgents lists agents, all or one project's; an agent sees only its Agent Subtree and may not look into another
@@ -128,7 +128,7 @@ func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agent
 	agents := make([]*agentv1.Agent, 0, len(dtos))
 	for _, dto := range dtos {
 		if reach.IncludesAgent(dto.ID) {
-			agents = append(agents, toProtoAgent(dto))
+			agents = append(agents, dto.ToProto())
 		}
 	}
 	frozen := []string{}
@@ -167,7 +167,7 @@ func (h *Handler) GetAgent(ctx context.Context, request *connect.Request[agentv1
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: toProtoAgent(dto)}), nil
+	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: dto.ToProto()}), nil
 }
 
 // StopAgent stops an agent and everything it started; an agent may stop only its Agent Subtree.
@@ -179,7 +179,7 @@ func (h *Handler) StopAgent(ctx context.Context, request *connect.Request[agentv
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.StopAgentResponse{Agent: toProtoAgent(dto)}), nil
+	return connect.NewResponse(&agentv1.StopAgentResponse{Agent: dto.ToProto()}), nil
 }
 
 // SendInput types into an agent.

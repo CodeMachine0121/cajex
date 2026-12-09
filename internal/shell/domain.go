@@ -3,6 +3,8 @@
 package shell
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -18,10 +20,16 @@ var (
 	ErrProjectNotOpen = domainerror.New(domainerror.FailedPrecondition, "project is not open")
 	// ErrWorktreeNotInProject means the worktree is not one of the Project's worktrees.
 	ErrWorktreeNotInProject = domainerror.New(domainerror.NotFound, "worktree not found in this project")
+	// ErrDaemonStopping means the Daemon is stopping and opens no new shell.
+	ErrDaemonStopping = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
 )
 
-// mainPlaceName is the Terminal Name of a shell in the project folder.
-const mainPlaceName = "main"
+const (
+	// mainPlaceName is the Terminal Name of a shell in the project folder.
+	mainPlaceName      = "main"
+	shellIDPrefix      = "sh-"
+	shellIdentityBytes = 4
+)
 
 // ShellStatus tells whether the shell program is still running.
 type ShellStatus string
@@ -84,9 +92,16 @@ type ShellDomain struct {
 	createdAt time.Time
 }
 
-// NewShellDomain creates a running shell; number is its place's number in its name (1 for the plain name).
-func NewShellDomain(id, projectID string, place ShellPlaceVo, name string, number int, now time.Time) *ShellDomain {
-	return &ShellDomain{id: id, projectID: projectID, place: place, name: name, number: number, status: ShellStatusRunning, createdAt: now}
+// NewShellDomain creates a running shell with a new identity; number is its place's number in its name (1 for the
+// plain name).
+func NewShellDomain(projectID string, place ShellPlaceVo, name string, number int, now time.Time) *ShellDomain {
+	identity := make([]byte, shellIdentityBytes)
+	// crypto/rand.Read never fails: it fills the slice entirely or the program ends.
+	_, _ = rand.Read(identity)
+	return &ShellDomain{
+		id: shellIDPrefix + hex.EncodeToString(identity), projectID: projectID, place: place, name: name, number: number,
+		status: ShellStatusRunning, createdAt: now,
+	}
 }
 
 // ID is the shell's identifier.

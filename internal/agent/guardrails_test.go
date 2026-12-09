@@ -163,7 +163,11 @@ func TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree(t *testing.T) {
 	firstProcess := newScriptedProcess(0)
 	defer fixture.finish(firstProcess)
 	fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool { return spec.Command == "h2" })).Return(firstProcess, nil).Once()
-	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+	// Nothing calls the preparer until the running program ends, so its answers can be replaced here.
+	fixture.preparer.ExpectedCalls = nil
+	fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
+	released := make(chan string, 8)
+	fixture.preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { released <- args.String(1) }).Return(nil).Maybe()
 
 	runningProcess.end()
 
@@ -172,7 +176,14 @@ func TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree(t *testing.T) {
 	waiting, err := fixture.useCase.Get(context.Background(), second.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 1, waiting.QueuePosition, "the next agent moves up")
-	fixture.preparer.AssertCalled(t, "Release", mock.Anything, running.ID)
+	// The launch files go after the exit is recorded, so they are waited for.
+	for releasedID := ""; releasedID != running.ID; {
+		select {
+		case releasedID = <-released:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the ended agent's launch files were not released")
+		}
+	}
 }
 
 func TestAgentUseCase_QueuedProgramThatCannotStartIsSkipped(t *testing.T) {
@@ -256,6 +267,12 @@ func TestAgentUseCase_Stop_QueuedAgentThatCannotBeRecorded(t *testing.T) {
 	_, err := fixture.useCase.Stop(context.Background(), queued.ID)
 
 	assert.ErrorIs(t, err, errStorage)
+	waiting, err := fixture.useCase.Get(context.Background(), queued.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, waiting.QueuePosition, "a stop that was not recorded leaves the agent in its place in line")
+	// The store works again, so the agent still in line can start once the running one ends.
+	fixture.repository.ExpectedCalls = nil
+	fixture.repository.On("Update", mock.Anything, mock.Anything).Return(nil).Maybe()
 }
 
 func TestAgentUseCase_StopAll_EndsQueuedAgentsWithoutStartingThem(t *testing.T) {

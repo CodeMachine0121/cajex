@@ -60,6 +60,10 @@ func (m *MockAgentWorktreeRepository) ListByProject(ctx context.Context, project
 }
 
 // MockPrivateFileProxy is a testify mock of IPrivateFileProxy.
+func (m *MockAgentWorktreeRepository) DeleteByWorktreeID(ctx context.Context, worktreeID string) error {
+	return m.Called(ctx, worktreeID).Error(0)
+}
+
 type MockPrivateFileProxy struct {
 	mock.Mock
 }
@@ -89,34 +93,39 @@ func (m *MockProjectReader) Get(ctx context.Context, reference string) (project.
 	return dto, args.Error(1)
 }
 
-// MockWorktreeManager is a testify mock of IWorktreeManager.
-type MockWorktreeManager struct {
+// MockWorktreeProvisioner is a testify mock of IWorktreeProvisioner.
+type MockWorktreeProvisioner struct {
 	mock.Mock
 }
 
-func (m *MockWorktreeManager) Create(ctx context.Context, dto worktree.CreateWorktreeDto) (worktree.WorktreeDto, error) {
+func (m *MockWorktreeProvisioner) Create(ctx context.Context, dto worktree.CreateWorktreeDto) (worktree.WorktreeDto, error) {
 	args := m.Called(ctx, dto)
 	created, _ := args.Get(0).(worktree.WorktreeDto)
 	return created, args.Error(1)
 }
 
-func (m *MockWorktreeManager) Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error {
+func (m *MockWorktreeProvisioner) Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error {
 	return m.Called(ctx, dto).Error(0)
 }
 
-func (m *MockWorktreeManager) Get(ctx context.Context, worktreeID string) (worktree.WorktreeDto, error) {
+func (m *MockWorktreeProvisioner) Get(ctx context.Context, worktreeID string) (worktree.WorktreeDto, error) {
 	args := m.Called(ctx, worktreeID)
 	found, _ := args.Get(0).(worktree.WorktreeDto)
 	return found, args.Error(1)
 }
 
-func (m *MockWorktreeManager) List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error) {
+func (m *MockWorktreeProvisioner) List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error) {
 	args := m.Called(ctx, repositoryPath)
 	worktrees, _ := args.Get(0).([]worktree.WorktreeDto)
 	return worktrees, args.Error(1)
 }
 
-func (m *MockWorktreeManager) DiffStats(ctx context.Context, worktreeID string) (worktree.DiffStatsDto, error) {
+// MockWorktreeChangeCounter is a testify mock of IWorktreeChangeCounter.
+type MockWorktreeChangeCounter struct {
+	mock.Mock
+}
+
+func (m *MockWorktreeChangeCounter) DiffStats(ctx context.Context, worktreeID string) (worktree.DiffStatsDto, error) {
 	args := m.Called(ctx, worktreeID)
 	stats, _ := args.Get(0).(worktree.DiffStatsDto)
 	return stats, args.Error(1)

@@ -893,7 +893,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		h.press("enter")
 
 		assert.Contains(t, h.screen(), "Start agent", "the form stays open to be fixed")
-		assert.Contains(t, h.bottomLine(), "the program has a quote that is not closed")
+		assert.Contains(t, h.bottomLine(), "a quote is not closed")
 		h.daemon.AssertNotCalled(t, "StartAgent", mock.Anything, mock.Anything)
 	})
 	t.Run("The default program is claude", func(t *testing.T) {

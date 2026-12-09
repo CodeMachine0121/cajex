@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 )
 
 // version is the program version, overridable with -ldflags "-X main.version=...".
@@ -70,4 +71,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "cajex: unknown command %q\n\n%s", command, usage)
 		return 2
 	}
+}
+
+// userHomeFolder is the Developer's home folder: $HOME, else the account's home folder from the system. Every
+// sub-command finds the default Cajex home through it, so the CLI and the daemon always agree on it.
+func userHomeFolder() (string, error) {
+	home, err := os.UserHomeDir()
+	if err == nil {
+		return home, nil
+	}
+	account, accountErr := user.Current()
+	if accountErr != nil || account.HomeDir == "" {
+		return "", err
+	}
+	return account.HomeDir, nil
 }

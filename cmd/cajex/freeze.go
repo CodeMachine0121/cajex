@@ -44,7 +44,7 @@ func runFreezeChange(commandName, pastTense string, args []string, stdout, stder
 		return 2
 	}
 
-	userHome, _ := os.UserHomeDir()
+	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
 	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
 	client := agentv1connect.NewAgentServiceClient(uds.NewHTTPClient(socketPath), "http://cajex")
 

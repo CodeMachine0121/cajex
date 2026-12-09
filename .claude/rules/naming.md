@@ -138,7 +138,7 @@ Repository 的抽象維度是**聚合 / 資料**（`IAgentRepository`、`IViewed
 | 被通知一件已發生的事 | `Listener` | `IProjectCloseListener` |
 | 只做一件事 | 該動詞的施事名詞 | `IWorktreeGarbageCollector` |
 
-- `IWorktreeProvisioner` / `IWorktreeChangeCounter` 是 orchestrator 現有 `IWorktreeManager` 的目標名稱（拆分待做，見 `docs/progress.md`「Open follow-ups」）。
+- orchestrator 原本的 `IWorktreeManager` 已依此拆成 `IWorktreeProvisioner` 與 `IWorktreeChangeCounter`（#27）。
 - 呼叫的動詞湊不成一個施事名詞時，**拆成兩個小介面**（Go：small interfaces），不要退回 `Manager` 這種含糊名詞。
 - 消費端只 import 提供端的 DTO、VO 與哨兵錯誤，不 import 提供端的 entity / domain model，也不形成循環 import。
 - mock 放消費端的 `repository_mock.go`，型別名是介面名去掉 `I` 加 `Mock` 前綴（`MockAgentRunner`）。

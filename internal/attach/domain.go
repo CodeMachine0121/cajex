@@ -112,6 +112,7 @@ func NewControlSequenceVo(input []byte) (ControlSequenceVo, bool) {
 	for _, field := range strings.Split(string(input[2:end]), ";") {
 		var numbers []int
 		for _, part := range strings.Split(field, ":") {
+			// An empty or unreadable parameter counts as 0, as terminals read it.
 			number, _ := strconv.Atoi(part)
 			numbers = append(numbers, number)
 		}

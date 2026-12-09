@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/stretchr/testify/mock"
+
+	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
 // MockWorktreeRepository is the testify double of IWorktreeRepository.
@@ -151,4 +153,28 @@ func (m *MockAgentPresenceReader) NamesWorkingIn(ctx context.Context, folder str
 	args := m.Called(ctx, folder)
 	names, _ := args.Get(0).([]string)
 	return names, args.Error(1)
+}
+
+type MockWorktreeRemovalListener struct {
+	mock.Mock
+}
+
+func (m *MockWorktreeRemovalListener) WorktreeRemoved(ctx context.Context, worktreeID string) {
+	m.Called(ctx, worktreeID)
+}
+
+func (m *MockWorktreeProxy) BranchesWithPrefix(ctx context.Context, repositoryPath, prefix string) ([]string, error) {
+	args := m.Called(ctx, repositoryPath, prefix)
+	branches, _ := args.Get(0).([]string)
+	return branches, args.Error(1)
+}
+
+type MockProjectLister struct {
+	mock.Mock
+}
+
+func (m *MockProjectLister) List(ctx context.Context) ([]project.ProjectDto, error) {
+	args := m.Called(ctx)
+	projects, _ := args.Get(0).([]project.ProjectDto)
+	return projects, args.Error(1)
 }

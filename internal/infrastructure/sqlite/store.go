@@ -2,6 +2,7 @@
 package sqlite
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -13,6 +14,10 @@ import (
 )
 
 const slowQueryThreshold = 200 * time.Millisecond
+
+// ErrEmptyIdentifier refuses a lookup by an empty identifier: no record has one, and a filter on it must never widen
+// into "every record".
+var ErrEmptyIdentifier = errors.New("record store: an empty identifier names no record")
 
 // Open opens the record store at dsn and verifies it answers, so the file exists on return.
 // The pool is limited to one connection, which is required for file::memory: and harmless for files.

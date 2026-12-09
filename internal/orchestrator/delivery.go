@@ -20,7 +20,8 @@ const bearerPrefix = "Bearer "
 type Deps struct {
 	TokenKey                AgentTokenKeyDomain
 	ProjectReader           IProjectReader
-	WorktreeManager         IWorktreeManager
+	WorktreeProvisioner     IWorktreeProvisioner
+	WorktreeChangeCounter   IWorktreeChangeCounter
 	AgentRunner             IAgentRunner
 	MessageRepository       IMessageRepository
 	AgentWorktreeRepository IAgentWorktreeRepository
@@ -172,7 +173,7 @@ func (h *Handler) ReportResult(ctx context.Context, request *connect.Request[orc
 // returns the use case, which tells the authorization guard whose Agent Token a call carries and whom a worktree was
 // cut for.
 func Register(mux *http.ServeMux, deps Deps) *OrchestratorUseCase {
-	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeManager, deps.AgentRunner,
+	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeProvisioner, deps.WorktreeChangeCounter, deps.AgentRunner,
 		deps.MessageRepository, deps.AgentWorktreeRepository, deps.SpawnSettings, deps.Limits, time.Now)
 	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
 	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase), interceptors)

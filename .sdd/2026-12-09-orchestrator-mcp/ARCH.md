@@ -156,6 +156,11 @@ unchanged — they are already domain errors with the right kind.
 | :--- | :--- | :--- |
 | `IProjectReader` | `Get(ctx, reference string) (project.ProjectDto, error)` | `*project.ProjectUseCase` |
 | `IWorktreeManager` | `Create(ctx, worktree.CreateWorktreeDto) (worktree.WorktreeDto, error)`; `Remove(ctx, worktree.RemoveWorktreeDto) error`; `DiffStats(ctx, worktreeID string) (worktree.DiffStatsDto, error)` | `*worktree.WorktreeUseCase` |
+
+> *2026-12-10 debt sweep:* `Manager` is a banned suffix (`naming.md`, "跨 feature 的消費端介面"). `IWorktreeManager` is
+> split into `IWorktreeProvisioner` (`Create`, `Remove`, `Get`, `List`) and `IWorktreeChangeCounter` (`DiffStats`);
+> `Deps.WorktreeManager` became `Deps.WorktreeProvisioner` + `Deps.WorktreeChangeCounter` (both `*worktree.WorktreeUseCase`).
+> Mentions of `IWorktreeManager` elsewhere in this document and in the daemon-lifecycle ARCH are historical.
 | `IAgentRunner` | `Start(ctx, agent.StartAgentDto) (agent.AgentDto, error)`; `Get(ctx, id) (agent.AgentDto, error)`; `List(ctx, projectID) ([]agent.AgentDto, error)`; `Stop(ctx, id) (agent.AgentDto, error)` | `*agent.AgentUseCase` |
 
 Importing another feature's **DTO types** is allowed (precedent: `job.IWorktreeGarbageCollector` uses
@@ -263,7 +268,10 @@ base branch. Mock + unit test.
 ### 4.5 `cmd/cajex/daemon.go`
 
 - Flags `--spawn-program` (env `CAJEX_SPAWN_PROGRAM`, default `claude`) and `--spawn-args` (env `CAJEX_SPAWN_ARGS`,
-  whitespace-separated, default empty) → `orchestrator.NewSpawnSettingsDomain`.
+  split like a shell splits words, default empty) → `orchestrator.NewSpawnSettingsDomain`. *2026-12-10 debt sweep:* the
+  options were split on white space, so one could not hold a blank; they are now split by
+  `internal/utilities/shellwords` (the grammar the TUI's program field uses, moved there so both share it), and options
+  a shell could not split (unclosed quote, trailing backslash) stop the Daemon at start with exit code 2.
 - `programPath, _ := os.Executable()` then `filepath.EvalSymlinks` (failure → exit 1).
 - `registerFeatures(mux, store, settings featureSettings)` where
   `type featureSettings struct { Version string; Jobs job.BackgroundJobSettingsDomain; Home daemon.HomeDomain; Spawn orchestrator.SpawnSettingsDomain; ProgramPath string }`

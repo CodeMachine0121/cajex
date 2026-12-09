@@ -125,6 +125,7 @@ func (u *AttachUseCase) forwardKeystrokes(ctx context.Context, agentID string, d
 // followWindowSize gives the agent the new size every time the Developer's window changes.
 func (u *AttachUseCase) followWindowSize(ctx context.Context, agentID string) {
 	for size := range u.terminal.Resizes(ctx) {
+		// An agent that just exited takes no size; the session ends through its output.
 		_ = u.sessions.Resize(ctx, agentID, size)
 	}
 }

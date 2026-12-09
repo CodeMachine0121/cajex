@@ -138,7 +138,7 @@ func parseLineRange(text string) (from, to int32, ok bool) {
 
 // changeClientOf is the daemon's change service client for the home the flags chose, and the socket it talks to.
 func changeClientOf(chosenHome string) (changev1connect.ChangeServiceClient, string) {
-	userHome, _ := os.UserHomeDir()
+	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
 	socketPath := daemon.NewHomeDomain(chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
 	return changev1connect.NewChangeServiceClient(uds.NewHTTPClient(socketPath), "http://cajex"), socketPath
 }

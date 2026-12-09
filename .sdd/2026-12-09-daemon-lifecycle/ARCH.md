@@ -36,7 +36,7 @@
 | `internal/daemon/domain.go` | **Modify** | `HomeDomain.SnapshotsDirectory()` (R1-2) |
 | `tui/` | **Not touched** | the Review page keeps polling every second; the cost is removed on the Daemon side (BRIEF A6) |
 | `proto/`, MCP tool schemas | **Not touched** | no contract change; new refusals reuse FailedPrecondition |
-| `IAgentWorktreeRepository` | **Not touched** | stale links are checked at use (BRIEF A4), not deleted |
+| `IAgentWorktreeRepository` | **Not touched** (superseded) | stale links are checked at use (BRIEF A4), not deleted — *superseded by the 2026-12-10 debt sweep: links are now deleted when their worktree is gone, see §Known debt* |
 | `internal/shell` | **Not touched** | Terminals do not block removal (out of scope) |
 | `internal/job` | **Not touched** | the job still calls `CollectGarbage`; only the rule inside changes |
 
@@ -251,9 +251,21 @@ flowchart TD
   fingerprint memo.
 - **Do not hardcode:** the in-use message composition anywhere but `ErrWorktreeInUse.WithDetail`; git object paths
   (always from `rev-parse`).
-- **Known debt / deferred:** stale `AgentWorktree` links are never deleted; branches left by older clean-ups are not
-  reclaimed; (R1-4 was fixed: the folder an Agent is started from is resolved through links when the Agent is accepted,
-  so `WorksIn` compares real paths).
+- **Known debt / deferred:** none left. (R1-4 was fixed: the folder an Agent is started from is resolved through links
+  when the Agent is accepted, so `WorksIn` compares real paths.) Both items deferred here were paid in the 2026-12-10
+  backend debt sweep (`.sdd/2026-12-10-debt-backend/`):
+  - **Stale `AgentWorktree` links are deleted.** `WorktreeUseCase` tells its `IWorktreeRemovalListener`s whenever a
+    worktree is gone (removed, merged away, forgotten by clean-up), after its record is deleted; `OrchestratorUseCase`
+    is one and deletes every link of that worktree (`IAgentWorktreeRepository.DeleteByWorktreeID`). US-04 still holds:
+    a *spawned* agent works either in the project folder or in a worktree, so a spawned agent whose folder is neither a
+    listed worktree nor the project folder lost its worktree → `ErrSharedWorktreeGone`; an agent the Developer started
+    may work in any folder → `ErrNoWorktreeToShare` as before.
+  - **Branches left by older clean-ups are reclaimed.** `CollectGarbage` also visits every registered project's
+    repository (`IProjectLister`) and, under the repository lock, deletes each `cajex/*` branch that no worktree record
+    owns (records re-read under the lock), that is checked out nowhere, and whose content the repository's **default
+    branch** already holds (merge-tree into its tip changes nothing — the same rule as US-05). The original base of a
+    left branch is unknown, so the default branch is the conservative judge: anything not on it is kept. A repository
+    without a default branch keeps every branch.
 
 ---
 

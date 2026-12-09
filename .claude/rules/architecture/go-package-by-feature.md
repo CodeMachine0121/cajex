@@ -67,6 +67,9 @@ cajex/
 | `delivery.go` | 對外入口（Connect-RPC / MCP tool） | **struct + method**。只做 DTO 綁定 / 驗證、把業務錯誤轉成 Connect error code / MCP tool error。每個 feature 自帶 `Register(mux, Deps)`，組裝根一行呼叫一個 |
 | `cmd/cajex/daemon.go` | 組裝根 | 啟動時由下往上組一次：`Repository / Proxy → UseCase → Handler`，最後由 Caller Guard 包住整個 mux |
 
+- **一個角色檔混了幾種職責時，依職責拆成 `<職責>_<角色>.go`**（例：`spawn_queue_domain.go`、`stop_usecase.go`、
+  `garbage_collection_usecase.go`），測試檔跟著拆（`<職責>_<角色>_test.go`）。依職責拆，不依行數拆；同一個 struct 的
+  method 可以分在同 feature 的幾個檔案裡。
 - **Handler 內嚴禁直接 `new` UseCase 或 DB 連線。** 一律從建構子注入。
 - UseCase 的呼叫鏈：
 

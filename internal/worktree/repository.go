@@ -1,6 +1,10 @@
 package worktree
 
-import "context"
+import (
+	"context"
+
+	"github.com/CodeMachine0121/cajex/internal/project"
+)
 
 // IWorktreeRepository stores worktree records.
 type IWorktreeRepository interface {
@@ -58,6 +62,8 @@ type IWorktreeProxy interface {
 	// DiffStats counts committed, uncommitted and new (not ignored) changes against where the checkout's branch left
 	// baseBranch, without touching the checkout's own index. A missing base branch returns ErrBaseBranchNotFound.
 	DiffStats(ctx context.Context, checkoutPath, baseBranch string) (DiffStatsDto, error)
+	// BranchesWithPrefix lists the local branches whose names start with prefix, as git stores them.
+	BranchesWithPrefix(ctx context.Context, repositoryPath, prefix string) ([]string, error)
 }
 
 // IAgentPresenceReader tells which agents still work in a folder.
@@ -65,4 +71,15 @@ type IAgentPresenceReader interface {
 	// NamesWorkingIn returns the names, oldest first, of the agents that have not ended and start in the folder or in
 	// a folder inside it.
 	NamesWorkingIn(ctx context.Context, folder string) ([]string, error)
+}
+
+// IWorktreeRemovalListener is told that a worktree is gone (removed, merged away or forgotten by clean-up), after its
+// record was deleted. It must not call back into the worktree use case: the repository is still locked.
+type IWorktreeRemovalListener interface {
+	WorktreeRemoved(ctx context.Context, worktreeID string)
+}
+
+// IProjectLister lists the registered projects, so clean-up also visits a repository that has no worktree left.
+type IProjectLister interface {
+	List(ctx context.Context) ([]project.ProjectDto, error)
 }

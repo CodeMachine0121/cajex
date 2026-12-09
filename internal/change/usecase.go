@@ -37,15 +37,11 @@ func (u *ChangeUseCase) resolve(ctx context.Context, projectReference, worktreeI
 	return found, nil
 }
 
-func (q ChangeQueryDto) toGit(found worktree.WorktreeDto) GitChangeQueryDto {
-	return GitChangeQueryDto{CheckoutPath: found.CheckoutPath, BaseBranch: found.BaseBranch, Range: q.Range, IgnoreWhitespace: q.IgnoreWhitespace}
-}
-
-// markedFiles returns the Viewed Marks of the Worktree by path, and the current fingerprint of each marked path among paths.
-func (u *ChangeUseCase) markedFiles(ctx context.Context, found worktree.WorktreeDto, paths []string) (map[string]ViewedMarkDomain, map[string]string, error) {
+// markedFiles returns the Viewed Marks of the Worktree with the current fingerprint of each marked path among paths.
+func (u *ChangeUseCase) markedFiles(ctx context.Context, found worktree.WorktreeDto, paths []string) (ViewedMarksDomain, error) {
 	records, err := u.marks.ListByWorktree(ctx, found.WorktreeID)
 	if err != nil {
-		return nil, nil, err
+		return ViewedMarksDomain{}, err
 	}
 	byPath := make(map[string]ViewedMarkDomain, len(records))
 	for _, record := range records {
@@ -58,18 +54,13 @@ func (u *ChangeUseCase) markedFiles(ctx context.Context, found worktree.Worktree
 		}
 	}
 	if len(markedPaths) == 0 {
-		return byPath, map[string]string{}, nil
+		return NewViewedMarksDomain(byPath, map[string]string{}), nil
 	}
 	fingerprints, err := u.proxy.Fingerprints(ctx, found.CheckoutPath, markedPaths)
-	return byPath, fingerprints, err
-}
-
-func fileDomain(file ChangedFileDto, ignoreWhitespace bool, marks map[string]ViewedMarkDomain, fingerprints map[string]string) ChangedFileDomain {
-	var mark *ViewedMarkDomain
-	if found, marked := marks[file.Path]; marked {
-		mark = &found
+	if err != nil {
+		return ViewedMarksDomain{}, err
 	}
-	return NewChangedFileDomain(file, ignoreWhitespace, mark, fingerprints[file.Path])
+	return NewViewedMarksDomain(byPath, fingerprints), nil
 }
 
 // ListChanges lists the files the Worktree changed in the Range, with totals.
@@ -78,7 +69,7 @@ func (u *ChangeUseCase) ListChanges(ctx context.Context, query ChangeQueryDto) (
 	if err != nil {
 		return ChangeListDto{}, err
 	}
-	files, err := u.proxy.ListChangedFiles(ctx, query.toGit(found))
+	files, err := u.proxy.ListChangedFiles(ctx, query.ToGit(found))
 	if err != nil {
 		return ChangeListDto{}, err
 	}
@@ -86,13 +77,13 @@ func (u *ChangeUseCase) ListChanges(ctx context.Context, query ChangeQueryDto) (
 	for _, file := range files {
 		paths = append(paths, file.Path)
 	}
-	marks, fingerprints, err := u.markedFiles(ctx, found, paths)
+	marks, err := u.markedFiles(ctx, found, paths)
 	if err != nil {
 		return ChangeListDto{}, err
 	}
 	domains := make([]ChangedFileDomain, 0, len(files))
 	for _, file := range files {
-		domains = append(domains, fileDomain(file, query.IgnoreWhitespace, marks, fingerprints))
+		domains = append(domains, marks.ChangedFile(file, query.IgnoreWhitespace))
 	}
 	return NewChangeListDomain(domains).ToDto(), nil
 }
@@ -108,15 +99,15 @@ func (u *ChangeUseCase) GetFileChange(ctx context.Context, query FileChangeQuery
 	if err != nil {
 		return FileChangeDto{}, err
 	}
-	diff, err := u.proxy.ReadFileDiff(ctx, GitFileQueryDto{GitChangeQueryDto: query.toGit(found), Path: path.String()})
+	diff, err := u.proxy.ReadFileDiff(ctx, GitFileQueryDto{GitChangeQueryDto: query.ToGit(found), Path: path.String()})
 	if err != nil {
 		return FileChangeDto{}, err
 	}
-	marks, fingerprints, err := u.markedFiles(ctx, found, []string{diff.File.Path})
+	marks, err := u.markedFiles(ctx, found, []string{diff.File.Path})
 	if err != nil {
 		return FileChangeDto{}, err
 	}
-	file := fileDomain(diff.File, query.IgnoreWhitespace, marks, fingerprints)
+	file := marks.ChangedFile(diff.File, query.IgnoreWhitespace)
 	answer := FileChangeDto{File: file.ToDto(), Sections: []ChangedSectionDto{}}
 	switch {
 	case diff.File.Binary:
@@ -139,7 +130,7 @@ func (u *ChangeUseCase) GetUnchangedLines(ctx context.Context, query UnchangedLi
 	if err != nil {
 		return nil, err
 	}
-	diff, err := u.proxy.ReadFileDiff(ctx, GitFileQueryDto{GitChangeQueryDto: query.toGit(found), Path: path.String(), WithNewContent: true})
+	diff, err := u.proxy.ReadFileDiff(ctx, GitFileQueryDto{GitChangeQueryDto: query.ToGit(found), Path: path.String(), WithNewContent: true})
 	if err != nil {
 		return nil, err
 	}

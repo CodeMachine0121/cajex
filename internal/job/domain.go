@@ -1,6 +1,7 @@
 package job
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -18,7 +19,7 @@ type BackgroundJobSettingsDomain struct {
 // The switch accepts true/false/on/off/1/0; the interval is a duration, and zero or negative turns the job off.
 func NewBackgroundJobSettingsDomain(chosenEnabled, environmentEnabled, chosenInterval, environmentInterval string) (BackgroundJobSettingsDomain, error) {
 	enabled := true
-	if switchText := firstNonEmpty(chosenEnabled, environmentEnabled); switchText != "" {
+	if switchText := cmp.Or(chosenEnabled, environmentEnabled); switchText != "" {
 		switch strings.ToLower(switchText) {
 		case "true", "on", "1":
 			enabled = true
@@ -30,7 +31,7 @@ func NewBackgroundJobSettingsDomain(chosenEnabled, environmentEnabled, chosenInt
 	}
 
 	interval := defaultWorktreeGarbageCollectionInterval
-	if intervalText := firstNonEmpty(chosenInterval, environmentInterval); intervalText != "" {
+	if intervalText := cmp.Or(chosenInterval, environmentInterval); intervalText != "" {
 		parsed, err := time.ParseDuration(intervalText)
 		if err != nil {
 			return BackgroundJobSettingsDomain{}, fmt.Errorf("invalid worktree gc interval %q (use a duration such as 10m, or 0 to turn it off)", intervalText)
@@ -38,13 +39,6 @@ func NewBackgroundJobSettingsDomain(chosenEnabled, environmentEnabled, chosenInt
 		interval = max(parsed, 0)
 	}
 	return BackgroundJobSettingsDomain{enabled: enabled, worktreeGarbageCollectionInterval: interval}, nil
-}
-
-func firstNonEmpty(first, second string) string {
-	if first != "" {
-		return first
-	}
-	return second
 }
 
 // Enabled is the master switch: false means no background job starts.

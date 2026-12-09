@@ -14,6 +14,7 @@ import (
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
@@ -40,12 +41,12 @@ type orchestratorSession struct {
 
 // newOrchestratorSession finds the daemon through the home folder and the Agent Token in the environment.
 func newOrchestratorSession(chosenHome string) orchestratorSession {
-	userHome, _ := os.UserHomeDir()
+	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
 	socketPath := daemon.NewHomeDomain(chosenHome, os.Getenv(orchestrator.EnvironmentHome), userHome).SocketPath()
 	return orchestratorSession{
 		client:     orchestratorv1connect.NewOrchestratorServiceClient(uds.NewHTTPClient(socketPath), "http://cajex"),
 		socketPath: socketPath,
-		token:      os.Getenv(orchestrator.EnvironmentToken),
+		token:      os.Getenv(agent.EnvironmentToken),
 	}
 }
 
@@ -113,7 +114,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	session := newOrchestratorSession(*chosenHome)
 	commandName := "orchestrator"
 	if session.token == "" {
-		_, _ = fmt.Fprintf(stderr, "cajex %s: %s is not set\n", commandName, orchestrator.EnvironmentToken)
+		_, _ = fmt.Fprintf(stderr, "cajex %s: %s is not set\n", commandName, agent.EnvironmentToken)
 		return 1
 	}
 

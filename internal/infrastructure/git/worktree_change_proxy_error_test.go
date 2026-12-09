@@ -49,7 +49,7 @@ func TestWorktreeProxy_AnswersGitFailuresAsErrors(t *testing.T) {
 		{name: "the numstat with whitespace ignored fails", failing: "--numstat -z -w"},
 		{name: "the numstat with whitespace ignored is garbage", garbage: "--numstat -z -w"},
 		{name: "the patch fails", failing: "-U3", read: "a.txt"},
-		{name: "the new content cannot be read", failing: "cat-file blob", read: "a.txt"},
+		{name: "the new content cannot be read", failing: "cat-file --end-of-options blob", read: "a.txt"},
 		{name: "binary sizes cannot be read", failing: "--batch-check", binary: "modified"},
 		{name: "binary sizes are garbage for one blob", garbage: "--batch-check", binary: "added"},
 		{name: "binary sizes come back short", garbage: "--batch-check", binary: "modified"},

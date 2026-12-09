@@ -83,25 +83,26 @@ func (d DiffLineDto) ToProto() *changev1.DiffLine {
 	}
 }
 
-func diffLinesToProto(lines []DiffLineDto) []*changev1.DiffLine {
-	wire := make([]*changev1.DiffLine, 0, len(lines))
-	for _, line := range lines {
-		wire = append(wire, line.ToProto())
+// ToProto is the wire shape of the section with its lines.
+func (d ChangedSectionDto) ToProto() *changev1.ChangedSection {
+	lines := make([]*changev1.DiffLine, 0, len(d.Lines))
+	for _, line := range d.Lines {
+		lines = append(lines, line.ToProto())
 	}
-	return wire
+	return &changev1.ChangedSection{
+		OldStart: int32(d.OldStart),
+		OldCount: int32(d.OldCount),
+		NewStart: int32(d.NewStart),
+		NewCount: int32(d.NewCount),
+		Lines:    lines,
+	}
 }
 
 // ToProto is the wire shape of the file with its sections.
 func (d FileChangeDto) ToProto() *changev1.GetFileChangeResponse {
 	sections := make([]*changev1.ChangedSection, 0, len(d.Sections))
 	for _, section := range d.Sections {
-		sections = append(sections, &changev1.ChangedSection{
-			OldStart: int32(section.OldStart),
-			OldCount: int32(section.OldCount),
-			NewStart: int32(section.NewStart),
-			NewCount: int32(section.NewCount),
-			Lines:    diffLinesToProto(section.Lines),
-		})
+		sections = append(sections, section.ToProto())
 	}
 	return &changev1.GetFileChangeResponse{File: d.File.ToProto(), Sections: sections, LinesWithheld: d.LinesWithheld}
 }
@@ -181,7 +182,11 @@ func (h *Handler) GetUnchangedLines(ctx context.Context, request *connect.Reques
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&changev1.GetUnchangedLinesResponse{Lines: diffLinesToProto(lines)}), nil
+	wire := make([]*changev1.DiffLine, 0, len(lines))
+	for _, line := range lines {
+		wire = append(wire, line.ToProto())
+	}
+	return connect.NewResponse(&changev1.GetUnchangedLinesResponse{Lines: wire}), nil
 }
 
 // MarkViewed ticks a file off.

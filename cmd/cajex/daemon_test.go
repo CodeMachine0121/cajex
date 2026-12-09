@@ -167,3 +167,34 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		assert.Equal(t, 0, <-exit)
 	})
 }
+
+func TestStopStages_EveryHookHasItsOwnBudget(t *testing.T) {
+	var order []string
+	var orderMutex sync.Mutex
+	record := func(event string) {
+		orderMutex.Lock()
+		defer orderMutex.Unlock()
+		order = append(order, event)
+	}
+	// slow uses up its whole budget, as agents that ignore the polite request do.
+	slow := stopHook{budget: 100 * time.Millisecond, stop: func(ctx context.Context) {
+		<-ctx.Done()
+		record("agents stopped")
+	}}
+	var terminalsLeft time.Duration
+	terminals := stopHook{budget: time.Second, stop: func(ctx context.Context) {
+		deadline, _ := ctx.Deadline()
+		terminalsLeft = time.Until(deadline)
+		record("terminals stopped")
+	}}
+	snapshots := stopHook{budget: time.Second, stop: func(ctx context.Context) {
+		assert.NoError(t, ctx.Err())
+		record("snapshots removed")
+	}}
+
+	stopStages{{slow, terminals}, {snapshots}}.run()
+
+	assert.Greater(t, terminalsLeft, 500*time.Millisecond, "the terminals' budget is not shared with the agents'")
+	assert.Equal(t, []string{"terminals stopped", "agents stopped", "snapshots removed"}, order,
+		"a stage's hooks run side by side and the next stage waits for all of them")
+}

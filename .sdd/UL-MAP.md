@@ -237,7 +237,7 @@ next agent that verifies it.
 | Pass / token | "pass" in the agent-authorization brief | `AgentToken…` in code (`AgentTokenKeyDomain`, `AgentTokenClaimsVo`) | **Agent Token** everywhere |
 | User / Developer | "user" in early specs | "Developer" in UI and code | **Developer** for the person at the keyboard; agents are never "users" |
 | Running | `AgentStatus` `running` | "N running" on the top bar, which also counts starting and frozen agents | The top bar counts **Live Agents**; its label becomes "N live" (follow-up) |
-| Manager | `IWorktreeManager` (orchestrator) | Banned suffix (`code-style.md`) | Split into **`IWorktreeProvisioner`** (Create, Get, List, Remove) and **`IWorktreeChangeCounter`** (DiffStats) (follow-up); naming rule in `naming.md` |
+| Manager | `IWorktreeManager` (orchestrator) | Banned suffix (`code-style.md`) | Split into **`IWorktreeProvisioner`** (Create, Get, List, Remove) and **`IWorktreeChangeCounter`** (DiffStats) (done in #27); naming rule in `naming.md` |
 
 ---
 
