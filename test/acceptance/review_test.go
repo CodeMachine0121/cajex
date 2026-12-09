@@ -324,11 +324,6 @@ func (w *window) rvWaitLine(text string) {
 	w.waitFor(fmt.Sprintf("a screen row to show %q", text), func() bool { return w.rvHasLine(text) })
 }
 
-func (w *window) rvWaitNoLine(text string) {
-	w.t.Helper()
-	w.waitFor(fmt.Sprintf("no screen row to show %q", text), func() bool { return !w.rvHasLine(text) })
-}
-
 // rvDocShows reports whether the document of the changes area shows a line containing text.
 func (w *window) rvDocShows(pattern string) bool {
 	re := regexp.MustCompile(pattern)
@@ -1096,6 +1091,9 @@ func (w *window) rvSearch(query string) {
 	w.typeText("/")
 	w.typeText(query)
 	w.enter()
+	// The search counts matches while it is typed, so the count alone does not say enter has arrived; a key sent
+	// past the terminal's input (escape) could otherwise overtake it. The kept search's hints do say so.
+	w.waitBottom("n/N next match")
 }
 
 func TestReview_US06_Search(t *testing.T) {

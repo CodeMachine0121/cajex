@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt" //nolint:staticcheck // the design pins x/vt, the same emulator the acceptance tests read the screen with
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
@@ -19,7 +19,7 @@ const WheelScrollLines = 3
 // through an emulator, and the keys the Developer types come back out of it encoded the way the program's terminal
 // expects them.
 type TerminalScreenDomain struct {
-	emulator       *vt.Emulator
+	emulator       *cvt.Emulator
 	controlStrings ControlStringDomain
 	modes          TerminalModesDomain
 	// scrolledBack is how many lines of scrollback the screen shows above the live screen; 0 follows the live output.
@@ -31,8 +31,8 @@ type TerminalScreenDomain struct {
 // the program's terminal queries, typed keys, pastes) to the sink. Until a sink is set they are discarded, so that a
 // terminal attached elsewhere answers the program's queries instead.
 func NewTerminalScreenDomain(width, height int) *TerminalScreenDomain {
-	screen := &TerminalScreenDomain{emulator: vt.NewEmulator(max(width, 1), max(height, 1)), input: newInputDelivery()}
-	screen.emulator.SetCallbacks(vt.Callbacks{EnableMode: screen.modes.Enable, DisableMode: screen.modes.Disable})
+	screen := &TerminalScreenDomain{emulator: cvt.NewEmulator(max(width, 1), max(height, 1)), input: newInputDelivery()}
+	screen.emulator.SetCallbacks(cvt.Callbacks{EnableMode: screen.modes.Enable, DisableMode: screen.modes.Disable})
 	screen.input.start(screen.emulator, screen)
 	return screen
 }
@@ -192,7 +192,7 @@ func (s *TerminalScreenDomain) SendKey(key tea.KeyPressMsg) {
 	if key.Code == tea.KeyEnter && key.Mod == tea.ModShift {
 		key.Mod = key.Mod&^tea.ModShift | tea.ModAlt
 	}
-	s.emulator.SendKey(vt.KeyPressEvent(key))
+	s.emulator.SendKey(cvt.KeyPressEvent(key))
 }
 
 // Paste sends pasted text, bracketed when the agent asked for that, and brings the screen back to the live output.

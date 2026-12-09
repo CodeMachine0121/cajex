@@ -37,13 +37,12 @@ var guardClaudeScript = strings.Replace(fakeClaudeScript, `touch "$d/ready"`, `p
 // ---- helpers ---------------------------------------------------------------------------------
 
 type guardConfig struct {
-	home    string
-	fileDB  bool
-	binDir  string
-	dump    string
-	flags   []string
-	env     []string
-	started bool
+	home   string
+	fileDB bool
+	binDir string
+	dump   string
+	flags  []string
+	env    []string
 }
 
 type guardRig struct {

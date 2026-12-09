@@ -20,7 +20,7 @@ func run(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "make build dir:", err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 
 	BinaryPath = filepath.Join(dir, "cajex")
 	build := exec.Command("go", "build", "-o", BinaryPath, "./cmd/cajex")

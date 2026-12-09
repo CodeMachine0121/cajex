@@ -157,8 +157,32 @@ func TestTerminalScreenDomain_InputOverflow(t *testing.T) {
 	failure, isFailure := msg.(InputFailedMsg)
 	require.True(t, isFailure, "%#v", msg)
 	assert.ErrorIs(t, failure.Err, errInputOverflow)
-	require.Eventually(t, func() bool { return failure.Unsent+len(sink.text()) == len(text) }, 30*time.Second, time.Millisecond,
-		"every byte is either sent or counted")
+	// Paste returns once the last piece has been read, which can be just before that piece is counted: a count that
+	// comes after the first failure was taken is reported as a further failure, so every report is added up.
+	reported := make(chan int, 16)
+	go func() {
+		defer close(reported)
+		for {
+			later, isLater := screen.NextInputFailure()().(InputFailedMsg)
+			if !isLater {
+				return
+			}
+			reported <- later.Unsent
+		}
+	}()
+	unsent := failure.Unsent
+	require.Eventually(t, func() bool {
+		for drained := false; !drained; {
+			select {
+			case count, open := <-reported:
+				unsent += count
+				drained = !open
+			default:
+				drained = true
+			}
+		}
+		return unsent+len(sink.text()) == len(text)
+	}, 30*time.Second, time.Millisecond, "every byte is either sent or counted")
 	assert.True(t, strings.HasPrefix(text, sink.text()), "what is sent is the paste's beginning without a gap")
 }
 

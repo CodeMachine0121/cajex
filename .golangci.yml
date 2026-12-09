@@ -1,0 +1,33 @@
+version: "2"
+
+run:
+  # Acceptance tests live behind a build tag; lint them too.
+  build-tags:
+    - acceptance
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - misspell
+    - unconvert
+  exclusions:
+    generated: strict # gen/ is produced by buf; never lint generated code
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/CodeMachine0121/cajex
+  exclusions:
+    generated: strict
+
+issues:
+  # Report every issue; the goal is zero, so nothing should be hidden.
+  max-issues-per-linter: 0
+  max-same-issues: 0

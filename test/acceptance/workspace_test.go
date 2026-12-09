@@ -24,8 +24,8 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/cvt"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/vt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -155,7 +155,7 @@ type window struct {
 	input  *io.PipeWriter
 	done   chan struct{}
 	mu     sync.Mutex
-	em     *vt.Emulator
+	em     *cvt.Emulator
 	width  int
 	height int
 }
@@ -185,7 +185,7 @@ func openWindowSized(t *testing.T, handle *Daemon, width, height int) *window {
 		CountsInterval:  300 * time.Millisecond,
 	})
 	reader, writer := io.Pipe()
-	w := &window{t: t, input: writer, done: make(chan struct{}), em: vt.NewEmulator(width, height), width: width, height: height}
+	w := &window{t: t, input: writer, done: make(chan struct{}), em: cvt.NewEmulator(width, height), width: width, height: height}
 	// the renderer emits bare LF and expects line-feed/newline mode
 	_, _ = w.em.Write([]byte("\x1b[20h"))
 	// drain the emulator's replies (device attributes etc.), otherwise Write blocks
@@ -196,6 +196,9 @@ func openWindowSized(t *testing.T, handle *Daemon, width, height int) *window {
 		tea.WithWindowSize(width, height),
 		tea.WithoutSignals(),
 		tea.WithColorProfile(colorprofile.TrueColor),
+		// The emulator is an xterm, so the program is told so, as a real terminal would; otherwise the renderer picks
+		// its output from whatever TERM the test run happens to have (none on a CI runner).
+		tea.WithEnvironment(append(os.Environ(), "TERM=xterm-256color")),
 	)
 	go func() {
 		_, _ = w.prog.Run()
@@ -240,7 +243,10 @@ func (w *window) raw(bytes string) {
 		result <- err
 	}()
 	select {
-	case <-result:
+	case err := <-result:
+		if err != nil {
+			w.t.Fatalf("the window could not take its input: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		w.t.Fatalf("the window did not read its input")
 	}
@@ -524,14 +530,6 @@ func (w *window) title(name string) string {
 func (w *window) waitTitle(name string, parts ...string) {
 	w.t.Helper()
 	w.waitFor(fmt.Sprintf("the title of %q to show %q", name, parts), func() bool { return hasAll(w.title(name), parts...) })
-}
-
-func (w *window) waitTitleGone(name, part string) {
-	w.t.Helper()
-	w.waitFor(fmt.Sprintf("the title of %q to stop showing %q", name, part), func() bool {
-		title := w.title(name)
-		return title != "" && !strings.Contains(title, part)
-	})
 }
 
 func (w *window) typing(name string) bool {

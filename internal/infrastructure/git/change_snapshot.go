@@ -193,7 +193,7 @@ func seedIndex(indexPath, copyPath string) error {
 		}
 		return nil
 	}
-	content, readErr := os.ReadFile(indexPath)
+	content, readErr := os.ReadFile(indexPath) // #nosec G304 -- the index path comes from git rev-parse for a registered worktree
 	if err := errors.Join(statErr, readErr); err != nil {
 		return err
 	}

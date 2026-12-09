@@ -105,3 +105,13 @@ Verified on `6bfd470`: build, vet, unit tests and the acceptance suite green; no
 - Shells are not restored after a Daemon restart.
 - Flaky unit test under full parallel runs: `internal/agent` `TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree`.
 - Each feature's `BRIEF.md` lists its Assumptions; open Nits are in each `REVIEW-REPORT.md`.
+
+## Debt sweep: operations (2026-12-10, PR #22)
+
+- CI on every pull request and push to `main`, on macOS and Linux: build, vet, golangci-lint (`.golangci.yml`, zero
+  issues), unit tests with and without `-race`, the acceptance suite, govulncheck. gosec is clean (justified `#nosec`).
+- Fixed: the flaky `TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree` (order-independent waits); a short-lived
+  program's last output lost under load on macOS (pty handle kept until the program is reaped); a shell's background
+  jobs surviving a hang-up on Linux, where `/bin/sh` is dash (the hang-up now reaches the whole session).
+- The terminal emulator moved from the deprecated `github.com/charmbracelet/x/vt` to `charm.land/cvt`.
+- Root `README.md` added; empty `.sdd/*/SECURITY-SCAN.json` files and merged remote branches removed.

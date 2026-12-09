@@ -51,7 +51,7 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 		_, err := client.CreateWorktree(ctx, connect.NewRequest(&worktreev1.CreateWorktreeRequest{RepositoryPath: "/repo", OwnerName: "!!"}))
 
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-		assert.Equal(t, "owner name is not usable", err.(*connect.Error).Message())
+		assert.Equal(t, "owner name is not usable", connectMessage(t, err))
 	})
 	t.Run("list answers the repository's worktrees", func(t *testing.T) {
 		response, err := client.ListWorktrees(ctx, connect.NewRequest(&worktreev1.ListWorktreesRequest{RepositoryPath: "/repo"}))
@@ -131,7 +131,7 @@ func TestHandler_MergeAndDiff(t *testing.T) {
 		_, err := client.MergeWorktree(ctx, connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: "wt-1"}))
 
 		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-		assert.Equal(t, "worktree has uncommitted changes", err.(*connect.Error).Message())
+		assert.Equal(t, "worktree has uncommitted changes", connectMessage(t, err))
 	})
 	t.Run("a diff answers every file", func(t *testing.T) {
 		proxy.ExpectedCalls = nil
@@ -234,4 +234,12 @@ func TestHandler_AnAgentMergesOnlyIntoItsAgentSubtree(t *testing.T) {
 
 	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "a merge into a sibling's branch is refused")
 	repository.AssertNotCalled(t, "FindByID", mock.Anything, mock.Anything)
+}
+
+// connectMessage is the message of the Connect error err is, or wraps.
+func connectMessage(t *testing.T, err error) string {
+	t.Helper()
+	var connectError *connect.Error
+	require.ErrorAs(t, err, &connectError)
+	return connectError.Message()
 }

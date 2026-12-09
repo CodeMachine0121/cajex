@@ -33,6 +33,19 @@ func (f *useCaseFixture) updateOf(t *testing.T, id, status string) Agent {
 	}
 }
 
+// updatesOf waits until each agent has had the record update that says it is in its wanted status, in whatever
+// order they come, and returns those updates by agent id; other updates are passed over.
+func (f *useCaseFixture) updatesOf(t *testing.T, wanted map[string]string) map[string]Agent {
+	t.Helper()
+	seen := map[string]Agent{}
+	for len(seen) < len(wanted) {
+		if record := f.nextUpdate(t); wanted[record.ID] == record.Status {
+			seen[record.ID] = record
+		}
+	}
+	return seen
+}
+
 // finish ends the running program at the end of a test; whoever still waits behind it starts on a program that is
 // already over.
 func (f *useCaseFixture) finish(process *scriptedProcess) {
@@ -154,13 +167,12 @@ func TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree(t *testing.T) {
 
 	runningProcess.end()
 
-	exited := fixture.updateOf(t, running.ID, "exited")
-	fixture.updateOf(t, first.ID, "running")
+	fixture.updatesOf(t, map[string]string{running.ID: "exited", first.ID: "running"})
 	fixture.repository.On("FindByID", mock.Anything, second.ID).Return(&Agent{ID: second.ID, ProjectID: "p1", Status: "queued"}, nil)
 	waiting, err := fixture.useCase.Get(context.Background(), second.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 1, waiting.QueuePosition, "the next agent moves up")
-	fixture.preparer.AssertCalled(t, "Release", mock.Anything, exited.ID)
+	fixture.preparer.AssertCalled(t, "Release", mock.Anything, running.ID)
 }
 
 func TestAgentUseCase_QueuedProgramThatCannotStartIsSkipped(t *testing.T) {
@@ -175,11 +187,10 @@ func TestAgentUseCase_QueuedProgramThatCannotStartIsSkipped(t *testing.T) {
 
 	runningProcess.end()
 
-	fixture.updateOf(t, running.ID, "exited")
-	failed := fixture.updateOf(t, failing.ID, "exited")
+	updates := fixture.updatesOf(t, map[string]string{running.ID: "exited", failing.ID: "exited", next.ID: "running"})
+	failed := updates[failing.ID]
 	assert.Equal(t, "start_failed", failed.ExitReason)
 	assert.Nil(t, failed.ExitCode)
-	fixture.updateOf(t, next.ID, "running")
 }
 
 func TestAgentUseCase_Stop_QueuedAgent(t *testing.T) {

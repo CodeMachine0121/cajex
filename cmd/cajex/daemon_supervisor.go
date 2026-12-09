@@ -44,7 +44,7 @@ func superviseDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 	defer func() { _ = linkWriter.Close() }()
-	daemon := exec.Command(programPath, append([]string{"daemon"}, args...)...)
+	daemon := exec.Command(programPath, append([]string{"daemon"}, args...)...) // #nosec G204 -- re-runs cajex itself with its own arguments, no shell
 	daemon.Stdin, daemon.Stdout, daemon.Stderr = os.Stdin, os.Stdout, stderr
 	daemon.Env = append(os.Environ(), supervisedEnvironment+"=1")
 	daemon.ExtraFiles = []*os.File{linkReader}

@@ -34,7 +34,7 @@ func TestHelperDial(t *testing.T) {
 	if err != nil {
 		os.Exit(3)
 	}
-	defer func() { _ = conn.Close() }()
+	// Every path below ends in os.Exit, which closes conn with the process; a deferred Close would never run.
 	if os.Getenv(handOffEnvironment) != "" {
 		file, err := conn.(*net.UnixConn).File()
 		if err != nil {

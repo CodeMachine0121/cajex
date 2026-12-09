@@ -232,14 +232,6 @@ func (w *window) run(command string) {
 	w.enter()
 }
 
-// recordPid makes the shell the Developer is typing into write its pid into a file and returns it.
-func (w *window) recordPid(t *testing.T) int {
-	t.Helper()
-	file := filepath.Join(NewTempHome(t), "pid")
-	w.run("echo $$ > " + file)
-	return waitPidFile(t, file)
-}
-
 // quit ends the window (the Daemon and its shells stay).
 func (w *window) quit() {
 	w.t.Helper()

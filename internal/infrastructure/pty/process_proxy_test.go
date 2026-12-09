@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
 )
@@ -207,10 +208,10 @@ func TestRunningProcess_ProcessID(t *testing.T) {
 	processID := process.ProcessID()
 
 	assert.Equal(t, announced, processID)
-	sessionID, err := syscall.Getsid(processID)
+	sessionID, err := unix.Getsid(processID)
 	require.NoError(t, err)
 	assert.Equal(t, processID, sessionID, "the program leads its own session")
-	processGroupID, err := syscall.Getpgid(processID)
+	processGroupID, err := unix.Getpgid(processID)
 	require.NoError(t, err)
 	assert.Equal(t, processID, processGroupID, "the program leads its own process group")
 }

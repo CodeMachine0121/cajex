@@ -13,7 +13,7 @@ import (
 )
 
 // deadline is how long a command may take before it counts as one that waits (a tick, an open stream).
-const deadline = 100 * time.Millisecond
+const deadline = raceSlowdown * 100 * time.Millisecond
 
 // MessagesOf runs a command and returns what it produced, flattening batches. Commands that wait longer than the
 // deadline (ticks, open streams) are dropped.

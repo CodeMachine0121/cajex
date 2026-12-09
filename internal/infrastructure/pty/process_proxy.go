@@ -53,22 +53,40 @@ func (p *ProcessProxy) Start(spec agent.ProcessSpecDto) (agent.IRunningProcess, 
 		merged = append(merged, key+"="+environment[key])
 	}
 
-	command := exec.Command(spec.Command, spec.Arguments...)
+	command := exec.Command(spec.Command, spec.Arguments...) // #nosec G204 -- starting the program the Developer asked for is what this proxy is for; no shell
 	command.Dir = spec.WorkingDirectory
 	command.Env = merged
-	terminal, err := creackpty.StartWithAttrs(command,
-		&creackpty.Winsize{Cols: uint16(spec.Size.Columns), Rows: uint16(spec.Size.Rows)},
-		&syscall.SysProcAttr{Setsid: true, Setctty: true})
+	terminal, programSide, err := creackpty.Open()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", agent.ErrCannotStart, err)
+		return nil, fmt.Errorf("%w: %w", agent.ErrCannotStart, err)
 	}
-	return &runningProcess{command: command, terminal: terminal}, nil
+	if err := creackpty.Setsize(terminal, &creackpty.Winsize{Cols: uint16(spec.Size.Columns), Rows: uint16(spec.Size.Rows)}); err != nil {
+		_, _ = terminal.Close(), programSide.Close()
+		return nil, fmt.Errorf("%w: %w", agent.ErrCannotStart, err)
+	}
+	command.Stdin, command.Stdout, command.Stderr = programSide, programSide, programSide
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := command.Start(); err != nil {
+		_, _ = terminal.Close(), programSide.Close()
+		return nil, fmt.Errorf("%w: %w", agent.ErrCannotStart, err)
+	}
+	// The daemon keeps its own handle on the program's side of the terminal until the program has ended. If the
+	// program's exit closed the last handle, macOS could throw away output the daemon had not read yet; closing it
+	// only after the exit is what ends the output (Read returns io.EOF once everything written has been read).
+	exited := make(chan struct{})
+	go func() {
+		_ = command.Wait()
+		_ = programSide.Close()
+		close(exited)
+	}()
+	return &runningProcess{command: command, terminal: terminal, exited: exited}, nil
 }
 
 // runningProcess is one program with its pseudo terminal.
 type runningProcess struct {
 	command  *exec.Cmd
 	terminal *os.File
+	exited   chan struct{}
 }
 
 // Read returns terminal output; the terminal hanging up (EIO on Linux) is the end of the output.
@@ -98,7 +116,9 @@ func (r *runningProcess) Resize(size agent.TerminalSizeVo) error {
 	return err
 }
 
-// Signal reaches the whole process group; a group that is already gone is not an error.
+// Signal reaches the whole process group; a group that is already gone is not an error. A hang-up reaches the whole
+// session as well: an interactive shell runs each job in a process group of its own and is meant to pass the hang-up
+// on, but not every shell does (dash, the /bin/sh of Debian and Ubuntu, does not).
 func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
 	operatingSystemSignal := map[agent.ProcessSignal]syscall.Signal{
 		agent.ProcessSignalTerminate: syscall.SIGTERM,
@@ -107,6 +127,11 @@ func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
 		agent.ProcessSignalResume:    syscall.SIGCONT,
 		agent.ProcessSignalHangUp:    syscall.SIGHUP,
 	}[signal]
+	if signal == agent.ProcessSignalHangUp {
+		for _, member := range sessionMembers(r.command.Process.Pid) {
+			_ = syscall.Kill(member, operatingSystemSignal)
+		}
+	}
 	err := syscall.Kill(-r.command.Process.Pid, operatingSystemSignal)
 	if errors.Is(err, syscall.ESRCH) {
 		return nil
@@ -116,7 +141,7 @@ func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
 
 // Wait blocks until the program ends; a signal death reads as 128 plus the signal number.
 func (r *runningProcess) Wait() int {
-	_ = r.command.Wait()
+	<-r.exited
 	status, ok := r.command.ProcessState.Sys().(syscall.WaitStatus)
 	if ok && status.Signaled() {
 		return 128 + int(status.Signal())

@@ -53,7 +53,7 @@ func NewKeystrokeFilterDomain() *KeystrokeFilterDomain {
 // Filter returns what to forward to the agent and whether the detach key was pressed; bytes after it are dropped.
 // Everything that is not the detach key passes through byte for byte.
 func (k *KeystrokeFilterDomain) Filter(keystrokes []byte) ([]byte, bool) {
-	input := append(k.pending, keystrokes...)
+	input := slices.Concat(k.pending, keystrokes)
 	k.pending = nil
 	forward := make([]byte, 0, len(input))
 	for position := 0; position < len(input); {

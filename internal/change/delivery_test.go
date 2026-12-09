@@ -91,7 +91,7 @@ func TestRegister_ServesChangeService(t *testing.T) {
 		_, err := client.ListChanges(ctx, connect.NewRequest(&changev1.ListChangesRequest{Project: "nobody", WorktreeId: "wt-1"}))
 
 		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
-		assert.Equal(t, "project not found", err.(*connect.Error).Message())
+		assert.Equal(t, "project not found", connectMessage(t, err))
 	})
 	t.Run("open a file answers its sections with words", func(t *testing.T) {
 		response, err := client.GetFileChange(ctx, connect.NewRequest(&changev1.GetFileChangeRequest{
@@ -118,7 +118,7 @@ func TestRegister_ServesChangeService(t *testing.T) {
 		_, err := client.GetFileChange(ctx, connect.NewRequest(&changev1.GetFileChangeRequest{Project: "alpha", WorktreeId: "wt-1", Path: "other.txt"}))
 
 		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
-		assert.Equal(t, "file not changed", err.(*connect.Error).Message())
+		assert.Equal(t, "file not changed", connectMessage(t, err))
 	})
 	t.Run("unchanged lines answer both numbers", func(t *testing.T) {
 		response, err := client.GetUnchangedLines(ctx, connect.NewRequest(&changev1.GetUnchangedLinesRequest{
@@ -138,7 +138,7 @@ func TestRegister_ServesChangeService(t *testing.T) {
 		}))
 
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-		assert.Equal(t, "line range is not valid", err.(*connect.Error).Message())
+		assert.Equal(t, "line range is not valid", connectMessage(t, err))
 	})
 	t.Run("mark and unmark answer empty successes", func(t *testing.T) {
 		_, markErr := client.MarkViewed(ctx, connect.NewRequest(&changev1.MarkViewedRequest{Project: "alpha", WorktreeId: "wt-1", Path: "login.go"}))
@@ -153,7 +153,7 @@ func TestRegister_ServesChangeService(t *testing.T) {
 
 		for _, err := range []error{markErr, unmarkErr} {
 			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-			assert.Equal(t, "path is not inside the worktree", err.(*connect.Error).Message())
+			assert.Equal(t, "path is not inside the worktree", connectMessage(t, err))
 		}
 	})
 }
@@ -229,4 +229,12 @@ func TestHandler_AnAgentLooksOnlyAtWorktreesOfItsAgentSubtree(t *testing.T) {
 			assert.Equal(t, connect.CodeNotFound, connect.CodeOf(reached), "a Sub-agent's worktree reaches the use case")
 		})
 	}
+}
+
+// connectMessage is the message of the Connect error err is, or wraps.
+func connectMessage(t *testing.T, err error) string {
+	t.Helper()
+	var connectError *connect.Error
+	require.ErrorAs(t, err, &connectError)
+	return connectError.Message()
 }

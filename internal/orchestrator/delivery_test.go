@@ -115,7 +115,7 @@ func TestHandler_EveryCallNeedsAValidAgentToken(t *testing.T) {
 
 				require.Error(t, err)
 				assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-				assert.Equal(t, "agent token is missing or invalid", err.(*connect.Error).Message())
+				assert.Equal(t, "agent token is missing or invalid", connectMessage(t, err))
 			})
 		}
 	}
@@ -158,7 +158,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		_, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{Name: "Boss", Role: "manager", TaskPrompt: "t"}))
 
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-		assert.Equal(t, "role must be one of architect, coder, reviewer, tester, researcher", err.(*connect.Error).Message())
+		assert.Equal(t, "role must be one of architect, coder, reviewer, tester, researcher", connectMessage(t, err))
 	})
 	t.Run("list", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
@@ -236,4 +236,12 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(sendErr))
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(reportErr))
 	})
+}
+
+// connectMessage is the message of the Connect error err is, or wraps.
+func connectMessage(t *testing.T, err error) string {
+	t.Helper()
+	var connectError *connect.Error
+	require.ErrorAs(t, err, &connectError)
+	return connectError.Message()
 }

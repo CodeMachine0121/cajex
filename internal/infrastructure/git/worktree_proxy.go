@@ -47,7 +47,7 @@ func (p *WorktreeProxy) capture(ctx context.Context, dir, stdin string, argument
 
 // captureWithEnvironment is capture with extra environment settings added to the daemon's own.
 func (p *WorktreeProxy) captureWithEnvironment(ctx context.Context, dir, stdin string, environment []string, arguments ...string) (string, string, error) {
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, arguments...)...)
+	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, arguments...)...) // #nosec G204 -- fixed git binary, arguments passed without a shell
 	// Failures are told apart by git's English messages, so never let a translation change them.
 	command.Env = append(append(os.Environ(), "LC_ALL=C"), environment...)
 	var output, failure bytes.Buffer
@@ -145,7 +145,7 @@ func (p *WorktreeProxy) ReadExcludeList(ctx context.Context, repositoryPath stri
 	if err != nil {
 		return "", err
 	}
-	content, err := os.ReadFile(excludePath)
+	content, err := os.ReadFile(excludePath) // #nosec G304 -- the exclude path comes from git rev-parse for a registered repository
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -158,10 +158,10 @@ func (p *WorktreeProxy) WriteExcludeList(ctx context.Context, repositoryPath, co
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(excludePath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(excludePath), 0o755); err != nil { // #nosec G301 -- .git/info inside the repository keeps the permissions git itself gives it
 		return err
 	}
-	return os.WriteFile(excludePath, []byte(content), 0o644)
+	return os.WriteFile(excludePath, []byte(content), 0o644) // #nosec G306 -- .git/info/exclude keeps the permissions git itself gives it; it holds no secret
 }
 
 func (p *WorktreeProxy) excludePath(ctx context.Context, repositoryPath string) (string, error) {

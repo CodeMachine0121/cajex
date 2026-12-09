@@ -19,7 +19,7 @@ type fileStampVo struct {
 func stampOf(info os.FileInfo) fileStampVo {
 	stamp := fileStampVo{size: info.Size(), modTime: info.ModTime().UnixNano()}
 	if system, ok := info.Sys().(*syscall.Stat_t); ok {
-		stamp.inode = uint64(system.Ino)
+		stamp.inode = system.Ino
 	}
 	return stamp
 }

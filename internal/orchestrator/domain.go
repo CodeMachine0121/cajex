@@ -22,7 +22,7 @@ const (
 	// TokenLifetime is how long an Agent Token stays valid after it is issued.
 	TokenLifetime = 7 * 24 * time.Hour
 	// EnvironmentToken and EnvironmentHome are the settings every agent receives.
-	EnvironmentToken = "CAJEX_AGENT_TOKEN"
+	EnvironmentToken = "CAJEX_AGENT_TOKEN" // #nosec G101 -- the name of an environment variable, not a credential
 	EnvironmentHome  = "CAJEX_HOME"
 	// BridgeName is the name of the MCP tool server agents load.
 	BridgeName = "cajex-orchestrator"

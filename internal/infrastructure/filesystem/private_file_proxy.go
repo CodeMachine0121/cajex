@@ -55,7 +55,7 @@ func (p *PrivateFileProxy) WriteFile(path string, content []byte) error {
 // ReadOrCreateSecret returns the secret kept at path; when there is none, 32 random bytes are created and kept.
 // An existing file is tightened to owner-only.
 func (p *PrivateFileProxy) ReadOrCreateSecret(path string) ([]byte, error) {
-	content, err := os.ReadFile(path)
+	content, err := os.ReadFile(path) // #nosec G304 -- the secret path is derived from the daemon home, not from a request
 	if errors.Is(err, os.ErrNotExist) {
 		secret := make([]byte, secretBytes)
 		if _, err := rand.Read(secret); err != nil {

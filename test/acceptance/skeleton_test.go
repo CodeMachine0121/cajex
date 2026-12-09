@@ -164,7 +164,7 @@ func TestSkeleton_US05_OneDaemonPerHome(t *testing.T) {
 		// Hold an unfinished request open: headers promise a body that never arrives.
 		held, err := net.Dial("unix", first.SocketPath)
 		require.NoError(t, err)
-		defer held.Close()
+		defer func() { _ = held.Close() }()
 		_, err = held.Write([]byte("POST /cajex.health.v1.HealthService/Check HTTP/1.1\r\n" +
 			"Host: cajex\r\nContent-Type: application/proto\r\nContent-Length: 10\r\n\r\n"))
 		require.NoError(t, err)

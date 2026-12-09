@@ -243,7 +243,7 @@ func (r *agentRig) watch(t *testing.T, id string) *agentWatcher {
 			w.mu.Unlock()
 			return
 		}
-		defer stream.Close()
+		defer func() { _ = stream.Close() }()
 		for stream.Receive() {
 			w.mu.Lock()
 			w.buf = append(w.buf, stream.Msg().Data...)

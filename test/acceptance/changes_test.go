@@ -908,8 +908,8 @@ func chNewNumbers(lines []*changev1.DiffLine) []int32 {
 func chLargeFiles(extra bool) (before, after string) {
 	var b, a strings.Builder
 	for i := 1; i <= 2500; i++ {
-		b.WriteString(fmt.Sprintf("h%04d old\n", i))
-		a.WriteString(fmt.Sprintf("h%04d new\n", i))
+		fmt.Fprintf(&b, "h%04d old\n", i)
+		fmt.Fprintf(&a, "h%04d new\n", i)
 	}
 	if extra {
 		a.WriteString("one more\n")

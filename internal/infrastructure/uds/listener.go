@@ -35,7 +35,7 @@ func Listen(socketPath, lockPath string) (*Listener, error) {
 	if len(socketPath) > maxSocketPathLength {
 		return nil, fmt.Errorf("socket path is too long (%d bytes, limit %d): %s", len(socketPath), maxSocketPathLength, socketPath)
 	}
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- the lock path is derived from the daemon home, not from a request
 	if err != nil {
 		return nil, fmt.Errorf("open lock file: %w", err)
 	}

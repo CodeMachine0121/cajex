@@ -21,7 +21,7 @@ func NewRepositoryProxy() *RepositoryProxy {
 
 // TopLevel returns the top folder of the repository containing path, links resolved.
 func (p *RepositoryProxy) TopLevel(ctx context.Context, path string) (string, error) {
-	output, err := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--show-toplevel").Output()
+	output, err := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--show-toplevel").Output() // #nosec G204 -- fixed git binary, arguments passed without a shell
 	if err != nil {
 		var exitError *exec.ExitError
 		if errors.As(err, &exitError) {
@@ -38,7 +38,7 @@ func (p *RepositoryProxy) TopLevel(ctx context.Context, path string) (string, er
 
 // CurrentBranch returns the branch checked out at path; a detached HEAD has none.
 func (p *RepositoryProxy) CurrentBranch(ctx context.Context, path string) (string, error) {
-	output, err := exec.CommandContext(ctx, "git", "-C", path, "symbolic-ref", "--short", "-q", "HEAD").Output()
+	output, err := exec.CommandContext(ctx, "git", "-C", path, "symbolic-ref", "--short", "-q", "HEAD").Output() // #nosec G204 -- fixed git binary, arguments passed without a shell
 	if err != nil {
 		var exitError *exec.ExitError
 		if errors.As(err, &exitError) && exitError.ExitCode() == 1 {

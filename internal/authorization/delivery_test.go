@@ -107,7 +107,7 @@ func requireDeveloperOnly(t *testing.T, err error) {
 	t.Helper()
 	require.Error(t, err)
 	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-	assert.Equal(t, "this action is for the Developer only", err.(*connect.Error).Message())
+	assert.Equal(t, "this action is for the Developer only", connectMessage(t, err))
 }
 
 func TestCallerGuard(t *testing.T) {
@@ -281,7 +281,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-		assert.Equal(t, "agent token is missing or invalid", err.(*connect.Error).Message())
+		assert.Equal(t, "agent token is missing or invalid", connectMessage(t, err))
 		rig.notReached(t)
 	})
 	t.Run("a token from the Developer's terminal acts for its agent", func(t *testing.T) {
@@ -419,4 +419,12 @@ func TestReachFromContext(t *testing.T) {
 		_, err = RequireMergeInReach(ctx, "wt")
 		assert.ErrorIs(t, err, ErrOutsideReach)
 	})
+}
+
+// connectMessage is the message of the Connect error err is, or wraps.
+func connectMessage(t *testing.T, err error) string {
+	t.Helper()
+	var connectError *connect.Error
+	require.ErrorAs(t, err, &connectError)
+	return connectError.Message()
 }

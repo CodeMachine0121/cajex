@@ -242,7 +242,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot create home %s: %v\n", home.Directory(), err)
 		return 1
 	}
-	if err := os.Chmod(home.Directory(), 0o700); err != nil {
+	if err := os.Chmod(home.Directory(), 0o700); err != nil { // #nosec G302 -- a directory needs the execute bit; 0700 is owner-only
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot restrict home %s: %v\n", home.Directory(), err)
 		return 1
 	}
