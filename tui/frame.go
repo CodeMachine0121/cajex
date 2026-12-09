@@ -128,6 +128,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handlePaste(msg)
 	case tea.MouseClickMsg:
 		return m, m.handleClick(msg)
+	case tea.MouseWheelMsg:
+		return m, m.handleWheel(msg)
 	case tickMsg:
 		m.tickPending = false
 		return m, m.refresh()
@@ -335,6 +337,18 @@ func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
 		column += width + len(pageTabGap)
 	}
 	return nil
+}
+
+// handleWheel hands a wheel turn over the page to the page, in the page's own cells. The wheel does nothing over the top
+// bar and the bottom line, while an overlay is open, or while the Daemon is away.
+func (m *Model) handleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
+	page, scrolls := m.page().(IMouseWheel)
+	pageHeight := max(m.height-chromeHeight, 1)
+	if !scrolls || m.overlay != overlayNone || m.focus() == FocusAway || wheel.Y < topBarHeight || wheel.Y >= topBarHeight+pageHeight {
+		return nil
+	}
+	wheel.Y -= topBarHeight
+	return page.HandleWheel(wheel)
 }
 
 func (m *Model) switchPage(index int, target PageTargetVo) tea.Cmd {

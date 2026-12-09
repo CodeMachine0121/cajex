@@ -40,6 +40,17 @@ func (c *ReviewCursorDomain) Move(rows []ReviewRowVo, delta, viewHeight int) {
 	c.top = max(min(c.top, c.index), c.index-viewHeight+1, 0)
 }
 
+// Scroll moves the view by delta rows, never past the first or the last row, and keeps the Current Line on screen by
+// taking it along when it would leave the view: what the mouse wheel does.
+func (c *ReviewCursorDomain) Scroll(rows []ReviewRowVo, delta, viewHeight int) {
+	viewHeight = max(viewHeight, 1)
+	c.top = max(min(c.top+delta, len(rows)-viewHeight), 0)
+	c.index = max(min(c.index, c.top+viewHeight-1, len(rows)-1), c.top, 0)
+	if len(rows) == 0 {
+		c.index = 0
+	}
+}
+
 // Page moves by half a view.
 func (c *ReviewCursorDomain) Page(rows []ReviewRowVo, delta, viewHeight int) {
 	c.Move(rows, delta*max(viewHeight/2, 1), viewHeight)

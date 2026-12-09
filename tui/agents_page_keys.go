@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -121,9 +122,37 @@ func (p *AgentsPage) enter() tea.Cmd {
 	}
 	p.typingID = agent.AgentID
 	if stream := p.streams[agent.AgentID]; stream != nil {
+		stream.screen.ScrollToBottom()
 		stream.screen.SetSink(p.sendInput(agent.AgentID))
 	}
 	return nil
+}
+
+// HandleWheel scrolls the tile under the pointer, or hands the wheel to its agent when the agent's program takes the
+// mouse or is on its alternate screen. The focus stays where it is.
+func (p *AgentsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
+	index := slices.IndexFunc(p.lastLayout.Tiles, func(tile TileVo) bool { return tile.Rect.Contains(wheel.X, wheel.Y) })
+	if index < 0 {
+		return nil
+	}
+	tile := p.lastLayout.Tiles[index]
+	stream := p.streams[tile.AgentID]
+	if stream == nil {
+		return nil
+	}
+	// The screen sits inside the tile's border.
+	inside := RectVo{X: tile.Rect.X + 1, Y: tile.Rect.Y + 1, Width: max(tile.Rect.Width-2, 1), Height: max(tile.Rect.Height-2, 1)}.Inside(wheel.X, wheel.Y)
+	wheel.X, wheel.Y = inside.Column, inside.Row
+	input := stream.screen.Wheel(wheel)
+	agent, _ := p.agentByID(tile.AgentID)
+	if len(input) == 0 || agent.Status == AgentStatusExited || agent.Status == AgentStatusQueued {
+		return nil
+	}
+	send := p.sendInput(tile.AgentID)
+	return func() tea.Msg {
+		send(input)
+		return nil
+	}
 }
 
 // zoom makes the focused tile fill the page, or restores the layout.

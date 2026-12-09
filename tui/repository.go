@@ -115,6 +115,12 @@ type ITextCursor interface {
 	TextCursor() (CursorPositionVo, bool)
 }
 
+// IMouseWheel is implemented by a page that scrolls with the mouse wheel.
+type IMouseWheel interface {
+	// HandleWheel handles a turn of the wheel at a cell of the page, counted from the page's top left corner.
+	HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd
+}
+
 // HintPolicyVo is how a page wants the global hints (ctrl+p projects · …) after its own on the bottom line.
 type HintPolicyVo int
 
