@@ -92,7 +92,7 @@ func (s KeyScopeDomain) pageKeysHint() KeyHintVo {
 // IsLeaveKey is true for ctrl+g and ctrl+] in every encoding Bubble Tea decodes them from (the plain control byte, the
 // kitty keyboard protocol and modifyOtherKeys), ignoring the lock modifiers.
 func (KeyScopeDomain) IsLeaveKey(key tea.KeyPressMsg) bool {
-	return (key.Code == 'g' || key.Code == ']') && key.Mod&^(tea.ModCapsLock|tea.ModNumLock|tea.ModScrollLock) == tea.ModCtrl
+	return (key.Code == 'g' || key.Code == ']') && key.Mod&^lockModifiers == tea.ModCtrl
 }
 
 // Resolve maps the focus and the key to its target.
