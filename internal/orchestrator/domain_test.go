@@ -188,9 +188,11 @@ func TestNewSpawnSettingsDomain(t *testing.T) {
 func TestNewSpawnPlanDomain(t *testing.T) {
 	root := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 0}
 	tests := []struct {
-		name          string
-		dto           SpawnAgentDto
-		expectedError error
+		name              string
+		dto               SpawnAgentDto
+		expectedWorkspace AgentWorkspace
+		expectedShareWith string
+		expectedError     error
 	}{
 		{name: "Success", dto: SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login"}},
 		{name: "Success: surrounding spaces are trimmed", dto: SpawnAgentDto{Name: " Worker ", Role: " coder ", TaskPrompt: " add login "}},
@@ -200,12 +202,26 @@ func TestNewSpawnPlanDomain(t *testing.T) {
 		{name: "Fail: empty task", dto: SpawnAgentDto{Name: "Worker", Role: "coder"}, expectedError: ErrTaskRequired},
 		{name: "Fail: name is checked before role and task", dto: SpawnAgentDto{Role: "manager"}, expectedError: ErrNameRequired},
 		{name: "Fail: role is checked before task", dto: SpawnAgentDto{Name: "Worker", Role: "manager"}, expectedError: ErrRoleUnknown},
+		{name: "Success: no workspace means a new worktree", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t"}, expectedWorkspace: AgentWorkspaceNewWorktree},
+		{name: "Success: a new worktree from a named base branch", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "new_worktree", BaseBranch: "develop"}, expectedWorkspace: AgentWorkspaceNewWorktree},
+		{name: "Success: a shared worktree names the agent to share with", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: " shared_worktree ", ShareWithAgentID: " h1 "}, expectedWorkspace: AgentWorkspaceSharedWorktree, expectedShareWith: "h1"},
+		{name: "Success: the project folder", dto: SpawnAgentDto{Name: "W", Role: "researcher", TaskPrompt: "t", Workspace: "project_folder"}, expectedWorkspace: AgentWorkspaceProjectFolder},
+		{name: "Fail: unknown workspace", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "sandbox"}, expectedError: ErrWorkspaceUnknown},
+		{name: "Fail: a shared worktree without an agent to share with", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "shared_worktree", ShareWithAgentID: " "}, expectedError: ErrShareTargetRequired},
+		{name: "Fail: an agent to share with outside a shared worktree", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "project_folder", ShareWithAgentID: "h1"}, expectedError: ErrShareTargetUnexpected},
+		{name: "Fail: an agent to share with and no workspace", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", ShareWithAgentID: "h1"}, expectedError: ErrShareTargetUnexpected},
+		{name: "Fail: a base branch for the project folder", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "project_folder", BaseBranch: "develop"}, expectedError: ErrBaseBranchUnexpected},
+		{name: "Fail: a base branch for a shared worktree", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "shared_worktree", ShareWithAgentID: "h1", BaseBranch: "develop"}, expectedError: ErrBaseBranchUnexpected},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewSpawnPlanDomain(tt.dto, root)
+			plan, err := NewSpawnPlanDomain(tt.dto, root)
 
 			assert.ErrorIs(t, err, tt.expectedError)
+			if tt.expectedWorkspace != "" {
+				assert.Equal(t, tt.expectedWorkspace, plan.Workspace())
+				assert.Equal(t, tt.expectedShareWith, plan.ShareWithAgentID())
+			}
 		})
 	}
 }

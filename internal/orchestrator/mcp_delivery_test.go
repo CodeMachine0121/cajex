@@ -65,9 +65,55 @@ func TestNewToolServer(t *testing.T) {
 		require.False(t, result.IsError)
 		assert.Equal(t, map[string]any{
 			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
-			"worktree_path": "/repo/.worktrees/wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
+			"working_directory": "/repo/.worktrees/wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
 			"status": "", "queue_position": float64(0),
 		}, result.StructuredContent)
+	})
+	t.Run("spawn passes the workspace choice: a project-folder agent has no branch", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool { return dto.WorkingDirectory == "/repo" })).
+			Return(agent.AgentDto{ID: "a2", Name: "Reader", Role: "researcher", ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo"}, nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
+			"name": "Reader", "role": "researcher", "task_prompt": "read", "workspace": "project_folder",
+		}})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError, "%v", result.Content)
+		output := result.StructuredContent.(map[string]any)
+		assert.Equal(t, "", output["branch"])
+		assert.Equal(t, "/repo", output["working_directory"])
+	})
+	t.Run("spawn passes the agent to share with", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", Branch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{ID: "a2", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
+		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
+			"name": "Pair", "role": "tester", "task_prompt": "test it", "workspace": "shared_worktree", "share_with_agent_id": "h1",
+		}})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError, "%v", result.Content)
+		assert.Equal(t, "cajex/h1", result.StructuredContent.(map[string]any)["branch"])
+	})
+	t.Run("spawn reports a refused workspace as a tool error", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
+			"name": "W", "role": "coder", "task_prompt": "t", "workspace": "sandbox",
+		}})
+
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "workspace must be one of")
 	})
 	t.Run("spawn tells a queued agent its place in line", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

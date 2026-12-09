@@ -21,7 +21,9 @@ import (
 
 const orchestratorUsage = `usage: cajex orchestrator <spawn|list|send|report> [flags]
 
-  spawn --name <name> --role <role> --task <task> [--base <branch>]   spawn a Sub-agent
+  spawn --name <name> --role <role> --task <task>                    spawn a Sub-agent
+        [--workspace new_worktree|shared_worktree|project_folder]
+        [--base <branch>] [--share-with <agent-id>]
   list                                                                list the agents of your project
   send <agent-id> <body>                                              send a message to an agent
   report <summary>                                                    report your finished task to your parent
@@ -84,14 +86,16 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	subCommand := args[0]
 	flags := flag.NewFlagSet("cajex orchestrator "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
-	var name, role, task, base *string
+	var name, role, task, base, workspace, shareWith *string
 	wantedPositionals := 0
 	switch subCommand {
 	case "spawn":
 		name = flags.String("name", "", "name of the new agent")
 		role = flags.String("role", "", "architect, coder, reviewer, tester or researcher")
 		task = flags.String("task", "", "the task the new agent starts with")
-		base = flags.String("base", "", "base branch (default: your own branch)")
+		workspace = flags.String("workspace", "", "new_worktree (default), shared_worktree or project_folder")
+		base = flags.String("base", "", "base branch of a new worktree (default: your own branch)")
+		shareWith = flags.String("share-with", "", "agent whose worktree a shared_worktree agent joins")
 	case "list":
 	case "send":
 		wantedPositionals = 2
@@ -119,11 +123,11 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	case "spawn":
 		var response *connect.Response[orchestratorv1.SpawnAgentResponse]
 		response, callErr = session.client.SpawnAgent(ctx, authorize(session, &orchestratorv1.SpawnAgentRequest{
-			Name: *name, Role: *role, TaskPrompt: *task, BaseBranch: *base,
+			Name: *name, Role: *role, TaskPrompt: *task, Workspace: *workspace, BaseBranch: *base, ShareWithAgentId: *shareWith,
 		}))
 		if callErr == nil {
 			spawned := response.Msg.GetAgent()
-			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\n", spawned.GetAgentId(), spawned.GetBranch(), spawned.GetWorkingDirectory())
+			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\n", spawned.GetAgentId(), dash(spawned.GetBranch()), spawned.GetWorkingDirectory())
 		}
 	case "list":
 		var response *connect.Response[orchestratorv1.ListAgentsResponse]

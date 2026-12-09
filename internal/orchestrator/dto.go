@@ -11,8 +11,13 @@ type SpawnAgentDto struct {
 	Name       string
 	Role       string
 	TaskPrompt string
-	// BaseBranch may be empty: the caller's branch, else the repository's current branch is used.
+	// Workspace is new_worktree (also when empty), shared_worktree or project_folder.
+	Workspace string
+	// BaseBranch is only for a new worktree and may be empty: the caller's branch, else the repository's current branch
+	// is used.
 	BaseBranch string
+	// ShareWithAgentID is only for a shared worktree: the agent of the same project whose worktree the Sub-agent joins.
+	ShareWithAgentID string
 }
 
 // TeamAgentDto is an agent of the caller's project as the team sees it.
@@ -23,7 +28,7 @@ type TeamAgentDto struct {
 	Status        string
 	ParentAgentID string
 	SpawnDepth    int
-	// Branch and BaseBranch are empty unless the agent was spawned.
+	// Branch and BaseBranch are empty unless the agent was spawned into a worktree (its own or a shared one).
 	Branch           string
 	BaseBranch       string
 	WorkingDirectory string

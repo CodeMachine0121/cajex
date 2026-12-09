@@ -19,7 +19,7 @@ type IMessageRepository interface {
 	ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error)
 }
 
-// IAgentWorktreeRepository stores which worktree each spawned agent works in.
+// IAgentWorktreeRepository stores which worktree each spawned agent works in; several agents may share one.
 type IAgentWorktreeRepository interface {
 	Create(ctx context.Context, record *AgentWorktree) error
 	// FindByAgentID returns ErrAgentWorktreeNotFound for an agent that was not spawned.
@@ -46,6 +46,9 @@ type IProjectReader interface {
 type IWorktreeManager interface {
 	Create(ctx context.Context, dto worktree.CreateWorktreeDto) (worktree.WorktreeDto, error)
 	Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error
+	// List returns the worktrees made for the repository.
+	List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error)
+	// DiffStats returns worktree.ErrWorktreeNotFound for a worktree that was removed or forgotten.
 	DiffStats(ctx context.Context, worktreeID string) (worktree.DiffStatsDto, error)
 }
 

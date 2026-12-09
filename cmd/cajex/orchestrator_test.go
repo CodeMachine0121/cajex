@@ -295,3 +295,55 @@ func TestRunMcp(t *testing.T) {
 		}
 	})
 }
+
+func TestRunOrchestrator_SpawnChoosesTheWorkspace(t *testing.T) {
+	rig := newTeamRig(t)
+	root := rig.tokenOf(rig.rootAgentID, 0)
+	spawned := rig.orchestrate(t, root, "spawn", "--name", "Worker", "--role", "coder", "--task", "add login")
+	require.Equal(t, 0, spawned.code, spawned.stderr)
+	workerFields := strings.Split(strings.TrimSpace(spawned.stdout), "\t")
+	require.Len(t, workerFields, 3)
+
+	tests := []struct {
+		name           string
+		args           []string
+		expectedBranch string
+		expectedFolder string
+		expectedCode   int
+		expectedText   string
+	}{
+		{
+			name:           "a shared worktree joins the other agent's folder and branch",
+			args:           []string{"--name", "Pair", "--role", "tester", "--task", "test it", "--workspace", "shared_worktree", "--share-with", workerFields[0]},
+			expectedBranch: "cajex/worker", expectedFolder: workerFields[2],
+		},
+		{
+			name:           "the project folder has no branch of its own",
+			args:           []string{"--name", "Reader", "--role", "researcher", "--task", "read", "--workspace", "project_folder"},
+			expectedBranch: "-",
+		},
+		{
+			name:         "an unknown workspace is refused",
+			args:         []string{"--name", "W", "--role", "coder", "--task", "t", "--workspace", "sandbox"},
+			expectedCode: 1, expectedText: "workspace must be one of new_worktree, shared_worktree, project_folder",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := rig.orchestrate(t, root, append([]string{"spawn"}, tt.args...)...)
+
+			require.Equal(t, tt.expectedCode, result.code, result.stderr)
+			if tt.expectedCode != 0 {
+				assert.Contains(t, result.stderr, tt.expectedText)
+				return
+			}
+			fields := strings.Split(strings.TrimSpace(result.stdout), "\t")
+			require.Len(t, fields, 3)
+			assert.Equal(t, tt.expectedBranch, fields[1])
+			assert.DirExists(t, fields[2])
+			if tt.expectedFolder != "" {
+				assert.Equal(t, tt.expectedFolder, fields[2])
+			}
+		})
+	}
+}

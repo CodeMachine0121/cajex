@@ -52,6 +52,11 @@ var (
 	ErrSecretTooShort        = domainerror.New(domainerror.InvalidArgument, "agent token secret is too short")
 	ErrSpawnDepthLimit       = domainerror.New(domainerror.ResourceExhausted, "spawn depth limit reached")
 	ErrMessageRateLimit      = domainerror.New(domainerror.ResourceExhausted, "message rate limit reached")
+	ErrWorkspaceUnknown      = domainerror.New(domainerror.InvalidArgument, "workspace must be one of new_worktree, shared_worktree, project_folder")
+	ErrShareTargetRequired   = domainerror.New(domainerror.InvalidArgument, "share_with_agent_id is required for workspace shared_worktree")
+	ErrShareTargetUnexpected = domainerror.New(domainerror.InvalidArgument, "share_with_agent_id is only for workspace shared_worktree")
+	ErrBaseBranchUnexpected  = domainerror.New(domainerror.InvalidArgument, "base_branch is only for workspace new_worktree")
+	ErrNoWorktreeToShare     = domainerror.New(domainerror.FailedPrecondition, "that agent works in no worktree; use workspace new_worktree or project_folder")
 )
 
 // AgentTokenClaimsVo is what a verified Agent Token says: whose agent it is and until when it counts.
@@ -146,6 +151,31 @@ func (r AgentRole) IsKnown() bool {
 	}
 }
 
+// AgentWorkspace is where a Sub-agent works. The caller chooses; nothing forces a worktree.
+type AgentWorkspace string
+
+const (
+	// AgentWorkspaceNewWorktree cuts a worktree and branch of its own for the Sub-agent: isolated work, mergeable on its own.
+	AgentWorkspaceNewWorktree AgentWorkspace = "new_worktree"
+	// AgentWorkspaceSharedWorktree puts the Sub-agent in the worktree another agent of the project works in.
+	AgentWorkspaceSharedWorktree AgentWorkspace = "shared_worktree"
+	// AgentWorkspaceProjectFolder puts the Sub-agent in the project folder itself, on whatever branch is checked out there.
+	AgentWorkspaceProjectFolder AgentWorkspace = "project_folder"
+)
+
+// NewAgentWorkspace trims the choice; an empty choice is a new worktree, anything unknown is refused.
+func NewAgentWorkspace(choice string) (AgentWorkspace, error) {
+	workspace := AgentWorkspace(strings.TrimSpace(choice))
+	switch workspace {
+	case "":
+		return AgentWorkspaceNewWorktree, nil
+	case AgentWorkspaceNewWorktree, AgentWorkspaceSharedWorktree, AgentWorkspaceProjectFolder:
+		return workspace, nil
+	default:
+		return "", ErrWorkspaceUnknown
+	}
+}
+
 // SpawnSettingsDomain says which program spawned agents run and with which extra options.
 type SpawnSettingsDomain struct {
 	program   string
@@ -181,14 +211,17 @@ func (s SpawnSettingsDomain) Arguments() []string {
 
 // SpawnPlanDomain is a validated request to spawn a Sub-agent for a caller.
 type SpawnPlanDomain struct {
-	name       string
-	role       AgentRole
-	task       string
-	baseBranch string
-	caller     AgentTokenClaimsVo
+	name             string
+	role             AgentRole
+	task             string
+	workspace        AgentWorkspace
+	baseBranch       string
+	shareWithAgentID string
+	caller           AgentTokenClaimsVo
 }
 
-// NewSpawnPlanDomain trims and validates the request: name, then role, then task.
+// NewSpawnPlanDomain trims and validates the request: name, then role, then task, then the workspace and the options
+// that belong to it (a base branch only for a new worktree, an agent to share with only for a shared worktree).
 func NewSpawnPlanDomain(dto SpawnAgentDto, caller AgentTokenClaimsVo) (SpawnPlanDomain, error) {
 	name := strings.TrimSpace(dto.Name)
 	if name == "" {
@@ -202,8 +235,30 @@ func NewSpawnPlanDomain(dto SpawnAgentDto, caller AgentTokenClaimsVo) (SpawnPlan
 	if task == "" {
 		return SpawnPlanDomain{}, ErrTaskRequired
 	}
-	return SpawnPlanDomain{name: name, role: role, task: task, baseBranch: strings.TrimSpace(dto.BaseBranch), caller: caller}, nil
+	workspace, err := NewAgentWorkspace(dto.Workspace)
+	if err != nil {
+		return SpawnPlanDomain{}, err
+	}
+	baseBranch, shareWithAgentID := strings.TrimSpace(dto.BaseBranch), strings.TrimSpace(dto.ShareWithAgentID)
+	if baseBranch != "" && workspace != AgentWorkspaceNewWorktree {
+		return SpawnPlanDomain{}, ErrBaseBranchUnexpected
+	}
+	if shareWithAgentID == "" && workspace == AgentWorkspaceSharedWorktree {
+		return SpawnPlanDomain{}, ErrShareTargetRequired
+	}
+	if shareWithAgentID != "" && workspace != AgentWorkspaceSharedWorktree {
+		return SpawnPlanDomain{}, ErrShareTargetUnexpected
+	}
+	return SpawnPlanDomain{
+		name: name, role: role, task: task, workspace: workspace, baseBranch: baseBranch, shareWithAgentID: shareWithAgentID, caller: caller,
+	}, nil
 }
+
+// Workspace is where the Sub-agent works.
+func (p SpawnPlanDomain) Workspace() AgentWorkspace { return p.workspace }
+
+// ShareWithAgentID is the agent whose worktree a shared-worktree Sub-agent joins; empty for the other workspaces.
+func (p SpawnPlanDomain) ShareWithAgentID() string { return p.shareWithAgentID }
 
 // BaseBranch is the branch to cut from: the requested one, else the caller's own, else empty (the repository's
 // current branch).
@@ -214,19 +269,19 @@ func (p SpawnPlanDomain) BaseBranch(callerBranch string) string {
 	return callerBranch
 }
 
-// WorktreeRequest is the worktree the Sub-agent works in.
+// WorktreeRequest is the worktree to cut for a new-worktree Sub-agent.
 func (p SpawnPlanDomain) WorktreeRequest(repositoryPath, callerBranch string) worktree.CreateWorktreeDto {
 	return worktree.CreateWorktreeDto{RepositoryPath: repositoryPath, OwnerName: p.name, BaseBranch: p.BaseBranch(callerBranch)}
 }
 
-// AgentRequest is the Sub-agent to start in its worktree: the spawn program with the Developer's options, then the
+// AgentRequest is the Sub-agent to start in its folder: the spawn program with the Developer's options, then the
 // task as first message, one level deeper than the caller.
-func (p SpawnPlanDomain) AgentRequest(settings SpawnSettingsDomain, checkoutPath string) agent.StartAgentDto {
+func (p SpawnPlanDomain) AgentRequest(settings SpawnSettingsDomain, workingDirectory string) agent.StartAgentDto {
 	return agent.StartAgentDto{
 		ProjectID:        p.caller.ProjectID,
 		Name:             p.name,
 		Role:             string(p.role),
-		WorkingDirectory: checkoutPath,
+		WorkingDirectory: workingDirectory,
 		Command:          settings.Program(),
 		Arguments:        append(settings.Arguments(), p.task),
 		ParentAgentID:    p.caller.AgentID,
@@ -235,7 +290,8 @@ func (p SpawnPlanDomain) AgentRequest(settings SpawnSettingsDomain, checkoutPath
 	}
 }
 
-// TeamMemberDomain is an agent together with the worktree it was spawned into (none for a root agent).
+// TeamMemberDomain is an agent together with the worktree it was spawned into (none for a root agent or an agent
+// spawned into the project folder).
 type TeamMemberDomain struct {
 	member agent.AgentDto
 	link   *AgentWorktree
@@ -336,6 +392,7 @@ type ResultReportDomain struct {
 }
 
 // NewResultReportDomain gathers what the report says; link is nil for an agent that was not spawned into a worktree.
+// The counts are the worktree's, so they include the work of every agent sharing it.
 func NewResultReportDomain(sender agent.AgentDto, link *AgentWorktree, stats worktree.DiffStatsDto, summary string) ResultReportDomain {
 	return ResultReportDomain{sender: sender, link: link, stats: stats, summary: summary}
 }

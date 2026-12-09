@@ -20,7 +20,7 @@ message TeamAgent {
   // Empty for a root agent.
   string parent_agent_id = 5;
   uint32 spawn_depth = 6;
-  // Empty unless the agent was spawned (has a worktree).
+  // Empty unless the agent works in a worktree (its own or one it shares); empty for the project folder.
   string branch = 7;
   string base_branch = 8;
   string working_directory = 9;
@@ -33,7 +33,13 @@ message SpawnAgentRequest {
   string name = 1;
   string role = 2;
   string task_prompt = 3;
+  // Only for workspace "new_worktree"; empty means the caller's branch, else the project folder's current branch.
   string base_branch = 4;
+  // Where the new agent works: "new_worktree" (default when empty) cuts a worktree and branch of its own,
+  // "shared_worktree" joins the worktree of share_with_agent_id, "project_folder" runs in the project folder itself.
+  string workspace = 5;
+  // Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
+  string share_with_agent_id = 6;
 }
 
 message SpawnAgentResponse {
