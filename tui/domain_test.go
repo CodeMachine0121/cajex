@@ -192,3 +192,16 @@ func TestWorkspaceDomain_CanStartAgent(t *testing.T) {
 		assert.NoError(t, workspace.CanToggleProject())
 	})
 }
+
+func TestWorkspaceDomain_WorktreesOfCurrent(t *testing.T) {
+	workspace := NewWorkspaceDomain()
+	projects := []ProjectDto{{ProjectID: "p1", RootPath: "/alpha", Open: true}, {ProjectID: "p2", RootPath: "/beta", Open: true}}
+	worktrees := []WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker"}, {WorktreeID: "wt-2", OwnerName: "docs"}}
+
+	workspace.Apply(WorkspaceSnapshotDto{Projects: projects, RepositoryPath: "/alpha", Worktrees: worktrees})
+	listed := workspace.WorktreesOfCurrent()
+	workspace.SetCurrentProject("p2")
+
+	assert.Equal(t, worktrees, listed, "in the order the Daemon gave them")
+	assert.Empty(t, workspace.WorktreesOfCurrent(), "another project's worktrees are not offered")
+}

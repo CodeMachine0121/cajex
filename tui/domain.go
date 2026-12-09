@@ -128,6 +128,9 @@ func (w *WorkspaceDomain) AgentsOfCurrent() []AgentDto {
 	return agents
 }
 
+// WorktreesOfCurrent lists the current project's worktrees in the order the Daemon gave them.
+func (w *WorkspaceDomain) WorktreesOfCurrent() []WorktreeDto { return w.snapshot.Worktrees }
+
 // Ancestors maps every agent of the current project to the agent that started it.
 func (w *WorkspaceDomain) Ancestors() map[string]string {
 	ancestors := map[string]string{}

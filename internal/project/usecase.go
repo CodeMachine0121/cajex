@@ -17,6 +17,7 @@ type ProjectUseCase struct {
 	repository IProjectRepository
 	proxy      IRepositoryProxy
 	registry   *ProjectContextRegistry
+	listeners  []IProjectCloseListener
 }
 
 // NewProjectUseCase creates the use case; the registry is owned by it alone.
@@ -100,16 +101,38 @@ func (u *ProjectUseCase) Open(ctx context.Context, reference string) (ProjectDto
 	return u.withBranch(ctx, domain.ToDto(&opened)), nil
 }
 
-// Close drops the Project's context; closing a closed Project changes nothing.
+// AddCloseListener tells the listener whenever an open Project is closed; only the composition root calls it.
+func (u *ProjectUseCase) AddCloseListener(listener IProjectCloseListener) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.listeners = append(u.listeners, listener)
+}
+
+// Close drops the Project's context and tells the close listeners; closing a closed Project changes nothing.
 func (u *ProjectUseCase) Close(ctx context.Context, reference string) (ProjectDto, error) {
+	dto, listeners, wasOpen, err := u.closeContext(ctx, reference)
+	if err != nil {
+		return ProjectDto{}, err
+	}
+	// Listeners run after the lock is released: they may take a while and may call back into the use case.
+	if wasOpen {
+		for _, listener := range listeners {
+			listener.ProjectClosed(ctx, dto.ProjectID)
+		}
+	}
+	return dto, nil
+}
+
+func (u *ProjectUseCase) closeContext(ctx context.Context, reference string) (ProjectDto, []IProjectCloseListener, bool, error) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	domain, err := u.resolve(ctx, reference)
 	if err != nil {
-		return ProjectDto{}, err
+		return ProjectDto{}, nil, false, err
 	}
+	_, wasOpen := u.registry.Get(domain.ProjectID)
 	u.registry.Close(domain.ProjectID)
-	return u.withBranch(ctx, domain.ToDto(nil)), nil
+	return u.withBranch(ctx, domain.ToDto(nil)), append([]IProjectCloseListener(nil), u.listeners...), wasOpen, nil
 }
 
 // Unregister forgets a closed Project; the repository on disk is never touched.

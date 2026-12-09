@@ -1,0 +1,649 @@
+package tui
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+)
+
+func ctrl(letter rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: letter, Mod: tea.ModCtrl} }
+
+var (
+	ctrlT     = ctrl('t')
+	ctrlW     = ctrl('w')
+	ctrlLeft  = tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModCtrl}
+	ctrlRight = tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModCtrl}
+)
+
+func mainShell() ShellDto {
+	return ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: "/alpha"}
+}
+
+func workerShell() ShellDto {
+	return ShellDto{ShellID: "sh-2", ProjectID: "p1", Name: "auth-worker", WorktreeID: "w1", WorkingDirectory: "/home/dev/alpha/.worktrees/w1"}
+}
+
+// terminalsHarness is the window on its Terminals page with a recording of what the shells were typed.
+type terminalsHarness struct {
+	harness
+	typed *inputLog
+}
+
+// terminalsWindow opens the window on the Terminals page of project alpha (with one worktree) that already has shells.
+func terminalsWindow(t *testing.T, existing ...ShellDto) terminalsHarness {
+	t.Helper()
+	h := newHarness(t)
+	typed := &inputLog{typed: map[string]string{}}
+	h.shells.On("SendShellInput", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		typed.add(args.String(1), args.Get(2).([]byte))
+	}).Return(nil).Maybe()
+	snapshot := alphaWith()
+	snapshot.Worktrees = []WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", Branch: "cajex/auth", CheckoutPath: "/home/dev/alpha/.worktrees/w1"}}
+	for _, shell := range existing {
+		h.runningStream(shell.ShellID, "")
+	}
+	h.listShells("p1", existing...)
+	h.show(snapshot)
+	h.press("alt+2")
+	return terminalsHarness{harness: h, typed: typed}
+}
+
+// listShells makes the Daemon answer the project's list from now on.
+func (h harness) listShells(projectID string, shells ...ShellDto) {
+	h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool {
+		return call.Method == "ListShells" && (call.Arguments[1] == projectID || call.Arguments[1] == mock.Anything)
+	})
+	h.shells.On("ListShells", mock.Anything, projectID).Return(shells, nil).Maybe()
+}
+
+// runningStream makes the Daemon replay output for a shell and keep the stream open until the window lets go of it.
+func (h harness) runningStream(shellID, output string) {
+	h.shells.On("StreamShellOutput", mock.Anything, shellID, mock.Anything).Run(func(args mock.Arguments) {
+		if output != "" {
+			args.Get(2).(func([]byte))([]byte(output))
+		}
+		<-args.Get(0).(interface{ Done() <-chan struct{} }).Done()
+	}).Return(nil).Maybe()
+}
+
+// exitedStream replays the last output of a shell that exited and ends the stream.
+func (h harness) exitedStream(shellID, output string) {
+	h.shells.On("StreamShellOutput", mock.Anything, shellID, mock.Anything).Run(func(args mock.Arguments) {
+		args.Get(2).(func([]byte))([]byte(output))
+	}).Return(nil).Maybe()
+}
+
+func (h harness) refreshShells() {
+	_, cmd := h.model.Update(workspaceChangedMsg{})
+	settle(h.model, cmd)
+}
+
+func (h harness) tabRow() string { return strings.TrimRight(h.lines()[1], " ") }
+
+func (h harness) pressKeys(keys ...tea.KeyPressMsg) { press(h.model, keys...) }
+
+func (h harness) isTyping() bool {
+	_, typing := h.model.page().Typing()
+	return typing
+}
+
+func TestTerminalsPage_EmptyProject(t *testing.T) {
+	h := terminalsWindow(t)
+
+	assert.Contains(t, h.topBar(), " 2 Terminals ")
+	assert.Contains(t, h.screen(), "No terminals · ctrl+t opens one")
+	assert.Contains(t, h.tabRow(), "+ new terminal")
+	assert.Equal(t, " ctrl+t new · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+	assert.False(t, h.isTyping())
+}
+
+func TestTerminalsPage_OpeningATerminal(t *testing.T) {
+	t.Run("Success: ctrl+t lists the project folder first and enter opens a typing tab there", func(t *testing.T) {
+		h := terminalsWindow(t)
+		h.runningStream("sh-1", "")
+		h.shells.On("OpenShell", mock.Anything, OpenShellDto{ProjectID: "p1", Columns: 158, Rows: 41}).Return(mainShell(), nil).Once()
+
+		h.pressKeys(ctrlT)
+		assert.Contains(t, h.screen(), "New terminal")
+		assert.Contains(t, h.screen(), "project folder  /alpha")
+		assert.Contains(t, h.screen(), "auth-worker     /home/dev/alpha/.worktrees/w1")
+		assert.Equal(t, " enter open · ↑↓ choose · esc cancel · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		h.press("enter")
+
+		assert.Contains(t, h.tabRow(), " main  × ")
+		assert.Contains(t, h.tabRow(), "TYPING · ctrl+g to leave")
+		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"), "the folder ends the tab row: %q", h.tabRow())
+		assert.Equal(t, " Every key goes to main. ctrl+g back to Cajex", h.bottomLine())
+		assert.NotContains(t, h.screen(), "No terminals")
+		assert.Contains(t, h.lines()[2], "▔▔▔▔▔▔▔▔")
+	})
+	t.Run("Success: a worktree row opens a terminal in that worktree", func(t *testing.T) {
+		h := terminalsWindow(t)
+		h.runningStream("sh-2", "")
+		h.shells.On("OpenShell", mock.Anything, OpenShellDto{ProjectID: "p1", WorktreeID: "w1", Columns: 158, Rows: 41}).Return(workerShell(), nil).Once()
+
+		h.pressKeys(ctrlT)
+		h.press("down", "enter")
+
+		assert.Contains(t, h.tabRow(), " auth-worker  × ")
+		assert.Contains(t, h.tabRow(), "~/alpha/.worktrees/w1", "the home folder is shortened")
+	})
+	t.Run("Success: j and k also move in the chooser, esc cancels it", func(t *testing.T) {
+		h := terminalsWindow(t)
+
+		h.pressKeys(ctrlT)
+		h.press("j", "k", "esc")
+
+		assert.NotContains(t, h.screen(), "New terminal")
+		h.shells.AssertNotCalled(t, "OpenShell", mock.Anything, mock.Anything)
+		assert.Contains(t, h.screen(), "No terminals")
+	})
+	t.Run("Success: a project without worktrees offers only the project folder", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWith())
+		h.press("alt+2")
+
+		press(h.model, ctrlT)
+
+		assert.Contains(t, h.screen(), "project folder")
+		assert.NotContains(t, h.screen(), "auth-worker")
+	})
+	t.Run("Fail: the Daemon refuses to open the terminal", func(t *testing.T) {
+		h := terminalsWindow(t)
+		h.shells.On("OpenShell", mock.Anything, mock.Anything).Return(ShellDto{}, errors.New("working directory does not exist")).Once()
+
+		h.pressKeys(ctrlT)
+		h.press("enter")
+
+		assert.Contains(t, h.bottomLine(), "working directory does not exist")
+		assert.Contains(t, h.screen(), "No terminals")
+		assert.False(t, h.isTyping())
+	})
+}
+
+func TestTerminalsPage_ClosedProjectHasNoTerminalsToOpen(t *testing.T) {
+	tests := []struct {
+		name     string
+		snapshot WorkspaceSnapshotDto
+		expected string
+	}{
+		{
+			name:     "Fail: closed project",
+			snapshot: WorkspaceSnapshotDto{RepositoryPath: "/gamma", Projects: []ProjectDto{{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}}},
+			expected: "open the project first",
+		},
+		{name: "Fail: no project at all", snapshot: WorkspaceSnapshotDto{}, expected: "select a project first"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.show(tt.snapshot)
+			h.press("alt+2")
+
+			h.pressKeys(ctrlT)
+
+			assert.Contains(t, h.bottomLine(), tt.expected)
+			assert.NotContains(t, h.screen(), "New terminal")
+		})
+	}
+}
+
+func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
+	t.Run("Success: ctrl+right and ctrl+left move between tabs and stop at the ends", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell(), workerShell())
+		h.press("ctrl+g")
+		assert.Equal(t, " ctrl+t new · ctrl+w close · ctrl+←→ switch tab · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"))
+
+		h.pressKeys(ctrlRight)
+		assert.True(t, strings.HasSuffix(h.tabRow(), "~/alpha/.worktrees/w1"), h.tabRow())
+		h.pressKeys(ctrlRight)
+		assert.True(t, strings.HasSuffix(h.tabRow(), "~/alpha/.worktrees/w1"), "the last tab stays")
+		h.pressKeys(ctrlLeft)
+		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"))
+	})
+	t.Run("Success: ctrl+w closes the current tab and the next one becomes current", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell(), workerShell())
+		h.press("ctrl+g")
+		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(nil).Once()
+
+		h.pressKeys(ctrlW)
+
+		assert.NotContains(t, h.tabRow(), " main ")
+		assert.Contains(t, h.tabRow(), " auth-worker  × ")
+		assert.True(t, strings.HasSuffix(h.tabRow(), "~/alpha/.worktrees/w1"))
+		h.shells.AssertCalled(t, "CloseShell", mock.Anything, "sh-1")
+	})
+	t.Run("Success: closing the last tab leaves the empty page", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+		h.press("ctrl+g")
+		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(nil).Once()
+
+		h.pressKeys(ctrlW)
+
+		assert.Contains(t, h.screen(), "No terminals · ctrl+t opens one")
+		assert.Equal(t, " ctrl+t new · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+	})
+	t.Run("Success: the tab goes at once, before the Daemon has answered, and a stale list does not bring it back", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell(), workerShell())
+		h.press("ctrl+g")
+		_, pending := h.model.Update(ctrlW)
+
+		assert.NotContains(t, h.tabRow(), " main ")
+		assert.Contains(t, h.tabRow(), " auth-worker  × ")
+		_, cmd := h.model.Update(shellsMsg{projectID: "p1", shells: []ShellDto{mainShell(), workerShell()}})
+		settle(h.model, cmd)
+		assert.NotContains(t, h.tabRow(), " main ", "the Daemon's older list still carries the terminal")
+		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(nil).Once()
+		settle(h.model, pending)
+		h.shells.AssertNumberOfCalls(t, "CloseShell", 1)
+	})
+	t.Run("Fail: the Daemon cannot close the terminal, says so, and the tab returns with the next list", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+		h.press("ctrl+g")
+		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(errors.New("shell stuck")).Once()
+
+		h.pressKeys(ctrlW)
+		assert.Contains(t, h.bottomLine(), "shell stuck")
+		h.refreshShells()
+
+		assert.Contains(t, h.tabRow(), " main  × ")
+	})
+	t.Run("Success: ctrl+w and ctrl+right on the empty page do nothing", func(t *testing.T) {
+		h := terminalsWindow(t)
+
+		h.pressKeys(ctrlW, ctrlRight, ctrlLeft)
+		h.press("enter")
+
+		h.shells.AssertNotCalled(t, "CloseShell", mock.Anything, mock.Anything)
+		assert.Contains(t, h.screen(), "No terminals")
+	})
+}
+
+func TestTerminalsPage_Typing(t *testing.T) {
+	t.Run("Success: arriving on the page types into the current shell", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+
+		assert.True(t, h.isTyping())
+		h.typeText("q")
+		h.typeText("pwd")
+
+		assert.Eventually(t, func() bool { return h.typed.of("sh-1") == "qpwd" }, 5*time.Second, 5*time.Millisecond)
+		assert.Contains(t, h.tabRow(), "TYPING · ctrl+g to leave")
+		assert.Equal(t, " Every key goes to main. ctrl+g back to Cajex", h.bottomLine())
+	})
+	t.Run("Success: ctrl+g and ctrl+] leave, enter resumes", func(t *testing.T) {
+		for _, leave := range []string{"ctrl+g", "ctrl+]"} {
+			h := terminalsWindow(t, mainShell())
+
+			h.press(leave)
+			assert.False(t, h.isTyping())
+			assert.NotContains(t, h.tabRow(), "TYPING")
+			h.press("enter")
+
+			assert.True(t, h.isTyping(), leave)
+			assert.Eventually(t, func() bool { return h.typed.of("sh-1") == "" }, time.Second, 5*time.Millisecond, "the leave key never reaches the shell")
+		}
+	})
+	t.Run("Success: ctrl+t after leaving opens the chooser instead of reaching the shell", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+		h.press("ctrl+g")
+
+		h.pressKeys(ctrlT)
+
+		assert.Contains(t, h.screen(), "New terminal")
+		assert.Empty(t, h.typed.of("sh-1"))
+	})
+	t.Run("Success: switching page and coming back types into the current shell again", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+
+		h.press("alt+1")
+		assert.NotContains(t, h.screen(), "main")
+		h.press("alt+2")
+
+		assert.Contains(t, h.tabRow(), " main  × ")
+		assert.True(t, h.isTyping())
+		h.shells.AssertNotCalled(t, "CloseShell", mock.Anything, mock.Anything)
+	})
+	t.Run("Success: pasted text reaches the shell", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+
+		_, cmd := h.model.Update(tea.PasteMsg{Content: "ls -la"})
+		settle(h.model, cmd)
+
+		assert.Eventually(t, func() bool { return strings.Contains(h.typed.of("sh-1"), "ls -la") }, 5*time.Second, 5*time.Millisecond)
+	})
+	t.Run("Success: a list that was already on its way when alt+2 was pressed still starts typing", func(t *testing.T) {
+		h := newHarness(t)
+		h.runningStream("sh-1", "")
+		h.listShells("p1", mainShell())
+		_, listing := h.model.Update(snapshotMsg{snapshot: alphaWith()})
+		h.press("alt+2")
+		assert.False(t, h.isTyping())
+
+		settle(h.model, listing)
+
+		assert.True(t, h.isTyping())
+		assert.Contains(t, h.tabRow(), " main  × ")
+	})
+}
+
+func TestTerminalsPage_ExitedShells(t *testing.T) {
+	exited := mainShell()
+	exited.Exited = true
+
+	t.Run("Success: an exited shell keeps its tab and last screen, dimmed, and does not type", func(t *testing.T) {
+		h := newHarness(t)
+		h.exitedStream("sh-1", "bye\r\n")
+		h.listShells("p1", exited)
+		h.show(alphaWith())
+		h.press("alt+2")
+
+		assert.Contains(t, h.tabRow(), " main · exited  × ")
+		assert.Contains(t, h.screen(), "bye")
+		assert.False(t, h.isTyping())
+		h.press("enter")
+		assert.Equal(t, " main has exited · ctrl+t new · ctrl+w close · ctrl+←→ switch tab · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.False(t, h.isTyping())
+	})
+	t.Run("Success: a shell that exits while typed into stops typing and says so", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+		assert.True(t, h.isTyping())
+
+		h.exitedStream("sh-1", "bye\r\n")
+		h.listShells("p1", exited)
+		h.refreshShells()
+
+		assert.False(t, h.isTyping())
+		assert.Contains(t, h.tabRow(), "main · exited")
+		assert.Contains(t, h.bottomLine(), "main ended")
+	})
+	t.Run("Success: a tab closed in another window disappears and ends typing", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+		assert.True(t, h.isTyping())
+
+		h.listShells("p1")
+		h.refreshShells()
+
+		assert.False(t, h.isTyping())
+		assert.Contains(t, h.screen(), "No terminals")
+	})
+}
+
+func TestTerminalsPage_ProjectScope(t *testing.T) {
+	h := newHarness(t)
+	betaProject := ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
+	betaShell := ShellDto{ShellID: "sh-9", ProjectID: "p2", Name: "main", WorkingDirectory: "/beta"}
+	h.runningStream("sh-1", "")
+	h.runningStream("sh-2", "")
+	h.runningStream("sh-9", "")
+	h.listShells("p1", mainShell(), workerShell())
+	h.listShells("p2", betaShell)
+	h.show(WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []ProjectDto{alphaProject, betaProject}})
+	h.press("alt+2")
+	assert.Contains(t, h.tabRow(), " auth-worker  × ")
+
+	h.press("ctrl+g")
+	h.show(WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: []ProjectDto{alphaProject, betaProject}})
+	h.model.workspace.SetCurrentProject("p2")
+	h.refreshShells()
+
+	assert.NotContains(t, h.tabRow(), "auth-worker")
+	assert.True(t, strings.HasSuffix(h.tabRow(), "/beta"), h.tabRow())
+	assert.False(t, h.isTyping())
+}
+
+func TestTerminalsPage_ShellScreenAndSize(t *testing.T) {
+	t.Run("Success: the current shell's screen is drawn with a margin under the tab row", func(t *testing.T) {
+		h := newHarness(t)
+		h.runningStream("sh-1", "hello from the shell")
+		h.listShells("p1", mainShell())
+		h.show(alphaWith())
+		h.press("alt+2")
+
+		assert.Eventually(t, func() bool {
+			h.refreshShells()
+			return strings.HasPrefix(h.lines()[4], " hello from the shell")
+		}, 5*time.Second, 20*time.Millisecond, h.screen())
+	})
+	t.Run("Success: resizing the window resizes every running shell", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+
+		h.resize(120, 40)
+
+		assert.Eventually(t, func() bool {
+			return slices.ContainsFunc(h.shells.Calls, func(call mock.Call) bool {
+				return call.Method == "ResizeShell" && call.Arguments[2] == 118 && call.Arguments[3] == 35
+			})
+		}, 5*time.Second, 5*time.Millisecond)
+		assert.Len(t, h.lines(), 40)
+		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"))
+	})
+	t.Run("Success: every row of the window is exactly as wide as the window", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell(), workerShell())
+		h.pressKeys(ctrlT)
+
+		for _, size := range [][2]int{{160, 46}, {60, 20}, {30, 8}} {
+			h.resize(size[0], size[1])
+			for index, line := range h.lines()[:size[1]-1] {
+				assert.Equal(t, size[0], len([]rune(line)), "row %d of %v: %q", index, size, line)
+			}
+			assert.Len(t, h.lines(), size[1])
+		}
+	})
+}
+
+func TestTerminalsPage_HintsAndHelp(t *testing.T) {
+	h := terminalsWindow(t, mainShell())
+	page := h.model.page()
+
+	assert.Equal(t, "Terminals", page.Title())
+	assert.Equal(t, []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}, {"enter", "type"}}, page.HelpKeys())
+	action, handled := page.RunAction("anything")
+	assert.Nil(t, action)
+	assert.False(t, handled)
+}
+
+func TestTerminalsPage_WindowCloseKeepsShellsRunning(t *testing.T) {
+	h := terminalsWindow(t, mainShell())
+
+	h.model.quit()
+
+	h.shells.AssertNotCalled(t, "CloseShell", mock.Anything, mock.Anything)
+}
+
+func TestTerminalTabRowIsSafeAndFits(t *testing.T) {
+	evil := ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "ma\x1b[2Jin", WorkingDirectory: "/al\x1b[31mpha"}
+	h := newHarness(t)
+	h.runningStream("sh-1", "")
+	h.listShells("p1", evil)
+	h.show(alphaWith())
+	h.press("alt+2")
+
+	assert.NotContains(t, h.raw(), "\x1b[2J")
+	assert.NotContains(t, h.raw(), "\x1b[31mpha")
+	for _, width := range []int{160, 50, 24} {
+		h.resize(width, 20)
+		assert.Len(t, []rune(h.lines()[1]), width, "tab row at %d", width)
+	}
+}
+
+func TestTerminalsPage_StaleAndFailedAnswersAreHarmless(t *testing.T) {
+	t.Run("Success: a failed list keeps the tabs", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+		h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "ListShells" })
+		h.shells.On("ListShells", mock.Anything, "p1").Return(nil, errors.New("slow")).Maybe()
+
+		h.refreshShells()
+
+		assert.Contains(t, h.tabRow(), " main  × ")
+		assert.True(t, h.isTyping())
+	})
+	t.Run("Success: a list for another project is not shown", func(t *testing.T) {
+		h := terminalsWindow(t)
+
+		_, cmd := h.model.Update(shellsMsg{projectID: "elsewhere", shells: []ShellDto{mainShell()}})
+		settle(h.model, cmd)
+
+		assert.Contains(t, h.screen(), "No terminals")
+	})
+	t.Run("Success: a terminal opened for another project gets no tab", func(t *testing.T) {
+		h := terminalsWindow(t)
+
+		_, cmd := h.model.Update(shellOpenedMsg{projectID: "elsewhere", shell: mainShell()})
+		settle(h.model, cmd)
+
+		assert.Contains(t, h.screen(), "No terminals")
+		assert.False(t, h.isTyping())
+	})
+	t.Run("Success: output and endings of a stream that is gone are ignored", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+
+		h.model.Update(shellOutputMsg{shellID: "sh-gone", generation: 1, data: []byte("late")})
+		h.model.Update(shellOutputMsg{shellID: "sh-1", generation: -1, data: []byte("late")})
+		h.model.Update(shellEndedMsg{shellID: "sh-gone", generation: 1})
+		h.model.Update(shellEndedMsg{shellID: "sh-1", generation: -1})
+
+		assert.NotContains(t, h.screen(), "late")
+		assert.Contains(t, h.tabRow(), " main  × ")
+	})
+	t.Run("Success: a resize the Daemon refused is sent again at the next refresh", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+		h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "ResizeShell" })
+		h.shells.On("ResizeShell", mock.Anything, "sh-1", 118, 35).Return(errors.New("busy")).Once()
+		h.shells.On("ResizeShell", mock.Anything, "sh-1", 118, 35).Return(nil).Once()
+
+		h.resize(120, 40)
+		h.refreshShells()
+
+		resizes := 0
+		for _, call := range h.shells.Calls {
+			if call.Method == "ResizeShell" && call.Arguments[2] == 118 && call.Arguments[3] == 35 {
+				resizes++
+			}
+		}
+		assert.Equal(t, 2, resizes)
+	})
+}
+
+func TestTerminalsPage_ADroppedStreamOfARunningShellIsReconnected(t *testing.T) {
+	h := terminalsWindow(t)
+	var streams atomic.Int32
+	h.shells.On("StreamShellOutput", mock.Anything, "sh-1", mock.Anything).Run(func(args mock.Arguments) {
+		if streams.Add(1) > 1 {
+			<-args.Get(0).(interface{ Done() <-chan struct{} }).Done()
+		}
+	}).Return(nil).Maybe()
+	h.listShells("p1", mainShell())
+	h.shells.On("OpenShell", mock.Anything, mock.Anything).Return(mainShell(), nil).Once()
+
+	h.pressKeys(ctrlT)
+	h.press("enter")
+
+	assert.GreaterOrEqual(t, int(streams.Load()), 2, "a running shell whose stream ended is followed again")
+	assert.True(t, h.isTyping(), "typing continues on the new screen")
+	assert.Contains(t, h.tabRow(), " main  × ")
+}
+
+func TestTerminalsPage_LettingGoOfAStreamNeverBlocksOnABusyShell(t *testing.T) {
+	h := newHarness(t)
+	finished := make(chan struct{})
+	h.shells.On("StreamShellOutput", mock.Anything, "sh-1", mock.Anything).Run(func(args mock.Arguments) {
+		defer close(finished)
+		for range 500 {
+			args.Get(2).(func([]byte))([]byte("x"))
+		}
+	}).Return(nil).Maybe()
+	h.listShells("p1", mainShell())
+	h.show(alphaWith())
+
+	h.model.quit()
+
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream is still stuck after the window let go of it")
+	}
+}
+
+func TestWaitForShellOutput(t *testing.T) {
+	t.Run("Success: a burst arrives as one message", func(t *testing.T) {
+		channel := make(chan []byte, 3)
+		channel <- []byte("a")
+		channel <- []byte("b")
+
+		msg := waitForShellOutput("sh-1", 7, channel)()
+
+		assert.Equal(t, shellOutputMsg{shellID: "sh-1", generation: 7, data: []byte("ab")}, msg)
+	})
+	t.Run("Success: output followed by the end of the stream is delivered first", func(t *testing.T) {
+		channel := make(chan []byte, 3)
+		channel <- []byte("last words")
+		close(channel)
+
+		first := waitForShellOutput("sh-1", 7, channel)()
+		second := waitForShellOutput("sh-1", 7, channel)()
+
+		assert.Equal(t, shellOutputMsg{shellID: "sh-1", generation: 7, data: []byte("last words")}, first)
+		assert.Equal(t, shellEndedMsg{shellID: "sh-1", generation: 7}, second)
+	})
+}
+
+func TestTerminalsPage_FolderInTheTabRow(t *testing.T) {
+	tests := []struct {
+		name     string
+		home     string
+		folder   string
+		expected string
+	}{
+		{name: "Success: the home folder itself is ~", home: "/home/dev", folder: "/home/dev", expected: "~"},
+		{name: "Success: a folder inside home starts with ~", home: "/home/dev/", folder: "/home/dev/alpha", expected: "~/alpha"},
+		{name: "Success: a sibling of home is not shortened", home: "/home/dev", folder: "/home/developer/alpha", expected: "/home/developer/alpha"},
+		{name: "Success: an unknown home shortens nothing", home: "", folder: "/home/dev/alpha", expected: "/home/dev/alpha"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.shells.On("StreamShellOutput", mock.Anything, "sh-1", mock.Anything).Return(nil).Maybe()
+			h.listShells("p1", ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: tt.folder})
+			h.show(alphaWith())
+			h.press("alt+2")
+			h.model.pages[1].(*TerminalsPage).cfg.UserHome = tt.home
+
+			h.refreshShells()
+
+			assert.True(t, strings.HasSuffix(h.tabRow(), " "+tt.expected), h.tabRow())
+		})
+	}
+}
+
+func TestTerminalsPage_TinyWindowsStillDrawTheTabRow(t *testing.T) {
+	h := terminalsWindow(t, mainShell())
+
+	h.resize(40, 3)
+
+	assert.Len(t, h.lines(), 3)
+	assert.Contains(t, h.lines()[1], "main")
+}
+
+func TestTerminalsPage_ChooserLearnsWorktreesThatArriveAfterItOpened(t *testing.T) {
+	h := newHarness(t)
+	h.show(alphaWith()) // the first snapshot of a new window carries no worktrees yet
+	h.press("alt+2")
+	h.pressKeys(ctrlT)
+	assert.NotContains(t, h.screen(), "auth-worker")
+
+	withWorktree := alphaWith()
+	withWorktree.Worktrees = []WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/alpha/.worktrees/w1"}}
+	h.show(withWorktree)
+
+	assert.Contains(t, h.screen(), "auth-worker     /alpha/.worktrees/w1")
+	assert.Contains(t, h.screen(), "▌project folder", "the highlight stays on the project folder")
+}

@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package cajex.shell.v1;
+
+service ShellService {
+  rpc OpenShell(OpenShellRequest) returns (OpenShellResponse);
+  rpc ListShells(ListShellsRequest) returns (ListShellsResponse);
+  rpc CloseShell(CloseShellRequest) returns (CloseShellResponse);
+  rpc SendShellInput(SendShellInputRequest) returns (SendShellInputResponse);
+  rpc ResizeShell(ResizeShellRequest) returns (ResizeShellResponse);
+  rpc StreamShellOutput(StreamShellOutputRequest) returns (stream StreamShellOutputResponse);
+}
+
+message ShellSize {
+  uint32 columns = 1;
+  uint32 rows = 2;
+}
+
+enum ShellStatus {
+  SHELL_STATUS_UNSPECIFIED = 0;
+  SHELL_STATUS_RUNNING = 1;
+  SHELL_STATUS_EXITED = 2;
+}
+
+message Shell {
+  string shell_id = 1;
+  string project_id = 2;
+  // The Terminal Name: "main", "auth-worker", "main (2)".
+  string name = 3;
+  // Empty when the shell runs in the project folder.
+  string worktree_id = 4;
+  string working_directory = 5;
+  ShellStatus status = 6;
+  // Set once the shell has exited.
+  optional int32 exit_code = 7;
+  int64 created_at_unix_milli = 8;
+}
+
+message OpenShellRequest {
+  string project_id = 1;
+  // Empty opens the shell in the project folder.
+  string worktree_id = 2;
+  // Absent means 80 columns by 24 rows.
+  ShellSize size = 3;
+}
+
+message OpenShellResponse {
+  Shell shell = 1;
+}
+
+message ListShellsRequest {
+  // A closed or unknown project lists nothing.
+  string project_id = 1;
+}
+
+message ListShellsResponse {
+  // Oldest first.
+  repeated Shell shells = 1;
+}
+
+message CloseShellRequest {
+  string shell_id = 1;
+}
+
+message CloseShellResponse {}
+
+message SendShellInputRequest {
+  string shell_id = 1;
+  bytes data = 2;
+}
+
+message SendShellInputResponse {}
+
+message ResizeShellRequest {
+  string shell_id = 1;
+  ShellSize size = 2;
+}
+
+message ResizeShellResponse {}
+
+message StreamShellOutputRequest {
+  string shell_id = 1;
+}
+
+message StreamShellOutputResponse {
+  bytes data = 1;
+}

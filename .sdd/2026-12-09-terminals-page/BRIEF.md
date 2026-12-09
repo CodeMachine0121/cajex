@@ -75,3 +75,31 @@ Decided with the owner on 2026-12-09: "I do not want the user to see a terminal;
 Terminals are a separate page where the user can open several and tell them apart by tabs." Choices: project-scoped,
 start in the project folder or a chosen worktree, tab named after the place. References (Mobbin): AWS CloudShell
 (named tabs with ×, + to add), Bolt (terminal tab row with +).
+
+## Assumptions
+Taken by main-agent during the autonomous run (owner away); each fills a gap the brief leaves open, none changes a
+decision above.
+
+1. **"main" is a fixed label** for a terminal in the project folder (whatever branch the folder has checked out). A
+   worktree's terminal is named after the Worktree Owner (`auth-worker` in the mock-up). In the place chooser the first
+   row reads `project folder` with the folder path.
+2. **Numbering:** a new terminal takes the lowest free number among the project's terminals (exited ones included) in the
+   same place: `main`, `main (2)`, `main (3)`; after `main (2)` is closed, the next one is `main (2)` again.
+3. **Arriving on the page types:** when the Developer comes to the Terminals page (alt+2) and the current tab's shell is
+   running, typing starts at once, as in any terminal application. The mock-up shows the page after ctrl+g (not
+   typing). A newly opened terminal is always typing.
+4. **Open decision resolved (recommended option):** while typing, the right end of the tab row shows
+   `TYPING · ctrl+g to leave` (amber) before the folder, as on agent tiles; the bottom line is the frame's typing line.
+5. **Shells live as long as the Daemon:** they survive the window closing; when the Daemon stops, its shells end and are
+   not brought back after a Daemon restart.
+6. **Default shell** = the Daemon's `SHELL` setting, `/bin/sh` when unset. Shells start in a fresh environment of the
+   Daemon plus `TERM=xterm-256color`; they never receive an Agent Token.
+7. **Not guarded:** freezing a project (kill switch) does not pause its shells; shells never wait in the Spawn Queue.
+8. **Exited tab:** the tab reads `main · exited` and the last screen stays, dimmed, until ctrl+w.
+9. **Closed project:** a closed project has no terminals; ctrl+t there is refused with `open the project first`.
+10. **Closing a terminal** hangs up its shell, so programs started from it end too; anything still alive after 2 s is
+    ended by force.
+11. **Bottom line** (not typing): `ctrl+t new · ctrl+w close · ctrl+←→ switch tab` + the global keys, exactly as the
+    mock-up; `enter type` is in the `?` list. Empty page: `ctrl+t new` + global keys.
+12. Words such as terminal, shell, worktree, tab and the key names are Cajex domain vocabulary (UL-MAP), not technical
+    leakage.

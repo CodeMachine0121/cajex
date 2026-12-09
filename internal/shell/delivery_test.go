@@ -1,0 +1,179 @@
+package shell
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	shellv1 "github.com/CodeMachine0121/cajex/gen/cajex/shell/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/shell/v1/shellv1connect"
+	"github.com/CodeMachine0121/cajex/internal/agent"
+)
+
+func newDeliveryClient(t *testing.T, f shellFixture) shellv1connect.ShellServiceClient {
+	t.Helper()
+	mux := http.NewServeMux()
+	useCase := Register(mux, Deps{ProcessProxy: f.processProxy, ProjectReader: f.projectReader, WorktreeLister: f.worktreeLister, Program: "/bin/zsh"})
+	t.Cleanup(func() { useCase.StopAll(context.Background()) })
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return shellv1connect.NewShellServiceClient(server.Client(), server.URL)
+}
+
+func TestHandler_OpenListCloseAndStream(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	shellProcess := newScriptedShell(true, "hello")
+	f.processProxy.On("Start", mock.MatchedBy(func(spec agent.ProcessSpecDto) bool {
+		return spec.Size == agent.TerminalSizeVo{Columns: 158, Rows: 41}
+	})).Return(shellProcess, nil).Once()
+	client := newDeliveryClient(t, f)
+
+	opened, err := client.OpenShell(ctx, connect.NewRequest(&shellv1.OpenShellRequest{ProjectId: "alpha", Size: &shellv1.ShellSize{Columns: 158, Rows: 41}}))
+	require.NoError(t, err)
+	assert.Equal(t, "main", opened.Msg.GetShell().GetName())
+	assert.Equal(t, shellv1.ShellStatus_SHELL_STATUS_RUNNING, opened.Msg.GetShell().GetStatus())
+	shellID := opened.Msg.GetShell().GetShellId()
+
+	listed, err := client.ListShells(ctx, connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: "alpha"}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.GetShells(), 1)
+	assert.Equal(t, shellID, listed.Msg.GetShells()[0].GetShellId())
+
+	stream, err := client.StreamShellOutput(ctx, connect.NewRequest(&shellv1.StreamShellOutputRequest{ShellId: shellID}))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return stream.Receive() }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, "hello", string(stream.Msg().GetData()))
+
+	shellProcess.On("Write", []byte("ls")).Return(2, nil).Once()
+	shellProcess.On("Resize", agent.TerminalSizeVo{Columns: 118, Rows: 35}).Return(nil).Once()
+	_, err = client.SendShellInput(ctx, connect.NewRequest(&shellv1.SendShellInputRequest{ShellId: shellID, Data: []byte("ls")}))
+	assert.NoError(t, err)
+	_, err = client.ResizeShell(ctx, connect.NewRequest(&shellv1.ResizeShellRequest{ShellId: shellID, Size: &shellv1.ShellSize{Columns: 118, Rows: 35}}))
+	assert.NoError(t, err)
+
+	_, err = client.CloseShell(ctx, connect.NewRequest(&shellv1.CloseShellRequest{ShellId: shellID}))
+	assert.NoError(t, err)
+	assert.False(t, stream.Receive(), "the stream ends when the shell is closed")
+	assert.NoError(t, stream.Err())
+	listed, _ = client.ListShells(ctx, connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: "alpha"}))
+	assert.Empty(t, listed.Msg.GetShells())
+}
+
+func TestHandler_ExitedShellShowsItsExitCode(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	shellProcess := newScriptedShell(true)
+	f.startsShell("/w/alpha", shellProcess)
+	client := newDeliveryClient(t, f)
+	_, err := client.OpenShell(ctx, connect.NewRequest(&shellv1.OpenShellRequest{ProjectId: "alpha"}))
+	require.NoError(t, err)
+
+	shellProcess.exit()
+
+	require.Eventually(t, func() bool {
+		listed, _ := client.ListShells(ctx, connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: "alpha"}))
+		return len(listed.Msg.GetShells()) == 1 && listed.Msg.GetShells()[0].GetStatus() == shellv1.ShellStatus_SHELL_STATUS_EXITED
+	}, 5*time.Second, 5*time.Millisecond)
+	listed, _ := client.ListShells(ctx, connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: "alpha"}))
+	assert.Equal(t, int32(0), listed.Msg.GetShells()[0].GetExitCode())
+}
+
+func TestHandler_ErrorsKeepTheirMeaning(t *testing.T) {
+	tests := []struct {
+		name         string
+		call         func(client shellv1connect.ShellServiceClient) error
+		expectedCode connect.Code
+		expectedText string
+	}{
+		{
+			name: "closed project", expectedCode: connect.CodeFailedPrecondition, expectedText: "project is not open",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.OpenShell(context.Background(), connect.NewRequest(&shellv1.OpenShellRequest{ProjectId: "gamma"}))
+				return err
+			},
+		},
+		{
+			name: "invalid size", expectedCode: connect.CodeInvalidArgument, expectedText: "invalid terminal size",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.OpenShell(context.Background(), connect.NewRequest(&shellv1.OpenShellRequest{ProjectId: "alpha", Size: &shellv1.ShellSize{}}))
+				return err
+			},
+		},
+		{
+			name: "resize with no size", expectedCode: connect.CodeInvalidArgument, expectedText: "invalid terminal size",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.ResizeShell(context.Background(), connect.NewRequest(&shellv1.ResizeShellRequest{ShellId: "sh-none"}))
+				return err
+			},
+		},
+		{
+			name: "resize unknown", expectedCode: connect.CodeNotFound, expectedText: "shell not found",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.ResizeShell(context.Background(), connect.NewRequest(&shellv1.ResizeShellRequest{ShellId: "sh-none", Size: &shellv1.ShellSize{Columns: 80, Rows: 24}}))
+				return err
+			},
+		},
+		{
+			name: "close unknown", expectedCode: connect.CodeNotFound, expectedText: "shell not found",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.CloseShell(context.Background(), connect.NewRequest(&shellv1.CloseShellRequest{ShellId: "sh-none"}))
+				return err
+			},
+		},
+		{
+			name: "input to unknown", expectedCode: connect.CodeNotFound, expectedText: "shell not found",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.SendShellInput(context.Background(), connect.NewRequest(&shellv1.SendShellInputRequest{ShellId: "sh-none"}))
+				return err
+			},
+		},
+		{
+			name: "stream unknown", expectedCode: connect.CodeNotFound, expectedText: "shell not found",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				stream, err := client.StreamShellOutput(context.Background(), connect.NewRequest(&shellv1.StreamShellOutputRequest{ShellId: "sh-none"}))
+				require.NoError(t, err)
+				stream.Receive()
+				return stream.Err()
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newDeliveryClient(t, newShellFixture())
+
+			err := tt.call(client)
+
+			require.Error(t, err)
+			assert.Equal(t, tt.expectedCode, connect.CodeOf(err))
+			assert.Contains(t, err.Error(), tt.expectedText)
+		})
+	}
+}
+
+func TestHandler_StreamEndsWhenTheClientLeaves(t *testing.T) {
+	f := newShellFixture()
+	shellProcess := newScriptedShell(true, "prompt")
+	f.startsShell("/w/alpha", shellProcess)
+	client := newDeliveryClient(t, f)
+	opened, err := client.OpenShell(context.Background(), connect.NewRequest(&shellv1.OpenShellRequest{ProjectId: "alpha"}))
+	require.NoError(t, err)
+	ctx, leave := context.WithCancel(context.Background())
+	stream, err := client.StreamShellOutput(ctx, connect.NewRequest(&shellv1.StreamShellOutputRequest{ShellId: opened.Msg.GetShell().GetShellId()}))
+	require.NoError(t, err)
+	require.Eventually(t, stream.Receive, 5*time.Second, 5*time.Millisecond)
+
+	leave()
+
+	assert.False(t, stream.Receive())
+	listed, _ := client.ListShells(context.Background(), connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: "alpha"}))
+	require.Len(t, listed.Msg.GetShells(), 1)
+	assert.Equal(t, shellv1.ShellStatus_SHELL_STATUS_RUNNING, listed.Msg.GetShells()[0].GetStatus(), "leaving a stream never affects the shell")
+}

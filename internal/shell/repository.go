@@ -1,0 +1,26 @@
+package shell
+
+import (
+	"context"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+// IShellProcessProxy starts a shell program in its own terminal and session.
+type IShellProcessProxy interface {
+	// Start returns agent.ErrWorkingDirectoryMissing when the folder is missing and a wrapped agent.ErrCannotStart otherwise.
+	Start(spec agent.ProcessSpecDto) (agent.IRunningProcess, error)
+}
+
+// IProjectReader finds a project by identifier or name and says whether it is open.
+type IProjectReader interface {
+	// Get returns project.ErrProjectNotFound for an unknown reference.
+	Get(ctx context.Context, reference string) (project.ProjectDto, error)
+}
+
+// IWorktreeLister lists the worktrees of a repository.
+type IWorktreeLister interface {
+	List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error)
+}

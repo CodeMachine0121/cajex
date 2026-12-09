@@ -219,9 +219,14 @@ func (p *DaemonProxy) ChangeCounts(ctx context.Context, worktreeIDs []string) (m
 	return counts, nil
 }
 
-// translate turns a transport error into a domain-recognisable one: a lost Daemon becomes ErrDaemonUnreachable,
-// a refusal keeps only the Daemon's reason.
+// translate turns a transport error into a domain-recognisable one (see translateTransportError).
 func (p *DaemonProxy) translate(err error) error {
+	return translateTransportError(err)
+}
+
+// translateTransportError turns a transport error into a domain-recognisable one: a lost Daemon becomes
+// ErrDaemonUnreachable, a refusal keeps only the Daemon's reason.
+func translateTransportError(err error) error {
 	if err == nil {
 		return nil
 	}

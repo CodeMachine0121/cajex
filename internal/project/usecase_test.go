@@ -311,3 +311,48 @@ func TestProjectUseCase_CurrentBranch(t *testing.T) {
 }
 
 var errBoom = errors.New("store down")
+
+func TestProjectUseCase_CloseTellsListeners(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name          string
+		openFirst     bool
+		expectedCalls int
+	}{
+		{name: "Success: closing an open project tells the listener", openFirst: true, expectedCalls: 1},
+		{name: "Success: closing a closed project tells nobody", openFirst: false, expectedCalls: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture()
+			f.repository.On("FindByID", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+			f.repository.On("FindByName", mock.Anything, "shop").Return(shopRecord, nil)
+			f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+			listener := new(MockProjectCloseListener)
+			listener.On("ProjectClosed", mock.Anything, "id-shop").Return().Maybe()
+			f.useCase.AddCloseListener(listener)
+			if tt.openFirst {
+				_, err := f.useCase.Open(ctx, "shop")
+				assert.NoError(t, err)
+			}
+
+			_, err := f.useCase.Close(ctx, "shop")
+
+			assert.NoError(t, err)
+			listener.AssertNumberOfCalls(t, "ProjectClosed", tt.expectedCalls)
+		})
+	}
+
+	t.Run("Fail: unknown project tells nobody", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("FindByID", mock.Anything, "nope").Return(nil, ErrProjectNotFound)
+		f.repository.On("FindByName", mock.Anything, "nope").Return(nil, ErrProjectNotFound)
+		listener := new(MockProjectCloseListener)
+		f.useCase.AddCloseListener(listener)
+
+		_, err := f.useCase.Close(ctx, "nope")
+
+		assert.ErrorIs(t, err, ErrProjectNotFound)
+		listener.AssertNotCalled(t, "ProjectClosed", mock.Anything, mock.Anything)
+	})
+}

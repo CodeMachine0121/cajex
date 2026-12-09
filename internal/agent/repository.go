@@ -30,6 +30,8 @@ const (
 	ProcessSignalPause
 	// ProcessSignalResume lets a paused process group run again.
 	ProcessSignalResume
+	// ProcessSignalHangUp tells the process group its terminal is gone; an interactive shell passes it on to its jobs.
+	ProcessSignalHangUp
 )
 
 // IProcessProxy starts programs in their own terminal and session.

@@ -96,6 +96,12 @@
 | Split View / Unified View | `ReviewLayoutDomain` | view Split / Unified | Split: old version left, new right, line numbers on both sides (needs ≥ 120 columns). Unified: removed lines above added lines in one column (automatic below 120 columns). | Archeology |
 | Fold | `FoldVo` | ⋯ N unchanged lines · enter to expand | One line standing for an unchanged stretch of more than 8 lines between or around changes (3 lines kept next to each change); enter expands it. | Archeology |
 | Current Line | `ReviewCursorDomain` | amber bar in the changes margin | The Developer's place in the changes area: moved by j/k and n/N, kept on the same line number across live refresh. | Archeology |
+| Terminals Page | `TerminalsPage` | 2 Terminals | Page of the Developer's own Terminals of the Current Project, one tab each; alt+2. | Archeology |
+| Terminal | `Shell` / `ShellDomain` (Daemon), tab (window) | terminal / tab | A shell the Developer opened for a Project, in the project folder or one of its Worktrees. Owned by the Daemon: survives the window, ends when its tab is closed, when it exits, when its Project is closed or the Daemon stops. Never an Agent, never guarded. | Archeology |
+| Shell | `Shell` | shell | The program a Terminal runs: the Daemon's default shell (`SHELL`, else `/bin/sh`). | Archeology |
+| Terminal Place | `worktree_id` (empty = project folder) | project folder / `<owner>` | Where a Terminal starts: the project folder or one Worktree of the same Project. | Archeology |
+| Terminal Name | `ShellDomain.Name` | `main`, `auth-worker`, `main (2)` | `main` for the project folder, the Worktree Owner otherwise; the lowest free number from 2 on among the Project's Terminals in the same place. | Archeology |
+| Exited Terminal | `ShellStatus` exited | `<name> · exited` | A Terminal whose shell ended by itself; keeps its tab and last screen until closed. | Archeology |
 
 ---
 
@@ -127,6 +133,9 @@
 | Fetch unchanged lines | `ChangeService.GetUnchangedLines` / `cajex worktree changes --lines` | Developer expands a fold | Read-only | New-version numbering |
 | Mark / unmark viewed | `ChangeService.MarkViewed` / `UnmarkViewed` / `cajex worktree viewed` | Developer | Viewed Mark stored / deleted | Withdrawn automatically when content changes |
 | Review a worktree | `ReviewPage` | Developer presses `d` on a tile or picks a Worktree | Its Changes shown, nothing altered | Current Project's Worktrees only |
+| Open a terminal | `ShellService.OpenShell` | ctrl+t on the Terminals Page | New shell in the chosen Terminal Place, new current tab, typing | Open Projects only |
+| Close a terminal | `ShellService.CloseShell` | ctrl+w | Shell hung up (forced after 2 s), tab removed | Also when the Project closes |
+| Type into a terminal | `SendShellInput` via `TerminalsPage` | enter, or arriving on the page | Keys reach the shell until a Leave Key | Running shells only |
 
 ---
 

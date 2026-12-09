@@ -575,7 +575,7 @@ func TestWorkspace_US01_Frame(t *testing.T) {
 		w.waitTile("r")
 	})
 
-	t.Run("alt+2 and alt+3 show pages that are not available yet", func(t *testing.T) {
+	t.Run("alt+2 shows the Terminals page and alt+3 a page that is not available yet", func(t *testing.T) {
 		g := newWsRig(t)
 		g.project(t, "alpha")
 		g.startRoot(t, "alpha", "r")
@@ -584,7 +584,8 @@ func TestWorkspace_US01_Frame(t *testing.T) {
 
 		w.alt(2)
 
-		w.waitShows("Terminals is not available yet")
+		w.waitShows("No terminals")
+		w.waitShows("ctrl+t opens one")
 		w.waitFor("2 Terminals to be highlighted", func() bool {
 			_, background, _ := w.colourOf(0, "2 Terminals")
 			return background == wsAmber
@@ -691,7 +692,7 @@ func TestWorkspace_US02_KeysActOnFocus(t *testing.T) {
 
 		w.alt(2)
 
-		w.waitShows("Terminals is not available yet")
+		w.waitShows("No terminals")
 		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, g.get(t, x.AgentId).Status)
 	})
 

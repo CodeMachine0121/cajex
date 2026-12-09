@@ -173,3 +173,18 @@ func TestRunningProcess_PauseStopsTheProgramAndResumeLetsItRunAgain(t *testing.T
 	process.Wait()
 	require.NoError(t, process.Close())
 }
+
+func TestRunningProcess_HangUpReachesTheProgram(t *testing.T) {
+	process, err := NewProcessProxy().Start(spec(t, "sh", "-c", "trap 'echo hung-up; exit 7' HUP; echo ready; while :; do sleep 0.05; done"))
+	require.NoError(t, err)
+	buffer := make([]byte, 64)
+	_, err = process.Read(buffer)
+	require.NoError(t, err)
+
+	require.NoError(t, process.Signal(agent.ProcessSignalHangUp))
+
+	output := readAll(t, process)
+	assert.Equal(t, 7, process.Wait())
+	require.NoError(t, process.Close())
+	assert.Contains(t, output, "hung-up")
+}

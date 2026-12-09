@@ -560,7 +560,7 @@ func TestAgentsPage_Typing(t *testing.T) {
 
 		h.press("alt+2")
 
-		assert.Contains(t, h.screen(), "Terminals is not available yet")
+		assert.Contains(t, h.screen(), "No terminals")
 		h.daemon.AssertNotCalled(t, "StopAgent", mock.Anything, mock.Anything)
 		h.press("alt+1")
 		assert.NotContains(t, h.screen(), "TYPING")

@@ -1,0 +1,113 @@
+// Package shell owns the Developer's own shells: one terminal program per Terminal, kept in the Daemon per Project.
+// A shell is never an Agent and never goes through the agent code path.
+package shell
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/domainerror"
+)
+
+var (
+	// ErrShellNotFound means no shell has that identifier.
+	ErrShellNotFound = domainerror.New(domainerror.NotFound, "shell not found")
+	// ErrShellNotRunning means the shell has already exited.
+	ErrShellNotRunning = domainerror.New(domainerror.FailedPrecondition, "shell is not running")
+	// ErrProjectNotOpen means shells can only be opened in an open Project.
+	ErrProjectNotOpen = domainerror.New(domainerror.FailedPrecondition, "project is not open")
+	// ErrWorktreeNotInProject means the worktree is not one of the Project's worktrees.
+	ErrWorktreeNotInProject = domainerror.New(domainerror.NotFound, "worktree not found in this project")
+)
+
+// mainPlaceName is the Terminal Name of a shell in the project folder.
+const mainPlaceName = "main"
+
+// ShellStatus tells whether the shell program is still running.
+type ShellStatus string
+
+const (
+	// ShellStatusRunning means the shell program is alive.
+	ShellStatusRunning ShellStatus = "running"
+	// ShellStatusExited means the shell program has ended.
+	ShellStatusExited ShellStatus = "exited"
+)
+
+// ShellPlaceVo is where a shell starts: the project folder or one worktree of the Project.
+type ShellPlaceVo struct {
+	WorktreeID string
+	Directory  string
+	PlaceName  string
+}
+
+// NewProjectFolderPlaceVo is the place of a shell in the project folder.
+func NewProjectFolderPlaceVo(rootPath string) ShellPlaceVo {
+	return ShellPlaceVo{Directory: rootPath, PlaceName: mainPlaceName}
+}
+
+// NewWorktreePlaceVo is the place of a shell in a worktree, named after the Worktree Owner.
+func NewWorktreePlaceVo(worktreeID, checkoutPath, ownerName string) ShellPlaceVo {
+	return ShellPlaceVo{WorktreeID: worktreeID, Directory: checkoutPath, PlaceName: ownerName}
+}
+
+// ShellNamingDomain chooses Terminal Names.
+type ShellNamingDomain struct{}
+
+// Choose gives the next shell of a place its number and Terminal Name: the lowest free number among the shells of the
+// same place (exited shells keep theirs until closed), named "main", "main (2)", "main (3)".
+func (ShellNamingDomain) Choose(place string, existing []ShellDto) (int, string) {
+	taken := map[int]bool{}
+	for _, other := range existing {
+		if other.PlaceName == place {
+			taken[other.Number] = true
+		}
+	}
+	number := 1
+	for taken[number] {
+		number++
+	}
+	if number == 1 {
+		return number, place
+	}
+	return number, fmt.Sprintf("%s (%d)", place, number)
+}
+
+// ShellDomain is one shell and the rules of its life.
+type ShellDomain struct {
+	id        string
+	projectID string
+	place     ShellPlaceVo
+	name      string
+	number    int
+	status    ShellStatus
+	exitCode  *int
+	createdAt time.Time
+}
+
+// NewShellDomain creates a running shell; number is its place's number in its name (1 for the plain name).
+func NewShellDomain(id, projectID string, place ShellPlaceVo, name string, number int, now time.Time) *ShellDomain {
+	return &ShellDomain{id: id, projectID: projectID, place: place, name: name, number: number, status: ShellStatusRunning, createdAt: now}
+}
+
+// ID is the shell's identifier.
+func (d *ShellDomain) ID() string { return d.id }
+
+// ProjectID is the Project the shell belongs to.
+func (d *ShellDomain) ProjectID() string { return d.projectID }
+
+// IsExited says whether the shell program has ended.
+func (d *ShellDomain) IsExited() bool { return d.status == ShellStatusExited }
+
+// MarkExited records the end of the shell program.
+func (d *ShellDomain) MarkExited(code int) {
+	d.status = ShellStatusExited
+	d.exitCode = &code
+}
+
+// ToDto shows the shell to callers.
+func (d *ShellDomain) ToDto() ShellDto {
+	return ShellDto{
+		ShellID: d.id, ProjectID: d.projectID, Name: d.name, PlaceName: d.place.PlaceName, Number: d.number,
+		WorktreeID: d.place.WorktreeID, WorkingDirectory: d.place.Directory, Status: d.status, ExitCode: d.exitCode, CreatedAt: d.createdAt,
+	}
+}

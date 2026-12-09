@@ -57,3 +57,12 @@ func (m *MockRepositoryProxy) CurrentBranch(ctx context.Context, path string) (s
 	args := m.Called(ctx, path)
 	return args.String(0), args.Error(1)
 }
+
+// MockProjectCloseListener is a testify mock of IProjectCloseListener.
+type MockProjectCloseListener struct {
+	mock.Mock
+}
+
+func (m *MockProjectCloseListener) ProjectClosed(ctx context.Context, projectID string) {
+	m.Called(ctx, projectID)
+}

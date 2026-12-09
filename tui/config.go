@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"time"
 
 	"connectrpc.com/connect"
@@ -21,6 +22,8 @@ type Config struct {
 	DaemonProxy     IDaemonProxy       // optional override; nil builds the Connect proxy
 	CommandProxy    ICajexCommandProxy // optional override; nil builds the exec proxy
 	ChangeProxy     IChangeProxy       // optional override; nil uses the Daemon proxy
+	ShellProxy      IShellProxy        // optional override; nil builds the Connect proxy
+	UserHome        string             // shortened to ~ in the Terminals tab row; default the user's home folder
 }
 
 // New builds the window model, filling defaults and any proxy the host did not inject.
@@ -50,7 +53,13 @@ func New(cfg Config) *Model {
 			cfg.ChangeProxy = NewDaemonProxy(cfg.HTTPClient, cfg.BaseURL)
 		}
 	}
+	if cfg.ShellProxy == nil {
+		cfg.ShellProxy = NewShellProxy(cfg.HTTPClient, cfg.BaseURL)
+	}
+	if cfg.UserHome == "" {
+		cfg.UserHome, _ = os.UserHomeDir()
+	}
 	workspace := NewWorkspaceDomain()
-	pages := []IPage{NewAgentsPage(cfg, workspace), NewPlaceholderPage("Terminals"), NewReviewPage(cfg.ChangeProxy, workspace)}
+	pages := []IPage{NewAgentsPage(cfg, workspace), NewTerminalsPage(cfg, workspace), NewReviewPage(cfg.ChangeProxy, workspace)}
 	return &Model{cfg: cfg, workspace: workspace, palette: NewPaletteDomain(), pages: pages}
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/job"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/shell"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -43,6 +44,8 @@ type featureSettings struct {
 	Spawn       orchestrator.SpawnSettingsDomain
 	ProgramPath string
 	Guardrails  daemon.GuardrailSettingsDomain
+	// ShellProgram is the program every Terminal runs.
+	ShellProgram string
 }
 
 // registerFeatures is the only place features are wired: one statement (or block) per feature. It returns the
@@ -115,10 +118,16 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 		},
 	})
 
+	shellUseCase := shell.Register(mux, shell.Deps{
+		ProcessProxy: pty.NewProcessProxy(), ProjectReader: projectUseCase, WorktreeLister: worktreeUseCase,
+		Program: settings.ShellProgram,
+	})
+	projectUseCase.AddCloseListener(shellUseCase)
+
 	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
 	}
-	return jobs, []func(context.Context){agentUseCase.StopAll}, nil
+	return jobs, []func(context.Context){agentUseCase.StopAll, shellUseCase.StopAll}, nil
 }
 
 // runDaemon owns the home folder, serves the features on the private socket until stopped, and returns the exit code.
@@ -150,6 +159,10 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 2
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	shellProgram := os.Getenv("SHELL")
+	if shellProgram == "" {
+		shellProgram = "/bin/sh"
+	}
 	programPath, err := os.Executable()
 	if err == nil {
 		programPath, err = filepath.EvalSymlinks(programPath)
@@ -201,7 +214,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 
 	mux := http.NewServeMux()
 	jobs, stopHooks, err := registerFeatures(mux, store, featureSettings{
-		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails,
+		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails, ShellProgram: shellProgram,
 		Spawn: orchestrator.NewSpawnSettingsDomain(*chosenSpawnProgram, os.Getenv("CAJEX_SPAWN_PROGRAM"), *chosenSpawnArguments, os.Getenv("CAJEX_SPAWN_ARGS")),
 	})
 	if err != nil {

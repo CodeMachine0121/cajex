@@ -12,6 +12,11 @@ type KeyHintVo struct {
 var (
 	hintsGlobal = []KeyHintVo{{"ctrl+p", "projects"}, {"ctrl+k", "commands"}, {"alt+1-3", "pages"}}
 
+	hintsTerminals      = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}}
+	hintsTerminalsEmpty = []KeyHintVo{{"ctrl+t", "new"}}
+	hintsPlaceChooser   = []KeyHintVo{{"enter", "open"}, {"↑↓", "choose"}, {"esc", "cancel"}}
+	helpTerminals       = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}, {"enter", "type"}}
+
 	hintsProjectSwitcher = []KeyHintVo{{"enter", "choose"}, {"esc", "close"}}
 	hintsPalette         = []KeyHintVo{{"enter", "run"}, {"esc", "close"}}
 	hintsForm            = []KeyHintVo{{"tab", "next field"}, {"enter", "submit"}, {"esc", "cancel"}}

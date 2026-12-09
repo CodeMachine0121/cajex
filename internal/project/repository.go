@@ -19,3 +19,8 @@ type IRepositoryProxy interface {
 	// CurrentBranch returns the branch checked out in the repository at path; empty when HEAD is detached.
 	CurrentBranch(ctx context.Context, path string) (string, error)
 }
+
+// IProjectCloseListener is told when an open Project has been closed, after its context is gone.
+type IProjectCloseListener interface {
+	ProjectClosed(ctx context.Context, projectID string)
+}

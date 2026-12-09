@@ -105,6 +105,7 @@ func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
 		agent.ProcessSignalKill:      syscall.SIGKILL,
 		agent.ProcessSignalPause:     syscall.SIGSTOP,
 		agent.ProcessSignalResume:    syscall.SIGCONT,
+		agent.ProcessSignalHangUp:    syscall.SIGHUP,
 	}[signal]
 	err := syscall.Kill(-r.command.Process.Pid, operatingSystemSignal)
 	if errors.Is(err, syscall.ESRCH) {

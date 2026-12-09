@@ -86,7 +86,7 @@ func TestModel_Pages(t *testing.T) {
 	h.show(alphaWith(liveAgent("r", "", 1)))
 
 	h.press("alt+2")
-	assert.Contains(t, h.screen(), "Terminals is not available yet")
+	assert.Contains(t, h.screen(), "No terminals")
 	assert.NotContains(t, h.screen(), "● r RUN")
 	assert.Contains(t, h.raw(), lipglossOnAmber(" 2 Terminals "))
 	h.press("alt+3")
@@ -149,8 +149,9 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 	t.Run("A page without keys shows only the global ones", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
+		h.model.pages[2] = NewPlaceholderPage("Review")
 
-		h.press("alt+2")
+		h.press("alt+3")
 
 		assert.Equal(t, " ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})

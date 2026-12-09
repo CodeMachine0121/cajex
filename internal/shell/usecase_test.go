@@ -1,0 +1,456 @@
+package shell
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
+
+var errWorktreesDown = errors.New("worktrees down")
+
+// scriptedShell is a mocked shell program: it prints its output, then runs until it is hung up, killed or exits.
+type scriptedShell struct {
+	*agent.MockRunningProcess
+	finished chan struct{}
+	once     sync.Once
+}
+
+// newScriptedShell ends when it is hung up when hangsUp is true; a stubborn shell only ends when killed.
+func newScriptedShell(hangsUp bool, output ...string) *scriptedShell {
+	shellProcess := &scriptedShell{MockRunningProcess: new(agent.MockRunningProcess), finished: make(chan struct{})}
+	for _, chunk := range output {
+		shellProcess.On("Read", mock.Anything).Run(func(args mock.Arguments) { copy(args.Get(0).([]byte), chunk) }).Return(len(chunk), nil).Once()
+	}
+	shellProcess.On("Read", mock.Anything).Run(func(mock.Arguments) { <-shellProcess.finished }).Return(0, io.EOF).Maybe()
+	shellProcess.On("Wait").Run(func(mock.Arguments) { <-shellProcess.finished }).Return(0).Maybe()
+	shellProcess.On("Close").Return(nil).Maybe()
+	shellProcess.On("Signal", agent.ProcessSignalHangUp).Run(func(mock.Arguments) {
+		if hangsUp {
+			shellProcess.exit()
+		}
+	}).Return(nil).Maybe()
+	shellProcess.On("Signal", agent.ProcessSignalKill).Run(func(mock.Arguments) { shellProcess.exit() }).Return(nil).Maybe()
+	return shellProcess
+}
+
+func (s *scriptedShell) exit() { s.once.Do(func() { close(s.finished) }) }
+
+type shellFixture struct {
+	processProxy   *MockShellProcessProxy
+	projectReader  *MockProjectReader
+	worktreeLister *MockWorktreeLister
+	useCase        *ShellUseCase
+}
+
+func newShellFixture() shellFixture {
+	processProxy := new(MockShellProcessProxy)
+	projectReader := new(MockProjectReader)
+	worktreeLister := new(MockWorktreeLister)
+	projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha", IsOpen: true}, nil).Maybe()
+	projectReader.On("Get", mock.Anything, "beta").Return(project.ProjectDto{ProjectID: "beta", RootPath: "/w/beta", IsOpen: true}, nil).Maybe()
+	projectReader.On("Get", mock.Anything, "gamma").Return(project.ProjectDto{ProjectID: "gamma", RootPath: "/w/gamma"}, nil).Maybe()
+	projectReader.On("Get", mock.Anything, "ghost").Return(nil, project.ErrProjectNotFound).Maybe()
+	worktreeLister.On("List", mock.Anything, "/w/alpha").Return([]worktree.WorktreeDto{
+		{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/wt/auth"},
+	}, nil).Maybe()
+	useCase := NewShellUseCase(processProxy, projectReader, worktreeLister, "/bin/zsh", 1024, 50*time.Millisecond, time.Now)
+	return shellFixture{processProxy, projectReader, worktreeLister, useCase}
+}
+
+func (f shellFixture) startsShell(directory string, process agent.IRunningProcess) {
+	f.processProxy.On("Start", mock.MatchedBy(func(spec agent.ProcessSpecDto) bool {
+		return spec.WorkingDirectory == directory && spec.Command == "/bin/zsh" && spec.Environment["CAJEX_AGENT_TOKEN"] == ""
+	})).Return(process, nil).Once()
+}
+
+func TestShellUseCase_Open(t *testing.T) {
+	ctx := context.Background()
+	sized := agent.TerminalSizeVo{Columns: 158, Rows: 41}
+	tests := []struct {
+		name           string
+		dto            OpenShellDto
+		setup          func(f shellFixture)
+		expectedName   string
+		expectedFolder string
+		expectedSize   agent.TerminalSizeVo
+		expectedErr    error
+	}{
+		{
+			name: "Success: project folder is named main", dto: OpenShellDto{ProjectID: "alpha", Size: &sized},
+			setup:        func(f shellFixture) { f.startsShell("/w/alpha", newScriptedShell(true)) },
+			expectedName: "main", expectedFolder: "/w/alpha", expectedSize: sized,
+		},
+		{
+			name: "Success: worktree is named after its owner and gets the default size", dto: OpenShellDto{ProjectID: "alpha", WorktreeID: "w1"},
+			setup:        func(f shellFixture) { f.startsShell("/wt/auth", newScriptedShell(true)) },
+			expectedName: "auth-worker", expectedFolder: "/wt/auth", expectedSize: agent.DefaultTerminalSize,
+		},
+		{name: "Fail: unknown project", dto: OpenShellDto{ProjectID: "ghost"}, setup: func(shellFixture) {}, expectedErr: project.ErrProjectNotFound},
+		{name: "Fail: closed project", dto: OpenShellDto{ProjectID: "gamma"}, setup: func(shellFixture) {}, expectedErr: ErrProjectNotOpen},
+		{
+			name: "Fail: the worktrees cannot be listed", dto: OpenShellDto{ProjectID: "beta", WorktreeID: "w1"}, expectedErr: errWorktreesDown,
+			setup: func(f shellFixture) {
+				f.worktreeLister.On("List", mock.Anything, "/w/beta").Return(nil, errWorktreesDown).Once()
+			},
+		},
+		{name: "Fail: worktree of another project", dto: OpenShellDto{ProjectID: "alpha", WorktreeID: "w9"}, setup: func(shellFixture) {}, expectedErr: ErrWorktreeNotInProject},
+		{
+			name: "Fail: the shell cannot start", dto: OpenShellDto{ProjectID: "alpha"}, expectedErr: agent.ErrCannotStart,
+			setup: func(f shellFixture) {
+				f.processProxy.On("Start", mock.Anything).Return(nil, agent.ErrCannotStart).Once()
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newShellFixture()
+			tt.setup(f)
+
+			opened, err := f.useCase.Open(ctx, tt.dto)
+
+			if tt.expectedErr != nil {
+				assert.ErrorIs(t, err, tt.expectedErr)
+				listed := f.useCase.List(tt.dto.ProjectID)
+				assert.Empty(t, listed)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedName, opened.Name)
+			assert.Equal(t, tt.expectedFolder, opened.WorkingDirectory)
+			assert.Equal(t, ShellStatusRunning, opened.Status)
+			assert.Regexp(t, `^sh-[0-9a-f]{8}$`, opened.ShellID)
+			started := f.processProxy.Calls[0].Arguments.Get(0).(agent.ProcessSpecDto)
+			assert.Equal(t, tt.expectedSize, started.Size)
+			f.useCase.StopAll(ctx)
+		})
+	}
+}
+
+func TestShellUseCase_NamingAndListing(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	f.processProxy.On("Start", mock.Anything).Return(newScriptedShell(true), nil).Once()
+	f.processProxy.On("Start", mock.Anything).Return(newScriptedShell(true), nil).Once()
+	f.processProxy.On("Start", mock.Anything).Return(newScriptedShell(true), nil).Once()
+	f.processProxy.On("Start", mock.Anything).Return(newScriptedShell(true), nil).Once()
+	first, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	second, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	other, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "beta"})
+	defer f.useCase.StopAll(ctx)
+
+	alphaShells := f.useCase.List("alpha")
+	betaShells := f.useCase.List("beta")
+	nobodyShells := f.useCase.List("gamma")
+
+	assert.Equal(t, []string{"main", "main (2)"}, []string{alphaShells[0].Name, alphaShells[1].Name})
+	assert.Equal(t, []string{first.ShellID, second.ShellID}, []string{alphaShells[0].ShellID, alphaShells[1].ShellID})
+	assert.Equal(t, []string{"main"}, []string{other.Name}, "numbering is per project")
+	require.Len(t, betaShells, 1)
+	assert.Equal(t, other.ShellID, betaShells[0].ShellID)
+	assert.Empty(t, nobodyShells)
+
+	require.NoError(t, f.useCase.Close(ctx, first.ShellID))
+	third, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	require.NoError(t, err)
+	assert.Equal(t, "main", third.Name, "the freed name is reused")
+	listed := f.useCase.List("alpha")
+	assert.Equal(t, []string{second.ShellID, third.ShellID}, []string{listed[0].ShellID, listed[1].ShellID})
+}
+
+func TestShellUseCase_Close(t *testing.T) {
+	ctx := context.Background()
+	t.Run("Success: a running shell is hung up without a kill", func(t *testing.T) {
+		f := newShellFixture()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		err := f.useCase.Close(ctx, opened.ShellID)
+
+		assert.NoError(t, err)
+		shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+		shellProcess.AssertNotCalled(t, "Signal", agent.ProcessSignalKill)
+		listed := f.useCase.List("alpha")
+		assert.Empty(t, listed)
+		assert.ErrorIs(t, f.useCase.Close(ctx, opened.ShellID), ErrShellNotFound)
+	})
+	t.Run("Success: a shell that ignores the hang-up is killed after the grace period", func(t *testing.T) {
+		f := newShellFixture()
+		shellProcess := newScriptedShell(false)
+		f.startsShell("/w/alpha", shellProcess)
+		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		err := f.useCase.Close(ctx, opened.ShellID)
+
+		assert.NoError(t, err)
+		shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+		shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalKill)
+	})
+	t.Run("Success: an exited shell is simply dropped", func(t *testing.T) {
+		f := newShellFixture()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		shellProcess.exit()
+		require.Eventually(t, func() bool { return exitedShell(f, "alpha") }, 5*time.Second, 5*time.Millisecond)
+
+		err := f.useCase.Close(ctx, opened.ShellID)
+
+		assert.NoError(t, err)
+		listed := f.useCase.List("alpha")
+		assert.Empty(t, listed)
+	})
+	t.Run("Fail: unknown shell", func(t *testing.T) {
+		assert.ErrorIs(t, newShellFixture().useCase.Close(ctx, "sh-none"), ErrShellNotFound)
+	})
+}
+
+func exitedShell(f shellFixture, projectID string) bool {
+	listed := f.useCase.List(projectID)
+	return len(listed) == 1 && listed[0].Status == ShellStatusExited
+}
+
+func TestShellUseCase_Exit(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	shellProcess := newScriptedShell(true, "bye\r\n")
+	f.startsShell("/w/alpha", shellProcess)
+	opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	shellProcess.exit()
+
+	require.Eventually(t, func() bool { return exitedShell(f, "alpha") }, 5*time.Second, 5*time.Millisecond)
+
+	listed := f.useCase.List("alpha")
+	assert.Equal(t, 0, *listed[0].ExitCode)
+	replay, watcher, err := f.useCase.Watch(ctx, opened.ShellID)
+	require.NoError(t, err)
+	assert.Equal(t, "bye\r\n", string(replay), "an exited shell keeps its last screen")
+	_, open := <-watcher.Output()
+	assert.False(t, open)
+	assert.ErrorIs(t, f.useCase.SendInput(ctx, opened.ShellID, []byte("x")), ErrShellNotRunning)
+	assert.ErrorIs(t, f.useCase.Resize(ctx, opened.ShellID, agent.DefaultTerminalSize), ErrShellNotRunning)
+}
+
+func TestShellUseCase_InputResizeWatch(t *testing.T) {
+	ctx := context.Background()
+	size := agent.TerminalSizeVo{Columns: 118, Rows: 35}
+	tests := []struct {
+		name        string
+		shellID     func(opened ShellDto) string
+		setup       func(shellProcess *scriptedShell)
+		expectedErr error
+	}{
+		{
+			name: "Success: input and resize reach a running shell", shellID: func(opened ShellDto) string { return opened.ShellID },
+			setup: func(shellProcess *scriptedShell) {
+				shellProcess.On("Write", []byte("ls\r")).Return(3, nil).Once()
+				shellProcess.On("Resize", size).Return(nil).Once()
+			},
+		},
+		{name: "Fail: unknown shell", shellID: func(ShellDto) string { return "sh-none" }, setup: func(*scriptedShell) {}, expectedErr: ErrShellNotFound},
+		{
+			name: "Fail: released terminal reads as not running", shellID: func(opened ShellDto) string { return opened.ShellID },
+			setup: func(shellProcess *scriptedShell) {
+				shellProcess.On("Write", mock.Anything).Return(0, agent.ErrAgentNotRunning).Once()
+				shellProcess.On("Resize", mock.Anything).Return(agent.ErrAgentNotRunning).Once()
+			},
+			expectedErr: ErrShellNotRunning,
+		},
+		{
+			name: "Fail: other write errors pass through", shellID: func(opened ShellDto) string { return opened.ShellID },
+			setup: func(shellProcess *scriptedShell) {
+				shellProcess.On("Write", mock.Anything).Return(0, errors.New("broken")).Once()
+				shellProcess.On("Resize", mock.Anything).Return(errors.New("broken")).Once()
+			},
+			expectedErr: errors.New("broken"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newShellFixture()
+			shellProcess := newScriptedShell(true)
+			f.startsShell("/w/alpha", shellProcess)
+			opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+			defer f.useCase.StopAll(ctx)
+			tt.setup(shellProcess)
+			data := []byte("ls\r")
+			if tt.expectedErr != nil {
+				data = []byte("x")
+			}
+
+			inputErr := f.useCase.SendInput(ctx, tt.shellID(opened), data)
+			resizeErr := f.useCase.Resize(ctx, tt.shellID(opened), size)
+
+			if tt.expectedErr == nil {
+				assert.NoError(t, inputErr)
+				assert.NoError(t, resizeErr)
+				shellProcess.AssertExpectations(t)
+				return
+			}
+			assert.EqualError(t, inputErr, tt.expectedErr.Error())
+			assert.EqualError(t, resizeErr, tt.expectedErr.Error())
+		})
+	}
+
+	t.Run("Fail: watching an unknown shell", func(t *testing.T) {
+		_, _, err := newShellFixture().useCase.Watch(ctx, "sh-none")
+		assert.ErrorIs(t, err, ErrShellNotFound)
+	})
+}
+
+func TestShellUseCase_WatchFollowsLiveOutput(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	shellProcess := newScriptedShell(true, "$ ")
+	f.startsShell("/w/alpha", shellProcess)
+	opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	require.Eventually(t, func() bool {
+		replay, watcher, _ := f.useCase.Watch(ctx, opened.ShellID)
+		watcher.Stop()
+		return string(replay) == "$ "
+	}, 5*time.Second, 5*time.Millisecond)
+	f.useCase.StopAll(ctx)
+}
+
+func TestShellUseCase_ProjectClosedAndStopAll(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	alphaOne, alphaTwo, betaOne := newScriptedShell(true), newScriptedShell(true), newScriptedShell(true)
+	f.processProxy.On("Start", mock.Anything).Return(alphaOne, nil).Once()
+	f.processProxy.On("Start", mock.Anything).Return(alphaTwo, nil).Once()
+	f.processProxy.On("Start", mock.Anything).Return(betaOne, nil).Once()
+	for _, projectID := range []string{"alpha", "alpha", "beta"} {
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: projectID})
+		require.NoError(t, err)
+	}
+
+	f.useCase.ProjectClosed(ctx, "alpha")
+
+	alphaShells := f.useCase.List("alpha")
+	betaShells := f.useCase.List("beta")
+	assert.Empty(t, alphaShells)
+	assert.Len(t, betaShells, 1)
+	alphaOne.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+	alphaTwo.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+	betaOne.AssertNotCalled(t, "Signal", agent.ProcessSignalHangUp)
+
+	f.useCase.StopAll(ctx)
+
+	betaShells = f.useCase.List("beta")
+	assert.Empty(t, betaShells)
+	betaOne.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+}
+
+func TestShellUseCase_CloseDoesNotWaitOutTheGracePeriodWhenTheShellEndsPromptly(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	f.useCase.closeGracePeriod = 30 * time.Second
+	shellProcess := newScriptedShell(true)
+	f.startsShell("/w/alpha", shellProcess)
+	opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	started := time.Now()
+
+	err := f.useCase.Close(ctx, opened.ShellID)
+
+	assert.NoError(t, err)
+	assert.Less(t, time.Since(started), 5*time.Second)
+	shellProcess.AssertCalled(t, "Close")
+}
+
+func TestShellUseCase_ReleasesTheTerminalOnlyAfterTheShellEnded(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	shellProcess := newScriptedShell(true)
+	f.startsShell("/w/alpha", shellProcess)
+	opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+	require.NoError(t, f.useCase.Close(ctx, opened.ShellID))
+
+	shellProcess.AssertNumberOfCalls(t, "Close", 1)
+	hangUp := slices.IndexFunc(shellProcess.Calls, func(call mock.Call) bool { return call.Method == "Signal" })
+	release := slices.IndexFunc(shellProcess.Calls, func(call mock.Call) bool { return call.Method == "Close" })
+	assert.Less(t, hangUp, release, "the hang-up comes before the terminal is released")
+}
+
+func TestShellUseCase_OpenDoesNotStallOtherShellsWhileTheProgramStarts(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	existing := newScriptedShell(true)
+	existing.On("Write", mock.Anything).Return(1, nil).Maybe()
+	f.startsShell("/w/alpha", existing)
+	first, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	release := make(chan struct{})
+	startedSlowly := make(chan struct{})
+	slow, other := newScriptedShell(true), newScriptedShell(true)
+	f.processProxy.On("Start", mock.Anything).Run(func(mock.Arguments) { close(startedSlowly); <-release }).Return(slow, nil).Once()
+	f.processProxy.On("Start", mock.Anything).Return(other, nil).Once()
+	names := make(chan string, 2)
+	go func() {
+		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		names <- opened.Name
+	}()
+	<-startedSlowly
+
+	listed := make(chan []ShellDto, 1)
+	go func() { listed <- f.useCase.List("alpha") }()
+	var sawWhileStarting []ShellDto
+	select {
+	case sawWhileStarting = <-listed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("listing waited for a program that was still starting")
+	}
+	assert.NoError(t, f.useCase.SendInput(ctx, first.ShellID, []byte("x")), "typing into another shell is not held up either")
+	secondOpened, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+	close(release)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{first.ShellID}, []string{sawWhileStarting[0].ShellID})
+	assert.Len(t, sawWhileStarting, 1, "a shell that is still starting is not listed yet")
+	assert.ElementsMatch(t, []string{"main (2)", "main (3)"}, []string{<-names, secondOpened.Name}, "names are reserved before the programs start")
+	f.useCase.StopAll(ctx)
+}
+
+func TestShellUseCase_OpenRacingAProjectClose(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	f.projectReader.ExpectedCalls = nil
+	f.projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha", IsOpen: true}, nil).Once()
+	f.projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha"}, nil)
+	shellProcess := newScriptedShell(true)
+	f.startsShell("/w/alpha", shellProcess)
+
+	_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+	assert.ErrorIs(t, err, ErrProjectNotOpen)
+	shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+	assert.Empty(t, f.useCase.List("alpha"), "no shell is left in the closed project")
+}
+
+func TestShellUseCase_OpenWhoseProjectReadFailsAfterStarting(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	readFailure := errors.New("project store unavailable")
+	f.projectReader.ExpectedCalls = nil
+	f.projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha", IsOpen: true}, nil).Once()
+	f.projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{}, readFailure)
+	shellProcess := newScriptedShell(true)
+	f.startsShell("/w/alpha", shellProcess)
+
+	_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+	assert.ErrorIs(t, err, readFailure)
+	assert.NotErrorIs(t, err, ErrProjectNotOpen)
+	assert.Empty(t, f.useCase.List("alpha"))
+}

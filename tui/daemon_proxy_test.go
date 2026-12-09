@@ -144,7 +144,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10},
 		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
 	}})
-	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{WorktreeId: "wt-1", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}}})
+	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{WorktreeId: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
 
 	tests := []struct {
@@ -161,7 +161,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "/alpha").Return(worktreesResponse, nil)
 			},
-			expectedWts: []WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}},
+			expectedWts: []WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}},
 		},
 		{
 			name: "Without a repository no worktrees are asked for",
