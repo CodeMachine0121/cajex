@@ -31,7 +31,7 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 	repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 
 	mux := http.NewServeMux()
-	useCase := Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy})
+	useCase := Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking()})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)
@@ -94,7 +94,7 @@ func TestHandler_MergeAndDiff(t *testing.T) {
 	proxy.On("DiffStat", mock.Anything, "/repo", "main", "cajex/alice").Return([]FileChangeDto{{Path: "a.txt", AddedLines: 3}, {Path: "blob", Binary: true}}, nil)
 
 	mux := http.NewServeMux()
-	Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy})
+	Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking()})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)

@@ -96,10 +96,6 @@ func (m *MockWorktreeProxy) DeleteBranch(ctx context.Context, repositoryPath, br
 	return m.Called(ctx, repositoryPath, branch).Error(0)
 }
 
-func (m *MockWorktreeProxy) Prune(ctx context.Context, repositoryPath string) error {
-	return m.Called(ctx, repositoryPath).Error(0)
-}
-
 func (m *MockWorktreeProxy) BranchTip(ctx context.Context, repositoryPath, branch string) (BranchTipVo, error) {
 	args := m.Called(ctx, repositoryPath, branch)
 	tip, _ := args.Get(0).(BranchTipVo)
@@ -145,4 +141,14 @@ func (m *MockWorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBra
 	args := m.Called(ctx, checkoutPath, baseBranch)
 	stats, _ := args.Get(0).(DiffStatsDto)
 	return stats, args.Error(1)
+}
+
+type MockAgentPresenceReader struct {
+	mock.Mock
+}
+
+func (m *MockAgentPresenceReader) NamesWorkingIn(ctx context.Context, folder string) ([]string, error) {
+	args := m.Called(ctx, folder)
+	names, _ := args.Get(0).([]string)
+	return names, args.Error(1)
 }

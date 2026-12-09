@@ -14,7 +14,7 @@ type IAgentRepository interface {
 	FindByID(ctx context.Context, id string) (*Agent, error)
 	// FindAll lists agents oldest first; an empty projectID lists every project.
 	FindAll(ctx context.Context, projectID string) ([]Agent, error)
-	// FindActive lists the agents recorded as queued, starting, running or frozen.
+	// FindActive lists the agents recorded as queued, starting, running or frozen, oldest first.
 	FindActive(ctx context.Context) ([]Agent, error)
 }
 

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,6 +36,8 @@ const (
 	DefaultCommand = "claude"
 	// ScrollbackCapacity is how many bytes of recent output each agent keeps.
 	ScrollbackCapacity = 2 << 20
+	// KeptEndedOutputCount is how many of the most recently ended agents keep their output for a later watch.
+	KeptEndedOutputCount = 20
 
 	minimumTerminalSide = 1
 	maximumTerminalSide = 1000
@@ -240,6 +243,12 @@ func (a *AgentDomain) IsExited() bool {
 	return a.status == AgentStatusExited
 }
 
+// WorksIn reports whether the agent starts in the folder or in a folder inside it.
+func (a *AgentDomain) WorksIn(folder string) bool {
+	workingDirectory, folder := filepath.Clean(a.workingDirectory), filepath.Clean(folder)
+	return workingDirectory == folder || strings.HasPrefix(workingDirectory, strings.TrimSuffix(folder, string(filepath.Separator))+string(filepath.Separator))
+}
+
 // ToEntity turns the agent into its record.
 func (a *AgentDomain) ToEntity() Agent {
 	return Agent{
@@ -424,6 +433,39 @@ func (q *SpawnQueueDomain) DrainAll() []*AgentDomain {
 		book.waiting = nil
 	}
 	return drained
+}
+
+// EndedOutputsDomain keeps the output of the most recently ended agents only, so a long-running daemon does not grow
+// without limit. It is not safe for concurrent use; its owner guards it.
+type EndedOutputsDomain struct {
+	capacity int
+	// order lists the kept agents oldest ended first.
+	order []string
+	byID  map[string]*ScrollbackDomain
+}
+
+// NewEndedOutputsDomain keeps the output of at most capacity ended agents.
+func NewEndedOutputsDomain(capacity int) *EndedOutputsDomain {
+	return &EndedOutputsDomain{capacity: capacity, byID: map[string]*ScrollbackDomain{}}
+}
+
+// Keep remembers the output of an agent that just ended and drops the oldest kept outputs beyond the capacity.
+func (e *EndedOutputsDomain) Keep(id string, scrollback *ScrollbackDomain) {
+	if _, kept := e.byID[id]; kept {
+		e.order = slices.DeleteFunc(e.order, func(candidate string) bool { return candidate == id })
+	}
+	e.byID[id] = scrollback
+	e.order = append(e.order, id)
+	for len(e.order) > e.capacity {
+		delete(e.byID, e.order[0])
+		e.order = e.order[1:]
+	}
+}
+
+// Find returns the kept output of an ended agent.
+func (e *EndedOutputsDomain) Find(id string) (*ScrollbackDomain, bool) {
+	scrollback, kept := e.byID[id]
+	return scrollback, kept
 }
 
 // ScrollbackDomain keeps the newest output of one agent and fans live output out to its watchers.

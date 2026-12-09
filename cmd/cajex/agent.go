@@ -120,6 +120,11 @@ func (c *agentCommand) start(project, directory, name string, program []string) 
 	if err != nil {
 		return err
 	}
+	// The daemon tells which Worktree an agent works in by its folder, and Worktree folders are recorded with links
+	// resolved: so is the agent's. A folder that cannot be resolved is sent as it is, for the daemon to refuse.
+	if resolved, err := filepath.EvalSymlinks(absoluteDirectory); err == nil {
+		absoluteDirectory = resolved
+	}
 	request := &agentv1.StartAgentRequest{ProjectId: project, Name: name, WorkingDirectory: absoluteDirectory}
 	if len(program) > 0 {
 		request.Command, request.Args = program[0], program[1:]

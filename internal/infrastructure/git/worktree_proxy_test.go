@@ -33,7 +33,7 @@ func newRepository(t *testing.T) string {
 }
 
 func TestWorktreeProxy_Repository(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 	repository := newRepository(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(repository, "sub"), 0o755))
@@ -97,7 +97,7 @@ func TestWorktreeProxy_Repository(t *testing.T) {
 }
 
 func TestWorktreeProxy_ExcludeList(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 
 	t.Run("a missing list reads as empty and is created on write", func(t *testing.T) {
@@ -123,7 +123,7 @@ func TestWorktreeProxy_ExcludeList(t *testing.T) {
 }
 
 func TestWorktreeProxy_WorktreeLifecycle(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 	repository := newRepository(t)
 	checkout := filepath.Join(repository, ".worktrees", "wt-1")
@@ -206,7 +206,7 @@ func addWorktree(t *testing.T, proxy *WorktreeProxy, repository, name string) st
 }
 
 func TestWorktreeProxy_MergeTree(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 
 	t.Run("a clean merge returns the tree and no conflicts", func(t *testing.T) {
@@ -252,6 +252,29 @@ func TestWorktreeProxy_MergeTree(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "a.txt\n", runGit(t, repository, "ls-tree", "--name-only", merge.TreeID()))
 	})
+	t.Run("work landed as one new change is already contained, later work is not", func(t *testing.T) {
+		repository := newRepository(t)
+		checkout := addWorktree(t, proxy, repository, "alice")
+		commitFile(t, checkout, "a.txt", "a\n")
+		tip, err := proxy.BranchTip(ctx, repository, "main")
+		require.NoError(t, err)
+		landing, err := proxy.MergeTree(ctx, repository, tip.CommitID(), "cajex/alice")
+		require.NoError(t, err)
+		landed, err := proxy.CommitTree(ctx, worktree.CommitTreeDto{RepositoryPath: repository, TreeID: landing.TreeID(), ParentCommitID: tip.CommitID(), Message: "land"})
+		require.NoError(t, err)
+		require.NoError(t, proxy.UpdateBranch(ctx, repository, "main", landed, tip.CommitID()))
+
+		landedTip, err := proxy.BranchTip(ctx, repository, "main")
+		require.NoError(t, err)
+		again, err := proxy.MergeTree(ctx, repository, landedTip.CommitID(), "cajex/alice")
+		require.NoError(t, err)
+		assert.True(t, landedTip.AlreadyContains(again), "the branch's own change is not an ancestor of main, yet main holds it")
+
+		commitFile(t, checkout, "b.txt", "b\n")
+		later, err := proxy.MergeTree(ctx, repository, landedTip.CommitID(), "cajex/alice")
+		require.NoError(t, err)
+		assert.False(t, landedTip.AlreadyContains(later))
+	})
 	t.Run("an unknown branch fails", func(t *testing.T) {
 		_, err := proxy.MergeTree(ctx, newRepository(t), "main", "nope")
 
@@ -260,7 +283,7 @@ func TestWorktreeProxy_MergeTree(t *testing.T) {
 }
 
 func TestWorktreeProxy_BranchTipAndCommit(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 	repository := newRepository(t)
 	checkout := addWorktree(t, proxy, repository, "alice")
@@ -300,7 +323,7 @@ func TestWorktreeProxy_BranchTipAndCommit(t *testing.T) {
 }
 
 func TestWorktreeProxy_CheckoutOfBranch(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 
 	t.Run("the repository folder is found when the branch is open there", func(t *testing.T) {
@@ -354,7 +377,7 @@ func TestWorktreeProxy_CheckoutOfBranch(t *testing.T) {
 }
 
 func TestWorktreeProxy_MovingTheBaseBranch(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 	// prepare cuts a worktree with one saved file and returns the repository, the base tip and the merged change.
 	prepare := func(t *testing.T) (repository string, tip worktree.BranchTipVo, merged string) {
@@ -452,7 +475,7 @@ func TestWorktreeProxy_MovingTheBaseBranch(t *testing.T) {
 }
 
 func TestWorktreeProxy_DiffStat(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 
 	t.Run("each file lists its added and removed lines and base work is left out", func(t *testing.T) {
@@ -500,7 +523,7 @@ func TestWorktreeProxy_DiffStat(t *testing.T) {
 }
 
 func TestWorktreeProxy_DiffStats(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 	commit := func(t *testing.T, dir, message string) {
 		t.Helper()
@@ -582,7 +605,7 @@ func TestWorktreeProxy_DiffStats(t *testing.T) {
 }
 
 func TestWorktreeProxy_DefaultBranch(t *testing.T) {
-	proxy := NewWorktreeProxy()
+	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
 	tests := []struct {
 		name          string

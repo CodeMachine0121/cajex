@@ -66,7 +66,7 @@ type AgentUseCase struct {
 	running            map[string]*runningAgent
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
 	starting          map[int]string
-	exitedScrollbacks map[string]*ScrollbackDomain
+	endedOutputs       *EndedOutputsDomain
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
 	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
@@ -86,7 +86,7 @@ func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects 
 		queue:              NewSpawnQueueDomain(concurrencyCap),
 		running:            map[string]*runningAgent{},
 		starting:           map[int]string{},
-		exitedScrollbacks:  map[string]*ScrollbackDomain{},
+		endedOutputs:       NewEndedOutputsDomain(KeptEndedOutputCount),
 	}
 }
 
@@ -268,7 +268,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 			slog.Error("record agent exit", "agent", exited.ID, "error", err)
 		}
 		delete(u.running, exited.ID)
-		u.exitedScrollbacks[exited.ID] = live.scrollback
+		u.endedOutputs.Keep(exited.ID, live.scrollback)
 		u.mutex.Unlock()
 		live.scrollback.Close()
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
@@ -574,12 +574,12 @@ func (u *AgentUseCase) Resize(ctx context.Context, id string, size TerminalSizeV
 	return live.process.Resize(size)
 }
 
-// Watch returns the recent output and a watcher for what comes next. Watching an agent that exited during this
-// daemon's life replays its output and ends; after a restart the replay is empty.
+// Watch returns the recent output and a watcher for what comes next. Watching one of the most recently ended agents
+// replays its output and ends; for an agent that ended earlier, or before a restart, the replay is empty.
 func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDomain, error) {
 	u.mutex.Lock()
 	live, isLive := u.running[id]
-	kept, isKept := u.exitedScrollbacks[id]
+	kept, isKept := u.endedOutputs.Find(id)
 	u.mutex.Unlock()
 	if isLive {
 		replay, watcher := live.scrollback.Watch()
@@ -594,6 +594,22 @@ func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDoma
 	}
 	replay, watcher := kept.Watch()
 	return replay, watcher, nil
+}
+
+// NamesWorkingIn returns the names, oldest first, of the agents that have not ended and start in the folder or in a
+// folder inside it.
+func (u *AgentUseCase) NamesWorkingIn(ctx context.Context, folder string) ([]string, error) {
+	records, err := u.repository.FindActive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for index := range records {
+		if domain := records[index].ToDomain(); domain.WorksIn(folder) {
+			names = append(names, domain.ToDto().Name)
+		}
+	}
+	return names, nil
 }
 
 // RecoverInterrupted marks every agent recorded as queued, starting, running or frozen as interrupted by a restart

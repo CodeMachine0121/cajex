@@ -39,7 +39,7 @@ func numberedLines(count int) string {
 func newChangeFixture(t *testing.T, baseFiles map[string]string) *changeFixture {
 	t.Helper()
 	repository := newRepository(t)
-	fixture := &changeFixture{t: t, proxy: NewWorktreeProxy(), repository: repository}
+	fixture := &changeFixture{t: t, proxy: NewWorktreeProxy(t.TempDir()), repository: repository}
 	// The machine's own line-ending conversion must not decide what these tests see.
 	runGit(t, repository, "config", "core.autocrlf", "false")
 	for path, content := range baseFiles {
@@ -864,6 +864,7 @@ func TestWorktreeProxy_ReadingLeavesTheFolderUntouched(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(fixture.checkout, "committed.txt")))
 	before := snapshotOf(t, fixture)
 	statusBefore := fixture.git("status", "--porcelain=v2")
+	storedBefore := storedObjectCount(t, fixture.repository)
 
 	for _, changeRange := range []change.ChangeRange{change.ChangeRangeAll, change.ChangeRangeCommitted, change.ChangeRangeUncommitted} {
 		for _, ignoreWhitespace := range []bool{false, true} {
@@ -878,9 +879,7 @@ func TestWorktreeProxy_ReadingLeavesTheFolderUntouched(t *testing.T) {
 	assert.Equal(t, before, snapshotOf(t, fixture), "index file, refs, branch and files are byte-identical")
 	assert.Equal(t, statusBefore, fixture.git("status", "--porcelain=v2"), "what is staged and unstaged is unchanged")
 	assert.Equal(t, "R  old.css -> card.css\nA  staged.txt", strings.Join(stagedLines(fixture.git("status", "--porcelain")), "\n"))
-	leftovers, err := filepath.Glob(filepath.Join(os.TempDir(), "cajex-index-*"))
-	require.NoError(t, err)
-	assert.Empty(t, leftovers, "every throw-away index is removed")
+	assert.Equal(t, storedBefore, storedObjectCount(t, fixture.repository), "nothing is stored in the repository")
 }
 
 func stagedLines(status string) []string {

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
@@ -95,6 +96,10 @@ func (c bbChain) requireBUsable(t *testing.T) {
 func TestBaseBranch_DeletedBaseNeverStrandsAnAgent(t *testing.T) {
 	t.Run("Removing the worktree B was cut from re-points B to that worktree's base", func(t *testing.T) {
 		chain := bbStart(t)
+		// A worktree an agent still works in cannot be removed: Coder A ends first.
+		stopped, err := chain.rig.agents.StopAgent(agentCtx(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: chain.a.ID}))
+		require.NoError(t, err)
+		require.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, stopped.Msg.Agent.Status)
 
 		require.NoError(t, wtRemove(wtClient(chain.rig.daemon), chain.aWt.WorktreeId, true))
 

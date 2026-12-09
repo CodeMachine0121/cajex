@@ -98,6 +98,12 @@ func (m *MockWorktreeManager) Remove(ctx context.Context, dto worktree.RemoveWor
 	return m.Called(ctx, dto).Error(0)
 }
 
+func (m *MockWorktreeManager) Get(ctx context.Context, worktreeID string) (worktree.WorktreeDto, error) {
+	args := m.Called(ctx, worktreeID)
+	found, _ := args.Get(0).(worktree.WorktreeDto)
+	return found, args.Error(1)
+}
+
 func (m *MockWorktreeManager) List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error) {
 	args := m.Called(ctx, repositoryPath)
 	worktrees, _ := args.Get(0).([]worktree.WorktreeDto)

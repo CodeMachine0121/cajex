@@ -15,6 +15,7 @@ const (
 	databaseFileName    = "cajex.db"
 	tokenSecretFileName = "agent-token.key"
 	agentFilesFolder    = "agents"
+	snapshotsFolder     = "snapshots"
 )
 
 // HomeDomain is the Cajex home folder and every path derived from it.
@@ -67,6 +68,11 @@ func (h HomeDomain) AgentTokenSecretPath() string {
 // AgentFilesDirectory is the folder holding each agent's launch files.
 func (h HomeDomain) AgentFilesDirectory() string {
 	return filepath.Join(h.directory, agentFilesFolder)
+}
+
+// SnapshotsDirectory is the folder holding the change snapshots of the Worktrees the Daemon looks at.
+func (h HomeDomain) SnapshotsDirectory() string {
+	return filepath.Join(h.directory, snapshotsFolder)
 }
 
 const (

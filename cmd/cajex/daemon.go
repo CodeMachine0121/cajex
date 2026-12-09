@@ -76,20 +76,6 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	projectUseCase := project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
 
-	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
-	worktreeUseCase := worktree.Register(mux, worktree.Deps{WorktreeRepository: worktreeRepository, WorktreeProxy: git.NewWorktreeProxy()})
-
-	viewedMarkRepository, err := sqlite.NewViewedMarkRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
-	change.Register(mux, change.Deps{
-		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, WorktreeProxy: git.NewWorktreeProxy(), ViewedMarkRepository: viewedMarkRepository,
-	})
-
 	privateFiles := filesystem.NewPrivateFileProxy()
 	tokenSecret, err := privateFiles.ReadOrCreateSecret(settings.Home.AgentTokenSecretPath())
 	if err != nil {
@@ -117,6 +103,24 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
+
+	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
+	if err != nil {
+		return servedFeatures{}, err
+	}
+	// One git proxy serves worktrees and change looks, so they share its snapshots and memos.
+	worktreeProxy := git.NewWorktreeProxy(settings.Home.SnapshotsDirectory())
+	worktreeUseCase := worktree.Register(mux, worktree.Deps{
+		WorktreeRepository: worktreeRepository, WorktreeProxy: worktreeProxy, AgentPresenceReader: agentUseCase,
+	})
+
+	viewedMarkRepository, err := sqlite.NewViewedMarkRepository(store)
+	if err != nil {
+		return servedFeatures{}, err
+	}
+	change.Register(mux, change.Deps{
+		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, WorktreeProxy: worktreeProxy, ViewedMarkRepository: viewedMarkRepository,
+	})
 
 	messageRepository, err := sqlite.NewMessageRepository(store)
 	if err != nil {
@@ -146,9 +150,15 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	guard := authorization.NewCallerGuard(process.NewProcessTreeProxy(), agentUseCase, shellUseCase, authorization.NewCallerPolicyDomain([]string{
 		healthv1connect.HealthServiceName, orchestratorv1connect.OrchestratorServiceName,
 	}, os.Getpid()))
+	// The snapshots go last: agents and terminals have ended, so nothing looks at a Worktree any more.
+	closeSnapshots := func(context.Context) {
+		if err := worktreeProxy.Close(); err != nil {
+			slog.Error("remove change snapshots", "error", err)
+		}
+	}
 	return servedFeatures{
 		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs,
-		StopHooks: []func(context.Context){agentUseCase.StopAll, shellUseCase.StopAll},
+		StopHooks: []func(context.Context){agentUseCase.StopAll, shellUseCase.StopAll, closeSnapshots},
 	}, nil
 }
 
@@ -230,6 +240,11 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 	defer func() { _ = listener.Close() }()
+	// Only the Daemon holding the home lock owns the snapshots: whatever a Daemon that crashed left there goes now.
+	if err := os.RemoveAll(home.SnapshotsDirectory()); err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot clear %s: %v\n", home.SnapshotsDirectory(), err)
+		return 1
+	}
 
 	store, err := sqlite.Open(home.DatabaseDsn(*chosenDatabase, os.Getenv("CAJEX_DATABASE")))
 	if err != nil {

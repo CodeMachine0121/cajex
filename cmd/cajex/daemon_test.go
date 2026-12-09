@@ -91,6 +91,24 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		assert.Contains(t, stderr.String(), "cannot create home")
 	})
 
+	t.Run("snapshots left by a crashed daemon that cannot be cleared", func(t *testing.T) {
+		home := shortHome(t)
+		stuck := filepath.Join(home, "snapshots", "snapshot-old")
+		require.NoError(t, os.MkdirAll(stuck, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(stuck, "index"), nil, 0o600))
+		require.NoError(t, os.Chmod(stuck, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) })
+		if os.Remove(filepath.Join(stuck, "index")) == nil {
+			t.Skip("running with rights that ignore folder modes")
+		}
+		var stderr bytes.Buffer
+
+		code := runDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr.String(), "cannot clear "+filepath.Join(home, "snapshots"))
+	})
+
 	t.Run("record store that cannot be opened leaves no address behind", func(t *testing.T) {
 		home := shortHome(t)
 		var stderr bytes.Buffer

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -450,4 +451,71 @@ func TestAgentDomain_GuardrailStates(t *testing.T) {
 		assert.Equal(t, ExitReasonStartFailed, dto.ExitReason)
 		assert.Nil(t, dto.ExitCode)
 	})
+}
+
+func TestEndedOutputsDomain(t *testing.T) {
+	scrollbackWith := func(text string) *ScrollbackDomain {
+		scrollback := NewScrollbackDomain(64)
+		scrollback.Write([]byte(text))
+		return scrollback
+	}
+	tests := []struct {
+		name         string
+		endedAfterA  int
+		keptAgain    bool
+		expectedKept bool
+	}{
+		{name: "Success: the only ended agent keeps its output", endedAfterA: 0, expectedKept: true},
+		{name: "Success: the 20th most recently ended agent keeps its output", endedAfterA: 19, expectedKept: true},
+		{name: "Success: the 21st most recently ended agent has lost its output", endedAfterA: 20, expectedKept: false},
+		{name: "Success: keeping an agent again makes it the most recent", endedAfterA: 19, keptAgain: true, expectedKept: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			outputs := NewEndedOutputsDomain(KeptEndedOutputCount)
+			outputs.Keep("A", scrollbackWith("hello"))
+			for index := range tt.endedAfterA {
+				outputs.Keep(fmt.Sprintf("other-%d", index), scrollbackWith("other"))
+			}
+			if tt.keptAgain {
+				outputs.Keep("A", scrollbackWith("hello"))
+				outputs.Keep("one-more", scrollbackWith("other"))
+			}
+
+			kept, found := outputs.Find("A")
+
+			assert.Equal(t, tt.expectedKept, found)
+			if tt.expectedKept {
+				replay, _ := kept.Watch()
+				assert.Equal(t, "hello", string(replay))
+			}
+		})
+	}
+
+	t.Run("Success: the bound is 20", func(t *testing.T) {
+		assert.Equal(t, 20, KeptEndedOutputCount)
+	})
+}
+
+func TestAgentDomain_WorksIn(t *testing.T) {
+	tests := []struct {
+		name             string
+		workingDirectory string
+		folder           string
+		expected         bool
+	}{
+		{name: "Success: the folder itself", workingDirectory: "/repo/.worktrees/wt-1", folder: "/repo/.worktrees/wt-1", expected: true},
+		{name: "Success: the folder written with a trailing separator", workingDirectory: "/repo/.worktrees/wt-1/", folder: "/repo/.worktrees/wt-1/", expected: true},
+		{name: "Success: a folder inside it", workingDirectory: "/repo/.worktrees/wt-1/src/deep", folder: "/repo/.worktrees/wt-1", expected: true},
+		{name: "Fail: the parent folder is not inside", workingDirectory: "/repo", folder: "/repo/.worktrees/wt-1", expected: false},
+		{name: "Fail: a sibling sharing the name's start is not inside", workingDirectory: "/repo/.worktrees/wt-10", folder: "/repo/.worktrees/wt-1", expected: false},
+		{name: "Success: everything is inside the root folder", workingDirectory: "/anywhere", folder: "/", expected: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain := (&Agent{WorkingDirectory: tt.workingDirectory}).ToDomain()
+
+			assert.Equal(t, tt.expected, domain.WorksIn(tt.folder))
+		})
+	}
 }

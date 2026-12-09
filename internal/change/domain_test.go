@@ -734,7 +734,7 @@ func TestFileDiffDomain_Sections_LongLinesStayFast(t *testing.T) {
 	sections := diff.Sections()
 	elapsed := time.Since(started)
 
-	assert.Less(t, elapsed, time.Second)
+	assert.Less(t, elapsed, time.Second*raceDetectorSlowdown)
 	require.Len(t, sections, 1)
 	assert.NotEmpty(t, sections[0].Lines[0].ChangedWords, "the first pairs, within the file's budget, get their Changed Words")
 	// Once the budget is spent, scattered changes leave too little in common at the line's ends: those rows are unpaired.
@@ -770,7 +770,7 @@ func TestFileDiffDomain_Sections_AFileAtTheLargeBarStaysFast(t *testing.T) {
 	sections := diff.Sections()
 	elapsed := time.Since(started)
 
-	assert.Less(t, elapsed, time.Second)
+	assert.Less(t, elapsed, time.Second*raceDetectorSlowdown)
 	require.Len(t, sections, 1)
 	for _, index := range []int{0, 1000, 2499, 2500, 4999} {
 		row := index % 2500

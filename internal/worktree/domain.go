@@ -32,6 +32,8 @@ var (
 	ErrUntrackedFileWouldBeOverwritten   = domainerror.New(domainerror.FailedPrecondition, "merge would overwrite untracked files in the base branch folder")
 	ErrBaseBranchMoved                   = domainerror.New(domainerror.FailedPrecondition, "base branch moved during the merge; try again")
 	ErrMergedButNotRemoved               = domainerror.New(domainerror.FailedPrecondition, "merged but the worktree could not be removed")
+	// ErrWorktreeInUse is refused with the names of the agents as its detail.
+	ErrWorktreeInUse = domainerror.New(domainerror.FailedPrecondition, "worktree is in use by an agent")
 )
 
 // WorktreeDomain is one worktree: whose it is, which branch it works on, and where its folder lives.

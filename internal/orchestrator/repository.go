@@ -46,6 +46,8 @@ type IProjectReader interface {
 type IWorktreeManager interface {
 	Create(ctx context.Context, dto worktree.CreateWorktreeDto) (worktree.WorktreeDto, error)
 	Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error
+	// Get returns worktree.ErrWorktreeNotFound for a worktree that was removed or forgotten.
+	Get(ctx context.Context, worktreeID string) (worktree.WorktreeDto, error)
 	// List returns the worktrees made for the repository.
 	List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error)
 	// DiffStats returns worktree.ErrWorktreeNotFound for a worktree that was removed or forgotten.

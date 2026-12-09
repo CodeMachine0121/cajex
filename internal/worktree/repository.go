@@ -36,7 +36,6 @@ type IWorktreeProxy interface {
 	RemoveWorktree(ctx context.Context, repositoryPath, checkoutPath string) error
 	// DeleteBranch deletes the branch; one that is already gone is not an error.
 	DeleteBranch(ctx context.Context, repositoryPath, branch string) error
-	Prune(ctx context.Context, repositoryPath string) error
 
 	// BranchTip returns the latest change of the branch and its tree.
 	BranchTip(ctx context.Context, repositoryPath, branch string) (BranchTipVo, error)
@@ -59,4 +58,11 @@ type IWorktreeProxy interface {
 	// DiffStats counts committed, uncommitted and new (not ignored) changes against where the checkout's branch left
 	// baseBranch, without touching the checkout's own index. A missing base branch returns ErrBaseBranchNotFound.
 	DiffStats(ctx context.Context, checkoutPath, baseBranch string) (DiffStatsDto, error)
+}
+
+// IAgentPresenceReader tells which agents still work in a folder.
+type IAgentPresenceReader interface {
+	// NamesWorkingIn returns the names, oldest first, of the agents that have not ended and start in the folder or in
+	// a folder inside it.
+	NamesWorkingIn(ctx context.Context, folder string) ([]string, error)
 }

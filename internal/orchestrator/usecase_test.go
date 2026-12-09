@@ -362,6 +362,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
 				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
 				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
 				f.links.On("Create", mock.Anything, &AgentWorktree{
 					AgentID: "a-new", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/h1", BaseBranch: "main",
@@ -379,6 +380,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
 				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
 				deeper := startedAgent
 				deeper.ParentAgentID, deeper.SpawnDepth = "h1", 2
 				f.agents.On("Start", mock.Anything, expectedStart("h1", 2)).Return(deeper, nil)
@@ -460,6 +462,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
 				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
 				f.agents.On("Start", mock.Anything, mock.Anything).Return(nil, agent.ErrCannotStart)
 			},
 			expectedError: agent.ErrCannotStart,
@@ -470,9 +473,30 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
 				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
 				f.agents.On("Start", mock.Anything, mock.Anything).Return(startedAgent, nil)
 				f.links.On("Create", mock.Anything, mock.Anything).Return(errBoom)
 				f.agents.On("Stop", mock.Anything, "a-new").Return(startedAgent, nil)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: sharing the worktree of an agent whose worktree was removed is refused", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Status: agent.AgentStatusExited}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(nil, worktree.ErrWorktreeNotFound)
+			},
+			expectedError: ErrSharedWorktreeGone,
+		},
+		{
+			name: "Fail: the shared worktree cannot be looked up", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(nil, errBoom)
 			},
 			expectedError: errBoom,
 		},

@@ -94,6 +94,7 @@ func TestNewToolServer(t *testing.T) {
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", Branch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
+		fixture.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
 		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{ID: "a2", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)

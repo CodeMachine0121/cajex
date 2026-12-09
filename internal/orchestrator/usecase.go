@@ -107,6 +107,12 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		targetLink, err := u.links.FindByAgentID(ctx, target.ID)
 		switch {
 		case err == nil:
+			// The link outlives the worktree: a removed one must not be handed out as a place to start in.
+			if _, err := u.worktrees.Get(ctx, targetLink.WorktreeID); errors.Is(err, worktree.ErrWorktreeNotFound) {
+				return TeamAgentDto{}, ErrSharedWorktreeGone
+			} else if err != nil {
+				return TeamAgentDto{}, err
+			}
 			place = targetLink.ToWorktreeDto()
 		case errors.Is(err, ErrAgentWorktreeNotFound):
 			// An agent the Developer started in a worktree folder has no link: find the worktree by its folder.

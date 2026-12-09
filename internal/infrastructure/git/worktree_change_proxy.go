@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -24,8 +25,10 @@ const (
 	absentFingerprint     = "absent"
 	outsideFingerprint    = "outside"
 	unreadableFingerprint = "unreadable"
-	hunkContextLines      = "-U3"
-	utf8Replacement       = "�"
+	// contentFingerprintLength is the length of a hex SHA-256: the fingerprint of a regular file's content.
+	contentFingerprintLength = 64
+	hunkContextLines         = "-U3"
+	utf8Replacement          = "�"
 )
 
 // readOnlyEnvironment keeps every change query from writing anything or reading the user's configuration of paths,
@@ -47,7 +50,7 @@ var patchOptions = []string{hunkContextLines, "--inter-hunk-context=0"}
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
-// diffSides is where a Range's diff reads from: the environment of its throw-away index (if any) and the arguments
+// diffSides is where a Range's diff reads from: the environment of the checkout's snapshot (if any) and the arguments
 // naming the two sides.
 type diffSides struct {
 	environment []string
@@ -67,28 +70,41 @@ func (p *WorktreeProxy) readOnlyGit(ctx context.Context, checkoutPath string, en
 	return output, err
 }
 
-// withSides resolves the Range into the two sides of a diff and runs action while they exist. All and Uncommitted
-// read the folder through a throw-away index that has everything added; Committed reads two commits.
-func (p *WorktreeProxy) withSides(ctx context.Context, query change.GitChangeQueryDto, action func(sides diffSides) error) error {
-	if query.Range == change.ChangeRangeUncommitted {
-		return p.withFolderSide(ctx, query.CheckoutPath, "HEAD", action)
-	}
-	splitOff, err := p.splitOffPoint(ctx, query)
-	if err != nil {
-		return err
-	}
-	if query.Range == change.ChangeRangeCommitted {
-		return action(diffSides{arguments: []string{splitOff, "HEAD"}})
-	}
-	return p.withFolderSide(ctx, query.CheckoutPath, splitOff, action)
-}
-
-func (p *WorktreeProxy) withFolderSide(ctx context.Context, checkoutPath, revision string, action func(sides diffSides) error) error {
-	return p.withThrowawayIndex(ctx, checkoutPath, func(environment []string) error {
-		if _, err := p.readOnlyGit(ctx, checkoutPath, environment, "", "add", "-A"); err != nil {
+// withListing resolves the Range into the two sides of a diff and runs action while they exist, with the sides' listing
+// of changed files sorted by path. The listing is remembered by the content ids it came from, so a look at an unchanged
+// Worktree computes nothing again. All and Uncommitted read the folder through the checkout's snapshot, which has
+// everything added; Committed reads two commits and never touches the folder.
+func (p *WorktreeProxy) withListing(ctx context.Context, query change.GitChangeQueryDto, action func(sides diffSides, entries []rawEntry) error) error {
+	key := listingKey{checkoutPath: query.CheckoutPath, changeRange: query.Range}
+	if query.Range != change.ChangeRangeAll {
+		head, err := p.run(ctx, query.CheckoutPath, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
+		if err != nil {
 			return err
 		}
-		return action(diffSides{environment: environment, arguments: []string{"--cached", revision}})
+		key.head = head
+	}
+	if query.Range == change.ChangeRangeUncommitted {
+		key.revision = key.head
+	} else {
+		splitOff, err := p.splitOffPoint(ctx, query)
+		if err != nil {
+			return err
+		}
+		key.revision = splitOff
+	}
+	run := func(sides diffSides) error {
+		entries, err := p.snapshots.Listing(key, func() ([]rawEntry, error) { return p.listEntries(ctx, query.CheckoutPath, sides) })
+		if err != nil {
+			return err
+		}
+		return action(sides, entries)
+	}
+	if query.Range == change.ChangeRangeCommitted {
+		return run(diffSides{arguments: []string{key.revision, key.head}})
+	}
+	return p.snapshots.With(ctx, query.CheckoutPath, func(state snapshotState) error {
+		key.folderTree = state.folderTree
+		return run(diffSides{environment: state.environment, arguments: []string{"--cached", key.revision}})
 	})
 }
 
@@ -119,12 +135,11 @@ func (p *WorktreeProxy) diff(ctx context.Context, checkoutPath string, sides dif
 // ListChangedFiles lists the Range's changed files by path, each with its counts with whitespace shown and ignored.
 func (p *WorktreeProxy) ListChangedFiles(ctx context.Context, query change.GitChangeQueryDto) ([]change.ChangedFileDto, error) {
 	var files []change.ChangedFileDto
-	err := p.withSides(ctx, query, func(sides diffSides) error {
-		entries, err := p.listEntries(ctx, query.CheckoutPath, sides)
+	err := p.withListing(ctx, query, func(_ diffSides, entries []rawEntry) error {
 		for _, entry := range entries {
 			files = append(files, entry.file)
 		}
-		return err
+		return nil
 	})
 	return files, err
 }
@@ -133,11 +148,7 @@ func (p *WorktreeProxy) ListChangedFiles(ctx context.Context, query change.GitCh
 // and the patch both come from the same sides, so they agree.
 func (p *WorktreeProxy) ReadFileDiff(ctx context.Context, query change.GitFileQueryDto) (change.FileDiffDto, error) {
 	var diff change.FileDiffDto
-	err := p.withSides(ctx, query.GitChangeQueryDto, func(sides diffSides) error {
-		entries, err := p.listEntries(ctx, query.CheckoutPath, sides)
-		if err != nil {
-			return err
-		}
+	err := p.withListing(ctx, query.GitChangeQueryDto, func(sides diffSides, entries []rawEntry) error {
 		index := slices.IndexFunc(entries, func(entry rawEntry) bool { return entry.file.Path == query.Path })
 		if index < 0 {
 			return change.ErrFileNotChanged
@@ -433,7 +444,7 @@ func (p *WorktreeProxy) Fingerprints(_ context.Context, checkoutPath string, pat
 	defer func() { _ = root.Close() }()
 	fingerprints := make(map[string]string, len(paths))
 	for _, path := range paths {
-		fingerprints[path] = fingerprintIn(root, path)
+		fingerprints[path] = p.fingerprints.Of(root, filepath.Join(checkoutPath, path), path)
 	}
 	return fingerprints, nil
 }

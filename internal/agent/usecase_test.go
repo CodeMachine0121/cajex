@@ -891,3 +891,105 @@ func TestAgentUseCase_HasProgramEnded(t *testing.T) {
 		assert.False(t, fixture.useCase.HasProgramEnded("ghost"))
 	})
 }
+
+func TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs(t *testing.T) {
+	tests := []struct {
+		name           string
+		endedAfterA    int
+		expectedReplay string
+	}{
+		{name: "Success: the 20th most recently ended agent still has its output", endedAfterA: 19, expectedReplay: "hello"},
+		{name: "Success: the 21st most recently ended agent has lost its output", endedAfterA: 20, expectedReplay: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			endAgent := func(output string) AgentDto {
+				process := newScriptedProcess(0, output)
+				dto := fixture.startScripted(t, process)
+				fixture.watchUntilReplayed(t, dto.ID, output).Stop()
+				process.end()
+				fixture.nextUpdate(t)
+				return dto
+			}
+			first := endAgent("hello")
+			for range tt.endedAfterA {
+				endAgent("other")
+			}
+			fixture.repository.On("FindByID", mock.Anything, first.ID).Return(&Agent{ID: first.ID, Status: "exited"}, nil).Maybe()
+
+			replay, watcher, err := fixture.useCase.Watch(context.Background(), first.ID)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedReplay, string(replay))
+			_, open := <-watcher.Output()
+			assert.False(t, open, "the watch ends")
+		})
+	}
+
+	t.Run("Success: a running agent keeps its output however many agents end", func(t *testing.T) {
+		fixture := newFixture(t)
+		running := newScriptedProcessWithLateOutput(0, "later", "first")
+		runningDto := fixture.startScripted(t, running)
+		for range KeptEndedOutputCount + 1 {
+			process := newScriptedProcess(0, "other")
+			dto := fixture.startScripted(t, process)
+			fixture.watchUntilReplayed(t, dto.ID, "other").Stop()
+			process.end()
+			fixture.nextUpdate(t)
+		}
+
+		watcher := fixture.watchUntilReplayed(t, runningDto.ID, "first")
+		defer watcher.Stop()
+		close(running.speak)
+
+		select {
+		case chunk := <-watcher.Output():
+			assert.Equal(t, "later", string(chunk))
+		case <-time.After(5 * time.Second):
+			t.Fatal("output printed afterwards did not arrive")
+		}
+		running.end()
+		fixture.nextUpdate(t)
+	})
+}
+
+func TestAgentUseCase_NamesWorkingIn(t *testing.T) {
+	const worktreeFolder = "/repo/.worktrees/wt-1"
+	tests := []struct {
+		name          string
+		active        []Agent
+		findError     error
+		expectedNames []string
+		expectedError error
+	}{
+		{
+			name: "Success: agents in the folder or inside it, oldest first",
+			active: []Agent{
+				{ID: "1", Name: "coder", WorkingDirectory: worktreeFolder, Status: "running"},
+				{ID: "2", Name: "root", WorkingDirectory: "/repo", Status: "running"},
+				{ID: "3", Name: "deep", WorkingDirectory: worktreeFolder + "/src", Status: "frozen"},
+				{ID: "4", Name: "next", WorkingDirectory: worktreeFolder, Status: "queued"},
+			},
+			expectedNames: []string{"coder", "deep", "next"},
+		},
+		{name: "Success: nobody works there", active: []Agent{{ID: "2", Name: "root", WorkingDirectory: "/repo", Status: "running"}}, expectedNames: []string{}},
+		{name: "Fail: records cannot be read", findError: errStorage, expectedError: errStorage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := new(MockAgentRepository)
+			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024, 0)
+
+			names, err := useCase.NamesWorkingIn(context.Background(), worktreeFolder)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedNames, names)
+		})
+	}
+}

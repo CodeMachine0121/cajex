@@ -59,10 +59,10 @@ func (r *AgentRepository) FindAll(ctx context.Context, projectID string) ([]agen
 	return records, nil
 }
 
-// FindActive lists the agents recorded as queued, starting, running or frozen.
+// FindActive lists the agents recorded as queued, starting, running or frozen, oldest first.
 func (r *AgentRepository) FindActive(ctx context.Context) ([]agent.Agent, error) {
 	var records []agent.Agent
-	err := r.db.WithContext(ctx).
+	err := r.db.WithContext(ctx).Order("created_at ASC").
 		Where("status IN ?", []string{
 			string(agent.AgentStatusQueued), string(agent.AgentStatusStarting),
 			string(agent.AgentStatusRunning), string(agent.AgentStatusFrozen),

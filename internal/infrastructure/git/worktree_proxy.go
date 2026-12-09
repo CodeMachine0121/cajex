@@ -17,12 +17,26 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
-// WorktreeProxy implements worktree.IWorktreeProxy with the git command line and the repository's exclude file.
-type WorktreeProxy struct{}
+// WorktreeProxy implements worktree.IWorktreeProxy and change.IWorktreeProxy with the git command line and the
+// repository's exclude file. It is safe for concurrent use.
+type WorktreeProxy struct {
+	snapshots    *ChangeSnapshotStore
+	fingerprints *fingerprintMemoStore
+}
 
-// NewWorktreeProxy creates the proxy.
-func NewWorktreeProxy() *WorktreeProxy {
-	return &WorktreeProxy{}
+// NewWorktreeProxy creates the proxy with empty memos; the change snapshots live under snapshotsDirectory, which the
+// proxy owns and removes on Close.
+func NewWorktreeProxy(snapshotsDirectory string) *WorktreeProxy {
+	proxy := &WorktreeProxy{fingerprints: newFingerprintMemoStore()}
+	proxy.snapshots = NewChangeSnapshotStore(snapshotsDirectory, func(ctx context.Context, dir string, environment []string, arguments ...string) (string, error) {
+		return proxy.readOnlyGit(ctx, dir, environment, "", arguments...)
+	})
+	return proxy
+}
+
+// Close removes the snapshots of every checkout the proxy has looked at.
+func (p *WorktreeProxy) Close() error {
+	return p.snapshots.Close()
 }
 
 // capture executes git inside dir (never through a shell, message on stdin when given) and returns its raw output;
@@ -316,45 +330,8 @@ func (p *WorktreeProxy) DiffStat(ctx context.Context, repositoryPath, baseBranch
 
 var shortStatCount = regexp.MustCompile(`(\d+) (file|insertion|deletion)`)
 
-// withThrowawayIndex runs action with the environment of a throw-away copy of the checkout's index, then removes the
-// copy. The checkout's own staging area is never touched.
-func (p *WorktreeProxy) withThrowawayIndex(ctx context.Context, checkoutPath string, action func(environment []string) error) error {
-	indexPath, err := p.run(ctx, checkoutPath, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp("", "cajex-index-*")
-	if err != nil {
-		return err
-	}
-	// A request that is cancelled kills git, which can leave its lock file beside the copy.
-	defer func() { _ = os.Remove(temporary.Name() + ".lock") }()
-	defer func() { _ = os.Remove(temporary.Name()) }()
-	defer func() { _ = temporary.Close() }()
-	if content, readErr := os.ReadFile(indexPath); readErr == nil {
-		if _, err := temporary.Write(content); err != nil {
-			return err
-		}
-		// Git decides whether a file may have changed unnoticed (same size, same second) by comparing its time with the
-		// index file's own. The copy must keep the original's time, or an edit right after git wrote the index is missed.
-		if info, statErr := os.Stat(indexPath); statErr == nil {
-			if err := os.Chtimes(temporary.Name(), info.ModTime(), info.ModTime()); err != nil {
-				return err
-			}
-		}
-	} else if errors.Is(readErr, os.ErrNotExist) {
-		// Git reads a missing index as an empty one, but an empty file as a broken one.
-		if err := os.Remove(temporary.Name()); err != nil {
-			return err
-		}
-	} else {
-		return readErr
-	}
-	return action([]string{"GIT_INDEX_FILE=" + temporary.Name()})
-}
-
 // DiffStats counts everything the checkout changed since its branch left baseBranch. Uncommitted and new files are
-// counted through a throw-away copy of the index, so the checkout's own staging area is never touched.
+// counted through the checkout's snapshot, so neither its own staging area nor the repository is ever written.
 func (p *WorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBranch string) (worktree.DiffStatsDto, error) {
 	mergeBase, err := p.run(ctx, checkoutPath, "merge-base", "HEAD", baseBranch)
 	if err != nil {
@@ -364,11 +341,8 @@ func (p *WorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBranch 
 		return worktree.DiffStatsDto{}, worktree.ErrBaseBranchNotFound
 	}
 	stats := worktree.DiffStatsDto{}
-	err = p.withThrowawayIndex(ctx, checkoutPath, func(environment []string) error {
-		if _, err := p.runWithEnvironment(ctx, checkoutPath, environment, "add", "-A"); err != nil {
-			return err
-		}
-		summary, err := p.runWithEnvironment(ctx, checkoutPath, environment, "diff", "--cached", "--shortstat", mergeBase)
+	err = p.snapshots.With(ctx, checkoutPath, func(state snapshotState) error {
+		summary, err := p.runWithEnvironment(ctx, checkoutPath, state.environment, "diff", "--cached", "--shortstat", mergeBase)
 		if err != nil {
 			return err
 		}

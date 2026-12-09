@@ -58,6 +58,7 @@ var (
 	ErrShareTargetUnexpected = domainerror.New(domainerror.InvalidArgument, "share_with_agent_id is only for workspace shared_worktree")
 	ErrBaseBranchUnexpected  = domainerror.New(domainerror.InvalidArgument, "base_branch is only for workspace new_worktree")
 	ErrNoWorktreeToShare     = domainerror.New(domainerror.FailedPrecondition, "that agent works in no worktree; use workspace new_worktree or project_folder")
+	ErrSharedWorktreeGone    = domainerror.New(domainerror.FailedPrecondition, "that agent's worktree no longer exists; use workspace new_worktree or project_folder")
 )
 
 // AgentTokenClaimsVo is what a verified Agent Token says: whose agent it is and until when it counts.

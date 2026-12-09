@@ -107,9 +107,11 @@ func TestWorktreeProxy_DiffStatsAnswersGitFailuresAsErrors(t *testing.T) {
 }
 
 func TestWorktreeProxy_ThrowawayIndexFailures(t *testing.T) {
-	t.Run("the copy cannot be created", func(t *testing.T) {
+	t.Run("the snapshot folder cannot be made", func(t *testing.T) {
 		fixture := newChangeFixture(t, map[string]string{"a.txt": "one\n"})
-		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+		blocker := filepath.Join(t.TempDir(), "file")
+		require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+		fixture.proxy = NewWorktreeProxy(filepath.Join(blocker, "snapshots"))
 
 		_, err := fixture.proxy.ListChangedFiles(context.Background(), fixture.query(change.ChangeRangeUncommitted, false))
 
@@ -168,17 +170,15 @@ func TestWorktreeProxy_FingerprintsAreTotal(t *testing.T) {
 	assert.NotEqual(t, "unreadable", got["a.txt"])
 }
 
-func TestWorktreeProxy_ACancelledGitLeavesNoLockFileBehind(t *testing.T) {
+func TestWorktreeProxy_ACancelledGitDoesNotBlockTheNextLook(t *testing.T) {
 	fixture := newChangeFixture(t, map[string]string{"a.txt": "one\n"})
+	fixture.write("a.txt", "two\n")
 	breakGit(t, "", "")
 	t.Setenv("CAJEX_TEST_LOCK", "add -A")
-	temporary := t.TempDir()
-	t.Setenv("TMPDIR", temporary)
 
 	_, err := fixture.proxy.ListChangedFiles(context.Background(), fixture.query(change.ChangeRangeUncommitted, false))
-
 	require.Error(t, err)
-	leftovers, globErr := filepath.Glob(filepath.Join(temporary, "cajex-index-*"))
-	require.NoError(t, globErr)
-	assert.Empty(t, leftovers, "neither the index copy nor its lock file stays")
+	t.Setenv("CAJEX_TEST_LOCK", "")
+
+	assert.Equal(t, []string{"a.txt"}, paths(fixture.list(change.ChangeRangeUncommitted, false)), "the lock the killed git left is gone")
 }
