@@ -38,6 +38,7 @@ func TestNewToolServer(t *testing.T) {
 
 	t.Run("it offers the five tools", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		listed, err := session.ListTools(ctx, nil)
@@ -52,6 +53,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("spawn answers with the new agent's identity and branch", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
 		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/worker", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
@@ -71,6 +73,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("spawn passes the workspace choice: a project-folder agent has no branch", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool { return dto.WorkingDirectory == "/repo" })).
 			Return(agent.AgentDto{ID: "a2", Name: "Reader", Role: "researcher", ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo"}, nil)
@@ -105,6 +108,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("spawn reports a refused workspace as a tool error", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
@@ -117,6 +121,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("spawn tells a queued agent its place in line", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
 		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/worker", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
@@ -134,6 +139,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("list shows the place of a queued agent", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "q", Name: "Q", Status: agent.AgentStatusQueued, QueuePosition: 3}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
@@ -146,6 +152,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("list answers for the token's project", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1", Status: agent.AgentStatusRunning}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
@@ -161,6 +168,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("an empty project lists an empty array", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return(nil, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
@@ -186,6 +194,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("inbox answers with messages, their kind and RFC 3339 time", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", mock.Anything).Return([]Message{
 			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "message", Body: "use JWT", CreatedAt: created},
 			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "done", CreatedAt: created},
@@ -223,6 +232,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("a refusal becomes a tool error with the daemon's message", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{"name": "Boss", "role": "manager", "task_prompt": "t"}})
@@ -233,6 +243,7 @@ func TestNewToolServer(t *testing.T) {
 	})
 	t.Run("a token the daemon refuses is a tool error", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		session := connectBridge(t, fixture, fixture.client, "not-a-token")
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_read_inbox"})

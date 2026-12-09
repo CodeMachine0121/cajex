@@ -26,7 +26,7 @@
 | Worktree | `Worktree` / `WorktreeDomain` | wt | A git worktree checked out at `.worktrees/<worktree_id>` on branch `cajex/<owner-slug>`. Cut for the agent it is named after; other agents of the same project may share it (Agent Workspace `shared_worktree`). | Archeology |
 | Agent Workspace | `AgentWorkspace` (`workspace` on `cajex_spawn_agent`) | new_worktree / shared_worktree / project_folder | Where a spawned Sub-agent works, chosen by the caller: a worktree and branch of its own (default), the worktree of another agent of the same project, or the project folder. Spawning never forces a worktree. | Archeology |
 | Base Branch | `base_branch` | Base | The branch a worktree is created from; defaults to the parent agent's branch. Merge target of the worktree. | Archeology |
-| Agent Token | `AgentToken` | — | HMAC-signed credential binding `(project_id, agent_id, spawn_depth, expiry)`, injected as `CAJEX_AGENT_TOKEN`. The router trusts only the project inside the token. | Archeology |
+| Agent Token | `AgentToken` | — | HMAC-signed credential binding `(project_id, agent_id, spawn_depth, expiry)`, injected as `CAJEX_AGENT_TOKEN`. The router trusts only the project inside the token. Accepted only while its agent has not exited, and only for its own agent when used from inside an Agent's Work. | Archeology |
 | Message | `Message` | ✉ message | A note from one agent to another agent **of the same project**. Cross-project delivery is forbidden. | Archeology |
 | Inbox | `Inbox` | Inbox | Per-agent queue of unread messages, pulled by the agent via `cajex_read_inbox`. | Archeology |
 | Result Report | `Report` | Merge Ready | A sub-agent's declaration that its task is finished, with change summary and diff stats, addressed to its parent. | Archeology |
@@ -103,6 +103,11 @@
 | Terminal Place | `worktree_id` (empty = project folder) | project folder / `<owner>` | Where a Terminal starts: the project folder or one Worktree of the same Project. | Archeology |
 | Terminal Name | `ShellDomain.Name` | `main`, `auth-worker`, `main (2)` | `main` for the project folder, the Worktree Owner otherwise; the lowest free number from 2 on among the Project's Terminals in the same place. | Archeology |
 | Exited Terminal | `ShellStatus` exited | `<name> · exited` | A Terminal whose shell ended by itself; keeps its tab and last screen until closed. | Archeology |
+| Caller | `authorization.CallerVo` (`developer` / `agent`) | — | Who a request to the Daemon comes from: an Agent's Call or a Developer's Call. Decided once per request before any feature sees it. | Archeology |
+| Agent's Work | process tree of the agent program (`ProcessLineageVo`) | — | The agent program and everything it started (commands, Bridge, Turn Reminder) while the agent has not exited. Terminals are never an agent's work. | Archeology |
+| Agent's Call | `CallerKind` agent | — | A request from inside an Agent's Work, or one carrying an Agent Token (or whose origin cannot be read). May use only the agent tools and the Health Check. | Archeology |
+| Developer's Call | `CallerKind` developer | — | Any other request: the Developer's terminal, the Terminal UI, attach, Terminals. May use every Developer action. | Archeology |
+| Developer Only | `authorization.ErrDeveloperOnly` | this action is for the Developer only | Refusal of a Developer action requested by an Agent's Call; nothing changes. | Archeology |
 
 ---
 

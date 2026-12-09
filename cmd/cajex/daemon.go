@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,12 +17,16 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/change"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/health"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/pty"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
@@ -48,27 +53,38 @@ type featureSettings struct {
 	ShellProgram string
 }
 
-// registerFeatures is the only place features are wired: one statement (or block) per feature. It returns the
-// background jobs the features bring, and the stop hooks that run when the daemon is asked to stop, before serving
-// ends and the store closes.
-func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettings) ([]job.IBackgroundJob, []func(context.Context), error) {
+// servedFeatures is what the wired features hand back to the daemon.
+type servedFeatures struct {
+	// Handler serves every feature behind the authorization guard.
+	Handler http.Handler
+	// ConnContext identifies the caller of each connection for the guard.
+	ConnContext func(context.Context, net.Conn) context.Context
+	Jobs        []job.IBackgroundJob
+	// StopHooks run when the daemon is asked to stop, before serving ends and the store closes.
+	StopHooks []func(context.Context)
+}
+
+// registerFeatures is the only place features are wired: one statement (or block) per feature, all behind the guard
+// that keeps agents to the Health Check and the agent tools.
+func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures, error) {
+	mux := http.NewServeMux()
 	health.Register(mux, health.Deps{Version: settings.Version})
 
 	projectRepository, err := sqlite.NewProjectRepository(store)
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	projectUseCase := project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
 
 	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	worktreeUseCase := worktree.Register(mux, worktree.Deps{WorktreeRepository: worktreeRepository, WorktreeProxy: git.NewWorktreeProxy()})
 
 	viewedMarkRepository, err := sqlite.NewViewedMarkRepository(store)
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	change.Register(mux, change.Deps{
 		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, WorktreeProxy: git.NewWorktreeProxy(), ViewedMarkRepository: viewedMarkRepository,
@@ -77,11 +93,11 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 	privateFiles := filesystem.NewPrivateFileProxy()
 	tokenSecret, err := privateFiles.ReadOrCreateSecret(settings.Home.AgentTokenSecretPath())
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	tokenKey, err := orchestrator.NewAgentTokenKeyDomain(tokenSecret)
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	launchPreparer := orchestrator.NewAgentLaunchPreparer(tokenKey, privateFiles, orchestrator.LaunchSettingsVo{
 		ProgramPath:         settings.ProgramPath,
@@ -91,7 +107,7 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 
 	agentRepository, err := sqlite.NewAgentRepository(store)
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	agentUseCase, err := agent.Register(mux, agent.Deps{
 		AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy(),
@@ -99,16 +115,16 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 		ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
 	})
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 
 	messageRepository, err := sqlite.NewMessageRepository(store)
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	agentWorktreeRepository, err := sqlite.NewAgentWorktreeRepository(store)
 	if err != nil {
-		return nil, nil, err
+		return servedFeatures{}, err
 	}
 	orchestrator.Register(mux, orchestrator.Deps{
 		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeManager: worktreeUseCase, AgentRunner: agentUseCase,
@@ -127,7 +143,13 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
 	}
-	return jobs, []func(context.Context){agentUseCase.StopAll, shellUseCase.StopAll}, nil
+	guard := authorization.NewCallerGuard(process.NewProcessTreeProxy(), agentUseCase, shellUseCase, authorization.NewCallerPolicyDomain([]string{
+		healthv1connect.HealthServiceName, orchestratorv1connect.OrchestratorServiceName,
+	}, os.Getpid()))
+	return servedFeatures{
+		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs,
+		StopHooks: []func(context.Context){agentUseCase.StopAll, shellUseCase.StopAll},
+	}, nil
 }
 
 // runDaemon owns the home folder, serves the features on the private socket until stopped, and returns the exit code.
@@ -162,6 +184,14 @@ func runDaemon(args []string, stderr io.Writer) int {
 	shellProgram := os.Getenv("SHELL")
 	if shellProgram == "" {
 		shellProgram = "/bin/sh"
+	}
+	// The daemon leads its own process group, so every program it runs (version control and whatever that runs, even
+	// in the background) keeps the daemon's process id as its group and is never taken for the Developer. A session
+	// leader already leads its group and may not change it.
+	_ = syscall.Setpgid(0, 0)
+	if syscall.Getpgrp() != os.Getpid() {
+		_, _ = fmt.Fprintln(stderr, "cajex daemon: cannot lead its own process group")
+		return 1
 	}
 	programPath, err := os.Executable()
 	if err == nil {
@@ -212,8 +242,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 		}
 	}()
 
-	mux := http.NewServeMux()
-	jobs, stopHooks, err := registerFeatures(mux, store, featureSettings{
+	served, err := registerFeatures(store, featureSettings{
 		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails, ShellProgram: shellProgram,
 		Spawn: orchestrator.NewSpawnSettingsDomain(*chosenSpawnProgram, os.Getenv("CAJEX_SPAWN_PROGRAM"), *chosenSpawnArguments, os.Getenv("CAJEX_SPAWN_ARGS")),
 	})
@@ -222,7 +251,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 	jobContext, stopJobs := context.WithCancel(ctx)
-	scheduler := job.NewJobScheduler(jobs, jobSettings, logger)
+	scheduler := job.NewJobScheduler(served.Jobs, jobSettings, logger)
 	scheduler.Start(jobContext)
 	// Runs before the store closes (deferred later than it), so no job touches a closed store.
 	defer func() {
@@ -235,22 +264,22 @@ func runDaemon(args []string, stderr io.Writer) int {
 		"message_rate_per_minute", guardrails.MessageRatePerMinute())
 	serveContext, cancelServe := context.WithCancel(context.Background())
 	defer cancelServe()
-	served := make(chan error, 1)
-	go func() { served <- uds.Serve(serveContext, listener.NetListener(), mux) }()
+	serving := make(chan error, 1)
+	go func() { serving <- uds.Serve(serveContext, listener.NetListener(), served.Handler, served.ConnContext) }()
 
 	// Features stop first (running agents end and their exits are recorded), then serving ends, then the store closes.
 	select {
 	case <-ctx.Done():
-	case err = <-served:
+	case err = <-serving:
 	}
 	stopContext, cancelStop := context.WithTimeout(context.Background(), stopFeaturesDeadline)
-	for _, stopHook := range stopHooks {
+	for _, stopHook := range served.StopHooks {
 		stopHook(stopContext)
 	}
 	cancelStop()
 	cancelServe()
 	if err == nil {
-		err = <-served
+		err = <-serving
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)

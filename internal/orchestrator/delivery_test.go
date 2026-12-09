@@ -39,6 +39,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
+	fixture.agents.On("HasProgramEnded", mock.Anything).Return(false).Maybe()
 	mux := http.NewServeMux()
 	Register(mux, Deps{
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeManager: fixture.worktrees, AgentRunner: fixture.agents,
@@ -50,6 +51,11 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	fixture.client = orchestratorv1connect.NewOrchestratorServiceClient(server.Client(), server.URL)
 	fixture.messageClient = orchestratorv1connect.NewMessageServiceClient(server.Client(), server.URL)
 	return fixture
+}
+
+// callerIsLive makes the token's agent a running agent, as every accepted Agent Token must belong to one.
+func (f *deliveryFixture) callerIsLive() {
+	f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1", ParentAgentID: "r1", Status: agent.AgentStatusRunning}, nil)
 }
 
 // authorized sets the caller's Agent Token on a request.
@@ -121,6 +127,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 
 	t.Run("spawn", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{Branch: "cajex/h1"}, nil)
 		fixture.worktrees.On("Create", mock.Anything, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Tester", BaseBranch: "cajex/h1"}).
@@ -146,6 +153,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 	})
 	t.Run("a refusal keeps its meaning on the wire", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 
 		_, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{Name: "Boss", Role: "manager", TaskPrompt: "t"}))
 
@@ -154,6 +162,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 	})
 	t.Run("list", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1"}, {ID: "h1", Name: "H1", ParentAgentID: "r1", SpawnDepth: 1}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 
@@ -177,6 +186,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 	})
 	t.Run("inbox", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
 		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", mock.Anything).Return([]Message{
 			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "message", Body: "use JWT", CreatedAt: created},
 			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "done", CreatedAt: created},
@@ -214,7 +224,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.agents.On("List", mock.Anything, "p1").Return(nil, errBoom)
 		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", mock.Anything).Return(nil, errBoom)
-		fixture.agents.On("Get", mock.Anything, "h1").Return(nil, agent.ErrAgentNotFound)
+		fixture.agents.On("Get", mock.Anything, "h1").Return(nil, errBoom)
 
 		_, listErr := fixture.client.ListAgents(ctx, authorized(fixture, &orchestratorv1.ListAgentsRequest{}))
 		_, inboxErr := fixture.client.ReadInbox(ctx, authorized(fixture, &orchestratorv1.ReadInboxRequest{}))
@@ -223,7 +233,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(listErr))
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(inboxErr))
-		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(sendErr))
-		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(reportErr))
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(sendErr))
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(reportErr))
 	})
 }

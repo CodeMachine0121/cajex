@@ -89,6 +89,10 @@ func (m *MockRunningProcess) Close() error {
 	return m.Called().Error(0)
 }
 
+func (m *MockRunningProcess) ProcessID() int {
+	return m.Called().Int(0)
+}
+
 // MockProjectReader is a testify mock of IProjectReader.
 type MockProjectReader struct {
 	mock.Mock

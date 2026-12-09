@@ -12,12 +12,12 @@ import (
 var shutdownTimeout = 5 * time.Second
 
 // Serve serves handler on listener over HTTP/1 and unencrypted HTTP/2 until ctx ends, then shuts down gracefully, forcing
-// connections closed once the grace period ends.
-func Serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
+// connections closed once the grace period ends. connContext, when not nil, derives each connection's context.
+func Serve(ctx context.Context, listener net.Listener, handler http.Handler, connContext func(context.Context, net.Conn) context.Context) error {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-	server := &http.Server{Handler: handler, Protocols: protocols}
+	server := &http.Server{Handler: handler, Protocols: protocols, ConnContext: connContext}
 
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()

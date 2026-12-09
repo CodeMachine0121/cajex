@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,6 +37,7 @@ func newScriptedShell(hangsUp bool, output ...string) *scriptedShell {
 	shellProcess.On("Read", mock.Anything).Run(func(mock.Arguments) { <-shellProcess.finished }).Return(0, io.EOF).Maybe()
 	shellProcess.On("Wait").Run(func(mock.Arguments) { <-shellProcess.finished }).Return(0).Maybe()
 	shellProcess.On("Close").Return(nil).Maybe()
+	shellProcess.On("ProcessID").Return(int(scriptedShellIDs.Add(1))).Maybe()
 	shellProcess.On("Signal", agent.ProcessSignalHangUp).Run(func(mock.Arguments) {
 		if hangsUp {
 			shellProcess.exit()
@@ -44,6 +46,9 @@ func newScriptedShell(hangsUp bool, output ...string) *scriptedShell {
 	shellProcess.On("Signal", agent.ProcessSignalKill).Run(func(mock.Arguments) { shellProcess.exit() }).Return(nil).Maybe()
 	return shellProcess
 }
+
+// scriptedShellIDs hands every scripted shell a process identifier of its own.
+var scriptedShellIDs atomic.Int32
 
 func (s *scriptedShell) exit() { s.once.Do(func() { close(s.finished) }) }
 
@@ -453,4 +458,40 @@ func TestShellUseCase_OpenWhoseProjectReadFailsAfterStarting(t *testing.T) {
 	assert.ErrorIs(t, err, readFailure)
 	assert.NotErrorIs(t, err, ErrProjectNotOpen)
 	assert.Empty(t, f.useCase.List("alpha"))
+}
+
+func TestShellUseCase_HasLiveShellAmongProcessIDs(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a running shell is found by its program's identifier among others", func(t *testing.T) {
+		f := newShellFixture()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+		t.Cleanup(func() { f.useCase.StopAll(ctx) })
+
+		assert.True(t, f.useCase.HasLiveShellAmongProcessIDs([]int{-1, shellProcess.ProcessID()}))
+		assert.False(t, f.useCase.HasLiveShellAmongProcessIDs([]int{-1, -2}))
+	})
+	t.Run("a shell that has ended is not found", func(t *testing.T) {
+		f := newShellFixture()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+		opened, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+
+		shellProcess.exit()
+		require.Eventually(t, func() bool {
+			index := slices.IndexFunc(f.useCase.List("alpha"), func(shell ShellDto) bool { return shell.ShellID == opened.ShellID })
+			return index >= 0 && f.useCase.List("alpha")[index].Status == ShellStatusExited
+		}, 5*time.Second, 5*time.Millisecond)
+
+		assert.False(t, f.useCase.HasLiveShellAmongProcessIDs([]int{shellProcess.ProcessID()}))
+	})
+	t.Run("no shell, nothing found", func(t *testing.T) {
+		f := newShellFixture()
+
+		assert.False(t, f.useCase.HasLiveShellAmongProcessIDs([]int{1234}))
+	})
 }

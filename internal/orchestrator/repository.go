@@ -58,6 +58,8 @@ type IAgentRunner interface {
 	Get(ctx context.Context, id string) (agent.AgentDto, error)
 	List(ctx context.Context, projectID string) ([]agent.AgentDto, error)
 	Stop(ctx context.Context, id string) (agent.AgentDto, error)
+	// HasProgramEnded reports whether the agent's program has ended though its exit is not recorded yet.
+	HasProgramEnded(agentID string) bool
 	// IsProjectFrozen reports whether the project is frozen, so a spawn can be refused before anything is created.
 	IsProjectFrozen(projectID string) bool
 }

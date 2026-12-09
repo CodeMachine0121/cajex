@@ -237,6 +237,18 @@ func (u *ShellUseCase) Resize(_ context.Context, shellID string, size agent.Term
 }
 
 // runningShell finds a shell that has not exited.
+// HasLiveShellAmongProcessIDs reports whether one of the identifiers is the program of a shell that has not ended.
+func (u *ShellUseCase) HasLiveShellAmongProcessIDs(ids []int) bool {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	for _, live := range u.shells {
+		if !live.domain.IsExited() && slices.Contains(ids, live.process.ProcessID()) {
+			return true
+		}
+	}
+	return false
+}
+
 func (u *ShellUseCase) runningShell(shellID string) (*liveShell, error) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()

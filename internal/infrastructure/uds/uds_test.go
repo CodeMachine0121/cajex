@@ -2,6 +2,7 @@ package uds
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -144,7 +145,7 @@ func TestServe(t *testing.T) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.Proto)) })
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- Serve(ctx, listener.NetListener(), handler) }()
+		go func() { done <- Serve(ctx, listener.NetListener(), handler, nil) }()
 
 		for _, expected := range []string{"HTTP/1.1", "HTTP/2.0"} {
 			protocols := new(http.Protocols)
@@ -171,13 +172,48 @@ func TestServe(t *testing.T) {
 		}
 	})
 
+	t.Run("each connection's context comes from connContext", func(t *testing.T) {
+		directory := shortDirectory(t)
+		listener, err := Listen(filepath.Join(directory, "s.sock"), filepath.Join(directory, "s.lock"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = listener.Close() })
+		type connectionMark struct{}
+		connContext := func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, connectionMark{}, conn.LocalAddr().Network())
+		}
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mark, _ := r.Context().Value(connectionMark{}).(string)
+			_, _ = w.Write([]byte(mark))
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- Serve(ctx, listener.NetListener(), handler, connContext) }()
+		t.Cleanup(func() {
+			cancel()
+			assert.NoError(t, <-done)
+		})
+		client := &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(directory, "s.sock"))
+			},
+		}}
+
+		response, err := client.Get("http://cajex/")
+
+		require.NoError(t, err)
+		defer func() { _ = response.Body.Close() }()
+		body, err := io.ReadAll(response.Body)
+		require.NoError(t, err)
+		assert.Equal(t, "unix", string(body))
+	})
+
 	t.Run("a broken listener surfaces its error", func(t *testing.T) {
 		directory := shortDirectory(t)
 		listener, err := Listen(filepath.Join(directory, "s.sock"), filepath.Join(directory, "s.lock"))
 		require.NoError(t, err)
 		require.NoError(t, listener.NetListener().Close())
 
-		err = Serve(context.Background(), listener.NetListener(), http.NotFoundHandler())
+		err = Serve(context.Background(), listener.NetListener(), http.NotFoundHandler(), nil)
 
 		assert.Error(t, err)
 	})
@@ -197,7 +233,7 @@ func TestServe(t *testing.T) {
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- Serve(ctx, listener.NetListener(), handler) }()
+		go func() { done <- Serve(ctx, listener.NetListener(), handler, nil) }()
 		client := &http.Client{Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(directory, "s.sock"))
@@ -241,7 +277,7 @@ func TestServe(t *testing.T) {
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- Serve(ctx, listener.NetListener(), handler) }()
+		go func() { done <- Serve(ctx, listener.NetListener(), handler, nil) }()
 		client := &http.Client{Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)

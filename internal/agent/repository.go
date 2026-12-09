@@ -53,6 +53,8 @@ type IRunningProcess interface {
 	Wait() int
 	// Close releases the terminal and unblocks Read.
 	Close() error
+	// ProcessID is the operating system's identifier of the program; it also leads its session and process group.
+	ProcessID() int
 }
 
 // IProjectReader finds a project by identifier or name and says whether it is open.

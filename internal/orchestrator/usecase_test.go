@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -59,27 +60,125 @@ func (f *useCaseFixture) assertExpectations(t *testing.T) {
 }
 
 func TestOrchestratorUseCase_Authenticate(t *testing.T) {
-	fixture := newUseCaseFixture(t)
 	key := newTestKey(t)
+	validToken := key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 2, ExpiresAt: now.Add(time.Hour)})
+	agentWith := func(status agent.AgentStatus) agent.AgentDto {
+		return agent.AgentDto{ID: "r1", ProjectID: "p1", Status: status}
+	}
+	errStore := errors.New("store is down")
 
-	t.Run("a valid token yields its claims", func(t *testing.T) {
-		claims, err := fixture.useCase.Authenticate(key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 2, ExpiresAt: now.Add(time.Hour)}))
+	tests := []struct {
+		name          string
+		token         string
+		caller        authorization.CallerVo
+		mockSetup     func(agents *MockAgentRunner)
+		expectedError error
+	}{
+		{
+			name: "a running agent's token from outside every agent's work yields its claims", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agentWith(agent.AgentStatusRunning), nil)
+				agents.On("HasProgramEnded", "r1").Return(false)
+			},
+		},
+		{
+			name: "a running agent's token from its own work yields its claims", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent, AgentID: "r1"},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agentWith(agent.AgentStatusRunning), nil)
+				agents.On("HasProgramEnded", "r1").Return(false)
+			},
+		},
+		{
+			name: "a frozen agent's token yields its claims", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agentWith(agent.AgentStatusFrozen), nil)
+				agents.On("HasProgramEnded", "r1").Return(false)
+			},
+		},
+		{
+			name: "a queued agent's token yields its claims", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agentWith(agent.AgentStatusQueued), nil)
+				agents.On("HasProgramEnded", "r1").Return(false)
+			},
+		},
+		{
+			name: "an exited agent's token is refused", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agentWith(agent.AgentStatusExited), nil)
+			},
+			expectedError: ErrAgentTokenInvalid,
+		},
+		{
+			name: "the token of an agent whose program ended while its exit is still being recorded is refused", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agentWith(agent.AgentStatusRunning), nil)
+				agents.On("HasProgramEnded", "r1").Return(true)
+			},
+			expectedError: ErrAgentTokenInvalid,
+		},
+		{
+			name: "the token of an agent with no record is refused", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{}, agent.ErrAgentNotFound)
+			},
+			expectedError: ErrAgentTokenInvalid,
+		},
+		{
+			name: "another agent's token used from inside an agent's work is refused", token: validToken,
+			caller:        authorization.CallerVo{Kind: authorization.CallerKindAgent, AgentID: "h1"},
+			mockSetup:     func(*MockAgentRunner) {},
+			expectedError: ErrAgentTokenInvalid,
+		},
+		{
+			name: "a failing agent lookup is reported as it is", token: validToken,
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{}, errStore)
+			},
+			expectedError: errStore,
+		},
+		{
+			name:          "a token that ran out an hour ago is refused",
+			token:         key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", ExpiresAt: now.Add(-time.Hour)}),
+			caller:        authorization.CallerVo{Kind: authorization.CallerKindAgent},
+			mockSetup:     func(*MockAgentRunner) {},
+			expectedError: ErrAgentTokenInvalid,
+		},
+		{
+			name: "no token is refused", token: "",
+			caller:        authorization.CallerVo{Kind: authorization.CallerKindDeveloper},
+			mockSetup:     func(*MockAgentRunner) {},
+			expectedError: ErrAgentTokenInvalid,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.mockSetup(fixture.agents)
 
-		require.NoError(t, err)
-		assert.Equal(t, "p1", claims.ProjectID)
-		assert.Equal(t, "r1", claims.AgentID)
-		assert.Equal(t, 2, claims.SpawnDepth)
-	})
-	t.Run("a token that ran out an hour ago is refused", func(t *testing.T) {
-		_, err := fixture.useCase.Authenticate(key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", ExpiresAt: now.Add(-time.Hour)}))
+			claims, err := fixture.useCase.Authenticate(context.Background(), tt.token, tt.caller)
 
-		assert.ErrorIs(t, err, ErrAgentTokenInvalid)
-	})
-	t.Run("no token is refused", func(t *testing.T) {
-		_, err := fixture.useCase.Authenticate("")
-
-		assert.ErrorIs(t, err, ErrAgentTokenInvalid)
-	})
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				if !errors.Is(tt.expectedError, ErrAgentTokenInvalid) {
+					assert.NotErrorIs(t, err, ErrAgentTokenInvalid)
+				}
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 2, ExpiresAt: claims.ExpiresAt}, claims)
+				assert.WithinDuration(t, now.Add(time.Hour), claims.ExpiresAt, time.Second)
+			}
+			fixture.assertExpectations(t)
+		})
+	}
 }
 
 func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {

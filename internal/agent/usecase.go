@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,7 +64,9 @@ type AgentUseCase struct {
 	queue              *SpawnQueueDomain
 	mutex              sync.Mutex
 	running            map[string]*runningAgent
-	exitedScrollbacks  map[string]*ScrollbackDomain
+	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
+	starting          map[int]string
+	exitedScrollbacks map[string]*ScrollbackDomain
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
 	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
@@ -82,6 +85,7 @@ func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects 
 		scrollbackCapacity: scrollbackCapacity,
 		queue:              NewSpawnQueueDomain(concurrencyCap),
 		running:            map[string]*runningAgent{},
+		starting:           map[int]string{},
 		exitedScrollbacks:  map[string]*ScrollbackDomain{},
 	}
 }
@@ -176,6 +180,15 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	if err != nil {
 		return AgentDto{}, err
 	}
+	// The program runs from now on: what it starts belongs to the agent even before the agent is recorded.
+	u.mutex.Lock()
+	u.starting[process.ProcessID()] = domain.ID()
+	u.mutex.Unlock()
+	defer func() {
+		u.mutex.Lock()
+		delete(u.starting, process.ProcessID())
+		u.mutex.Unlock()
+	}()
 	domain.MarkRunning()
 	record := domain.ToEntity()
 	save := u.repository.Update
@@ -318,6 +331,13 @@ func (u *AgentUseCase) FrozenProjectIDs() []string {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	return u.queue.FrozenProjectIDs()
+}
+
+// HasProgramEnded reports whether the agent's program has ended while its exit is still being recorded; an agent that
+// is queued, running, frozen, already recorded as exited, or unknown has not.
+func (u *AgentUseCase) HasProgramEnded(id string) bool {
+	live, found := u.liveAgent(id)
+	return found && !live.isProgramRunning()
 }
 
 // IsProjectFrozen reports whether the project is frozen right now.
@@ -596,6 +616,24 @@ func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// LiveAgentByProcessIDs returns the agent whose program has one of the process identifiers and has not ended:
+// running, frozen or being launched. Queued and exited agents have no program.
+func (u *AgentUseCase) LiveAgentByProcessIDs(ids []int) (string, bool) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	for _, id := range ids {
+		if agentID, found := u.starting[id]; found {
+			return agentID, true
+		}
+	}
+	for agentID, live := range u.running {
+		if live.isProgramRunning() && slices.Contains(ids, live.process.ProcessID()) {
+			return agentID, true
+		}
+	}
+	return "", false
 }
 
 func (u *AgentUseCase) liveAgent(id string) (*runningAgent, bool) {

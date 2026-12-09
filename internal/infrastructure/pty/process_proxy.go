@@ -124,6 +124,11 @@ func (r *runningProcess) Wait() int {
 	return r.command.ProcessState.ExitCode()
 }
 
+// ProcessID is the program's process identifier; Setsid makes it the session and process group leader too.
+func (r *runningProcess) ProcessID() int {
+	return r.command.Process.Pid
+}
+
 // Close releases the terminal.
 func (r *runningProcess) Close() error {
 	return r.terminal.Close()

@@ -24,7 +24,7 @@ func TestNewHTTPClient_ReachesTheSocket(t *testing.T) {
 	t.Cleanup(cancel)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "pong") })
-	go func() { _ = Serve(ctx, listener, mux) }()
+	go func() { _ = Serve(ctx, listener, mux, nil) }()
 
 	response, err := NewHTTPClient(socketPath).Get("http://cajex/")
 

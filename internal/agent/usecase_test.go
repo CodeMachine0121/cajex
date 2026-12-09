@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,8 +51,12 @@ func newScriptedProcessWithLateOutput(exitCode int, late string, output ...strin
 	process.On("Read", mock.Anything).Run(func(mock.Arguments) { <-process.outputEnd }).Return(0, io.EOF).Maybe()
 	process.On("Wait").Run(func(mock.Arguments) { <-process.release }).Return(exitCode).Once()
 	process.On("Close").Return(nil).Maybe()
+	process.On("ProcessID").Return(int(scriptedProcessIDs.Add(1))).Maybe()
 	return process
 }
+
+// scriptedProcessIDs hands every scripted program a process identifier of its own.
+var scriptedProcessIDs atomic.Int32
 
 // end makes the program finish and its output end.
 func (p *scriptedProcess) end() {
@@ -757,5 +762,132 @@ func TestAgentUseCase_ProgramThatEndedOnItsOwn(t *testing.T) {
 		record := fixture.nextUpdate(t)
 		assert.Equal(t, "process_exited", record.ExitReason)
 		process.AssertNotCalled(t, "Signal", mock.Anything)
+	})
+}
+
+func TestAgentUseCase_LiveAgentByProcessIDs(t *testing.T) {
+	t.Run("a running agent is found by its program's identifier among others", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		started := fixture.startScripted(t, process)
+		t.Cleanup(process.end)
+
+		agentID, found := fixture.useCase.LiveAgentByProcessIDs([]int{-7, process.ProcessID(), -8})
+
+		assert.True(t, found)
+		assert.Equal(t, started.ID, agentID)
+	})
+	t.Run("identifiers of no agent's program find nothing", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		fixture.startScripted(t, process)
+		t.Cleanup(process.end)
+
+		agentID, found := fixture.useCase.LiveAgentByProcessIDs([]int{-7, -8})
+
+		assert.False(t, found)
+		assert.Empty(t, agentID)
+	})
+	t.Run("an agent whose program ended is not found while its last output is still collected", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		started := fixture.startScripted(t, process)
+		t.Cleanup(process.endOutput)
+
+		process.endProgram()
+
+		require.Eventually(t, func() bool {
+			_, found := fixture.useCase.LiveAgentByProcessIDs([]int{process.ProcessID()})
+			return !found
+		}, 5*time.Second, 5*time.Millisecond)
+		select {
+		case record := <-fixture.updates:
+			assert.NotEqual(t, string(AgentStatusExited), record.Status, "the exit of %s is recorded only after its output", started.ID)
+		default:
+		}
+	})
+	t.Run("an exited agent is not found", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		started := fixture.startScripted(t, process)
+
+		process.end()
+		fixture.updateOf(t, started.ID, string(AgentStatusExited))
+
+		_, found := fixture.useCase.LiveAgentByProcessIDs([]int{process.ProcessID()})
+		assert.False(t, found)
+	})
+	t.Run("an agent being launched is found before it is recorded", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		t.Cleanup(process.end)
+		recording, release := make(chan string, 1), make(chan struct{})
+		fixture.repository.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			recording <- args.Get(1).(*Agent).ID
+			<-release
+		}).Return(nil).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+		started := make(chan error, 1)
+		go func() {
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+			started <- err
+		}()
+
+		recordedID := <-recording
+		agentID, found := fixture.useCase.LiveAgentByProcessIDs([]int{process.ProcessID()})
+		close(release)
+
+		assert.True(t, found)
+		assert.Equal(t, recordedID, agentID)
+		require.NoError(t, <-started)
+	})
+	t.Run("a launch that fails to be recorded leaves nothing to find", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		process.endsOn(ProcessSignalKill)
+		fixture.repository.On("Create", mock.Anything, mock.Anything).Return(errors.New("store is down")).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+
+		require.Error(t, err)
+		_, found := fixture.useCase.LiveAgentByProcessIDs([]int{process.ProcessID()})
+		assert.False(t, found)
+	})
+}
+
+func TestAgentUseCase_HasProgramEnded(t *testing.T) {
+	t.Run("a running agent's program has not ended", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		started := fixture.startScripted(t, process)
+		t.Cleanup(process.end)
+
+		assert.False(t, fixture.useCase.HasProgramEnded(started.ID))
+	})
+	t.Run("a program that ended while its last output is still collected has ended", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		started := fixture.startScripted(t, process)
+		t.Cleanup(process.endOutput)
+
+		process.endProgram()
+
+		require.Eventually(t, func() bool { return fixture.useCase.HasProgramEnded(started.ID) }, 5*time.Second, 5*time.Millisecond)
+	})
+	t.Run("an agent whose exit is recorded is left to its record", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		started := fixture.startScripted(t, process)
+
+		process.end()
+		fixture.updateOf(t, started.ID, string(AgentStatusExited))
+
+		assert.False(t, fixture.useCase.HasProgramEnded(started.ID))
+	})
+	t.Run("an unknown agent has not ended", func(t *testing.T) {
+		fixture := newFixture(t)
+
+		assert.False(t, fixture.useCase.HasProgramEnded("ghost"))
 	})
 }

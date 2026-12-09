@@ -10,6 +10,7 @@ import (
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
 
@@ -71,18 +72,19 @@ func (d InboxMessageDto) ToProto() *orchestratorv1.InboxMessage {
 	}
 }
 
-// authenticate reads the Agent Token from "Authorization: Bearer <token>"; anything else reads as no token.
-func (h *Handler) authenticate(header http.Header) (AgentTokenClaimsVo, error) {
+// authenticate reads the Agent Token from "Authorization: Bearer <token>" (anything else reads as no token) and checks
+// it against the caller the authorization guard identified.
+func (h *Handler) authenticate(ctx context.Context, header http.Header) (AgentTokenClaimsVo, error) {
 	raw := ""
 	if value := header.Get("Authorization"); strings.HasPrefix(value, bearerPrefix) {
 		raw = strings.TrimPrefix(value, bearerPrefix)
 	}
-	return h.useCase.Authenticate(raw)
+	return h.useCase.Authenticate(ctx, raw, authorization.CallerFromContext(ctx))
 }
 
 // SpawnAgent spawns a Sub-agent for the caller.
 func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orchestratorv1.SpawnAgentRequest]) (*connect.Response[orchestratorv1.SpawnAgentResponse], error) {
-	claims, err := h.authenticate(request.Header())
+	claims, err := h.authenticate(ctx, request.Header())
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +101,7 @@ func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orche
 
 // ListAgents lists the agents of the caller's project.
 func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[orchestratorv1.ListAgentsRequest]) (*connect.Response[orchestratorv1.ListAgentsResponse], error) {
-	claims, err := h.authenticate(request.Header())
+	claims, err := h.authenticate(ctx, request.Header())
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +118,7 @@ func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[orche
 
 // SendMessage sends a message to another agent of the caller's project.
 func (h *Handler) SendMessage(ctx context.Context, request *connect.Request[orchestratorv1.SendMessageRequest]) (*connect.Response[orchestratorv1.SendMessageResponse], error) {
-	claims, err := h.authenticate(request.Header())
+	claims, err := h.authenticate(ctx, request.Header())
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +131,7 @@ func (h *Handler) SendMessage(ctx context.Context, request *connect.Request[orch
 
 // ReadInbox hands out the caller's unread messages.
 func (h *Handler) ReadInbox(ctx context.Context, request *connect.Request[orchestratorv1.ReadInboxRequest]) (*connect.Response[orchestratorv1.ReadInboxResponse], error) {
-	claims, err := h.authenticate(request.Header())
+	claims, err := h.authenticate(ctx, request.Header())
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +148,7 @@ func (h *Handler) ReadInbox(ctx context.Context, request *connect.Request[orches
 
 // ReportResult reports the caller's finished work to its Parent Agent.
 func (h *Handler) ReportResult(ctx context.Context, request *connect.Request[orchestratorv1.ReportResultRequest]) (*connect.Response[orchestratorv1.ReportResultResponse], error) {
-	claims, err := h.authenticate(request.Header())
+	claims, err := h.authenticate(ctx, request.Header())
 	if err != nil {
 		return nil, err
 	}

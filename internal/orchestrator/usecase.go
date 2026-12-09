@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -37,9 +38,24 @@ func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, wo
 	}
 }
 
-// Authenticate returns the claims of a valid Agent Token, or ErrAgentTokenInvalid.
-func (u *OrchestratorUseCase) Authenticate(raw string) (AgentTokenClaimsVo, error) {
-	return u.key.Verify(raw, u.clock())
+// Authenticate returns the claims of an Agent Token that is valid, belongs to an agent that has not exited and, when
+// the call comes from inside an agent's work, belongs to that agent; every other token is ErrAgentTokenInvalid.
+func (u *OrchestratorUseCase) Authenticate(ctx context.Context, raw string, caller authorization.CallerVo) (AgentTokenClaimsVo, error) {
+	claims, err := u.key.Verify(raw, u.clock())
+	if err != nil {
+		return AgentTokenClaimsVo{}, err
+	}
+	if caller.AgentID != "" && caller.AgentID != claims.AgentID {
+		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
+	}
+	owner, err := u.agents.Get(ctx, claims.AgentID)
+	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && (owner.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(owner.ID))) {
+		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
+	}
+	if err != nil {
+		return AgentTokenClaimsVo{}, err
+	}
+	return claims, nil
 }
 
 // SpawnAgent starts a Sub-agent in the caller's project, in the workspace the caller chose: a worktree cut for it, the

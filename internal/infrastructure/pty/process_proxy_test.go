@@ -188,3 +188,29 @@ func TestRunningProcess_HangUpReachesTheProgram(t *testing.T) {
 	require.NoError(t, process.Close())
 	assert.Contains(t, output, "hung-up")
 }
+
+func TestRunningProcess_ProcessID(t *testing.T) {
+	process, err := NewProcessProxy().Start(spec(t, "sh", "-c", "echo $$; read line"))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = process.Signal(agent.ProcessSignalKill)
+		process.Wait()
+		_ = process.Close()
+	})
+	buffer := make([]byte, 64)
+	count, err := process.Read(buffer)
+	require.NoError(t, err)
+	var announced int
+	_, err = fmt.Sscan(strings.TrimSpace(string(buffer[:count])), &announced)
+	require.NoError(t, err)
+
+	processID := process.ProcessID()
+
+	assert.Equal(t, announced, processID)
+	sessionID, err := syscall.Getsid(processID)
+	require.NoError(t, err)
+	assert.Equal(t, processID, sessionID, "the program leads its own session")
+	processGroupID, err := syscall.Getpgid(processID)
+	require.NoError(t, err)
+	assert.Equal(t, processID, processGroupID, "the program leads its own process group")
+}

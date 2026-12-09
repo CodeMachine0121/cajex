@@ -1,0 +1,57 @@
+// Package process asks the operating system about the processes at the other end of the daemon's connections.
+package process
+
+import (
+	"net"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/CodeMachine0121/cajex/internal/authorization"
+)
+
+// maxAncestors bounds the walk up the parent chain.
+const maxAncestors = 64
+
+// ProcessTreeProxy identifies the peer process of a Unix socket connection and its lineage.
+type ProcessTreeProxy struct{}
+
+// NewProcessTreeProxy creates the proxy.
+func NewProcessTreeProxy() *ProcessTreeProxy {
+	return &ProcessTreeProxy{}
+}
+
+// Lineage returns the peer process with its group, session and ancestors. A peer that cannot be identified comes
+// back unknown, and so does one that is gone; a walk that breaks off keeps the ancestors found so far.
+func (p *ProcessTreeProxy) Lineage(conn net.Conn) authorization.ProcessLineageVo {
+	socket, ok := conn.(syscall.Conn)
+	if !ok {
+		return authorization.ProcessLineageVo{}
+	}
+	raw, err := socket.SyscallConn()
+	if err != nil {
+		return authorization.ProcessLineageVo{}
+	}
+	processID, peerErr := 0, error(nil)
+	if err := raw.Control(func(descriptor uintptr) { processID, peerErr = peerProcessID(int(descriptor)) }); err != nil || peerErr != nil || processID <= 0 {
+		return authorization.ProcessLineageVo{}
+	}
+	// A peer that is gone by now cannot be placed in any agent's work: it is unknown (fail closed).
+	processGroupID, groupErr := unix.Getpgid(processID)
+	sessionID, sessionErr := unix.Getsid(processID)
+	if groupErr != nil || sessionErr != nil {
+		return authorization.ProcessLineageVo{}
+	}
+	ancestors := make([]int, 0, 8)
+	for current := processID; len(ancestors) < maxAncestors; {
+		parent, err := parentProcessID(current)
+		if err != nil || parent <= 1 || parent == current {
+			break
+		}
+		ancestors = append(ancestors, parent)
+		current = parent
+	}
+	return authorization.ProcessLineageVo{
+		ProcessID: processID, ProcessGroupID: processGroupID, SessionID: sessionID, AncestorIDs: ancestors, Known: true,
+	}
+}

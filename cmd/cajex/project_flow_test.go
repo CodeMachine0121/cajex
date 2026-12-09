@@ -29,7 +29,7 @@ func serveProjects(t *testing.T, repository project.IProjectRepository, proxy pr
 	project.Register(mux, project.Deps{ProjectRepository: repository, RepositoryProxy: proxy})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go func() { _ = uds.Serve(ctx, listener, mux) }()
+	go func() { _ = uds.Serve(ctx, listener, mux, nil) }()
 	return home
 }
 
