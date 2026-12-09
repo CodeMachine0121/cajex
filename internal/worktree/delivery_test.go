@@ -13,6 +13,7 @@ import (
 
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 func TestRegister_ServesWorktreeService(t *testing.T) {
@@ -32,7 +33,7 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 
 	mux := http.NewServeMux()
 	useCase := Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking()})
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(asDeveloper(mux))
 	defer server.Close()
 	client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)
 	ctx := context.Background()
@@ -95,7 +96,7 @@ func TestHandler_MergeAndDiff(t *testing.T) {
 
 	mux := http.NewServeMux()
 	Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking()})
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(asDeveloper(mux))
 	defer server.Close()
 	client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)
 	ctx := context.Background()
@@ -150,4 +151,87 @@ func TestHandler_MergeAndDiff(t *testing.T) {
 
 		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	})
+}
+
+// asDeveloper serves next as the authorization guard does for the Developer's calls.
+func asDeveloper(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		developer := authorization.CallerVo{Kind: authorization.CallerKindDeveloper, Source: authorization.CallerSourceDeveloper}
+		next.ServeHTTP(writer, request.WithContext(authorization.ContextWithCaller(request.Context(), developer)))
+	})
+}
+
+// asRootAgent serves next as the authorization guard does for Root Agent r let through to a Subtree Action: r spawned
+// h, whose worktree wt-h was cut for it; s is another Root Agent, whose worktree wt-s was cut for it.
+func asRootAgent(next http.Handler) http.Handler {
+	tree, cuts, merges := new(authorization.MockAgentTreeReader), new(authorization.MockWorktreeCutReader), new(authorization.MockMergeTargetReader)
+	// A merge of wt-h writes into the project folder's branch; one of wt-h2 writes into the branch of s's wt-s.
+	merges.On("MergeTargetOf", mock.Anything, "wt-h").Return(authorization.MergeTargetVo{BaseBranch: "main"}, nil)
+	merges.On("MergeTargetOf", mock.Anything, "wt-h2").Return(authorization.MergeTargetVo{BaseBranch: "cajex/s", WorktreeID: "wt-s"}, nil)
+	tree.On("ProjectAgentsOf", mock.Anything, "r").Return([]authorization.AgentNodeVo{
+		{AgentID: "r", ProjectID: "p1"}, {AgentID: "h", ParentAgentID: "r", ProjectID: "p1"}, {AgentID: "s", ProjectID: "p1"},
+	}, nil)
+	tree.On("LiveAgentIDsWorkingIn", mock.Anything, mock.Anything).Return([]string{}, nil)
+	cuts.On("WorktreeCutFor", mock.Anything, "wt-h").Return(authorization.CutWorktreeVo{AgentID: "h", CheckoutPath: "/repo/.worktrees/wt-h"}, true, nil)
+	cuts.On("WorktreeCutFor", mock.Anything, "wt-h2").Return(authorization.CutWorktreeVo{AgentID: "h", CheckoutPath: "/repo/.worktrees/wt-h2"}, true, nil)
+	cuts.On("WorktreeCutFor", mock.Anything, "wt-s").Return(authorization.CutWorktreeVo{AgentID: "s", CheckoutPath: "/repo/.worktrees/wt-s"}, true, nil)
+	reach := authorization.NewReachUseCase(tree, cuts, merges)
+	caller := authorization.CallerVo{Kind: authorization.CallerKindAgent, AgentID: "r", Source: authorization.CallerSourceAgentWork}
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		ctx := authorization.ContextWithReach(authorization.ContextWithCaller(request.Context(), caller), reach)
+		next.ServeHTTP(writer, request.WithContext(ctx))
+	})
+}
+
+func TestHandler_AnAgentActsOnlyOnWorktreesOfItsAgentSubtree(t *testing.T) {
+	calls := []struct {
+		name string
+		call func(client worktreev1connect.WorktreeServiceClient, worktreeID string) error
+	}{
+		{name: "merge", call: func(client worktreev1connect.WorktreeServiceClient, worktreeID string) error {
+			_, err := client.MergeWorktree(context.Background(), connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: worktreeID, Remove: true}))
+			return err
+		}},
+		{name: "remove", call: func(client worktreev1connect.WorktreeServiceClient, worktreeID string) error {
+			_, err := client.RemoveWorktree(context.Background(), connect.NewRequest(&worktreev1.RemoveWorktreeRequest{WorktreeId: worktreeID, Force: true}))
+			return err
+		}},
+		{name: "diff", call: func(client worktreev1connect.WorktreeServiceClient, worktreeID string) error {
+			_, err := client.DiffWorktree(context.Background(), connect.NewRequest(&worktreev1.DiffWorktreeRequest{WorktreeId: worktreeID}))
+			return err
+		}},
+	}
+	for _, tt := range calls {
+		t.Run(tt.name, func(t *testing.T) {
+			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+			repository.On("FindByID", mock.Anything, "wt-h").Return(nil, ErrWorktreeNotFound)
+			mux := http.NewServeMux()
+			Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking()})
+			server := httptest.NewServer(asRootAgent(mux))
+			defer server.Close()
+			client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)
+
+			refused := tt.call(client, "wt-s")
+			reached := tt.call(client, "wt-h")
+
+			assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(refused), "a sibling's worktree is refused")
+			repository.AssertNotCalled(t, "FindByID", mock.Anything, "wt-s")
+			assert.Equal(t, connect.CodeNotFound, connect.CodeOf(reached), "a Sub-agent's worktree reaches the use case")
+			proxy.AssertExpectations(t)
+		})
+	}
+}
+
+func TestHandler_AnAgentMergesOnlyIntoItsAgentSubtree(t *testing.T) {
+	repository := new(MockWorktreeRepository)
+	mux := http.NewServeMux()
+	Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: new(MockWorktreeProxy), AgentPresenceReader: nobodyWorking()})
+	server := httptest.NewServer(asRootAgent(mux))
+	defer server.Close()
+	client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)
+
+	_, err := client.MergeWorktree(context.Background(), connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: "wt-h2"}))
+
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "a merge into a sibling's branch is refused")
+	repository.AssertNotCalled(t, "FindByID", mock.Anything, mock.Anything)
 }

@@ -35,6 +35,9 @@ type daemonConfig struct {
 	env          []string
 	args         []string
 	argsChosen   bool
+	// sharedGroup starts the Daemon in the test's process group, as a script runs its foreground command, instead of
+	// as the leader of a group of its own, as an interactive shell runs a job.
+	sharedGroup bool
 }
 
 type DaemonOption func(*daemonConfig)
@@ -53,6 +56,11 @@ func WithEnv(kv ...string) DaemonOption {
 
 func WithArgs(args ...string) DaemonOption {
 	return func(c *daemonConfig) { c.args = args; c.argsChosen = true }
+}
+
+// WithoutOwnProcessGroup starts the Daemon like a script's foreground command, so it runs under its supervisor.
+func WithoutOwnProcessGroup() DaemonOption {
+	return func(c *daemonConfig) { c.sharedGroup = true }
 }
 
 type Daemon struct {
@@ -160,6 +168,9 @@ func StartDaemon(t *testing.T, opts ...DaemonOption) *Daemon {
 	cmd.Env = cleanEnv(config.env)
 	cmd.Stderr = d.stderr
 	cmd.Stdout = d.stderr
+	// Like a job of an interactive shell, the Daemon leads its own process group unless the test says otherwise; a
+	// crash test that kills it then kills the Daemon itself.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: !config.sharedGroup}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start daemon: %v", err)
 	}

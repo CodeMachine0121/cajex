@@ -41,6 +41,9 @@ type MergeWorktreeDto struct {
 	WorktreeID string
 	Message    string
 	Remove     bool
+	// ApprovedBaseBranch, when set, is the only base branch the merge may write into: the one the caller was allowed
+	// to write into when it was checked. Empty for the Developer.
+	ApprovedBaseBranch string
 }
 
 // MergeOutcome tells how a merge ended.

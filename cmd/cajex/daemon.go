@@ -17,8 +17,11 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/change"
@@ -64,8 +67,24 @@ type servedFeatures struct {
 	StopHooks []func(context.Context)
 }
 
+// agentServices are the services agents may use whole: the Health Check and the agent tools.
+var agentServices = []string{healthv1connect.HealthServiceName, orchestratorv1connect.OrchestratorServiceName}
+
+// subtreeProcedures are the Subtree Actions: Developer actions an agent may do on its own Agent Subtree. Their handlers
+// check the target; every procedure not listed here or in agentServices stays for the Developer only.
+var subtreeProcedures = []string{
+	agentv1connect.AgentServiceGetAgentProcedure, agentv1connect.AgentServiceListAgentsProcedure,
+	agentv1connect.AgentServiceStopAgentProcedure, agentv1connect.AgentServiceSendInputProcedure,
+	agentv1connect.AgentServiceResizeAgentProcedure, agentv1connect.AgentServiceStreamOutputProcedure,
+	worktreev1connect.WorktreeServiceMergeWorktreeProcedure, worktreev1connect.WorktreeServiceRemoveWorktreeProcedure,
+	worktreev1connect.WorktreeServiceDiffWorktreeProcedure,
+	changev1connect.ChangeServiceListChangesProcedure, changev1connect.ChangeServiceGetFileChangeProcedure,
+	changev1connect.ChangeServiceGetUnchangedLinesProcedure, changev1connect.ChangeServiceMarkViewedProcedure,
+	changev1connect.ChangeServiceUnmarkViewedProcedure,
+}
+
 // registerFeatures is the only place features are wired: one statement (or block) per feature, all behind the guard
-// that keeps agents to the Health Check and the agent tools.
+// that keeps agents to the Health Check, the agent tools and the Subtree Actions on their own Agent Subtree.
 func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures, error) {
 	mux := http.NewServeMux()
 	health.Register(mux, health.Deps{Version: settings.Version})
@@ -130,7 +149,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
-	orchestrator.Register(mux, orchestrator.Deps{
+	orchestratorUseCase := orchestrator.Register(mux, orchestrator.Deps{
 		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeManager: worktreeUseCase, AgentRunner: agentUseCase,
 		MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, SpawnSettings: settings.Spawn,
 		Limits: orchestrator.GuardrailLimitsVo{
@@ -147,9 +166,9 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
 	}
-	guard := authorization.NewCallerGuard(process.NewProcessTreeProxy(), agentUseCase, shellUseCase, authorization.NewCallerPolicyDomain([]string{
-		healthv1connect.HealthServiceName, orchestratorv1connect.OrchestratorServiceName,
-	}, os.Getpid()))
+	guard := authorization.NewCallerGuard(process.NewProcessTreeProxy(), agentUseCase, shellUseCase, orchestratorUseCase,
+		authorization.NewReachUseCase(agentUseCase, orchestratorUseCase, worktreeUseCase),
+		authorization.NewCallerPolicyDomain(agentServices, subtreeProcedures, os.Getpid()))
 	// The snapshots go last: agents and terminals have ended, so nothing looks at a Worktree any more.
 	closeSnapshots := func(context.Context) {
 		if err := worktreeProxy.Close(); err != nil {
@@ -195,9 +214,10 @@ func runDaemon(args []string, stderr io.Writer) int {
 	if shellProgram == "" {
 		shellProgram = "/bin/sh"
 	}
+	supervisorLink := takeSupervisorLink()
 	// The daemon leads its own process group, so every program it runs (version control and whatever that runs, even
 	// in the background) keeps the daemon's process id as its group and is never taken for the Developer. A session
-	// leader already leads its group and may not change it.
+	// leader already leads its group and may not change it; a supervised daemon was started leading one.
 	_ = syscall.Setpgid(0, 0)
 	if syscall.Getpgrp() != os.Getpid() {
 		_, _ = fmt.Fprintln(stderr, "cajex daemon: cannot lead its own process group")
@@ -227,7 +247,16 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	// The daemon stops on interrupt or terminate, and when the supervisor that started it is gone.
+	supervised, supervisorGone := context.WithCancel(context.Background())
+	defer supervisorGone()
+	if supervisorLink != nil {
+		go func() {
+			_, _ = io.Copy(io.Discard, supervisorLink)
+			supervisorGone()
+		}()
+	}
+	ctx, stop := signal.NotifyContext(supervised, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	listener, err := uds.Listen(home.SocketPath(), home.LockPath())

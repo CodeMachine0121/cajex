@@ -321,6 +321,7 @@ func (t TeamMemberDomain) ToDto() TeamAgentDto {
 	if t.link != nil {
 		dto.Branch = t.link.Branch
 		dto.BaseBranch = t.link.BaseBranch
+		dto.WorktreeID = t.link.WorktreeID
 	}
 	return dto
 }

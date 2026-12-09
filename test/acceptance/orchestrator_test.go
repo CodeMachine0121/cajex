@@ -967,8 +967,9 @@ func TestOrchestrator_US08_ByHand(t *testing.T) {
 		spawned := RunCLI(t, env, "orchestrator", "spawn", "--name", "Worker", "--role", "coder", "--task", "do it")
 		require.Equal(t, 0, spawned.ExitCode, "stderr: %s", spawned.Stderr)
 		fields := strings.Split(strings.TrimSpace(spawned.Stdout), "\t")
-		require.Len(t, fields, 3, "stdout: %q", spawned.Stdout)
+		require.Len(t, fields, 4, "stdout: %q", spawned.Stdout)
 		workerID, branch, worktree := fields[0], fields[1], fields[2]
+		assert.NotEqual(t, "-", fields[3], "the new worktree's identifier")
 		assert.NotEmpty(t, workerID)
 		assert.Equal(t, "cajex/worker", branch)
 		worker := agentHandle{ID: workerID, Directory: worktree, Token: readDumpFile(t, rig.waitDump(t, worktree), "token")}

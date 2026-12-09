@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
@@ -990,6 +991,94 @@ func TestAgentUseCase_NamesWorkingIn(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedNames, names)
+		})
+	}
+}
+
+func TestAgentUseCase_LiveAgentIDsWorkingIn(t *testing.T) {
+	const worktreeFolder = "/repo/.worktrees/wt-1"
+	tests := []struct {
+		name          string
+		active        []Agent
+		findError     error
+		expectedIDs   []string
+		expectedError error
+	}{
+		{
+			name: "Success: agents of any project in the folder or inside it, oldest first",
+			active: []Agent{
+				{ID: "1", ProjectID: "shop", WorkingDirectory: worktreeFolder, Status: "running"},
+				{ID: "2", ProjectID: "shop", WorkingDirectory: "/repo", Status: "running"},
+				{ID: "3", ProjectID: "blog", WorkingDirectory: worktreeFolder + "/src", Status: "frozen"},
+			},
+			expectedIDs: []string{"1", "3"},
+		},
+		{name: "Success: nobody works there", active: []Agent{{ID: "2", WorkingDirectory: "/repo", Status: "running"}}, expectedIDs: []string{}},
+		{name: "Fail: records cannot be read", findError: errStorage, expectedError: errStorage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := new(MockAgentRepository)
+			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024, 0)
+
+			ids, err := useCase.LiveAgentIDsWorkingIn(context.Background(), worktreeFolder)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expectedIDs, ids)
+		})
+	}
+}
+
+func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
+	shopAgents := []Agent{
+		{ID: "r", ProjectID: "shop", Status: "running"},
+		{ID: "h", ProjectID: "shop", ParentAgentID: "r", Status: "exited"},
+	}
+	tests := []struct {
+		name          string
+		mockSetup     func(repository *MockAgentRepository)
+		expectedNodes []authorization.AgentNodeVo
+		expectedError error
+	}{
+		{
+			name: "Success: every agent of the agent's project, whatever its status",
+			mockSetup: func(repository *MockAgentRepository) {
+				repository.On("FindByID", mock.Anything, "h").Return(&shopAgents[1], nil)
+				repository.On("FindAll", mock.Anything, "shop").Return(shopAgents, nil)
+			},
+			expectedNodes: []authorization.AgentNodeVo{
+				{AgentID: "r", ProjectID: "shop"},
+				{AgentID: "h", ParentAgentID: "r", ProjectID: "shop"},
+			},
+		},
+		{
+			name: "Fail: an unknown agent has no tree",
+			mockSetup: func(repository *MockAgentRepository) {
+				repository.On("FindByID", mock.Anything, "h").Return(nil, ErrAgentNotFound)
+			},
+			expectedError: ErrAgentNotFound,
+		},
+		{
+			name: "Fail: records that cannot be read are reported",
+			mockSetup: func(repository *MockAgentRepository) {
+				repository.On("FindByID", mock.Anything, "h").Return(&shopAgents[1], nil)
+				repository.On("FindAll", mock.Anything, "shop").Return(nil, errStorage)
+			},
+			expectedError: errStorage,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := new(MockAgentRepository)
+			tt.mockSetup(repository)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024, 0)
+
+			nodes, err := useCase.ProjectAgentsOf(context.Background(), "h")
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expectedNodes, nodes)
+			repository.AssertExpectations(t)
 		})
 	}
 }

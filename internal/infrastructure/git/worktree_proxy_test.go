@@ -85,6 +85,21 @@ func TestWorktreeProxy_Repository(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, exists)
 	})
+	t.Run("a branch named in other letters' case is another branch, even where file names ignore case", func(t *testing.T) {
+		runGit(t, repository, "branch", "cajex/lower")
+
+		exists, err := proxy.BranchExists(ctx, repository, "CAJEX/LOWER")
+		require.NoError(t, err)
+		assert.False(t, exists)
+
+		exists, err = proxy.BranchExists(ctx, repository, "cajex/lower")
+		require.NoError(t, err)
+		assert.True(t, exists)
+
+		exists, err = proxy.BranchExists(ctx, repository, "cajex")
+		require.NoError(t, err)
+		assert.False(t, exists, "a folder of branches is not a branch")
+	})
 	t.Run("a folder that is not a repository fails the branch lookup", func(t *testing.T) {
 		_, err := proxy.BranchExists(ctx, t.TempDir(), "main")
 
@@ -178,6 +193,15 @@ func TestWorktreeProxy_WorktreeLifecycle(t *testing.T) {
 	})
 	t.Run("a branch lookup failure surfaces from the branch deletion", func(t *testing.T) {
 		assert.Error(t, proxy.DeleteBranch(ctx, t.TempDir(), "cajex/alice"))
+	})
+	t.Run("adding a branch git already has is refused as an existing branch", func(t *testing.T) {
+		runGit(t, repository, "branch", "cajex/taken")
+
+		err := proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
+			RepositoryPath: repository, CheckoutPath: filepath.Join(repository, ".worktrees", "wt-4"), Branch: "cajex/taken", BaseBranch: "main",
+		})
+
+		assert.ErrorIs(t, err, worktree.ErrWorktreeBranchExists)
 	})
 	t.Run("adding onto an unknown base fails", func(t *testing.T) {
 		err := proxy.AddWorktree(ctx, worktree.AddWorktreeDto{

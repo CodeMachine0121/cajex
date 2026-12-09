@@ -32,7 +32,9 @@ type TeamAgentDto struct {
 	Branch           string
 	BaseBranch       string
 	WorkingDirectory string
-	CreatedAt        time.Time
+	// WorktreeID is the worktree the agent works in, its own or a shared one; empty for the project folder.
+	WorktreeID string
+	CreatedAt  time.Time
 	// QueuePosition is the 1-based place in the Spawn Queue; 0 unless the agent is queued.
 	QueuePosition int
 }

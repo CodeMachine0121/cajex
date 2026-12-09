@@ -9,6 +9,7 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
 
@@ -109,17 +110,34 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: toProtoAgent(started)}), nil
 }
 
-// ListAgents lists agents, all or one project's.
+// ListAgents lists agents, all or one project's; an agent sees only its Agent Subtree and may not look into another
+// project.
 func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agentv1.ListAgentsRequest]) (*connect.Response[agentv1.ListAgentsResponse], error) {
-	dtos, err := h.useCase.List(ctx, request.Msg.GetProjectId())
+	reach, err := authorization.AgentReachFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	projectID := request.Msg.GetProjectId()
+	if projectID != "" && !reach.IncludesProject(projectID) {
+		return nil, authorization.ErrOutsideReach
+	}
+	dtos, err := h.useCase.List(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
 	agents := make([]*agentv1.Agent, 0, len(dtos))
 	for _, dto := range dtos {
-		agents = append(agents, toProtoAgent(dto))
+		if reach.IncludesAgent(dto.ID) {
+			agents = append(agents, toProtoAgent(dto))
+		}
 	}
-	return connect.NewResponse(&agentv1.ListAgentsResponse{Agents: agents, FrozenProjectIds: h.useCase.FrozenProjectIDs()}), nil
+	frozen := []string{}
+	for _, frozenProjectID := range h.useCase.FrozenProjectIDs() {
+		if reach.IncludesProject(frozenProjectID) {
+			frozen = append(frozen, frozenProjectID)
+		}
+	}
+	return connect.NewResponse(&agentv1.ListAgentsResponse{Agents: agents, FrozenProjectIds: frozen}), nil
 }
 
 // FreezeProjects pauses the agents of one project or all projects.
@@ -140,8 +158,11 @@ func (h *Handler) ThawProjects(ctx context.Context, request *connect.Request[age
 	return connect.NewResponse(&agentv1.ThawProjectsResponse{ProjectIds: result.ProjectIDs, AgentCount: uint32(result.AgentCount)}), nil
 }
 
-// GetAgent returns one agent.
+// GetAgent returns one agent; an agent may see only its Agent Subtree.
 func (h *Handler) GetAgent(ctx context.Context, request *connect.Request[agentv1.GetAgentRequest]) (*connect.Response[agentv1.GetAgentResponse], error) {
+	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
+		return nil, err
+	}
 	dto, err := h.useCase.Get(ctx, request.Msg.GetAgentId())
 	if err != nil {
 		return nil, err
@@ -149,8 +170,11 @@ func (h *Handler) GetAgent(ctx context.Context, request *connect.Request[agentv1
 	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: toProtoAgent(dto)}), nil
 }
 
-// StopAgent stops an agent and everything it started.
+// StopAgent stops an agent and everything it started; an agent may stop only its Agent Subtree.
 func (h *Handler) StopAgent(ctx context.Context, request *connect.Request[agentv1.StopAgentRequest]) (*connect.Response[agentv1.StopAgentResponse], error) {
+	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
+		return nil, err
+	}
 	dto, err := h.useCase.Stop(ctx, request.Msg.GetAgentId())
 	if err != nil {
 		return nil, err
@@ -160,6 +184,9 @@ func (h *Handler) StopAgent(ctx context.Context, request *connect.Request[agentv
 
 // SendInput types into an agent.
 func (h *Handler) SendInput(ctx context.Context, request *connect.Request[agentv1.SendInputRequest]) (*connect.Response[agentv1.SendInputResponse], error) {
+	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
+		return nil, err
+	}
 	if err := h.useCase.SendInput(ctx, request.Msg.GetAgentId(), request.Msg.GetData()); err != nil {
 		return nil, err
 	}
@@ -168,6 +195,9 @@ func (h *Handler) SendInput(ctx context.Context, request *connect.Request[agentv
 
 // ResizeAgent changes an agent's terminal size.
 func (h *Handler) ResizeAgent(ctx context.Context, request *connect.Request[agentv1.ResizeAgentRequest]) (*connect.Response[agentv1.ResizeAgentResponse], error) {
+	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
+		return nil, err
+	}
 	size, err := toTerminalSize(request.Msg.GetSize())
 	if err != nil {
 		return nil, err
@@ -180,6 +210,9 @@ func (h *Handler) ResizeAgent(ctx context.Context, request *connect.Request[agen
 
 // StreamOutput sends the recent output, then live output until the agent exits or the client leaves.
 func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[agentv1.StreamOutputRequest], stream *connect.ServerStream[agentv1.StreamOutputResponse]) error {
+	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
+		return err
+	}
 	replay, watcher, err := h.useCase.Watch(ctx, request.Msg.GetAgentId())
 	if err != nil {
 		return err

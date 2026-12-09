@@ -13,6 +13,7 @@ import (
 
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -45,7 +46,7 @@ func TestRegister_ServesChangeService(t *testing.T) {
 
 	mux := http.NewServeMux()
 	Register(mux, Deps{ProjectReader: projects, WorktreeReader: worktrees, WorktreeProxy: proxy, ViewedMarkRepository: marks})
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(asDeveloper(mux))
 	defer server.Close()
 	client := changev1connect.NewChangeServiceClient(server.Client(), server.URL)
 	ctx := context.Background()
@@ -155,4 +156,77 @@ func TestRegister_ServesChangeService(t *testing.T) {
 			assert.Equal(t, "path is not inside the worktree", err.(*connect.Error).Message())
 		}
 	})
+}
+
+// asDeveloper serves next as the authorization guard does for the Developer's calls.
+func asDeveloper(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		developer := authorization.CallerVo{Kind: authorization.CallerKindDeveloper, Source: authorization.CallerSourceDeveloper}
+		next.ServeHTTP(writer, request.WithContext(authorization.ContextWithCaller(request.Context(), developer)))
+	})
+}
+
+// asRootAgent serves next as the authorization guard does for Root Agent r let through to a Subtree Action: r spawned
+// h, whose worktree wt-h was cut for it; s is another Root Agent, whose worktree wt-s was cut for it.
+func asRootAgent(next http.Handler) http.Handler {
+	tree, cuts, merges := new(authorization.MockAgentTreeReader), new(authorization.MockWorktreeCutReader), new(authorization.MockMergeTargetReader)
+	tree.On("ProjectAgentsOf", mock.Anything, "r").Return([]authorization.AgentNodeVo{
+		{AgentID: "r", ProjectID: "p1"}, {AgentID: "h", ParentAgentID: "r", ProjectID: "p1"}, {AgentID: "s", ProjectID: "p1"},
+	}, nil)
+	tree.On("LiveAgentIDsWorkingIn", mock.Anything, mock.Anything).Return([]string{}, nil)
+	cuts.On("WorktreeCutFor", mock.Anything, "wt-h").Return(authorization.CutWorktreeVo{AgentID: "h", CheckoutPath: "/repo/.worktrees/wt-h"}, true, nil)
+	cuts.On("WorktreeCutFor", mock.Anything, "wt-s").Return(authorization.CutWorktreeVo{AgentID: "s", CheckoutPath: "/repo/.worktrees/wt-s"}, true, nil)
+	reach := authorization.NewReachUseCase(tree, cuts, merges)
+	caller := authorization.CallerVo{Kind: authorization.CallerKindAgent, AgentID: "r", Source: authorization.CallerSourceAgentWork}
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		ctx := authorization.ContextWithReach(authorization.ContextWithCaller(request.Context(), caller), reach)
+		next.ServeHTTP(writer, request.WithContext(ctx))
+	})
+}
+
+func TestHandler_AnAgentLooksOnlyAtWorktreesOfItsAgentSubtree(t *testing.T) {
+	ctx := context.Background()
+	calls := []struct {
+		name string
+		call func(client changev1connect.ChangeServiceClient, worktreeID string) error
+	}{
+		{name: "list changes", call: func(client changev1connect.ChangeServiceClient, worktreeID string) error {
+			_, err := client.ListChanges(ctx, connect.NewRequest(&changev1.ListChangesRequest{Project: "shop", WorktreeId: worktreeID}))
+			return err
+		}},
+		{name: "read a file's change", call: func(client changev1connect.ChangeServiceClient, worktreeID string) error {
+			_, err := client.GetFileChange(ctx, connect.NewRequest(&changev1.GetFileChangeRequest{Project: "shop", WorktreeId: worktreeID, Path: "a.txt"}))
+			return err
+		}},
+		{name: "read unchanged lines", call: func(client changev1connect.ChangeServiceClient, worktreeID string) error {
+			_, err := client.GetUnchangedLines(ctx, connect.NewRequest(&changev1.GetUnchangedLinesRequest{Project: "shop", WorktreeId: worktreeID, Path: "a.txt", FromLine: 1, ToLine: 2}))
+			return err
+		}},
+		{name: "mark viewed", call: func(client changev1connect.ChangeServiceClient, worktreeID string) error {
+			_, err := client.MarkViewed(ctx, connect.NewRequest(&changev1.MarkViewedRequest{Project: "shop", WorktreeId: worktreeID, Path: "a.txt"}))
+			return err
+		}},
+		{name: "unmark viewed", call: func(client changev1connect.ChangeServiceClient, worktreeID string) error {
+			_, err := client.UnmarkViewed(ctx, connect.NewRequest(&changev1.UnmarkViewedRequest{Project: "shop", WorktreeId: worktreeID, Path: "a.txt"}))
+			return err
+		}},
+	}
+	for _, tt := range calls {
+		t.Run(tt.name, func(t *testing.T) {
+			projects := new(MockProjectReader)
+			projects.On("Get", mock.Anything, "shop").Return(nil, project.ErrProjectNotFound)
+			mux := http.NewServeMux()
+			Register(mux, Deps{ProjectReader: projects, WorktreeReader: new(MockWorktreeReader), WorktreeProxy: new(MockWorktreeProxy), ViewedMarkRepository: new(MockViewedMarkRepository)})
+			server := httptest.NewServer(asRootAgent(mux))
+			defer server.Close()
+			client := changev1connect.NewChangeServiceClient(server.Client(), server.URL)
+
+			refused := tt.call(client, "wt-s")
+			projects.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+			reached := tt.call(client, "wt-h")
+
+			assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(refused), "a sibling's worktree is refused")
+			assert.Equal(t, connect.CodeNotFound, connect.CodeOf(reached), "a Sub-agent's worktree reaches the use case")
+		})
+	}
 }

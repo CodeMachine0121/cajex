@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
@@ -42,7 +44,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	useCase, err := Register(mux, newDeliveryDeps(fixture.repository, fixture.proxy))
 	require.NoError(t, err)
 	fixture.stopAll = useCase.StopAll
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(asDeveloper(mux))
 	t.Cleanup(server.Close)
 	fixture.client = agentv1connect.NewAgentServiceClient(server.Client(), server.URL)
 	return fixture
@@ -352,4 +354,167 @@ func TestHandler_RefusesToStartAnAgentInAFrozenProject(t *testing.T) {
 
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	assert.ErrorContains(t, err, "project is frozen")
+}
+
+// asDeveloper serves next as the authorization guard does for the Developer's calls.
+func asDeveloper(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		developer := authorization.CallerVo{Kind: authorization.CallerKindDeveloper, Source: authorization.CallerSourceDeveloper}
+		next.ServeHTTP(writer, request.WithContext(authorization.ContextWithCaller(request.Context(), developer)))
+	})
+}
+
+// asAgent serves next as the authorization guard does for a call of the agent let through to a Subtree Action.
+func asAgent(next http.Handler, agentID string, tree authorization.IAgentTreeReader) http.Handler {
+	reach := authorization.NewReachUseCase(tree, new(authorization.MockWorktreeCutReader), new(authorization.MockMergeTargetReader))
+	caller := authorization.CallerVo{Kind: authorization.CallerKindAgent, AgentID: agentID, Source: authorization.CallerSourceAgentWork}
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		ctx := authorization.ContextWithReach(authorization.ContextWithCaller(request.Context(), caller), reach)
+		next.ServeHTTP(writer, request.WithContext(ctx))
+	})
+}
+
+func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
+	// Root Agent r of project p1 spawned h; s is another Root Agent of p1; b is an agent of project p2.
+	records := []Agent{
+		{ID: "r", ProjectID: "p1", Status: "running"},
+		{ID: "h", ProjectID: "p1", ParentAgentID: "r", Status: "exited"},
+		{ID: "s", ProjectID: "p1", Status: "exited"},
+		{ID: "b", ProjectID: "p2", Status: "exited"},
+	}
+	newAgentClient := func(t *testing.T, agentID string) (agentv1connect.AgentServiceClient, *MockAgentRepository, *AgentUseCase) {
+		t.Helper()
+		repository := new(MockAgentRepository)
+		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		mux := http.NewServeMux()
+		useCase, err := Register(mux, newDeliveryDeps(repository, new(MockProcessProxy)))
+		require.NoError(t, err)
+		tree := new(authorization.MockAgentTreeReader)
+		projectAgents := []authorization.AgentNodeVo{}
+		for index := range records {
+			projectAgents = append(projectAgents, records[index].ToAgentNode())
+		}
+		tree.On("ProjectAgentsOf", mock.Anything, agentID).Return(projectAgents, nil)
+		server := httptest.NewServer(asAgent(mux, agentID, tree))
+		t.Cleanup(server.Close)
+		return agentv1connect.NewAgentServiceClient(server.Client(), server.URL), repository, useCase
+	}
+	requireOutsideReach := func(t *testing.T, err error) {
+		t.Helper()
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		assert.Contains(t, err.Error(), "for the Developer only, or for an agent on itself and the agents it started")
+	}
+	size := &agentv1.TerminalSize{Columns: 100, Rows: 30}
+
+	refusals := []struct {
+		name string
+		call func(c agentv1connect.AgentServiceClient) error
+	}{
+		{name: "look at a sibling", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.GetAgent(context.Background(), connect.NewRequest(&agentv1.GetAgentRequest{AgentId: "s"}))
+			return err
+		}},
+		{name: "stop a sibling", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: "s"}))
+			return err
+		}},
+		{name: "stop an agent of another project", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: "b"}))
+			return err
+		}},
+		{name: "type into a sibling", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.SendInput(context.Background(), connect.NewRequest(&agentv1.SendInputRequest{AgentId: "s", Data: []byte("x")}))
+			return err
+		}},
+		{name: "resize a sibling", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.ResizeAgent(context.Background(), connect.NewRequest(&agentv1.ResizeAgentRequest{AgentId: "s", Size: size}))
+			return err
+		}},
+		{name: "watch a sibling", call: func(c agentv1connect.AgentServiceClient) error {
+			stream, err := c.StreamOutput(context.Background(), connect.NewRequest(&agentv1.StreamOutputRequest{AgentId: "s"}))
+			if err != nil {
+				return err
+			}
+			defer func() { _ = stream.Close() }()
+			for stream.Receive() {
+			}
+			return stream.Err()
+		}},
+		{name: "list another project", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: "p2"}))
+			return err
+		}},
+	}
+	for _, tt := range refusals {
+		t.Run("Fail: "+tt.name+" is refused before anything is read", func(t *testing.T) {
+			client, repository, _ := newAgentClient(t, "r")
+
+			requireOutsideReach(t, tt.call(client))
+			repository.AssertNotCalled(t, "FindByID", mock.Anything, mock.Anything)
+			repository.AssertNotCalled(t, "FindAll", mock.Anything, mock.Anything)
+		})
+	}
+
+	t.Run("Success: look at its Sub-agent", func(t *testing.T) {
+		client, repository, _ := newAgentClient(t, "r")
+		repository.On("FindByID", mock.Anything, "h").Return(&records[1], nil)
+
+		got, err := client.GetAgent(context.Background(), connect.NewRequest(&agentv1.GetAgentRequest{AgentId: "h"}))
+
+		require.NoError(t, err)
+		assert.Equal(t, "h", got.Msg.GetAgent().GetAgentId())
+	})
+	for _, projectID := range []string{"", "p1"} {
+		t.Run("Success: a list of project "+strconv.Quote(projectID)+" shows only the Agent Subtree", func(t *testing.T) {
+			client, repository, _ := newAgentClient(t, "r")
+			repository.On("FindAll", mock.Anything, projectID).Return(records, nil)
+
+			listed, err := client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: projectID}))
+
+			require.NoError(t, err)
+			ids := []string{}
+			for _, listedAgent := range listed.Msg.GetAgents() {
+				ids = append(ids, listedAgent.GetAgentId())
+			}
+			assert.Equal(t, []string{"r", "h"}, ids)
+		})
+	}
+	t.Run("Success: a list shows only the frozen projects in reach", func(t *testing.T) {
+		client, repository, useCase := newAgentClient(t, "b")
+		repository.On("FindAll", mock.Anything, "").Return(records, nil)
+		_, err := useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
+		require.NoError(t, err)
+
+		listed, err := client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{}))
+
+		require.NoError(t, err)
+		assert.Empty(t, listed.Msg.GetFrozenProjectIds())
+	})
+	t.Run("Success: a list keeps its own frozen project", func(t *testing.T) {
+		client, repository, useCase := newAgentClient(t, "r")
+		repository.On("FindAll", mock.Anything, "").Return(records, nil)
+		_, err := useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
+		require.NoError(t, err)
+
+		listed, err := client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{}))
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"p1"}, listed.Msg.GetFrozenProjectIds())
+	})
+	t.Run("Fail: an agent's call the guard did not let through reaches nothing", func(t *testing.T) {
+		repository := new(MockAgentRepository)
+		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		mux := http.NewServeMux()
+		_, err := Register(mux, newDeliveryDeps(repository, new(MockProcessProxy)))
+		require.NoError(t, err)
+		server := httptest.NewServer(mux)
+		t.Cleanup(server.Close)
+		client := agentv1connect.NewAgentServiceClient(server.Client(), server.URL)
+
+		_, err = client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{}))
+
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		repository.AssertNotCalled(t, "FindAll", mock.Anything, mock.Anything)
+	})
 }

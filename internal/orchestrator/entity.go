@@ -5,6 +5,7 @@ package orchestrator
 import (
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -54,11 +55,19 @@ func (m Message) ToProjectMessageDto(recipientName string) ProjectMessageDto {
 type AgentWorktree struct {
 	AgentID      string `gorm:"primaryKey"`
 	ProjectID    string `gorm:"index"`
-	WorktreeID   string
+	WorktreeID   string `gorm:"index"`
 	Branch       string
 	BaseBranch   string
 	CheckoutPath string
-	CreatedAt    time.Time
+	// Cut is true when the spawn made the worktree for this agent, false when it was given one to share. Links stored
+	// before this was recorded read false.
+	Cut       bool
+	CreatedAt time.Time
+}
+
+// ToCutWorktree is the link as the authorization guard knows a worktree cut for an agent.
+func (a AgentWorktree) ToCutWorktree() authorization.CutWorktreeVo {
+	return authorization.CutWorktreeVo{AgentID: a.AgentID, CheckoutPath: a.CheckoutPath}
 }
 
 // ToWorktreeDto is the linked worktree as the worktree feature describes it.

@@ -9,6 +9,7 @@ import (
 
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
 
@@ -125,6 +126,9 @@ func NewHandler(useCase *ChangeUseCase) *Handler {
 
 // ListChanges lists the files a Worktree changed.
 func (h *Handler) ListChanges(ctx context.Context, request *connect.Request[changev1.ListChangesRequest]) (*connect.Response[changev1.ListChangesResponse], error) {
+	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
+		return nil, err
+	}
 	list, err := h.useCase.ListChanges(ctx, ChangeQueryDto{
 		Project:          request.Msg.GetProject(),
 		WorktreeID:       request.Msg.GetWorktreeId(),
@@ -139,6 +143,9 @@ func (h *Handler) ListChanges(ctx context.Context, request *connect.Request[chan
 
 // GetFileChange returns one changed file with its Changed Sections.
 func (h *Handler) GetFileChange(ctx context.Context, request *connect.Request[changev1.GetFileChangeRequest]) (*connect.Response[changev1.GetFileChangeResponse], error) {
+	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
+		return nil, err
+	}
 	file, err := h.useCase.GetFileChange(ctx, FileChangeQueryDto{
 		ChangeQueryDto: ChangeQueryDto{
 			Project:          request.Msg.GetProject(),
@@ -157,6 +164,9 @@ func (h *Handler) GetFileChange(ctx context.Context, request *connect.Request[ch
 
 // GetUnchangedLines returns a range of lines of a changed file's new version.
 func (h *Handler) GetUnchangedLines(ctx context.Context, request *connect.Request[changev1.GetUnchangedLinesRequest]) (*connect.Response[changev1.GetUnchangedLinesResponse], error) {
+	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
+		return nil, err
+	}
 	lines, err := h.useCase.GetUnchangedLines(ctx, UnchangedLinesQueryDto{
 		ChangeQueryDto: ChangeQueryDto{
 			Project:          request.Msg.GetProject(),
@@ -176,6 +186,9 @@ func (h *Handler) GetUnchangedLines(ctx context.Context, request *connect.Reques
 
 // MarkViewed ticks a file off.
 func (h *Handler) MarkViewed(ctx context.Context, request *connect.Request[changev1.MarkViewedRequest]) (*connect.Response[changev1.MarkViewedResponse], error) {
+	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
+		return nil, err
+	}
 	err := h.useCase.MarkViewed(ctx, ViewedMarkQueryDto{
 		Project: request.Msg.GetProject(), WorktreeID: request.Msg.GetWorktreeId(), Path: request.Msg.GetPath(),
 	})
@@ -187,6 +200,9 @@ func (h *Handler) MarkViewed(ctx context.Context, request *connect.Request[chang
 
 // UnmarkViewed withdraws a file's tick.
 func (h *Handler) UnmarkViewed(ctx context.Context, request *connect.Request[changev1.UnmarkViewedRequest]) (*connect.Response[changev1.UnmarkViewedResponse], error) {
+	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
+		return nil, err
+	}
 	err := h.useCase.UnmarkViewed(ctx, ViewedMarkQueryDto{
 		Project: request.Msg.GetProject(), WorktreeID: request.Msg.GetWorktreeId(), Path: request.Msg.GetPath(),
 	})

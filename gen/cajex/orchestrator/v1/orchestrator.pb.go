@@ -87,6 +87,9 @@ type TeamAgent struct {
 	CreatedAtUnixMilli int64  `protobuf:"varint,10,opt,name=created_at_unix_milli,json=createdAtUnixMilli,proto3" json:"created_at_unix_milli,omitempty"`
 	// 1-based place in the Spawn Queue; 0 unless queued.
 	QueuePosition uint32 `protobuf:"varint,11,opt,name=queue_position,json=queuePosition,proto3" json:"queue_position,omitempty"`
+	// The worktree the agent works in (its own or one it shares); empty for a root agent or the project folder.
+	// An agent merges, removes or reviews the worktrees of its own Agent Subtree with this identifier.
+	WorktreeId    string `protobuf:"bytes,12,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -196,6 +199,13 @@ func (x *TeamAgent) GetQueuePosition() uint32 {
 		return x.QueuePosition
 	}
 	return 0
+}
+
+func (x *TeamAgent) GetWorktreeId() string {
+	if x != nil {
+		return x.WorktreeId
+	}
+	return ""
 }
 
 type SpawnAgentRequest struct {
@@ -1282,7 +1292,7 @@ var File_cajex_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
 
 const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
-	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xef\x02\n" +
+	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\x90\x03\n" +
 	"\tTeamAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1297,7 +1307,9 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x11working_directory\x18\t \x01(\tR\x10workingDirectory\x121\n" +
 	"\x15created_at_unix_milli\x18\n" +
 	" \x01(\x03R\x12createdAtUnixMilli\x12%\n" +
-	"\x0equeue_position\x18\v \x01(\rR\rqueuePosition\"\xca\x01\n" +
+	"\x0equeue_position\x18\v \x01(\rR\rqueuePosition\x12\x1f\n" +
+	"\vworktree_id\x18\f \x01(\tR\n" +
+	"worktreeId\"\xca\x01\n" +
 	"\x11SpawnAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1f\n" +

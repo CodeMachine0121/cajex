@@ -1,6 +1,6 @@
 # Agent Authorization — Architecture Design
 
-**Status:** Confirmed (autonomous; owner away)
+**Status:** Confirmed (autonomous; owner away). **Revised 2026-12-10** — Agent Subtree (§8) and Ctrl-C (§9).
 **Source PRD:** `.sdd/2026-12-09-agent-authorization/PRD.md`
 **Tech context:** Go daemon · Connect-RPC over UDS · package-by-feature (`internal/<feature>/`)
 
@@ -200,3 +200,129 @@ features; `infrastructure/process → authorization` (implements its interface);
 | US-04 A Sub-agent using its parent's token is refused | `CallerVo.AgentID` (H) ≠ claims.AgentID (P) → `ErrAgentTokenInvalid` |
 | US-04 A token used from outside every agent's work acts as its agent | `Classify` → agent id ""; `Authenticate` accepts live token |
 | US-04 A token does not unlock Developer actions | `Classify`: bearer header → agent; `Allows` false → `ErrDeveloperOnly` |
+
+---
+
+## 8. Revision 2026-12-10 — agents manage their own Agent Subtree (PRD US-05)
+
+### 8.1 Principle
+
+The gate stays **deny-by-default**. Agents now reach three kinds of procedures:
+
+| Kind | Who decides | Example |
+| :--- | :--- | :--- |
+| **Agent services** (whole service) | `CallerGuard`, from the service name | Health, Orchestrator (not the Message service: the notes view stays Developer-only) |
+| **Subtree procedures** (listed one by one) | `CallerGuard` lets an agent call **that belongs to a known agent** through; the feature handler then checks the **target** against the caller's Agent Subtree before doing anything | `AgentService/StopAgent`, `WorktreeService/MergeWorktree`, `ChangeService/ListChanges` |
+| Everything else | `CallerGuard` refuses agents | `AgentService/StartAgent`, `FreezeProjects`, `ProjectService/*`, `ShellService/*`, `WorktreeService/CreateWorktree`, `ListWorktrees` |
+
+Both lists are data passed by the composition root (generated `…Procedure` constants), so a new RPC is Developer-only
+until it is added deliberately. The target is known only after the request is decoded, which is why the check is a
+call in the handler and not in the HTTP gate (the gate never decodes bodies). The handler reads the target from the
+decoded request and calls one line (`authorization.RequireAgentInReach` / `RequireWorktreeInReach` /
+`AgentReachFromContext`); a Developer's call returns at once without any lookup.
+
+### 8.2 New / changed components (`internal/authorization`)
+
+| Name | Kind | Responsibility |
+| :--- | :--- | :--- |
+| `CallerSource` + `CallerVo.Source` (`dto.go`) | VO field | Why the caller is what it is: `unknown`, `agentWork` (in a live agent's process tree), `daemonHelper`, `token` (outside every agent's work, carries a token), `developer`. Only `agentWork` and `token` may own an Agent Subtree. |
+| `AgentNodeVo{AgentID, ParentAgentID, ProjectID}` (`dto.go`) | VO | One agent of a project as the tree reader gives it. |
+| `CutWorktreeVo{AgentID, CheckoutPath}` (`dto.go`) | VO | The agent a Worktree was cut for and its folder. |
+| `ReachDomain` (`domain.go`) | Domain Model | What a caller may act on. `NewReachDomain(rootAgentID, projectAgents)` walks the Parent Agent links down from the root (breadth first, visited set — a malformed cycle cannot loop, an unknown root reaches nothing); the Developer's reach (`everything`) is built only inside the package. `IncludesAgent(id)`, `IncludesProject(id)`, `IncludesWorktree(cut CutWorktreeVo, liveWorkerIDs []string)` = cut for a member **and** every live agent working in it is a member. |
+| `CallerPolicyDomain` (`domain.go`) | Domain Model (changed) | `NewCallerPolicyDomain(agentServices, subtreeProcedures, daemonProcessID)`. `Classify` also sets `Source`. `Decide(caller, procedure) AccessVerdict` → `allowed` / `denied` / `subtree` (Developer: allowed; agent: agent service → allowed; subtree procedure and `Source ∈ {agentWork, token}` → subtree; else denied). `Allows` is removed (replaced by `Decide`). |
+| `ErrOutsideReach` (`domain.go`) | Sentinel | `PermissionDenied`, "this action is for the Developer only, or for an agent on itself and the agents it started". One text for unknown, sibling, parent, other project, not cut, shared with an outsider. |
+| `IAgentTreeReader` (`repository.go`) | Interface | `ProjectAgentsOf(ctx, agentID) ([]AgentNodeVo, error)` — every agent (any status) of the agent's project; `LiveAgentIDsWorkingIn(ctx, folder) ([]string, error)` — agents of any project, not exited, whose working folder is the folder or inside it. **Implemented by `agent.AgentUseCase`.** |
+| `IWorktreeCutReader` (`repository.go`) | Interface | `WorktreeCutFor(ctx, worktreeID) (CutWorktreeVo, bool, error)` — the agent a spawn cut the Worktree for. **Implemented by `orchestrator.OrchestratorUseCase`** (owner of the agent ↔ worktree links). |
+| `IMergeTargetReader` (`repository.go`) | Interface | `MergeTargetOf(ctx, worktreeID) (targetWorktreeID, found, error)` — the Worktree whose branch is the base branch a merge of the Worktree writes into (the live base, re-pointed as `Merge` would). **Implemented by `worktree.WorktreeUseCase`** (review round 4, I-3). |
+| `IAgentTokenReader` (`repository.go`) | Interface | `AgentOfToken(ctx, raw, caller) (string, error)` — the agent a token acts for, under exactly the rules of `Authenticate` (valid, live, same agent as the process tree). **Implemented by `orchestrator.OrchestratorUseCase`.** |
+| `ReachUseCase` (`usecase.go`) | Use case | `Reach(ctx, caller)`, `RequireAgent(ctx, caller, agentID)`, `RequireWorktree(ctx, caller, worktreeID)`. A caller with no agent gets `ErrDeveloperOnly`; a reader error is returned as is (internal), never turned into an allow. |
+| `CallerGuard` (`delivery.go`) | Middleware (changed) | On `subtree`: if the request carries `Authorization`, resolve it with `IAgentTokenReader` (failure → `unauthenticated` "agent token is missing or invalid"; the agent it names becomes `CallerVo.AgentID`); a caller still without an agent is refused "for the Developer only". Then stores the caller **and** the `ReachUseCase` in the context. |
+| `RequireAgentInReach(ctx, id)`, `RequireWorktreeInReach(ctx, id)`, `AgentReachFromContext(ctx) (ReachDomain, error)`, `ContextWithCaller(ctx, caller)` (`delivery.go`) | Context functions | Read side for features. Developer → nil / everything. Agent without a `ReachUseCase` in the context (handler reached without the gate) → `ErrDeveloperOnly` (fail closed). `ContextWithCaller` is what the guard uses and what handler unit tests use to act as the Developer. |
+
+### 8.3 Changes in other features
+
+| Component | Change |
+| :--- | :--- |
+| `orchestrator.AgentWorktree` | New column `Cut bool` (GORM `AutoMigrate`): `SpawnAgent` records `cut` (true only for a worktree this spawn made). Rows from before read `false` → agents cannot reach them (fail closed). |
+| `orchestrator.IAgentWorktreeRepository` + `sqlite.AgentWorktreeRepository` | `FindCutByWorktreeID(ctx, worktreeID) (*AgentWorktree, error)` (`ErrAgentWorktreeNotFound` when none). |
+| `orchestrator.OrchestratorUseCase` | `WorktreeCutFor`, `AgentOfToken` (both thin, reuse `Authenticate` / the link). `orchestrator.Register` returns the use case. |
+| `orchestrator.TeamAgent` (proto) / `TeamAgentDto` / MCP `cajex_spawn_agent`, `cajex_list_agents` / `cajex orchestrator spawn\|list` | New `worktree_id` (field 12; extra last column `WORKTREE` / fourth spawn field in the CLI): the only way an agent learns the identifier of a Sub-agent's worktree, since `ListWorktrees` stays Developer-only. Empty for the project folder. |
+| `agent.AgentUseCase` | `ProjectAgentsOf`, `LiveAgentIDsWorkingIn` (reuses `AgentDomain.WorksIn`, the same rule as the "in use" guard). New repository need: none (`FindByID`, `FindAll`, `FindActive`). |
+| `agent.Handler` | `GetAgent`, `StopAgent`, `SendInput`, `ResizeAgent`, `StreamOutput` → `RequireAgentInReach(agent_id)` first. `ListAgents` → `AgentReachFromContext`: a project outside the reach → `ErrOutsideReach`; the answer keeps only agents and frozen projects in reach. |
+| `worktree.Handler` | `MergeWorktree` → `RequireMergeInReach(worktree_id)`; `RemoveWorktree`, `DiffWorktree` → `RequireWorktreeInReach(worktree_id)` first. `WorktreeUseCase.MergeTargetOf` implements `IMergeTargetReader`. The existing "in use" guard of `Remove` / `Merge --remove` runs unchanged under the worktree lock. |
+| `change.Handler` | `ListChanges`, `GetFileChange`, `GetUnchangedLines`, `MarkViewed`, `UnmarkViewed` → `RequireWorktreeInReach(worktree_id)` first (the use case still checks the Worktree belongs to the named project). |
+| `test/acceptance/harness.go` | `StartDaemon` starts the Daemon as a group leader; `WithoutOwnProcessGroup()` (§9). |
+| `cmd/cajex/daemon.go` | Builds `ReachUseCase(agentUseCase, orchestratorUseCase)`, the guard with `orchestratorUseCase` as token reader, and the subtree procedure list from the generated constants. |
+
+Dependency direction: `agent`, `worktree`, `change`, `orchestrator` → `authorization`; `authorization` imports no
+feature. Composition only in `daemon.go`.
+
+### 8.4 Procedure → target
+
+| Procedure | Target read from the request | Check |
+| :--- | :--- | :--- |
+| `AgentService/GetAgent`, `StopAgent`, `SendInput`, `ResizeAgent`, `StreamOutput` | `agent_id` | agent ∈ subtree |
+| `AgentService/ListAgents` | `project_id` (empty = all) | project = caller's project or empty; result filtered to the subtree |
+| `WorktreeService/MergeWorktree` | `worktree_id` | cut for a member, no live outsider works in it; **and** the Worktree owning its base branch (if any) passes the same check (`RequireMergeInReach`, I-3) |
+| `WorktreeService/RemoveWorktree`, `DiffWorktree` | `worktree_id` | cut for a member, no live outsider works in it |
+| `ChangeService/ListChanges`, `GetFileChange`, `GetUnchangedLines`, `MarkViewed`, `UnmarkViewed` | `worktree_id` | same |
+
+### 8.5 Security notes (edge cases decided)
+
+- **Forged parent chains:** the Parent Agent link is set only by `SpawnAgent` from a verified token; `StartAgent` (the
+  only other way to create an agent) is not reachable by agents and takes no parent. Editing the record store directly
+  is the same-user limit (PRD §7).
+- **Borrowed tokens:** on a subtree procedure a token is resolved with the `Authenticate` rules, so a token that is not
+  the process tree's agent is refused; the subtree is always that of the identified agent.
+- **Daemon helpers / unknown origin:** `Source` is `daemonHelper` / `unknown` → `Decide` says `denied` for subtree
+  procedures even with a token.
+- **Races at agent exit:** the caller is identified per request (lineage → live program); an agent whose program ended
+  is no longer `agentWork`. A request accepted just before the exit completes, as any request does.
+- **Writing outside through a merge (review round 4, I-3):** a spawn may cut a Sub-agent's worktree from any existing
+  branch, including a sibling's; merging it would then move the sibling's branch and checkout. The merge check also
+  requires the Worktree owning the base branch to be in reach. A branch owned by no Worktree (the project folder's)
+  stays allowed — that is the Root Agent's normal "merge my team's work into main".
+- **Letter case (review round 5, I-4):** on a file system that ignores case, git resolves `refs/heads/CAJEX/H2` to the
+  loose ref `cajex/h2`, so a spawn could record a base no Worktree "owns" by exact name and the merge check would allow
+  writing into the sibling's branch. `WorktreeProxy.BranchExists` now lists `refs/heads/` and compares names exactly
+  (such a spawn is refused: the base does not exist), and `MergeTargetOf` matches owners regardless of case (defence in
+  depth).
+- **Check then act:** membership of agents cannot change (parents are immutable, ids are never reused). A Worktree's
+  outsiders can change between the check and the action only by a spawn sharing it; the one step where that matters —
+  removing the folder — is re-checked by the "in use" guard under the worktree lock. A merge without removal racing
+  with such a spawn merges only committed work of a member's branch; accepted. The base branch a merge writes into
+  can change between the check and the merge (a concurrent removal re-points it — review round 5, N-6): the check
+  returns the base branch it approved, `MergeWorktreeDto.ApprovedBaseBranch` carries it, and `Merge` refuses with
+  `ErrMergeBaseChanged` when, under the repository lock (record read again there — P-2), the live base differs.
+
+### 8.6 Testing notes
+
+- Unit: `ReachDomain` table tests (root, child, grandchild, sibling, parent, other project, cycle, unknown root,
+  worktree cut for member / outsider / live outsider worker / not cut); `CallerPolicyDomain.Classify` sources and
+  `Decide`; `ReachUseCase` with mocked readers (errors propagate, no agent → developer-only); `CallerGuard` subtree
+  path (token resolved, token refused, helper refused, context carries reach); handler tests act as the Developer via
+  `ContextWithCaller`, plus agent-in-reach / out-of-reach cases per handler; `AgentUseCase.ProjectAgentsOf` /
+  `LiveAgentIDsWorkingIn`; `OrchestratorUseCase.WorktreeCutFor` / `AgentOfToken`; `SpawnAgent` records `Cut`.
+- Acceptance (`test/acceptance/authorization_test.go`, US-05): commands run by fake agents through the real CLI
+  (`cajex agent stop|list`, `cajex worktree merge|remove|changes`) against the real Daemon; the token case uses a
+  Connect client from the test process with `Authorization: Bearer`.
+
+## 9. Revision 2026-12-10 — the Daemon stops on Ctrl-C (PRD US-06, review N-3)
+
+- **Cause:** `runDaemon` called `setpgid(0,0)` so every helper keeps the Daemon's pid as its process group (I-2). A
+  terminal sends Ctrl-C to its *foreground* group; when `cajex daemon` was a script's foreground command, that group
+  is the script's, which the Daemon had just left.
+- **Fix (`cmd/cajex/daemon.go`, `daemon_supervisor.go`):** if `cajex daemon` already leads its process group
+  (interactive shell job, launchd, systemd, the acceptance harness) nothing changes. Otherwise it becomes a
+  **supervisor**: it re-starts the same program with the same arguments as the leader of a new process group
+  (`SysProcAttr.Setpgid`), stays in the original group, and passes `SIGINT`, `SIGTERM` and `SIGHUP` on to the Daemon
+  (`SIGHUP` as `SIGTERM`, so a closed terminal stops it cleanly), then exits with the Daemon's code. The Daemon is told
+  it is supervised by an inherited pipe (`ExtraFiles`, fd 3) plus `CAJEX_DAEMON_SUPERVISED=1` (removed from its
+  environment at once, so agents never inherit it); when the pipe reads end-of-file — the supervisor died, even by
+  `SIGKILL` — the Daemon stops cleanly. A supervised Daemon that still does not lead its group refuses to start (no
+  re-start loop). The security property is unchanged: the Daemon (the child) leads its group and its pid is the one
+  `CallerPolicyDomain` matches.
+- **Acceptance harness:** `StartDaemon` starts the Daemon as a group leader (as a shell job would), so crash tests
+  (`Kill`) still kill the Daemon itself; `WithoutOwnProcessGroup()` starts it like a script's command to exercise the
+  supervisor.
+

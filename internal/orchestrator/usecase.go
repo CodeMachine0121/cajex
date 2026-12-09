@@ -58,6 +58,24 @@ func (u *OrchestratorUseCase) Authenticate(ctx context.Context, raw string, call
 	return claims, nil
 }
 
+// AgentOfToken is the agent an Agent Token acts for, under the rules of Authenticate.
+func (u *OrchestratorUseCase) AgentOfToken(ctx context.Context, raw string, caller authorization.CallerVo) (string, error) {
+	claims, err := u.Authenticate(ctx, raw, caller)
+	return claims.AgentID, err
+}
+
+// WorktreeCutFor returns the agent a spawn cut the worktree for; found is false when no spawn cut it.
+func (u *OrchestratorUseCase) WorktreeCutFor(ctx context.Context, worktreeID string) (authorization.CutWorktreeVo, bool, error) {
+	link, err := u.links.FindCutByWorktreeID(ctx, worktreeID)
+	if errors.Is(err, ErrAgentWorktreeNotFound) {
+		return authorization.CutWorktreeVo{}, false, nil
+	}
+	if err != nil {
+		return authorization.CutWorktreeVo{}, false, err
+	}
+	return link.ToCutWorktree(), true, nil
+}
+
 // SpawnAgent starts a Sub-agent in the caller's project, in the workspace the caller chose: a worktree cut for it, the
 // worktree of another agent of the project, or the project folder. Nothing is left behind when any step fails, and
 // only a worktree this spawn cut is ever removed again.
@@ -153,7 +171,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	}
 	link := &AgentWorktree{
 		AgentID: started.ID, ProjectID: claims.ProjectID, WorktreeID: place.WorktreeID,
-		Branch: place.Branch, BaseBranch: place.BaseBranch, CheckoutPath: place.CheckoutPath, CreatedAt: u.clock(),
+		Branch: place.Branch, BaseBranch: place.BaseBranch, CheckoutPath: place.CheckoutPath, Cut: cut, CreatedAt: u.clock(),
 	}
 	if err := u.links.Create(cleanup, link); err != nil {
 		_, stopErr := u.agents.Stop(cleanup, started.ID)

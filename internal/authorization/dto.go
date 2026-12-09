@@ -14,12 +14,62 @@ const (
 	CallerKindAgent CallerKind = "agent"
 )
 
+// CallerSource says why the caller is what it is; only a call from an agent's work or one carrying a token from
+// outside every agent's work may act for an agent on its Agent Subtree.
+type CallerSource string
+
+const (
+	// CallerSourceUnknown is a call whose process could not be identified.
+	CallerSourceUnknown CallerSource = "unknown"
+	// CallerSourceAgentWork is a call from inside a live agent's work.
+	CallerSourceAgentWork CallerSource = "agentWork"
+	// CallerSourceDaemonHelper is a call from a program the Daemon runs, outside every Terminal.
+	CallerSourceDaemonHelper CallerSource = "daemonHelper"
+	// CallerSourceToken is a call from outside every agent's work that carries an Agent Token.
+	CallerSourceToken CallerSource = "token"
+	// CallerSourceDeveloper is any other call.
+	CallerSourceDeveloper CallerSource = "developer"
+)
+
 // CallerVo is what the gate decided about one request.
 type CallerVo struct {
 	Kind CallerKind
-	// AgentID is the agent whose work the call came from; empty when the call is an agent's call only because it
-	// carries a token or because its origin is unknown.
+	// AgentID is the agent the call acts for: the agent whose work it came from, or, on a Subtree Action, the agent of
+	// the token it carries. Empty when the call is an agent's call that belongs to no known agent.
 	AgentID string
+	Source  CallerSource
+}
+
+// AccessVerdict is what the policy lets a caller do with one procedure.
+type AccessVerdict int
+
+const (
+	// AccessDenied refuses the call before anything runs.
+	AccessDenied AccessVerdict = iota
+	// AccessAllowed lets the call through.
+	AccessAllowed
+	// AccessSubtree lets the call through only for a target in the caller's Agent Subtree; the handler checks it.
+	AccessSubtree
+)
+
+// AgentNodeVo is one agent of a project as the agent tree knows it.
+type AgentNodeVo struct {
+	AgentID       string
+	ParentAgentID string
+	ProjectID     string
+}
+
+// MergeTargetVo is where a merge of a Worktree writes: its base branch, and the Worktree whose branch that is (empty
+// when no Worktree owns it, as for the project folder's branch).
+type MergeTargetVo struct {
+	BaseBranch string
+	WorktreeID string
+}
+
+// CutWorktreeVo is the agent a spawn cut a Worktree for, and the Worktree's folder.
+type CutWorktreeVo struct {
+	AgentID      string
+	CheckoutPath string
 }
 
 // ProcessLineageVo is what the operating system tells about the process at the other end of a connection.

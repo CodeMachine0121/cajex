@@ -127,17 +127,17 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		}))
 		if callErr == nil {
 			spawned := response.Msg.GetAgent()
-			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\n", spawned.GetAgentId(), dash(spawned.GetBranch()), spawned.GetWorkingDirectory())
+			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", spawned.GetAgentId(), dash(spawned.GetBranch()), spawned.GetWorkingDirectory(), dash(spawned.GetWorktreeId()))
 		}
 	case "list":
 		var response *connect.Response[orchestratorv1.ListAgentsResponse]
 		response, callErr = session.client.ListAgents(ctx, authorize(session, &orchestratorv1.ListAgentsRequest{}))
 		if callErr == nil {
 			table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-			_, _ = fmt.Fprintln(table, "ID\tNAME\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH")
+			_, _ = fmt.Fprintln(table, "ID\tNAME\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH\tWORKTREE")
 			for _, listed := range response.Msg.GetAgents() {
-				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetRole()),
-					dash(listed.GetStatus()), dash(listed.GetParentAgentId()), listed.GetSpawnDepth(), dash(listed.GetBranch()))
+				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetRole()),
+					dash(listed.GetStatus()), dash(listed.GetParentAgentId()), listed.GetSpawnDepth(), dash(listed.GetBranch()), dash(listed.GetWorktreeId()))
 			}
 			_ = table.Flush()
 		}

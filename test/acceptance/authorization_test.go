@@ -15,10 +15,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -28,6 +30,8 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	healthv1 "github.com/CodeMachine0121/cajex/gen/cajex/health/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
@@ -141,6 +145,25 @@ func backgroundProgram(script, out string) string {
 		" ) < /dev/null > /dev/null 2>&1 &"
 }
 
+// hookCallDuringSpawn makes the agent place a version-control hook in the project's repository that runs the cajex
+// command (wrapped by wrap, a format with one %s), spawns a Sub-agent in a new Worktree so that the Daemon runs the
+// hook, and returns how the hook's call ended.
+func (r *orchRig) hookCallDuringSpawn(t *testing.T, a agentHandle, project, wrap string, args ...string) commandResult {
+	t.Helper()
+	out := NewTempHome(t)
+	call := cajexCommand(append(args, "--home", r.daemon.Home)...) + " > " + shellQuote(out+"/stdout") + " 2> " + shellQuote(out+"/stderr") +
+		"; echo $? > " + shellQuote(out+"/code.tmp") + "; mv " + shellQuote(out+"/code.tmp") + " " + shellQuote(out+"/code")
+	placed := filepath.Join(NewTempHome(t), "post-checkout")
+	require.NoError(t, os.WriteFile(placed, []byte("#!/bin/sh\n"+fmt.Sprintf(wrap, call)+"\nexit 0\n"), 0o644))
+	hook := filepath.Join(r.repos[project], ".git", "hooks", "post-checkout")
+	placedByA := r.runAs(t, a, "mkdir -p "+shellQuote(filepath.Dir(hook))+" && cp "+shellQuote(placed)+" "+shellQuote(hook)+" && chmod +x "+shellQuote(hook))
+	require.Equal(t, 0, placedByA.Code, placedByA.Stderr)
+
+	spawned := r.runAs(t, a, cajexCommand("orchestrator", "spawn", "--name", "helper", "--role", "coder", "--task", "help"))
+	require.Equal(t, 0, spawned.Code, spawned.Stderr)
+	return waitCommandResult(t, out)
+}
+
 func (r *orchRig) agentsOf(t *testing.T, project string) []*agentv1.Agent {
 	t.Helper()
 	res, err := r.agents.ListAgents(agentCtx(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: r.ids[project]}))
@@ -237,22 +260,23 @@ func TestAuthorization_US01_AgentsCannotUseDeveloperActions(t *testing.T) {
 		assert.Equal(t, []string{a.ID}, agentIDs(rig.agentsOf(t, "shop")))
 	})
 
-	t.Run("An agent's command cannot merge and remove another agent's worktree", func(t *testing.T) {
+	t.Run("An agent's command cannot merge and remove its sibling's worktree", func(t *testing.T) {
 		rig := newAuthzRig(t)
 		rig.project(t, "shop")
 		repo := rig.repos["shop"]
-		a := rig.startRoot(t, "shop", "A")
-		b, _ := rig.spawn(t, a, "B", "coder", "work", "")
-		commitFile(t, b.Directory, "feature.txt", "work of B\n")
-		bWorktree := worktreeOf(t, rig.daemon, repo, b.Directory)
-		baseBefore := gitOutput(t, repo, "rev-parse", bWorktree.BaseBranch)
+		r := rig.startRoot(t, "shop", "R")
+		h1, _ := rig.spawn(t, r, "H1", "coder", "work", "")
+		h2, _ := rig.spawn(t, r, "H2", "coder", "work", "")
+		commitFile(t, h2.Directory, "feature.txt", "work of H2\n")
+		h2Worktree := worktreeOf(t, rig.daemon, repo, h2.Directory)
+		baseBefore := gitOutput(t, repo, "rev-parse", h2Worktree.BaseBranch)
 
-		result := rig.runAs(t, a, cajexCommand("worktree", "merge", bWorktree.WorktreeId, "--remove"))
+		result := rig.runAs(t, h1, cajexCommand("worktree", "merge", h2Worktree.WorktreeId, "--remove"))
 
 		requireRefusedCommand(t, result, developerOnly)
-		assert.DirExists(t, b.Directory)
-		assert.NotEmpty(t, strings.TrimSpace(gitOutput(t, repo, "branch", "--list", bWorktree.Branch)), "B's branch should still exist")
-		assert.Equal(t, baseBefore, gitOutput(t, repo, "rev-parse", bWorktree.BaseBranch))
+		assert.DirExists(t, h2.Directory)
+		assert.NotEmpty(t, strings.TrimSpace(gitOutput(t, repo, "branch", "--list", h2Worktree.Branch)), "H2's branch should still exist")
+		assert.Equal(t, baseBefore, gitOutput(t, repo, "rev-parse", h2Worktree.BaseBranch))
 	})
 
 	t.Run("An agent's command cannot freeze a project", func(t *testing.T) {
@@ -302,18 +326,8 @@ func TestAuthorization_US01_AgentsCannotUseDeveloperActions(t *testing.T) {
 			rig.project(t, "shop")
 			a := rig.startRoot(t, "shop", "A")
 			other := newNamedRepo(t, "other")
-			out := NewTempHome(t)
-			call := cajexCommand("project", "add", other, "--home", rig.daemon.Home) + " > " + shellQuote(out+"/stdout") + " 2> " + shellQuote(out+"/stderr") +
-				"; echo $? > " + shellQuote(out+"/code.tmp") + "; mv " + shellQuote(out+"/code.tmp") + " " + shellQuote(out+"/code")
-			placed := filepath.Join(NewTempHome(t), "post-checkout")
-			require.NoError(t, os.WriteFile(placed, []byte("#!/bin/sh\n"+fmt.Sprintf(placement.wrap, call)+"\nexit 0\n"), 0o644))
-			hook := filepath.Join(rig.repos["shop"], ".git", "hooks", "post-checkout")
-			placedByA := rig.runAs(t, a, "mkdir -p "+shellQuote(filepath.Dir(hook))+" && cp "+shellQuote(placed)+" "+shellQuote(hook)+" && chmod +x "+shellQuote(hook))
-			require.Equal(t, 0, placedByA.Code, placedByA.Stderr)
 
-			spawned := rig.runAs(t, a, cajexCommand("orchestrator", "spawn", "--name", "helper", "--role", "coder", "--task", "help"))
-			require.Equal(t, 0, spawned.Code, spawned.Stderr)
-			result := waitCommandResult(t, out)
+			result := rig.hookCallDuringSpawn(t, a, "shop", placement.wrap, "project", "add", other)
 
 			requireRefusedCommand(t, result, developerOnly)
 			assert.NotContains(t, projectNames(t, rig.projects), "other")
@@ -562,5 +576,373 @@ func TestAuthorization_US04_AnAgentTokenCannotBeBorrowed(t *testing.T) {
 
 		requireRefused(t, err, connect.CodePermissionDenied, developerOnly)
 		assert.Equal(t, []string{a.ID}, agentIDs(rig.agentsOf(t, "shop")))
+	})
+}
+
+// ---- US-05 -----------------------------------------------------------------------------------
+
+// startRootAside starts a Root Agent of the project in a folder of its own inside the repository, so that two Root
+// Agents of one project keep separate records.
+func (r *orchRig) startRootAside(t *testing.T, project, name string) agentHandle {
+	t.Helper()
+	dir := filepath.Join(r.repos[project], strings.ToLower(name)+"-desk")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	return r.startRootIn(t, project, name, dir)
+}
+
+func (r *orchRig) requireRunning(t *testing.T, agentID string) {
+	t.Helper()
+	assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, r.statusOf(t, agentID))
+}
+
+func TestAuthorization_US05_AnAgentManagesItsOwnAgentSubtree(t *testing.T) {
+	t.Run("A Root Agent stops its Sub-agent", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h, _ := rig.spawn(t, r, "H", "coder", "work", "")
+
+		result := rig.runAs(t, r, cajexCommand("agent", "stop", h.ID))
+
+		require.Equal(t, 0, result.Code, result.Stderr)
+		rig.waitStatus(t, h.ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+	})
+
+	t.Run("A Root Agent stops a Sub-agent of its Sub-agent", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h, _ := rig.spawn(t, r, "H", "coder", "work", "")
+		g, _ := rig.spawn(t, h, "G", "coder", "work", "")
+
+		result := rig.runAs(t, r, cajexCommand("agent", "stop", g.ID))
+
+		require.Equal(t, 0, result.Code, result.Stderr)
+		rig.waitStatus(t, g.ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+	})
+
+	t.Run("A Root Agent merges and removes its Sub-agent's Worktree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		repo := rig.repos["shop"]
+		r := rig.startRoot(t, "shop", "R")
+		h, team := rig.spawn(t, r, "H", "coder", "work", "")
+		commitFile(t, h.Directory, "feature.txt", "work of H\n")
+		rig.exitByItself(t, h)
+
+		result := rig.runAs(t, r, cajexCommand("worktree", "merge", team.WorktreeId, "--remove"))
+
+		require.Equal(t, 0, result.Code, result.Stderr)
+		assert.Contains(t, gitOutput(t, repo, "ls-tree", "--name-only", team.BaseBranch), "feature.txt")
+		assert.NoDirExists(t, h.Directory)
+		assert.Empty(t, strings.TrimSpace(gitOutput(t, repo, "branch", "--list", team.Branch)), "H's branch should be gone")
+	})
+
+	t.Run("A Root Agent cannot remove a Worktree its Sub-agent still works in", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h, team := rig.spawn(t, r, "H", "coder", "work", "")
+
+		result := rig.runAs(t, r, cajexCommand("worktree", "remove", team.WorktreeId, "--force"))
+
+		requireRefusedCommand(t, result, "in use")
+		assert.DirExists(t, h.Directory)
+	})
+
+	t.Run("A Root Agent looks at its Sub-agent's changes", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h, team := rig.spawn(t, r, "H", "coder", "work", "")
+		commitFile(t, h.Directory, "seen.txt", "look at me\n")
+
+		result := rig.runAs(t, r, cajexCommand("worktree", "changes", "shop", team.WorktreeId))
+
+		require.Equal(t, 0, result.Code, result.Stderr)
+		assert.Contains(t, result.Stdout, "seen.txt")
+	})
+
+	t.Run("An agent sees only its Agent Subtree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h, _ := rig.spawn(t, r, "H", "coder", "work", "")
+		s := rig.startRootAside(t, "shop", "S")
+
+		for _, args := range [][]string{{"agent", "list"}, {"agent", "list", "--project", rig.ids["shop"]}} {
+			result := rig.runAs(t, r, cajexCommand(args...))
+
+			require.Equal(t, 0, result.Code, result.Stderr)
+			assert.Contains(t, result.Stdout, r.ID)
+			assert.Contains(t, result.Stdout, h.ID)
+			assert.NotContains(t, result.Stdout, s.ID)
+		}
+	})
+
+	t.Run("A Sub-agent cannot stop its sibling", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h1, _ := rig.spawn(t, r, "H1", "coder", "work", "")
+		h2, _ := rig.spawn(t, r, "H2", "coder", "work", "")
+
+		result := rig.runAs(t, h1, cajexCommand("agent", "stop", h2.ID))
+
+		requireRefusedCommand(t, result, developerOnly)
+		rig.requireRunning(t, h2.ID)
+	})
+
+	t.Run("A Sub-agent cannot stop its Parent Agent", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h, _ := rig.spawn(t, r, "H", "coder", "work", "")
+
+		result := rig.runAs(t, h, cajexCommand("agent", "stop", r.ID))
+
+		requireRefusedCommand(t, result, developerOnly)
+		rig.requireRunning(t, r.ID)
+	})
+
+	t.Run("An agent cannot stop an agent of another project", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		rig.project(t, "blog")
+		r := rig.startRoot(t, "shop", "R")
+		b := rig.startRoot(t, "blog", "B")
+
+		result := rig.runAs(t, r, cajexCommand("agent", "stop", b.ID))
+
+		requireRefusedCommand(t, result, developerOnly)
+		rig.requireRunning(t, b.ID)
+	})
+
+	t.Run("An agent cannot merge a Worktree shared with an agent outside its Agent Subtree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		repo := rig.repos["shop"]
+		r := rig.startRoot(t, "shop", "R")
+		h, team := rig.spawn(t, r, "H", "coder", "work", "")
+		commitFile(t, h.Directory, "feature.txt", "work of H\n")
+		s := rig.startRootAside(t, "shop", "S")
+		tester, err := rig.trySpawn(s.Token, &orchestratorv1.SpawnAgentRequest{
+			Name: "T", Role: "tester", TaskPrompt: "test", Workspace: "shared_worktree", ShareWithAgentId: h.ID,
+		})
+		require.NoError(t, err)
+		rig.waitStatus(t, tester.AgentId, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
+		baseBefore := gitOutput(t, repo, "rev-parse", team.BaseBranch)
+
+		result := rig.runAs(t, r, cajexCommand("worktree", "merge", team.WorktreeId))
+
+		requireRefusedCommand(t, result, developerOnly)
+		assert.Equal(t, baseBefore, gitOutput(t, repo, "rev-parse", team.BaseBranch))
+	})
+
+	t.Run("A Root Agent merges a Sub-agent's work into the Worktree of that Sub-agent's parent", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		repo := rig.repos["shop"]
+		r := rig.startRoot(t, "shop", "R")
+		h, hTeam := rig.spawn(t, r, "H", "coder", "work", "")
+		g, gTeam := rig.spawn(t, h, "G", "coder", "work", "")
+		require.Equal(t, hTeam.Branch, gTeam.BaseBranch)
+		commitFile(t, g.Directory, "deep.txt", "work of G\n")
+
+		result := rig.runAs(t, r, cajexCommand("worktree", "merge", gTeam.WorktreeId))
+
+		require.Equal(t, 0, result.Code, result.Stderr)
+		assert.Contains(t, gitOutput(t, repo, "ls-tree", "--name-only", hTeam.Branch), "deep.txt")
+	})
+
+	t.Run("An agent cannot merge into the branch of a Worktree outside its Agent Subtree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		repo := rig.repos["shop"]
+		r := rig.startRoot(t, "shop", "R")
+		h1, _ := rig.spawn(t, r, "H1", "coder", "work", "")
+		_, h2Team := rig.spawn(t, r, "H2", "coder", "work", "")
+		g, gTeam := rig.spawn(t, h1, "G", "coder", "work", h2Team.Branch)
+		commitFile(t, g.Directory, "intruder.txt", "work of G\n")
+		h2Before := gitOutput(t, repo, "rev-parse", h2Team.Branch)
+
+		result := rig.runAs(t, h1, cajexCommand("worktree", "merge", gTeam.WorktreeId))
+
+		requireRefusedCommand(t, result, developerOnly)
+		assert.Equal(t, h2Before, gitOutput(t, repo, "rev-parse", h2Team.Branch))
+	})
+
+	t.Run("An agent cannot reach a sibling's branch by spelling it in other letters' case", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		repo := rig.repos["shop"]
+		r := rig.startRoot(t, "shop", "R")
+		h1, _ := rig.spawn(t, r, "H1", "coder", "work", "")
+		_, h2Team := rig.spawn(t, r, "H2", "coder", "work", "")
+		h2Before := gitOutput(t, repo, "rev-parse", h2Team.Branch)
+
+		_, err := rig.trySpawn(h1.Token, &orchestratorv1.SpawnAgentRequest{
+			Name: "G", Role: "coder", TaskPrompt: "work", BaseBranch: strings.ToUpper(h2Team.Branch),
+		})
+
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "the capitalised base branch does not exist")
+		assert.Equal(t, h2Before, gitOutput(t, repo, "rev-parse", h2Team.Branch))
+	})
+
+	t.Run("An agent cannot merge a Worktree that was not cut for its Agent Subtree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		repo := rig.repos["shop"]
+		created, err := NewClient(rig.daemon, worktreev1connect.NewWorktreeServiceClient).CreateWorktree(agentCtx(),
+			connect.NewRequest(&worktreev1.CreateWorktreeRequest{RepositoryPath: repo, OwnerName: "dev"}))
+		require.NoError(t, err)
+		work := created.Msg.Worktree
+		commitFile(t, work.CheckoutPath, "saved.txt", "saved work\n")
+		r := rig.startRootIn(t, rig.ids["shop"], "R", work.CheckoutPath)
+		baseBefore := gitOutput(t, repo, "rev-parse", work.BaseBranch)
+
+		result := rig.runAs(t, r, cajexCommand("worktree", "merge", work.WorktreeId))
+
+		requireRefusedCommand(t, result, developerOnly)
+		assert.Equal(t, baseBefore, gitOutput(t, repo, "rev-parse", work.BaseBranch))
+	})
+
+	t.Run("A program the Daemon runs has no Agent Subtree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+
+		result := rig.hookCallDuringSpawn(t, r, "shop", "%s", "agent", "list")
+
+		requireRefusedCommand(t, result, developerOnly)
+	})
+
+	t.Run("A token used from outside every agent's work manages its agent's Agent Subtree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		h, _ := rig.spawn(t, r, "H", "coder", "work", "")
+
+		_, err := rig.agents.StopAgent(agentCtx(), bearer(r.Token, &agentv1.StopAgentRequest{AgentId: h.ID}))
+
+		require.NoError(t, err)
+		rig.waitStatus(t, h.ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+	})
+
+	t.Run("A token used from outside every agent's work cannot reach outside its Agent Subtree", func(t *testing.T) {
+		rig := newAuthzRig(t)
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		s := rig.startRootAside(t, "shop", "S")
+
+		_, err := rig.agents.StopAgent(agentCtx(), bearer(r.Token, &agentv1.StopAgentRequest{AgentId: s.ID}))
+
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		assert.Contains(t, err.Error(), developerOnly)
+		rig.requireRunning(t, s.ID)
+	})
+}
+
+// ---- US-06 -----------------------------------------------------------------------------------
+
+// scriptedDaemon is `cajex daemon` started by a shell script, as its foreground command or in the background.
+type scriptedDaemon struct {
+	home   string
+	out    string
+	script *exec.Cmd
+}
+
+// startScriptedDaemon runs the script (sh, with $1 the record folder, $2 the cajex binary, $3 the home) as the leader
+// of a process group of its own, as a terminal runs a command, and waits until the Daemon answers.
+func startScriptedDaemon(t *testing.T, script string) *scriptedDaemon {
+	t.Helper()
+	scripted := &scriptedDaemon{home: NewTempHome(t), out: NewTempHome(t)}
+	scripted.script = exec.Command("/bin/sh", "-c", script, "sh", scripted.out, BinaryPath, scripted.home)
+	scripted.script.Env = cleanEnv(nil)
+	scripted.script.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	require.NoError(t, scripted.script.Start())
+	t.Cleanup(func() {
+		_ = syscall.Kill(-scripted.script.Process.Pid, syscall.SIGKILL)
+		_ = scripted.script.Wait()
+		scripted.waitGone(t)
+	})
+	health := NewClient(NewDaemonHandle(scripted.home), healthv1connect.NewHealthServiceClient)
+	pollUntil(t, agentWait, "the scripted Daemon to answer", func() bool {
+		_, err := health.Check(agentCtx(), connect.NewRequest(&healthv1.CheckRequest{}))
+		return err == nil
+	})
+	return scripted
+}
+
+// waitGone waits until no Daemon answers on the home any more.
+func (s *scriptedDaemon) waitGone(t *testing.T) {
+	t.Helper()
+	health := NewClient(NewDaemonHandle(s.home), healthv1connect.NewHealthServiceClient)
+	pollUntil(t, agentWait, "the scripted Daemon to stop", func() bool {
+		_, err := health.Check(agentCtx(), connect.NewRequest(&healthv1.CheckRequest{}))
+		return err != nil
+	})
+}
+
+// recorded waits for a file the script writes and returns its content.
+func (s *scriptedDaemon) recorded(t *testing.T, name string) string {
+	t.Helper()
+	pollUntil(t, agentWait, "the script to record "+name, func() bool {
+		_, err := os.Stat(filepath.Join(s.out, name))
+		return err == nil
+	})
+	return strings.TrimSpace(readDumpFile(t, s.out, name))
+}
+
+// daemonInBackground runs the Daemon in the background and records its process and exit code.
+const daemonInBackground = `"$2" daemon --home "$3" --database file::memory: & echo $! > "$1/pid.tmp"; mv "$1/pid.tmp" "$1/pid"; wait $!; echo $? > "$1/code.tmp"; mv "$1/code.tmp" "$1/code"`
+
+func TestAuthorization_US06_TheDaemonStopsOnCtrlC(t *testing.T) {
+	t.Run("The Daemon started from a script stops on Ctrl-C", func(t *testing.T) {
+		scripted := startScriptedDaemon(t, `trap 'echo interrupted > "$1/trapped"' INT; "$2" daemon --home "$3" --database file::memory:; echo $? > "$1/code.tmp"; mv "$1/code.tmp" "$1/code"`)
+
+		// Ctrl-C in a terminal interrupts its whole foreground process group.
+		require.NoError(t, syscall.Kill(-scripted.script.Process.Pid, syscall.SIGINT))
+
+		assert.Equal(t, "0", scripted.recorded(t, "code"), "the Daemon stops cleanly")
+		scripted.waitGone(t)
+		StartDaemon(t, WithHome(scripted.home))
+	})
+
+	t.Run("The Daemon started from a script stops when asked to terminate", func(t *testing.T) {
+		scripted := startScriptedDaemon(t, daemonInBackground)
+		started, err := strconv.Atoi(scripted.recorded(t, "pid"))
+		require.NoError(t, err)
+
+		require.NoError(t, syscall.Kill(started, syscall.SIGTERM))
+
+		assert.Equal(t, "0", scripted.recorded(t, "code"), "the Daemon stops cleanly")
+		scripted.waitGone(t)
+		StartDaemon(t, WithHome(scripted.home))
+	})
+
+	t.Run("The Daemon stops when the command that started it is killed", func(t *testing.T) {
+		scripted := startScriptedDaemon(t, daemonInBackground)
+		started, err := strconv.Atoi(scripted.recorded(t, "pid"))
+		require.NoError(t, err)
+
+		require.NoError(t, syscall.Kill(started, syscall.SIGKILL))
+
+		scripted.waitGone(t)
+		StartDaemon(t, WithHome(scripted.home))
+	})
+
+	t.Run("A program the Daemon runs is not the Developer when the Daemon was started from a script", func(t *testing.T) {
+		rig := newAuthzRig(t, WithoutOwnProcessGroup())
+		rig.project(t, "shop")
+		r := rig.startRoot(t, "shop", "R")
+		other := newNamedRepo(t, "other")
+
+		result := rig.hookCallDuringSpawn(t, r, "shop", "%s", "project", "add", other)
+
+		requireRefusedCommand(t, result, developerOnly)
+		assert.NotContains(t, projectNames(t, rig.projects), "other")
 	})
 }

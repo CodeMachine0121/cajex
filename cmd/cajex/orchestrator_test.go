@@ -113,10 +113,11 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 	spawned := rig.orchestrate(t, root, "spawn", "--name", "Worker", "--role", "coder", "--task", "add login")
 	require.Equal(t, 0, spawned.code, spawned.stderr)
 	fields := strings.Split(strings.TrimSpace(spawned.stdout), "\t")
-	require.Len(t, fields, 3)
-	workerID, branch, folder := fields[0], fields[1], fields[2]
+	require.Len(t, fields, 4)
+	workerID, branch, folder, worktreeID := fields[0], fields[1], fields[2], fields[3]
 	assert.Equal(t, "cajex/worker", branch)
 	assert.DirExists(t, folder)
+	assert.Equal(t, filepath.Base(folder), worktreeID)
 	worker := rig.tokenOf(workerID, 1)
 
 	t.Run("the list shows the whole team with a dash for what is empty", func(t *testing.T) {
@@ -125,9 +126,9 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		require.Equal(t, 0, listed.code, listed.stderr)
 		lines := strings.Split(strings.TrimSpace(listed.stdout), "\n")
 		require.Len(t, lines, 3)
-		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH"}, strings.Fields(lines[0]))
-		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-"}, strings.Fields(lines[1]))
-		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker"}, strings.Fields(lines[2]))
+		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE"}, strings.Fields(lines[0]))
+		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-", "-"}, strings.Fields(lines[1]))
+		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID}, strings.Fields(lines[2]))
 	})
 	t.Run("a message is read once, as text, and then there is none", func(t *testing.T) {
 		sent := rig.orchestrate(t, root, "send", workerID, "use JWT")
@@ -302,25 +303,26 @@ func TestRunOrchestrator_SpawnChoosesTheWorkspace(t *testing.T) {
 	spawned := rig.orchestrate(t, root, "spawn", "--name", "Worker", "--role", "coder", "--task", "add login")
 	require.Equal(t, 0, spawned.code, spawned.stderr)
 	workerFields := strings.Split(strings.TrimSpace(spawned.stdout), "\t")
-	require.Len(t, workerFields, 3)
+	require.Len(t, workerFields, 4)
 
 	tests := []struct {
-		name           string
-		args           []string
-		expectedBranch string
-		expectedFolder string
-		expectedCode   int
-		expectedText   string
+		name             string
+		args             []string
+		expectedBranch   string
+		expectedFolder   string
+		expectedWorktree string
+		expectedCode     int
+		expectedText     string
 	}{
 		{
 			name:           "a shared worktree joins the other agent's folder and branch",
 			args:           []string{"--name", "Pair", "--role", "tester", "--task", "test it", "--workspace", "shared_worktree", "--share-with", workerFields[0]},
-			expectedBranch: "cajex/worker", expectedFolder: workerFields[2],
+			expectedBranch: "cajex/worker", expectedFolder: workerFields[2], expectedWorktree: workerFields[3],
 		},
 		{
 			name:           "the project folder has no branch of its own",
 			args:           []string{"--name", "Reader", "--role", "researcher", "--task", "read", "--workspace", "project_folder"},
-			expectedBranch: "-",
+			expectedBranch: "-", expectedWorktree: "-",
 		},
 		{
 			name:         "an unknown workspace is refused",
@@ -338,9 +340,10 @@ func TestRunOrchestrator_SpawnChoosesTheWorkspace(t *testing.T) {
 				return
 			}
 			fields := strings.Split(strings.TrimSpace(result.stdout), "\t")
-			require.Len(t, fields, 3)
+			require.Len(t, fields, 4)
 			assert.Equal(t, tt.expectedBranch, fields[1])
 			assert.DirExists(t, fields[2])
+			assert.Equal(t, tt.expectedWorktree, fields[3])
 			if tt.expectedFolder != "" {
 				assert.Equal(t, tt.expectedFolder, fields[2])
 			}

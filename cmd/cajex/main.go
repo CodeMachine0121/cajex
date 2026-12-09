@@ -40,7 +40,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch command := args[0]; command {
 	case "daemon":
-		return runDaemon(args[1:], stderr)
+		return launchDaemon(args[1:], stderr)
 	case "project":
 		return runProject(args[1:], stdout, stderr)
 	case "worktree":

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
 )
 
@@ -890,6 +891,52 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			expected: MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: "main", MergedCommitID: "new-commit"},
 		},
 		{
+			name:  "Success: a merge allowed into its base branch writes there",
+			input: MergeWorktreeDto{WorktreeID: "wt-1", Message: "m", ApprovedBaseBranch: "main"},
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				ready(repository, proxy)
+				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil)
+				proxy.On("CommitTree", mock.Anything, commitDto("m")).Return("new-commit", nil)
+				proxy.On("UpdateBranch", mock.Anything, "/repo", "main", "new-commit", "tip-commit").Return(nil)
+			},
+			expected: MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: "main", MergedCommitID: "new-commit"},
+		},
+		{
+			name:  "Fail: a merge allowed into another base branch is refused once the lock is held",
+			input: MergeWorktreeDto{WorktreeID: "wt-1", ApprovedBaseBranch: "cajex/approved"},
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
+				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
+			},
+			expectedError:  ErrMergeBaseChanged,
+			expectedDetail: "main",
+		},
+		{
+			name:  "Success: the record is read again once the lock is held",
+			input: MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"},
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				stale := *record
+				stale.BaseBranch = "cajex/removed"
+				repository.On("FindByID", mock.Anything, "wt-1").Return(&stale, nil).Once()
+				ready(repository, proxy)
+				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil)
+				proxy.On("CommitTree", mock.Anything, commitDto("m")).Return("new-commit", nil)
+				proxy.On("UpdateBranch", mock.Anything, "/repo", "main", "new-commit", "tip-commit").Return(nil)
+			},
+			expected: MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: "main", MergedCommitID: "new-commit"},
+		},
+		{
+			name:  "Fail: a record gone once the lock is held",
+			input: MergeWorktreeDto{WorktreeID: "wt-1"},
+			setup: func(repository *MockWorktreeRepository, _ *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil).Once()
+				repository.On("FindByID", mock.Anything, "wt-1").Return(nil, ErrWorktreeNotFound).Once()
+			},
+			expectedError: ErrWorktreeNotFound,
+		},
+		{
 			name:  "Success: no message names the owner",
 			input: MergeWorktreeDto{WorktreeID: "wt-1"},
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
@@ -1414,4 +1461,83 @@ func TestWorktreeUseCase_DiffStats_NoRecordedBaseBranch(t *testing.T) {
 	assert.Equal(t, DiffStatsDto{BaseBranch: "main"}, stats)
 	repository.AssertExpectations(t)
 	proxy.AssertExpectations(t)
+}
+
+func TestWorktreeUseCase_MergeTargetOf(t *testing.T) {
+	child := Worktree{ID: "wt-g", RepositoryPath: "/repo", Branch: "cajex/g", BaseBranch: "cajex/h2", CheckoutPath: "/repo/.worktrees/wt-g"}
+	sibling := Worktree{ID: "wt-h2", RepositoryPath: "/repo", Branch: "cajex/h2", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-h2"}
+	onMain := Worktree{ID: "wt-h1", RepositoryPath: "/repo", Branch: "cajex/h1", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-h1"}
+	tests := []struct {
+		name           string
+		worktreeID     string
+		mockSetup      func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy)
+		expectedTarget authorization.MergeTargetVo
+		expectedError  error
+	}{
+		{
+			name: "Success: a base branch that is another worktree's branch names that worktree", worktreeID: "wt-g",
+			mockSetup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-g").Return(&child, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/h2").Return(true, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{onMain, sibling, child}, nil)
+			},
+			expectedTarget: authorization.MergeTargetVo{BaseBranch: "cajex/h2", WorktreeID: "wt-h2"},
+		},
+		{
+			name: "Success: a base branch no worktree owns names none", worktreeID: "wt-h1",
+			mockSetup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-h1").Return(&onMain, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{onMain, sibling, child}, nil)
+			},
+			expectedTarget: authorization.MergeTargetVo{BaseBranch: "main"},
+		},
+		{
+			name: "Success: a base branch spelled in other letters' case still names its worktree", worktreeID: "wt-c",
+			mockSetup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				shouting := Worktree{ID: "wt-c", RepositoryPath: "/repo", Branch: "cajex/c", BaseBranch: "CAJEX/H2", CheckoutPath: "/repo/.worktrees/wt-c"}
+				repository.On("FindByID", mock.Anything, "wt-c").Return(&shouting, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "CAJEX/H2").Return(true, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{onMain, sibling, shouting}, nil)
+			},
+			expectedTarget: authorization.MergeTargetVo{BaseBranch: "CAJEX/H2", WorktreeID: "wt-h2"},
+		},
+		{
+			name: "Fail: an unknown worktree", worktreeID: "wt-x",
+			mockSetup: func(repository *MockWorktreeRepository, _ *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-x").Return(nil, ErrWorktreeNotFound)
+			},
+			expectedError: ErrWorktreeNotFound,
+		},
+		{
+			name: "Fail: a base that cannot be checked", worktreeID: "wt-g",
+			mockSetup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-g").Return(&child, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/h2").Return(false, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: records that cannot be listed", worktreeID: "wt-g",
+			mockSetup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-g").Return(&child, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/h2").Return(true, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return(nil, errBoom)
+			},
+			expectedError: errBoom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+			tt.mockSetup(repository, proxy)
+
+			target, err := NewWorktreeUseCase(repository, proxy, nobodyWorking()).MergeTargetOf(context.Background(), tt.worktreeID)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expectedTarget, target)
+			repository.AssertExpectations(t)
+			proxy.AssertExpectations(t)
+		})
+	}
 }

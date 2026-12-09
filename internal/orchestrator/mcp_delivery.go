@@ -33,6 +33,7 @@ type SpawnAgentOutput struct {
 	Branch           string `json:"branch"`
 	BaseBranch       string `json:"base_branch"`
 	WorkingDirectory string `json:"working_directory" jsonschema:"the folder the new agent works in: its worktree, the shared worktree or the project folder"`
+	WorktreeID       string `json:"worktree_id" jsonschema:"the worktree the new agent works in; empty for the project folder. Use it to merge, remove or review that worktree once the agent is done"`
 	ParentAgentID    string `json:"parent_agent_id"`
 	SpawnDepth       uint32 `json:"spawn_depth"`
 	Status           string `json:"status" jsonschema:"running, or queued when your project is full"`
@@ -52,6 +53,7 @@ type ListedAgent struct {
 	SpawnDepth       uint32 `json:"spawn_depth"`
 	Branch           string `json:"branch"`
 	WorkingDirectory string `json:"working_directory"`
+	WorktreeID       string `json:"worktree_id" jsonschema:"the worktree the agent works in; empty for the project folder"`
 	QueuePosition    uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
 }
 
@@ -151,7 +153,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		spawned := response.GetAgent()
 		return nil, SpawnAgentOutput{
 			AgentID: spawned.GetAgentId(), Name: spawned.GetName(), Role: spawned.GetRole(), Branch: spawned.GetBranch(),
-			BaseBranch: spawned.GetBaseBranch(), WorkingDirectory: spawned.GetWorkingDirectory(),
+			BaseBranch: spawned.GetBaseBranch(), WorkingDirectory: spawned.GetWorkingDirectory(), WorktreeID: spawned.GetWorktreeId(),
 			ParentAgentID: spawned.GetParentAgentId(), SpawnDepth: spawned.GetSpawnDepth(),
 			Status: spawned.GetStatus(), QueuePosition: spawned.GetQueuePosition(),
 		}, nil
@@ -170,7 +172,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			output.Agents = append(output.Agents, ListedAgent{
 				AgentID: listed.GetAgentId(), Name: listed.GetName(), Role: listed.GetRole(), Status: listed.GetStatus(),
 				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(),
-				WorkingDirectory: listed.GetWorkingDirectory(), QueuePosition: listed.GetQueuePosition(),
+				WorkingDirectory: listed.GetWorkingDirectory(), WorktreeID: listed.GetWorktreeId(), QueuePosition: listed.GetQueuePosition(),
 			})
 		}
 		return nil, output, nil

@@ -52,6 +52,7 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 		WorkingDirectory:   d.WorkingDirectory,
 		CreatedAtUnixMilli: d.CreatedAt.UnixMilli(),
 		QueuePosition:      uint32(d.QueuePosition),
+		WorktreeId:         d.WorktreeID,
 	}
 }
 
@@ -167,8 +168,10 @@ func (h *Handler) ReportResult(ctx context.Context, request *connect.Request[orc
 	}), nil
 }
 
-// Register mounts the orchestrator service (for agents) and the message service (for the Developer) on the mux.
-func Register(mux *http.ServeMux, deps Deps) {
+// Register mounts the orchestrator service (for agents) and the message service (for the Developer) on the mux and
+// returns the use case, which tells the authorization guard whose Agent Token a call carries and whom a worktree was
+// cut for.
+func Register(mux *http.ServeMux, deps Deps) *OrchestratorUseCase {
 	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeManager, deps.AgentRunner,
 		deps.MessageRepository, deps.AgentWorktreeRepository, deps.SpawnSettings, deps.Limits, time.Now)
 	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
@@ -176,4 +179,5 @@ func Register(mux *http.ServeMux, deps Deps) {
 	mux.Handle(path, handler)
 	messagePath, messageHandler := orchestratorv1connect.NewMessageServiceHandler(NewMessageHandler(useCase), interceptors)
 	mux.Handle(messagePath, messageHandler)
+	return useCase
 }

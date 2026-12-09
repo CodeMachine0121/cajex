@@ -47,6 +47,12 @@ func (m *MockAgentWorktreeRepository) FindByAgentID(ctx context.Context, agentID
 	return record, args.Error(1)
 }
 
+func (m *MockAgentWorktreeRepository) FindCutByWorktreeID(ctx context.Context, worktreeID string) (*AgentWorktree, error) {
+	args := m.Called(ctx, worktreeID)
+	record, _ := args.Get(0).(*AgentWorktree)
+	return record, args.Error(1)
+}
+
 func (m *MockAgentWorktreeRepository) ListByProject(ctx context.Context, projectID string) ([]AgentWorktree, error) {
 	args := m.Called(ctx, projectID)
 	records, _ := args.Get(0).([]AgentWorktree)

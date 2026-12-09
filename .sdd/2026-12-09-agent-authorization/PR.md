@@ -1,77 +1,58 @@
-<!-- Title (one line, Conventional Commit style, English):
-feat: keep agents to their agent tools and end their tokens with them
--->
-
-## Risk: High
-
-- Touches a Sensitive path — `cmd/cajex/daemon.go`, `internal/infrastructure/uds/server.go`
-- More than 800 changed lines — 39 files, +2787 / −65 (800 of them spec documents; 566 acceptance tests)
-- Changes a dependency manifest — `go.mod` (`golang.org/x/sys` becomes a direct requirement)
-- Owners required: none found (no code-owners file in the repository)
-- Warning: the Sensitive paths above have no owner rule, so the platform will not force a human review
-
 ## Summary
 
-Before this change the Daemon checked who was calling only on the agent tools. Any agent could reach the socket and
-start agents, merge or remove other agents' worktrees, register projects, or freeze projects, skipping every
-guardrail. Now the Daemon decides for each request whether it comes from the Developer or from an agent, using the
-process that opened the connection: an agent's own process tree, or any program the Daemon itself runs (git and its
-hooks), counts as an agent. Agents may use only the agent tools and the Health Check; every other action is refused
-with "this action is for the Developer only". An Agent Token is accepted only while its agent's program is running,
-and only for its own agent: tokens of stopped, ended or restart-interrupted agents, and a parent's token used by a
-Sub-agent, are refused. The Terminal UI, `cajex attach`, Terminals and the Developer's command line keep working
-unchanged.
+Agents may now manage their own **Agent Subtree** — themselves and every agent they spawned, transitively — instead of
+being refused every Developer action (PR #21). The owner ruled that forbidding all of them contradicts the product:
+the Developer wants agents to merge, remove worktrees and stop agents, and a root agent cleaning up the team it started
+is how an orchestration session finishes its work.
 
-## Changes
+**Rule (owner decision, `.sdd/2026-12-09-agent-authorization/BRIEF.md`):** an agent caller — inside a live agent's
+process tree, or carrying a valid Agent Token from outside every agent's work — may, on targets in its subtree only:
 
-| Area | What changed | Lines |
-|---|---|---|
-| Authorization (new, `internal/authorization`) | Caller (Developer / Agent) per request, allow-list gate in front of every service, `permission_denied` refusal | +571 / −0 |
-| Process tree (new, `internal/infrastructure/process`) | Peer pid of a socket connection and its lineage (pid, group, session, ancestors) on macOS and Linux | +317 / −0 |
-| Agent Token (`internal/orchestrator`) | `Authenticate` checks the agent's program is still running and that the token belongs to the calling agent | +175 / −31 |
-| Agent / Terminal (`internal/agent`, `internal/shell`, `internal/infrastructure/pty`) | Expose live agent and Terminal processes by pid | +261 / −1 |
-| Daemon (`cmd/cajex/daemon.go`, `internal/infrastructure/uds`) | Wire the gate around the mux, per-connection context, Daemon leads its own process group | +97 / −32 |
-| Acceptance (`test/acceptance/authorization_test.go`) | One test per scenario, real daemon, real agents running `cajex` commands | +566 / −0 |
-| Spec (`.sdd/2026-12-09-agent-authorization/`, UL-MAP) | Brief, PRD, architecture, contract, review; new terms Caller, Agent's Work, Developer Only | docs |
+- agents: stop, get / list (the list shows only the subtree), stream output, send input, resize;
+- worktrees: merge (with or without remove), remove (the "in use" guard still applies), diff, Changes, Viewed Marks.
+  A worktree is in the subtree when a spawn **cut** it for an agent of the subtree and no live agent outside the
+  subtree works in it. A merge must also **write** inside the subtree: the base branch's worktree must be in the
+  subtree, or the base must belong to no worktree (the project folder's branch).
+
+Still Developer-only for agents: `cajex agent start` (agents spawn through the orchestrator tools so depth, queue and
+rate limits apply), project add/open/close/remove, freeze/thaw, Terminals, the notes view, listing or creating
+worktrees, anything on another project. A program the Daemon runs (a git hook) still gets only Health + agent tools.
+All other #21 behaviour is kept (token lives with its agent, no borrowing, fail closed, accepted same-user limit).
+
+Also fixes review nit **N-3**: `cajex daemon` started as a script's foreground command stops again on Ctrl-C /
+terminate. When it does not already lead its process group it runs under a small supervisor that stays in the
+terminal's group and passes signals on; the Daemon itself still leads its own group (the hook protection is kept).
+
+## Design
+
+- `internal/authorization`: `ReachDomain` (subtree walk over Parent Agent links), `ReachUseCase` (agent / worktree /
+  merge checks) fed by `IAgentTreeReader` (agent feature), `IWorktreeCutReader` + `IAgentTokenReader`
+  (orchestrator), `IMergeTargetReader` (worktree). The guard stays deny-by-default: an explicit list of subtree
+  procedures is let through for a call that belongs to a known agent; each handler checks its target in one line.
+- Spawns record whether they cut the worktree (`AgentWorktree.Cut`; old rows read false → agents cannot reach them).
+- The team list of the agent tools (proto `TeamAgent.worktree_id`, MCP, `cajex orchestrator list|spawn`) names each
+  agent's worktree, the only way an agent learns a sub-agent's worktree id.
+- Branch existence compares names exactly (a case-variant name on a case-insensitive disk no longer resolves to
+  another agent's branch); a merge re-checks its approved base branch under the repository lock.
 
 ## Testing
 
-Run now on the rebased branch (`1bc090c`, on top of `origin/main` `1fb3bf8`):
+- `go build ./...`, `go vet ./...`, `golangci-lint run ./...` (0 issues), `go test -race -count=1 ./...` — pass.
+- `go test -tags acceptance -count=1 ./test/acceptance/...` — pass; 45 authorization scenarios (US-01 … US-06) drive
+  the real Daemon through agents' own CLI commands (`AC-REPORT.md`), with mutation checks for the Ctrl-C supervisor,
+  the merge-target check and the exact branch match.
+- Independent review (fresh agent, different context): rounds 4–6 in `REVIEW-REPORT.md` / `CONTRACT.md`. Round 4
+  found I-3 (merge into a sibling's branch), round 5 found I-4 (same through letter case) — both fixed; round 6 PASS.
+  Remaining nits fixed afterwards.
 
-- `go build ./...` — OK
-- `go test ./...` — 24/24 packages passed
-- `go test -race ./internal/...` — all packages passed
-- `golangci-lint run ./...` — 0 issues
-- `go test -tags acceptance ./test/acceptance/...` — passed (197 s); the 24 authorization subtests pass
-- Spec conformance: 23/23 acceptance scenarios conform (contract round 3)
-- Independent review: 3 rounds, reviewer Opus 5.5 in a separate session. 2 Important found (I-1 git hook run by the
-  Daemon for a spawn; I-2 the same hook backgrounding its call), both fixed; 0 dismissed. Nits N-1, N-2 fixed.
+## Risk
 
-## How to revert
+High (authorization boundary). Look first at `internal/authorization/` (`domain.go`, `usecase.go`, `delivery.go`),
+the subtree procedure list in `cmd/cajex/daemon.go`, `WorktreeUseCase.Merge` / `MergeTargetOf`, and
+`cmd/cajex/daemon_supervisor.go`.
 
-No schema or data change, no new configuration. Reverting the merge commit restores the previous behaviour fully.
+## Revert
 
-## Where to look first
-
-1. `internal/authorization/domain.go:26-55` (~30 lines) — the `Classify` order (unknown → agent; agent tree; Daemon
-   helper unless inside a Terminal; token header; else Developer) and the service allow-list match. This is the whole
-   security decision.
-2. `cmd/cajex/daemon.go:185-196` (~12 lines) — the Daemon makes itself a process-group leader (fix for I-2) and
-   refuses to start otherwise. Check the session-leader case and the effect on Ctrl-C (Nit N-3 below).
-3. `internal/orchestrator/usecase.go:43-60` (~18 lines) — token acceptance: signature/expiry, same agent as the
-   calling process tree, agent program still running.
-
-## Known issues (not introduced here)
-
-- **Accepted limit (PRD §7):** agents run as the Developer's OS user. A program written on purpose to leave its
-  agent's process tree (new session + orphaning), or a git hook that turns on job control to leave the Daemon's
-  process group, and then calls without a token, is treated as the Developer. Closing it needs OS-level separation.
-- **Workflow change:** an agent (including a root agent driving other agents) can no longer run Developer commands
-  such as `cajex worktree merge|remove` or `cajex agent stop`; the Developer runs them from their own terminal, the
-  Terminal UI or a Terminal.
-- **Nit N-3:** `cajex daemon` run in the foreground of a non-interactive script no longer receives Ctrl-C from that
-  terminal (interactive shells are unaffected; they already give each job its own group).
-- **Pre-existing P-1:** `internal/agent` `TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree` is flaky (about
-  1 in 25 runs, also on `main`).
+Revert this single commit; `AgentWorktree.cut` and `TeamAgent.worktree_id` are additive and ignored by older code.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

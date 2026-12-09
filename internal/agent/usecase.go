@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 const (
@@ -65,8 +67,8 @@ type AgentUseCase struct {
 	mutex              sync.Mutex
 	running            map[string]*runningAgent
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
-	starting          map[int]string
-	endedOutputs       *EndedOutputsDomain
+	starting     map[int]string
+	endedOutputs *EndedOutputsDomain
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
 	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
@@ -599,17 +601,62 @@ func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDoma
 // NamesWorkingIn returns the names, oldest first, of the agents that have not ended and start in the folder or in a
 // folder inside it.
 func (u *AgentUseCase) NamesWorkingIn(ctx context.Context, folder string) ([]string, error) {
+	workers, err := u.activeWorkingIn(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(workers))
+	for _, worker := range workers {
+		names = append(names, worker.ToDto().Name)
+	}
+	return names, nil
+}
+
+// LiveAgentIDsWorkingIn returns the identifiers, oldest first, of the agents of any project that have not exited and
+// start in the folder or in a folder inside it.
+func (u *AgentUseCase) LiveAgentIDsWorkingIn(ctx context.Context, folder string) ([]string, error) {
+	workers, err := u.activeWorkingIn(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(workers))
+	for _, worker := range workers {
+		ids = append(ids, worker.ID())
+	}
+	return ids, nil
+}
+
+// activeWorkingIn returns the agents that have not ended and start in the folder or in a folder inside it.
+func (u *AgentUseCase) activeWorkingIn(ctx context.Context, folder string) ([]*AgentDomain, error) {
 	records, err := u.repository.FindActive(ctx)
 	if err != nil {
 		return nil, err
 	}
-	names := []string{}
+	workers := []*AgentDomain{}
 	for index := range records {
 		if domain := records[index].ToDomain(); domain.WorksIn(folder) {
-			names = append(names, domain.ToDto().Name)
+			workers = append(workers, domain)
 		}
 	}
-	return names, nil
+	return workers, nil
+}
+
+// ProjectAgentsOf returns every agent, whatever its status, of the project the agent belongs to, as the agent tree
+// knows them; an unknown agent is ErrAgentNotFound.
+func (u *AgentUseCase) ProjectAgentsOf(ctx context.Context, agentID string) ([]authorization.AgentNodeVo, error) {
+	owner, err := u.repository.FindByID(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	records, err := u.repository.FindAll(ctx, owner.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	nodes := make([]authorization.AgentNodeVo, 0, len(records))
+	for index := range records {
+		nodes = append(nodes, records[index].ToAgentNode())
+	}
+	return nodes, nil
 }
 
 // RecoverInterrupted marks every agent recorded as queued, starting, running or frozen as interrupted by a restart

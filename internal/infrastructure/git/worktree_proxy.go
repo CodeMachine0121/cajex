@@ -102,13 +102,15 @@ func (p *WorktreeProxy) CurrentBranch(ctx context.Context, repositoryPath string
 	return branch, err
 }
 
-// BranchExists reports whether a local branch of that name exists.
+// BranchExists reports whether a local branch of exactly that name exists. The names are compared as git stores them,
+// so on a file system that ignores letter case "CAJEX/H2" is not taken for the branch "cajex/h2" (git would otherwise
+// resolve one through the other, and anything checked against the stored name would be bypassed).
 func (p *WorktreeProxy) BranchExists(ctx context.Context, repositoryPath, branch string) (bool, error) {
-	_, err := p.run(ctx, repositoryPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-	if exitedWith(err, 1) {
-		return false, nil
+	output, err := p.run(ctx, repositoryPath, "for-each-ref", "--format=%(refname)", "refs/heads/")
+	if err != nil {
+		return false, err
 	}
-	return err == nil, err
+	return slices.Contains(strings.Split(output, "\n"), "refs/heads/"+branch), nil
 }
 
 // DefaultBranch returns the local branch origin/HEAD names, else main or master, else the branch checked out in the
@@ -175,7 +177,11 @@ func (p *WorktreeProxy) excludePath(ctx context.Context, repositoryPath string) 
 
 // AddWorktree cuts the new branch from the base branch and checks it out in the new folder.
 func (p *WorktreeProxy) AddWorktree(ctx context.Context, dto worktree.AddWorktreeDto) error {
-	_, err := p.run(ctx, dto.RepositoryPath, "worktree", "add", "-b", dto.Branch, "--", dto.CheckoutPath, dto.BaseBranch)
+	_, failure, err := p.capture(ctx, dto.RepositoryPath, "", "worktree", "add", "-b", dto.Branch, "--", dto.CheckoutPath, dto.BaseBranch)
+	// A branch whose name differs only in letter case is the same file on a disk that ignores case: git refuses it.
+	if err != nil && strings.Contains(failure, "already exists") {
+		return worktree.ErrWorktreeBranchExists
+	}
 	return err
 }
 

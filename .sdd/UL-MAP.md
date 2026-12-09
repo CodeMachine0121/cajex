@@ -3,7 +3,7 @@
 **Project:** Cajex
 **Bounded Context:** Local multi-project agent orchestration (control plane daemon + clients)
 **Maintainer:** CodeMachine0121
-**Last Updated:** 2026-12-09
+**Last Updated:** 2026-12-10
 
 ---
 
@@ -105,9 +105,13 @@
 | Exited Terminal | `ShellStatus` exited | `<name> · exited` | A Terminal whose shell ended by itself; keeps its tab and last screen until closed. | Archeology |
 | Caller | `authorization.CallerVo` (`developer` / `agent`) | — | Who a request to the Daemon comes from: an Agent's Call or a Developer's Call. Decided once per request before any feature sees it. | Archeology |
 | Agent's Work | process tree of the agent program (`ProcessLineageVo`) | — | The agent program and everything it started (commands, Bridge, Turn Reminder) while the agent has not exited. Terminals are never an agent's work. | Archeology |
-| Agent's Call | `CallerKind` agent | — | A request from inside an Agent's Work, or one carrying an Agent Token (or whose origin cannot be read). May use only the agent tools and the Health Check. | Archeology |
+| Agent's Call | `CallerKind` agent | — | A request from inside an Agent's Work, or one carrying an Agent Token (or whose origin cannot be read). May use the agent tools, the Health Check and — when it belongs to a known agent — the Subtree Actions on that agent's Agent Subtree. | Archeology |
 | Developer's Call | `CallerKind` developer | — | Any other request: the Developer's terminal, the Terminal UI, attach, Terminals. May use every Developer action. | Archeology |
 | Developer Only | `authorization.ErrDeveloperOnly` | this action is for the Developer only | Refusal of a Developer action requested by an Agent's Call; nothing changes. | Archeology |
+| Agent Subtree | `authorization.ReachDomain` | — | An agent itself and every agent it spawned, transitively (Parent Agent links). A Worktree is in it when it was cut for one of its agents and no live agent outside it works there. | Archeology |
+| Subtree Action | subtree procedures (`CallerPolicyDomain`, `AccessVerdict` subtree) | — | A Developer action an agent may do on its own Agent Subtree: stop / see / watch / type into / resize an agent; merge, remove, diff, Changes and Viewed Marks of a Worktree. | Archeology |
+| Outside Reach | `authorization.ErrOutsideReach` | this action is for the Developer only, or for an agent on itself and the agents it started | Refusal of a Subtree Action whose target is outside the caller's Agent Subtree; nothing changes and nothing is revealed about the target. | Archeology |
+| Cut Worktree | `AgentWorktree.Cut` | — | A Worktree a spawn made for the Sub-agent (not one it was given to share). Only a Cut Worktree can belong to an Agent Subtree. | Archeology |
 
 ---
 

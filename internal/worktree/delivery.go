@@ -8,6 +8,7 @@ import (
 
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
 
@@ -94,6 +95,9 @@ func (h *Handler) ListWorktrees(ctx context.Context, request *connect.Request[wo
 
 // RemoveWorktree removes one worktree.
 func (h *Handler) RemoveWorktree(ctx context.Context, request *connect.Request[worktreev1.RemoveWorktreeRequest]) (*connect.Response[worktreev1.RemoveWorktreeResponse], error) {
+	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
+		return nil, err
+	}
 	err := h.useCase.Remove(ctx, RemoveWorktreeDto{
 		WorktreeID: request.Msg.GetWorktreeId(),
 		Force:      request.Msg.GetForce(),
@@ -106,10 +110,15 @@ func (h *Handler) RemoveWorktree(ctx context.Context, request *connect.Request[w
 
 // MergeWorktree merges one worktree into its base branch.
 func (h *Handler) MergeWorktree(ctx context.Context, request *connect.Request[worktreev1.MergeWorktreeRequest]) (*connect.Response[worktreev1.MergeWorktreeResponse], error) {
+	approvedBaseBranch, err := authorization.RequireMergeInReach(ctx, request.Msg.GetWorktreeId())
+	if err != nil {
+		return nil, err
+	}
 	result, err := h.useCase.Merge(ctx, MergeWorktreeDto{
-		WorktreeID: request.Msg.GetWorktreeId(),
-		Message:    request.Msg.GetMessage(),
-		Remove:     request.Msg.GetRemove(),
+		WorktreeID:         request.Msg.GetWorktreeId(),
+		Message:            request.Msg.GetMessage(),
+		Remove:             request.Msg.GetRemove(),
+		ApprovedBaseBranch: approvedBaseBranch,
 	})
 	if err != nil {
 		return nil, err
@@ -119,6 +128,9 @@ func (h *Handler) MergeWorktree(ctx context.Context, request *connect.Request[wo
 
 // DiffWorktree summarises what one worktree changed.
 func (h *Handler) DiffWorktree(ctx context.Context, request *connect.Request[worktreev1.DiffWorktreeRequest]) (*connect.Response[worktreev1.DiffWorktreeResponse], error) {
+	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
+		return nil, err
+	}
 	changes, err := h.useCase.Diff(ctx, request.Msg.GetWorktreeId())
 	if err != nil {
 		return nil, err

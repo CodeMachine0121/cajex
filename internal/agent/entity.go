@@ -1,6 +1,10 @@
 package agent
 
-import "time"
+import (
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/authorization"
+)
 
 // Agent is the persisted record of one agent. Extra environment and terminal size are deliberately not stored:
 // the environment may hold secrets and the size is live state.
@@ -39,4 +43,9 @@ func (a *Agent) ToDomain() *AgentDomain {
 		spawnDepth:       a.SpawnDepth,
 		role:             a.Role,
 	}
+}
+
+// ToAgentNode is the agent as the agent tree of the authorization guard knows it.
+func (a *Agent) ToAgentNode() authorization.AgentNodeVo {
+	return authorization.AgentNodeVo{AgentID: a.ID, ParentAgentID: a.ParentAgentID, ProjectID: a.ProjectID}
 }

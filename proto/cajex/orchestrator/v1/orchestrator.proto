@@ -27,6 +27,9 @@ message TeamAgent {
   int64 created_at_unix_milli = 10;
   // 1-based place in the Spawn Queue; 0 unless queued.
   uint32 queue_position = 11;
+  // The worktree the agent works in (its own or one it shares); empty for a root agent or the project folder.
+  // An agent merges, removes or reviews the worktrees of its own Agent Subtree with this identifier.
+  string worktree_id = 12;
 }
 
 message SpawnAgentRequest {

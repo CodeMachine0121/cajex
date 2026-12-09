@@ -408,7 +408,9 @@ func TestTerminals_US01_OpeningAndNaming(t *testing.T) {
 
 		w.raw(keyCtrlT)
 		w.waitShows("New terminal")
-		w.waitFor("the chooser to list auth-worker", func() bool { return slices.ContainsFunc(w.chooserRows(), func(r string) bool { return strings.HasPrefix(r, "auth-worker") }) })
+		w.waitFor("the chooser to list auth-worker", func() bool {
+			return slices.ContainsFunc(w.chooserRows(), func(r string) bool { return strings.HasPrefix(r, "auth-worker") })
+		})
 		w.down()
 		w.enter()
 

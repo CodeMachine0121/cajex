@@ -21,7 +21,8 @@ Developer's command line keep working exactly as before.
   - The Developer's own terminal, the terminal window, attaching to an agent from a terminal, and the Developer's Terminals inside Cajex are
     the Developer's.
   - Once an agent has ended, nothing it left behind counts as inside its work any more.
-- **Agents do only agent things.** An agent's call may use the agent tools and may ask whether the Daemon is alive.
+- **Agents do only agent things.** *(Superseded on 2026-12-10 for the actions listed under "Agents manage their own
+  descendants" below; still in force for everything else.)* An agent's call may use the agent tools and may ask whether the Daemon is alive.
   Every other action is refused with a message saying it is for the Developer only, and nothing changes. This covers
   every action of agents, worktrees, projects, Terminals, Changes / Viewed Marks, the notes view and its warnings,
   freezing and thawing — reading actions included (an agent has no business watching another agent's screen or
@@ -37,6 +38,29 @@ Developer's command line keep working exactly as before.
   files, so this stops a helper posing as its parent to escape the nesting limit.)
 - A call from outside every agent's work carrying a live agent's valid pass acts as that agent (agent tools only).
 - Refusals reveal nothing: an unknown, forged, expired, ended or borrowed pass all read the same.
+
+- **Agents manage their own descendants** *(owner decision, 2026-12-10)*. An agent's call that belongs to a known
+  agent — made from inside that agent's work, or carrying its valid pass from outside every agent's work — may act on
+  the agent's **Agent Subtree**: the agent itself and every agent it spawned, and every agent those spawned, and so on.
+  On that subtree it may:
+  - agents: stop them, see them (one or the list — the list shows only the subtree), watch their screen, type into them,
+    change their screen size;
+  - worktrees: merge them (removing them or not), remove them (forced or not — a worktree an agent still works in is
+    still refused, as for the Developer), look at their changes and tick files viewed. A worktree belongs to the subtree
+    when it was cut for an agent of the subtree **and** no agent outside the subtree that has not ended works in it.
+  Everything else stays for the Developer only, for agents too: starting agents through the Developer's command line
+  (agents spawn through the agent tools, so the nesting limit, the waiting line and the note limit apply), adding,
+  opening, closing and removing projects, freezing and thawing, Terminals, the notes view, and anything on another
+  project or outside the subtree.
+  A program the Daemon runs (a version-control hook) is an agent's call with no agent: it gets no subtree, only the Health
+  Check and the agent tools.
+  **Why:** the first version made every Developer action forbidden to agents. The owner ruled that contradicts the
+  product: the Developer wants agents to merge, remove worktrees and stop agents — a root agent cleaning up the subtree it
+  started is how the owner's own orchestration session finishes its work. "An agent manages its own descendants" keeps
+  agents out of their siblings', parents' and other projects' work while giving them that.
+- **The Daemon stops on Ctrl-C again** *(review nit N-3)*. `cajex daemon` started in the foreground of a script stops
+  cleanly on Ctrl-C (interrupt) and on a stop request (terminate), while the programs the Daemon runs stay recognisable
+  as the Daemon's (the protection against hooks is kept).
 
 ## Examples (Specification by Example)
 Each example lists **only** the data that affects the behavior — nothing more.
@@ -78,6 +102,30 @@ Each example lists **only** the data that affects the behavior — nothing more.
 | 20 (happy) | A call from outside every agent's work carries running agent A's pass | lists the team | answered as agent A |
 | 21 (exception) | A call from outside every agent's work carries running agent A's pass | starts an agent (Developer action) | refused, "for the Developer only" |
 
+### Rule: an agent manages its own descendants (2026-12-10; replaces examples 3 and 5's reasoning, not their outcome)
+| # | Given (only relevant data) | When | Then |
+|---|---|---|---|
+| 22 (happy) | Root agent R (running) spawned helper H | R's command stops H | H has ended |
+| 23 (happy) | R spawned H into a new worktree; H saved work and ended | R's command merges H's worktree and removes it | merged into the base branch; worktree and branch gone |
+| 24 (happy) | R spawned H, H spawned G | R's command stops G | G has ended (the subtree is transitive) |
+| 25 (happy) | R spawned H into a new worktree with saved work | R's command lists H's worktree changes | the changed files are listed |
+| 26 (boundary) | R spawned H; agent S also runs in "shop" | R's command lists the agents of "shop" | R and H only |
+| 27 (exception) | R spawned H1 and H2 | H1's command stops H2 (its sibling) | refused, "for the Developer only"; H2 keeps running |
+| 28 (exception) | R spawned H | H's command stops R (its parent) | refused; R keeps running |
+| 29 (exception) | R runs in "shop", agent B runs in "blog" | R's command stops B | refused; B keeps running |
+| 30 (exception) | R spawned H into a new worktree; agent S (not in R's subtree) spawned a helper sharing H's worktree, still running | R's command merges H's worktree | refused; the base branch is unchanged |
+| 31 (exception) | R (running) | R's command starts an agent with the Developer's command line | refused (agents spawn through the agent tools) |
+| 32 (exception) | R (running) | R's command freezes "shop" | refused |
+| 33 (exception) | R placed a version-control hook; the Daemon runs it during R's spawn | the hook lists the agents | refused (a program the Daemon runs has no subtree) |
+| 34 (happy) | A call from outside every agent's work carries R's pass | stops R's helper H | H has ended |
+
+### Rule: the Daemon stops on Ctrl-C (N-3)
+| # | Given (only relevant data) | When | Then |
+|---|---|---|---|
+| 35 (happy) | `cajex daemon` runs in the foreground of a script started from a terminal | Ctrl-C | the Daemon stops cleanly |
+| 36 (happy) | same | the script's process is asked to terminate | the Daemon stops cleanly |
+| 37 (exception) | same; agent R placed a version-control hook | the hook, run during R's spawn, registers a project | refused |
+
 ## Out of Scope
 - Separating agents from the Developer at the level of the computer's user accounts or a sandbox. Agents run as the
   Developer; a program written on purpose to break away from its agent's work and then call with no pass can still pass
@@ -112,3 +160,42 @@ Made autonomously while the owner was away (recommended / best-practice choice e
 - Every agent starts in its own session and process group (guardrails / kill switch), which is what makes "inside an
   agent's work" recognisable.
 - Owner away: no clarification round; examples confirmed by the main agent against the task statement.
+8. *(2026-12-10)* **"Cut for an agent" is recorded, not guessed.** A spawn now records whether it cut the worktree it
+   links (a shared or Developer-made worktree is linked but not cut). Links recorded before this change count as not
+   cut, so agents cannot reach them (fail closed); the Developer still can.
+9. *(2026-12-10)* **One refusal for everything outside the subtree:** "this action is for the Developer only, or for an
+   agent on itself and the agents it started" — an unknown agent, a sibling, a parent, another project's agent and a
+   worktree outside the subtree all read the same, so nothing is revealed about what exists outside the subtree.
+10. *(2026-12-10)* **A pass alongside a subtree action must be the caller's own.** From inside an agent's work, a pass
+    that is not that agent's is refused as "missing or invalid" (no borrowing, as for the agent tools); the subtree is
+    always the subtree of the agent the call is identified as.
+11. *(2026-12-10)* **N-3 fix: a small foreground supervisor.** When `cajex daemon` does not already lead its process
+    group, it re-starts itself as its own group's leader and stays in the terminal's group to pass Ctrl-C (interrupt),
+    terminate and hang-up on to the Daemon, then exits with the Daemon's exit code. If the supervisor itself is killed,
+    the Daemon stops cleanly too. Interactive shells, launchd and systemd start it as a group leader already: nothing
+    changes there.
+12. *(2026-12-10)* Data race at agent exit and check-then-act ordering: the subtree is read at request time and the
+    action follows; an agent of the subtree cannot leave the subtree (a parent never changes), and the one destructive
+    step that depends on who works in a worktree — removing it — is re-checked under the worktree lock by the existing
+    "in use" guard. Accepted.
+13. *(2026-12-10)* **The team list names each agent's worktree.** Agents cannot list worktrees (Developer only), so the
+    agent tools' team list and the answer of a spawn now carry the worktree's identifier — otherwise an agent could
+    never name its Sub-agent's worktree to merge it.
+14. *(2026-12-10, review round 4, I-3)* **A merge writes only inside the subtree.** A Sub-agent may be cut from any
+    branch, including a sibling's; merging its worktree would write into that sibling's branch. An agent's merge is
+    therefore refused unless the branch it writes into belongs to a worktree of its own subtree or to no worktree at
+    all (the project folder's branch). Restricting spawn bases was rejected: delegating from a sibling's branch is
+    legitimate read access.
+15. *(2026-12-10, review round 4, N-4/N-5)* The supervisor ends with 128 + signal when the Daemon is killed by a
+    signal and suspends / resumes the Daemon on Ctrl-Z; a leaked "supervised" mark without an inherited pipe is
+    ignored.
+16. *(2026-12-10, review round 5)* **Branch names are exact.** Spelling a sibling's branch in other letters' case made
+    git (on a case-insensitive disk) write into the sibling's branch (I-4); branch existence now compares names
+    exactly and merge targets are matched ignoring case. A merge re-checks, under its lock, that the base branch is
+    still the one it was allowed to write into (N-6), reading the worktree record there (P-2). Review rounds of this
+    change are numbered 4, 5, 6… after the three rounds of the first version; the three-round limit applies to this
+    change's rounds (4–6).
+17. *(2026-12-10, after review round 6, nits N-9/N-10)* git's own "branch already exists" refusal (a look-alike name on
+    a case-insensitive disk) maps to the existing "worktree branch already exists" refusal; look-alike names count as
+    the same owner when deciding where a merge writes (fail closed), and PRD §7 says so.
+

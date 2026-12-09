@@ -59,6 +59,100 @@ func (f *useCaseFixture) assertExpectations(t *testing.T) {
 	f.links.AssertExpectations(t)
 }
 
+func TestOrchestratorUseCase_AgentOfToken(t *testing.T) {
+	key := newTestKey(t)
+	validToken := key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", ExpiresAt: now.Add(time.Hour)})
+	tests := []struct {
+		name          string
+		caller        authorization.CallerVo
+		mockSetup     func(agents *MockAgentRunner)
+		expectedAgent string
+		expectedError error
+	}{
+		{
+			name:   "Success: a live agent's token names its agent",
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent, Source: authorization.CallerSourceToken},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Status: agent.AgentStatusRunning}, nil)
+				agents.On("HasProgramEnded", "r1").Return(false)
+			},
+			expectedAgent: "r1",
+		},
+		{
+			name:          "Fail: a token borrowed from inside another agent's work names nobody",
+			caller:        authorization.CallerVo{Kind: authorization.CallerKindAgent, AgentID: "h1", Source: authorization.CallerSourceAgentWork},
+			mockSetup:     func(*MockAgentRunner) {},
+			expectedError: ErrAgentTokenInvalid,
+		},
+		{
+			name:   "Fail: an exited agent's token names nobody",
+			caller: authorization.CallerVo{Kind: authorization.CallerKindAgent, Source: authorization.CallerSourceToken},
+			mockSetup: func(agents *MockAgentRunner) {
+				agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Status: agent.AgentStatusExited}, nil)
+			},
+			expectedError: ErrAgentTokenInvalid,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.mockSetup(fixture.agents)
+
+			agentID, err := fixture.useCase.AgentOfToken(context.Background(), validToken, tt.caller)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expectedAgent, agentID)
+			fixture.assertExpectations(t)
+		})
+	}
+}
+
+func TestOrchestratorUseCase_WorktreeCutFor(t *testing.T) {
+	errStore := errors.New("store is down")
+	tests := []struct {
+		name          string
+		mockSetup     func(links *MockAgentWorktreeRepository)
+		expectedCut   authorization.CutWorktreeVo
+		expectedFound bool
+		expectedError error
+	}{
+		{
+			name: "Success: a worktree a spawn cut names the agent it was cut for",
+			mockSetup: func(links *MockAgentWorktreeRepository) {
+				links.On("FindCutByWorktreeID", mock.Anything, "wt-1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", CheckoutPath: "/repo/.worktrees/wt-1", Cut: true}, nil)
+			},
+			expectedCut:   authorization.CutWorktreeVo{AgentID: "h1", CheckoutPath: "/repo/.worktrees/wt-1"},
+			expectedFound: true,
+		},
+		{
+			name: "Success: a worktree no spawn cut is not found",
+			mockSetup: func(links *MockAgentWorktreeRepository) {
+				links.On("FindCutByWorktreeID", mock.Anything, "wt-1").Return(nil, ErrAgentWorktreeNotFound)
+			},
+		},
+		{
+			name: "Fail: a failing store is reported as it is",
+			mockSetup: func(links *MockAgentWorktreeRepository) {
+				links.On("FindCutByWorktreeID", mock.Anything, "wt-1").Return(nil, errStore)
+			},
+			expectedError: errStore,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			tt.mockSetup(fixture.links)
+
+			cut, found, err := fixture.useCase.WorktreeCutFor(context.Background(), "wt-1")
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expectedCut, cut)
+			assert.Equal(t, tt.expectedFound, found)
+			fixture.assertExpectations(t)
+		})
+	}
+}
+
 func TestOrchestratorUseCase_Authenticate(t *testing.T) {
 	key := newTestKey(t)
 	validToken := key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", SpawnDepth: 2, ExpiresAt: now.Add(time.Hour)})
@@ -221,12 +315,12 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
 				f.links.On("Create", mock.Anything, &AgentWorktree{
 					AgentID: "a-new", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/worker-auth", BaseBranch: "main",
-					CheckoutPath: "/repo/.worktrees/wt-1", CreatedAt: now,
+					CheckoutPath: "/repo/.worktrees/wt-1", Cut: true, CreatedAt: now,
 				}).Return(nil)
 			},
 			expected: TeamAgentDto{
 				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
-				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 			},
 		},
 		{
@@ -242,7 +336,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 			},
 			expected: TeamAgentDto{
 				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
-				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 			},
 		},
 		{
@@ -257,7 +351,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 			},
 			expected: TeamAgentDto{
 				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
-				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 			},
 		},
 		{name: "Fail: unknown role touches nothing", caller: rootCaller, input: SpawnAgentDto{Name: "Boss", Role: "manager", TaskPrompt: "t"}, setup: func(*useCaseFixture) {}, expectedError: ErrRoleUnknown},
@@ -371,7 +465,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 			},
 			expected: TeamAgentDto{
 				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
-				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 			},
 		},
 		{
@@ -388,7 +482,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 			},
 			expected: TeamAgentDto{
 				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
-				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 			},
 		},
 		{
@@ -403,12 +497,12 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				}, nil)
 				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
 				f.links.On("Create", mock.Anything, mock.MatchedBy(func(link *AgentWorktree) bool {
-					return link.WorktreeID == "wt-1" && link.Branch == "cajex/h1" && link.CheckoutPath == "/repo/.worktrees/wt-1"
+					return link.WorktreeID == "wt-1" && link.Branch == "cajex/h1" && link.CheckoutPath == "/repo/.worktrees/wt-1" && !link.Cut
 				})).Return(nil)
 			},
 			expected: TeamAgentDto{
 				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
-				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 			},
 		},
 		{

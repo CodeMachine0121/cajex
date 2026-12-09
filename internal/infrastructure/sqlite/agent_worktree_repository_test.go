@@ -19,7 +19,8 @@ func TestAgentWorktreeRepository(t *testing.T) {
 	require.NoError(t, err)
 	start := time.Now()
 	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h2", ProjectID: "p1", WorktreeID: "wt-2", Branch: "cajex/b", BaseBranch: "cajex/a", CheckoutPath: "/c/2", CreatedAt: start.Add(time.Second)}))
-	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", CreatedAt: start}))
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", Cut: true, CreatedAt: start}))
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "s1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", CreatedAt: start.Add(2 * time.Second)}))
 	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "x1", ProjectID: "p2", WorktreeID: "wt-3", CreatedAt: start}))
 
 	t.Run("a spawned agent's link is found", func(t *testing.T) {
@@ -39,8 +40,20 @@ func TestAgentWorktreeRepository(t *testing.T) {
 		listed, err := repository.ListByProject(ctx, "p1")
 
 		require.NoError(t, err)
-		require.Len(t, listed, 2)
-		assert.Equal(t, []string{"h1", "h2"}, []string{listed[0].AgentID, listed[1].AgentID})
+		require.Len(t, listed, 3)
+		assert.Equal(t, []string{"h1", "h2", "s1"}, []string{listed[0].AgentID, listed[1].AgentID, listed[2].AgentID})
+	})
+	t.Run("the link of the agent a worktree was cut for is found, not a sharer's", func(t *testing.T) {
+		found, err := repository.FindCutByWorktreeID(ctx, "wt-1")
+
+		require.NoError(t, err)
+		assert.Equal(t, "h1", found.AgentID)
+		assert.True(t, found.Cut)
+	})
+	t.Run("a worktree no spawn cut has no cut link", func(t *testing.T) {
+		_, err := repository.FindCutByWorktreeID(ctx, "wt-2")
+
+		assert.ErrorIs(t, err, orchestrator.ErrAgentWorktreeNotFound)
 	})
 	t.Run("a store that fails is reported", func(t *testing.T) {
 		broken, err := Open("file::memory:")
@@ -52,8 +65,11 @@ func TestAgentWorktreeRepository(t *testing.T) {
 		require.NoError(t, sqlDB.Close())
 
 		_, findErr := brokenRepository.FindByAgentID(ctx, "h1")
+		_, cutErr := brokenRepository.FindCutByWorktreeID(ctx, "wt-1")
 
 		assert.Error(t, findErr)
 		assert.NotErrorIs(t, findErr, orchestrator.ErrAgentWorktreeNotFound)
+		assert.Error(t, cutErr)
+		assert.NotErrorIs(t, cutErr, orchestrator.ErrAgentWorktreeNotFound)
 	})
 }

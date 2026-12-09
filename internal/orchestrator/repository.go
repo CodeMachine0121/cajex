@@ -24,6 +24,8 @@ type IAgentWorktreeRepository interface {
 	Create(ctx context.Context, record *AgentWorktree) error
 	// FindByAgentID returns ErrAgentWorktreeNotFound for an agent that was not spawned.
 	FindByAgentID(ctx context.Context, agentID string) (*AgentWorktree, error)
+	// FindCutByWorktreeID returns the link of the agent a spawn cut the worktree for, or ErrAgentWorktreeNotFound.
+	FindCutByWorktreeID(ctx context.Context, worktreeID string) (*AgentWorktree, error)
 	ListByProject(ctx context.Context, projectID string) ([]AgentWorktree, error)
 }
 

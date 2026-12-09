@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 const (
@@ -276,6 +278,32 @@ func (u *WorktreeUseCase) liveBaseLocked(ctx context.Context, domain WorktreeDom
 	return domain.WithBaseBranch(base), nil
 }
 
+// MergeTargetOf returns the base branch a merge of the worktree writes into (the base a merge would use, re-pointed
+// when the recorded one is gone) and the worktree whose branch that is, if any. Branch names are matched regardless
+// of letter case, so a branch that some file systems take for another one is never taken for nobody's.
+func (u *WorktreeUseCase) MergeTargetOf(ctx context.Context, worktreeID string) (authorization.MergeTargetVo, error) {
+	record, err := u.repository.FindByID(ctx, worktreeID)
+	if err != nil {
+		return authorization.MergeTargetVo{}, err
+	}
+	domain, err := u.liveBase(ctx, record)
+	if err != nil {
+		return authorization.MergeTargetVo{}, err
+	}
+	records, err := u.repository.ListByRepository(ctx, domain.RepositoryPath())
+	if err != nil {
+		return authorization.MergeTargetVo{}, err
+	}
+	target := authorization.MergeTargetVo{BaseBranch: domain.BaseBranch()}
+	for _, candidate := range records {
+		if candidate.ID != worktreeID && strings.EqualFold(candidate.Branch, domain.BaseBranch()) {
+			target.WorktreeID = candidate.ID
+			break
+		}
+	}
+	return target, nil
+}
+
 // Merge lands the worktree's saved work on its base branch as one change. A conflict is an answer, not a refusal:
 // nothing changes and the conflicting files come back. A merge that would also remove the worktree is refused up
 // front while an agent works in it, so nothing is merged.
@@ -284,8 +312,12 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 	if err != nil {
 		return MergeResultDto{}, err
 	}
+	defer u.lock(record.RepositoryPath)()
+	// A removal that held the lock meanwhile may have re-pointed the base: read the record again under the lock.
+	if record, err = u.repository.FindByID(ctx, dto.WorktreeID); err != nil {
+		return MergeResultDto{}, err
+	}
 	domain := record.ToDomain()
-	defer u.lock(domain.RepositoryPath())()
 
 	if dto.Remove {
 		if err := u.refuseInUse(ctx, domain); err != nil {
@@ -304,6 +336,9 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 	}
 	if domain, err = u.liveBaseLocked(ctx, domain); err != nil {
 		return MergeResultDto{}, err
+	}
+	if dto.ApprovedBaseBranch != "" && domain.BaseBranch() != dto.ApprovedBaseBranch {
+		return MergeResultDto{}, ErrMergeBaseChanged.WithDetail(domain.BaseBranch())
 	}
 
 	// Read the tip first and merge against that exact change, so the tree, the parent and the compare-and-swap value

@@ -67,7 +67,7 @@ func TestNewToolServer(t *testing.T) {
 		require.False(t, result.IsError)
 		assert.Equal(t, map[string]any{
 			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
-			"working_directory": "/repo/.worktrees/wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
+			"working_directory": "/repo/.worktrees/wt-2", "worktree_id": "wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
 			"status": "", "queue_position": float64(0),
 		}, result.StructuredContent)
 	})
