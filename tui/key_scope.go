@@ -54,11 +54,40 @@ type KeyTargetVo struct {
 
 // KeyScopeDomain decides, from the focus and the key alone, who handles a key; no handler decides for itself whether
 // a key is "for it".
-type KeyScopeDomain struct{}
+type KeyScopeDomain struct {
+	macOptionKeys bool
+}
+
+// NewKeyScopeDomain creates the scope; macOptionKeys also reads what a Mac terminal types for Option+1-3 as alt+1-3.
+func NewKeyScopeDomain(macOptionKeys bool) KeyScopeDomain {
+	return KeyScopeDomain{macOptionKeys: macOptionKeys}
+}
 
 var pageKeys = map[string]int{"alt+1": 1, "alt+2": 2, "alt+3": 3}
 
+// macOptionPageKeys are the characters a Mac terminal types for Option+1, Option+2 and Option+3 (US layout) when
+// Option is not set to send Meta.
+var macOptionPageKeys = map[string]int{"¡": 1, "™": 2, "£": 3}
+
 var globalKeys = map[string]string{"ctrl+k": GlobalPalette, "ctrl+p": GlobalProjects, "?": GlobalKeys, "q": GlobalQuit, "ctrl+c": GlobalQuit}
+
+// GlobalHints are the keys that work everywhere, as the bottom line shows them.
+func (s KeyScopeDomain) GlobalHints() []KeyHintVo {
+	return []KeyHintVo{{"ctrl+p", "projects"}, {"ctrl+k", "commands"}, s.pageKeysHint()}
+}
+
+// HelpGlobalHints are the keys that work everywhere, as the key list shows them.
+func (s KeyScopeDomain) HelpGlobalHints() []KeyHintVo {
+	return []KeyHintVo{{"ctrl+k", "commands"}, {"ctrl+p", "projects"}, s.pageKeysHint(), {"?", "keys"}, {"q", "quit"}}
+}
+
+// pageKeysHint names the page keys the way the Developer's keyboard labels them: Option on a Mac, Alt elsewhere.
+func (s KeyScopeDomain) pageKeysHint() KeyHintVo {
+	if s.macOptionKeys {
+		return KeyHintVo{"opt+1-3", "pages"}
+	}
+	return KeyHintVo{"alt+1-3", "pages"}
+}
 
 // IsLeaveKey is true for ctrl+g and ctrl+] in every encoding Bubble Tea decodes them from (the plain control byte, the
 // kitty keyboard protocol and modifyOtherKeys), ignoring the lock modifiers.
@@ -69,7 +98,11 @@ func (KeyScopeDomain) IsLeaveKey(key tea.KeyPressMsg) bool {
 // Resolve maps the focus and the key to its target.
 func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo {
 	text := key.String()
-	if page, isPageKey := pageKeys[text]; isPageKey && focus != FocusAway {
+	page, isPageKey := pageKeys[text]
+	if !isPageKey && s.macOptionKeys {
+		page, isPageKey = macOptionPageKeys[text]
+	}
+	if isPageKey && focus != FocusAway {
 		return KeyTargetVo{Kind: TargetPage, Page: page}
 	}
 	action, isGlobal := globalKeys[text]

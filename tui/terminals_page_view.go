@@ -108,7 +108,7 @@ func (p *TerminalsPage) areaLines(width, height int) []string {
 		if index >= height {
 			break
 		}
-		lines[index] = fit(" "+row, width)
+		lines[index] = fit(strings.Repeat(" ", shellAreaLeftMargin)+row, width)
 	}
 	return lines
 }

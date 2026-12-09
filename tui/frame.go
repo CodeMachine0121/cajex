@@ -9,6 +9,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -18,6 +19,8 @@ const (
 	defaultProgram = "claude"
 	// chromeHeight is the top bar and the bottom line: everything of the window that is not the page.
 	chromeHeight = 2
+	// topBarHeight is the rows above the page.
+	topBarHeight = 1
 )
 
 // Messages handled by Model.Update. Pages talk upwards to the frame only through the last five.
@@ -123,6 +126,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleKey(msg)
 	case tea.PasteMsg:
 		return m, m.handlePaste(msg)
+	case tea.MouseClickMsg:
+		return m, m.handleClick(msg)
 	case tickMsg:
 		m.tickPending = false
 		return m, m.refresh()
@@ -168,6 +173,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion
+	if page, typesIntoTerminal := m.page().(ITextCursor); typesIntoTerminal && m.overlay == overlayNone && !m.away {
+		if position, shown := page.TextCursor(); shown {
+			view.Cursor = tea.NewCursor(position.Column, position.Row+topBarHeight)
+		}
+	}
 	return view
 }
 
@@ -310,6 +321,22 @@ func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 }
 
 // switchPage shows another page; an open overlay closes, typing ends (the agent keeps running).
+// handleClick switches to the page whose tab on the top bar was clicked, as alt+1-3 would.
+func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
+	if click.Button != tea.MouseLeft || click.Y != 0 || m.focus() == FocusAway {
+		return nil
+	}
+	column := ansi.StringWidth(m.topBarLead())
+	for index, page := range m.pages {
+		width := ansi.StringWidth(fmt.Sprintf(pageTabFormat, index+1, page.Title()))
+		if click.X >= column && click.X < column+width {
+			return m.switchPage(index, PageTargetVo{})
+		}
+		column += width + len(pageTabGap)
+	}
+	return nil
+}
+
 func (m *Model) switchPage(index int, target PageTargetVo) tea.Cmd {
 	if index < 0 || index >= len(m.pages) {
 		return nil

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -37,6 +38,7 @@ func runTui(args []string, stderr io.Writer) int {
 		Home:           home.Directory(),
 		ExecutablePath: executable,
 		MergeEnabled:   true,
+		MacOptionKeys:  runtime.GOOS == "darwin",
 	})
 	if _, err := tea.NewProgram(model).Run(); err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex tui: %v\n", err)

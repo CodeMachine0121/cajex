@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -95,6 +96,70 @@ func TestModel_Pages(t *testing.T) {
 	h.press("alt+1")
 	assert.Contains(t, h.screen(), "● r RUN")
 	assert.NotContains(t, h.screen(), "not available yet")
+}
+
+func TestModel_ClickingAPageTab(t *testing.T) {
+	click := func(h harness, column, row int, button tea.MouseButton) {
+		_, cmd := h.model.Update(tea.MouseClickMsg{X: column, Y: row, Button: button})
+		settle(h.model, cmd)
+	}
+	tabColumn := func(h harness, label string) int {
+		before, _, found := strings.Cut(h.topBar(), label)
+		require.True(t, found, h.topBar())
+		return ansi.StringWidth(before)
+	}
+	tests := []struct {
+		name     string
+		at       func(h harness) (int, int)
+		button   tea.MouseButton
+		expected string
+	}{
+		{"Clicking the first cell of a tab shows its page", func(h harness) (int, int) { return tabColumn(h, " 2 Terminals "), 0 }, tea.MouseLeft, " 2 Terminals "},
+		{"Clicking the last cell of a tab shows its page", func(h harness) (int, int) {
+			return tabColumn(h, " 3 Review ") + ansi.StringWidth(" 3 Review ") - 1, 0
+		}, tea.MouseLeft, " 3 Review "},
+		{"Clicking the gap between tabs does nothing", func(h harness) (int, int) {
+			return tabColumn(h, " 2 Terminals ") - 1, 0
+		}, tea.MouseLeft, " 1 Agents "},
+		{"Clicking the project name does nothing", func(h harness) (int, int) { return tabColumn(h, "alpha"), 0 }, tea.MouseLeft, " 1 Agents "},
+		{"Clicking below the top bar does nothing", func(h harness) (int, int) { return tabColumn(h, " 2 Terminals "), 1 }, tea.MouseLeft, " 1 Agents "},
+		{"A right click does nothing", func(h harness) (int, int) { return tabColumn(h, " 2 Terminals "), 0 }, tea.MouseRight, " 1 Agents "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.show(alphaWith(liveAgent("r", "", 1)))
+			column, row := tt.at(h)
+
+			click(h, column, row, tt.button)
+
+			assert.Contains(t, h.raw(), lipglossOnAmber(tt.expected))
+		})
+	}
+	t.Run("Clicking a tab while typing into an agent shows its page", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWith(liveAgent("r", "", 1)))
+		h.press("enter")
+
+		click(h, tabColumn(h, " 2 Terminals "), 0, tea.MouseLeft)
+
+		assert.Contains(t, h.screen(), "No terminals")
+	})
+	t.Run("The window asks the terminal for mouse clicks", func(t *testing.T) {
+		h := newHarness(t)
+
+		assert.Equal(t, tea.MouseModeCellMotion, h.model.View().MouseMode)
+	})
+}
+
+func TestModel_PageKeysHintOnAMac(t *testing.T) {
+	h := newHarness(t, func(cfg *Config) { cfg.MacOptionKeys = true })
+	h.show(alphaWith(liveAgent("r", "", 1)))
+
+	assert.True(t, strings.HasSuffix(h.bottomLine(), "ctrl+k commands · opt+1-3 pages"), h.bottomLine())
+	h.press("?")
+	assert.Contains(t, h.screen(), "opt+1-3 pages")
+	assert.NotContains(t, h.screen(), "alt+1-3")
 }
 
 func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {

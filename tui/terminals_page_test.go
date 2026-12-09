@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func ctrl(letter rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: letter, Mod: tea.ModCtrl} }
@@ -646,4 +647,38 @@ func TestTerminalsPage_ChooserLearnsWorktreesThatArriveAfterItOpened(t *testing.
 
 	assert.Contains(t, h.screen(), "auth-worker     /alpha/.worktrees/w1")
 	assert.Contains(t, h.screen(), "▌project folder", "the highlight stays on the project folder")
+}
+
+func TestTerminalsPage_TextCursor(t *testing.T) {
+	tests := []struct {
+		name      string
+		output    string
+		keys      []string
+		wantShown bool
+	}{
+		{name: "Typing into the shell puts the cursor after its prompt", output: "\x1b[2;3H$ ok", wantShown: true},
+		{name: "No cursor after leaving typing", output: "\x1b[2;3H$ ok", keys: []string{"ctrl+g"}, wantShown: false},
+		{name: "No cursor when the shell hides its own", output: "$ ok\x1b[?25l", wantShown: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.runningStream("sh-1", tt.output)
+			h.listShells("p1", mainShell())
+			h.show(alphaWith())
+			h.press("alt+2")
+			require.Eventually(t, func() bool {
+				h.refreshShells()
+				return strings.Contains(h.screen(), "$ ok")
+			}, 5*time.Second, 20*time.Millisecond, h.screen())
+			h.press(tt.keys...)
+
+			position, shown := textCursor(h)
+
+			require.Equal(t, tt.wantShown, shown)
+			if tt.wantShown {
+				assert.Equal(t, cellAfter(h, "$ ok"), position)
+			}
+		})
+	}
 }

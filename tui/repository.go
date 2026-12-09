@@ -108,6 +108,13 @@ type IInputCapture interface {
 	CapturesInput() bool
 }
 
+// ITextCursor is implemented by a page that types into a terminal; while it does, the window's cursor sits where that
+// terminal's cursor is, so an input method composes text in place.
+type ITextCursor interface {
+	// TextCursor is the cell within the page, and false when no cursor should be shown.
+	TextCursor() (CursorPositionVo, bool)
+}
+
 // HintPolicyVo is how a page wants the global hints (ctrl+p projects · …) after its own on the bottom line.
 type HintPolicyVo int
 

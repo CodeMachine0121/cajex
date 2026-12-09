@@ -79,6 +79,16 @@ func (s *AgentScreenDomain) Resize(width, height int) {
 // Size is the emulator's size.
 func (s *AgentScreenDomain) Size() (int, int) { return s.emulator.Width(), s.emulator.Height() }
 
+// Cursor is where the agent left its text cursor on its screen, and whether the agent shows it there. The window puts
+// its own cursor on that cell while the Developer types, so an input method draws its composition where the agent
+// expects the text.
+func (s *AgentScreenDomain) Cursor() (CursorPositionVo, bool) {
+	position := s.emulator.CursorPosition()
+	width, height := s.Size()
+	inside := position.X >= 0 && position.X < width && position.Y >= 0 && position.Y < height
+	return CursorPositionVo{Column: position.X, Row: position.Y}, inside && !s.emulator.CursorHidden()
+}
+
 // SendKey encodes a typed key for the agent's current terminal modes (application cursor keys, …).
 func (s *AgentScreenDomain) SendKey(key tea.KeyPressMsg) {
 	s.emulator.SendKey(vt.KeyPressEvent(key))

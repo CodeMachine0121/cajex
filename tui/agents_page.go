@@ -369,6 +369,18 @@ func (p *AgentsPage) Typing() (string, bool) {
 	return p.typingID, true
 }
 
+// TextCursor is the cursor of the agent being typed into, placed inside its tile's border.
+func (p *AgentsPage) TextCursor() (CursorPositionVo, bool) {
+	stream := p.streams[p.typingID]
+	index := slices.IndexFunc(p.lastLayout.Tiles, func(tile TileVo) bool { return tile.AgentID == p.typingID })
+	if stream == nil || index < 0 {
+		return CursorPositionVo{}, false
+	}
+	position, shown := stream.screen.Cursor()
+	rect := p.lastLayout.Tiles[index].Rect
+	return CursorPositionVo{Column: rect.X + 1 + position.Column, Row: rect.Y + 1 + position.Row}, shown
+}
+
 func (p *AgentsPage) StopTyping() tea.Cmd {
 	p.endTyping()
 	return nil

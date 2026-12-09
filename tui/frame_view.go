@@ -16,6 +16,12 @@ const (
 )
 
 const (
+	// pageTabFormat is a page's tab on the top bar: its number and title; pageTabGap separates two tabs.
+	pageTabFormat = " %d %s "
+	pageTabGap    = " "
+)
+
+const (
 	paletteTitle   = "Cajex Everywhere"
 	paletteNoMatch = "No matching actions"
 )
@@ -47,26 +53,32 @@ func onBar(style lipgloss.Style, text string) string {
 	return style.Background(colourBar).Render(text)
 }
 
-func (m *Model) renderTopBar(width int) string {
-	left := onBar(styleAmberBold, " cajex") + onBar(styleText, "  ")
+// topBarLead is the top bar before the page tabs: the name, the current project and whether it is frozen.
+func (m *Model) topBarLead() string {
+	lead := onBar(styleAmberBold, " cajex") + onBar(styleText, "  ")
 	project, found := m.workspace.CurrentProject()
 	name := "no project"
 	if found {
 		name = project.DisplayName()
 	}
-	left += onBar(styleTextBold, name+" ▾")
+	lead += onBar(styleTextBold, name+" ▾")
 	if found && m.workspace.IsFrozen(project.ProjectID) {
-		left += onBar(styleCyan, " ‖ frozen")
+		lead += onBar(styleCyan, " ‖ frozen")
 	}
-	left += onBar(styleText, "    ")
+	return lead + onBar(styleText, "    ")
+}
+
+func (m *Model) renderTopBar(width int) string {
+	left := m.topBarLead()
+	project, found := m.workspace.CurrentProject()
 	for index, page := range m.pages {
-		label := fmt.Sprintf(" %d %s ", index+1, page.Title())
+		label := fmt.Sprintf(pageTabFormat, index+1, page.Title())
 		if index == m.current {
 			left += lipgloss.NewStyle().Foreground(colourOnAmber).Background(colourAmber).Bold(true).Render(label)
 		} else {
 			left += onBar(styleSecondary, label)
 		}
-		left += onBar(styleText, " ")
+		left += onBar(styleText, pageTabGap)
 	}
 
 	right := onBar(styleCyan, fmt.Sprintf("● daemon · %d running ", m.workspace.RunningCount()))
@@ -115,7 +127,7 @@ func (m *Model) renderBottomLine(width int) string {
 		if hints != "" {
 			withGlobals += styleMuted.Render(" · ")
 		}
-		withGlobals += renderHints(hintsGlobal, false)
+		withGlobals += renderHints(m.scope.GlobalHints(), false)
 		if m.hintPolicy() == HintsTruncate || ansi.StringWidth(line(withGlobals)) <= width {
 			hints = withGlobals
 		}
@@ -238,7 +250,7 @@ func (m *Model) renderKeyList(width int) []string {
 		lines = append(lines, " "+styleAmberBold.Render(hint.Key)+styleSecondary.Render(" "+hint.Label))
 	}
 	lines = append(lines, "", styleMuted.Render("EVERYWHERE"))
-	for _, hint := range hintsHelpGlobal {
+	for _, hint := range m.scope.HelpGlobalHints() {
 		lines = append(lines, " "+styleTextBold.Render(hint.Key)+styleSecondary.Render(" "+hint.Label))
 	}
 	return pane("Keys", lines, boxWidth, len(lines)+2, true)

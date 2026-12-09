@@ -92,3 +92,45 @@ func TestKeyScopeDomain_Resolve(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyScopeDomain_MacOptionKeys(t *testing.T) {
+	tests := []struct {
+		name          string
+		macOptionKeys bool
+		focus         FocusVo
+		key           tea.KeyPressMsg
+		expected      KeyTargetVo
+	}{
+		{"Option+1 (¡) switches page on a Mac", true, FocusNavigate, plain('¡'), KeyTargetVo{Kind: TargetPage, Page: 1}},
+		{"Option+2 (™) switches page on a Mac while typing", true, FocusTyping, plain('™'), KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"Option+3 (£) switches page on a Mac from a form", true, FocusForm, plain('£'), KeyTargetVo{Kind: TargetPage, Page: 3}},
+		{"Option+2 does nothing on a Mac while the Daemon is away", true, FocusAway, plain('™'), KeyTargetVo{}},
+		{"alt+2 still switches page on a Mac", true, FocusNavigate, chord('2', tea.ModAlt), KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"£ is typed into the agent elsewhere", false, FocusTyping, plain('£'), KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"¡ belongs to the page elsewhere", false, FocusNavigate, plain('¡'), KeyTargetVo{Kind: TargetPageKey}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, NewKeyScopeDomain(tt.macOptionKeys).Resolve(tt.focus, tt.key))
+		})
+	}
+}
+
+func TestKeyScopeDomain_PageKeysHint(t *testing.T) {
+	tests := []struct {
+		name          string
+		macOptionKeys bool
+		expected      KeyHintVo
+	}{
+		{"A Mac names the page keys after Option", true, KeyHintVo{"opt+1-3", "pages"}},
+		{"Windows and Linux name the page keys after Alt", false, KeyHintVo{"alt+1-3", "pages"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scope := NewKeyScopeDomain(tt.macOptionKeys)
+
+			assert.Contains(t, scope.GlobalHints(), tt.expected, "bottom line")
+			assert.Contains(t, scope.HelpGlobalHints(), tt.expected, "key list")
+		})
+	}
+}

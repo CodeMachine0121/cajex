@@ -24,6 +24,7 @@ type Config struct {
 	ChangeProxy     IChangeProxy       // optional override; nil uses the Daemon proxy
 	ShellProxy      IShellProxy        // optional override; nil builds the Connect proxy
 	UserHome        string             // shortened to ~ in the Terminals tab row; default the user's home folder
+	MacOptionKeys   bool               // true on macOS: Option+1-3 switch pages even when Option does not send Meta
 }
 
 // New builds the window model, filling defaults and any proxy the host did not inject.
@@ -61,5 +62,5 @@ func New(cfg Config) *Model {
 	}
 	workspace := NewWorkspaceDomain()
 	pages := []IPage{NewAgentsPage(cfg, workspace), NewTerminalsPage(cfg, workspace), NewReviewPage(cfg.ChangeProxy, workspace)}
-	return &Model{cfg: cfg, workspace: workspace, palette: NewPaletteDomain(), pages: pages}
+	return &Model{cfg: cfg, workspace: workspace, palette: NewPaletteDomain(), pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
 }

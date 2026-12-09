@@ -10,8 +10,6 @@ type KeyHintVo struct {
 
 // The hints of every place, in the order the bottom line shows them.
 var (
-	hintsGlobal = []KeyHintVo{{"ctrl+p", "projects"}, {"ctrl+k", "commands"}, {"alt+1-3", "pages"}}
-
 	hintsTerminals      = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}}
 	hintsTerminalsEmpty = []KeyHintVo{{"ctrl+t", "new"}}
 	hintsPlaceChooser   = []KeyHintVo{{"enter", "open"}, {"↑↓", "choose"}, {"esc", "cancel"}}
@@ -21,8 +19,6 @@ var (
 	hintsPalette         = []KeyHintVo{{"enter", "run"}, {"esc", "close"}}
 	hintsForm            = []KeyHintVo{{"tab", "next field"}, {"enter", "submit"}, {"esc", "cancel"}}
 	hintsClose           = []KeyHintVo{{"esc", "close"}}
-
-	hintsHelpGlobal = []KeyHintVo{{"ctrl+k", "commands"}, {"ctrl+p", "projects"}, {"alt+1-3", "pages"}, {"?", "keys"}, {"q", "quit"}}
 )
 
 // typingHint is the bottom line while every key goes to an agent.

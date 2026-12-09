@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -1090,4 +1091,82 @@ func TestPumpOutput(t *testing.T) {
 		_, open := <-channel
 		assert.False(t, open)
 	})
+}
+
+// textCursor is where the window puts the terminal's cursor, and false when it hides it.
+func textCursor(h harness) ([2]int, bool) {
+	cursor := h.model.View().Cursor
+	if cursor == nil {
+		return [2]int{}, false
+	}
+	return [2]int{cursor.X, cursor.Y}, true
+}
+
+// cellAfter is the window cell right after the first appearance of text: column and row.
+func cellAfter(h harness, text string) [2]int {
+	for row, line := range h.lines() {
+		if before, _, found := strings.Cut(line, text); found {
+			return [2]int{ansi.StringWidth(before) + ansi.StringWidth(text), row}
+		}
+	}
+	h.t.Fatalf("%q is not on the screen:\n%s", text, h.screen())
+	return [2]int{}
+}
+
+func TestAgentsPage_TextCursor(t *testing.T) {
+	tests := []struct {
+		name      string
+		snapshot  WorkspaceSnapshotDto
+		agentID   string
+		output    string
+		keys      []string
+		wantShown bool
+		wantAfter string
+	}{
+		{
+			name:     "Typing puts the cursor where the agent left it, so an input method composes in place",
+			snapshot: team(), agentID: "r", output: "\x1b[3;5Hab", keys: []string{"enter"},
+			wantShown: true, wantAfter: "ab",
+		},
+		{
+			name:     "Wide characters move the cursor two cells each",
+			snapshot: team(), agentID: "r", output: "\x1b[2;1H❯ 幫我", keys: []string{"enter"},
+			wantShown: true, wantAfter: "❯ 幫我",
+		},
+		{
+			name:     "The cursor follows the agent into a tile that is not the first",
+			snapshot: team("x"), agentID: "x", output: "\x1b[4;2Hxy", keys: []string{"right", "enter"},
+			wantShown: true, wantAfter: "xy",
+		},
+		{
+			name:     "No cursor while navigating",
+			snapshot: team(), agentID: "r", output: "ab",
+			wantShown: false,
+		},
+		{
+			name:     "No cursor after leaving typing",
+			snapshot: team(), agentID: "r", output: "ab", keys: []string{"enter", "ctrl+g"},
+			wantShown: false,
+		},
+		{
+			name:     "No cursor when the agent hides its own",
+			snapshot: team(), agentID: "r", output: "ab\x1b[?25l", keys: []string{"enter"},
+			wantShown: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.expectStream(tt.agentID, tt.output)
+			h.show(tt.snapshot)
+			h.press(tt.keys...)
+
+			position, shown := textCursor(h)
+
+			require.Equal(t, tt.wantShown, shown)
+			if tt.wantShown {
+				assert.Equal(t, cellAfter(h, tt.wantAfter), position)
+			}
+		})
+	}
 }

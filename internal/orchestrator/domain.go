@@ -372,7 +372,8 @@ type claudeHookGroup struct {
 }
 
 type claudeSettings struct {
-	Hooks map[string][]claudeHookGroup `json:"hooks"`
+	Hooks                   map[string][]claudeHookGroup `json:"hooks"`
+	PromptSuggestionEnabled bool                         `json:"promptSuggestionEnabled"`
 }
 
 // ClaudeLaunchFilesDomain is the set-up Claude Code is given: the bridge to load and the turn reminders.
@@ -399,12 +400,12 @@ func (c ClaudeLaunchFilesDomain) McpConfig() []byte {
 }
 
 // Settings is the content of the file named by --settings: unread messages are shown when a turn begins and when the
-// agent is about to stop.
+// agent is about to stop, and the prompt stays empty instead of suggesting what to type next.
 func (c ClaudeLaunchFilesDomain) Settings() []byte {
 	hook := []claudeHookGroup{{Hooks: []claudeHookCommand{{
 		Type: "command", Command: "'" + strings.ReplaceAll(c.programPath, "'", `'\''`) + "' inbox --hook",
 	}}}}
-	content, _ := json.Marshal(claudeSettings{Hooks: map[string][]claudeHookGroup{"UserPromptSubmit": hook, "Stop": hook}})
+	content, _ := json.Marshal(claudeSettings{Hooks: map[string][]claudeHookGroup{"UserPromptSubmit": hook, "Stop": hook}, PromptSuggestionEnabled: false})
 	return content
 }
 

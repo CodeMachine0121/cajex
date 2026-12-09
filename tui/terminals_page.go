@@ -15,6 +15,7 @@ const (
 	// The shell area sits under the tab row, its underline row and one blank row, with one column of margin each side.
 	shellAreaTopRows     = 3
 	shellAreaMarginTotal = 2
+	shellAreaLeftMargin  = 1
 )
 
 // Messages of the Terminals page.
@@ -362,6 +363,16 @@ func (p *TerminalsPage) endTyping() {
 }
 
 func (p *TerminalsPage) Typing() (string, bool) { return p.typingShellName() }
+
+// TextCursor is the cursor of the shell being typed into, placed where its screen is drawn below the tab row.
+func (p *TerminalsPage) TextCursor() (CursorPositionVo, bool) {
+	stream := p.streams[p.typingID]
+	if stream == nil || p.chooser != nil {
+		return CursorPositionVo{}, false
+	}
+	position, shown := stream.screen.Cursor()
+	return CursorPositionVo{Column: shellAreaLeftMargin + position.Column, Row: shellAreaTopRows + position.Row}, shown
+}
 
 func (p *TerminalsPage) StopTyping() tea.Cmd {
 	p.endTyping()

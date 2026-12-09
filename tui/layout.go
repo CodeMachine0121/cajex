@@ -16,6 +16,9 @@ const (
 // RectVo is a rectangle of terminal cells.
 type RectVo struct{ X, Y, Width, Height int }
 
+// CursorPositionVo is a cell, counted from the top left corner of whatever it lies in.
+type CursorPositionVo struct{ Column, Row int }
+
 // GapTo is the distance from this rectangle to the candidate in a direction, and whether the candidate lies wholly in
 // that direction.
 func (r RectVo) GapTo(candidate RectVo, direction DirectionVo) (int, bool) {

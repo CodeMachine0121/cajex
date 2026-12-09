@@ -375,15 +375,25 @@ func TestClaudeLaunchFilesDomain(t *testing.T) {
 	t.Run("unread messages are shown when a turn begins and when the agent is about to stop", func(t *testing.T) {
 		files := NewClaudeLaunchFilesDomain("/opt/cajex", "token-1", "/home/.cajex")
 
-		var settings map[string]map[string][]map[string][]map[string]string
+		var settings struct {
+			Hooks map[string][]map[string][]map[string]string `json:"hooks"`
+		}
 		require.NoError(t, json.Unmarshal(files.Settings(), &settings))
 
 		for _, event := range []string{"UserPromptSubmit", "Stop"} {
-			require.Len(t, settings["hooks"][event], 1, event)
-			hook := settings["hooks"][event][0]["hooks"][0]
+			require.Len(t, settings.Hooks[event], 1, event)
+			hook := settings.Hooks[event][0]["hooks"][0]
 			assert.Equal(t, "command", hook["type"])
 			assert.Equal(t, "'/opt/cajex' inbox --hook", hook["command"])
 		}
+	})
+	t.Run("the prompt suggests nothing, so the Developer types into an empty prompt", func(t *testing.T) {
+		files := NewClaudeLaunchFilesDomain("/opt/cajex", "token-1", "/home/.cajex")
+
+		var settings map[string]any
+		require.NoError(t, json.Unmarshal(files.Settings(), &settings))
+
+		assert.Equal(t, false, settings["promptSuggestionEnabled"])
 	})
 	t.Run("a program path with a quote is still one shell word", func(t *testing.T) {
 		files := NewClaudeLaunchFilesDomain("/opt/it's here/cajex", "token-1", "/h")
