@@ -52,7 +52,6 @@ type (
 		newVersion []DiffLineDto
 		// document is built where the answer was read, off the update loop; nil when there are no lines to show.
 		document *FileDocumentDomain
-		mouse    MouseSelectionDomain
 		// unchanged says the answer equals the one on screen, so nothing is swapped.
 		unchanged bool
 		err       error

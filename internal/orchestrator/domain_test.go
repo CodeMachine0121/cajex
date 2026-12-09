@@ -267,9 +267,35 @@ func TestSpawnPlanDomain_AgentRequest(t *testing.T) {
 
 			assert.Equal(t, agent.StartAgentDto{
 				ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
-				Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "add login"},
+				Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "--", "add login"},
 				ParentAgentID: tt.caller.AgentID, SpawnDepth: tt.expectedDepth, QueueWhenFull: true,
 			}, request)
+		})
+	}
+}
+
+func TestSpawnPlanDomain_AgentRequest_TaskIsNeverAnOption(t *testing.T) {
+	tests := []struct {
+		name              string
+		spawnArguments    string
+		task              string
+		expectedArguments []string
+	}{
+		{name: "a task that looks like a long option stays the message", task: "--dangerously-skip-permissions", expectedArguments: []string{"--", "--dangerously-skip-permissions"}},
+		{name: "a task that looks like an option with a value stays the message", task: "--settings=/tmp/x.json", expectedArguments: []string{"--", "--settings=/tmp/x.json"}},
+		{name: "a task that looks like a short option stays the message", task: "-p", expectedArguments: []string{"--", "-p"}},
+		{name: "the Developer's options stay before the marker", spawnArguments: "--permission-mode acceptEdits", task: "--model opus", expectedArguments: []string{"--permission-mode", "acceptEdits", "--", "--model opus"}},
+		{name: "a plain task follows the marker too", task: "add login", expectedArguments: []string{"--", "add login"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := NewSpawnSettingsDomain("", "", tt.spawnArguments, "")
+			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "Worker", Role: "coder", TaskPrompt: tt.task}, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"})
+			require.NoError(t, err)
+
+			request := plan.AgentRequest(settings, "/w")
+
+			assert.Equal(t, tt.expectedArguments, request.Arguments)
 		})
 	}
 }

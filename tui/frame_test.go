@@ -623,6 +623,7 @@ func TestModel_Merge(t *testing.T) {
 		{name: "A successful merge reports it", focus: true, result: MergeResultDto{Succeeded: true, Message: "merged into main"}, expected: "merge wt-1 succeeded: merged into main"},
 		{name: "A failed merge shows the reason", focus: true, result: MergeResultDto{Message: "conflict in a.txt"}, expected: "merge wt-1 failed: conflict in a.txt"},
 		{name: "A merge that could not run shows the error", focus: true, err: errors.New("no such file"), expected: "merge wt-1 failed: no such file"},
+		{name: "A conflicting file name cannot write to the clipboard", focus: true, result: MergeResultDto{Message: "conflict in x\x1b]52;c;aGk=\a.txt"}, expected: "merge wt-1 failed: conflict in x.txt"},
 		{name: "A disabled merge says so", focus: true, adjust: func(c *Config) { c.MergeEnabled = false }, expected: "merge is not available yet"},
 		{name: "An agent without a worktree has nothing to merge", focus: false, expected: "select a worktree first"},
 	}
@@ -642,6 +643,33 @@ func TestModel_Merge(t *testing.T) {
 			merge(h)
 
 			assert.Contains(t, h.bottomLine(), tt.expected)
+			assert.NotContains(t, h.raw(), "\x1b]52", "no clipboard write reaches the terminal")
+		})
+	}
+}
+
+func TestStatusVo_Render(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   statusVo
+		expected string
+	}{
+		{name: "A success is ticked", status: statusVo{text: "merged", level: levelSuccess}, expected: "✓ merged"},
+		{name: "An error is crossed", status: statusVo{text: "failed", level: levelError}, expected: "✗ failed"},
+		{name: "A warning is shown as it is", status: statusVo{text: "wait", level: levelWarning}, expected: "wait"},
+		{name: "A clipboard write (OSC 52) is dropped", status: statusVo{text: "conflict in x\x1b]52;c;aGk=\a.txt", level: levelError}, expected: "✗ conflict in x.txt"},
+		{name: "Cursor and erase sequences are dropped", status: statusVo{text: "\x1b[2K\x1b[1Aboom", level: levelError}, expected: "✗ boom"},
+		{name: "Line breaks and carriage returns keep the status on one line", status: statusVo{text: "a\nb\rc", level: levelWarning}, expected: "a bc"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rendered := tt.status.render()
+
+			assert.Equal(t, tt.expected, ansi.Strip(rendered))
+			assert.NotContains(t, rendered, "\x1b]")
+			assert.NotContains(t, rendered, "\a")
+			assert.NotContains(t, rendered, "\r")
+			assert.NotContains(t, rendered, "\n")
 		})
 	}
 }

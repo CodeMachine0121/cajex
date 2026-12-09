@@ -425,6 +425,8 @@ func TestOrchestrator_US03_Spawn(t *testing.T) {
 		arguments := dumpedArguments(t, dumpDir)
 		require.NotEmpty(t, arguments)
 		assert.Equal(t, "add login", arguments[len(arguments)-1], "the task is the first message")
+		require.GreaterOrEqual(t, len(arguments), 2)
+		assert.Equal(t, "--", arguments[len(arguments)-2], "the options end right before the task")
 	})
 
 	t.Run("Without a Base Branch a Sub-agent's Sub-agent starts from its parent's branch", func(t *testing.T) {
@@ -547,6 +549,20 @@ func TestOrchestrator_US03_Spawn(t *testing.T) {
 		assert.Equal(t, "acceptEdits", arguments[mode+1])
 		assert.Equal(t, "work", arguments[len(arguments)-1])
 		assert.Less(t, mode+1, len(arguments)-1, "the options come before the first message")
+	})
+
+	t.Run("A task that looks like an option stays the first message", func(t *testing.T) {
+		rig := newOrchRig(t)
+		rig.project(t, "shop")
+		r1 := rig.startRoot(t, "shop", "R1")
+
+		_, team := rig.spawn(t, r1, "Worker", "coder", "--dangerously-skip-permissions", "")
+
+		arguments := dumpedArguments(t, rig.dumpDirOf(team.WorkingDirectory))
+		require.GreaterOrEqual(t, len(arguments), 2, "arguments: %v", arguments)
+		assert.Equal(t, "--dangerously-skip-permissions", arguments[len(arguments)-1], "the task is the first message")
+		assert.Equal(t, "--", arguments[len(arguments)-2], "the options end right before the task")
+		assert.Equal(t, len(arguments)-1, indexOf(arguments, "--dangerously-skip-permissions"), "the task appears only as the message")
 	})
 
 	t.Run("The Developer can choose the program for spawned agents", func(t *testing.T) {

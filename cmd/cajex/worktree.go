@@ -16,6 +16,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const worktreeUsage = `usage: cajex worktree <create|list|remove|merge|diff> [flags]
@@ -172,8 +173,9 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 		callErr = err
 		if err == nil && response.Msg.GetOutcome() == worktreev1.MergeOutcome_MERGE_OUTCOME_CONFLICT {
 			_, _ = fmt.Fprintln(stdout, "conflict: nothing was merged")
+			var sanitizer terminaltext.TerminalTextSanitizer // file names come from git and may hold terminal sequences
 			for _, conflicting := range response.Msg.GetConflictingPaths() {
-				_, _ = fmt.Fprintln(stdout, conflicting)
+				_, _ = fmt.Fprintln(stdout, sanitizer.SanitizeLine(conflicting))
 			}
 			return 1
 		}

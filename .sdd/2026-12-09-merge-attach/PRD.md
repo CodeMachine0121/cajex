@@ -389,7 +389,7 @@ Scenario: One terminal detaching leaves the other attached
 
 - `cajex worktree merge <id> [--message <text>] [--remove] [--home <folder>]`:
   success → `merged <id> into <base> as <change>` (+ `removed <id>`), exit 0; conflict → `conflict: nothing was merged`
-  then one conflicting file per line, exit 1; refusal → `cajex worktree: <reason>`, exit 1; usage error exit 2.
+  then one conflicting file per line (control characters and escape sequences removed), exit 1; refusal → `cajex worktree: <reason>`, exit 1; usage error exit 2.
 - `cajex worktree diff <id> [--home <folder>]`: one line per file `<added>\t<removed>\t<file>`, then
   `<n> file(s) changed, <a> insertions(+), <d> deletions(-)`; exit 0.
 - `cajex attach <agent> [--home <folder>]`: closing notes printed on the error output on their own line:

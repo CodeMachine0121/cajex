@@ -28,6 +28,7 @@ const (
 	BridgeName = "cajex-orchestrator"
 
 	defaultSpawnProgram     = "claude"
+	endOfOptions            = "--" // everything after it reaches the program as a positional argument
 	tokenVersion            = "v1"
 	tokenParts              = 3
 	minimumSecretBytes      = 32
@@ -275,7 +276,8 @@ func (p SpawnPlanDomain) WorktreeRequest(repositoryPath, callerBranch string) wo
 }
 
 // AgentRequest is the Sub-agent to start in its folder: the spawn program with the Developer's options, then the
-// task as first message, one level deeper than the caller.
+// end-of-options marker and the task as first message, one level deeper than the caller. The marker keeps a task that
+// starts with "-" a message, so a task can never pass options (more privilege) to the program.
 func (p SpawnPlanDomain) AgentRequest(settings SpawnSettingsDomain, workingDirectory string) agent.StartAgentDto {
 	return agent.StartAgentDto{
 		ProjectID:        p.caller.ProjectID,
@@ -283,7 +285,7 @@ func (p SpawnPlanDomain) AgentRequest(settings SpawnSettingsDomain, workingDirec
 		Role:             string(p.role),
 		WorkingDirectory: workingDirectory,
 		Command:          settings.Program(),
-		Arguments:        append(settings.Arguments(), p.task),
+		Arguments:        append(settings.Arguments(), endOfOptions, p.task),
 		ParentAgentID:    p.caller.AgentID,
 		SpawnDepth:       p.caller.SpawnDepth + 1,
 		QueueWhenFull:    true,

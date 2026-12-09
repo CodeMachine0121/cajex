@@ -241,14 +241,25 @@ func TestRunWorktree_MergeAndDiffAgainstDaemon(t *testing.T) {
 		assert.Empty(t, out)
 		assert.Equal(t, "cajex worktree: nothing to merge\n", errOut)
 	})
-	t.Run("merge lists the conflicting files and exits unsuccessfully", func(t *testing.T) {
-		identifier, folder := newWorktree(t, "Clash")
-		save(t, folder, "shared.txt", "theirs\n")
-		save(t, repository, "shared.txt", "mine\n")
+	conflicts := []struct {
+		name         string
+		owner        string
+		fileName     string
+		expectedLine string
+	}{
+		{name: "merge lists the conflicting files and exits unsuccessfully", owner: "Clash", fileName: "shared.txt", expectedLine: "shared.txt"},
+		{name: "merge lists a conflicting file without the terminal sequences in its name", owner: "Escape", fileName: "x\x1b]52;c;aGk=\a.txt", expectedLine: "x.txt"},
+	}
+	for _, tt := range conflicts {
+		t.Run(tt.name, func(t *testing.T) {
+			identifier, folder := newWorktree(t, tt.owner)
+			save(t, folder, tt.fileName, "theirs\n")
+			save(t, repository, tt.fileName, "mine\n")
 
-		code, out, _ := run("merge", identifier)
+			code, out, _ := run("merge", identifier)
 
-		assert.Equal(t, 1, code)
-		assert.Equal(t, "conflict: nothing was merged\nshared.txt\n", out)
-	})
+			assert.Equal(t, 1, code)
+			assert.Equal(t, "conflict: nothing was merged\n"+tt.expectedLine+"\n", out)
+		})
+	}
 }

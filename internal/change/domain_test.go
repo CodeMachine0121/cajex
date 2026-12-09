@@ -812,6 +812,25 @@ func fieldRow(row, variant, fields int, changed func(field int) bool) string {
 }
 
 func TestFileDiffDomain_Sections_OneBudgetBoundsTheWholeFile(t *testing.T) {
+	// The probe hunk changes two words of one line of 999 tokens (500 words and their commas), so aligning it costs
+	// 999 × 999 comparisons: more than any filler leaves over (its costliest comparison is 979 × 979) and far less than a
+	// fresh budget. With budget left both words are marked on their own; once the file's budget is spent the line is only
+	// trimmed to its common start and end, so one range spans both words.
+	probeWords := func(first, second string) string {
+		words := make([]string, 0, 500)
+		for index := 0; index < 500; index++ {
+			words = append(words, fmt.Sprintf("w%d", index))
+		}
+		words[240], words[260] = first, second
+		return strings.Join(words, ",")
+	}
+	probe := DiffHunkDto{OldStart: 1, OldCount: 1, NewStart: 1, NewCount: 1, Lines: hunkLines("-"+probeWords("old", "old"), "+"+probeWords("new", "new"))}
+	exactProbe := NewFileDiffDomain([]DiffHunkDto{probe}, false).Sections()[0].Lines
+	require.Len(t, exactProbe[0].ChangedWords, 2, "alone, the probe is aligned exactly")
+	cheapProbe := []DiffLineDto{
+		{Kind: LineKindRemoved, OldNumber: 1, Text: exactProbe[0].Text, ChangedWords: []WordRangeDto{{exactProbe[0].ChangedWords[0].Start, exactProbe[0].ChangedWords[1].End}}},
+		{Kind: LineKindAdded, NewNumber: 1, Text: exactProbe[1].Text, ChangedWords: []WordRangeDto{{exactProbe[1].ChangedWords[0].Start, exactProbe[1].ChangedWords[1].End}}},
+	}
 	tests := []struct {
 		name    string
 		hunks   int
@@ -836,14 +855,12 @@ func TestFileDiffDomain_Sections_OneBudgetBoundsTheWholeFile(t *testing.T) {
 				}
 				hunks = append(hunks, DiffHunkDto{OldStart: 1, OldCount: tt.rows, NewStart: 1, NewCount: tt.rows, Lines: hunkLines(raw...)})
 			}
-			diff := NewFileDiffDomain(hunks, false)
+			hunks = append(hunks, probe)
 
-			started := time.Now()
-			sections := diff.Sections()
-			elapsed := time.Since(started)
+			sections := NewFileDiffDomain(hunks, false).Sections()
 
-			assert.Less(t, elapsed, time.Second)
-			assert.Len(t, sections, tt.hunks)
+			require.Len(t, sections, tt.hunks+1)
+			assert.Equal(t, cheapProbe, sections[tt.hunks].Lines, "the earlier hunks spent the file's budget, so the last one is only trimmed")
 		})
 	}
 }

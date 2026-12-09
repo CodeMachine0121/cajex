@@ -158,6 +158,11 @@ Scenario: The Developer's extra start options reach spawned Claude Code agents
   When "R1" spawns "Worker"
   Then the Sub-agent's program receives "--permission-mode" and "acceptEdits" before its first message
 
+Scenario: A task that looks like an option stays the first message
+  When "R1" spawns "Worker" with task "--dangerously-skip-permissions"
+  Then the Sub-agent's program receives the end-of-options marker "--" right before "--dangerously-skip-permissions"
+  And "--dangerously-skip-permissions" is its first message, never an option
+
 Scenario: The Developer can choose the program for spawned agents
   Given the Developer started the Daemon with spawn program "/tmp/fake-agent"
   When "R1" spawns "Worker"
@@ -310,7 +315,9 @@ Scenario: A command-line refusal ends unsuccessfully
     with Spawn Depth = caller's + 1 and Parent Agent = caller. If the Sub-agent cannot start, the new Worktree is
     removed again.
   - Spawned agents run the spawn program (default Claude Code) with: the
-    bridge set-up (Claude Code only), then the Developer's extra spawn options, then the task as first message.
+    bridge set-up (Claude Code only), then the Developer's extra spawn options, then the end-of-options marker `--`,
+    then the task as first message. The marker means a task can never pass options (and so more privilege, such as
+    `--dangerously-skip-permissions` or `--settings=<file>`) to the Sub-agent's program.
   - Inbox: unread messages for the reading agent within its project, oldest first; reading marks them read atomically.
   - Result Report: addressed to the Parent Agent, kind "result report", text includes the summary, the branch and the
     change counts (files changed, lines added, lines removed) of the Sub-agent's Worktree against the point where its
@@ -330,7 +337,8 @@ Scenario: A command-line refusal ends unsuccessfully
 ## 6. Non-Functional Requirements
 
 - **Security:** project isolation is enforced by the Daemon from the Agent Token alone; the token secret and the
-  per-agent set-up files are readable by the owner only; tokens are compared in constant time.
+  per-agent set-up files are readable by the owner only; tokens are compared in constant time; a task prompt always
+  reaches the spawned program as a positional argument after `--`, so a Sub-agent cannot raise its own privilege.
 - **Performance:** a spawn finishes well under 2 seconds on a small repository; reading an Inbox under 50 ms.
 
 ---

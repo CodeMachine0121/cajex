@@ -452,6 +452,9 @@ Scenario: Other keys still reach the agent
   - An agent's screen stream breaks while it still runs → the window reconnects to it on the next refresh.
   - The current project is removed → the first project becomes current.
   - A refused action (Daemon's reason) → `✗ <reason>` in rose on the bottom line for 5 s.
+  - Feedback messages are shown as plain text on one line: control characters and escape sequences in them (for
+    example a conflicting file name from git, or an error text from the Daemon, carrying a clipboard write) are
+    removed, so feedback can never act on the Developer's terminal.
 
 ---
 

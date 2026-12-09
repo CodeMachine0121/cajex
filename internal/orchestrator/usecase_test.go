@@ -95,7 +95,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 	expectedStart := func(parent string, depth int) agent.StartAgentDto {
 		return agent.StartAgentDto{
 			ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
-			Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "add login"},
+			Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "--", "add login"},
 			ParentAgentID: parent, SpawnDepth: depth, QueueWhenFull: true,
 		}
 	}

@@ -299,7 +299,9 @@ State: `screens map[agentID]*AgentScreenDomain`, per-agent stream (`cancel`, `ge
   focus / zoom / swaps / typing. `closed` and `seenLive` are keyed by agent id and kept for the window's lifetime, so a
   closed finished tile stays closed after switching away and back (PRD §4, BRIEF Assumption 1).
 - **Names are inert:** every agent and project name drawn anywhere (tile titles, strip cards, switcher, top bar,
-  messages header, status lines) goes through `TerminalTextSanitizer.SanitizeLine` first.
+  messages header, status lines) goes through `TerminalTextSanitizer.SanitizeLine` first. The feedback message itself
+  is sanitized once in `statusVo.render`, so every status (merge results with git file names, Daemon error texts)
+  is inert whatever built it.
 - **Streams:** one per shown-or-stripped agent (same pump / coalescing / generation pattern as the old preview, keyed by
   agent id: `screenOutputMsg{agentID, generation, data}`, `screenEndedMsg{agentID, generation}`). A live agent whose
   stream ended is reconnected on the next snapshot; an exited one is not (its replay already arrived).

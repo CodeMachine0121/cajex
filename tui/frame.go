@@ -61,14 +61,17 @@ type statusVo struct {
 	level statusLevel
 }
 
+// render paints the status as one line. The text can carry file names from git and error text from the Daemon, so
+// everything a terminal would act on (clipboard writes, cursor moves, line breaks) is removed first.
 func (s statusVo) render() string {
+	text := sanitizer.SanitizeLine(s.text)
 	switch s.level {
 	case levelSuccess:
-		return styleEmerald.Render("✓ " + s.text)
+		return styleEmerald.Render("✓ " + text)
 	case levelError:
-		return styleRose.Render("✗ " + s.text)
+		return styleRose.Render("✗ " + text)
 	default:
-		return styleAmber.Render(s.text)
+		return styleAmber.Render(text)
 	}
 }
 
