@@ -2,7 +2,11 @@
 // and serves spawning, listing, messaging and result reporting to agents that present their token.
 package orchestrator
 
-import "time"
+import (
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/worktree"
+)
 
 // Message is the stored record of one message between two agents of a project.
 type Message struct {
@@ -45,7 +49,8 @@ func (m Message) ToProjectMessageDto(recipientName string) ProjectMessageDto {
 	}
 }
 
-// AgentWorktree is the stored link between a spawned agent and the worktree it works in.
+// AgentWorktree is the stored link between a spawned agent and the worktree it works in. Several agents may link to
+// the same worktree when they share it; an agent spawned into the project folder has no link.
 type AgentWorktree struct {
 	AgentID      string `gorm:"primaryKey"`
 	ProjectID    string `gorm:"index"`
@@ -54,4 +59,9 @@ type AgentWorktree struct {
 	BaseBranch   string
 	CheckoutPath string
 	CreatedAt    time.Time
+}
+
+// ToWorktreeDto is the linked worktree as the worktree feature describes it.
+func (a AgentWorktree) ToWorktreeDto() worktree.WorktreeDto {
+	return worktree.WorktreeDto{WorktreeID: a.WorktreeID, Branch: a.Branch, BaseBranch: a.BaseBranch, CheckoutPath: a.CheckoutPath}
 }

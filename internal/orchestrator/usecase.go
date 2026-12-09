@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
@@ -40,8 +42,9 @@ func (u *OrchestratorUseCase) Authenticate(raw string) (AgentTokenClaimsVo, erro
 	return u.key.Verify(raw, u.clock())
 }
 
-// SpawnAgent cuts a worktree in the caller's project and starts a Sub-agent in it. Nothing is left behind when
-// any step fails.
+// SpawnAgent starts a Sub-agent in the caller's project, in the workspace the caller chose: a worktree cut for it, the
+// worktree of another agent of the project, or the project folder. Nothing is left behind when any step fails, and
+// only a worktree this spawn cut is ever removed again.
 func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenClaimsVo, dto SpawnAgentDto) (TeamAgentDto, error) {
 	if err := u.depth.Check(claims.SpawnDepth); err != nil {
 		return TeamAgentDto{}, err
@@ -60,34 +63,79 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	if u.agents.IsProjectFrozen(project.ProjectID) {
 		return TeamAgentDto{}, agent.ErrProjectFrozen
 	}
-	callerBranch := ""
-	callerLink, err := u.links.FindByAgentID(ctx, claims.AgentID)
-	switch {
-	case err == nil:
-		callerBranch = callerLink.Branch
-	case !errors.Is(err, ErrAgentWorktreeNotFound):
-		return TeamAgentDto{}, err
+
+	// place stays empty for the project folder; cut is true only for a worktree made by this spawn.
+	place, cut := worktree.WorktreeDto{}, false
+	switch plan.Workspace() {
+	case AgentWorkspaceNewWorktree:
+		callerBranch := ""
+		callerLink, err := u.links.FindByAgentID(ctx, claims.AgentID)
+		switch {
+		case err == nil:
+			callerBranch = callerLink.Branch
+		case !errors.Is(err, ErrAgentWorktreeNotFound):
+			return TeamAgentDto{}, err
+		}
+		if place, err = u.worktrees.Create(ctx, plan.WorktreeRequest(project.RootPath, callerBranch)); err != nil {
+			return TeamAgentDto{}, err
+		}
+		cut = true
+	case AgentWorkspaceSharedWorktree:
+		target, err := u.agents.Get(ctx, plan.ShareWithAgentID())
+		if err != nil {
+			return TeamAgentDto{}, err
+		}
+		if target.ProjectID != claims.ProjectID {
+			return TeamAgentDto{}, ErrAgentNotFound
+		}
+		targetLink, err := u.links.FindByAgentID(ctx, target.ID)
+		switch {
+		case err == nil:
+			place = targetLink.ToWorktreeDto()
+		case errors.Is(err, ErrAgentWorktreeNotFound):
+			// An agent the Developer started in a worktree folder has no link: find the worktree by its folder.
+			worktrees, err := u.worktrees.List(ctx, project.RootPath)
+			if err != nil {
+				return TeamAgentDto{}, err
+			}
+			index := slices.IndexFunc(worktrees, func(candidate worktree.WorktreeDto) bool {
+				return candidate.CheckoutPath != "" && filepath.Clean(candidate.CheckoutPath) == filepath.Clean(target.WorkingDirectory)
+			})
+			if index < 0 {
+				return TeamAgentDto{}, ErrNoWorktreeToShare
+			}
+			place = worktrees[index]
+		default:
+			return TeamAgentDto{}, err
+		}
+	}
+	directory := project.RootPath
+	if place.WorktreeID != "" {
+		directory = place.CheckoutPath
 	}
 
-	created, err := u.worktrees.Create(ctx, plan.WorktreeRequest(project.RootPath, callerBranch))
-	if err != nil {
-		return TeamAgentDto{}, err
-	}
 	// From here a caller that goes away must not leave a half-spawned agent behind.
 	cleanup := context.WithoutCancel(ctx)
-	started, err := u.agents.Start(ctx, plan.AgentRequest(u.settings, created.CheckoutPath))
+	removeCut := func() error {
+		if !cut {
+			return nil
+		}
+		return u.worktrees.Remove(cleanup, worktree.RemoveWorktreeDto{WorktreeID: place.WorktreeID, Force: true})
+	}
+	started, err := u.agents.Start(ctx, plan.AgentRequest(u.settings, directory))
 	if err != nil {
-		removeErr := u.worktrees.Remove(cleanup, worktree.RemoveWorktreeDto{WorktreeID: created.WorktreeID, Force: true})
-		return TeamAgentDto{}, errors.Join(err, removeErr)
+		return TeamAgentDto{}, errors.Join(err, removeCut())
+	}
+	if place.WorktreeID == "" {
+		return NewTeamMemberDomain(started, nil).ToDto(), nil
 	}
 	link := &AgentWorktree{
-		AgentID: started.ID, ProjectID: claims.ProjectID, WorktreeID: created.WorktreeID,
-		Branch: created.Branch, BaseBranch: created.BaseBranch, CheckoutPath: created.CheckoutPath, CreatedAt: u.clock(),
+		AgentID: started.ID, ProjectID: claims.ProjectID, WorktreeID: place.WorktreeID,
+		Branch: place.Branch, BaseBranch: place.BaseBranch, CheckoutPath: place.CheckoutPath, CreatedAt: u.clock(),
 	}
 	if err := u.links.Create(cleanup, link); err != nil {
 		_, stopErr := u.agents.Stop(cleanup, started.ID)
-		removeErr := u.worktrees.Remove(cleanup, worktree.RemoveWorktreeDto{WorktreeID: created.WorktreeID, Force: true})
-		return TeamAgentDto{}, errors.Join(err, stopErr, removeErr)
+		return TeamAgentDto{}, errors.Join(err, stopErr, removeCut())
 	}
 	return NewTeamMemberDomain(started, link).ToDto(), nil
 }
@@ -156,7 +204,8 @@ func (u *OrchestratorUseCase) ReadInbox(ctx context.Context, claims AgentTokenCl
 	return messages, nil
 }
 
-// ReportResult tells the caller's Parent Agent that the work is done, with the change counts of the caller's worktree.
+// ReportResult tells the caller's Parent Agent that the work is done, with the change counts of the caller's worktree:
+// zero for an agent in the project folder, and the whole worktree's counts for agents sharing one.
 func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentTokenClaimsVo, summary string) (ReportResultDto, error) {
 	caller, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
@@ -169,7 +218,8 @@ func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentToke
 	link, err := u.links.FindByAgentID(ctx, claims.AgentID)
 	switch {
 	case err == nil:
-		if stats, err = u.worktrees.DiffStats(ctx, link.WorktreeID); err != nil {
+		// A worktree removed or forgotten meanwhile (for instance by another agent sharing it) has nothing to count.
+		if stats, err = u.worktrees.DiffStats(ctx, link.WorktreeID); err != nil && !errors.Is(err, worktree.ErrWorktreeNotFound) {
 			return ReportResultDto{}, err
 		}
 	case errors.Is(err, ErrAgentWorktreeNotFound):

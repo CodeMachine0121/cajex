@@ -23,7 +23,8 @@
 | Spawn Depth | `spawn_depth` | Depth | Distance from the root agent (root = 0). Spawning is refused when the new depth would exceed the max spawn depth (default 2). | Archeology |
 | Agent Role | `role` | Role | Template of the agent's purpose: `architect`, `coder`, `reviewer`, `tester`, `researcher`. | Archeology |
 | Agent Status | `status` | RUN / WAIT / … | Lifecycle state of an agent (see §4). | Archeology |
-| Worktree | `Worktree` / `WorktreeDomain` | wt | A git worktree checked out at `.worktrees/<agent_id>` on branch `cajex/<agent-slug>`, owned by exactly one agent. An agent's working directory is locked to it. | Archeology |
+| Worktree | `Worktree` / `WorktreeDomain` | wt | A git worktree checked out at `.worktrees/<worktree_id>` on branch `cajex/<owner-slug>`. Cut for the agent it is named after; other agents of the same project may share it (Agent Workspace `shared_worktree`). | Archeology |
+| Agent Workspace | `AgentWorkspace` (`workspace` on `cajex_spawn_agent`) | new_worktree / shared_worktree / project_folder | Where a spawned Sub-agent works, chosen by the caller: a worktree and branch of its own (default), the worktree of another agent of the same project, or the project folder. Spawning never forces a worktree. | Archeology |
 | Base Branch | `base_branch` | Base | The branch a worktree is created from; defaults to the parent agent's branch. Merge target of the worktree. | Archeology |
 | Agent Token | `AgentToken` | — | HMAC-signed credential binding `(project_id, agent_id, spawn_depth, expiry)`, injected as `CAJEX_AGENT_TOKEN`. The router trusts only the project inside the token. | Archeology |
 | Message | `Message` | ✉ message | A note from one agent to another agent **of the same project**. Cross-project delivery is forbidden. | Archeology |
@@ -50,7 +51,7 @@
 | Bridge | `cajex mcp` / `orchestrator.NewToolServer` | cajex-orchestrator | The stdio MCP server every Claude Code agent loads; forwards each tool call to the Daemon with the caller's Agent Token. | Archeology |
 | Agent Token Secret | `<home>/agent-token.key` | — | Owner-only random secret in the Cajex Home that signs every Agent Token. | Archeology |
 | Turn Reminder | `cajex inbox --hook` | — | Claude Code hook (turn start, about to stop) that shows the agent its unread messages and marks them read. | Archeology |
-| Change Counts | `DiffStatsDto` | Diff stats | Files changed, lines added, lines removed in a Sub-agent's Worktree against the point its branch left the Base Branch (committed, uncommitted and new files). | Archeology |
+| Change Counts | `DiffStatsDto` | Diff stats | Files changed, lines added, lines removed in a Sub-agent's Worktree against the point its branch left the Base Branch (committed, uncommitted and new files). A shared Worktree's counts include every sharer's work; an agent in the project folder reports zero. | Archeology |
 | Spawn Settings | `SpawnSettingsDomain` (`--spawn-program`, `--spawn-args`) | — | The Developer's choice of program (default `claude`) and extra arguments for spawned agents. | Archeology |
 | Terminal UI | `tui.Model` / `cajex tui` | Cajex TUI | The full-screen terminal window that shows and drives everything the Daemon holds. A client of the Daemon only. | Archeology |
 | Project Rail | `WorkspaceDomain.Projects` | Projects | Left column of the Terminal UI: every Project with its open/closed marker and Live Agent Count. | Archeology |
@@ -113,7 +114,7 @@
 | Open / close a project | `OpenProject` / `CloseProject` | User switches in the rail | Context loaded / frozen | |
 | Unregister a project | `UnregisterProject` / `cajex project remove` | User removes a repo | Cajex forgets the Project; the repository is untouched | Refused while the Project is open |
 | Start an agent | `StartAgent` | User starts a root agent | Agent process + PTY + token | |
-| Spawn a sub-agent | `cajex_spawn_agent` | An agent calls the MCP tool | Worktree + branch + child agent, or queued, or refused at max depth | |
+| Spawn a sub-agent | `cajex_spawn_agent` | An agent calls the MCP tool | Child agent in the chosen Agent Workspace (new worktree + branch, a shared worktree, or the project folder), or queued, or refused at max depth | |
 | Send a message | `cajex_send_message` | An agent calls the MCP tool | Message lands in the target's inbox | Same project only; rate-limited |
 | Read inbox | `cajex_read_inbox` | Agent tool call or hook | Messages marked read | |
 | List agents | `cajex_list_agents` | Agent tool call / TUI | Read-only | Scoped to the caller's project |

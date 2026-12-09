@@ -100,6 +100,10 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 		}
 	}
 	forcedRemoval := worktree.RemoveWorktreeDto{WorktreeID: "wt-1", Force: true}
+	sharedLink := AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/h1", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}
+	sharedInput := func(agentID string) SpawnAgentDto {
+		return SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login", Workspace: "shared_worktree", ShareWithAgentID: agentID}
+	}
 
 	tests := []struct {
 		name          string
@@ -225,6 +229,159 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.worktrees.On("Remove", mock.Anything, forcedRemoval).Return(nil)
 			},
 			expectedError: errBoom,
+		},
+		// ---- project folder ----
+		{
+			name: "Success: a project-folder agent starts in the project folder with no worktree and no link", caller: rootCaller,
+			input: SpawnAgentDto{Name: "Researcher", Role: "researcher", TaskPrompt: "read the code", Workspace: "project_folder"},
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool { return dto.WorkingDirectory == "/repo" })).
+					Return(agent.AgentDto{ID: "a-new", Name: "Researcher", Role: "researcher", WorkingDirectory: "/repo", ParentAgentID: "r1", SpawnDepth: 1}, nil)
+			},
+			expected: TeamAgentDto{AgentID: "a-new", Name: "Researcher", Role: "researcher", ParentAgentID: "r1", SpawnDepth: 1, WorkingDirectory: "/repo"},
+		},
+		{
+			name: "Fail: a project-folder agent that cannot start removes nothing", caller: rootCaller,
+			input: SpawnAgentDto{Name: "Researcher", Role: "researcher", TaskPrompt: "read", Workspace: "project_folder"},
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Start", mock.Anything, mock.Anything).Return(nil, agent.ErrCannotStart)
+			},
+			expectedError: agent.ErrCannotStart,
+		},
+		{
+			name: "Fail: a base branch for the project folder touches nothing", caller: rootCaller,
+			input:         SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "project_folder", BaseBranch: "develop"},
+			setup:         func(*useCaseFixture) {},
+			expectedError: ErrBaseBranchUnexpected,
+		},
+		// ---- shared worktree ----
+		{
+			name: "Success: a shared-worktree agent joins the other agent's worktree and is linked to it", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
+				f.links.On("Create", mock.Anything, &AgentWorktree{
+					AgentID: "a-new", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/h1", BaseBranch: "main",
+					CheckoutPath: "/repo/.worktrees/wt-1", CreatedAt: now,
+				}).Return(nil)
+			},
+			expected: TeamAgentDto{
+				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+			},
+		},
+		{
+			name: "Success: a Sub-agent shares its own worktree with its child", caller: subCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				deeper := startedAgent
+				deeper.ParentAgentID, deeper.SpawnDepth = "h1", 2
+				f.agents.On("Start", mock.Anything, expectedStart("h1", 2)).Return(deeper, nil)
+				f.links.On("Create", mock.Anything, mock.MatchedBy(func(link *AgentWorktree) bool { return link.WorktreeID == "wt-1" })).Return(nil)
+			},
+			expected: TeamAgentDto{
+				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
+				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+			},
+		},
+		{
+			name: "Success: an agent the Developer started in a worktree folder is found by its folder", caller: rootCaller, input: sharedInput("r1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", WorkingDirectory: "/repo/.worktrees/wt-1/"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("List", mock.Anything, "/repo").Return([]worktree.WorktreeDto{
+					{WorktreeID: "wt-0", CheckoutPath: "/repo/.worktrees/wt-0"},
+					{WorktreeID: "wt-1", Branch: "cajex/h1", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"},
+				}, nil)
+				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
+				f.links.On("Create", mock.Anything, mock.MatchedBy(func(link *AgentWorktree) bool {
+					return link.WorktreeID == "wt-1" && link.Branch == "cajex/h1" && link.CheckoutPath == "/repo/.worktrees/wt-1"
+				})).Return(nil)
+			},
+			expected: TeamAgentDto{
+				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", CreatedAt: now,
+			},
+		},
+		{
+			name: "Fail: sharing with an agent in the project folder is refused", caller: rootCaller, input: sharedInput("r1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", WorkingDirectory: "/repo"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("List", mock.Anything, "/repo").Return([]worktree.WorktreeDto{{WorktreeID: "wt-0", CheckoutPath: "/repo/.worktrees/wt-0"}}, nil)
+			},
+			expectedError: ErrNoWorktreeToShare,
+		},
+		{
+			name: "Fail: the worktrees cannot be listed", caller: rootCaller, input: sharedInput("r1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", WorkingDirectory: "/repo"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "r1").Return(nil, ErrAgentWorktreeNotFound)
+				f.worktrees.On("List", mock.Anything, "/repo").Return(nil, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: an agent of another project reads as unknown", caller: rootCaller, input: sharedInput("b1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "b1").Return(agent.AgentDto{ID: "b1", ProjectID: "p2", WorkingDirectory: "/blog/.worktrees/wt-9"}, nil)
+			},
+			expectedError: ErrAgentNotFound,
+		},
+		{
+			name: "Fail: an unknown agent to share with", caller: rootCaller, input: sharedInput("ghost"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "ghost").Return(nil, agent.ErrAgentNotFound)
+			},
+			expectedError: agent.ErrAgentNotFound,
+		},
+		{
+			name: "Fail: the other agent's link cannot be read", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: a shared-worktree agent that cannot start leaves the shared worktree alone", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.agents.On("Start", mock.Anything, mock.Anything).Return(nil, agent.ErrCannotStart)
+			},
+			expectedError: agent.ErrCannotStart,
+		},
+		{
+			name: "Fail: a shared-worktree link that cannot be stored stops the agent and leaves the worktree alone", caller: rootCaller, input: sharedInput("h1"),
+			setup: func(f *useCaseFixture) {
+				f.projects.On("Get", mock.Anything, "p1").Return(openProject, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&sharedLink, nil)
+				f.agents.On("Start", mock.Anything, mock.Anything).Return(startedAgent, nil)
+				f.links.On("Create", mock.Anything, mock.Anything).Return(errBoom)
+				f.agents.On("Stop", mock.Anything, "a-new").Return(startedAgent, nil)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: an unknown workspace touches nothing", caller: rootCaller,
+			input:         SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "sandbox"},
+			setup:         func(*useCaseFixture) {},
+			expectedError: ErrWorkspaceUnknown,
 		},
 	}
 	for _, tt := range tests {
@@ -487,6 +644,16 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, errBoom)
 			},
 			expectedError: errBoom, expectNoMessage: true,
+		},
+		{
+			name: "Success: a worktree removed meanwhile reports zero on its branch", summary: "done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
+				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(nil, worktree.ErrWorktreeNotFound)
+			},
+			expected:     ReportResultDto{ParentAgentID: "r1"},
+			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\ndone",
 		},
 		{
 			name: "Fail: the changes cannot be counted", summary: "done",

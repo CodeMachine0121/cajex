@@ -80,7 +80,7 @@ type TeamAgent struct {
 	// Empty for a root agent.
 	ParentAgentId string `protobuf:"bytes,5,opt,name=parent_agent_id,json=parentAgentId,proto3" json:"parent_agent_id,omitempty"`
 	SpawnDepth    uint32 `protobuf:"varint,6,opt,name=spawn_depth,json=spawnDepth,proto3" json:"spawn_depth,omitempty"`
-	// Empty unless the agent was spawned (has a worktree).
+	// Empty unless the agent works in a worktree (its own or one it shares); empty for the project folder.
 	Branch             string `protobuf:"bytes,7,opt,name=branch,proto3" json:"branch,omitempty"`
 	BaseBranch         string `protobuf:"bytes,8,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
 	WorkingDirectory   string `protobuf:"bytes,9,opt,name=working_directory,json=workingDirectory,proto3" json:"working_directory,omitempty"`
@@ -199,13 +199,19 @@ func (x *TeamAgent) GetQueuePosition() uint32 {
 }
 
 type SpawnAgentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Role          string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
-	TaskPrompt    string                 `protobuf:"bytes,3,opt,name=task_prompt,json=taskPrompt,proto3" json:"task_prompt,omitempty"`
-	BaseBranch    string                 `protobuf:"bytes,4,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Role       string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
+	TaskPrompt string                 `protobuf:"bytes,3,opt,name=task_prompt,json=taskPrompt,proto3" json:"task_prompt,omitempty"`
+	// Only for workspace "new_worktree"; empty means the caller's branch, else the project folder's current branch.
+	BaseBranch string `protobuf:"bytes,4,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	// Where the new agent works: "new_worktree" (default when empty) cuts a worktree and branch of its own,
+	// "shared_worktree" joins the worktree of share_with_agent_id, "project_folder" runs in the project folder itself.
+	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
+	ShareWithAgentId string `protobuf:"bytes,6,opt,name=share_with_agent_id,json=shareWithAgentId,proto3" json:"share_with_agent_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SpawnAgentRequest) Reset() {
@@ -262,6 +268,20 @@ func (x *SpawnAgentRequest) GetTaskPrompt() string {
 func (x *SpawnAgentRequest) GetBaseBranch() string {
 	if x != nil {
 		return x.BaseBranch
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetShareWithAgentId() string {
+	if x != nil {
+		return x.ShareWithAgentId
 	}
 	return ""
 }
@@ -1277,14 +1297,16 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x11working_directory\x18\t \x01(\tR\x10workingDirectory\x121\n" +
 	"\x15created_at_unix_milli\x18\n" +
 	" \x01(\x03R\x12createdAtUnixMilli\x12%\n" +
-	"\x0equeue_position\x18\v \x01(\rR\rqueuePosition\"}\n" +
+	"\x0equeue_position\x18\v \x01(\rR\rqueuePosition\"\xca\x01\n" +
 	"\x11SpawnAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1f\n" +
 	"\vtask_prompt\x18\x03 \x01(\tR\n" +
 	"taskPrompt\x12\x1f\n" +
 	"\vbase_branch\x18\x04 \x01(\tR\n" +
-	"baseBranch\"L\n" +
+	"baseBranch\x12\x1c\n" +
+	"\tworkspace\x18\x05 \x01(\tR\tworkspace\x12-\n" +
+	"\x13share_with_agent_id\x18\x06 \x01(\tR\x10shareWithAgentId\"L\n" +
 	"\x12SpawnAgentResponse\x126\n" +
 	"\x05agent\x18\x01 \x01(\v2 .cajex.orchestrator.v1.TeamAgentR\x05agent\"\x13\n" +
 	"\x11ListAgentsRequest\"N\n" +

@@ -136,6 +136,8 @@ func TestWorkspaceDomain_TileTitle(t *testing.T) {
 		{"A worktree agent shows its branch and counts", inWorktree, counts, TileTitleVo{Branch: "cajex/auth-worker", Counts: &ChangeCountsVo{Added: 42}}},
 		{"Counts are absent until the first fetch", inWorktree, nil, TileTitleVo{Branch: "cajex/auth-worker"}},
 		{"A root agent in the project folder shows the folder's branch, no counts", AgentDto{AgentID: "r", WorkingDirectory: "/alpha"}, counts, TileTitleVo{Branch: "main", Root: true}},
+		{"A Sub-agent sharing the worktree shows the same branch and counts", AgentDto{AgentID: "b", ParentAgentID: "a", WorkingDirectory: "/alpha/.worktrees/wt-1"}, counts, TileTitleVo{Branch: "cajex/auth-worker", Counts: &ChangeCountsVo{Added: 42}}},
+		{"A Sub-agent spawned into the project folder shows the folder's branch, no counts", AgentDto{AgentID: "c", ParentAgentID: "r", WorkingDirectory: "/alpha"}, counts, TileTitleVo{Branch: "main"}},
 		{"An agent in any other folder shows no branch", AgentDto{AgentID: "z", ParentAgentID: "r", WorkingDirectory: "/elsewhere"}, counts, TileTitleVo{}},
 	}
 	for _, tt := range tests {

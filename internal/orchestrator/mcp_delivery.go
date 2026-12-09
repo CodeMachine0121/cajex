@@ -19,21 +19,24 @@ type SpawnAgentInput struct {
 	Name       string `json:"name" jsonschema:"name of the new agent; its branch is derived from it"`
 	Role       string `json:"role" jsonschema:"one of architect, coder, reviewer, tester, researcher"`
 	TaskPrompt string `json:"task_prompt" jsonschema:"the task the new agent starts with, as its first message"`
-	BaseBranch string `json:"base_branch,omitempty" jsonschema:"branch to start from; defaults to your own branch"`
+	Workspace  string `json:"workspace,omitempty" jsonschema:"where the new agent works: new_worktree (default) = a worktree and branch of its own; shared_worktree = the worktree of share_with_agent_id; project_folder = the project folder itself"`
+	BaseBranch string `json:"base_branch,omitempty" jsonschema:"only with workspace new_worktree: branch to start from; defaults to your own branch"`
+	// ShareWithAgentID names the agent whose worktree a shared_worktree agent joins.
+	ShareWithAgentID string `json:"share_with_agent_id,omitempty" jsonschema:"only with workspace shared_worktree: agent id (from cajex_list_agents, or your own) whose worktree the new agent joins"`
 }
 
 // SpawnAgentOutput is what the spawn tool answers.
 type SpawnAgentOutput struct {
-	AgentID       string `json:"agent_id"`
-	Name          string `json:"name"`
-	Role          string `json:"role"`
-	Branch        string `json:"branch"`
-	BaseBranch    string `json:"base_branch"`
-	WorktreePath  string `json:"worktree_path"`
-	ParentAgentID string `json:"parent_agent_id"`
-	SpawnDepth    uint32 `json:"spawn_depth"`
-	Status        string `json:"status" jsonschema:"running, or queued when your project is full"`
-	QueuePosition uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
+	AgentID          string `json:"agent_id"`
+	Name             string `json:"name"`
+	Role             string `json:"role"`
+	Branch           string `json:"branch"`
+	BaseBranch       string `json:"base_branch"`
+	WorkingDirectory string `json:"working_directory" jsonschema:"the folder the new agent works in: its worktree, the shared worktree or the project folder"`
+	ParentAgentID    string `json:"parent_agent_id"`
+	SpawnDepth       uint32 `json:"spawn_depth"`
+	Status           string `json:"status" jsonschema:"running, or queued when your project is full"`
+	QueuePosition    uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
 }
 
 // NoInput is the input of tools that take nothing.
@@ -128,11 +131,19 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 	server := mcp.NewServer(&mcp.Implementation{Name: BridgeName, Version: version}, nil)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "cajex_spawn_agent",
-		Description: "Spawn a Sub-agent in its own worktree and branch with a task. It becomes your child agent. When your project is full the agent is queued and starts by itself when a place frees up.",
+		Name: "cajex_spawn_agent",
+		Description: "Spawn a Sub-agent with a task. It becomes your child agent. When your project is full the agent is queued and " +
+			"starts by itself when a place frees up. Choose where it works with workspace. " +
+			"new_worktree (default): a worktree and branch of its own, cut from base_branch; isolated, so agents never overwrite " +
+			"each other's files and its work can be reviewed and merged on its own, at the cost of a fresh checkout. " +
+			"shared_worktree: joins the worktree of share_with_agent_id (yours or another agent's of your project); both see each " +
+			"other's edits at once and share one branch and one set of change counts, so give them separate files or take turns. " +
+			"project_folder: works directly in the project folder on whatever branch is checked out there, where the Developer " +
+			"works too; no branch of its own and no change counts; best for read-only work such as research or review.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SpawnAgentInput) (*mcp.CallToolResult, SpawnAgentOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.SpawnAgentRequest{
-			Name: input.Name, Role: input.Role, TaskPrompt: input.TaskPrompt, BaseBranch: input.BaseBranch,
+			Name: input.Name, Role: input.Role, TaskPrompt: input.TaskPrompt, Workspace: input.Workspace,
+			BaseBranch: input.BaseBranch, ShareWithAgentId: input.ShareWithAgentID,
 		}, client.SpawnAgent)
 		if err != nil {
 			return nil, SpawnAgentOutput{}, err
@@ -140,7 +151,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		spawned := response.GetAgent()
 		return nil, SpawnAgentOutput{
 			AgentID: spawned.GetAgentId(), Name: spawned.GetName(), Role: spawned.GetRole(), Branch: spawned.GetBranch(),
-			BaseBranch: spawned.GetBaseBranch(), WorktreePath: spawned.GetWorkingDirectory(),
+			BaseBranch: spawned.GetBaseBranch(), WorkingDirectory: spawned.GetWorkingDirectory(),
 			ParentAgentID: spawned.GetParentAgentId(), SpawnDepth: spawned.GetSpawnDepth(),
 			Status: spawned.GetStatus(), QueuePosition: spawned.GetQueuePosition(),
 		}, nil
@@ -199,8 +210,9 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "cajex_report_result",
-		Description: "Call when your assigned task is finished; your parent agent receives your summary and change counts.",
+		Name: "cajex_report_result",
+		Description: "Call when your assigned task is finished; your parent agent receives your summary and change counts " +
+			"(those of your worktree, including the work of agents sharing it; zero when you work in the project folder).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ReportResultInput) (*mcp.CallToolResult, ReportResultOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.ReportResultRequest{Summary: input.Summary}, client.ReportResult)
 		if err != nil {

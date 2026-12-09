@@ -88,7 +88,8 @@ func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orche
 	}
 	message := request.Msg
 	spawned, err := h.useCase.SpawnAgent(ctx, claims, SpawnAgentDto{
-		Name: message.GetName(), Role: message.GetRole(), TaskPrompt: message.GetTaskPrompt(), BaseBranch: message.GetBaseBranch(),
+		Name: message.GetName(), Role: message.GetRole(), TaskPrompt: message.GetTaskPrompt(), Workspace: message.GetWorkspace(),
+		BaseBranch: message.GetBaseBranch(), ShareWithAgentID: message.GetShareWithAgentId(),
 	})
 	if err != nil {
 		return nil, err
