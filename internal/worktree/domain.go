@@ -91,6 +91,22 @@ func (w WorktreeDomain) BaseBranch() string { return w.baseBranch }
 // CheckoutPath is the worktree's folder.
 func (w WorktreeDomain) CheckoutPath() string { return w.checkoutPath }
 
+// WithBaseBranch is the same worktree cut from another base branch.
+func (w WorktreeDomain) WithBaseBranch(baseBranch string) WorktreeDomain {
+	w.baseBranch = baseBranch
+	return w
+}
+
+// RepointedPast is the worktree with its base moved past the removed one: a worktree cut from the removed worktree's
+// branch now counts from where that branch was cut, so the chain of bases stays unbroken. It reports false for a
+// worktree that was not cut from the removed one.
+func (w WorktreeDomain) RepointedPast(removed WorktreeDomain) (WorktreeDomain, bool) {
+	if w.worktreeID == removed.worktreeID || w.repositoryPath != removed.repositoryPath || w.baseBranch != removed.branch {
+		return w, false
+	}
+	return w.WithBaseBranch(removed.baseBranch), true
+}
+
 // ToEntity is the record to store.
 func (w WorktreeDomain) ToEntity() *Worktree {
 	return &Worktree{
@@ -113,6 +129,33 @@ func (w WorktreeDomain) ToDto() WorktreeDto {
 		BaseBranch:     w.baseBranch,
 		CheckoutPath:   w.checkoutPath,
 	}
+}
+
+// BaseLineageDomain knows, for the recorded worktrees of one repository, which branch each worktree branch was cut from.
+type BaseLineageDomain struct {
+	baseOf map[string]string
+}
+
+// NewBaseLineageDomain reads the lineage off the repository's worktrees.
+func NewBaseLineageDomain(worktrees []WorktreeDomain) BaseLineageDomain {
+	baseOf := make(map[string]string, len(worktrees))
+	for _, recorded := range worktrees {
+		baseOf[recorded.branch] = recorded.baseBranch
+	}
+	return BaseLineageDomain{baseOf: baseOf}
+}
+
+// Candidates lists the branch, then the branch it was cut from, and so on up the recorded chain, each branch once.
+// The first one that still exists is the base to count from.
+func (l BaseLineageDomain) Candidates(branch string) []string {
+	candidates := []string{}
+	seen := map[string]bool{}
+	for branch != "" && !seen[branch] {
+		seen[branch] = true
+		candidates = append(candidates, branch)
+		branch = l.baseOf[branch]
+	}
+	return candidates
 }
 
 // ExcludeListDomain is the repository's private ignore list.

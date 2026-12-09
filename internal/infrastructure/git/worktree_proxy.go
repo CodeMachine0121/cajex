@@ -97,6 +97,32 @@ func (p *WorktreeProxy) BranchExists(ctx context.Context, repositoryPath, branch
 	return err == nil, err
 }
 
+// DefaultBranch returns the local branch origin/HEAD names, else main or master, else the branch checked out in the
+// repository folder; ErrBaseBranchNotFound when there is none.
+func (p *WorktreeProxy) DefaultBranch(ctx context.Context, repositoryPath string) (string, error) {
+	candidates := []string{}
+	if remoteHead, err := p.run(ctx, repositoryPath, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		candidates = append(candidates, strings.TrimPrefix(remoteHead, "origin/"))
+	} else if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	candidates = append(candidates, "main", "master")
+	for _, candidate := range candidates {
+		exists, err := p.BranchExists(ctx, repositoryPath, candidate)
+		if err != nil {
+			return "", err
+		}
+		if exists {
+			return candidate, nil
+		}
+	}
+	current, err := p.CurrentBranch(ctx, repositoryPath)
+	if errors.Is(err, worktree.ErrNoCurrentBranch) {
+		return "", worktree.ErrBaseBranchNotFound
+	}
+	return current, err
+}
+
 // ReadExcludeList returns the private ignore list, "" when the file does not exist.
 func (p *WorktreeProxy) ReadExcludeList(ctx context.Context, repositoryPath string) (string, error) {
 	excludePath, err := p.excludePath(ctx, repositoryPath)

@@ -430,7 +430,9 @@ Scenario: Reading changes leaves the Worktree untouched
   - **Scope:** every request names a Project (identifier or Display Name) and a Worktree identifier; the Worktree must
     belong to that Project (its repository's Top Folder is the Project's), else it is "worktree not found".
 - **Edge Cases:**
-  - The Base Branch no longer exists → refused as "base branch not found".
+  - The Base Branch no longer exists → the Worktree falls back to the branch the deleted one was cut from (up the
+    recorded Worktrees), else to the repository's default branch, and keeps that as its Base Branch. Only when no
+    such branch exists is it refused as "base branch not found".
   - The Worktree changes while it is being read → the answer reflects some moment during the read; the next read is
     fresh. No locking against the agent.
   - A file whose text is not valid UTF-8 is still shown; bytes that are not valid UTF-8 are replaced by the Unicode

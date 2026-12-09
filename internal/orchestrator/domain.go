@@ -385,26 +385,36 @@ func (m MessageDomain) ToEntity() *Message {
 
 // ResultReportDomain is a Sub-agent's report of finished work.
 type ResultReportDomain struct {
-	sender  agent.AgentDto
-	link    *AgentWorktree
-	stats   worktree.DiffStatsDto
-	summary string
+	sender       agent.AgentDto
+	link         *AgentWorktree
+	stats        worktree.DiffStatsDto
+	countFailure error
+	summary      string
 }
 
 // NewResultReportDomain gathers what the report says; link is nil for an agent that was not spawned into a worktree.
-// The counts are the worktree's, so they include the work of every agent sharing it.
-func NewResultReportDomain(sender agent.AgentDto, link *AgentWorktree, stats worktree.DiffStatsDto, summary string) ResultReportDomain {
-	return ResultReportDomain{sender: sender, link: link, stats: stats, summary: summary}
+// The counts are the worktree's, so they include the work of every agent sharing it. countFailure is why the changes
+// could not be counted, nil when stats holds the counts.
+func NewResultReportDomain(sender agent.AgentDto, link *AgentWorktree, stats worktree.DiffStatsDto, countFailure error, summary string) ResultReportDomain {
+	return ResultReportDomain{sender: sender, link: link, stats: stats, countFailure: countFailure, summary: summary}
 }
 
-// Body is the text the parent agent reads.
+// Body is the text the parent agent reads. The base named is the one the changes were counted against when known,
+// since the one recorded at spawn time may have been deleted since.
 func (r ResultReportDomain) Body() string {
 	heading := fmt.Sprintf("Result report from %s (%s)", r.sender.Name, r.sender.ID)
 	if r.link != nil {
-		heading += fmt.Sprintf(" on branch %s (base %s)", r.link.Branch, r.link.BaseBranch)
+		baseBranch := r.link.BaseBranch
+		if r.stats.BaseBranch != "" {
+			baseBranch = r.stats.BaseBranch
+		}
+		heading += fmt.Sprintf(" on branch %s (base %s)", r.link.Branch, baseBranch)
 	}
-	return fmt.Sprintf("%s\n%d files changed, %d insertions(+), %d deletions(-)\n\n%s",
-		heading, r.stats.FilesChanged, r.stats.Insertions, r.stats.Deletions, r.summary)
+	counts := fmt.Sprintf("%d files changed, %d insertions(+), %d deletions(-)", r.stats.FilesChanged, r.stats.Insertions, r.stats.Deletions)
+	if r.countFailure != nil {
+		counts = fmt.Sprintf("change counts unavailable: %v", r.countFailure)
+	}
+	return fmt.Sprintf("%s\n%s\n\n%s", heading, counts, r.summary)
 }
 
 // claudeServerConfig is one MCP server entry of Claude Code's configuration.

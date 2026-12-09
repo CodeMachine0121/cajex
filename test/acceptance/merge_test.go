@@ -205,16 +205,22 @@ func TestMerge_US01_MergeCleanWorktree(t *testing.T) {
 		wtRequireRefusal(t, err, connect.CodeFailedPrecondition, "worktree has uncommitted changes")
 	})
 
-	t.Run("A deleted Base Branch is refused", func(t *testing.T) {
+	t.Run("A deleted Base Branch falls back to the branch it was cut from", func(t *testing.T) {
 		_, c, repo := mgStart(t)
 		wtGit(t, repo, "branch", "develop")
 		w := wtCreate(t, c, repo, "api", "develop")
 		mgCommit(t, w.CheckoutPath, "a.txt", "a\n")
 		wtGit(t, repo, "branch", "-D", "develop")
 
-		_, err := mgMerge(c, w.WorktreeId, "", false)
+		merged := mgMustMerge(t, c, w.WorktreeId, "", false)
 
-		wtRequireRefusal(t, err, connect.CodeNotFound, "base branch not found")
+		assert.Equal(t, "main", merged.BaseBranch)
+		assert.Equal(t, "a", wtGit(t, repo, "show", "main:a.txt"))
+		for _, listed := range wtList(t, c, repo) {
+			if listed.WorktreeId == w.WorktreeId {
+				assert.Equal(t, "main", listed.BaseBranch)
+			}
+		}
 	})
 
 	t.Run("An unknown Worktree cannot be merged", func(t *testing.T) {

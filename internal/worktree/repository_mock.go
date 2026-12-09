@@ -37,6 +37,10 @@ func (m *MockWorktreeRepository) Delete(ctx context.Context, worktreeID string) 
 	return m.Called(ctx, worktreeID).Error(0)
 }
 
+func (m *MockWorktreeRepository) UpdateBaseBranch(ctx context.Context, worktreeID, baseBranch string) error {
+	return m.Called(ctx, worktreeID, baseBranch).Error(0)
+}
+
 // MockWorktreeProxy is the testify double of IWorktreeProxy.
 type MockWorktreeProxy struct {
 	mock.Mock
@@ -55,6 +59,11 @@ func (m *MockWorktreeProxy) CurrentBranch(ctx context.Context, repositoryPath st
 func (m *MockWorktreeProxy) BranchExists(ctx context.Context, repositoryPath, branch string) (bool, error) {
 	args := m.Called(ctx, repositoryPath, branch)
 	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockWorktreeProxy) DefaultBranch(ctx context.Context, repositoryPath string) (string, error) {
+	args := m.Called(ctx, repositoryPath)
+	return args.String(0), args.Error(1)
 }
 
 func (m *MockWorktreeProxy) ReadExcludeList(ctx context.Context, repositoryPath string) (string, error) {

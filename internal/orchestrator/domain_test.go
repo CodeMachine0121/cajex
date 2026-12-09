@@ -349,11 +349,12 @@ func TestMessage_ToDto(t *testing.T) {
 func TestResultReportDomain_Body(t *testing.T) {
 	sender := agent.AgentDto{ID: "a-h1", Name: "H1"}
 	tests := []struct {
-		name     string
-		link     *AgentWorktree
-		stats    worktree.DiffStatsDto
-		summary  string
-		expected string
+		name         string
+		link         *AgentWorktree
+		stats        worktree.DiffStatsDto
+		countFailure error
+		summary      string
+		expected     string
 	}{
 		{
 			name:     "with its worktree and its changes",
@@ -363,6 +364,20 @@ func TestResultReportDomain_Body(t *testing.T) {
 			expected: "Result report from H1 (a-h1) on branch cajex/worker-auth (base main)\n1 files changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
 		},
 		{
+			name:     "the base the changes were counted against replaces the one recorded at spawn",
+			link:     &AgentWorktree{Branch: "cajex/worker-auth", BaseBranch: "cajex/deleted"},
+			stats:    worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 2, Deletions: 1},
+			summary:  "login done",
+			expected: "Result report from H1 (a-h1) on branch cajex/worker-auth (base main)\n2 files changed, 0 insertions(+), 1 deletions(-)\n\nlogin done",
+		},
+		{
+			name:         "counts that could not be taken are reported as unavailable",
+			link:         &AgentWorktree{Branch: "cajex/worker-auth", BaseBranch: "cajex/deleted"},
+			countFailure: worktree.ErrBaseBranchNotFound,
+			summary:      "login done",
+			expected:     "Result report from H1 (a-h1) on branch cajex/worker-auth (base cajex/deleted)\nchange counts unavailable: base branch not found\n\nlogin done",
+		},
+		{
 			name:     "without a worktree there is no branch and no change",
 			summary:  "nothing to do",
 			expected: "Result report from H1 (a-h1)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\nnothing to do",
@@ -370,7 +385,7 @@ func TestResultReportDomain_Body(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, NewResultReportDomain(sender, tt.link, tt.stats, tt.summary).Body())
+			assert.Equal(t, tt.expected, NewResultReportDomain(sender, tt.link, tt.stats, tt.countFailure, tt.summary).Body())
 		})
 	}
 }

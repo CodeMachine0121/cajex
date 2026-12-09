@@ -205,7 +205,8 @@ func (u *OrchestratorUseCase) ReadInbox(ctx context.Context, claims AgentTokenCl
 }
 
 // ReportResult tells the caller's Parent Agent that the work is done, with the change counts of the caller's worktree:
-// zero for an agent in the project folder, and the whole worktree's counts for agents sharing one.
+// zero for an agent in the project folder, and the whole worktree's counts for agents sharing one. Counts that cannot
+// be taken never stop the report: the parent is told why they are missing instead.
 func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentTokenClaimsVo, summary string) (ReportResultDto, error) {
 	caller, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
@@ -215,19 +216,24 @@ func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentToke
 		return ReportResultDto{}, ErrNoParent
 	}
 	stats := worktree.DiffStatsDto{}
+	var countFailure error
 	link, err := u.links.FindByAgentID(ctx, claims.AgentID)
 	switch {
 	case err == nil:
+		stats, countFailure = u.worktrees.DiffStats(ctx, link.WorktreeID)
 		// A worktree removed or forgotten meanwhile (for instance by another agent sharing it) has nothing to count.
-		if stats, err = u.worktrees.DiffStats(ctx, link.WorktreeID); err != nil && !errors.Is(err, worktree.ErrWorktreeNotFound) {
-			return ReportResultDto{}, err
+		if errors.Is(countFailure, worktree.ErrWorktreeNotFound) {
+			countFailure = nil
+		}
+		if countFailure != nil {
+			stats = worktree.DiffStatsDto{}
 		}
 	case errors.Is(err, ErrAgentWorktreeNotFound):
 		link = nil
 	default:
 		return ReportResultDto{}, err
 	}
-	report := NewResultReportDomain(caller, link, stats, summary)
+	report := NewResultReportDomain(caller, link, stats, countFailure, summary)
 	message, err := NewMessageDomain(claims.ProjectID, caller, caller.ParentAgentID, MessageKindResultReport, report.Body(), u.clock())
 	if err != nil {
 		return ReportResultDto{}, err

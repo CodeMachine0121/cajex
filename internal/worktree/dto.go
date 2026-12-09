@@ -80,6 +80,8 @@ type FileChangeDto struct {
 
 // DiffStatsDto counts what a worktree changed against the point where its branch left the base branch.
 type DiffStatsDto struct {
+	// BaseBranch is the branch the counts were taken against.
+	BaseBranch   string
 	FilesChanged int
 	Insertions   int
 	Deletions    int
