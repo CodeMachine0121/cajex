@@ -49,4 +49,6 @@ var (
 	styleSecondary = lipgloss.NewStyle().Foreground(colourTextSecondary)
 	styleMuted     = lipgloss.NewStyle().Foreground(colourTextMuted)
 	styleBorder    = lipgloss.NewStyle().Foreground(colourBorder)
+	// styleSelection marks the text the Developer selects with the mouse, as a terminal does.
+	styleSelection = lipgloss.NewStyle().Reverse(true)
 )

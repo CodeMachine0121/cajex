@@ -110,7 +110,7 @@ func (p *TerminalsPage) areaLines(width, height int) []string {
 		}
 		return lines
 	}
-	for index, row := range p.streams[current.ShellID].screen.Lines(current.Exited) {
+	for index, row := range p.mouse.Highlight(current.ShellID, p.streams[current.ShellID].screen.Lines(current.Exited)) {
 		if index >= height {
 			break
 		}

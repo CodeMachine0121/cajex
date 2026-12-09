@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt" //nolint:staticcheck // the design pins x/vt, the same emulator the acceptance tests read the screen with
 )
@@ -106,11 +107,62 @@ func (s *AgentScreenDomain) Wheel(wheel tea.MouseWheelMsg) []byte {
 	case s.emulator.IsAltScreen():
 		return s.modes.CursorKeysInput(up, wheelScrollLines)
 	case up:
-		s.scrolledBack = min(s.scrolledBack+wheelScrollLines, s.emulator.ScrollbackLen())
+		s.ScrollView(-wheelScrollLines)
 	default:
-		s.scrolledBack = max(s.scrolledBack-wheelScrollLines, 0)
+		s.ScrollView(wheelScrollLines)
 	}
 	return nil
+}
+
+// TakesMouse is true while the program on the screen asked for mouse reports: a press and a drag over the screen are
+// its own, unless the Developer holds Shift to select text instead.
+func (s *AgentScreenDomain) TakesMouse() bool { return s.modes.ReportsMouse() }
+
+// MouseInput is what has to be sent to the program for a press, a drag or a release of a button at a cell of the
+// screen; empty when the program asked for no report of it.
+func (s *AgentScreenDomain) MouseInput(event tea.MouseMsg) []byte { return s.modes.MouseInput(event) }
+
+// historyLen is how many scrollback lines lie above the live screen as the screen shows it: none on the alternate
+// screen, which keeps no scrollback.
+func (s *AgentScreenDomain) historyLen() int {
+	if s.emulator.IsAltScreen() {
+		return 0
+	}
+	return s.emulator.ScrollbackLen()
+}
+
+// ViewTop is the content line on the screen's first row, the scrollback's oldest line being line 0.
+func (s *AgentScreenDomain) ViewTop() int { return max(s.historyLen()-s.scrolledBack, 0) }
+
+// LineCount is the scrollback's lines and the live screen's rows.
+func (s *AgentScreenDomain) LineCount() int {
+	_, height := s.Size()
+	return s.historyLen() + height
+}
+
+// ScrollView moves the view through the scrollback by lines, negative toward older output, never past the oldest line
+// kept nor below the live output. The alternate screen does not scroll.
+func (s *AgentScreenDomain) ScrollView(lines int) {
+	s.scrolledBack = max(min(s.scrolledBack-lines, s.historyLen()), 0)
+}
+
+// PlainLine is a content line without styles: a scrollback line, or a row of the live screen.
+func (s *AgentScreenDomain) PlainLine(index int) string {
+	history := s.historyLen()
+	if index < 0 || index >= s.LineCount() {
+		return ""
+	}
+	if index < history {
+		return s.emulator.Scrollback().Line(index).String()
+	}
+	width, _ := s.Size()
+	row := make(uv.Line, width)
+	for column := range row {
+		if cell := s.emulator.CellAt(column, index-history); cell != nil {
+			row[column] = *cell
+		}
+	}
+	return row.String()
 }
 
 // ScrolledBack is how many lines above the live output the screen shows; 0 when it follows the live output.

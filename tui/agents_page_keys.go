@@ -14,6 +14,7 @@ var (
 	hintsHelpAll = []KeyHintVo{
 		{"enter", "type"}, {"z", "zoom"}, {"x", "stop"}, {"s", "start"}, {"d", "review changes"}, {"f", "freeze project"},
 		{"F", "freeze all"}, {"v", "messages"}, {"c", "clear warning"}, {"tab", "strip"}, hintsMove,
+		hintsSelectText, hintsSelectOverMouseProgram,
 	}
 )
 
@@ -128,31 +129,69 @@ func (p *AgentsPage) enter() tea.Cmd {
 	return nil
 }
 
-// HandleWheel scrolls the tile under the pointer, or hands the wheel to its agent when the agent's program takes the
-// mouse or is on its alternate screen. The focus stays where it is.
-func (p *AgentsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
-	index := slices.IndexFunc(p.lastLayout.Tiles, func(tile TileVo) bool { return tile.Rect.Contains(wheel.X, wheel.Y) })
+// paneAt is the screen of the tile under a cell of the page, drawn inside the tile's border; false over no screen.
+func (p *AgentsPage) paneAt(column, row int) (MousePaneVo, bool) {
+	index := slices.IndexFunc(p.lastLayout.Tiles, func(tile TileVo) bool { return tile.Rect.Contains(column, row) })
 	if index < 0 {
-		return nil
+		return MousePaneVo{}, false
 	}
 	tile := p.lastLayout.Tiles[index]
 	stream := p.streams[tile.AgentID]
 	if stream == nil {
+		return MousePaneVo{}, false
+	}
+	pane := MousePaneVo{
+		ID: tile.AgentID, Text: stream.screen, Screen: stream.screen,
+		Area: RectVo{X: tile.Rect.X + 1, Y: tile.Rect.Y + 1, Width: max(tile.Rect.Width-2, 1), Height: max(tile.Rect.Height-2, 1)},
+	}
+	if agent, _ := p.agentByID(tile.AgentID); agent.Status != AgentStatusExited && agent.Status != AgentStatusQueued {
+		pane.Send = p.sendInput(tile.AgentID)
+	}
+	return pane, true
+}
+
+// HandleWheel scrolls the tile under the pointer, or hands the wheel to its agent when the agent's program takes the
+// mouse or is on its alternate screen. The focus stays where it is. While a selection is dragged, the wheel scrolls
+// the tile being selected in and the selection grows with it.
+func (p *AgentsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
+	if p.mouse.Wheel(wheel) {
 		return nil
 	}
-	// The screen sits inside the tile's border.
-	inside := RectVo{X: tile.Rect.X + 1, Y: tile.Rect.Y + 1, Width: max(tile.Rect.Width-2, 1), Height: max(tile.Rect.Height-2, 1)}.Inside(wheel.X, wheel.Y)
+	pane, found := p.paneAt(wheel.X, wheel.Y)
+	if !found {
+		return nil
+	}
+	inside := pane.Area.Inside(wheel.X, wheel.Y)
 	wheel.X, wheel.Y = inside.Column, inside.Row
-	input := stream.screen.Wheel(wheel)
-	agent, _ := p.agentByID(tile.AgentID)
-	if len(input) == 0 || agent.Status == AgentStatusExited || agent.Status == AgentStatusQueued {
+	input := pane.Screen.Wheel(wheel)
+	if len(input) == 0 || pane.Send == nil {
 		return nil
 	}
-	send := p.sendInput(tile.AgentID)
 	return func() tea.Msg {
-		send(input)
+		pane.Send(input)
 		return nil
 	}
+}
+
+// HandleMousePress starts selecting text in the tile's screen under the pointer, or hands the press to its agent's
+// program when that program takes the mouse and Shift is not held.
+func (p *AgentsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
+	pane, found := p.paneAt(press.X, press.Y)
+	if !found || !pane.Area.Contains(press.X, press.Y) {
+		p.mouse.Reset()
+		return nil
+	}
+	return p.mouse.Press(pane, press)
+}
+
+// HandleMouseMotion follows a drag that started in a tile.
+func (p *AgentsPage) HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd {
+	return p.mouse.Motion(motion)
+}
+
+// HandleMouseRelease ends a drag: the selected text is copied.
+func (p *AgentsPage) HandleMouseRelease(release tea.MouseReleaseMsg) tea.Cmd {
+	return p.mouse.Release(release)
 }
 
 // zoom makes the focused tile fill the page, or restores the layout.

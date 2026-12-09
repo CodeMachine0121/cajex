@@ -61,6 +61,8 @@ type AgentsPage struct {
 	generation int
 	sentSize   map[string][2]int
 
+	mouse MouseSelectionDomain
+
 	focusedID  string
 	stripIndex int // -1: no card highlighted
 	typingID   string
@@ -96,6 +98,7 @@ func (p *AgentsPage) Show(PageTargetVo) tea.Cmd {
 // Hide ends typing; the screens keep updating so the page is current when it comes back.
 func (p *AgentsPage) Hide() tea.Cmd {
 	p.visible = false
+	p.mouse.Reset()
 	return p.StopTyping()
 }
 
@@ -132,6 +135,8 @@ func (p *AgentsPage) Update(msg tea.Msg) tea.Cmd {
 		for worktreeID, counts := range msg.counts {
 			p.counts[worktreeID] = counts
 		}
+	case selectionScrollMsg:
+		return p.mouse.AutoScroll()
 	case resizeResultMsg:
 		if msg.failed && p.sentSize[msg.agentID] == msg.size {
 			delete(p.sentSize, msg.agentID)
@@ -155,6 +160,7 @@ func (p *AgentsPage) resetForProject(projectID string) {
 	p.lastLayout = LayoutVo{}
 	p.agents = nil
 	p.focusedID, p.typingID, p.stripIndex = "", "", -1
+	p.mouse.Reset()
 }
 
 // visibleAgents are the current project's agents that get a tile or a strip card: not closed, and not agents that had

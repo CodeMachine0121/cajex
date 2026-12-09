@@ -13,7 +13,10 @@ var (
 	hintsTerminals      = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}}
 	hintsTerminalsEmpty = []KeyHintVo{{"ctrl+t", "new"}}
 	hintsPlaceChooser   = []KeyHintVo{{"enter", "open"}, {"↑↓", "choose"}, {"esc", "cancel"}}
-	helpTerminals       = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}, {"enter", "type"}}
+	helpTerminals       = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}, {"enter", "type"}, hintsSelectText, hintsSelectOverMouseProgram}
+	// hintsSelectText and hintsSelectOverMouseProgram tell how the mouse selects and copies text.
+	hintsSelectText             = KeyHintVo{"drag", "select & copy"}
+	hintsSelectOverMouseProgram = KeyHintVo{"shift+drag", "select over a mouse app"}
 
 	hintsProjectSwitcher = []KeyHintVo{{"enter", "choose"}, {"esc", "close"}}
 	hintsPalette         = []KeyHintVo{{"enter", "run"}, {"esc", "close"}}

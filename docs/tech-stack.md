@@ -29,6 +29,7 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
 | Agent token | HMAC over `(project_id, agent_id, spawn_depth, exp)` | Router trusts only the token's project_id; no `target_project_id` parameter exists |
 | Kill switch | One process group per agent (`Setpgid`), `SIGSTOP` the group | Freezes the agent and everything it spawned |
 | TUI | Bubble Tea v2, Lip Gloss, Bubbles; preview via `charmbracelet/x/vt` | De-facto Go TUI stack |
+| TUI mouse | The TUI owns the mouse (tabs, wheel) so it selects text itself: drag in an agent tile, a shell or the Review changes; the text is copied on release via OSC 52 (`tea.SetClipboard`). Over a program that asked for mouse reports (vim, …) the press goes to that program; Shift+drag selects anyway | The outer terminal's own drag-to-select stops working once mouse reporting is on. OSC 52 needs terminal support (iTerm2: allow clipboard access; tmux: `set-clipboard on`; macOS Terminal.app has none). Many terminals keep Shift+drag for their own selection, which also works |
 | Desktop (Phase 4) | Wails v3 + React + xterm.js + React Flow + Monaco diff | Stays Go-native (no Rust toolchain); re-verify Wails v3 stability before starting |
 | Tests | testify; acceptance tests behind `//go:build acceptance` | See `.claude/rules/testing/go-package-by-feature.md` |
 

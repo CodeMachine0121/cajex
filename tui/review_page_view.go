@@ -12,6 +12,8 @@ import (
 )
 
 const (
+	// reviewChangesPane names the changes area as the pane a selection is made in.
+	reviewChangesPane    = "changes"
 	pickerTitle          = "Pick a worktree to review"
 	pickerMinimumWidth   = 58
 	pickerColumnGap      = 3
@@ -327,16 +329,52 @@ func (p *ReviewPage) screenLines() []string {
 	return []string{paint("No changes", colourTextMuted, nil)}
 }
 
-// renderRows draws the document rows from the cursor's top.
+// renderRows draws the document rows from the cursor's top, with the text the Developer is selecting marked.
 func (p *ReviewPage) renderRows(width, height int) []string {
 	rows := p.rows()
-	numberWidth := max(len(fmt.Sprint(p.document.MaxNumber())), numberColumnsMinimum)
+	numberWidth := p.numberWidth()
 	split := p.settings.IsSplit(p.width)
 	lines := make([]string, 0, height)
 	for index := p.cursor.Top(); index < len(rows) && len(lines) < height; index++ {
 		lines = append(lines, p.renderRow(index, rows[index], width, numberWidth, split))
 	}
-	return lines
+	return p.mouse.Highlight(reviewChangesPane, lines)
+}
+
+// numberWidth is the columns of the line numbers: wide enough for the document's widest number.
+func (p *ReviewPage) numberWidth() int {
+	return max(len(fmt.Sprint(p.document.MaxNumber())), numberColumnsMinimum)
+}
+
+// changesArea is where the document rows are drawn on the page: inside the changes pane's border, under the file bar;
+// false while no document is shown.
+func (p *ReviewPage) changesArea() (RectVo, bool) {
+	if !p.chosen || p.pickerOpen || p.fileState != fileStateLines || p.document == nil || p.width < minimumPanesWidth || p.height < minimumPanesHeight {
+		return RectVo{}, false
+	}
+	listWidth := p.settings.FileListWidth(p.width)
+	// The toolbar, the pane's top border and the file bar lie above the rows.
+	return RectVo{X: listWidth + 1, Y: 3, Width: max(p.width-listWidth-2, 1), Height: p.viewHeight()}, true
+}
+
+// ViewTop is the document row on the changes area's first row.
+func (p *ReviewPage) ViewTop() int { return p.cursor.Top() }
+
+// LineCount is how many rows the document has in the current view.
+func (p *ReviewPage) LineCount() int { return len(p.rows()) }
+
+// ScrollView scrolls the changes area as the wheel does: the Current Line stays on screen.
+func (p *ReviewPage) ScrollView(lines int) { p.cursor.Scroll(p.rows(), lines, p.viewHeight()) }
+
+// PlainLine is a document row as the changes area draws it, without styles and without the Current Line's bar.
+func (p *ReviewPage) PlainLine(index int) string {
+	rows := p.rows()
+	area, shown := p.changesArea()
+	if !shown || index < 0 || index >= len(rows) {
+		return ""
+	}
+	plain := ansi.Strip(p.renderRow(index, rows[index], area.Width, p.numberWidth(), p.settings.IsSplit(p.width)))
+	return strings.Replace(plain, "▌", " ", 1)
 }
 
 func (p *ReviewPage) renderRow(index int, row ReviewRowVo, width, numberWidth int, split bool) string {
