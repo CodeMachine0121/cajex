@@ -106,3 +106,56 @@ and sideways scrolling (recommended and accepted). References (Mobbin): Devin (f
 left", mark as viewed, split view, expand bars, changed-word marking), Graphite (viewed boxes), GitLab (whitespace and
 inline / side-by-side toggles), Mintlify and v0 ("N unchanged lines" folds), ChatGPT Codex (split / unified), Cursor
 (file status labels).
+
+## Assumptions
+Recorded by main-agent during the autonomous run (owner away). None changes a decision above; each fills a gap the brief
+and mock-ups leave open. Owner review welcome.
+
+1. **Open decisions taken as recommended:** syntax colours for every language a standard highlighter knows, plain text
+   otherwise (the bar names the language, `text` for plain); the viewed counter counts whitespace-only files like any other.
+2. **Reading cursor.** The changes area has one current line (a thin amber bar in its left margin, like the file list's
+   selection bar). j/k move it and scroll when it reaches an edge; enter on a fold line expands that fold; n/N put the
+   cursor on the first line of the next/previous change. "The reader's place" in live refresh is this line.
+3. **Focus.** Opening a file focuses the changes area (as in `r1-split.png`). With the file list focused, j/k (and ↑/↓)
+   move the selection and the changes area shows the selected file at once; enter focuses the changes area.
+4. **Search** covers the open file's shown lines (folded lines are not searched). While the search line is being typed,
+   every key types into it (so `q`, `?`, `s` are letters); enter stops typing and keeps the marks; n/N then jump between
+   matches instead of changes; esc closes the search and removes the marks. No match: "no matches".
+5. **n/N at the ends** do not wrap: after the last change of the last file `n` stays and the bottom line says
+   "no more changes" (and "no earlier changes" for `N` at the very first one).
+6. **Below 120 columns** `s` is refused with "split needs 120 columns" and the Split choice is remembered: when the
+   terminal grows back to ≥ 120 the chosen view returns. The toolbar's view group then reads `Unified` filled followed by
+   muted `auto: terminal is N cols`, and `branch → base` is dropped when the line has no room for it.
+7. **Bottom line.** On this page the global hints (`ctrl+p projects · …`) are added only when they fit completely;
+   otherwise the line ends after the page's own hints, as in the mock-ups (no trailing "…").
+8. **Special files' changes area** (texts taken from `r3-special.png`): renamed without content change → "renamed,
+   content unchanged"; binary → "binary file changed (12.4 KB → 13.1 KB), no line view", or "binary file added (93.2 KB), no line
+   view" / "binary file deleted (12.4 KB), no line view" when one side is missing; whitespace-only with whitespace hidden → "only whitespace changed · press i to
+   show it"; with whitespace shown its lines show under a note "only whitespace changed · press i to hide it". The
+   "Other files in this list" block of `r3-special.png` is read as the designer's catalogue of these texts, not as part of
+   the large-file screen; the large-file screen is its top part only ("This file changed N lines.", "Opening it may take
+   a moment.", `enter open anyway`, `] next file`).
+9. **Long lines.** ← → move the view sideways by 8 columns for every line of the changes area at once; while moved, a
+   line that continues to the left starts with an amber `‹`. Tabs show as 4 columns.
+10. **Live refresh** follows the window's refresh (about once a second) while the Review page is visible; the list and
+    the open file are re-read; the cursor stays on the line with the same number (new number, or old number for a
+    removed line); expanded folds stay expanded. A file deleted while open stays on screen dimmed with the note
+    "deleted while you were reading · ] next file"; when it is still listed (as deleted) the note is shown above its lines.
+11. **Picker.** Rows show the worktree owner (agent) name, its branch, "N files +a −r" (All, whitespace shown) or
+    "no changes"; a project without worktrees says "No worktrees in <project> yet." esc closes the picker; with nothing
+    chosen the page then says "Reviewing nothing yet · w pick a worktree".
+12. **File list layout.** Files are grouped under their folder path (`internal/auth/`), folders in path order; files in
+    the project's top folder come first without a heading. A rename within one folder shows `old → new` base names;
+    across folders the old name is shown with its folder.
+13. **Golden views** in the acceptance suite compare the screen's text (characters, not colours) of the split and the
+    unified rendering of a fixed sample change; colours are asserted separately on specific cells.
+14. Domain vocabulary (worktree, branch, terminal, columns, Daemon, key names) is kept even where a language checker
+    calls it technical: it is Cajex's domain (see UL-MAP).
+15. **Unpaired changed lines** (a removed or added line the Daemon did not pair with a partner) keep only the soft band:
+    the Daemon gives them no Changed Words, and the rule above is "the exact changed words carry a stronger band". Some
+    mock-up rows draw such lines with the strong band; that is read as sample artwork.
+16. **Keys on a file that left the Changes** (ruling after review round 1): `]` / `[` / `v` always act on the open file.
+    When it is no longer listed, `]` opens the file that followed it in the list as it was before it vanished (`[` the
+    one before), and `v` does nothing (no Viewed Mark is written; the bottom line says "deleted while you were
+    reading"). Live refresh re-reads the open file whatever it shows (lines, a special screen, the large-file screen or
+    an error), so every screen follows the agent.

@@ -1,0 +1,44 @@
+  auth-worker ▾       All   Committed   Uncommitted   │   Unified  auto: terminal is 112 cols  │   Show   Hide
+┌─ Files · 0/1 viewed · 6 lines left ──┐┌──────────────────────────────────────────────────────────────────────┐
+│  ▾ auth/                             ││ M auth/login.go +4 −2                              Go · □ viewed (v) │
+│▌   M login.go                  +4 −2 ││▌ 1   package auth                                                    │
+│                                      ││  2                                                                   │
+│                                      ││  3   import "time"                                                   │
+│                                      ││  4                                                                   │
+│                                      ││  5 − var timeout = 30                                                │
+│                                      ││  5 + var timeout = 60                                                │
+│                                      ││  6                                                                   │
+│                                      ││  7   func Login(user string) bool {                                  │
+│                                      ││  8       if user == "" {                                             │
+│                                      ││ ⋯ 34 unchanged lines · enter to expand                               │
+│                                      ││ 43       check(43)                                                   │
+│                                      ││ 44       check(44)                                                   │
+│                                      ││ 45       check(45)                                                   │
+│                                      ││ 46 −     return verify(user)                                         │
+│                                      ││ 46 +     ok := verify(user)                                          │
+│                                      ││ 47 +     return ok                                                   │
+│                                      ││ 48   }                                                               │
+│                                      ││ 49                                                                   │
+│                                      ││ 50   func Logout(user string) {                                      │
+│                                      ││ 51       forget(user)                                                │
+│                                      ││ 52   }                                                               │
+│                                      ││ 53   // end of file                                                  │
+│                                      ││ 54 + // abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij›│
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+│                                      ││                                                                      │
+└──────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────┘

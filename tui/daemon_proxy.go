@@ -11,6 +11,7 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
@@ -36,6 +37,7 @@ type DaemonProxy struct {
 	agents    agentv1connect.AgentServiceClient
 	worktrees worktreev1connect.WorktreeServiceClient
 	messages  orchestratorv1connect.MessageServiceClient
+	changes   changev1connect.ChangeServiceClient
 }
 
 // NewDaemonProxy builds the proxy over one HTTP client (h2c over the Daemon's socket).
@@ -45,6 +47,7 @@ func NewDaemonProxy(httpClient connect.HTTPClient, baseURL string) *DaemonProxy 
 		agents:    agentv1connect.NewAgentServiceClient(httpClient, baseURL),
 		worktrees: worktreev1connect.NewWorktreeServiceClient(httpClient, baseURL),
 		messages:  orchestratorv1connect.NewMessageServiceClient(httpClient, baseURL),
+		changes:   changev1connect.NewChangeServiceClient(httpClient, baseURL),
 	}
 }
 
@@ -98,7 +101,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (Work
 		return snapshot, nil
 	}
 	for _, listed := range listedWorktrees.Msg.GetWorktrees() {
-		snapshot.Worktrees = append(snapshot.Worktrees, WorktreeDto{WorktreeID: listed.GetWorktreeId(), Branch: listed.GetBranch(), CheckoutPath: listed.GetCheckoutPath()})
+		snapshot.Worktrees = append(snapshot.Worktrees, WorktreeDto{WorktreeID: listed.GetWorktreeId(), Branch: listed.GetBranch(), CheckoutPath: listed.GetCheckoutPath(), OwnerName: listed.GetOwnerName(), BaseBranch: listed.GetBaseBranch()})
 	}
 	return snapshot, nil
 }

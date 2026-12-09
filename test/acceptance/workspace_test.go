@@ -592,7 +592,7 @@ func TestWorkspace_US01_Frame(t *testing.T) {
 
 		w.alt(3)
 
-		w.waitShows("Review is not available yet")
+		w.waitShows("No worktrees in alpha yet.") // the Review page (review-page feature) replaced the placeholder
 		w.waitFor("3 Review to be highlighted", func() bool {
 			_, background, _ := w.colourOf(0, "3 Review")
 			return background == wsAmber
@@ -1414,7 +1414,7 @@ func TestWorkspace_US10_AgentActions(t *testing.T) {
 
 		w.typeText("d")
 
-		w.waitShows("Review is not available yet")
+		w.waitFor("the Review page to show a's worktree", func() bool { return strings.Contains(normalise(w.lines()[1]), "a ▾") })
 		w.waitFor("3 Review to be highlighted", func() bool {
 			_, background, _ := w.colourOf(0, "3 Review")
 			return background == wsAmber

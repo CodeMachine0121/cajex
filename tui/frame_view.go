@@ -91,18 +91,44 @@ func (m *Model) renderBottomLine(width int) string {
 	case FocusTyping:
 		name, _ := m.page().Typing()
 		hints = typingHint(name)
+	case FocusPageInput:
+		hints = renderHints(m.page().KeyHints(), true)
 	default:
 		hints = renderHints(m.page().KeyHints(), true)
-		if hints != "" {
-			hints += styleMuted.Render(" · ")
+	}
+	line := func(hints string) string {
+		if m.status.text != "" {
+			return " " + m.status.render() + styleMuted.Render(" · ") + hints
 		}
-		hints += renderHints(hintsGlobal, false)
+		return " " + hints
 	}
-	line := hints
-	if m.status.text != "" {
-		line = m.status.render() + styleMuted.Render(" · ") + hints
+	if focus := m.focus(); (focus == FocusNavigate || focus == FocusPageInput) && m.hintPolicy() != HintsTruncate {
+		// A line that is too long loses whole hints from its end instead of being cut in the middle of one.
+		pageHints := m.page().KeyHints()
+		for len(pageHints) > 1 && ansi.StringWidth(line(renderHints(pageHints, true))) > width {
+			pageHints = pageHints[:len(pageHints)-1]
+		}
+		hints = renderHints(pageHints, true)
 	}
-	return ansi.Truncate(" "+line, width, "…")
+	if m.focus() == FocusNavigate && m.hintPolicy() != HintsOnly {
+		withGlobals := hints
+		if hints != "" {
+			withGlobals += styleMuted.Render(" · ")
+		}
+		withGlobals += renderHints(hintsGlobal, false)
+		if m.hintPolicy() == HintsTruncate || ansi.StringWidth(line(withGlobals)) <= width {
+			hints = withGlobals
+		}
+	}
+	return ansi.Truncate(line(hints), width, "…")
+}
+
+// hintPolicy is how the page wants the global hints on the bottom line.
+func (m *Model) hintPolicy() HintPolicyVo {
+	if policy, hasPolicy := m.page().(IHintPolicy); hasPolicy {
+		return policy.HintPolicy()
+	}
+	return HintsTruncate
 }
 
 func (m *Model) renderAway(width, height int) string {
@@ -259,6 +285,11 @@ func placeOver(page, block []string, width, height int, how placement) []string 
 	if how == inset {
 		x, y = 2, 1
 	}
+	return placeAt(page, block, x, y)
+}
+
+// placeAt draws block over the page lines with its top left corner at column x and row y.
+func placeAt(page, block []string, x, y int) []string {
 	result := make([]string, len(page))
 	copy(result, page)
 	for index, line := range block {
@@ -283,6 +314,9 @@ func pane(title string, lines []string, width, height int, focused bool) []strin
 	}
 	inner := max(width-2, 1)
 	heading := ansi.Truncate(" "+title+" ", max(inner-1, 1), "…")
+	if title == "" {
+		heading = ""
+	}
 	fill := max(inner-1-ansi.StringWidth(heading), 0)
 
 	block := make([]string, 0, height)

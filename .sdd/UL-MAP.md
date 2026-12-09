@@ -91,6 +91,11 @@
 | Viewed Mark | `ViewedMark` / `ViewedMarkDomain` | viewed ✓ | The Developer's tick on one file of one Worktree, stored with a fingerprint of the file's folder content; survives restarts. | Archeology |
 | Changed Since Viewed | `changed_since_viewed` | changed since viewed | A marked file whose current content fingerprint differs from the marked one: it counts as not viewed until marked again. | Archeology |
 | Lines Left | `lines_left` | L lines left | Added + removed lines of listed files that are not viewed. | Archeology |
+| Review Page | `ReviewPage` (tui) | 3 Review | Read-only page showing one Worktree's Changes: file list with Viewed Marks, Split / Unified View, folds, search. Opened with alt+3 or `d` on an Agent Tile. | Archeology |
+| Worktree Picker | `WorktreePickerDomain` | Pick a worktree to review | Box listing the Current Project's Worktrees (owner, branch, files and lines changed); shows by itself while nothing is reviewed; `w` opens it. | Archeology |
+| Split View / Unified View | `ReviewLayoutDomain` | view Split / Unified | Split: old version left, new right, line numbers on both sides (needs ≥ 120 columns). Unified: removed lines above added lines in one column (automatic below 120 columns). | Archeology |
+| Fold | `FoldVo` | ⋯ N unchanged lines · enter to expand | One line standing for an unchanged stretch of more than 8 lines between or around changes (3 lines kept next to each change); enter expands it. | Archeology |
+| Current Line | `ReviewCursorDomain` | amber bar in the changes margin | The Developer's place in the changes area: moved by j/k and n/N, kept on the same line number across live refresh. | Archeology |
 
 ---
 
@@ -121,6 +126,7 @@
 | Read a worktree's changes | `ChangeService.ListChanges` / `GetFileChange` / `cajex worktree changes` | Developer (Review page, CLI) | Read-only list or one file's Changed Sections | Project-scoped; never alters the Worktree |
 | Fetch unchanged lines | `ChangeService.GetUnchangedLines` / `cajex worktree changes --lines` | Developer expands a fold | Read-only | New-version numbering |
 | Mark / unmark viewed | `ChangeService.MarkViewed` / `UnmarkViewed` / `cajex worktree viewed` | Developer | Viewed Mark stored / deleted | Withdrawn automatically when content changes |
+| Review a worktree | `ReviewPage` | Developer presses `d` on a tile or picks a Worktree | Its Changes shown, nothing altered | Current Project's Worktrees only |
 
 ---
 

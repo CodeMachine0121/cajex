@@ -137,6 +137,18 @@ func (w *WorkspaceDomain) Ancestors() map[string]string {
 	return ancestors
 }
 
+// Worktrees lists the current project's worktrees, in the Daemon's order.
+func (w *WorkspaceDomain) Worktrees() []WorktreeDto { return w.snapshot.Worktrees }
+
+// WorktreeByID finds one of the current project's worktrees.
+func (w *WorkspaceDomain) WorktreeByID(worktreeID string) (WorktreeDto, bool) {
+	index := slices.IndexFunc(w.snapshot.Worktrees, func(worktree WorktreeDto) bool { return worktree.WorktreeID == worktreeID })
+	if index < 0 {
+		return WorktreeDto{}, false
+	}
+	return w.snapshot.Worktrees[index], true
+}
+
 // WorktreeOf is the worktree the agent works in, if it works in one.
 func (w *WorkspaceDomain) WorktreeOf(agent AgentDto) (WorktreeDto, bool) {
 	for _, worktree := range w.snapshot.Worktrees {

@@ -76,3 +76,38 @@ type IPage interface {
 	// View draws exactly width × height cells.
 	View(width, height int) string
 }
+
+// IChangeProxy reads a Worktree's Changes and stores Viewed Marks.
+type IChangeProxy interface {
+	ListChanges(ctx context.Context, query ChangeQueryDto) (ChangeListDto, error)
+	// GetFileChange returns the file's Changed Sections; Lines are withheld for a Large File unless IncludeLarge.
+	GetFileChange(ctx context.Context, query FileChangeQueryDto) (FileChangeDto, error)
+	// GetNewVersion returns every line of the file's new version, each with its new number and, for unchanged lines,
+	// its old number.
+	GetNewVersion(ctx context.Context, query FileChangeQueryDto) ([]DiffLineDto, error)
+	MarkViewed(ctx context.Context, query ViewedQueryDto) error
+	UnmarkViewed(ctx context.Context, query ViewedQueryDto) error
+}
+
+// IInputCapture is implemented by a page that sometimes owns a text input; while it does, every key except alt+1-3
+// and ctrl+c goes to the page.
+type IInputCapture interface {
+	CapturesInput() bool
+}
+
+// HintPolicyVo is how a page wants the global hints (ctrl+p projects · …) after its own on the bottom line.
+type HintPolicyVo int
+
+// The policies: the default cuts a long line with an ellipsis.
+const (
+	HintsTruncate HintPolicyVo = iota
+	// HintsAppendIfFit adds the global hints only when the whole line fits; otherwise it ends after the page's own.
+	HintsAppendIfFit
+	// HintsOnly shows the page's own hints alone.
+	HintsOnly
+)
+
+// IHintPolicy is implemented by a page that wants another bottom line than the default.
+type IHintPolicy interface {
+	HintPolicy() HintPolicyVo
+}

@@ -36,6 +36,12 @@ func TestKeyScopeDomain_Resolve(t *testing.T) {
 		{"alt+2 switches page from the messages panel", FocusMessages, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
 		{"alt+2 does nothing while the Daemon is away", FocusAway, altTwo, KeyTargetVo{}},
 
+		{"alt+1 switches page while a page types into its own input", FocusPageInput, altOne, KeyTargetVo{Kind: TargetPage, Page: 1}},
+		{"alt+3 switches page while a page types into its own input", FocusPageInput, altThree, KeyTargetVo{Kind: TargetPage, Page: 3}},
+		{"ctrl+c quits while a page types into its own input", FocusPageInput, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"q is a letter while a page types into its own input", FocusPageInput, plain('q'), KeyTargetVo{Kind: TargetPageKey}},
+		{"? is a letter while a page types into its own input", FocusPageInput, plain('?'), KeyTargetVo{Kind: TargetPageKey}},
+		{"ctrl+k goes to the page while it types into its own input", FocusPageInput, ctrlK, KeyTargetVo{Kind: TargetPageKey}},
 		{"ctrl+g leaves typing", FocusTyping, ctrlG, KeyTargetVo{Kind: TargetLeave}},
 		{"ctrl+] leaves typing", FocusTyping, ctrlBracket, KeyTargetVo{Kind: TargetLeave}},
 		{"ctrl+g leaves typing even with caps lock on", FocusTyping, chord('g', tea.ModCtrl|tea.ModCapsLock), KeyTargetVo{Kind: TargetLeave}},

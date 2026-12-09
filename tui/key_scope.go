@@ -16,6 +16,8 @@ const (
 	FocusKeyList
 	FocusMessages
 	FocusAway
+	// FocusPageInput is a page typing into a text input of its own: every key but the page and quit keys goes to it.
+	FocusPageInput
 )
 
 // KeyTargetKind says who a key is for.
@@ -85,6 +87,11 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 			return KeyTargetVo{Kind: TargetLeave}
 		}
 		return KeyTargetVo{Kind: TargetForwardToAgent}
+	case FocusPageInput:
+		if text == "ctrl+c" {
+			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
+		}
+		return KeyTargetVo{Kind: TargetPageKey}
 	case FocusPalette, FocusProjectSwitcher, FocusForm:
 		if text == "ctrl+c" {
 			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}

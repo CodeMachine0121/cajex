@@ -898,7 +898,8 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 
 		h.press("d")
 
-		assert.Contains(t, h.screen(), "Review is not available yet")
+		assert.Contains(t, h.screen(), "cajex/a ▾")
+		assert.NotContains(t, h.screen(), "Pick a worktree to review")
 		assert.Contains(t, h.raw(), lipglossOnAmber(" 3 Review "))
 	})
 	t.Run("d on an agent without a worktree is refused and the page stays", func(t *testing.T) {

@@ -98,6 +98,9 @@ type WorktreeDto struct {
 	WorktreeID   string
 	Branch       string
 	CheckoutPath string
+	// OwnerName is the agent the worktree was made for; BaseBranch the branch it was made from.
+	OwnerName  string
+	BaseBranch string
 }
 
 // ChangeCountsVo is how many lines a worktree's saved work added and removed.

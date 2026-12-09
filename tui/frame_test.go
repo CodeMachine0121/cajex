@@ -90,7 +90,7 @@ func TestModel_Pages(t *testing.T) {
 	assert.NotContains(t, h.screen(), "● r RUN")
 	assert.Contains(t, h.raw(), lipglossOnAmber(" 2 Terminals "))
 	h.press("alt+3")
-	assert.Contains(t, h.screen(), "Review is not available yet")
+	assert.Contains(t, h.screen(), "Reviewing nothing yet")
 	assert.Contains(t, h.raw(), lipglossOnAmber(" 3 Review "))
 	h.press("alt+1")
 	assert.Contains(t, h.screen(), "● r RUN")
@@ -777,6 +777,20 @@ func TestNew(t *testing.T) {
 
 		assert.IsType(t, &DaemonProxy{}, model.cfg.DaemonProxy)
 		assert.IsType(t, &CajexCommandProxy{}, model.cfg.CommandProxy)
+		assert.Same(t, model.cfg.DaemonProxy, model.cfg.ChangeProxy, "one Daemon proxy reads the Changes too")
+	})
+	t.Run("A host's Daemon proxy that cannot read Changes gets a Connect one for them", func(t *testing.T) {
+		model := New(Config{DaemonProxy: new(MockDaemonProxy), CommandProxy: new(MockCajexCommandProxy), BaseURL: "http://cajex"})
+		t.Cleanup(func() { model.quit() })
+
+		assert.IsType(t, &DaemonProxy{}, model.cfg.ChangeProxy)
+	})
+	t.Run("A host that injects a Change proxy keeps it", func(t *testing.T) {
+		changes := new(MockChangeProxy)
+		model := New(Config{DaemonProxy: new(MockDaemonProxy), CommandProxy: new(MockCajexCommandProxy), ChangeProxy: changes})
+		t.Cleanup(func() { model.quit() })
+
+		assert.Same(t, changes, model.cfg.ChangeProxy)
 	})
 }
 
@@ -801,4 +815,13 @@ func TestPlaceholderPage(t *testing.T) {
 	assert.Nil(t, page.StopTyping())
 	assert.Empty(t, page.KeyHints())
 	assert.Empty(t, page.HelpKeys())
+}
+
+func TestPlaceAt(t *testing.T) {
+	page := []string{"aaaaaa", "bbbbbb"}
+
+	placed := placeAt(page, []string{"XX", "YY", "ZZ"}, 2, 1)
+
+	assert.Equal(t, []string{"aaaaaa", "bbXXbb"}, placed, "rows below the page are dropped and the page is not changed")
+	assert.Equal(t, []string{"aaaaaa", "bbbbbb"}, page)
 }

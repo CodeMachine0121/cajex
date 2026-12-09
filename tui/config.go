@@ -20,6 +20,7 @@ type Config struct {
 	Clock           func() time.Time   // default time.Now: tells which agents ended before the window opened
 	DaemonProxy     IDaemonProxy       // optional override; nil builds the Connect proxy
 	CommandProxy    ICajexCommandProxy // optional override; nil builds the exec proxy
+	ChangeProxy     IChangeProxy       // optional override; nil uses the Daemon proxy
 }
 
 // New builds the window model, filling defaults and any proxy the host did not inject.
@@ -42,7 +43,14 @@ func New(cfg Config) *Model {
 	if cfg.CommandProxy == nil {
 		cfg.CommandProxy = NewCajexCommandProxy(cfg.ExecutablePath, cfg.Home)
 	}
+	if cfg.ChangeProxy == nil {
+		if changes, isChangeProxy := cfg.DaemonProxy.(IChangeProxy); isChangeProxy {
+			cfg.ChangeProxy = changes
+		} else {
+			cfg.ChangeProxy = NewDaemonProxy(cfg.HTTPClient, cfg.BaseURL)
+		}
+	}
 	workspace := NewWorkspaceDomain()
-	pages := []IPage{NewAgentsPage(cfg, workspace), NewPlaceholderPage("Terminals"), NewPlaceholderPage("Review")}
+	pages := []IPage{NewAgentsPage(cfg, workspace), NewPlaceholderPage("Terminals"), NewReviewPage(cfg.ChangeProxy, workspace)}
 	return &Model{cfg: cfg, workspace: workspace, palette: NewPaletteDomain(), pages: pages}
 }

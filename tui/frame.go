@@ -265,6 +265,9 @@ func (m *Model) focus() FocusVo {
 	if _, typing := m.page().Typing(); typing {
 		return FocusTyping
 	}
+	if capturing, isCapturing := m.page().(IInputCapture); isCapturing && capturing.CapturesInput() {
+		return FocusPageInput
+	}
 	return FocusNavigate
 }
 
@@ -286,7 +289,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
-	if _, typing := m.page().Typing(); typing && m.overlay == overlayNone && !m.away {
+	if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.overlay == overlayNone && !m.away {
 		return m.page().HandlePaste(msg.Content)
 	}
 	switch m.overlay {
