@@ -16,9 +16,10 @@ const replyBuffer = 256
 // AgentScreenDomain is one agent's terminal screen as the window keeps it: the agent's output goes through an
 // emulator, and the keys the Developer types come back out of it encoded the way the agent's terminal expects them.
 type AgentScreenDomain struct {
-	agentID  string
-	emulator *vt.Emulator
-	sink     atomic.Pointer[func([]byte)]
+	agentID        string
+	emulator       *vt.Emulator
+	controlStrings ControlStringDomain
+	sink           atomic.Pointer[func([]byte)]
 }
 
 // NewAgentScreenDomain creates the emulator and the goroutines that carry what the emulator says back (answers to the
@@ -66,9 +67,10 @@ func (s *AgentScreenDomain) SetSink(sink func([]byte)) {
 	s.sink.Store(&sink)
 }
 
-// Write feeds the agent's output to the emulator.
+// Write feeds the agent's output to the emulator, with the non-ASCII text of its control strings (window titles, …)
+// made safe for the emulator's parser, which would otherwise print part of a title on the screen.
 func (s *AgentScreenDomain) Write(data []byte) {
-	_, _ = s.emulator.Write(data)
+	_, _ = s.emulator.Write(s.controlStrings.Clean(data))
 }
 
 // Resize gives the emulator a new size, never smaller than one cell.
