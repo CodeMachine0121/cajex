@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/tui/client"
+	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/review"
+	"github.com/CodeMachine0121/cajex/tui/tuitest"
+	"github.com/CodeMachine0121/cajex/tui/workspace"
 )
 
 func TestModel_TopBar(t *testing.T) {
@@ -54,7 +61,7 @@ func TestModel_TopBar(t *testing.T) {
 	t.Run("A rate-limit warning shows on the top bar until it is cleared", func(t *testing.T) {
 		h := newHarness(t)
 		snapshot := alphaWith(liveAgent("a", "", 1))
-		snapshot.Warnings = []RateLimitWarningDto{{ProjectID: "p1", RefusedCount: 2}}
+		snapshot.Warnings = []workspace.RateLimitWarningDto{{ProjectID: "p1", RefusedCount: 2}}
 		h.daemon.On("ClearRateLimitWarning", mock.Anything, "p1").Return(nil)
 
 		h.show(snapshot)
@@ -70,7 +77,7 @@ func TestModel_TopBar(t *testing.T) {
 	t.Run("A warning of another project does not show", func(t *testing.T) {
 		h := newHarness(t)
 		snapshot := alphaWith(liveAgent("a", "", 1))
-		snapshot.Warnings = []RateLimitWarningDto{{ProjectID: "other", RefusedCount: 2}}
+		snapshot.Warnings = []workspace.RateLimitWarningDto{{ProjectID: "other", RefusedCount: 2}}
 
 		h.show(snapshot)
 
@@ -214,7 +221,14 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 	t.Run("A page without keys shows only the global ones", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
-		h.model.pages[2] = NewPlaceholderPage("Review")
+		empty := new(MockPage)
+		empty.On("Title").Return("Review").Maybe()
+		empty.On("Show", mock.Anything).Return(nil).Maybe()
+		empty.On("Update", mock.Anything).Return(nil).Maybe()
+		empty.On("Typing").Return("", false).Maybe()
+		empty.On("KeyHints").Return([]page.KeyHintVo(nil)).Maybe()
+		empty.On("View", mock.Anything, mock.Anything).Return("").Maybe()
+		h.model.pages[2] = empty
 
 		h.press("alt+3")
 
@@ -234,15 +248,15 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 }
 
 func TestModel_ProjectSwitcher(t *testing.T) {
-	beta := ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
-	gamma := ProjectDto{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}
-	other := func(id, project string, created int64) AgentDto {
+	beta := workspace.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
+	gamma := workspace.ProjectDto{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}
+	other := func(id, project string, created int64) workspace.AgentDto {
 		agent := liveAgent(id, "", created)
 		agent.ProjectID, agent.WorkingDirectory = project, "/beta"
 		return agent
 	}
-	two := func(agents ...AgentDto) WorkspaceSnapshotDto {
-		return WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []ProjectDto{alphaProject, beta, gamma}, Agents: agents}
+	two := func(agents ...workspace.AgentDto) workspace.WorkspaceSnapshotDto {
+		return workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject, beta, gamma}, Agents: agents}
 	}
 
 	t.Run("Only the current project's agents have tiles", func(t *testing.T) {
@@ -258,7 +272,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("Choosing a project in the switcher makes it current", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1), other("b1", "p2", 4)))
-		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects, Agents: two(liveAgent("a1", "", 1), other("b1", "p2", 4)).Agents}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(workspace.WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects, Agents: two(liveAgent("a1", "", 1), other("b1", "p2", 4)).Agents}, nil)
 		h.expectStream("b1", "")
 
 		h.press("ctrl+p")
@@ -274,7 +288,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil)
-		h.daemon.On("Snapshot", mock.Anything, "/gamma").Return(WorkspaceSnapshotDto{RepositoryPath: "/gamma", Projects: two().Projects}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "/gamma").Return(workspace.WorkspaceSnapshotDto{RepositoryPath: "/gamma", Projects: two().Projects}, nil)
 
 		h.press("ctrl+p")
 		h.typeText("gam")
@@ -297,7 +311,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("A project without agents says so", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(workspace.WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects}, nil)
 
 		h.press("ctrl+p")
 		h.typeText("be")
@@ -310,7 +324,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(errors.New("repository is missing"))
-		h.daemon.On("Snapshot", mock.Anything, "/gamma").Return(WorkspaceSnapshotDto{RepositoryPath: "/gamma", Projects: two().Projects}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "/gamma").Return(workspace.WorkspaceSnapshotDto{RepositoryPath: "/gamma", Projects: two().Projects}, nil)
 
 		h.press("ctrl+p")
 		h.typeText("gam")
@@ -331,9 +345,9 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("A project that disappears hands the window to the first project", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(workspace.WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects}, nil)
 		h.press("ctrl+p", "down", "enter")
-		h.show(WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []ProjectDto{alphaProject}, Agents: []AgentDto{liveAgent("a1", "", 1)}})
+		h.show(workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject}, Agents: []workspace.AgentDto{liveAgent("a1", "", 1)}})
 
 		assert.Contains(t, h.topBar(), "alpha ▾")
 	})
@@ -343,7 +357,7 @@ func TestModel_ProjectActions(t *testing.T) {
 	t.Run("Adding a project submits the folder and the name", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
-		h.daemon.On("RegisterProject", mock.Anything, RegisterProjectDto{Path: "/work/gamma", Name: "gamma"}).Return(nil)
+		h.daemon.On("RegisterProject", mock.Anything, workspace.RegisterProjectDto{Path: "/work/gamma", Name: "gamma"}).Return(nil)
 
 		h.press("ctrl+k")
 		h.typeText("add")
@@ -353,7 +367,7 @@ func TestModel_ProjectActions(t *testing.T) {
 		h.typeText("gamma")
 		h.press("enter")
 
-		h.daemon.AssertCalled(t, "RegisterProject", mock.Anything, RegisterProjectDto{Path: "/work/gamma", Name: "gamma"})
+		h.daemon.AssertCalled(t, "RegisterProject", mock.Anything, workspace.RegisterProjectDto{Path: "/work/gamma", Name: "gamma"})
 		assert.Contains(t, h.bottomLine(), "added project")
 	})
 	t.Run("A refusal shows the Daemon's reason", func(t *testing.T) {
@@ -392,7 +406,7 @@ func TestModel_ProjectActions(t *testing.T) {
 	})
 	t.Run("Closing a project that is already closed is refused", func(t *testing.T) {
 		h := newHarness(t)
-		h.show(WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha"}}})
+		h.show(workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha"}}})
 
 		h.press("ctrl+k")
 		h.typeText("close pro")
@@ -402,7 +416,7 @@ func TestModel_ProjectActions(t *testing.T) {
 	})
 	t.Run("Project actions need a project", func(t *testing.T) {
 		h := newHarness(t)
-		h.show(WorkspaceSnapshotDto{})
+		h.show(workspace.WorkspaceSnapshotDto{})
 
 		for _, action := range []string{"close pro", "freeze pro", "show mes"} {
 			h.press("ctrl+k")
@@ -420,7 +434,7 @@ func TestModel_ProjectActions(t *testing.T) {
 		h.press("f")
 		h.daemon.AssertCalled(t, "Freeze", mock.Anything, "p1")
 		frozen := alphaWith(liveAgent("a", "", 1))
-		frozen.Agents[0].Status = AgentStatusFrozen
+		frozen.Agents[0].Status = workspace.AgentStatusFrozen
 		frozen.FrozenProjectIDs = []string{"p1"}
 		h.show(frozen)
 		assert.Contains(t, h.topBar(), "‖ frozen")
@@ -463,7 +477,7 @@ func TestModel_Messages(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("a", "", 1), liveAgent("b", "a", 2)))
 		h.daemon.On("Snapshot", mock.Anything, "/alpha").Return(alphaWith(liveAgent("a", "", 1), liveAgent("b", "a", 2)), nil)
-		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]MessageDto{
+		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]workspace.MessageDto{
 			{SenderName: "a", RecipientName: "b", Body: "use JWT", SentAtUnixMilli: 1000},
 			{SenderName: "b", RecipientName: "a", Body: "done \x1b[2Jwith it", IsReport: true, SentAtUnixMilli: 2000},
 		}, nil)
@@ -484,7 +498,7 @@ func TestModel_Messages(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("a", "", 1)))
 		h.daemon.On("Snapshot", mock.Anything, "/alpha").Return(alphaWith(liveAgent("a", "", 1)), nil)
-		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]MessageDto{}, nil)
+		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]workspace.MessageDto{}, nil)
 
 		h.press("v")
 		assert.Contains(t, h.screen(), "No messages")
@@ -495,9 +509,9 @@ func TestModel_Messages(t *testing.T) {
 	t.Run("The panel keeps the newest messages when there are too many", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("a", "", 1)))
-		var messages []MessageDto
+		var messages []workspace.MessageDto
 		for index := 0; index < 60; index++ {
-			messages = append(messages, MessageDto{SenderName: "a", RecipientName: "b", Body: "message-" + string(rune('A'+index%26)) + strings.Repeat("x", index), SentAtUnixMilli: int64(index)})
+			messages = append(messages, workspace.MessageDto{SenderName: "a", RecipientName: "b", Body: "message-" + string(rune('A'+index%26)) + strings.Repeat("x", index), SentAtUnixMilli: int64(index)})
 		}
 		h.daemon.On("Snapshot", mock.Anything, "/alpha").Return(alphaWith(liveAgent("a", "", 1)), nil)
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return(messages, nil)
@@ -540,7 +554,7 @@ func TestModel_Palette(t *testing.T) {
 		h.show(alphaWith(liveAgent("r", "", 1)))
 
 		h.press("ctrl+k")
-		_, cmd := h.model.Update(key("q"))
+		_, cmd := h.model.Update(tuitest.Key("q"))
 
 		assert.Nil(t, cmd)
 		assert.Contains(t, h.screen(), "Cajex Everywhere")
@@ -568,7 +582,7 @@ func TestModel_Palette(t *testing.T) {
 	})
 	t.Run("Pasting fills the switcher's search and a form's field", func(t *testing.T) {
 		h := newHarness(t)
-		h.show(WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []ProjectDto{alphaProject, {ProjectID: "p2", Name: "beta"}}})
+		h.show(workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject, {ProjectID: "p2", Name: "beta"}}})
 
 		h.press("ctrl+p")
 		_, cmd := h.model.Update(tea.PasteMsg{Content: "bet"})
@@ -595,17 +609,16 @@ func TestModel_Palette(t *testing.T) {
 }
 
 func TestModel_Merge(t *testing.T) {
-	inWorktree := func() AgentDto {
+	inWorktree := func() workspace.AgentDto {
 		agent := liveAgent("w", "r", 2)
 		agent.WorkingDirectory = "/alpha/.worktrees/wt-1"
 		return agent
 	}
-	snapshot := func() WorkspaceSnapshotDto {
+	snapshot := func() workspace.WorkspaceSnapshotDto {
 		shown := alphaWith(liveAgent("r", "", 1), inWorktree())
-		shown.Worktrees = []WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
+		shown.Worktrees = []workspace.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
 		return shown
 	}
-	focusWorktreeAgent := func(h harness) { h.press("right") }
 	merge := func(h harness) {
 		h.press("ctrl+k")
 		h.typeText("merge")
@@ -614,36 +627,34 @@ func TestModel_Merge(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		adjust   func(*Config)
-		result   MergeResultDto
+		outcome  workspace.MergeOutcomeDto
 		err      error
 		focus    bool
 		expected string
 	}{
-		{name: "A successful merge reports it", focus: true, result: MergeResultDto{Succeeded: true, Message: "merged into main"}, expected: "merge wt-1 succeeded: merged into main"},
-		{name: "A failed merge shows the reason", focus: true, result: MergeResultDto{Message: "conflict in a.txt"}, expected: "merge wt-1 failed: conflict in a.txt"},
-		{name: "A merge that could not run shows the error", focus: true, err: errors.New("no such file"), expected: "merge wt-1 failed: no such file"},
-		{name: "A conflicting file name cannot write to the clipboard", focus: true, result: MergeResultDto{Message: "conflict in x\x1b]52;c;aGk=\a.txt"}, expected: "merge wt-1 failed: conflict in x.txt"},
-		{name: "A disabled merge says so", focus: true, adjust: func(c *Config) { c.MergeEnabled = false }, expected: "merge is not available yet"},
-		{name: "An agent without a worktree has nothing to merge", focus: false, expected: "select a worktree first"},
+		{name: "Success: a merge names the branch, the base branch and the change", focus: true, outcome: workspace.MergeOutcomeDto{Merged: true, BaseBranch: "main", MergedCommit: "0123456789abcdef"}, expected: "✓ merged cajex/w into main as 0123456789ab"},
+		{name: "Fail: a conflict lists the conflicting files", focus: true, outcome: workspace.MergeOutcomeDto{BaseBranch: "main", ConflictingPaths: []string{"a.txt", "b.txt"}}, expected: "✗ conflict merging cajex/w into main, nothing was merged: a.txt, b.txt"},
+		{name: "Fail: a refusal shows the Daemon's reason", focus: true, err: errors.New("nothing to merge"), expected: "✗ cannot merge cajex/w: nothing to merge"},
+		{name: "Fail: a lost Daemon is said plainly", focus: true, err: fmt.Errorf("%w: dial unix", ErrDaemonUnreachable), expected: "✗ cannot reach the daemon"},
+		{name: "Edge: a conflicting file name cannot write to the clipboard", focus: true, outcome: workspace.MergeOutcomeDto{BaseBranch: "main", ConflictingPaths: []string{"x\x1b]52;c;aGk=\a.txt"}}, expected: "nothing was merged: x.txt"},
+		{name: "Edge: an agent without a worktree has nothing to merge", focus: false, expected: "select a worktree first"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var adjust []func(*Config)
-			if tt.adjust != nil {
-				adjust = append(adjust, tt.adjust)
-			}
-			h := newHarness(t, adjust...)
+			h := newHarness(t)
 			h.show(snapshot())
 			if tt.focus {
-				focusWorktreeAgent(h)
+				h.press("right")
 			}
-			h.commands.On("Merge", mock.Anything, "wt-1").Return(tt.result, tt.err).Maybe()
+			h.daemon.On("MergeWorktree", mock.Anything, "wt-1").Return(tt.outcome, tt.err).Maybe()
 
 			merge(h)
 
 			assert.Contains(t, h.bottomLine(), tt.expected)
 			assert.NotContains(t, h.raw(), "\x1b]52", "no clipboard write reaches the terminal")
+			if !tt.focus {
+				h.daemon.AssertNotCalled(t, "MergeWorktree", mock.Anything, mock.Anything)
+			}
 		})
 	}
 }
@@ -654,12 +665,12 @@ func TestStatusVo_Render(t *testing.T) {
 		status   statusVo
 		expected string
 	}{
-		{name: "A success is ticked", status: statusVo{text: "merged", level: levelSuccess}, expected: "✓ merged"},
-		{name: "An error is crossed", status: statusVo{text: "failed", level: levelError}, expected: "✗ failed"},
-		{name: "A warning is shown as it is", status: statusVo{text: "wait", level: levelWarning}, expected: "wait"},
-		{name: "A clipboard write (OSC 52) is dropped", status: statusVo{text: "conflict in x\x1b]52;c;aGk=\a.txt", level: levelError}, expected: "✗ conflict in x.txt"},
-		{name: "Cursor and erase sequences are dropped", status: statusVo{text: "\x1b[2K\x1b[1Aboom", level: levelError}, expected: "✗ boom"},
-		{name: "Line breaks and carriage returns keep the status on one line", status: statusVo{text: "a\nb\rc", level: levelWarning}, expected: "a bc"},
+		{name: "A success is ticked", status: statusVo{text: "merged", level: page.LevelSuccess}, expected: "✓ merged"},
+		{name: "An error is crossed", status: statusVo{text: "failed", level: page.LevelError}, expected: "✗ failed"},
+		{name: "A warning is shown as it is", status: statusVo{text: "wait", level: page.LevelWarning}, expected: "wait"},
+		{name: "A clipboard write (OSC 52) is dropped", status: statusVo{text: "conflict in x\x1b]52;c;aGk=\a.txt", level: page.LevelError}, expected: "✗ conflict in x.txt"},
+		{name: "Cursor and erase sequences are dropped", status: statusVo{text: "\x1b[2K\x1b[1Aboom", level: page.LevelError}, expected: "✗ boom"},
+		{name: "Line breaks and carriage returns keep the status on one line", status: statusVo{text: "a\nb\rc", level: page.LevelWarning}, expected: "a bc"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -677,7 +688,7 @@ func TestStatusVo_Render(t *testing.T) {
 func TestModel_DaemonAway(t *testing.T) {
 	t.Run("Without a Daemon the window says where it looked and how to start it", func(t *testing.T) {
 		h := newHarness(t)
-		h.daemon.On("Snapshot", mock.Anything, "").Return(WorkspaceSnapshotDto{}, ErrDaemonUnreachable)
+		h.daemon.On("Snapshot", mock.Anything, "").Return(workspace.WorkspaceSnapshotDto{}, ErrDaemonUnreachable)
 
 		_, cmd := h.model.Update(refreshFailedMsg{err: ErrDaemonUnreachable})
 		settle(h.model, cmd)
@@ -701,8 +712,8 @@ func TestModel_DaemonAway(t *testing.T) {
 		h.model.Update(refreshFailedMsg{err: ErrDaemonUnreachable})
 		h.daemon.On("Snapshot", mock.Anything, "").Return(alphaWith(), nil).Once()
 
-		_, retry := h.model.Update(key("r"))
-		_, quit := h.model.Update(key("q"))
+		_, retry := h.model.Update(tuitest.Key("r"))
+		_, quit := h.model.Update(tuitest.Key("q"))
 
 		assert.NotNil(t, retry)
 		require.NotNil(t, quit)
@@ -712,7 +723,7 @@ func TestModel_DaemonAway(t *testing.T) {
 		h := newHarness(t)
 		h.model.Update(refreshFailedMsg{err: ErrDaemonUnreachable})
 
-		_, cmd := h.model.Update(key("ctrl+k"))
+		_, cmd := h.model.Update(tuitest.Key("ctrl+k"))
 
 		assert.Nil(t, cmd)
 		assert.NotContains(t, h.screen(), "Cajex Everywhere")
@@ -743,7 +754,7 @@ func TestModel_DaemonAway(t *testing.T) {
 		h.show(alphaWith(liveAgent("r", "", 1)))
 		h.daemon.On("Snapshot", mock.Anything, "/alpha").Return(alphaWith(), nil).Maybe()
 
-		h.model.Update(actionFailedMsg{err: errors.Join(ErrDaemonUnreachable, errors.New("socket closed"))})
+		h.model.Update(page.ActionFailedMsg{Err: errors.Join(ErrDaemonUnreachable, errors.New("socket closed"))})
 
 		assert.Contains(t, h.bottomLine(), "✗ cannot reach the daemon")
 	})
@@ -760,7 +771,7 @@ func TestModel_RefreshLoop(t *testing.T) {
 		assert.Contains(t, h.screen(), "● r RUN")
 	})
 	t.Run("A tick refreshes the current project's repository and schedules the next tick", func(t *testing.T) {
-		h := newHarness(t, func(c *Config) { c.RefreshInterval = time.Millisecond })
+		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
 		h.daemon.On("Snapshot", mock.Anything, "/alpha").Return(alphaWith(liveAgent("r", "", 1)), nil)
 
@@ -780,7 +791,7 @@ func TestModel_RefreshLoop(t *testing.T) {
 
 		_, after := h.model.Update(snapshotMsg{snapshot: alphaWith()})
 		var refreshed bool
-		for _, msg := range messagesOf(after) {
+		for _, msg := range tuitest.MessagesOf(after) {
 			_, isSnapshot := msg.(snapshotMsg)
 			refreshed = refreshed || isSnapshot
 		}
@@ -790,8 +801,8 @@ func TestModel_RefreshLoop(t *testing.T) {
 	t.Run("A status message expires, an older expiry does not clear a newer message", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
-		h.model.Update(statusMsg{text: "first", level: levelWarning})
-		h.model.Update(statusMsg{text: "second", level: levelWarning})
+		h.model.Update(page.StatusMsg{Text: "first", Level: page.LevelWarning})
+		h.model.Update(page.StatusMsg{Text: "second", Level: page.LevelWarning})
 
 		h.model.Update(statusExpiredMsg{sequence: 1})
 		assert.Contains(t, h.bottomLine(), "second")
@@ -806,7 +817,7 @@ func TestModel_Quit(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
 
-		_, cmd := h.model.Update(key("q"))
+		_, cmd := h.model.Update(tuitest.Key("q"))
 
 		require.NotNil(t, cmd)
 		assert.IsType(t, tea.QuitMsg{}, cmd())
@@ -816,7 +827,7 @@ func TestModel_Quit(t *testing.T) {
 		h.show(alphaWith(liveAgent("r", "", 1)))
 		h.press("ctrl+k")
 
-		_, cmd := h.model.Update(key("ctrl+c"))
+		_, cmd := h.model.Update(tuitest.Key("ctrl+c"))
 
 		require.NotNil(t, cmd)
 		assert.IsType(t, tea.QuitMsg{}, cmd())
@@ -827,7 +838,7 @@ func TestModel_Quit(t *testing.T) {
 		h.press("ctrl+k")
 		h.typeText("quit")
 
-		_, cmd := h.model.Update(key("enter"))
+		_, cmd := h.model.Update(tuitest.Key("enter"))
 
 		require.NotNil(t, cmd)
 		assert.IsType(t, tea.QuitMsg{}, cmd())
@@ -839,12 +850,12 @@ func TestModel_Quit(t *testing.T) {
 		h.press("ctrl+k")
 		h.typeText("refresh")
 
-		press(h.model, key("enter"))
+		press(h.model, tuitest.Key("enter"))
 
 		h.daemon.AssertCalled(t, "Snapshot", mock.Anything, "/alpha")
 	})
 	t.Run("A window smaller than the first size message still draws", func(t *testing.T) {
-		model := New(Config{DaemonProxy: new(MockDaemonProxy), CommandProxy: new(MockCajexCommandProxy)})
+		model := New(Config{WorkspaceProxy: new(MockWorkspaceProxy)})
 		t.Cleanup(func() { model.quit() })
 
 		view := model.View().Content
@@ -855,7 +866,7 @@ func TestModel_Quit(t *testing.T) {
 
 func TestNew(t *testing.T) {
 	t.Run("Defaults are filled in and the three pages are built", func(t *testing.T) {
-		model := New(Config{DaemonProxy: new(MockDaemonProxy), CommandProxy: new(MockCajexCommandProxy)})
+		model := New(Config{WorkspaceProxy: new(MockWorkspaceProxy)})
 		t.Cleanup(func() { model.quit() })
 
 		assert.Equal(t, time.Second, model.cfg.RefreshInterval)
@@ -865,57 +876,21 @@ func TestNew(t *testing.T) {
 		require.Len(t, model.pages, 3)
 		assert.Equal(t, []string{"Agents", "Terminals", "Review"}, []string{model.pages[0].Title(), model.pages[1].Title(), model.pages[2].Title()})
 	})
-	t.Run("A host that injects nothing gets the Connect and exec proxies", func(t *testing.T) {
-		model := New(Config{BaseURL: "http://cajex", ExecutablePath: "/bin/cajex"})
+	t.Run("A host that injects nothing gets one Connect proxy for every part", func(t *testing.T) {
+		model := New(Config{BaseURL: "http://cajex"})
 		t.Cleanup(func() { model.quit() })
 
-		assert.IsType(t, &DaemonProxy{}, model.cfg.DaemonProxy)
-		assert.IsType(t, &CajexCommandProxy{}, model.cfg.CommandProxy)
-		assert.Same(t, model.cfg.DaemonProxy, model.cfg.ChangeProxy, "one Daemon proxy reads the Changes too")
+		require.IsType(t, &client.DaemonProxy{}, model.cfg.WorkspaceProxy)
+		assert.Same(t, model.cfg.WorkspaceProxy, model.cfg.AgentProxy)
+		assert.Same(t, model.cfg.WorkspaceProxy, model.cfg.ChangeProxy)
+		assert.Same(t, model.cfg.WorkspaceProxy, model.cfg.ShellProxy)
 	})
-	t.Run("A host's Daemon proxy that cannot read Changes gets a Connect one for them", func(t *testing.T) {
-		model := New(Config{DaemonProxy: new(MockDaemonProxy), CommandProxy: new(MockCajexCommandProxy), BaseURL: "http://cajex"})
-		t.Cleanup(func() { model.quit() })
-
-		assert.IsType(t, &DaemonProxy{}, model.cfg.ChangeProxy)
-	})
-	t.Run("A host that injects a Change proxy keeps it", func(t *testing.T) {
-		changes := new(MockChangeProxy)
-		model := New(Config{DaemonProxy: new(MockDaemonProxy), CommandProxy: new(MockCajexCommandProxy), ChangeProxy: changes})
+	t.Run("A host that injects a proxy keeps it", func(t *testing.T) {
+		changes := new(review.MockChangeProxy)
+		model := New(Config{WorkspaceProxy: new(MockWorkspaceProxy), ChangeProxy: changes})
 		t.Cleanup(func() { model.quit() })
 
 		assert.Same(t, changes, model.cfg.ChangeProxy)
+		assert.IsType(t, &client.DaemonProxy{}, model.cfg.AgentProxy)
 	})
-}
-
-func TestPlaceholderPage(t *testing.T) {
-	page := NewPlaceholderPage("Review")
-
-	view := page.View(40, 5)
-	name, typing := page.Typing()
-	_, handled := page.RunAction(ActionZoom)
-
-	assert.Equal(t, "Review", page.Title())
-	assert.Len(t, strings.Split(view, "\n"), 5)
-	assert.Contains(t, view, "Review is not available yet")
-	assert.False(t, typing)
-	assert.Empty(t, name)
-	assert.False(t, handled)
-	assert.Nil(t, page.Show(PageTargetVo{WorktreeID: "wt-1"}))
-	assert.Nil(t, page.Hide())
-	assert.Nil(t, page.Update(nil))
-	assert.Nil(t, page.HandleKey(key("a")))
-	assert.Nil(t, page.HandlePaste("x"))
-	assert.Nil(t, page.StopTyping())
-	assert.Empty(t, page.KeyHints())
-	assert.Empty(t, page.HelpKeys())
-}
-
-func TestPlaceAt(t *testing.T) {
-	page := []string{"aaaaaa", "bbbbbb"}
-
-	placed := placeAt(page, []string{"XX", "YY", "ZZ"}, 2, 1)
-
-	assert.Equal(t, []string{"aaaaaa", "bbXXbb"}, placed, "rows below the page are dropped and the page is not changed")
-	assert.Equal(t, []string{"aaaaaa", "bbbbbb"}, page)
 }

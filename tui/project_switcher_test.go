@@ -4,9 +4,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/CodeMachine0121/cajex/tui/workspace"
 )
 
-var switcherProjects = []ProjectDto{
+var switcherProjects = []workspace.ProjectDto{
 	{ProjectID: "p1", Name: "alpha", Open: true},
 	{ProjectID: "p2", Name: "beta", Open: true},
 	{ProjectID: "p3", Name: "gamma"},

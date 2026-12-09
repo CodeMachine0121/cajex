@@ -10,6 +10,10 @@ Connect-RPC over UDS · new dependency `github.com/alecthomas/chroma/v2` **v2.27
 `.sdd/2026-12-09-diff-content/ARCH.md` (`ChangeService`: `ListChanges`, `GetFileChange`, `GetUnchangedLines`,
 `MarkViewed`, `UnmarkViewed` — used **as is**, no Daemon change).
 
+
+> **Layout update (2026-12-10):** `tui/` was split into subpackages and merge now uses the `MergeWorktree` RPC. File
+> names below refer to the old flat package; see `.sdd/2026-12-09-tui/ARCH.md` §11 for where each part lives now.
+
 ---
 
 ## 1. Design Goal & Guiding Principle

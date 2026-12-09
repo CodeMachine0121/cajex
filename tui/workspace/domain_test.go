@@ -1,0 +1,213 @@
+package workspace
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func agentOf(id, project, parent string, status AgentStatus, created int64) AgentDto {
+	return AgentDto{AgentID: id, ProjectID: project, ParentAgentID: parent, Name: id, Status: status, CreatedAtUnixMilli: created}
+}
+
+func idsOf(agents []AgentDto) []string {
+	ids := make([]string, len(agents))
+	for index, agent := range agents {
+		ids[index] = agent.AgentID
+	}
+	return ids
+}
+
+func TestWorkspaceDomain_CurrentProject(t *testing.T) {
+	alpha, beta := ProjectDto{ProjectID: "p1", Name: "alpha", RootPath: "/alpha"}, ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
+	tests := []struct {
+		name     string
+		steps    func(w *WorkspaceDomain)
+		expected string
+	}{
+		{"Nothing registered means no current project", func(w *WorkspaceDomain) { w.Apply(WorkspaceSnapshotDto{}) }, ""},
+		{"The first open project is current at the start", func(w *WorkspaceDomain) {
+			w.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{alpha, beta}, RepositoryPath: "/beta"})
+		}, "p2"},
+		{"With nothing open the first registered project is current", func(w *WorkspaceDomain) {
+			w.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{alpha, {ProjectID: "p3", Name: "gamma"}}})
+		}, "p1"},
+		{"The current project is kept by id across refreshes", func(w *WorkspaceDomain) {
+			w.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{alpha, beta}})
+			w.SetCurrentProject("p1")
+			w.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{beta, alpha}})
+		}, "p1"},
+		{"A removed current project falls back to the first project", func(w *WorkspaceDomain) {
+			w.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{alpha, beta}})
+			w.SetCurrentProject("p2")
+			w.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{alpha}})
+		}, "p1"},
+		{"Choosing an unknown project changes nothing", func(w *WorkspaceDomain) {
+			w.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{alpha, beta}})
+			w.SetCurrentProject("ghost")
+		}, "p2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workspace := NewWorkspaceDomain()
+
+			tt.steps(workspace)
+
+			current, found := workspace.CurrentProject()
+			assert.Equal(t, tt.expected != "", found)
+			assert.Equal(t, tt.expected, current.ProjectID)
+		})
+	}
+}
+
+func TestWorkspaceDomain_StaleWorktreesAreDropped(t *testing.T) {
+	workspace := NewWorkspaceDomain()
+	projects := []ProjectDto{{ProjectID: "p1", RootPath: "/alpha", Open: true}, {ProjectID: "p2", RootPath: "/beta", Open: true}}
+	worktrees := []WorktreeDto{{WorktreeID: "wt-1", CheckoutPath: "/alpha/.worktrees/wt-1"}}
+
+	workspace.Apply(WorkspaceSnapshotDto{Projects: projects, RepositoryPath: "/alpha", Worktrees: worktrees})
+	_, shownForCurrent := workspace.WorktreeOf(AgentDto{WorkingDirectory: "/alpha/.worktrees/wt-1"})
+	workspace.SetCurrentProject("p2")
+	_, shownAfterSwitch := workspace.WorktreeOf(AgentDto{WorkingDirectory: "/alpha/.worktrees/wt-1"})
+	workspace.Apply(WorkspaceSnapshotDto{Projects: projects, RepositoryPath: "/alpha", Worktrees: worktrees})
+	_, shownForStaleRefresh := workspace.WorktreeOf(AgentDto{WorkingDirectory: "/alpha/.worktrees/wt-1"})
+
+	assert.True(t, shownForCurrent)
+	assert.False(t, shownAfterSwitch, "switching forgets the old project's worktrees")
+	assert.False(t, shownForStaleRefresh, "a refresh listed for another repository is not shown")
+}
+
+func TestWorkspaceDomain_AgentsOfCurrent(t *testing.T) {
+	workspace := NewWorkspaceDomain()
+	workspace.Apply(WorkspaceSnapshotDto{
+		Projects: []ProjectDto{{ProjectID: "p1", Open: true}, {ProjectID: "p2", Open: true}},
+		Agents: []AgentDto{
+			agentOf("second", "p1", "", AgentStatusRunning, 20),
+			agentOf("first", "p1", "", AgentStatusRunning, 10),
+			agentOf("tie-a", "p1", "", AgentStatusRunning, 30),
+			agentOf("tie-b", "p1", "", AgentStatusRunning, 30),
+			agentOf("b1", "p2", "", AgentStatusRunning, 5),
+		},
+	})
+
+	assert.Equal(t, []string{"first", "second", "tie-a", "tie-b"}, idsOf(workspace.AgentsOfCurrent()), "only the current project, oldest first, ties in the Daemon's order")
+	workspace.SetCurrentProject("p2")
+	assert.Equal(t, []string{"b1"}, idsOf(workspace.AgentsOfCurrent()))
+}
+
+func TestWorkspaceDomain_RunningCount(t *testing.T) {
+	workspace := NewWorkspaceDomain()
+	workspace.Apply(WorkspaceSnapshotDto{
+		Projects: []ProjectDto{{ProjectID: "p1", Open: true}},
+		Agents: []AgentDto{
+			agentOf("run", "p1", "", AgentStatusRunning, 1),
+			agentOf("start", "p1", "", AgentStatusStarting, 2),
+			agentOf("frozen", "p1", "", AgentStatusFrozen, 3),
+			agentOf("queued", "p1", "", AgentStatusQueued, 4),
+			agentOf("ended", "p1", "", AgentStatusExited, 5),
+			agentOf("elsewhere", "p2", "", AgentStatusRunning, 6),
+		},
+	})
+
+	assert.Equal(t, 3, workspace.RunningCount(), "starting, running and frozen agents of the current project")
+}
+
+func TestWorkspaceDomain_Ancestors(t *testing.T) {
+	workspace := NewWorkspaceDomain()
+	workspace.Apply(WorkspaceSnapshotDto{
+		Projects: []ProjectDto{{ProjectID: "p1", Open: true}},
+		Agents:   []AgentDto{agentOf("r", "p1", "", AgentStatusRunning, 1), agentOf("a", "p1", "r", AgentStatusRunning, 2), agentOf("x", "p2", "", AgentStatusRunning, 3)},
+	})
+
+	assert.Equal(t, map[string]string{"r": "", "a": "r"}, workspace.Ancestors())
+}
+
+func TestWorkspaceDomain_TileTitle(t *testing.T) {
+	project := ProjectDto{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}
+	worktrees := []WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/auth-worker", CheckoutPath: "/alpha/.worktrees/wt-1"}}
+	counts := map[string]ChangeCountsVo{"wt-1": {Added: 42}}
+	inWorktree := AgentDto{AgentID: "a", ParentAgentID: "r", WorkingDirectory: "/alpha/.worktrees/wt-1"}
+	tests := []struct {
+		name     string
+		agent    AgentDto
+		counts   map[string]ChangeCountsVo
+		expected TileTitleVo
+	}{
+		{"A worktree agent shows its branch and counts", inWorktree, counts, TileTitleVo{Branch: "cajex/auth-worker", Counts: &ChangeCountsVo{Added: 42}}},
+		{"Counts are absent until the first fetch", inWorktree, nil, TileTitleVo{Branch: "cajex/auth-worker"}},
+		{"A root agent in the project folder shows the folder's branch, no counts", AgentDto{AgentID: "r", WorkingDirectory: "/alpha"}, counts, TileTitleVo{Branch: "main", Root: true}},
+		{"A Sub-agent sharing the worktree shows the same branch and counts", AgentDto{AgentID: "b", ParentAgentID: "a", WorkingDirectory: "/alpha/.worktrees/wt-1"}, counts, TileTitleVo{Branch: "cajex/auth-worker", Counts: &ChangeCountsVo{Added: 42}}},
+		{"A Sub-agent spawned into the project folder shows the folder's branch, no counts", AgentDto{AgentID: "c", ParentAgentID: "r", WorkingDirectory: "/alpha"}, counts, TileTitleVo{Branch: "main"}},
+		{"An agent in any other folder shows no branch", AgentDto{AgentID: "z", ParentAgentID: "r", WorkingDirectory: "/elsewhere"}, counts, TileTitleVo{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workspace := NewWorkspaceDomain()
+			workspace.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{project}, RepositoryPath: "/alpha", Worktrees: worktrees})
+
+			assert.Equal(t, tt.expected, workspace.TileTitle(tt.agent, tt.counts))
+		})
+	}
+}
+
+func TestWorkspaceDomain_Guardrails(t *testing.T) {
+	workspace := NewWorkspaceDomain()
+	workspace.Apply(WorkspaceSnapshotDto{
+		Projects:         []ProjectDto{{ProjectID: "p1", Open: true}, {ProjectID: "p2"}},
+		FrozenProjectIDs: []string{"p1"},
+		Warnings:         []RateLimitWarningDto{{ProjectID: "p1", RefusedCount: 2}},
+	})
+
+	warning, flagged := workspace.Warning("p1")
+	_, otherFlagged := workspace.Warning("p2")
+
+	assert.True(t, workspace.IsFrozen("p1"))
+	assert.False(t, workspace.IsFrozen("p2"))
+	assert.True(t, flagged)
+	assert.Equal(t, 2, warning.RefusedCount)
+	assert.False(t, otherFlagged)
+}
+
+func TestWorkspaceDomain_CanStartAgent(t *testing.T) {
+	tests := []struct {
+		name     string
+		projects []ProjectDto
+		expected error
+	}{
+		{"No project is refused", nil, ErrSelectProject},
+		{"A closed project is refused", []ProjectDto{{ProjectID: "p1"}}, ErrOpenProject},
+		{"An open project is allowed", []ProjectDto{{ProjectID: "p1", Open: true}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workspace := NewWorkspaceDomain()
+			workspace.Apply(WorkspaceSnapshotDto{Projects: tt.projects})
+
+			assert.Equal(t, tt.expected, workspace.CanStartAgent())
+		})
+	}
+
+	t.Run("Acting on a project needs one", func(t *testing.T) {
+		workspace := NewWorkspaceDomain()
+		assert.Equal(t, ErrSelectProject, workspace.CanToggleProject())
+		workspace.Apply(WorkspaceSnapshotDto{Projects: []ProjectDto{{ProjectID: "p1"}}})
+		assert.NoError(t, workspace.CanToggleProject())
+	})
+}
+
+func TestWorkspaceDomain_WorktreesOfCurrent(t *testing.T) {
+	workspace := NewWorkspaceDomain()
+	projects := []ProjectDto{{ProjectID: "p1", RootPath: "/alpha", Open: true}, {ProjectID: "p2", RootPath: "/beta", Open: true}}
+	worktrees := []WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker"}, {WorktreeID: "wt-2", OwnerName: "docs"}}
+
+	workspace.Apply(WorkspaceSnapshotDto{Projects: projects, RepositoryPath: "/alpha", Worktrees: worktrees})
+	listed := workspace.WorktreesOfCurrent()
+	workspace.SetCurrentProject("p2")
+
+	assert.Equal(t, worktrees, listed, "in the order the Daemon gave them")
+	assert.Empty(t, workspace.WorktreesOfCurrent(), "another project's worktrees are not offered")
+}
+
+func TestTileTitleVo_DisplayBranch(t *testing.T) {
+	assert.Equal(t, "cajex/2Jauth", TileTitleVo{Branch: "cajex/\u009b2Jauth"}.DisplayBranch(), "the C1 control a branch name may hold is dropped, so the rest is plain text")
+}

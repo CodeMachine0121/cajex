@@ -1,43 +1,34 @@
 package tui
 
-import "strings"
+import (
+	"strings"
 
-// KeyHintVo is one "key label" pair of the bottom line or the key list.
-type KeyHintVo struct {
-	Key   string
-	Label string
-}
+	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
+)
 
 // The hints of every place, in the order the bottom line shows them.
 var (
-	hintsTerminals      = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}}
-	hintsTerminalsEmpty = []KeyHintVo{{"ctrl+t", "new"}}
-	hintsPlaceChooser   = []KeyHintVo{{"enter", "open"}, {"↑↓", "choose"}, {"esc", "cancel"}}
-	helpTerminals       = []KeyHintVo{{"ctrl+t", "new"}, {"ctrl+w", "close"}, {"ctrl+←→", "switch tab"}, {"enter", "type"}, hintsSelectText, hintsSelectOverMouseProgram}
-	// hintsSelectText and hintsSelectOverMouseProgram tell how the mouse selects and copies text.
-	hintsSelectText             = KeyHintVo{"drag", "select & copy"}
-	hintsSelectOverMouseProgram = KeyHintVo{"shift+drag", "select over a mouse app"}
-
-	hintsProjectSwitcher = []KeyHintVo{{"enter", "choose"}, {"esc", "close"}}
-	hintsPalette         = []KeyHintVo{{"enter", "run"}, {"esc", "close"}}
-	hintsForm            = []KeyHintVo{{"tab", "next field"}, {"enter", "submit"}, {"esc", "cancel"}}
-	hintsClose           = []KeyHintVo{{"esc", "close"}}
+	hintsProjectSwitcher = []page.KeyHintVo{{Key: "enter", Label: "choose"}, {Key: "esc", Label: "close"}}
+	hintsPalette         = []page.KeyHintVo{{Key: "enter", Label: "run"}, {Key: "esc", Label: "close"}}
+	hintsForm            = []page.KeyHintVo{{Key: "tab", Label: "next field"}, {Key: "enter", Label: "submit"}, {Key: "esc", Label: "cancel"}}
+	hintsClose           = []page.KeyHintVo{{Key: "esc", Label: "close"}}
 )
 
 // typingHint is the bottom line while every key goes to an agent.
 func typingHint(agentName string) string {
-	return "Every key goes to " + agentName + ". " + styleAmberBold.Render("ctrl+g") + styleSecondary.Render(" back to Cajex")
+	return "Every key goes to " + agentName + ". " + canvas.StyleAmberBold.Render("ctrl+g") + canvas.StyleSecondary.Render(" back to Cajex")
 }
 
 // renderHints draws hints as "key label · key label"; page keys are amber, global keys white.
-func renderHints(hints []KeyHintVo, accent bool) string {
-	keyStyle := styleTextBold
+func renderHints(hints []page.KeyHintVo, accent bool) string {
+	keyStyle := canvas.StyleTextBold
 	if accent {
-		keyStyle = styleAmberBold
+		keyStyle = canvas.StyleAmberBold
 	}
 	parts := make([]string, 0, len(hints))
 	for _, hint := range hints {
-		parts = append(parts, keyStyle.Render(hint.Key)+styleSecondary.Render(" "+hint.Label))
+		parts = append(parts, keyStyle.Render(hint.Key)+canvas.StyleSecondary.Render(" "+hint.Label))
 	}
-	return strings.Join(parts, styleMuted.Render(" · "))
+	return strings.Join(parts, canvas.StyleMuted.Render(" · "))
 }

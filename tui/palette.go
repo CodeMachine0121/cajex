@@ -1,6 +1,10 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/CodeMachine0121/cajex/tui/page"
+)
 
 // ActionVo is one entry of the action catalogue.
 type ActionVo struct {
@@ -10,45 +14,24 @@ type ActionVo struct {
 	Key   string
 }
 
-// The action ids; keys and the palette both dispatch through them.
-const (
-	ActionAddProject    = "add-project"
-	ActionSwitchProject = "switch-project"
-	ActionCloseProject  = "close-project"
-	ActionStartAgent    = "start-agent"
-	ActionStopAgent     = "stop-agent"
-	ActionZoom          = "zoom"
-	ActionReviewChanges = "review-changes"
-	ActionMergeWorktree = "merge-worktree"
-	ActionFreezeProject = "freeze-project"
-	ActionThawProject   = "thaw-project"
-	ActionFreezeAll     = "freeze-all"
-	ActionThawAll       = "thaw-all"
-	ActionShowMessages  = "show-messages"
-	ActionClearWarning  = "clear-warning"
-	ActionShowKeys      = "show-keys"
-	ActionRefresh       = "refresh"
-	ActionQuit          = "quit"
-)
-
 var actionCatalogue = []ActionVo{
-	{ID: ActionAddProject, Title: "Add project", Group: "PROJECT", Key: "—"},
-	{ID: ActionSwitchProject, Title: "Switch project", Group: "PROJECT", Key: "ctrl+p"},
-	{ID: ActionCloseProject, Title: "Close project", Group: "PROJECT", Key: "—"},
-	{ID: ActionFreezeProject, Title: "Freeze project", Group: "PROJECT", Key: "f"},
-	{ID: ActionThawProject, Title: "Thaw project", Group: "PROJECT", Key: "f"},
-	{ID: ActionShowMessages, Title: "Show messages", Group: "PROJECT", Key: "v"},
-	{ID: ActionClearWarning, Title: "Clear rate-limit warning", Group: "PROJECT", Key: "c"},
-	{ID: ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
-	{ID: ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
-	{ID: ActionZoom, Title: "Zoom agent", Group: "AGENT", Key: "z"},
-	{ID: ActionReviewChanges, Title: "Review changes", Group: "AGENT", Key: "d"},
-	{ID: ActionMergeWorktree, Title: "Merge worktree", Group: "AGENT", Key: "—"},
-	{ID: ActionFreezeAll, Title: "Freeze all projects", Group: "APP", Key: "F"},
-	{ID: ActionThawAll, Title: "Thaw all projects", Group: "APP", Key: "—"},
-	{ID: ActionShowKeys, Title: "Show keys", Group: "APP", Key: "?"},
-	{ID: ActionRefresh, Title: "Refresh", Group: "APP", Key: "—"},
-	{ID: ActionQuit, Title: "Quit", Group: "APP", Key: "q"},
+	{ID: page.ActionAddProject, Title: "Add project", Group: "PROJECT", Key: "—"},
+	{ID: page.ActionSwitchProject, Title: "Switch project", Group: "PROJECT", Key: "ctrl+p"},
+	{ID: page.ActionCloseProject, Title: "Close project", Group: "PROJECT", Key: "—"},
+	{ID: page.ActionFreezeProject, Title: "Freeze project", Group: "PROJECT", Key: "f"},
+	{ID: page.ActionThawProject, Title: "Thaw project", Group: "PROJECT", Key: "f"},
+	{ID: page.ActionShowMessages, Title: "Show messages", Group: "PROJECT", Key: "v"},
+	{ID: page.ActionClearWarning, Title: "Clear rate-limit warning", Group: "PROJECT", Key: "c"},
+	{ID: page.ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
+	{ID: page.ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
+	{ID: page.ActionZoom, Title: "Zoom agent", Group: "AGENT", Key: "z"},
+	{ID: page.ActionReviewChanges, Title: "Review changes", Group: "AGENT", Key: "d"},
+	{ID: page.ActionMergeWorktree, Title: "Merge worktree", Group: "AGENT", Key: "—"},
+	{ID: page.ActionFreezeAll, Title: "Freeze all projects", Group: "APP", Key: "F"},
+	{ID: page.ActionThawAll, Title: "Thaw all projects", Group: "APP", Key: "—"},
+	{ID: page.ActionShowKeys, Title: "Show keys", Group: "APP", Key: "?"},
+	{ID: page.ActionRefresh, Title: "Refresh", Group: "APP", Key: "—"},
+	{ID: page.ActionQuit, Title: "Quit", Group: "APP", Key: "q"},
 }
 
 // PaletteDomain filters the action catalogue and tracks the highlighted match.

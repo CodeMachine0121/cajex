@@ -1,6 +1,11 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/screen"
+)
 
 // FocusVo is the one place that has focus; the place with focus gets the key.
 type FocusVo int
@@ -72,27 +77,27 @@ var macOptionPageKeys = map[string]int{"¡": 1, "™": 2, "£": 3}
 var globalKeys = map[string]string{"ctrl+k": GlobalPalette, "ctrl+p": GlobalProjects, "?": GlobalKeys, "q": GlobalQuit, "ctrl+c": GlobalQuit}
 
 // GlobalHints are the keys that work everywhere, as the bottom line shows them.
-func (s KeyScopeDomain) GlobalHints() []KeyHintVo {
-	return []KeyHintVo{{"ctrl+p", "projects"}, {"ctrl+k", "commands"}, s.pageKeysHint()}
+func (s KeyScopeDomain) GlobalHints() []page.KeyHintVo {
+	return []page.KeyHintVo{{Key: "ctrl+p", Label: "projects"}, {Key: "ctrl+k", Label: "commands"}, s.pageKeysHint()}
 }
 
 // HelpGlobalHints are the keys that work everywhere, as the key list shows them.
-func (s KeyScopeDomain) HelpGlobalHints() []KeyHintVo {
-	return []KeyHintVo{{"ctrl+k", "commands"}, {"ctrl+p", "projects"}, s.pageKeysHint(), {"?", "keys"}, {"q", "quit"}}
+func (s KeyScopeDomain) HelpGlobalHints() []page.KeyHintVo {
+	return []page.KeyHintVo{{Key: "ctrl+k", Label: "commands"}, {Key: "ctrl+p", Label: "projects"}, s.pageKeysHint(), {Key: "?", Label: "keys"}, {Key: "q", Label: "quit"}}
 }
 
 // pageKeysHint names the page keys the way the Developer's keyboard labels them: Option on a Mac, Alt elsewhere.
-func (s KeyScopeDomain) pageKeysHint() KeyHintVo {
+func (s KeyScopeDomain) pageKeysHint() page.KeyHintVo {
 	if s.macOptionKeys {
-		return KeyHintVo{"opt+1-3", "pages"}
+		return page.KeyHintVo{Key: "opt+1-3", Label: "pages"}
 	}
-	return KeyHintVo{"alt+1-3", "pages"}
+	return page.KeyHintVo{Key: "alt+1-3", Label: "pages"}
 }
 
 // IsLeaveKey is true for ctrl+g and ctrl+] in every encoding Bubble Tea decodes them from (the plain control byte, the
 // kitty keyboard protocol and modifyOtherKeys), ignoring the lock modifiers.
 func (KeyScopeDomain) IsLeaveKey(key tea.KeyPressMsg) bool {
-	return (key.Code == 'g' || key.Code == ']') && key.Mod&^lockModifiers == tea.ModCtrl
+	return (key.Code == 'g' || key.Code == ']') && key.Mod&^screen.LockModifiers == tea.ModCtrl
 }
 
 // Resolve maps the focus and the key to its target.

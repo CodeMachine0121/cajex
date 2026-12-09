@@ -68,7 +68,7 @@ func TestAgentSessionProxy_Describe(t *testing.T) {
 		{name: "an exited agent with its code", agent: &agentv1.Agent{Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode}, expected: attach.AgentStateDto{Exited: true, ExitCode: new(3)}},
 		{name: "an exited agent whose code is unknown", agent: &agentv1.Agent{Status: agentv1.AgentStatus_AGENT_STATUS_EXITED}, expected: attach.AgentStateDto{Exited: true}},
 		{name: "an unknown agent", err: connect.NewError(connect.CodeNotFound, errors.New("agent not found")), expectedError: attach.ErrAgentNotFound},
-		{name: "any other refusal passes through", err: connect.NewError(connect.CodeInternal, errors.New("boom")), expectedError: nil},
+		{name: "any other refusal keeps only the daemon's reason", err: connect.NewError(connect.CodeInternal, errors.New("boom")), expectedError: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestAgentSessionProxy_Describe(t *testing.T) {
 			case tt.expectedError != nil:
 				assert.ErrorIs(t, err, tt.expectedError)
 			case tt.err != nil:
-				assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+				assert.EqualError(t, err, "boom")
 			default:
 				require.NoError(t, err)
 				assert.Equal(t, tt.expected, state)

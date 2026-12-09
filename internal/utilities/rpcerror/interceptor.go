@@ -1,4 +1,5 @@
-// Package rpcerror maps domain errors to Connect error codes, so handlers return domain errors unchanged.
+// Package rpcerror maps domain errors to Connect error codes and back: handlers return domain errors unchanged, and
+// clients of the daemon get its refusals back as domain errors.
 package rpcerror
 
 import (

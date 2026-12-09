@@ -1,0 +1,220 @@
+package workspace
+
+import (
+	"fmt"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+	"github.com/CodeMachine0121/cajex/tui/canvas"
+)
+
+// AgentStatus is the lifecycle state of an agent as the window shows it.
+type AgentStatus string
+
+// The lifecycle states an agent moves through.
+const (
+	AgentStatusStarting AgentStatus = "starting"
+	AgentStatusRunning  AgentStatus = "running"
+	AgentStatusExited   AgentStatus = "exited"
+	AgentStatusQueued   AgentStatus = "queued"
+	AgentStatusFrozen   AgentStatus = "frozen"
+)
+
+// ProjectDto is one registered project.
+type ProjectDto struct {
+	ProjectID string
+	Name      string
+	RootPath  string
+	Open      bool
+	// CurrentBranch is the branch checked out in the project folder; empty when unknown or detached.
+	CurrentBranch string
+}
+
+// AgentDto is one agent. ParentAgentID is empty while the Daemon does not record who started an agent.
+type AgentDto struct {
+	AgentID            string
+	ProjectID          string
+	ParentAgentID      string
+	Name               string
+	Status             AgentStatus
+	ExitCode           *int
+	CreatedAtUnixMilli int64
+	// QueuePosition is the 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
+	QueuePosition int
+	// WorkingDirectory is the folder the agent works in: the project folder or one of its worktrees.
+	WorkingDirectory string
+	// ExitedAtUnixMilli is 0 while the agent has not exited.
+	ExitedAtUnixMilli int64
+}
+
+// StatusWord is the status as a tile title shows it: RUN, START, QUEUE #n, FROZEN, EXIT n (EXIT when the code is unknown).
+func (a AgentDto) StatusWord() string {
+	switch a.Status {
+	case AgentStatusRunning:
+		return "RUN"
+	case AgentStatusStarting:
+		return "START"
+	case AgentStatusQueued:
+		return fmt.Sprintf("QUEUE #%d", a.QueuePosition)
+	case AgentStatusFrozen:
+		return "FROZEN"
+	}
+	if a.ExitCode == nil {
+		return "EXIT"
+	}
+	return fmt.Sprintf("EXIT %d", *a.ExitCode)
+}
+
+// StatusStyle is the colour of the status word: emerald running, amber starting or queued, cyan frozen, rose for a
+// failing exit, muted for a clean one.
+func (a AgentDto) StatusStyle() lipgloss.Style {
+	switch a.Status {
+	case AgentStatusRunning:
+		return canvas.StyleEmerald
+	case AgentStatusStarting, AgentStatusQueued:
+		return canvas.StyleAmber
+	case AgentStatusFrozen:
+		return canvas.StyleCyan
+	}
+	if a.ExitCode != nil && *a.ExitCode != 0 {
+		return canvas.StyleRose
+	}
+	return canvas.StyleMuted
+}
+
+// StatusDot is ● in the status colour, ○ once the agent ended.
+func (a AgentDto) StatusDot() string {
+	if a.Status == AgentStatusExited {
+		return canvas.StyleMuted.Render("○")
+	}
+	return a.StatusStyle().Render("●")
+}
+
+// WorktreeDto is one worktree of the current project.
+type WorktreeDto struct {
+	WorktreeID   string
+	Branch       string
+	CheckoutPath string
+	// OwnerName is the agent the worktree was made for; BaseBranch the branch it was made from.
+	OwnerName  string
+	BaseBranch string
+}
+
+// ChangeCountsVo is how many lines a worktree's saved work added and removed.
+type ChangeCountsVo struct {
+	Added   int
+	Removed int
+}
+
+// WorkspaceSnapshotDto is everything one refresh learns from the Daemon.
+type WorkspaceSnapshotDto struct {
+	// RepositoryPath is the repository the worktrees were listed for ("" when none were asked for).
+	RepositoryPath string
+	Projects       []ProjectDto
+	Agents         []AgentDto
+	Worktrees      []WorktreeDto
+	// FrozenProjectIDs are the projects that are frozen right now.
+	FrozenProjectIDs []string
+	// Warnings are the projects whose agents hit the message rate limit.
+	Warnings []RateLimitWarningDto
+}
+
+// RateLimitWarningDto says that a project's agents hit the message rate limit.
+type RateLimitWarningDto struct {
+	ProjectID    string
+	RefusedCount int
+}
+
+// MessageDto is one message or result report between two agents of a project.
+type MessageDto struct {
+	SenderName      string
+	RecipientName   string
+	IsReport        bool
+	Body            string
+	SentAtUnixMilli int64
+}
+
+// BodyLines is the message text made safe and wrapped to the width: control and escape sequences an agent put in
+// the text are dropped so it can never repaint the window.
+func (m MessageDto) BodyLines(width int) []string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return strings.Split(ansi.Wrap(sanitizer.Sanitize(m.Body), max(width, 1), ""), "\n")
+}
+
+// RegisterProjectDto is the input of adding a project.
+type RegisterProjectDto struct {
+	Path string
+	Name string
+}
+
+// StartAgentDto is the input of starting an agent.
+type StartAgentDto struct {
+	ProjectID        string
+	WorkingDirectory string
+	Command          string
+	Args             []string
+}
+
+// MergeOutcomeDto is how merging a worktree into its base branch ended: merged as one change, or a conflict that
+// merged nothing.
+type MergeOutcomeDto struct {
+	Merged     bool
+	BaseBranch string
+	// MergedCommit is the full id of the change; empty on a conflict.
+	MergedCommit string
+	// ConflictingPaths are the files that conflict, sorted; empty when merged.
+	ConflictingPaths []string
+}
+
+// mergedCommitShown is how many characters of a change id the summary shows, as git's short ids do.
+const mergedCommitShown = 12
+
+// conflictsShown is how many conflicting files the summary names before it only counts the rest.
+const conflictsShown = 3
+
+// Summary is the outcome as one line, naming the worktree by name: "merged cajex/a into main as 1a2b3c4d5e6f", or
+// "conflict merging cajex/a into main, nothing was merged: a.go, b.go, c.go +2 more"; a merge that is neither (a Daemon
+// that sent no outcome) says so.
+func (o MergeOutcomeDto) Summary(name string) string {
+	if o.Merged {
+		return fmt.Sprintf("merged %s into %s as %s", name, o.BaseBranch, o.MergedCommit[:min(len(o.MergedCommit), mergedCommitShown)])
+	}
+	if len(o.ConflictingPaths) == 0 {
+		return fmt.Sprintf("merging %s ended without an outcome, nothing was merged", name)
+	}
+	files := strings.Join(o.ConflictingPaths[:min(len(o.ConflictingPaths), conflictsShown)], ", ")
+	if more := len(o.ConflictingPaths) - conflictsShown; more > 0 {
+		files += fmt.Sprintf(" +%d more", more)
+	}
+	return fmt.Sprintf("conflict merging %s into %s, nothing was merged: %s", name, o.BaseBranch, files)
+}
+
+// DisplayName is the project's name made safe to draw: escape and control sequences are dropped so a name can never
+// repaint the window.
+func (p ProjectDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(p.Name)
+}
+
+// DisplayName is the agent's name made safe to draw: escape and control sequences are dropped so a name can never
+// repaint the window.
+func (a AgentDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(a.Name)
+}
+
+// SenderDisplayName is the sender's name made safe to draw.
+func (m MessageDto) SenderDisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(m.SenderName)
+}
+
+// RecipientDisplayName is the recipient's name made safe to draw.
+func (m MessageDto) RecipientDisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(m.RecipientName)
+}

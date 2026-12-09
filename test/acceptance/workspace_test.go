@@ -180,9 +180,6 @@ func openWindowSized(t *testing.T, handle *Daemon, width, height int) *window {
 		HTTPClient:      handle.HTTPClient,
 		BaseURL:         handle.BaseURL,
 		SocketPath:      handle.SocketPath,
-		Home:            handle.Home,
-		ExecutablePath:  BinaryPath,
-		MergeEnabled:    true,
 		RefreshInterval: 200 * time.Millisecond,
 		RetryInterval:   200 * time.Millisecond,
 		CountsInterval:  300 * time.Millisecond,
@@ -1420,6 +1417,47 @@ func TestWorkspace_US10_AgentActions(t *testing.T) {
 			_, background, _ := w.colourOf(0, "3 Review")
 			return background == wsAmber
 		})
+	})
+
+	mergeAgentWorktree := func(t *testing.T, change func(g *guardRig, worktree string)) *window {
+		g := newWsRig(t)
+		g.project(t, "alpha")
+		r := g.startRoot(t, "alpha", "r")
+		a := g.sub(t, r, "a")
+		change(g, a.Directory)
+		w := openWindow(t, g.daemon)
+		w.waitTile("a")
+		w.waitTitle("a", "cajex/a")
+		w.waitFocus("r")
+		w.right()
+		w.waitFocus("a")
+
+		w.ctrlK()
+		w.typeText("merge")
+		w.enter()
+		return w
+	}
+
+	t.Run("Merging an agent's worktree reports the merged change", func(t *testing.T) {
+		w := mergeAgentWorktree(t, func(_ *guardRig, worktree string) { mgCommit(t, worktree, "merged.txt", "work\n") })
+
+		w.waitBottom("merged cajex/a into main as")
+		assert.Regexp(t, `merged cajex/a into main as [0-9a-f]{12}`, w.bottom())
+	})
+
+	t.Run("A conflicting merge lists the conflicting files", func(t *testing.T) {
+		w := mergeAgentWorktree(t, func(g *guardRig, worktree string) {
+			mgCommit(t, g.repos["alpha"], "shared.txt", "main version\n")
+			mgCommit(t, worktree, "shared.txt", "worktree version\n")
+		})
+
+		w.waitBottom("conflict merging cajex/a into main, nothing was merged: shared.txt")
+	})
+
+	t.Run("A refused merge shows the Daemon's reason", func(t *testing.T) {
+		w := mergeAgentWorktree(t, func(*guardRig, string) {})
+
+		w.waitBottom("cannot merge cajex/a: nothing to merge")
 	})
 
 	t.Run("Reviewing an agent without a worktree", func(t *testing.T) {

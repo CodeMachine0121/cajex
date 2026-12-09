@@ -8,20 +8,41 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+
+	"github.com/CodeMachine0121/cajex/tui/review"
+	"github.com/CodeMachine0121/cajex/tui/tuitest"
+	"github.com/CodeMachine0121/cajex/tui/workspace"
 )
 
-var alphaWorktree = WorktreeDto{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/auth-worker", BaseBranch: "main", CheckoutPath: "/alpha/.worktrees/wt-1"}
+var alphaWorktree = workspace.WorktreeDto{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/auth-worker", BaseBranch: "main", CheckoutPath: "/alpha/.worktrees/wt-1"}
+
+// loginChange is one changed file: line 15 of login.go rewritten, with two unchanged lines around it.
+func loginChange() (review.FileChangeDto, []review.DiffLineDto) {
+	file := review.ChangedFileDto{Path: "internal/auth/login.go", Kind: review.ChangeKindModified, AddedLines: 4, RemovedLines: 3}
+	lines := []review.DiffLineDto{
+		{Kind: review.LineUnchanged, OldNumber: 14, NewNumber: 14, Text: "\tif err != nil {"},
+		{Kind: review.LineRemoved, OldNumber: 15, Text: "\t\treturn errors.New(\"login failed\")"},
+		{Kind: review.LineAdded, NewNumber: 15, Text: "\t\treturn ErrUnknownEmail"},
+		{Kind: review.LineUnchanged, OldNumber: 16, NewNumber: 16, Text: "\t}"},
+	}
+	newVersion := make([]review.DiffLineDto, 0, 16)
+	for number := 1; number <= 13; number++ {
+		newVersion = append(newVersion, review.DiffLineDto{Kind: review.LineUnchanged, OldNumber: number, NewNumber: number, Text: "line"})
+	}
+	newVersion = append(newVersion, lines[0], lines[2], lines[3])
+	return review.FileChangeDto{File: file, Sections: []review.ChangedSectionDto{{Lines: lines}}}, newVersion
+}
 
 func reviewHarness(t *testing.T) harness {
 	t.Helper()
 	h := newHarness(t)
-	login, _ := sampleLogin()
+	login, newVersion := loginChange()
 	h.changes.ExpectedCalls = nil
-	h.changes.On("ListChanges", mock.Anything, mock.Anything).Return(ChangeListDto{Files: []ChangedFileDto{login.File}, FileCount: 1, AddedLines: 4, RemovedLines: 3}, nil).Maybe()
+	h.changes.On("ListChanges", mock.Anything, mock.Anything).Return(review.ChangeListDto{Files: []review.ChangedFileDto{login.File}, FileCount: 1, AddedLines: 4, RemovedLines: 3}, nil).Maybe()
 	h.changes.On("GetFileChange", mock.Anything, mock.Anything).Return(login, nil).Maybe()
-	h.changes.On("GetNewVersion", mock.Anything, mock.Anything).Return(loginNewVersion(login), nil).Maybe()
+	h.changes.On("GetNewVersion", mock.Anything, mock.Anything).Return(newVersion, nil).Maybe()
 	snapshot := alphaWith(liveAgent("r", "", 1))
-	snapshot.Worktrees = []WorktreeDto{alphaWorktree}
+	snapshot.Worktrees = []workspace.WorktreeDto{alphaWorktree}
 	h.show(snapshot)
 	return h
 }
@@ -68,7 +89,9 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 			h.resize(width, 30)
 			line := h.bottomLine()
 			assert.NotContains(t, line, "…", "%d columns", width)
-			assert.True(t, strings.HasPrefix(" w worktree · j/k scroll · n/N next/prev change", line) || strings.HasPrefix(line, " w worktree"), line)
+			hints := " w worktree · j/k scroll · n/N next/prev change"
+			cutShort := strings.HasPrefix(hints, line)
+			assert.True(t, cutShort || strings.HasPrefix(line, " w worktree"), line)
 			assert.LessOrEqual(t, ansi.StringWidth(line), width)
 		}
 		h.resize(112, 30)
@@ -78,8 +101,8 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 		h := reviewHarness(t)
 		h.press("alt+3", "enter", "/")
 
-		_, cmd := h.model.Update(key("q"))
-		for _, msg := range messagesOf(cmd) {
+		_, cmd := h.model.Update(tuitest.Key("q"))
+		for _, msg := range tuitest.MessagesOf(cmd) {
 			assert.NotEqual(t, tea.Quit(), msg)
 		}
 		h.typeText("?")
@@ -92,9 +115,9 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 		h := reviewHarness(t)
 		h.press("alt+3", "enter", "/")
 
-		_, cmd := h.model.Update(key("ctrl+c"))
+		_, cmd := h.model.Update(tuitest.Key("ctrl+c"))
 		quit := false
-		for _, msg := range messagesOf(cmd) {
+		for _, msg := range tuitest.MessagesOf(cmd) {
 			if msg == tea.Quit() {
 				quit = true
 			}
@@ -125,7 +148,7 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 
 		h.press("ctrl+k")
 		h.typeText("review")
-		press(h.model, key("enter"))
+		press(h.model, tuitest.Key("enter"))
 
 		assert.Contains(t, h.bottomLine(), "open the Agents page first")
 	})

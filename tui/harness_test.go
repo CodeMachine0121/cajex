@@ -11,47 +11,21 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/mock"
-)
 
-// messagesOf runs a command and returns what it produced, flattening batches. Commands that wait longer than the
-// deadline (ticks, open streams) are dropped.
-func messagesOf(cmd tea.Cmd) []tea.Msg {
-	if cmd == nil {
-		return nil
-	}
-	produced := make(chan tea.Msg, 1)
-	go func() { produced <- cmd() }()
-	select {
-	case msg := <-produced:
-		batch, isBatch := msg.(tea.BatchMsg)
-		if !isBatch {
-			return []tea.Msg{msg}
-		}
-		var collected []tea.Msg
-		var lock sync.Mutex
-		var group sync.WaitGroup
-		for _, inner := range batch {
-			group.Add(1)
-			go func() {
-				defer group.Done()
-				found := messagesOf(inner)
-				lock.Lock()
-				collected = append(collected, found...)
-				lock.Unlock()
-			}()
-		}
-		group.Wait()
-		return collected
-	case <-time.After(100 * time.Millisecond):
-		return nil
-	}
-}
+	"github.com/CodeMachine0121/cajex/tui/agents"
+	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/review"
+	"github.com/CodeMachine0121/cajex/tui/terminals"
+	"github.com/CodeMachine0121/cajex/tui/tuitest"
+	"github.com/CodeMachine0121/cajex/tui/workspace"
+)
 
 // settle feeds a command's results back into the model until nothing more comes.
 func settle(model *Model, cmd tea.Cmd) {
+	late := lateOf(model)
 	for depth := 0; depth < 8 && cmd != nil; depth++ {
 		var next []tea.Cmd
-		for _, msg := range messagesOf(cmd) {
+		for _, msg := range tuitest.MessagesNowOrLater(cmd, late) {
 			_, produced := model.Update(msg)
 			next = append(next, produced)
 		}
@@ -59,49 +33,36 @@ func settle(model *Model, cmd tea.Cmd) {
 	}
 }
 
+// lateMessages holds, per window, what its waiting commands (ticks, streams, input failures) produced after settle
+// stopped waiting for them; a test that expects such a message takes it with awaitLate.
+var lateMessages sync.Map
+
+func lateOf(model *Model) chan tea.Msg {
+	late, _ := lateMessages.LoadOrStore(model, make(chan tea.Msg, 256))
+	return late.(chan tea.Msg)
+}
+
+// awaitLate hands the window what its waiting commands produce until the condition holds; false when it never does.
+func (h harness) awaitLate(condition func() bool) bool {
+	h.t.Helper()
+	deadline := time.After(5 * time.Second)
+	for !condition() {
+		select {
+		case msg := <-lateOf(h.model):
+			_, cmd := h.model.Update(msg)
+			settle(h.model, cmd)
+		case <-deadline:
+			return false
+		}
+	}
+	return true
+}
+
 func press(model *Model, keys ...tea.KeyPressMsg) {
 	for _, key := range keys {
 		_, cmd := model.Update(key)
 		settle(model, cmd)
 	}
-}
-
-func key(name string) tea.KeyPressMsg {
-	switch name {
-	case "enter":
-		return tea.KeyPressMsg{Code: tea.KeyEnter}
-	case "tab":
-		return tea.KeyPressMsg{Code: tea.KeyTab}
-	case "esc":
-		return tea.KeyPressMsg{Code: tea.KeyEscape}
-	case "up":
-		return tea.KeyPressMsg{Code: tea.KeyUp}
-	case "down":
-		return tea.KeyPressMsg{Code: tea.KeyDown}
-	case "left":
-		return tea.KeyPressMsg{Code: tea.KeyLeft}
-	case "right":
-		return tea.KeyPressMsg{Code: tea.KeyRight}
-	case "backspace":
-		return tea.KeyPressMsg{Code: tea.KeyBackspace}
-	case "ctrl+k":
-		return tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}
-	case "ctrl+p":
-		return tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}
-	case "ctrl+c":
-		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
-	case "ctrl+g":
-		return tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl}
-	case "ctrl+]":
-		return tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl}
-	case "alt+1":
-		return tea.KeyPressMsg{Code: '1', Mod: tea.ModAlt}
-	case "alt+2":
-		return tea.KeyPressMsg{Code: '2', Mod: tea.ModAlt}
-	case "alt+3":
-		return tea.KeyPressMsg{Code: '3', Mod: tea.ModAlt}
-	}
-	return tea.KeyPressMsg{Code: rune(name[0]), Text: name}
 }
 
 // inputLog records what the window typed into agents.
@@ -123,13 +84,13 @@ func (l *inputLog) of(agentID string) string {
 }
 
 type harness struct {
-	t        *testing.T
-	model    *Model
-	daemon   *MockDaemonProxy
-	commands *MockCajexCommandProxy
-	changes  *MockChangeProxy
-	shells   *MockShellProxy
-	input    *inputLog
+	t       *testing.T
+	model   *Model
+	daemon  *MockWorkspaceProxy
+	agents  *agents.MockAgentProxy
+	changes *review.MockChangeProxy
+	shells  *terminals.MockShellProxy
+	input   *inputLog
 }
 
 // openedAt is the moment the window "opens" in tests; agents that ended before it get no tile.
@@ -137,31 +98,35 @@ var openedAt = time.UnixMilli(1_000_000)
 
 func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 	t.Helper()
-	daemon, commands, changes := new(MockDaemonProxy), new(MockCajexCommandProxy), new(MockChangeProxy)
-	changes.On("ListChanges", mock.Anything, mock.Anything).Return(ChangeListDto{}, nil).Maybe()
+	daemon, changes := new(MockWorkspaceProxy), new(review.MockChangeProxy)
+	changes.On("ListChanges", mock.Anything, mock.Anything).Return(review.ChangeListDto{}, nil).Maybe()
 	input := &inputLog{typed: map[string]string{}}
-	daemon.On("SendInput", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	agentProxy := new(agents.MockAgentProxy)
+	agentProxy.On("SendInput", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		input.add(args.String(1), args.Get(2).([]byte))
 	}).Return(nil).Maybe()
-	daemon.On("ResizeAgent", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-	daemon.On("ChangeCounts", mock.Anything, mock.Anything).Return(map[string]ChangeCountsVo{}, nil).Maybe()
-	shells := new(MockShellProxy)
-	shells.On("ListShells", mock.Anything, mock.Anything).Return([]ShellDto(nil), nil).Maybe()
+	agentProxy.On("ResizeAgent", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	agentProxy.On("ChangeCounts", mock.Anything, mock.Anything).Return(map[string]workspace.ChangeCountsVo{}, nil).Maybe()
+	shells := new(terminals.MockShellProxy)
+	shells.On("ListShells", mock.Anything, mock.Anything).Return([]terminals.ShellDto(nil), nil).Maybe()
 	shells.On("ResizeShell", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-	cfg := Config{DaemonProxy: daemon, CommandProxy: commands, ChangeProxy: changes, ShellProxy: shells, UserHome: "/home/dev", SocketPath: "/tmp/cajex.sock", Clock: func() time.Time { return openedAt }, MergeEnabled: true}
+	cfg := Config{
+		WorkspaceProxy: daemon, AgentProxy: agentProxy, ChangeProxy: changes, ShellProxy: shells,
+		UserHome: "/home/dev", SocketPath: "/tmp/cajex.sock", Clock: func() time.Time { return openedAt },
+	}
 	for _, change := range adjust {
 		change(&cfg)
 	}
 	model := New(cfg)
 	model.Update(tea.WindowSizeMsg{Width: 160, Height: 46})
-	model.page().Show(PageTargetVo{}) // what Init does, without the first refresh
+	model.page().Show(page.TargetVo{}) // what Init does, without the first refresh
 	t.Cleanup(func() { model.quit() })
-	return harness{t: t, model: model, daemon: daemon, commands: commands, changes: changes, shells: shells, input: input}
+	return harness{t: t, model: model, daemon: daemon, agents: agentProxy, changes: changes, shells: shells, input: input}
 }
 
 // expectStream makes the Daemon replay output for an agent and then end the stream.
 func (h harness) expectStream(agentID, output string) {
-	h.daemon.On("StreamOutput", mock.Anything, agentID, mock.Anything).Run(func(args mock.Arguments) {
+	h.agents.On("StreamOutput", mock.Anything, agentID, mock.Anything).Run(func(args mock.Arguments) {
 		if output != "" {
 			args.Get(2).(func([]byte))([]byte(output))
 		}
@@ -169,7 +134,7 @@ func (h harness) expectStream(agentID, output string) {
 }
 
 // show applies a snapshot; agents nobody set a stream expectation for get a silent one.
-func (h harness) show(snapshot WorkspaceSnapshotDto) {
+func (h harness) show(snapshot workspace.WorkspaceSnapshotDto) {
 	for _, agent := range snapshot.Agents {
 		h.expectStream(agent.AgentID, "")
 	}
@@ -184,11 +149,11 @@ func (h harness) show(snapshot WorkspaceSnapshotDto) {
 
 func (h harness) press(names ...string) {
 	for _, name := range names {
-		press(h.model, key(name))
+		press(h.model, tuitest.Key(name))
 	}
 }
 
-func (h harness) typeText(content string) { press(h.model, typed(content)...) }
+func (h harness) typeText(content string) { press(h.model, tuitest.Typed(content)...) }
 
 func (h harness) resize(width, height int) {
 	_, cmd := h.model.Update(tea.WindowSizeMsg{Width: width, Height: height})
@@ -221,18 +186,18 @@ func (h harness) bottomLine() string {
 	return strings.TrimRight(lines[len(lines)-1], " ")
 }
 
-var alphaProject = ProjectDto{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}
+var alphaProject = workspace.ProjectDto{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}
 
-func liveAgent(id, parent string, created int64) AgentDto {
-	return AgentDto{AgentID: id, ProjectID: "p1", ParentAgentID: parent, Name: id, Status: AgentStatusRunning, CreatedAtUnixMilli: created, WorkingDirectory: "/alpha"}
+func liveAgent(id, parent string, created int64) workspace.AgentDto {
+	return workspace.AgentDto{AgentID: id, ProjectID: "p1", ParentAgentID: parent, Name: id, Status: workspace.AgentStatusRunning, CreatedAtUnixMilli: created, WorkingDirectory: "/alpha"}
 }
 
-func exitedAgent(id string, code int, exitedAt int64) AgentDto {
+func exitedAgent(id string, code int, exitedAt int64) workspace.AgentDto {
 	agent := liveAgent(id, "", 1)
-	agent.Status, agent.ExitCode, agent.ExitedAtUnixMilli = AgentStatusExited, &code, exitedAt
+	agent.Status, agent.ExitCode, agent.ExitedAtUnixMilli = workspace.AgentStatusExited, &code, exitedAt
 	return agent
 }
 
-func alphaWith(agents ...AgentDto) WorkspaceSnapshotDto {
-	return WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []ProjectDto{alphaProject}, Agents: agents}
+func alphaWith(agents ...workspace.AgentDto) workspace.WorkspaceSnapshotDto {
+	return workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject}, Agents: agents}
 }

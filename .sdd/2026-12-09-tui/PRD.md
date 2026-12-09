@@ -176,6 +176,8 @@ Scenario: Nothing selected
 ```
 
 ### US-06 — Attach and merge [P0]
+> **Updated 2026-12-10:** merge is always available and goes through the Daemon's merge call; the scenarios below
+> replace the earlier text-output ones and "not available yet".
 **As a** Developer, **I want** to jump into an agent's full terminal and to merge a worktree from the window, **so
 that** I can interact and integrate without leaving it.
 
@@ -187,22 +189,21 @@ Scenario: Attaching hands the terminal to the agent and comes back
   And after the Developer detaches the window shows the normal layout again with "a1" selected
 
 Scenario: Merging a worktree reports its outcome
-  Given worktree "wt-1" is selected and merging is available
-  When the Developer merges the worktree
-  Then the merge runs for "wt-1"
-  And the status bar shows that the merge of "wt-1" succeeded with the merge's message
+  Given agent "a" works in a worktree on branch "cajex/a" with a committed change
+  When the Developer merges the agent's worktree
+  Then the Daemon merges it into its base branch as one change
+  And the status bar shows "merged cajex/a into main as" and the first 12 characters of the change's id
 
-Scenario: A failed merge is reported
-  Given worktree "wt-1" is selected and merging is available
-  And the merge of "wt-1" fails with the message "conflict in a.txt"
-  When the Developer merges the worktree
-  Then the status bar shows that the merge of "wt-1" failed with "conflict in a.txt"
+Scenario: A conflicting merge lists the conflicting files
+  Given the worktree and its base branch both changed "shared.txt"
+  When the Developer merges the agent's worktree
+  Then nothing is merged
+  And the status bar shows "conflict merging cajex/a into main, nothing was merged: shared.txt"
 
-Scenario: Attach or merge not available yet
-  Given attaching and merging are not available in this build
-  When the Developer asks to attach or to merge
-  Then nothing runs
-  And the status bar shows "not available yet"
+Scenario: A refused merge shows the Daemon's reason
+  Given the Daemon refuses the merge with "nothing to merge"
+  When the Developer merges the agent's worktree
+  Then the status bar shows "cannot merge cajex/a: nothing to merge"
 ```
 
 ### US-07 — Command palette [P0]

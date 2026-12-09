@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
 func titlesOf(matches []ActionVo) []string {
@@ -51,9 +53,9 @@ func TestPaletteDomain_Cursor(t *testing.T) {
 	palette.Move(1)
 	_, chosen := palette.Chosen()
 
-	assert.Equal(t, ActionStartAgent, first.ID)
-	assert.Equal(t, ActionStopAgent, second.ID)
-	assert.Equal(t, ActionZoom, last.ID)
+	assert.Equal(t, page.ActionStartAgent, first.ID)
+	assert.Equal(t, page.ActionStopAgent, second.ID)
+	assert.Equal(t, page.ActionZoom, last.ID)
 	assert.False(t, chosen)
 	assert.Equal(t, 0, palette.Cursor())
 }

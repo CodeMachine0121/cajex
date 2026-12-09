@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
+
+	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
 func chord(code rune, mod tea.KeyMod) tea.KeyPressMsg {
@@ -120,10 +122,10 @@ func TestKeyScopeDomain_PageKeysHint(t *testing.T) {
 	tests := []struct {
 		name          string
 		macOptionKeys bool
-		expected      KeyHintVo
+		expected      page.KeyHintVo
 	}{
-		{"A Mac names the page keys after Option", true, KeyHintVo{"opt+1-3", "pages"}},
-		{"Windows and Linux name the page keys after Alt", false, KeyHintVo{"alt+1-3", "pages"}},
+		{"A Mac names the page keys after Option", true, page.KeyHintVo{Key: "opt+1-3", Label: "pages"}},
+		{"Windows and Linux name the page keys after Alt", false, page.KeyHintVo{Key: "alt+1-3", Label: "pages"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

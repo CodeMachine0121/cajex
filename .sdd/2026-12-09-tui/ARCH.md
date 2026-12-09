@@ -322,3 +322,53 @@ cmd/cajex/tui.go ──builds──▶ tui.Config ──▶ tui.New ──▶ Mo
 - **x/vt reply pipe** can deadlock writers — mitigated by the drain goroutine (§3.6), unit-tested.
 - **F7/F9 timing:** wired by flipping two flags at rebase; if they never land, the actions stay "not available yet".
 - **Command names after F7/F9:** assumed `cajex attach <id>` and `cajex worktree merge <id>`; verify at rebase.
+
+---
+
+## 11. Package structure and debt repayment (2026-12-10)
+
+**Status:** Implemented (debt-tui). This section is the current layout of `tui/`; where §3–§8 above or the page
+ARCH docs (`workspace-pages`, `terminals-page`, `review-page`) name a file of the flat `package tui`, the file now lives
+in the subpackage below. Behaviour is unchanged except where §11.3 says otherwise.
+
+### 11.1 Packages (compiler-enforced boundaries)
+
+Dependencies point downwards only; no package imports one listed above it.
+
+| Package | Role | Holds |
+| :--- | :--- | :--- |
+| `tui` (root) | The window's frame and composition point | `Config`, `New`, `Model` (`frame.go` routing, `frame_input.go` keys/mouse/overlays, `frame_actions.go` actions, `frame_refresh.go` refresh loop + status line, `frame_view.go`), palette, project switcher, form, key scope; `IWorkspaceProxy`, `IPage` and the optional page interfaces (consumer side); window-level tests (`harness_test.go`) |
+| `tui/client` | Infrastructure: the one Connect proxy | `DaemonProxy` — implements `IWorkspaceProxy`, `agents.IAgentProxy`, `review.IChangeProxy`, `terminals.IShellProxy`; maps wire → DTO, errors through `rpcerror.FromClient` |
+| `tui/agents` | Agents page | `AgentsPage` (page, keys, mouse, streams, counts, view), `TileLayoutDomain`, `IAgentProxy` + mock |
+| `tui/terminals` | Terminals page | `TerminalsPage` (page, keys, mouse, streams, view), `TerminalTabsDomain`, `PlaceChooserDomain`, `ShellDto`, `IShellProxy` + mock |
+| `tui/review` | Review page | `ReviewPage` (page, load, keys, mouse, views), document / cursor / line / search / settings / picker / file list / syntax, change DTOs, `IChangeProxy` + mock |
+| `tui/screen` | Terminal screens | `TerminalScreenDomain` (x/vt wrapper, shared by agents and shells), `OutputStream`, input delivery, `ControlStringDomain`, `TerminalModesDomain`, `TextSelectionDomain`, `MouseSelectionDomain` |
+| `tui/workspace` | The shared workspace model | project / agent / worktree / message DTOs, `WorkspaceDomain`, `MergeOutcomeDto`, `CommandLineVo` |
+| `tui/page` | What the frame and the pages say to each other | messages (`StatusMsg`, `ActionDoneMsg`, `ActionFailedMsg`, `FrameActionMsg`, `PageSwitchMsg`, `TypingEndedMsg`, `MergeWorktreeMsg`, `WorkspaceChangedMsg`), action ids, `KeyHintVo`, `TargetVo`, `HintPolicyVo` |
+| `tui/canvas` | Drawing on a grid of terminal cells | colour tokens and styles, `RectVo` / `CursorPositionVo` / `DirectionVo`, stateless drawing functions (`Pane`, `PlaceOver`, `PlaceAt`, `Fit`, `Spread`, `Gutter`, `RowText`, `OnBar`) |
+| `tui/tuitest` | Test support only | key presses, `MessagesOf` / `MessagesNowOrLater`, clipboard and cell helpers |
+
+### 11.2 Decisions
+
+| # | Decision | Why |
+| :--- | :--- | :--- |
+| D1 | One `client.DaemonProxy` for the whole window; each consumer declares the capability interface it needs (`IWorkspaceProxy`, `IAgentProxy`, `IChangeProxy`, `IShellProxy`) | naming rule "one external resource, one Proxy" + "interfaces on the consumer side, named by capability". The old `ShellProxy` folded into it; `IDaemonProxy` became `IWorkspaceProxy` |
+| D2 | `tui.New` stays the window's composition point and builds the proxy from `Config.HTTPClient` when none is injected | the acceptance tests drive the public entry point `tui.New(tui.Config{HTTPClient, BaseURL, …})`; `cmd/cajex/tui.go` stays a thin host |
+| D3 | Drawing functions live in `tui/canvas`, not `internal/utilities/` | they meet the helper threshold (stateless, no domain data, technical) but are TUI-only and depend on lipgloss/ansi; keeping them with the colour tokens they use is the cohesive place. Recorded as an exception in `.claude/rules/architecture/go-package-by-feature.md` |
+| D4 | Merge goes through `WorktreeService.MergeWorktree` (no `--remove`, default message) and the status line shows `merged <branch> into <base> as <12-char id>`, `conflict merging <branch> into <base>, nothing was merged: a, b, c +N more`, or `cannot merge <branch>: <Daemon's reason>` | every other Daemon call is Connect; shelling out to `cajex` and parsing its text was fragile. `Config.ExecutablePath`, `Home`, `MergeEnabled` and `ICajexCommandProxy` are gone. All status text is still sanitised (`TerminalTextSanitizer.SanitizeLine`) before it is drawn |
+| D5 | Transport-error mapping lives once, in `internal/utilities/rpcerror` (`FromClient`, `ErrUnreachable`), next to the server-side kind↔code table; `tui/client` and `internal/infrastructure/daemonclient` both use it | two copies had drifted. A refusal comes back as a `domainerror.Error` of the kind the Daemon refused with, so attach still maps NotFound / FailedPrecondition to its own errors; `tui.ErrDaemonUnreachable` is the same sentinel |
+| D6 | Input is never dropped silently and typing never waits for the Daemon: the emulator's reader appends to a pending buffer owned by the screen (up to 16 MiB) and one goroutine sends it in order in batches of up to 64 KiB; input that does not fit behind a stuck Daemon, and all input after it until the pending input drained, is counted and reported (`too much input is waiting for the daemon`), so the program never gets later input after a gap | the old `select { default: }` dropped input silently and one RPC per 4 KiB chunk made slow Daemons worse. A blocking queue was tried and rejected in review: x/vt's input pipe is synchronous and written from the update loop, so blocking the reader froze the whole window |
+| D7 | A refused send is reported: `InputFailedMsg` → bottom line `<name> did not get <n> bytes of input: <reason>`; the input already waiting behind the failed batch is dropped with it and counted, typing goes on | errors were ignored. Dropping the queued tail keeps the program from receiving later input after a gap it does not know about; the count makes the loss visible |
+| D8 | The sink is read when input is delivered: input still waiting when typing ends (ctrl+g right after a paste), or when its screen is closed (the stream is replaced after it ended), goes nowhere | the emulator's input pipe gives no way to tag bytes with the sink at the moment they were typed; these are the only remaining discards: one follows the Developer's own leave key, the other a terminal whose output stream already ended (its input would be refused) |
+| D9 | The Start agent program line is split shell-style by `workspace.CommandLineVo` (blanks, `'…'`, `"…"` with `\ " $ \`` escapes, backslash outside quotes, empty quotes = empty argument); an unclosed quote or a trailing backslash keeps the form open with the reason | `strings.Fields` could not express an argument with a space. No variables or globbing: the line is never run by a shell |
+| D10 | Agents and Terminals share `screen.OutputStream`; a page recognises its own stream by identity (`p.streams[id] == msg.Stream`) instead of a generation counter | the two pages had copies of the pump / burst / generation logic |
+| D11 | `PlaceholderPage`, `TileLayoutDomain.ZoomedAgentID` and `FileDocumentDomain.ChangeCount` were removed | dead code (used by tests only) |
+| D12 | Review follow-ups: a closed screen drops its sink (an old screen's queued input never races a reconnected one), an empty program name (`"" --model x`) is refused instead of starting `claude`, a merge without an outcome says so, the tile title's branch is sanitised (`TileTitleVo.DisplayBranch`), and the page close capability is the named `IClosable` | findings of the independent review |
+
+### 11.3 Testing notes
+
+- Window-level behaviour stays in root tests through `harness_test.go`; each subpackage tests its own domains and page
+  internals (e.g. `terminals.TestTerminalsPage_LateAnswers`, `screen.TestOutputStream`, `screen.TestTerminalScreenDomain_InputDelivery`).
+- Commands that wait (ticks, open streams, `NextInputFailure`) are no longer lost by the harness: `tuitest.MessagesNowOrLater`
+  hands their results to a channel that `harness.awaitLate` feeds back into the window.
+- Negative "nothing was sent" checks use an ordering marker (send `z` afterwards and expect exactly `z`) instead of sleeps.

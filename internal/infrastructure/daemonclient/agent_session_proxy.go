@@ -5,13 +5,14 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 
 	"connectrpc.com/connect"
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	"github.com/CodeMachine0121/cajex/internal/attach"
+	"github.com/CodeMachine0121/cajex/internal/domainerror"
+	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
 
 // AgentSessionProxy implements attach.IAgentSessionProxy over the daemon's agent service.
@@ -24,20 +25,25 @@ func NewAgentSessionProxy(httpClient connect.HTTPClient, baseURL string) *AgentS
 	return &AgentSessionProxy{client: agentv1connect.NewAgentServiceClient(httpClient, baseURL)}
 }
 
-// mapError turns a transport or Connect failure into the error attach understands; others pass through.
-// When inputGoesToRunningAgent is set, a failed precondition means the agent is no longer running.
+// mapError turns a failed call into the error attach understands (the daemon's refusal translated by rpcerror, then
+// matched to attach's own errors); others pass through translated. When inputGoesToRunningAgent is set, a failed
+// precondition means the agent is no longer running.
 func mapError(err error, inputGoesToRunningAgent bool) error {
+	translated := rpcerror.FromClient(err)
+	var refused *domainerror.Error
 	switch {
-	case err == nil:
+	case translated == nil:
 		return nil
-	case connect.CodeOf(err) == connect.CodeNotFound:
-		return attach.ErrAgentNotFound
-	case connect.CodeOf(err) == connect.CodeUnavailable || errors.As(err, new(*net.OpError)):
+	case errors.Is(translated, rpcerror.ErrUnreachable):
 		return attach.ErrDaemonUnreachable
-	case inputGoesToRunningAgent && connect.CodeOf(err) == connect.CodeFailedPrecondition:
+	case !errors.As(translated, &refused):
+		return translated
+	case refused.Kind == domainerror.NotFound:
+		return attach.ErrAgentNotFound
+	case inputGoesToRunningAgent && refused.Kind == domainerror.FailedPrecondition:
 		return attach.ErrAgentNotRunning
 	}
-	return err
+	return translated
 }
 
 // Describe reports whether the agent has exited and with which code.

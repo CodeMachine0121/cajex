@@ -6,6 +6,10 @@
 **Builds on:** `.sdd/2026-12-09-agent-runtime/ARCH.md` (PTY proxy, `ScrollbackDomain`, stream pattern) and
 `.sdd/2026-12-09-workspace-pages/ARCH.md` (frame, `IPage`, `KeyScopeDomain`, `AgentScreenDomain`, typing / leave keys).
 
+
+> **Layout update (2026-12-10):** `tui/` was split into subpackages and merge now uses the `MergeWorktree` RPC. File
+> names below refer to the old flat package; see `.sdd/2026-12-09-tui/ARCH.md` §11 for where each part lives now.
+
 ---
 
 ## 1. Design Goal & Guiding Principle

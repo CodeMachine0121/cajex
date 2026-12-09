@@ -5,15 +5,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
-)
 
-func typed(text string) []tea.KeyPressMsg {
-	keys := make([]tea.KeyPressMsg, 0, len(text))
-	for _, character := range text {
-		keys = append(keys, tea.KeyPressMsg{Code: character, Text: string(character)})
-	}
-	return keys
-}
+	"github.com/CodeMachine0121/cajex/tui/tuitest"
+)
 
 func TestFormDomain(t *testing.T) {
 	fields := []FormFieldVo{{Label: "Folder", Value: "/repo"}, {Label: "Program", Value: "claude"}, {Label: "Name"}}
@@ -27,29 +21,29 @@ func TestFormDomain(t *testing.T) {
 	}{
 		{"Untouched suggestions are kept", func(f *FormDomain) {}, []string{"/repo", "claude", ""}},
 		{"Typing replaces a suggestion", func(f *FormDomain) {
-			for _, key := range typed("/other") {
+			for _, key := range tuitest.Typed("/other") {
 				f.Press(key)
 			}
 		}, []string{"/other", "claude", ""}},
 		{"Backspace on a suggestion clears it", func(f *FormDomain) { f.Press(backspace) }, []string{"", "claude", ""}},
 		{"Later edits append and backspace deletes", func(f *FormDomain) {
-			for _, key := range typed("ab") {
+			for _, key := range tuitest.Typed("ab") {
 				f.Press(key)
 			}
 			f.Press(backspace)
-			f.Press(typed("c")[0])
+			f.Press(tuitest.Typed("c")[0])
 		}, []string{"ac", "claude", ""}},
 		{"A non-text key keeps the suggestion", func(f *FormDomain) { f.Press(left) }, []string{"/repo", "claude", ""}},
 		{"Tab moves to the next field", func(f *FormDomain) {
 			f.Next()
 			f.Press(backspace)
-			for _, key := range typed("sleep 30") {
+			for _, key := range tuitest.Typed("sleep 30") {
 				f.Press(key)
 			}
 		}, []string{"/repo", "sleep 30", ""}},
 		{"Previous wraps to the last field", func(f *FormDomain) {
 			f.Previous()
-			for _, key := range typed("x") {
+			for _, key := range tuitest.Typed("x") {
 				f.Press(key)
 			}
 		}, []string{"/repo", "claude", "x"}},
@@ -90,7 +84,7 @@ func TestFormDomain_Paste(t *testing.T) {
 	}{
 		{"Pasting replaces a suggestion", func(f *FormDomain) { f.Paste(tea.PasteMsg{Content: "/pasted"}) }, []string{"/pasted", "claude"}},
 		{"Pasting appends to what was typed", func(f *FormDomain) {
-			for _, key := range typed("/a") {
+			for _, key := range tuitest.Typed("/a") {
 				f.Press(key)
 			}
 			f.Paste(tea.PasteMsg{Content: "/b"})

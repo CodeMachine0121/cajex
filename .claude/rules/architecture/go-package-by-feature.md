@@ -30,7 +30,7 @@ cajex/
 │       ├── sqlite/         # GORM + 純 Go SQLite 的 Repository 實作
 │       ├── git/            # 呼叫 git CLI 的 Proxy 實作
 │       └── pty/            # PTY / process group 的 Proxy 實作
-├── tui/                    # Bubble Tea 前端，是 daemon 的 client，只依賴 proto 產生的 client
+├── tui/                    # Bubble Tea 前端，是 daemon 的 client：根套件是外框，頁面各一個子套件，client/ 是唯一的 Daemon Proxy
 ├── test/
 │   └── acceptance/         # AC 整合測試（build tag: acceptance）
 ├── docs/                   # 產品規格與技術選型
@@ -83,6 +83,7 @@ UseCase → repository 介面拿到 entity → entity.ToDomain() → 執行業�
 | 檔名對齊主型別 | feature 內用角色當檔名（`entity.go`、`domain.go`、`usecase.go`…） |
 | `Request` 是 HTTP endpoint 的 body | `Request` 是 Connect-RPC / MCP tool 的輸入；proto 產生的型別只留在 `delivery.go`，進 UseCase 前先轉成 `Dto` |
 | 外部資源指外部 API | 本機外部程序也算外部資源，一律走 `Proxy`：`git` CLI（`IWorktreeProxy`）、PTY / 子程序（`IProcessProxy`）、檔案系統 CoW（`IFileCloneProxy`） |
+| `XxxHelper` 不得已才放 `utilities/` | `tui/canvas`（顏色、格線幾何、無狀態的繪製函式）是 TUI 專屬的繪圖層，留在 `tui/` 內；`tui/` 的分層與套件見 `.sdd/2026-12-09-tui/ARCH.md` §11 |
 
 沒列在表上的共用規則（禁 static、`toXxx()` 轉換、Proxy 命名、Code First、金額用 decimal…）照常適用。
 
