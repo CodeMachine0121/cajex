@@ -126,3 +126,68 @@ func TestBranchTipVo_AlreadyContains(t *testing.T) {
 	assert.True(t, tip.AlreadyContains(NewMergeTreeVo("tree-1", nil)))
 	assert.False(t, tip.AlreadyContains(NewMergeTreeVo("tree-2", nil)))
 }
+
+func TestWorktreeDomain_RepointedPast(t *testing.T) {
+	removed := Worktree{ID: "wt-a", RepositoryPath: "/repo", Branch: "cajex/coder-a", BaseBranch: "main"}.ToDomain()
+	tests := []struct {
+		name         string
+		worktree     Worktree
+		expectedBase string
+		expectedMove bool
+	}{
+		{
+			name:         "cut from the removed branch: takes over its base",
+			worktree:     Worktree{ID: "wt-b", RepositoryPath: "/repo", Branch: "cajex/coder-b", BaseBranch: "cajex/coder-a"},
+			expectedBase: "main", expectedMove: true,
+		},
+		{
+			name:         "cut from another branch: kept",
+			worktree:     Worktree{ID: "wt-c", RepositoryPath: "/repo", Branch: "cajex/coder-c", BaseBranch: "develop"},
+			expectedBase: "develop",
+		},
+		{
+			name:         "the removed worktree itself: kept",
+			worktree:     Worktree{ID: "wt-a", RepositoryPath: "/repo", Branch: "cajex/coder-a", BaseBranch: "cajex/coder-a"},
+			expectedBase: "cajex/coder-a",
+		},
+		{
+			name:         "a branch of the same name in another repository: kept",
+			worktree:     Worktree{ID: "wt-d", RepositoryPath: "/other", Branch: "cajex/coder-d", BaseBranch: "cajex/coder-a"},
+			expectedBase: "cajex/coder-a",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repointed, moved := tt.worktree.ToDomain().RepointedPast(removed)
+
+			assert.Equal(t, tt.expectedMove, moved)
+			assert.Equal(t, tt.expectedBase, repointed.BaseBranch())
+			assert.Equal(t, tt.worktree.ID, repointed.WorktreeID())
+		})
+	}
+}
+
+func TestBaseLineageDomain_Candidates(t *testing.T) {
+	lineage := NewBaseLineageDomain([]WorktreeDomain{
+		Worktree{Branch: "cajex/coder-c", BaseBranch: "cajex/coder-b"}.ToDomain(),
+		Worktree{Branch: "cajex/coder-b", BaseBranch: "cajex/coder-a"}.ToDomain(),
+		Worktree{Branch: "cajex/coder-a", BaseBranch: "main"}.ToDomain(),
+		Worktree{Branch: "cajex/loop-1", BaseBranch: "cajex/loop-2"}.ToDomain(),
+		Worktree{Branch: "cajex/loop-2", BaseBranch: "cajex/loop-1"}.ToDomain(),
+	})
+	tests := []struct {
+		name     string
+		branch   string
+		expected []string
+	}{
+		{name: "walks up every recorded base", branch: "cajex/coder-c", expected: []string{"cajex/coder-c", "cajex/coder-b", "cajex/coder-a", "main"}},
+		{name: "a branch no worktree works on stands alone", branch: "develop", expected: []string{"develop"}},
+		{name: "a loop lists each branch once", branch: "cajex/loop-1", expected: []string{"cajex/loop-1", "cajex/loop-2"}},
+		{name: "no branch has no candidate", branch: "", expected: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, lineage.Candidates(tt.branch))
+		})
+	}
+}

@@ -580,3 +580,62 @@ func TestWorktreeProxy_DiffStats(t *testing.T) {
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 }
+
+func TestWorktreeProxy_DefaultBranch(t *testing.T) {
+	proxy := NewWorktreeProxy()
+	ctx := context.Background()
+	tests := []struct {
+		name          string
+		prepare       func(t *testing.T, repository string)
+		expected      string
+		expectedError error
+	}{
+		{
+			name:     "main when there is no remote",
+			prepare:  func(*testing.T, string) {},
+			expected: "main",
+		},
+		{
+			name: "the branch origin/HEAD names comes first",
+			prepare: func(t *testing.T, repository string) {
+				runGit(t, repository, "branch", "trunk")
+				runGit(t, repository, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+				runGit(t, repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+			},
+			expected: "trunk",
+		},
+		{
+			name: "master when there is no main",
+			prepare: func(t *testing.T, repository string) {
+				runGit(t, repository, "branch", "-m", "main", "master")
+			},
+			expected: "master",
+		},
+		{
+			name: "the branch checked out in the repository folder when there is neither",
+			prepare: func(t *testing.T, repository string) {
+				runGit(t, repository, "branch", "-m", "main", "develop")
+			},
+			expected: "develop",
+		},
+		{
+			name: "none when the repository folder is detached",
+			prepare: func(t *testing.T, repository string) {
+				runGit(t, repository, "branch", "-m", "main", "develop")
+				runGit(t, repository, "checkout", "--detach")
+			},
+			expectedError: worktree.ErrBaseBranchNotFound,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := newRepository(t)
+			tt.prepare(t, repository)
+
+			branch, err := proxy.DefaultBranch(ctx, repository)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expected, branch)
+		})
+	}
+}

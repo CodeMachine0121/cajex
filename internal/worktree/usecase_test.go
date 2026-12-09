@@ -187,40 +187,60 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 }
 
 func TestWorktreeUseCase_Get(t *testing.T) {
+	record := &Worktree{ID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}
 	tests := []struct {
 		name          string
-		setup         func(repository *MockWorktreeRepository)
+		setup         func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy)
 		expected      WorktreeDto
 		expectedError error
 	}{
 		{
 			name: "Success: the record as a dto",
-			setup: func(repository *MockWorktreeRepository) {
-				repository.On("FindByID", mock.Anything, "wt-1").Return(&Worktree{
-					ID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1",
-				}, nil)
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
 			},
 			expected: WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"},
 		},
 		{
+			name: "Success: a deleted base branch is replaced by the default branch",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(false, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("trunk", nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-1", "trunk").Return(nil)
+			},
+			expected: WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "trunk", CheckoutPath: "/repo/.worktrees/wt-1"},
+		},
+		{
 			name: "Fail: unknown identifier",
-			setup: func(repository *MockWorktreeRepository) {
+			setup: func(repository *MockWorktreeRepository, _ *MockWorktreeProxy) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(nil, ErrWorktreeNotFound)
 			},
 			expectedError: ErrWorktreeNotFound,
 		},
+		{
+			name: "Fail: the base branch lookup fails",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(false, errBoom)
+			},
+			expectedError: errBoom,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repository := new(MockWorktreeRepository)
-			tt.setup(repository)
-			useCase := NewWorktreeUseCase(repository, new(MockWorktreeProxy))
+			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+			tt.setup(repository, proxy)
+			useCase := NewWorktreeUseCase(repository, proxy)
 
 			dto, err := useCase.Get(context.Background(), "wt-1")
 
 			assert.ErrorIs(t, err, tt.expectedError)
 			assert.Equal(t, tt.expected, dto)
 			repository.AssertExpectations(t)
+			proxy.AssertExpectations(t)
 		})
 	}
 }
@@ -294,10 +314,11 @@ func TestWorktreeUseCase_List(t *testing.T) {
 }
 
 func TestWorktreeUseCase_Remove(t *testing.T) {
-	record := &Worktree{ID: "wt-1", RepositoryPath: "/repo", Branch: "cajex/alice", CheckoutPath: "/repo/.worktrees/wt-1"}
+	record := &Worktree{ID: "wt-1", RepositoryPath: "/repo", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}
 	found := func(repository *MockWorktreeRepository) {
 		repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 	}
+	unrelated := Worktree{ID: "wt-2", RepositoryPath: "/repo", Branch: "cajex/bob", BaseBranch: "main"}
 	tests := []struct {
 		name          string
 		force         bool
@@ -312,6 +333,7 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
 				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
 				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record, unrelated}, nil)
 				repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 			},
 		},
@@ -322,6 +344,7 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 				found(repository)
 				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
 				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record, unrelated}, nil)
 				repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 			},
 		},
@@ -332,8 +355,52 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(false)
 				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
 				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record, unrelated}, nil)
 				repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 			},
+		},
+		{
+			name:  "Success: worktrees cut from the removed branch are re-pointed to its base",
+			force: true,
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				found(repository)
+				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
+				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{
+					*record,
+					unrelated,
+					{ID: "wt-3", RepositoryPath: "/repo", Branch: "cajex/carol", BaseBranch: "cajex/alice"},
+					{ID: "wt-4", RepositoryPath: "/repo", Branch: "cajex/dave", BaseBranch: "cajex/alice"},
+				}, nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-3", "main").Return(nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-4", "main").Return(nil)
+				repository.On("Delete", mock.Anything, "wt-1").Return(nil)
+			},
+		},
+		{
+			name:  "Fail: the worktrees cut from it cannot be listed, so the record is kept",
+			force: true,
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				found(repository)
+				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
+				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return(nil, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name:  "Fail: a re-pointing cannot be stored, so the record is kept",
+			force: true,
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				found(repository)
+				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
+				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{
+					{ID: "wt-3", RepositoryPath: "/repo", Branch: "cajex/carol", BaseBranch: "cajex/alice"},
+				}, nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-3", "main").Return(errBoom)
+			},
+			expectedError: errBoom,
 		},
 		{
 			name: "Fail: unknown identifier",
@@ -394,6 +461,9 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 			}
 			repository.AssertExpectations(t)
 			proxy.AssertExpectations(t)
+			if tt.expectedError != nil {
+				repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+			}
 		})
 	}
 }
@@ -576,6 +646,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 	removalSucceeds := func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 		proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
 		proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/coder-1").Return(nil)
+		repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
 		repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 	}
 	longCommit := "0123456789abcdef0123456789abcdef01234567"
@@ -691,13 +762,34 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			expectedError: errBoom,
 		},
 		{
-			name:  "Fail: base branch deleted",
+			name:  "Success: a deleted base branch falls back to the default branch, which receives the merge",
+			input: MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"},
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
+				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(false, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("trunk", nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-1", "trunk").Return(nil)
+				proxy.On("BranchTip", mock.Anything, "/repo", "trunk").Return(tip, nil)
+				proxy.On("MergeTree", mock.Anything, "/repo", "tip-commit", "cajex/coder-1").Return(cleanMerge, nil)
+				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "trunk").Return("", false, nil)
+				proxy.On("CommitTree", mock.Anything, commitDto("m")).Return("new-commit", nil)
+				proxy.On("UpdateBranch", mock.Anything, "/repo", "trunk", "new-commit", "tip-commit").Return(nil)
+			},
+			expected: MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: "trunk", MergedCommitID: "new-commit"},
+		},
+		{
+			name:  "Fail: base branch deleted and the repository has no default branch",
 			input: MergeWorktreeDto{WorktreeID: "wt-1"},
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
 				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(false, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("", ErrBaseBranchNotFound)
 			},
 			expectedError: ErrBaseBranchNotFound,
 		},
@@ -876,10 +968,24 @@ func TestWorktreeUseCase_Diff(t *testing.T) {
 			expectedError: ErrWorktreeNotFound,
 		},
 		{
-			name: "Fail: base branch deleted",
+			name: "Success: a deleted base branch falls back to the default branch",
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(false, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("trunk", nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-1", "trunk").Return(nil)
+				proxy.On("DiffStat", mock.Anything, "/repo", "trunk", "cajex/alice").Return(changes, nil)
+			},
+			expected: changes,
+		},
+		{
+			name: "Fail: base branch deleted and the repository has no default branch",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(false, nil)
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("", ErrBaseBranchNotFound)
 			},
 			expectedError: ErrBaseBranchNotFound,
 		},
@@ -912,7 +1018,7 @@ func TestWorktreeUseCase_Diff(t *testing.T) {
 }
 
 func TestWorktreeUseCase_DiffStats(t *testing.T) {
-	record := &Worktree{ID: "wt-1", CheckoutPath: "/repo/.worktrees/wt-1", BaseBranch: "main"}
+	record := &Worktree{ID: "wt-1", RepositoryPath: "/repo", CheckoutPath: "/repo/.worktrees/wt-1", BaseBranch: "main"}
 	tests := []struct {
 		name          string
 		setup         func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy)
@@ -923,9 +1029,10 @@ func TestWorktreeUseCase_DiffStats(t *testing.T) {
 			name: "Success: counts come from the checkout against its base branch",
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
 				proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-1", "main").Return(DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
 			},
-			expected: DiffStatsDto{FilesChanged: 1, Insertions: 3},
+			expected: DiffStatsDto{BaseBranch: "main", FilesChanged: 1, Insertions: 3},
 		},
 		{
 			name: "Fail: unknown worktree",
@@ -935,9 +1042,10 @@ func TestWorktreeUseCase_DiffStats(t *testing.T) {
 			expectedError: ErrWorktreeNotFound,
 		},
 		{
-			name: "Fail: the base branch is gone",
+			name: "Fail: the counting fails",
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
 				proxy.On("DiffStats", mock.Anything, mock.Anything, mock.Anything).Return(DiffStatsDto{}, ErrBaseBranchNotFound)
 			},
 			expectedError: ErrBaseBranchNotFound,
@@ -956,4 +1064,135 @@ func TestWorktreeUseCase_DiffStats(t *testing.T) {
 			proxy.AssertExpectations(t)
 		})
 	}
+}
+
+func TestWorktreeUseCase_DiffStats_DeletedBaseBranch(t *testing.T) {
+	// coder-b was cut from coder-a, coder-a from coder-x, coder-x from develop.
+	coderB := Worktree{ID: "wt-b", RepositoryPath: "/repo", Branch: "cajex/coder-b", BaseBranch: "cajex/coder-a", CheckoutPath: "/repo/.worktrees/wt-b"}
+	coderA := Worktree{ID: "wt-a", RepositoryPath: "/repo", Branch: "cajex/coder-a", BaseBranch: "cajex/coder-x"}
+	coderX := Worktree{ID: "wt-x", RepositoryPath: "/repo", Branch: "cajex/coder-x", BaseBranch: "develop"}
+	counted := DiffStatsDto{FilesChanged: 2, Insertions: 5}
+	tests := []struct {
+		name          string
+		setup         func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy)
+		expected      DiffStatsDto
+		expectedError error
+	}{
+		{
+			name: "Success: falls back to the branch the deleted base was cut from",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{coderA, coderB, coderX}, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-x").Return(true, nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-b", "cajex/coder-x").Return(nil)
+				proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-b", "cajex/coder-x").Return(counted, nil)
+			},
+			expected: DiffStatsDto{BaseBranch: "cajex/coder-x", FilesChanged: 2, Insertions: 5},
+		},
+		{
+			name: "Success: walks the chain past every deleted branch",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{coderA, coderB, coderX}, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-x").Return(false, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "develop").Return(true, nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-b", "develop").Return(nil)
+				proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-b", "develop").Return(counted, nil)
+			},
+			expected: DiffStatsDto{BaseBranch: "develop", FilesChanged: 2, Insertions: 5},
+		},
+		{
+			name: "Success: a deleted base with no recorded worktree falls back to the default branch",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{coderB}, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("main", nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-b", "main").Return(nil)
+				proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-b", "main").Return(counted, nil)
+			},
+			expected: DiffStatsDto{BaseBranch: "main", FilesChanged: 2, Insertions: 5},
+		},
+		{
+			name: "Success: a chain that loops back on itself ends at the default branch",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				looped := Worktree{ID: "wt-a", RepositoryPath: "/repo", Branch: "cajex/coder-a", BaseBranch: "cajex/coder-b"}
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{looped, coderB}, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-b").Return(false, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("main", nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-b", "main").Return(nil)
+				proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-b", "main").Return(counted, nil)
+			},
+			expected: DiffStatsDto{BaseBranch: "main", FilesChanged: 2, Insertions: 5},
+		},
+		{
+			name: "Fail: no branch of the chain exists and there is no default branch",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{coderB}, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("", ErrBaseBranchNotFound)
+			},
+			expectedError: ErrBaseBranchNotFound,
+		},
+		{
+			name: "Fail: the recorded worktrees cannot be listed",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("ListByRepository", mock.Anything, "/repo").Return(nil, errBoom)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: a branch of the chain cannot be looked up",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{coderA, coderB}, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-x").Return(false, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: the corrected base cannot be stored",
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{coderB}, nil)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/coder-a").Return(false, nil)
+				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("main", nil)
+				repository.On("UpdateBaseBranch", mock.Anything, "wt-b", "main").Return(errBoom)
+			},
+			expectedError: errBoom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+			record := coderB
+			repository.On("FindByID", mock.Anything, "wt-b").Return(&record, nil)
+			tt.setup(repository, proxy)
+
+			stats, err := NewWorktreeUseCase(repository, proxy).DiffStats(context.Background(), "wt-b")
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expected, stats)
+			repository.AssertExpectations(t)
+			proxy.AssertExpectations(t)
+		})
+	}
+}
+
+func TestWorktreeUseCase_DiffStats_NoRecordedBaseBranch(t *testing.T) {
+	record := &Worktree{ID: "wt-1", RepositoryPath: "/repo", Branch: "cajex/alice", CheckoutPath: "/repo/.worktrees/wt-1"}
+	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+	proxy.On("BranchExists", mock.Anything, "/repo", "").Return(false, nil)
+	repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
+	proxy.On("DefaultBranch", mock.Anything, "/repo").Return("main", nil)
+	repository.On("UpdateBaseBranch", mock.Anything, "wt-1", "main").Return(nil)
+	proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-1", "main").Return(DiffStatsDto{}, nil)
+
+	stats, err := NewWorktreeUseCase(repository, proxy).DiffStats(context.Background(), "wt-1")
+
+	require.NoError(t, err)
+	assert.Equal(t, DiffStatsDto{BaseBranch: "main"}, stats)
+	repository.AssertExpectations(t)
+	proxy.AssertExpectations(t)
 }

@@ -11,6 +11,8 @@ type IWorktreeRepository interface {
 	ListByRepository(ctx context.Context, repositoryPath string) ([]Worktree, error)
 	ListAll(ctx context.Context) ([]Worktree, error)
 	Delete(ctx context.Context, worktreeID string) error
+	// UpdateBaseBranch records the branch the worktree now counts its changes from.
+	UpdateBaseBranch(ctx context.Context, worktreeID, baseBranch string) error
 }
 
 // IWorktreeProxy is every touch of git and of the repository's files.
@@ -20,6 +22,9 @@ type IWorktreeProxy interface {
 	// CurrentBranch returns the checked-out branch, or ErrNoCurrentBranch when HEAD is detached.
 	CurrentBranch(ctx context.Context, repositoryPath string) (string, error)
 	BranchExists(ctx context.Context, repositoryPath, branch string) (bool, error)
+	// DefaultBranch returns the repository's main line of work (the branch origin/HEAD names, else main or master,
+	// else the branch checked out in the repository folder), or ErrBaseBranchNotFound when none of them exists.
+	DefaultBranch(ctx context.Context, repositoryPath string) (string, error)
 	// ReadExcludeList returns the private ignore list, "" when it does not exist.
 	ReadExcludeList(ctx context.Context, repositoryPath string) (string, error)
 	WriteExcludeList(ctx context.Context, repositoryPath, content string) error

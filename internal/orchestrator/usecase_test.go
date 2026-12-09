@@ -656,13 +656,24 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n0 files changed, 0 insertions(+), 0 deletions(-)\n\ndone",
 		},
 		{
-			name: "Fail: the changes cannot be counted", summary: "done",
+			name: "Success: changes that cannot be counted still reach the parent, marked unavailable", summary: "done",
 			setup: func(f *useCaseFixture) {
 				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
 				f.links.On("FindByAgentID", mock.Anything, "h1").Return(link, nil)
 				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(nil, worktree.ErrBaseBranchNotFound)
 			},
-			expectedError: worktree.ErrBaseBranchNotFound, expectNoMessage: true,
+			expected:     ReportResultDto{ParentAgentID: "r1"},
+			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\nchange counts unavailable: base branch not found\n\ndone",
+		},
+		{
+			name: "Success: the base the changes were counted against is named", summary: "done",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "h1").Return(subAgent, nil)
+				f.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", Branch: "cajex/h1", BaseBranch: "cajex/gone"}, nil)
+				f.worktrees.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 1}, nil)
+			},
+			expected:     ReportResultDto{ParentAgentID: "r1", Stats: worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 1}},
+			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 files changed, 0 insertions(+), 0 deletions(-)\n\ndone",
 		},
 		{
 			name: "Fail: a summary too long for a message is refused", summary: strings.Repeat("x", 64<<10),

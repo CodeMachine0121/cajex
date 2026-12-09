@@ -84,11 +84,13 @@ Scenario: A Worktree with a new untracked file is refused
   When the Worktree is merged
   Then the merge is refused with "worktree has uncommitted changes"
 
-Scenario: A deleted Base Branch is refused
+Scenario: A deleted Base Branch falls back to the branch it was cut from
   Given a Worktree on Base Branch "develop"
   And "develop" was deleted
+  And no other Worktree records the branch "develop" was cut from
   When the Worktree is merged
-  Then the merge is refused with "base branch not found"
+  Then the saved change lands on the repository's default branch "main"
+  And the Worktree's Base Branch is now "main"
 
 Scenario: An unknown Worktree cannot be merged
   When Worktree "wt-00000000" is merged

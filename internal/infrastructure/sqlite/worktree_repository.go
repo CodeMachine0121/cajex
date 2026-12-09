@@ -59,3 +59,8 @@ func (r *WorktreeRepository) ListAll(ctx context.Context) ([]worktree.Worktree, 
 func (r *WorktreeRepository) Delete(ctx context.Context, worktreeID string) error {
 	return r.db.WithContext(ctx).Where("id = ?", worktreeID).Delete(&worktree.Worktree{}).Error
 }
+
+// UpdateBaseBranch records the branch the worktree now counts its changes from.
+func (r *WorktreeRepository) UpdateBaseBranch(ctx context.Context, worktreeID, baseBranch string) error {
+	return r.db.WithContext(ctx).Model(&worktree.Worktree{}).Where("id = ?", worktreeID).Update("base_branch", baseBranch).Error
+}

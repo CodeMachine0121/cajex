@@ -74,6 +74,20 @@ func TestWorktreeRepository(t *testing.T) {
 		_, err := repository.FindByID(ctx, "wt-1")
 		assert.ErrorIs(t, err, worktree.ErrWorktreeNotFound)
 	})
+	t.Run("records a new base branch for one worktree only", func(t *testing.T) {
+		repository := newWorktreeRepository(t)
+		require.NoError(t, repository.Create(ctx, &worktree.Worktree{ID: "wt-1", BaseBranch: "cajex/gone"}))
+		require.NoError(t, repository.Create(ctx, &worktree.Worktree{ID: "wt-2", BaseBranch: "cajex/gone"}))
+
+		require.NoError(t, repository.UpdateBaseBranch(ctx, "wt-1", "main"))
+
+		updated, err := repository.FindByID(ctx, "wt-1")
+		require.NoError(t, err)
+		assert.Equal(t, "main", updated.BaseBranch)
+		untouched, err := repository.FindByID(ctx, "wt-2")
+		require.NoError(t, err)
+		assert.Equal(t, "cajex/gone", untouched.BaseBranch)
+	})
 	t.Run("a closed store fails every call", func(t *testing.T) {
 		db, err := Open("file::memory:")
 		require.NoError(t, err)
