@@ -101,6 +101,33 @@ func TestAgentScreenDomain_Lines(t *testing.T) {
 	})
 }
 
+func TestAgentScreenDomain_WindowTitle(t *testing.T) {
+	tests := []struct {
+		name     string
+		writes   []string
+		expected string
+	}{
+		{name: "A title whose symbol holds the byte 0x9C stays off the screen", writes: []string{"❯ \x1b]0;✳ TUI 輸入框 Shift+Enter 斷行\x07"}, expected: "❯"},
+		{name: "A title ended by ESC \\ stays off the screen", writes: []string{"\x1b]2;✳ Fix login\x1b\\done"}, expected: "done"},
+		{name: "A title split across writes stays off the screen", writes: []string{"\x1b]0;\xe2", "\x9c", "\xb3 Fix login\x07after"}, expected: "after"},
+		{name: "Text after a title is printed as usual", writes: []string{"\x1b]0;✳ title\x07輸入框 ✳ ok"}, expected: "輸入框 ✳ ok"},
+		{name: "A title ended by a lone 8-bit String Terminator stays off the screen", writes: []string{"\x1b]0;title\x9cafter"}, expected: "after"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			screen := NewAgentScreenDomain("a1", 40, 2, nil)
+			defer screen.Close()
+
+			for _, write := range tt.writes {
+				screen.Write([]byte(write))
+			}
+
+			assert.Equal(t, tt.expected, strings.TrimRight(plainLines(screen, false)[0], " "))
+		})
+	}
+}
+
 func TestAgentScreenDomain_Resize(t *testing.T) {
 	screen := NewAgentScreenDomain("a1", 20, 4, nil)
 	defer screen.Close()
