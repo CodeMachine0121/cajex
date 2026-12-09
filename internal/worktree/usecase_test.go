@@ -186,6 +186,45 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 	}
 }
 
+func TestWorktreeUseCase_Get(t *testing.T) {
+	tests := []struct {
+		name          string
+		setup         func(repository *MockWorktreeRepository)
+		expected      WorktreeDto
+		expectedError error
+	}{
+		{
+			name: "Success: the record as a dto",
+			setup: func(repository *MockWorktreeRepository) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(&Worktree{
+					ID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1",
+				}, nil)
+			},
+			expected: WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"},
+		},
+		{
+			name: "Fail: unknown identifier",
+			setup: func(repository *MockWorktreeRepository) {
+				repository.On("FindByID", mock.Anything, "wt-1").Return(nil, ErrWorktreeNotFound)
+			},
+			expectedError: ErrWorktreeNotFound,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := new(MockWorktreeRepository)
+			tt.setup(repository)
+			useCase := NewWorktreeUseCase(repository, new(MockWorktreeProxy))
+
+			dto, err := useCase.Get(context.Background(), "wt-1")
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expected, dto)
+			repository.AssertExpectations(t)
+		})
+	}
+}
+
 func TestWorktreeUseCase_List(t *testing.T) {
 	tests := []struct {
 		name          string

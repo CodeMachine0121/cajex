@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/change"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/health"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
@@ -61,6 +62,14 @@ func registerFeatures(mux *http.ServeMux, store *gorm.DB, settings featureSettin
 		return nil, nil, err
 	}
 	worktreeUseCase := worktree.Register(mux, worktree.Deps{WorktreeRepository: worktreeRepository, WorktreeProxy: git.NewWorktreeProxy()})
+
+	viewedMarkRepository, err := sqlite.NewViewedMarkRepository(store)
+	if err != nil {
+		return nil, nil, err
+	}
+	change.Register(mux, change.Deps{
+		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, WorktreeProxy: git.NewWorktreeProxy(), ViewedMarkRepository: viewedMarkRepository,
+	})
 
 	privateFiles := filesystem.NewPrivateFileProxy()
 	tokenSecret, err := privateFiles.ReadOrCreateSecret(settings.Home.AgentTokenSecretPath())

@@ -290,6 +290,43 @@ func (p *WorktreeProxy) DiffStat(ctx context.Context, repositoryPath, baseBranch
 
 var shortStatCount = regexp.MustCompile(`(\d+) (file|insertion|deletion)`)
 
+// withThrowawayIndex runs action with the environment of a throw-away copy of the checkout's index, then removes the
+// copy. The checkout's own staging area is never touched.
+func (p *WorktreeProxy) withThrowawayIndex(ctx context.Context, checkoutPath string, action func(environment []string) error) error {
+	indexPath, err := p.run(ctx, checkoutPath, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp("", "cajex-index-*")
+	if err != nil {
+		return err
+	}
+	// A request that is cancelled kills git, which can leave its lock file beside the copy.
+	defer func() { _ = os.Remove(temporary.Name() + ".lock") }()
+	defer func() { _ = os.Remove(temporary.Name()) }()
+	defer func() { _ = temporary.Close() }()
+	if content, readErr := os.ReadFile(indexPath); readErr == nil {
+		if _, err := temporary.Write(content); err != nil {
+			return err
+		}
+		// Git decides whether a file may have changed unnoticed (same size, same second) by comparing its time with the
+		// index file's own. The copy must keep the original's time, or an edit right after git wrote the index is missed.
+		if info, statErr := os.Stat(indexPath); statErr == nil {
+			if err := os.Chtimes(temporary.Name(), info.ModTime(), info.ModTime()); err != nil {
+				return err
+			}
+		}
+	} else if errors.Is(readErr, os.ErrNotExist) {
+		// Git reads a missing index as an empty one, but an empty file as a broken one.
+		if err := os.Remove(temporary.Name()); err != nil {
+			return err
+		}
+	} else {
+		return readErr
+	}
+	return action([]string{"GIT_INDEX_FILE=" + temporary.Name()})
+}
+
 // DiffStats counts everything the checkout changed since its branch left baseBranch. Uncommitted and new files are
 // counted through a throw-away copy of the index, so the checkout's own staging area is never touched.
 func (p *WorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBranch string) (worktree.DiffStatsDto, error) {
@@ -300,43 +337,27 @@ func (p *WorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBranch 
 		}
 		return worktree.DiffStatsDto{}, worktree.ErrBaseBranchNotFound
 	}
-	indexPath, err := p.run(ctx, checkoutPath, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return worktree.DiffStatsDto{}, err
-	}
-	temporary, err := os.CreateTemp("", "cajex-index-*")
-	if err != nil {
-		return worktree.DiffStatsDto{}, err
-	}
-	defer func() { _ = os.Remove(temporary.Name()) }()
-	defer func() { _ = temporary.Close() }()
-	if content, readErr := os.ReadFile(indexPath); readErr == nil {
-		if _, err := temporary.Write(content); err != nil {
-			return worktree.DiffStatsDto{}, err
-		}
-	} else if !errors.Is(readErr, os.ErrNotExist) {
-		return worktree.DiffStatsDto{}, readErr
-	}
-
-	environment := []string{"GIT_INDEX_FILE=" + temporary.Name()}
-	if _, err := p.runWithEnvironment(ctx, checkoutPath, environment, "add", "-A"); err != nil {
-		return worktree.DiffStatsDto{}, err
-	}
-	summary, err := p.runWithEnvironment(ctx, checkoutPath, environment, "diff", "--cached", "--shortstat", mergeBase)
-	if err != nil {
-		return worktree.DiffStatsDto{}, err
-	}
 	stats := worktree.DiffStatsDto{}
-	for _, match := range shortStatCount.FindAllStringSubmatch(summary, -1) {
-		count, _ := strconv.Atoi(match[1])
-		switch match[2] {
-		case "file":
-			stats.FilesChanged = count
-		case "insertion":
-			stats.Insertions = count
-		case "deletion":
-			stats.Deletions = count
+	err = p.withThrowawayIndex(ctx, checkoutPath, func(environment []string) error {
+		if _, err := p.runWithEnvironment(ctx, checkoutPath, environment, "add", "-A"); err != nil {
+			return err
 		}
-	}
-	return stats, nil
+		summary, err := p.runWithEnvironment(ctx, checkoutPath, environment, "diff", "--cached", "--shortstat", mergeBase)
+		if err != nil {
+			return err
+		}
+		for _, match := range shortStatCount.FindAllStringSubmatch(summary, -1) {
+			count, _ := strconv.Atoi(match[1])
+			switch match[2] {
+			case "file":
+				stats.FilesChanged = count
+			case "insertion":
+				stats.Insertions = count
+			case "deletion":
+				stats.Deletions = count
+			}
+		}
+		return nil
+	})
+	return stats, err
 }

@@ -1,0 +1,141 @@
+package change
+
+// ChangeQueryDto names the Worktree and the view of its Changes a caller wants.
+type ChangeQueryDto struct {
+	Project          string
+	WorktreeID       string
+	Range            ChangeRange
+	IgnoreWhitespace bool
+}
+
+// FileChangeQueryDto asks for one file's Changed Sections; IncludeLarge also asks for a large file's lines.
+type FileChangeQueryDto struct {
+	ChangeQueryDto
+	Path         string
+	IncludeLarge bool
+}
+
+// UnchangedLinesQueryDto asks for the new version's lines FromLine to ToLine (inclusive) of one file.
+type UnchangedLinesQueryDto struct {
+	ChangeQueryDto
+	Path     string
+	FromLine int
+	ToLine   int
+}
+
+// ViewedMarkQueryDto names the file whose Viewed Mark is set or withdrawn.
+type ViewedMarkQueryDto struct {
+	Project    string
+	WorktreeID string
+	Path       string
+}
+
+// GitChangeQueryDto is what the proxy needs to read a Worktree folder's Changes.
+type GitChangeQueryDto struct {
+	CheckoutPath     string
+	BaseBranch       string
+	Range            ChangeRange
+	IgnoreWhitespace bool
+}
+
+// GitFileQueryDto is GitChangeQueryDto narrowed to one listed path; WithNewContent also asks for the new version's bytes.
+type GitFileQueryDto struct {
+	GitChangeQueryDto
+	Path           string
+	WithNewContent bool
+}
+
+// ChangedFileDto is one changed file as git reports it. OldSize and NewSize are set for binary files only.
+type ChangedFileDto struct {
+	Kind                           ChangeKind
+	Path                           string
+	OldPath                        string
+	Binary                         bool
+	OldSize                        *int64
+	NewSize                        *int64
+	AddedLines                     int
+	RemovedLines                   int
+	AddedLinesIgnoringWhitespace   int
+	RemovedLinesIgnoringWhitespace int
+}
+
+// DiffHunkLineDto is one raw line of a git hunk, without its line break.
+type DiffHunkLineDto struct {
+	Kind           LineKind
+	Text           string
+	NoFinalNewline bool
+}
+
+// DiffHunkDto is one git hunk with its header numbers and raw lines.
+type DiffHunkDto struct {
+	OldStart int
+	OldCount int
+	NewStart int
+	NewCount int
+	Lines    []DiffHunkLineDto
+}
+
+// FileDiffDto is one listed file with its hunks and, when asked, the new version's content.
+type FileDiffDto struct {
+	File       ChangedFileDto
+	Hunks      []DiffHunkDto
+	NewContent []byte
+}
+
+// ChangedFileViewDto is a listed file as callers see it, in the requested whitespace mode.
+type ChangedFileViewDto struct {
+	Kind               ChangeKind
+	Path               string
+	OldPath            string
+	Binary             bool
+	OldSize            *int64
+	NewSize            *int64
+	AddedLines         int
+	RemovedLines       int
+	WhitespaceOnly     bool
+	Large              bool
+	Viewed             bool
+	ChangedSinceViewed bool
+}
+
+// ChangeListDto is the answer to "what did this Worktree change", with its totals.
+type ChangeListDto struct {
+	Files        []ChangedFileViewDto
+	FileCount    int
+	AddedLines   int
+	RemovedLines int
+	ViewedCount  int
+	LinesLeft    int
+}
+
+// WordRangeDto is a stretch of a line's text, in UTF-8 byte offsets, end exclusive.
+type WordRangeDto struct {
+	Start int
+	End   int
+}
+
+// DiffLineDto is one numbered line of a Changed Section. A number of 0 means the line has none on that side.
+type DiffLineDto struct {
+	Kind           LineKind
+	OldNumber      int
+	NewNumber      int
+	Text           string
+	ChangedWords   []WordRangeDto
+	NoFinalNewline bool
+}
+
+// ChangedSectionDto is a run of changes with its unchanged lines around it.
+type ChangedSectionDto struct {
+	OldStart int
+	OldCount int
+	NewStart int
+	NewCount int
+	Lines    []DiffLineDto
+}
+
+// FileChangeDto is one file with its Changed Sections; LinesWithheld is set when a large file's lines were not asked for.
+type FileChangeDto struct {
+	File          ChangedFileViewDto
+	Sections      []ChangedSectionDto
+	LinesWithheld bool
+}

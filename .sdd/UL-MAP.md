@@ -79,6 +79,18 @@
 | Leave Key | `LeaveKeyDomain` (tui) / `DetachKeyDomain` (attach) | ctrl+g, ctrl+] | Key that returns from Typing (ctrl+g or ctrl+]) or ends `cajex attach` (ctrl+]); recognised as the plain control character, the kitty keyboard protocol form and the xterm modifyOtherKeys form. | Archeology |
 | Finished Tile | tile of an exited agent | EXIT <code> | The dimmed tile an ended agent keeps, with its last screen, until the Developer closes it with `x`. | Archeology |
 | Key Hints | `KeyHintVo` | bottom line / `?` | The keys that work for the place with focus plus the global keys; the bottom line shows them, `?` shows the full list. | Archeology |
+| Changes | `change.ChangeUseCase` / `ChangeService` | Changes | What a Worktree changed: its changed files (kind, counts, flags) and, per file, its Changed Sections. Read-only; reflects the Worktree folder at the moment of asking. | Archeology |
+| Split-off Point | merge-base of the branch and Base Branch | — | The latest change a Worktree's branch and its Base Branch share; computed on every read so later Base Branch work never shows. | Archeology |
+| Range (of Changes) | `ChangeRange` (`all` / `committed` / `uncommitted`) | scope All / Committed / Uncommitted | All = Split-off Point → folder; Committed = Split-off Point → branch tip; Uncommitted = branch tip → folder (staged, unstaged, never-added; ignored files excluded). | Archeology |
+| Kind of Change | `ChangeKind` (`added` / `modified` / `deleted` / `renamed`) + binary | A / M / D / R / B | How a file changed. A renamed file keeps old and new path and may also have content changes (one entry). Binary files carry old/new size in bytes and no lines. | Archeology |
+| Changed Section | `ChangedSectionDomain` | — | A run of removed / added lines with up to 3 unchanged lines before and after; changes ≤ 6 unchanged lines apart share one section. Removed lines have an old number, added lines a new number, unchanged lines both. | Archeology |
+| Changed Words | `ChangedWordsDomain` | strong band | Byte ranges inside a removed / added line that differ from its paired other version. Lines pair when shared visible characters are ≥ half of both lines' visible characters. | Archeology |
+| Whitespace Only | `whitespace_only` | whitespace only | A changed text file all of whose changes are spaces / tabs / carriage returns. Still listed (0/0) when whitespace is ignored. | Archeology |
+| Large File | `large` | large · confirm to open | A text file with more than 5000 added + removed lines; its lines are returned only when asked for explicitly. | Archeology |
+| Unchanged Lines | `GetUnchangedLines` | ⋯ N unchanged lines | Lines of the new version fetched on demand by number range, each with its new and old line number. | Archeology |
+| Viewed Mark | `ViewedMark` / `ViewedMarkDomain` | viewed ✓ | The Developer's tick on one file of one Worktree, stored with a fingerprint of the file's folder content; survives restarts. | Archeology |
+| Changed Since Viewed | `changed_since_viewed` | changed since viewed | A marked file whose current content fingerprint differs from the marked one: it counts as not viewed until marked again. | Archeology |
+| Lines Left | `lines_left` | L lines left | Added + removed lines of listed files that are not viewed. | Archeology |
 
 ---
 
@@ -106,6 +118,9 @@
 | Kill switch | `AgentService.FreezeProjects` / `cajex freeze` | User key `f` / `F` (TUI) or CLI | All agent process groups of one / all projects `SIGSTOP`ped, state preserved; project frozen | Thaw with `ThawProjects` / `cajex thaw` |
 | Type into an agent | `SendInput` via `AgentsPage` | User presses enter on a tile | Keys reach the agent until a Leave Key | Only running agents |
 | Resize an agent's terminal | `ResizeAgent` | Tile Layout, Zoom or window size changes | The agent redraws for its tile's size | Last resize wins |
+| Read a worktree's changes | `ChangeService.ListChanges` / `GetFileChange` / `cajex worktree changes` | Developer (Review page, CLI) | Read-only list or one file's Changed Sections | Project-scoped; never alters the Worktree |
+| Fetch unchanged lines | `ChangeService.GetUnchangedLines` / `cajex worktree changes --lines` | Developer expands a fold | Read-only | New-version numbering |
+| Mark / unmark viewed | `ChangeService.MarkViewed` / `UnmarkViewed` / `cajex worktree viewed` | Developer | Viewed Mark stored / deleted | Withdrawn automatically when content changes |
 
 ---
 

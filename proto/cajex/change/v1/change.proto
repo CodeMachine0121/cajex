@@ -1,0 +1,152 @@
+syntax = "proto3";
+
+package cajex.change.v1;
+
+service ChangeService {
+  rpc ListChanges(ListChangesRequest) returns (ListChangesResponse);
+  rpc GetFileChange(GetFileChangeRequest) returns (GetFileChangeResponse);
+  rpc GetUnchangedLines(GetUnchangedLinesRequest) returns (GetUnchangedLinesResponse);
+  rpc MarkViewed(MarkViewedRequest) returns (MarkViewedResponse);
+  rpc UnmarkViewed(UnmarkViewedRequest) returns (UnmarkViewedResponse);
+}
+
+enum ChangeRange {
+  CHANGE_RANGE_UNSPECIFIED = 0; // treated as ALL
+  CHANGE_RANGE_ALL = 1;
+  CHANGE_RANGE_COMMITTED = 2;
+  CHANGE_RANGE_UNCOMMITTED = 3;
+}
+
+enum ChangeKind {
+  CHANGE_KIND_UNSPECIFIED = 0;
+  CHANGE_KIND_ADDED = 1;
+  CHANGE_KIND_MODIFIED = 2;
+  CHANGE_KIND_DELETED = 3;
+  CHANGE_KIND_RENAMED = 4;
+}
+
+enum LineKind {
+  LINE_KIND_UNSPECIFIED = 0;
+  LINE_KIND_UNCHANGED = 1;
+  LINE_KIND_REMOVED = 2;
+  LINE_KIND_ADDED = 3;
+}
+
+message ChangedFile {
+  // New path; the old path when deleted.
+  string path = 1;
+  // Set only when renamed.
+  string old_path = 2;
+  ChangeKind kind = 3;
+  bool binary = 4;
+  // Bytes; binary only; absent when added.
+  optional int64 old_size = 5;
+  // Bytes; binary only; absent when deleted.
+  optional int64 new_size = 6;
+  // In the requested whitespace mode; 0 for binary.
+  int32 added_lines = 7;
+  int32 removed_lines = 8;
+  // Same value in both whitespace modes.
+  bool whitespace_only = 9;
+  // Added + removed > 5000.
+  bool large = 10;
+  bool viewed = 11;
+  bool changed_since_viewed = 12;
+}
+
+message ListChangesRequest {
+  // Identifier or Display Name.
+  string project = 1;
+  string worktree_id = 2;
+  ChangeRange range = 3;
+  bool ignore_whitespace = 4;
+}
+
+message ListChangesResponse {
+  // Sorted by path (byte order).
+  repeated ChangedFile files = 1;
+  int32 file_count = 2;
+  int32 added_lines = 3;
+  int32 removed_lines = 4;
+  int32 viewed_count = 5;
+  // Added + removed of files not viewed.
+  int32 lines_left = 6;
+}
+
+// Byte offsets into DiffLine.text, end exclusive.
+message WordRange {
+  int32 start = 1;
+  int32 end = 2;
+}
+
+message DiffLine {
+  LineKind kind = 1;
+  // 0 = none (added line).
+  int32 old_number = 2;
+  // 0 = none (removed line).
+  int32 new_number = 3;
+  // Without the line break; invalid UTF-8 replaced by U+FFFD.
+  string text = 4;
+  // Sorted, non-overlapping.
+  repeated WordRange changed_words = 5;
+  bool no_final_newline = 6;
+}
+
+message ChangedSection {
+  // Git hunk header numbers; 0 when the count is 0.
+  int32 old_start = 1;
+  int32 old_count = 2;
+  int32 new_start = 3;
+  int32 new_count = 4;
+  repeated DiffLine lines = 5;
+}
+
+message GetFileChangeRequest {
+  string project = 1;
+  string worktree_id = 2;
+  // The path as listed.
+  string path = 3;
+  ChangeRange range = 4;
+  bool ignore_whitespace = 5;
+  bool include_large = 6;
+}
+
+message GetFileChangeResponse {
+  ChangedFile file = 1;
+  // Empty for binary, withheld large, whitespace-only with whitespace ignored.
+  repeated ChangedSection sections = 2;
+  // True when large and include_large is false.
+  bool lines_withheld = 3;
+}
+
+message GetUnchangedLinesRequest {
+  string project = 1;
+  string worktree_id = 2;
+  string path = 3;
+  ChangeRange range = 4;
+  bool ignore_whitespace = 5;
+  // New-version numbers, inclusive.
+  int32 from_line = 6;
+  int32 to_line = 7;
+}
+
+message GetUnchangedLinesResponse {
+  // Kind UNCHANGED, or ADDED (old_number 0) for an added line inside the range.
+  repeated DiffLine lines = 1;
+}
+
+message MarkViewedRequest {
+  string project = 1;
+  string worktree_id = 2;
+  string path = 3;
+}
+
+message MarkViewedResponse {}
+
+message UnmarkViewedRequest {
+  string project = 1;
+  string worktree_id = 2;
+  string path = 3;
+}
+
+message UnmarkViewedResponse {}

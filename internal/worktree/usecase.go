@@ -120,6 +120,15 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	return domain.ToDto(), nil
 }
 
+// Get returns one worktree by identifier, or ErrWorktreeNotFound.
+func (u *WorktreeUseCase) Get(ctx context.Context, worktreeID string) (WorktreeDto, error) {
+	record, err := u.repository.FindByID(ctx, worktreeID)
+	if err != nil {
+		return WorktreeDto{}, err
+	}
+	return record.ToDto(), nil
+}
+
 // List returns the worktrees of the repository that holds the given path, oldest first.
 func (u *WorktreeUseCase) List(ctx context.Context, repositoryPath string) ([]WorktreeDto, error) {
 	if !filepath.IsAbs(repositoryPath) {

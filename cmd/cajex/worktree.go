@@ -25,6 +25,9 @@ const worktreeUsage = `usage: cajex worktree <create|list|remove|merge|diff> [fl
   remove <worktree-id> [--force]                       remove a worktree
   merge <worktree-id> [--message <text>] [--remove]    merge a worktree into its base branch as one change
   diff <worktree-id>                                   summarise what a worktree changed
+  changes <project> <worktree-id> [--scope all|committed|uncommitted] [--ignore-whitespace]
+          [--file <path> [--large] [--lines FROM-TO]]  list what a worktree changed, or read one file's changes
+  viewed <project> <worktree-id> <path> [--unmark]     mark a changed file viewed, or withdraw the mark
 
 all sub-commands accept --home <folder>
 `
@@ -83,6 +86,12 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	subCommand := args[0]
+	switch subCommand {
+	case "changes":
+		return runWorktreeChanges(args[1:], stdout, stderr)
+	case "viewed":
+		return runWorktreeViewed(args[1:], stdout, stderr)
+	}
 	flags := flag.NewFlagSet("cajex worktree "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
 	var baseBranch *string
@@ -182,6 +191,11 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 			printDiffSummary(stdout, response.Msg.GetFiles())
 		}
 	}
+	return reportWorktreeCallError(callErr, socketPath, stderr)
+}
+
+// reportWorktreeCallError turns the end of a daemon call into the exit code: 0 for success, else the refusal on stderr and 1.
+func reportWorktreeCallError(callErr error, socketPath string, stderr io.Writer) int {
 	if callErr == nil {
 		return 0
 	}

@@ -103,3 +103,30 @@ is "very, very picky" about diff quality: exact changed-word marking, correct li
 whitespace-only changes must all be right. Thresholds confirmed: 3 unchanged lines of context, gaps longer than 8 lines
 are folded by the reader, files over 5000 changed lines need confirmation. A command-line way to read the same content is
 welcome for testing (e.g. extending `cajex worktree diff`).
+
+## Assumptions
+Recorded by main-agent during the autonomous `/prd` + `/architecture` run (2026-12-09). None changes a decision above.
+- **Open decisions taken as recommended:** a rename with content changes is one entry (renamed, with its counts); a
+  Viewed Mark recognises "the same content" by a fingerprint of the file's content in the Worktree folder ("absent" for a
+  deleted file). The check is made on every answer, so content that returns to the exact viewed version is viewed again.
+- **Whitespace** means spaces, tabs and carriage returns inside or at the end of a line (git's "ignore all whitespace",
+  as in the usual "hide whitespace" toggle of code-review tools). Adding or removing only the
+  file's final line break is also whitespace (git hides it under "ignore all whitespace"). Empty lines added or
+  removed stay real changes.
+  A whitespace-only file stays listed when whitespace is ignored, with 0 added / 0 removed, still flagged.
+- **Changed Words pairing threshold:** two lines are versions of each other when shared visible characters, counted on
+  both sides, are at least half of both lines' visible characters (2·common ÷ total ≥ 0.5). Words are runs of letters,
+  digits and `_`, or any single other character; spaces between two marked words are marked with them.
+- **Large** = added + removed lines > 5000, measured in the chosen Range and whitespace setting.
+- **Unchanged lines on demand** are addressed by the new version's line numbers (from–to, inclusive, clipped to the
+  file's end).
+- **Marks** may be set on any path inside the Worktree; paths that escape it are refused. Marks of a removed Worktree are never
+  shown again (its identifier is never reused); deleting their rows is left to a later clean-up.
+- **Scope:** every request names the Project (identifier or Display Name) and the Worktree; a Worktree of another
+  Project, a removed one, or one whose folder is gone, all answer "worktree not found". A missing Base Branch answers
+  "base branch not found" (as the Diff Summary already does).
+- **Command line:** a new `cajex worktree changes …` and `cajex worktree viewed …` (the existing `cajex worktree diff`
+  summary keeps its exact output, which merge tests rely on).
+- **Jev "technical language" flags kept:** the PRD quotes lines of code (`timeout = 30`, `sessions.Clear(ctx)`,
+  `return errors.New(...)`) because they are the example data being diffed, and uses Daemon, record store, agent,
+  Worktree folder, commit, staged — all Cajex domain vocabulary (UL-MAP). Kept as is per the playbook.
