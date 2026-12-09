@@ -21,8 +21,8 @@
 
 | 檔案 | 位置 | 說明 |
 | :--- | :--- | :--- |
-| 單元測試 `*_test.go` | 同 feature 資料夾，**同一個 package** | 例：`internal/user/usecase_test.go` |
-| Mock `*_mock.go` | 同 feature 資料夾 | 例：`internal/user/repository_mock.go`。獨立成檔，給多個測試共用 |
+| 單元測試 `*_test.go` | 同 feature 資料夾，**同一個 package** | 例：`internal/project/usecase_test.go` |
+| Mock `*_mock.go` | 同 feature 資料夾 | 例：`internal/project/repository_mock.go`。獨立成檔，給多個測試共用 |
 | AC 整合測試 | `test/acceptance/`，檔首 `//go:build acceptance` | 由 ac-agent 擁有。一個 Gherkin scenario 對應一個子測試，以 scenario 命名 |
 
 ## 兩套測試分開跑
@@ -52,10 +52,12 @@ AC 測試的規則：
 
 ## 範本
 
-### `internal/user/repository_mock.go`
+以 `internal/project` 的「登記 Project」為例（節錄，實際程式碼見該資料夾）。
+
+### `internal/project/repository_mock.go`
 
 ```go
-package user
+package project
 
 import (
 	"context"
@@ -63,23 +65,21 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-type MockUserRepository struct {
+type MockProjectRepository struct {
 	mock.Mock
 }
 
-func (m *MockUserRepository) FindByEmail(ctx context.Context, email string) (*User, error) {
-	args := m.Called(ctx, email)
-	if args.Get(0) == nil {
-		return nil, args.Error(1)
-	}
-	return args.Get(0).(*User), args.Error(1)
+func (m *MockProjectRepository) FindByRootPath(ctx context.Context, rootPath string) (*Project, error) {
+	args := m.Called(ctx, rootPath)
+	record, _ := args.Get(0).(*Project)
+	return record, args.Error(1)
 }
 ```
 
-### `internal/user/usecase_test.go`
+### `internal/project/usecase_test.go`
 
 ```go
-package user
+package project
 
 import (
 	"context"
@@ -89,50 +89,62 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-func TestUserUseCase_Register(t *testing.T) {
+func TestProjectUseCase_Register(t *testing.T) {
 	tests := []struct {
 		name          string
-		inputEmail    string
-		mockSetup     func(m *MockUserRepository)
+		inputPath     string
+		mockSetup     func(repository *MockProjectRepository, proxy *MockRepositoryProxy)
 		expectedError error
 	}{
 		{
-			name:       "Success: Register new user",
-			inputEmail: "new@example.com",
-			mockSetup: func(m *MockUserRepository) {
-				m.On("FindByEmail", mock.Anything, "new@example.com").Return(nil, ErrNotFound)
+			name:      "Success: register a new repository",
+			inputPath: "/work/shop",
+			mockSetup: func(repository *MockProjectRepository, proxy *MockRepositoryProxy) {
+				proxy.On("TopLevel", mock.Anything, "/work/shop").Return("/work/shop", nil)
+				repository.On("FindByRootPath", mock.Anything, "/work/shop").Return(nil, ErrProjectNotFound)
+				repository.On("FindByName", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+				repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+				proxy.On("CurrentBranch", mock.Anything, "/work/shop").Return("main", nil)
 			},
 			expectedError: nil,
 		},
 		{
-			name:       "Fail: Email already exists",
-			inputEmail: "exist@example.com",
-			mockSetup: func(m *MockUserRepository) {
-				m.On("FindByEmail", mock.Anything, "exist@example.com").Return(&User{Email: "exist@example.com"}, nil)
+			name:      "Fail: repository already registered",
+			inputPath: "/work/shop/src",
+			mockSetup: func(repository *MockProjectRepository, proxy *MockRepositoryProxy) {
+				proxy.On("TopLevel", mock.Anything, "/work/shop/src").Return("/work/shop", nil)
+				repository.On("FindByRootPath", mock.Anything, "/work/shop").Return(&Project{RootPath: "/work/shop"}, nil)
 			},
-			expectedError: ErrEmailAlreadyExists,
+			expectedError: ErrProjectAlreadyRegistered,
+		},
+		{
+			name:          "Fail: folder is not absolute",
+			inputPath:     "shop",
+			mockSetup:     func(*MockProjectRepository, *MockRepositoryProxy) {},
+			expectedError: ErrFolderNotAbsolute,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// 1. 初始化 mock 並設定預期行為
-			mockRepo := new(MockUserRepository)
-			tt.mockSetup(mockRepo)
+			// 1. 每個子測試自己 new mock，並設定預期行為
+			repository, proxy := new(MockProjectRepository), new(MockRepositoryProxy)
+			tt.mockSetup(repository, proxy)
 
 			// 2. 初始化 UseCase（外部依賴用 mock，內部純邏輯元件傳真實實例）
-			uc := NewUserUseCase(mockRepo)
+			useCase := NewProjectUseCase(repository, proxy, NewProjectContextRegistry())
 
 			// 3. 執行
-			_, err := uc.Register(context.Background(), tt.inputEmail)
+			_, err := useCase.Register(context.Background(), RegisterProjectDto{Path: tt.inputPath})
 
-			// 4. 驗證結果與 mock 呼叫
+			// 4. 驗證業務結果與 mock 呼叫
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
 			} else {
 				assert.NoError(t, err)
 			}
-			mockRepo.AssertExpectations(t)
+			repository.AssertExpectations(t)
+			proxy.AssertExpectations(t)
 		})
 	}
 }

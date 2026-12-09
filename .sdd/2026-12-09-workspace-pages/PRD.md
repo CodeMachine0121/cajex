@@ -1,6 +1,9 @@
 # Product Requirements Document (PRD) — Workspace Pages and the Agents Page
 
 **Status:** Finalized (autonomous run; decisions in `BRIEF.md`, assumptions under its **Assumptions** heading)
+
+> **Superseded in part (2026-12-10):** later changes: real text cursor, Option+1-3 and tab clicks (PR #13), Shift+Enter newline (PR #14), mouse wheel (PR #16), text selection (PR #19). The terminal emulator module is renamed from `charmbracelet/x/vt` to `charm.land/cvt` (PR #22, same API). Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Version:** v1.0
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering (the Terminals page and the Review page will be added into this window later)

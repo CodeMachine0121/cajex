@@ -1,6 +1,9 @@
 # Merge & Attach — Architecture Design
 
 **Status:** Confirmed (autonomous run)
+
+> **Superseded in part (2026-12-10):** later changes: merging with removal is refused while an agent still works in the worktree — PR #23; merge, diff and attach are Developer-only — PR #21, except on the caller's own Agent Subtree (its Sub-agents and the worktrees cut for them) — PR #25; the conflict list is stripped of terminal sequences — PR #20. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Source PRD:** `.sdd/2026-12-09-merge-attach/PRD.md`
 **Tech context:** Go 1.27 · package-by-feature · Connect-RPC over UDS · git CLI (≥ 2.38, `merge-tree --write-tree`) ·
 `creack/pty` · `golang.org/x/term`. Binding conventions: `.sdd/2026-12-09-skeleton/ARCH.md` §6. Builds on

@@ -1,6 +1,9 @@
 # Guardrails — Architecture Design
 
 **Status:** Confirmed (autonomous run)
+
+> **Superseded in part (2026-12-10):** the Project Rail marks described here moved to the top bar of the page-based window (PR #9: `‖ frozen`, `! rate limit hit`); the Daemon-side rules are unchanged. Freeze and thaw are Developer-only since PR #21. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Source PRD:** `.sdd/2026-12-09-guardrails/PRD.md`
 **Tech context:** Go 1.27 · package-by-feature · Connect-RPC over UDS · GORM + glebarez/sqlite · Bubble Tea v2 TUI.
 **Binding conventions:** `.sdd/2026-12-09-skeleton/ARCH.md` §6. Reuses agent-runtime (`AgentUseCase`), orchestrator-mcp

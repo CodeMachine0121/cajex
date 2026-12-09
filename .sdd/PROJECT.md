@@ -1,25 +1,29 @@
 # Project Overview
 
 **Project:** Cajex
-**Bounded Context:** Local multi-project agent orchestration (control plane daemon + clients)
-**Last Updated:** 2026-12-09
-**Status:** Draft
+**Bounded Context:** Local multi-project agent orchestration (control plane Daemon + clients)
+**Last Updated:** 2026-12-10
+**Status:** Current — kept in step with `main` by the agents (owner delegated wording to them)
 
-> Drafted autonomously while the owner was away; every section is inferred from `docs/spec.html`,
-> `docs/tech-stack.md`, `docs/mvp-plan.md` and `CLAUDE.md`. Items marked *(assumption)* need owner confirmation.
+> Sources: `docs/spec.html` (original vision), `docs/tech-stack.md` (decisions and spec amendments, which win over the
+> spec), `docs/progress.md` (what has shipped), `CLAUDE.md` and `.claude/rules/`. Domain terms: `.sdd/UL-MAP.md`.
 
 ---
 
 ## 1. Vision & Mission
 
-- **Problem Statement:** A developer running several AI coding agents across several repositories has no single place that keeps those projects isolated, gives each agent its own conflict-free checkout, lets agents of one project delegate to and talk with each other, and stops them when they run away.
-- **Target Users:** A solo developer (the owner first) who drives multiple coding agents on a single macOS machine. *(assumption: single user, single machine)*
+- **Problem Statement:** A developer running several AI coding agents across several repositories has no single place
+  that keeps those projects isolated, gives agents conflict-free places to work, lets agents of one project delegate to
+  and talk with each other, keeps agents from doing what only the developer should do, and stops them when they run away.
+- **Target Users:** One developer (the owner) driving multiple coding agents on one machine. Single user, single
+  machine, macOS first, Linux best-effort.
 - **Success Metrics:**
-  - Cajex is used to develop Cajex itself (MVP acceptance).
+  - Cajex is used to develop Cajex itself (reached on 2026-12-09: PRs #14–#21 were built by Cajex agents).
   - Two projects run agents at the same time with zero cross-project reads or messages.
-  - A sub-agent's worktree is ready to use in under 1 second (spec target 300 ms once copy-on-write caching lands).
-  - A runaway agent tree is frozen with one action.
-- **Out of Scope (MVP):** Remote / multi-machine orchestration, multi-user collaboration, agents other than Claude Code, hosted services, the desktop app, automatic conflict resolution.
+  - A Sub-agent's worktree is ready in under 1 second (spec target 300 ms once copy-on-write caching lands).
+  - A runaway agent tree is frozen with one key.
+- **Out of Scope (for now):** remote / multi-machine orchestration, multi-user collaboration, agents other than
+  Claude Code, hosted services, the desktop app, automatic conflict resolution.
 
 ---
 
@@ -27,60 +31,129 @@
 
 | Layer | Technology | Version / Notes |
 | :--- | :--- | :--- |
-| Frontend | Bubble Tea v2 + Lip Gloss + Bubbles (TUI) | Desktop (Wails v3) deferred to Phase 4 |
-| Backend | Go daemon, single binary `cajex` | Go 1.27 |
-| API | Connect-RPC + protobuf over Unix Domain Socket | buf for codegen, pinned via `go.mod` tool directives |
-| Database | SQLite via GORM + `github.com/glebarez/sqlite` | Pure Go, `AutoMigrate`; `file::memory:` in acceptance tests |
-| Infrastructure | Local machine only | macOS first; Linux best-effort |
-| Key Libraries | `modelcontextprotocol/go-sdk`, `creack/pty`, `charmbracelet/x/vt`, `stretchr/testify` | |
-| External Services | `git` CLI; Claude Code CLI as the agent | |
+| Frontend | Terminal UI: Bubble Tea v2 + Lip Gloss v2 + Bubbles v2, screens emulated with `charm.land/cvt` | Desktop (Wails v3) deferred |
+| Backend | Go Daemon, single binary `cajex` with sub-commands | Go 1.27 |
+| API | Connect-RPC + protobuf over an owner-only Unix Domain Socket; MCP over stdio for agents (`cajex mcp`) | buf codegen into `gen/` |
+| Database | SQLite via GORM + `github.com/glebarez/sqlite` (pure Go) | `AutoMigrate`; `file::memory:` in acceptance tests |
+| Infrastructure | Local machine only | No network listener |
+| Key Libraries | `modelcontextprotocol/go-sdk`, `creack/pty`, `charm.land/cvt`, `alecthomas/chroma`, `golang.org/x/sys`, `stretchr/testify` | |
+| External Programs | `git` CLI; Claude Code CLI as the agent program | |
 
 ---
 
 ## 3. Architecture Principles
 
-- **Style:** Modular monolith: one daemon process; UIs and the MCP shim are thin clients.
-- **Key Patterns:** Go package-by-feature, consumer-defined interfaces, Repository for SQLite, Proxy for every external process (`git`, PTY, file cloning), composition root in `cmd/cajex/main.go`.
-- **Folder / Layer Structure:** `internal/<feature>/` (entity, domain, dto, repository interfaces, usecase, delivery); `internal/infrastructure/` implementations; `proto/` contracts; `tui/` client; `test/acceptance/`.
-- **Data Flow:** Client → Connect-RPC (UDS) → delivery → UseCase → Domain Model → Repository / Proxy. Agents → `cajex mcp` stdio shim → daemon over UDS with the agent token → orchestrator UseCases. Project context is taken from the token only.
+- **Style:** Modular monolith: one Daemon process owns everything; the Terminal UI, the CLI, `cajex attach` and the
+  Bridge (`cajex mcp`) are thin clients.
+- **Key Patterns:** Go package-by-feature, consumer-defined interfaces, Repository for SQLite, Proxy for every external
+  program or OS facility (`git`, PTY, process tree, files), small cross-feature interfaces implemented by another
+  feature's UseCase, composition root in `cmd/cajex/daemon.go`, one `Register(mux, Deps)` per feature.
+- **Data Flow:** Client → Connect-RPC over UDS → **Caller Guard** (decides Developer's Call / Agent's Call from the
+  peer process tree, refuses Developer actions for agents) → Handler → UseCase → Domain Model → Repository / Proxy.
+  Agents → `cajex mcp` stdio Bridge → Daemon with `CAJEX_AGENT_TOKEN` → orchestrator UseCases; the project is taken
+  from the token only.
+
+### Module map
+
+| Package | Responsibility |
+| :--- | :--- |
+| `internal/project` | Register / open / close / unregister Projects; Project Context registry; close listeners |
+| `internal/worktree` | Create, list, merge (squash), diff, remove, garbage-collect worktrees; `.worktrees/` exclusion; Base Branch fallback; in-use refusal |
+| `internal/change` | Line-level Changes of a worktree (ranges, kinds, Changed Sections, Changed Words), Viewed Marks |
+| `internal/agent` | Agent lifecycle in a PTY, scrollback and watchers (bounded for ended agents), Spawn Queue / Concurrency Cap, freeze and thaw, input and resize, who works in a folder |
+| `internal/orchestrator` | Agent tools (spawn, list, send, read inbox, report), Agent Token, Agent Workspace, Max Spawn Depth, Message Rate Limit, launch files and hooks, Messages View data |
+| `internal/authorization` | Caller (Developer / Agent) per request, the Caller Guard in front of every service, and the Agent Subtree an agent may act on |
+| `internal/shell` | The Developer's Terminals: open, list, close, input, resize, watch; end with their Project |
+| `internal/attach` | `cajex attach`: raw terminal, Detach Key, window size |
+| `internal/health` | Health Check |
+| `internal/daemon` | Cajex Home, Guardrail Settings |
+| `internal/job` | Background jobs (`WorktreeGarbageCollectionJob`) and the `JobScheduler` |
+| `internal/domainerror` | Domain error kinds shared by features, mapped to Connect codes |
+| `internal/utilities/rpcerror` | Error interceptor: domain error → Connect code, nothing internal leaks |
+| `internal/utilities/terminaltext` | Strips terminal control sequences from text shown to the Developer |
+| `internal/infrastructure/sqlite` | GORM repositories and the store |
+| `internal/infrastructure/git` | `git` CLI proxies (repository, worktree, changes) and the private change snapshots |
+| `internal/infrastructure/pty` | PTY + process-group proxy |
+| `internal/infrastructure/process` | Peer process of a socket connection and its lineage (macOS, Linux) |
+| `internal/infrastructure/uds` | Owner-only socket, single-instance lock, per-connection context, client |
+| `internal/infrastructure/filesystem` | Owner-only private files (token secret, launch files) |
+| `internal/infrastructure/terminal` | The Developer's own terminal for `cajex attach` (raw mode, size) |
+| `internal/infrastructure/daemonclient` | Agent session proxy used by `cajex attach` |
+| `tui` | Terminal UI frame: pages, top and bottom bars, Project Switcher, Command Palette, start form |
+| `tui/agents`, `tui/terminals`, `tui/review` | The three Pages (Agent Tiles and Tile Layout; Terminal tabs; Changes review) |
+| `tui/workspace` | The window's snapshot of the Daemon and the Current Project |
+| `tui/screen` | Terminal screens (vt emulator), input delivery, Text Selection |
+| `tui/canvas`, `tui/page` | Drawing (colours, geometry) and what every Page shares (key hints, actions, messages) |
+| `tui/client` | `DaemonProxy`: the TUI's only Connect client, implementing every page's consumer interfaces |
+| `cmd/cajex` | Sub-commands and the composition root |
+| `test/acceptance` | Acceptance suite (build tag `acceptance`) |
 
 ---
 
 ## 4. Development Conventions
 
-- **Naming:** `.claude/rules/naming.md` with the overrides in `.claude/rules/architecture/go-package-by-feature.md`.
-- **Branching Strategy:** Trunk-based. One short-lived `feat/<feature-slug>` branch per feature in its own git worktree; squash-merged via PR; branch and worktree deleted after merge.
-- **Testing Requirements:** Unit tests next to code (testify, table-driven, mock only interfaces); acceptance tests in `test/acceptance/` behind the `acceptance` build tag, one test per PRD scenario, real daemon + in-memory SQLite + temp git repo.
-- **Code Review Rules:** Every feature passes `/contract`, `/review` and the acceptance suite on the same HEAD before its PR merges (see `CLAUDE.md`). Max 3 fix rounds, then escalate.
-- **Commits:** English Conventional Commits; author and committer `CodeMachine0121 <CodeMachine0121@gmail.com>`.
+- **Naming:** `.claude/rules/naming.md` with the overrides in `.claude/rules/architecture/go-package-by-feature.md`;
+  domain words from `.sdd/UL-MAP.md` only.
+- **Process:** two tiers (see `CLAUDE.md`): Tier 1 small fixes by one agent; Tier 2 full SDD feature folders.
+  Run book: `.sdd/PLAYBOOK.md`.
+- **Branching Strategy:** Trunk-based. One short-lived branch per change (`cajex/<slug>` when cut by a Cajex spawn),
+  in its own git worktree; one pull request; squashed **locally** into one commit with a body and fast-forwarded onto
+  `main` (never `gh pr merge`); remote branch deleted after the merge.
+- **Testing Requirements:** Unit tests next to code (testify, table-driven, mock only interfaces); acceptance tests in
+  `test/acceptance/` behind the `acceptance` build tag, one test per PRD scenario, real Daemon + in-memory SQLite +
+  temp git repo.
+- **Code Review Rules:** `.sdd/REVIEW.md`. Tier 2 passes `/contract`, `/review` (different model than the author) and
+  the acceptance suite on the same HEAD; max 3 fix rounds, then `BLOCKED`.
+- **CI:** `.github/workflows/ci.yml` on every pull request and on `main`, on macOS and Linux: build, vet, `golangci-lint`
+  (`.golangci.yml`), unit tests with the race detector, the acceptance suite and `govulncheck`. A merge waits for it.
+- **Commits:** English Conventional Commits with a body (what and why); author and committer `CodeMachine0121`.
 
 ---
 
 ## 5. Non-Negotiables & Constraints
 
-- **Performance SLAs:** Daemon API calls answer under 50 ms locally *(assumption)*; agent output reaches an attached client with no perceptible lag.
+- **Performance SLAs:** Daemon API calls answer within 50 ms locally (design target, not measured in CI); agent output
+  reaches the Terminal UI with no perceptible lag.
 - **Security Requirements:**
-  - Project isolation is enforced by the daemon, never by client cooperation: every agent request is routed by the project inside its signed token; no API accepts a target project from the caller.
-  - The daemon listens only on a Unix Domain Socket with owner-only permissions; no TCP listener.
-  - An agent's file operations stay inside its own worktree.
-  - Guardrails: max spawn depth 2, 6 active agents per project, 20 messages per minute per project, global freeze.
-- **Operational Constraints:** Runs on the developer's machine; no network services required beyond what the agents themselves use.
-- **Known Technical Debt:** None yet (greenfield).
+  - Project isolation is enforced by the Daemon, never by client cooperation: every agent request is routed by the
+    project inside its signed Agent Token; no agent API accepts a target project from the caller.
+  - The Daemon listens only on a Unix Domain Socket with owner-only permissions; no TCP listener.
+  - **Agents are not the Developer:** a request from inside an Agent's Work (or carrying an Agent Token) may use the
+    agent tools, the Health Check and the Subtree Actions on its own Agent Subtree (stop / watch / type into its
+    Sub-agents; merge, remove, diff, review the worktrees cut for them); every other action is refused "for the
+    Developer only", and a target outside the subtree is refused as Outside Reach. A program the Daemon runs gets only
+    the agent tools and the Health Check.
+  - An Agent Token is accepted only while its agent has not exited and only for its own agent; 7 days is the outer limit.
+  - Agents work only in their Agent Workspace (own worktree, a shared worktree of the same project, or the project folder).
+  - Text from agents, shells and repositories is stripped of terminal control sequences before it reaches the
+    Developer's terminal; spawned agents get their task after `--`.
+  - Guardrails: Max Spawn Depth 2, Concurrency Cap 6 live agents per project, Message Rate Limit 20 per minute per
+    project, kill switch freezes one or all projects.
+- **Operational Constraints:** Runs on the developer's machine; no network services beyond what agents use themselves.
+  Agents run as the developer's OS user: a program written on purpose to leave its agent's process tree and call
+  without a token passes as the Developer (accepted limit, `.sdd/2026-12-09-agent-authorization/PRD.md`).
+- **Known Technical Debt:** none parked. Open follow-ups are listed, with owners, in `docs/progress.md` ("Open
+  follow-ups"); each one is scheduled for an agent, not left as "pre-existing".
 
 ---
 
 ## 6. Glossary Reference
 
-> Domain terms are maintained in `.sdd/UL-MAP.md`.
+> Domain terms are maintained in `.sdd/UL-MAP.md`; this table is a pointer, the map wins.
 
 | Term | Short Definition |
 | :--- | :--- |
 | Project | A registered local git repository |
-| Project Context | The isolated runtime space of one open project |
-| Agent | One coding-agent process running in a PTY for a project |
-| Sub-agent | An agent spawned by another agent of the same project |
-| Spawn Depth | Distance from the root agent; capped at 2 |
-| Worktree | The git worktree owned by exactly one agent |
-| Agent Token | Signed credential binding an agent to its project |
-| Message / Inbox | Same-project agent notes, pulled from the recipient's inbox |
-| Result Report | A sub-agent's "task done" declaration to its parent |
+| Project Context | The isolated runtime space of one open Project |
+| Agent | One coding-agent program running in a Daemon-owned PTY for one Project |
+| Root Agent / Sub-agent | Started by the Developer / spawned by another agent of the same Project |
+| Spawn Depth | Distance from the Root Agent; capped by Max Spawn Depth (default 2) |
+| Agent Workspace | Where a spawned agent works: `new_worktree` (default), `shared_worktree` or `project_folder` |
+| Worktree | A git worktree at `.worktrees/<worktree_id>` on branch `cajex/<slug>`; cut for one agent, shareable within its Project |
+| Agent Token | Signed credential binding an agent to its Project; valid only while the agent has not exited |
+| Caller | Who a request comes from: a Developer's Call or an Agent's Call |
+| Developer Only | Refusal of a Developer action requested by an Agent's Call |
+| Agent Subtree | An agent and every agent it spawned, transitively, with the worktrees cut for them; where its Subtree Actions reach |
+| Message / Inbox | Same-project agent notes, pulled from the recipient's Inbox |
+| Result Report | A Sub-agent's "task done" declaration with Change Counts, addressed to its Parent Agent |
+| Terminal | A shell the Developer opened in Cajex; never an agent |

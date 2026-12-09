@@ -50,12 +50,6 @@ total = calculate()
 - 命名照該語言慣例，但職責要具體（`DateFormatter` 優於 `CommonUtils`）。
 - 不放任何業務規則。**業務規則進了 `utilities/` 就是設計錯了。**
 
-
-## 金額用精確小數型別
-
-- 價格、金額、停損等**金錢欄位一律用該語言的精確小數型別**（`decimal` / `BigDecimal` / `shopspring/decimal`），**禁用浮點數 float/double**。
-- 非金額的權重、比例、分數可用浮點數。
-
 ## 錯誤處理
 
 - 對外邊界（外部 API、DB）的錯誤要**包成領域可辨識的錯誤**（哨兵錯誤 / 具名例外），讓 controller 能對映狀態碼，而不是把底層錯誤原封丟出去。

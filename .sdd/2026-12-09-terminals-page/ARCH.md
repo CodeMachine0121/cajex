@@ -1,6 +1,9 @@
 # Terminals Page — Architecture Design
 
 **Status:** Confirmed (autonomous run)
+
+> **Superseded in part (2026-12-10):** later changes: mouse wheel scrolls a shell through its scrollback (PR #16), text selection (PR #19). The terminal emulator module is renamed from `charmbracelet/x/vt` to `charm.land/cvt` (PR #22, same API). Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Source PRD:** `.sdd/2026-12-09-terminals-page/PRD.md` · **Look:** `design/p5-terminals.png` (binding) · **Assumptions:** `BRIEF.md`
 **Tech context:** Go 1.27 · package-by-feature · Connect-RPC over UDS · `creack/pty` · Bubble Tea v2 · `charmbracelet/x/vt`
 **Builds on:** `.sdd/2026-12-09-agent-runtime/ARCH.md` (PTY proxy, `ScrollbackDomain`, stream pattern) and

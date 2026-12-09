@@ -11,10 +11,10 @@
 | :--- | :--- |
 | [architecture.md](architecture.md) | **架構入口**：選哪份架構檔、依賴方向、組裝根、**model 內禁 static（含 `fromXxx` 轉換）**、禁 private static（三步搬家）、private inline 門檻 |
 | [naming.md](naming.md) | 命名規範：角色後綴、entity / `Domain` / `Dto` / `Vo` / `Request` 四種 model 後綴、**介面只抽象行為不抽象資料**、介面以**能力抽象**命名（`I` 前綴）、外部資源一律 `Proxy` 結尾、檔名對齊主型別 |
-| [code-style.md](code-style.md) | 跨語言原則：禁任意型別、宣告即賦值、行為掛物件、**禁 static helper class（不得已才放 `utilities/`）**、金額用精確小數 |
+| [code-style.md](code-style.md) | 跨語言原則：禁任意型別、宣告即賦值、行為掛物件、**禁 static helper class（不得已才放 `utilities/`）**、錯誤包成領域錯誤 |
 | [persistence.md](persistence.md) | **一律 Code First**、schema sync 交給 ORM、禁手寫 SQL/DDL、一 entity 一 repository |
 | [testing.md](testing.md) | **測試入口**：選哪份測試檔、**只測業務行為**、**只用 mocking 套件 mock 介面（禁手寫 Fake）**、內部邏輯用真實實例 |
-| [background-jobs.md](background-jobs.md) | 背景 job 配置、`IBackgroundJob`、管線輪次記錄機制 |
+| [background-jobs.md](background-jobs.md) | 背景 job 配置、`IBackgroundJob`、排程器、間隔與總開關 |
 
 ## 依架構選讀
 

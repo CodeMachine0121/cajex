@@ -1,6 +1,9 @@
 # Product Requirements Document (PRD) — Agent Runtime
 
 **Status:** Finalized (autonomous run; see Assumptions in `BRIEF.md`)
+
+> **Superseded in part (2026-12-10):** later changes: after an agent ends only the 20 most recently ended agents keep their output (an older one replays empty) — PR #23; agent actions are Developer-only — PR #21, except an agent's own Agent Subtree (stop, watch, type into, resize its Sub-agents) — PR #25; agents started by Cajex run without Claude Code prompt suggestions — PR #13. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Version:** v1.0
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering (orchestrator, attach and terminal UI features build on this)

@@ -1,19 +1,56 @@
-# Progress (overnight autonomous run, 2026-12-09)
+# Progress
 
-**The MVP is complete.** All features merged to `main` between 00:30 and 03:16; every gate is green on the final `main`
-(`go build`, `go vet`, unit tests, full acceptance suite). Plan: [mvp-plan.md](mvp-plan.md).
+What has shipped, what was decided along the way, and what is scheduled next. Plan of record: [mvp-plan.md](mvp-plan.md);
+technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
-| Wave | Feature | Status | PR |
-|---|---|---|---|
-| prep | UL-MAP, PROJECT.md, plans, playbook | done | (direct to main) |
-| 0 | F0 skeleton | done | [#1](https://github.com/CodeMachine0121/cajex/pull/1) |
-| 1 | F1 project-context | done | [#2](https://github.com/CodeMachine0121/cajex/pull/2) |
-| 1 | F2 worktree-lifecycle | done | [#3](https://github.com/CodeMachine0121/cajex/pull/3) |
-| 1 | F3 agent-runtime | done | [#4](https://github.com/CodeMachine0121/cajex/pull/4) |
-| 2 | F7 merge + F9 attach-cli | done | [#5](https://github.com/CodeMachine0121/cajex/pull/5) |
-| 2 | F5 orchestrator-mcp (+ F4 agent-token) | done | [#6](https://github.com/CodeMachine0121/cajex/pull/6) |
-| 2 | F8 tui (designed with Mobbin references) | done | [#7](https://github.com/CodeMachine0121/cajex/pull/7) |
-| 3 | F6 guardrails (+ TUI messages/freeze, real Claude end-to-end check) | done | [#8](https://github.com/CodeMachine0121/cajex/pull/8) |
+**Status (2026-12-10):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
+Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on macOS and Linux.
+
+## Shipped
+
+### MVP (2026-12-09, overnight autonomous run)
+
+| Wave | Feature | PR |
+|---|---|---|
+| prep | UL-MAP, PROJECT.md, plans, playbook | (direct to main) |
+| 0 | F0 skeleton: daemon, health, store, acceptance harness | [#1](https://github.com/CodeMachine0121/cajex/pull/1) |
+| 1 | F1 project-context | [#2](https://github.com/CodeMachine0121/cajex/pull/2) |
+| 1 | F2 worktree-lifecycle | [#3](https://github.com/CodeMachine0121/cajex/pull/3) |
+| 1 | F3 agent-runtime | [#4](https://github.com/CodeMachine0121/cajex/pull/4) |
+| 2 | F7 merge + F9 attach-cli | [#5](https://github.com/CodeMachine0121/cajex/pull/5) |
+| 2 | F5 orchestrator-mcp (+ F4 agent-token) | [#6](https://github.com/CodeMachine0121/cajex/pull/6) |
+| 2 | F8 tui (three-column window, replaced by #9) | [#7](https://github.com/CodeMachine0121/cajex/pull/7) |
+| 3 | F6 guardrails (+ messages / freeze views, real Claude end-to-end check) | [#8](https://github.com/CodeMachine0121/cajex/pull/8) |
+
+### Agent-first workspace (2026-12-09)
+
+Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pages,diff-content,terminals-page,review-page}/`).
+
+| Round | Change | PR |
+|---|---|---|
+| R1 | Page frame (alt+1-3), Project Switcher (ctrl+p), Agents page of live tiles by hierarchy, zoom, type into a tile, ctrl+g / ctrl+] leave in every keyboard encoding | [#9](https://github.com/CodeMachine0121/cajex/pull/9) |
+| R1 | Daemon line-level Changes: ranges, Changed Words, rename / binary / large files, whitespace, Viewed Marks with fingerprints | [#10](https://github.com/CodeMachine0121/cajex/pull/10) |
+| R2 | Review page: split / unified, folds, syntax colours, search, viewed ticks, live refresh keeping the line | [#11](https://github.com/CodeMachine0121/cajex/pull/11) |
+| R2 | Terminals page: the Developer's shells in tabs, never agents, ended with their tab, Project or Daemon | [#12](https://github.com/CodeMachine0121/cajex/pull/12) |
+
+### Since then (built by Cajex agents)
+
+| Change | PR |
+|---|---|
+| Typing feels like a real terminal: the text cursor is shown where the agent left it, Option+1-3 and page-tab clicks switch pages on macOS, Claude Code started without prompt suggestions | [#13](https://github.com/CodeMachine0121/cajex/pull/13) |
+| Shift+Enter breaks the line in an agent's prompt; Enter works with Caps Lock on | [#14](https://github.com/CodeMachine0121/cajex/pull/14) |
+| An agent's window title no longer lands on its screen | [#15](https://github.com/CodeMachine0121/cajex/pull/15) |
+| Mouse wheel scrolls agent and shell screens through their scrollback, and the Review page | [#16](https://github.com/CodeMachine0121/cajex/pull/16) |
+| The spawner chooses the Agent Workspace: `new_worktree` (default), `shared_worktree`, `project_folder`; "1 agent = 1 worktree" dropped | [#17](https://github.com/CodeMachine0121/cajex/pull/17) |
+| A worktree stays usable after its Base Branch is deleted (fallback up the lineage to the Default Branch) | [#18](https://github.com/CodeMachine0121/cajex/pull/18) |
+| Select text with the mouse in tiles, shells and the Review page; copied on release (OSC 52) | [#19](https://github.com/CodeMachine0121/cajex/pull/19) |
+| Spawned agents get their task after `--`; terminal sequences stripped from TUI status lines and the CLI conflict list | [#20](https://github.com/CodeMachine0121/cajex/pull/20) |
+| Agents are not the Developer: Caller decided per request, agents limited to the agent tools and the Health Check, an Agent Token dies with its agent | [#21](https://github.com/CodeMachine0121/cajex/pull/21) |
+| Agents manage their own Agent Subtree: stop, watch and type into their Sub-agents, merge, remove and review the worktrees cut for them; a foreground Daemon stops on Ctrl-C again | [#25](https://github.com/CodeMachine0121/cajex/pull/25) |
+| Technical-debt sweep: CI on macOS and Linux (build, vet, `golangci-lint` at zero, tests with and without `-race`, acceptance, govulncheck); flaky queue and race-prone tests fixed; a short program's last output no longer lost on macOS; a shell's background jobs end with it on Linux (dash); terminal emulator moved to `charm.land/cvt`; root README; empty scan files and merged branches removed | [#22](https://github.com/CodeMachine0121/cajex/pull/22) |
+| A long-running Daemon stays bounded: ended-agent output capped at 20, no worktree removed under a working agent, clean-up keeps unmerged work and frees merged branches, cheap repeated change looks | [#23](https://github.com/CodeMachine0121/cajex/pull/23) |
+| The window split into packages (`tui/agents`, `terminals`, `review`, `workspace`, `screen`, `canvas`, `page`, `client`); merging from the window goes over Connect; typed and pasted input is never dropped silently | [#24](https://github.com/CodeMachine0121/cajex/pull/24) |
+| Docs match the code: progress, PROJECT, UL-MAP confirmed, REVIEW sensitive paths, rules without other domains' examples, playbook for Cajex agent teams with process tiers | this change |
 
 ## Try it
 
@@ -25,93 +62,77 @@ go build -o cajex ./cmd/cajex
 ./cajex tui
 ```
 
-In the TUI: `tab` switch column · `↑↓`/`jk` move · `ctrl+k` command palette · `a` add project · `o` open/close ·
-`s` start agent (runs `claude` in the project root) · `x` stop · `enter` attach (detach with `ctrl+]`) · `m` merge worktree ·
-`v` messages · `f` freeze/thaw project · `F` freeze all · `r` refresh · `q` quit.
+In the Terminal UI: `alt+1-3` (`opt+1-3` on macOS, or click a tab) switch between the **Agents**, **Terminals** and
+**Review** pages · `ctrl+p` projects · `ctrl+k` command palette · `?` all keys · `q` quit.
+Agents page: arrows move · `s` start an agent · `enter` type into it (`ctrl+g` or `ctrl+]` to leave) · `z` zoom ·
+`x` stop / close · `d` review its changes · `v` messages · `f` / `F` freeze one / all · `c` clear a rate-limit warning.
+Terminals page: `ctrl+t` open, `ctrl+w` close, `ctrl+←/→` switch tabs. Review page: `w` pick a worktree, `j/k`, `n/N`,
+`]/[`, `v` viewed, `s` split / unified, `a/c/u` scope, `i` whitespace, `/` search. Drag with the mouse to copy text.
 
-Agents started by Cajex get the `cajex mcp` bridge automatically: inside Claude Code they can call `cajex_spawn_agent`,
-`cajex_list_agents`, `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`; messages reach them every turn via hooks.
+Agents started by Cajex load the `cajex mcp` Bridge: inside Claude Code they call `cajex_spawn_agent` (with
+`workspace`), `cajex_list_agents`, `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`. Unread messages are
+shown at the start of a turn and before the agent stops; an agent that waits for a teammate polls `cajex inbox`.
 
-Useful daemon options:
-- `--spawn-args "--strict-mcp-config --model sonnet --permission-mode acceptEdits"`: arguments for spawned sub-agents.
-  Without `--strict-mcp-config` a spawned Claude Code loads every MCP server of your global config.
+Useful daemon options (each also has a `CAJEX_*` environment variable):
+- `--spawn-program claude --spawn-args "--model sonnet --permission-mode acceptEdits"`: program and options of every
+  spawned agent. Add `--strict-mcp-config` to keep spawned agents from loading the MCP servers of your global config.
 - `--max-spawn-depth 2 --project-concurrency 6 --message-rate 20` (0 = no limit).
+- `--background-jobs on|off`, `--worktree-gc-interval 10m` (0 = off).
 
-CLI equivalents: `cajex agent start|list|stop|logs`, `cajex attach <id>`, `cajex worktree create|list|diff|merge|remove`,
-`cajex orchestrator …`, `cajex inbox`, `cajex messages <project>`, `cajex freeze|thaw`.
+Developer commands (refused from inside an agent): `cajex agent start|list|stop|logs`, `cajex attach <id>`,
+`cajex worktree create|list|diff|merge|remove|changes|viewed`, `cajex project add|list|open|close|remove`,
+`cajex messages <project>`, `cajex freeze|thaw`. Agent commands (need the Agent Token): `cajex orchestrator
+spawn|list|send|report`, `cajex inbox`.
 Tests: `go test ./...` and `go test -tags acceptance ./test/acceptance/...`.
 
-Verified by hand on the final `main`: TUI three-column view with live preview, command palette, attach and detach back
-into the TUI. F6's agent also ran a real Claude Code (Haiku) end-to-end: sub-agent spawned at depth 1, wrote and
-committed a file, reported; the report reached the root agent through the hook; the worktree merged; freeze/thaw worked
-on real processes; a depth-2 spawn was refused (`.sdd/2026-12-09-guardrails/E2E.md`).
+## Decisions taken without the owner
 
-## Needs your decision
+Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential, as they stand now:
 
-1. **Commit identity on `main`.** The 8 PRs were merged with `gh pr merge`, so GitHub recorded those squash commits as
-   author "James , Hsueh" (GitHub noreply) and committer "GitHub", not `CodeMachine0121 <CodeMachine0121@gmail.com>`.
-   A rewritten history with every commit as CodeMachine0121 (identical file content, verified) is on the local branch
-   `identity-rewrite`. Force-pushing `main` was blocked by the auto-mode safety check, so it is your call:
-   ```bash
-   git push --force-with-lease=main:origin/main origin identity-rewrite:main
-   git fetch origin && git reset --hard origin/main && git branch -D identity-rewrite
-   ```
-   The playbook now squashes locally, so future merges keep the right identity.
-2. **Assumptions.** Each feature's `BRIEF.md` (`.sdd/2026-12-09-<feature>/`) has an **Assumptions** section with the
-   decisions taken without you. The most consequential:
-   - Agent tokens live 7 days, no revocation; another project's agent is reported as "not found".
-   - Removing a worktree also deletes its branch, even with unmerged commits.
-   - A squash merge lands as one linear commit; merging is refused while the worktree has uncommitted changes.
-   - Guardrail state (queue, frozen marks, rate-limit warnings) is memory-only.
-   - The kill switch key is `F` (terminals cannot send ⌘+.).
-   - `.sdd/REVIEW.md` (review rules, sensitive paths) was drafted by the review agent.
+- Agent Tokens: 7-day outer limit, dead as soon as their agent exits (#21); another project's agent reads as "not found".
+- Agents cannot do Developer actions (#21), except on their own Agent Subtree (#25): an agent may stop the agents it
+  spawned and merge or remove the worktrees cut for them; projects, freeze / thaw and Terminals stay the Developer's.
+- Removing a worktree also deletes its branch, even with unmerged commits; a worktree an agent still works in cannot be
+  removed, even forced (#23). Clean-up deletes a vanished worktree's branch only when its work is on the Base Branch.
+- A squash merge lands as one linear commit; merging is refused while the worktree has uncommitted changes.
+- Guardrail state (queue, frozen marks, rate-limit warnings) is memory-only. The kill switch key is `F` (terminals
+  cannot send ⌘+.).
+- Commit identity: the history of `main` is not rewritten. PRs #1–#8 and #14–#19 were merged with `gh pr merge` and
+  carry GitHub's committer; every merge since #20 is squashed locally (`.sdd/PLAYBOOK.md` step 7), and from
+  this change on the squashed commit also carries a body (what and why). The local
+  `identity-rewrite` branch was deleted (#22).
+- Vocabulary and review policy are owned by the agents (`.sdd/UL-MAP.md`, `.sdd/REVIEW.md`).
 
 ## Plan changes
 
-- F4 agent-token folded into F5: it has no public entry point before F5, so it could not be acceptance-tested alone.
-- F8 TUI moved up into wave 2 so a usable IDE existed early; its message/freeze views shipped with F6.
+- F4 agent-token folded into F5: it had no public entry point before F5, so it could not be acceptance-tested alone.
+- F8 TUI moved up into wave 2 so a usable IDE existed early; its message / freeze views shipped with F6; the whole
+  window was rebuilt as pages in #9 after the owner rejected the three-column layout.
+- "1 agent = 1 worktree" dropped in #17 (spec amendment 5 in [tech-stack.md](tech-stack.md)).
+- Small fixes no longer open a feature folder: process tiers in `CLAUDE.md` (Tier 1 one agent, Tier 2 full SDD).
 
-## Known gaps (MVP debt)
+## Open follow-ups
 
-- A sub-agent's worktree is not removed when it exits.
-- Claude Code's first "trust this folder?" prompt in a new repo must be answered by attaching to the root agent.
-- Only the orchestrator API is token-protected; other daemon services rely on the owner-only socket.
-- Deferred by plan: copy-on-write dependency cache, WIP checkpoint commits, `worktree_sync`, Conflict-Resolver Agent,
-  Codex/OpenCode support, desktop app. Open review Nits are listed in each feature's `REVIEW-REPORT.md`.
+Scheduled for agents; none is parked as debt. Product features not yet started (copy-on-write dependency cache, WIP
+checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode support, desktop app) are roadmap, see
+[mvp-plan.md](mvp-plan.md).
+
+| Follow-up | Where | Kind |
+|---|---|---|
+| Rename `IWorktreeManager` → split into `IWorktreeProvisioner` (Create, Get, List, Remove) and `IWorktreeChangeCounter` (DiffStats), mocks likewise | `internal/orchestrator/repository.go`, `repository_mock.go`, `cmd/cajex/daemon.go` | naming (`naming.md`) |
+| Rename package `tui/workspace` and its `WorkspaceDomain` / `WorkspaceSnapshotDto` → `tui/window`, `WindowDomain` / `WindowSnapshotDto` (clashes with Agent Workspace) | `tui/workspace/` and users | naming (UL-MAP §3) |
+| Rename `WorkspaceDomain.RunningCount` → `LiveAgentCount`; top-bar label "N running" → "N live" (it counts starting and frozen agents too) | `tui/workspace/domain.go`, `tui/frame_view.go` | naming (UL-MAP §3) |
+| Agent Tile `+N −M` comes from the 5-second Diff Summary (committed work only), not from diff-content's line data, so uncommitted work is not counted | `tui/agents/agents_page_counts.go`, `tui/client/daemon_proxy.go` | behaviour gap |
+| Review search does not look inside folds | `tui/review/search.go` | behaviour gap |
+| `ctrl+←/→` on the Terminals page needs the xterm or kitty key encoding | `tui/terminals/terminals_page_keys.go` | behaviour gap |
+| Terminals are not restored after a Daemon restart | `internal/shell` | behaviour gap |
+| The mock-up's 1-column gap between tiles is not drawn | `tui/agents/tile_layout.go`, `tui/agents/agents_page_view.go` | behaviour gap |
+| Stored agent → worktree links are never deleted (checked when a spawn uses them) | `internal/orchestrator` | #23 known issue |
+| Branches left by clean-ups before #23 are not reclaimed | `internal/worktree` | #23 known issue |
+| Spawned agents cannot choose a model; the "review by a different model" rule needs a sub-session. Consider a per-spawn model option bounded by the Spawn Settings | `internal/orchestrator` (spawn tool schema) | workflow gap (Tier 2) |
+| Claude Code's first "trust this folder?" prompt in a new repository must be answered by typing into the Root Agent | `internal/orchestrator/launch.go` | usability |
 
 ## Isolation from work
 
-Every agent ran with `--strict-mcp-config` (no MCP server from the global config), and no employer name appears
-anywhere in the repository or its history (checked after every wave).
-
-## Post-MVP: agent-first workspace (2026-12-09)
-
-Four features, run by herdr agent teams under `.sdd/PLAYBOOK.md`, briefs and mock-ups agreed with the owner first.
-
-| Wave | Feature | PR | Main commit | Notes |
-|---|---|---|---|---|
-| R1 | workspace-pages | #9 | `8f7463f` | Page frame (alt+1-3), ctrl+p project switcher, Agents page tiles by hierarchy, zoom, type-into-tile, ctrl+g / ctrl+] leave in every keyboard encoding (also `cajex attach`). |
-| R1 | diff-content | #10 | `52a5b53` | Daemon line-level changes: scopes, changed words, rename/binary/large, whitespace, viewed marks with fingerprints. Needed a 4th review round (looping linked folder), authorised by the orchestrator. |
-| R2 | review-page | #11 | `21572df` | Review page: split/unified, folds, syntax colours, search, viewed ticks, live refresh keeping the line. |
-| R2 | terminals-page | #12 | `6bfd470` | Terminals page: Developer shells in tabs, never agents, end on close/exit/project close (background jobs included). |
-
-Verified on `6bfd470`: build, vet, unit tests and the acceptance suite green; no employer name.
-
-### Known gaps from this round
-- Agents-page +/− counts still come from the 5 s diff summary, not diff-content's line data.
-- No 1-column gap between tiles; the mock-up's block cursor is not drawn.
-- Review search does not look inside folds.
-- ctrl+←/→ on the Terminals page needs the xterm or kitty encoding.
-- Shells are not restored after a Daemon restart.
-- Flaky unit test under full parallel runs: `internal/agent` `TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree`.
-- Each feature's `BRIEF.md` lists its Assumptions; open Nits are in each `REVIEW-REPORT.md`.
-
-## Debt sweep: operations (2026-12-10, PR #22)
-
-- CI on every pull request and push to `main`, on macOS and Linux: build, vet, golangci-lint (`.golangci.yml`, zero
-  issues), unit tests with and without `-race`, the acceptance suite, govulncheck. gosec is clean (justified `#nosec`).
-- Fixed: the flaky `TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree` (order-independent waits); a short-lived
-  program's last output lost under load on macOS (pty handle kept until the program is reaped); a shell's background
-  jobs surviving a hang-up on Linux, where `/bin/sh` is dash (the hang-up now reaches the whole session).
-- The terminal emulator moved from the deprecated `github.com/charmbracelet/x/vt` to `charm.land/cvt`.
-- Root `README.md` added; empty `.sdd/*/SECURITY-SCAN.json` files and merged remote branches removed.
+Spawned agents can run with `--strict-mcp-config` (no MCP server from the global config), and no employer name appears
+anywhere in the repository or its history.

@@ -1,6 +1,9 @@
 # Worktree Lifecycle — Architecture Design
 
 **Status:** Confirmed (autonomous run)
+
+> **Superseded in part (2026-12-10):** later changes: a worktree is cut for one agent but may be shared, or skipped (`project_folder`) — PR #17; a deleted Base Branch falls back up the lineage — PR #18; a worktree an agent works in cannot be removed even forced, and clean-up deletes a vanished worktree's branch when its work is already on the Base Branch (otherwise keeps it) — PR #23 (`.sdd/2026-12-09-daemon-lifecycle/`); worktree actions are Developer-only — PR #21, except merge / remove / diff / review of the worktrees cut for the caller's own Agent Subtree — PR #25. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Source PRD:** `.sdd/2026-12-09-worktree-lifecycle/PRD.md`
 **Tech context:** Go 1.27 · package-by-feature · Connect-RPC over UDS · GORM + SQLite · git CLI. Binding conventions:
 `.sdd/2026-12-09-skeleton/ARCH.md` §6 (proto layout, `Register(mux, Deps)`, persistence, domain errors, harness).

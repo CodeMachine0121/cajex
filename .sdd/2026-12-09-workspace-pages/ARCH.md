@@ -1,6 +1,9 @@
 # Workspace Pages and the Agents Page — Architecture Design
 
 **Status:** Confirmed (autonomous run)
+
+> **Superseded in part (2026-12-10):** later changes: real text cursor, Option+1-3 and tab clicks (PR #13), Shift+Enter newline (PR #14), mouse wheel (PR #16), text selection (PR #19). The terminal emulator module is renamed from `charmbracelet/x/vt` to `charm.land/cvt` (PR #22, same API). Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Source PRD:** `.sdd/2026-12-09-workspace-pages/PRD.md` · **Look:** `design/*.png` (binding) · **Assumptions:** `BRIEF.md`
 **Tech context:** Go 1.27 · Bubble Tea v2 (`charm.land/bubbletea/v2` v2.2.0) · Lip Gloss v2 · Bubbles v2 ·
 `github.com/charmbracelet/x/vt` v0.1.2 · teatest v2 (pinned pseudo-version) · Connect-RPC over UDS.

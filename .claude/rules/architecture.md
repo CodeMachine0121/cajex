@@ -36,10 +36,10 @@
 最常見的違規是**用 static 做 model 之間的轉換**：
 
 ```
-❌ OrderDomain.fromEntity(order)      ← 轉換掛在目標身上，還是個 static
-❌ MoneyVo.fromString("299", "TWD")   ← 名為工廠，實為 static 工具
-✅ order.toDomain()                   ← 轉換掛在來源身上，是 instance method
-✅ new MoneyVo("299", "TWD")          ← 建構就用建構子，正規化寫在建構子內
+❌ AgentDomain.fromEntity(agent)          ← 轉換掛在目標身上，還是個 static
+❌ TerminalSizeVo.fromString("120x40")   ← 名為工廠，實為 static 工具
+✅ agent.toDomain()                      ← 轉換掛在來源身上，是 instance method
+✅ new TerminalSizeVo(120, 40)           ← 建構就用建構子，正規化寫在建構子內
 ```
 
 **要從 A 變成 B，method 就寫在 A 身上，叫 `toB()`。** 轉換讀的是 A 的 property——寫在 B 上就得把 A 整個傳進去，那正是 Feature Envy。

@@ -5,10 +5,10 @@ model or AI provider runs the review. Keep it short and concrete; add a rule whe
 human finds a class of bug the review missed, or when the review keeps raising the same
 false alarm.
 
-**Last updated:** 2026-12-09
+**Last updated:** 2026-12-10
 
-> Drafted autonomously by review-agent during the F0 skeleton review, derived only from `CLAUDE.md`,
-> `.claude/rules/` and `.sdd/PROJECT.md`. The owner should confirm or edit it.
+> Started by review-agent during the F0 skeleton review; kept in step with the code by the agents, who own it
+> (the owner delegated review policy wording to them).
 
 ---
 
@@ -18,14 +18,23 @@ A hit on any of these is always `Important`, even if the code otherwise works.
 
 - The daemon listens on anything other than the owner-only Unix Domain Socket (any TCP / network listener).
 - The Cajex home folder or the socket is created or left readable/usable by anyone other than the owner.
-- An agent-facing request takes its target project from the caller instead of the signed agent token, or reads/writes another project's data.
+- An agent-facing request takes its target project from the caller instead of the signed Agent Token, or reads/writes another project's data.
+- An Agent's Call reaches anything other than the agent tools (`OrchestratorService`), the Health Check and the listed
+  Subtree Actions (`subtreeProcedures` in `cmd/cajex/daemon.go`), or the Caller is decided from anything the caller can
+  set (a header, a flag, a file it can write) instead of its process tree.
+- A Subtree Action acts on a target outside the caller's Agent Subtree (an agent it did not spawn, transitively; a
+  worktree not cut for its subtree or with a live outsider in it; a merge into a branch another subtree owns), or
+  answers differently for an unknown target than for an outside one.
+- An Agent Token is accepted after its agent has exited, or for a different agent than the calling process tree.
 - An agent's file operation can escape its own worktree (path traversal, symlink following outside the worktree).
 - Shell / `git` commands built by string concatenation from external input, or SQL built by string concatenation.
 - Dependency direction broken: a feature package under `internal/<feature>/` imports `internal/infrastructure/...`, Connect / MCP / GORM types leak into a UseCase or Domain Model.
 - Business logic in an entity, a `static`-style factory or `FromXxx` converter on a model, or a hand-written fake in tests (mocks must embed `mock.Mock` and only call `m.Called`).
 - Hand-written SQL or DDL instead of GORM `AutoMigrate`.
-- Money computed with floating point.
-- Secrets, agent tokens or personal data written to logs, errors or responses.
+- Secrets, Agent Tokens, the token secret or personal data written to logs, errors, responses or committed files.
+- Terminal control sequences from an agent, a shell or a repository (branch names, file names, messages) printed to the
+  Developer's terminal without passing `internal/utilities/terminaltext`.
+- A spawned program's arguments built so that caller text can be read as an option (task text not after `--`).
 - A started subprocess, worktree or socket left behind on a normal stop or in test cleanup.
 
 ## Do not report
@@ -53,15 +62,25 @@ Excluded from the reviewed diff and from the size count in `/pr-prep`.
 
 Any change under these paths makes the pull request `High` risk in `/pr-prep`.
 
-- `internal/infrastructure/uds/**` (socket permissions, single-instance lock)
-- `cmd/cajex/daemon.go` (composition root, home folder permissions)
+- `internal/authorization/**` (Caller decision, Developer-only gate, Agent Subtree reach)
+- `internal/orchestrator/**` (Agent Token, spawn, messages, guardrails on the agent tools, launch files)
+- `internal/agent/**` (agent processes, Spawn Queue, freeze, live-agent lookup used by the Caller decision)
+- `internal/worktree/**` (where agents may write, merge into the Base Branch, removal)
+- `internal/infrastructure/process/**` (peer process and its lineage)
+- `internal/infrastructure/git/**` (every `git` command line)
+- `internal/infrastructure/uds/**` (socket permissions, single-instance lock, per-connection context)
+- `cmd/cajex/daemon.go` (composition root, home folder permissions, Daemon process group)
 - `internal/utilities/rpcerror/**` (error exposure to clients)
-- future: `internal/auth/**`, `internal/guard/**`, `internal/worktree/**`
 
 ## Security scanners
 
-No `.sdd/security-scanners.json` yet; `/review` uses whatever common scanners are installed. As of 2026-12-09 none
-were installed on the owner's machine (only built-in secret checks ran). Consider adding `govulncheck` and `gosec`.
+- **`govulncheck`** runs in CI (`.github/workflows/ci.yml`) on every pull request and on `main`, macOS and Linux. A reachable vulnerability
+  fails the build; a finding is fixed by upgrading the module, never silenced.
+- **`gosec`** runs locally during `/review` when installed (`gosec ./...`); its findings are judged like any other
+  finding, with `file:line` and a failing scenario. `golangci-lint` (`.golangci.yml`) runs in CI as well; a CI failure
+  is never waved through as pre-existing.
+- Scanner output is summarised in `REVIEW-REPORT.md`. No `SECURITY-SCAN.json` file is committed: an empty scan file
+  says nothing.
 
 ## Risk thresholds
 
@@ -80,3 +99,4 @@ Used by `/pr-prep`. Counted on changed lines outside Ignore paths.
 | Date | Rule added or changed | Why |
 |---|---|---|
 | 2026-12-09 | Initial rules | Created on first `/review` (F0 skeleton) |
+| 2026-12-10 | Sensitive paths are the real packages; Caller, Agent Token lifetime, terminal-sequence and spawn-argument fail conditions; scanners govulncheck (CI) + gosec (local); money rule removed | The list named packages that never existed (`internal/auth`, `internal/guard`) and missed the security boundary added by PRs #20 and #21; the money rule came from another project's template |

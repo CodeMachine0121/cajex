@@ -1,6 +1,9 @@
 # Terminal UI — Architecture Design
 
 **Status:** Confirmed (autonomous run)
+
+> **Superseded in part (2026-12-10):** the three-column window described here (Project Rail, agent list, Preview) was replaced by the page-based window in PR #9 (`.sdd/2026-12-09-workspace-pages/`). Command palette, forms and status logic were kept. Current terms: `.sdd/UL-MAP.md`. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Source PRD:** `.sdd/2026-12-09-tui/PRD.md` · **Design:** `.sdd/2026-12-09-tui/DESIGN.md` (layout, keys, states, colours — binding)
 **Tech context:** Go 1.27 · Bubble Tea v2 (`charm.land/bubbletea/v2` v2.2.0) · Lip Gloss v2 (`charm.land/lipgloss/v2` v2.1.1) ·
 Bubbles v2 (`charm.land/bubbles/v2` v2.2.2, `textinput`) · `github.com/charmbracelet/x/vt` v0.1.2 ·

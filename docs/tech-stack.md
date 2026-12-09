@@ -1,6 +1,8 @@
 # Cajex — Tech Stack
 
-Product spec: [spec.html](spec.html). This file records the technical decisions that refine it.
+Product spec: [spec.html](spec.html). This file records the technical decisions that refine it; where the two
+disagree, this file wins. In particular the spec's Tauri desktop, "Go / Rust" daemon, Project Rail and
+"1 Agent = 1 Git Worktree" are superseded below. What has shipped: [progress.md](progress.md).
 
 ## Shape
 
@@ -8,10 +10,12 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
 
 | Sub-command | Role |
 |---|---|
-| `cajex daemon` | Control plane: ProjectContext isolation, worktrees, agent PTYs, MCP orchestration, guardrails |
-| `cajex tui` | First UI (Bubble Tea): project rail, agent tree, message stream, low-fidelity PTY preview |
+| `cajex daemon` | Control plane: ProjectContext isolation, Caller decision, worktrees, agent PTYs, Terminals, MCP orchestration, guardrails |
+| `cajex tui` | Terminal UI (Bubble Tea): Agents page (live tiles you type into), Terminals page (the Developer's shells), Review page (a worktree's changes), Project Switcher, Command Palette |
 | `cajex attach <agent>` | Full-screen raw attach to one agent's PTY (tmux-attach style) |
-| `cajex mcp` | stdio MCP shim launched by each agent; forwards to the daemon over UDS with `CAJEX_AGENT_TOKEN` |
+| `cajex mcp` | stdio MCP Bridge launched by each agent; forwards the agent tools to the daemon over UDS with `CAJEX_AGENT_TOKEN` |
+| `cajex inbox`, `cajex orchestrator …` | Command-line forms of the agent tools, for agents (Agent Token required) |
+| `cajex project`, `worktree`, `agent`, `freeze`, `thaw`, `messages` | Developer actions from the Developer's own terminal (refused from inside an agent) |
 
 ## Decisions
 
@@ -25,22 +29,26 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
 | Git | Shell out to the `git` CLI behind `IWorktreeProxy` | go-git's worktree support is incomplete; CLI behaves exactly like the user's git |
 | Dependency cache | Copy-on-write clone (APFS `clonefile`, Linux reflink, plain copy fallback) | Not symlinks: an agent running `npm install` would write into a shared dir and break isolation |
 | Persistence | SQLite via GORM + pure-Go driver (`github.com/glebarez/sqlite`), `AutoMigrate` | No cgo; Code First per `.claude/rules/persistence.md`; `file::memory:` for acceptance tests |
-| Event bus | In-process channels, one set per ProjectContext | Single machine; the isolation boundary is the ProjectContext struct |
-| Agent token | HMAC over `(project_id, agent_id, spawn_depth, exp)` | Router trusts only the token's project_id; no `target_project_id` parameter exists |
+| Output streaming | One watcher channel per client over each agent's (or Terminal's) scrollback; no shared event bus | Single machine; isolation is enforced by scoping every query and every agent-tool call by project id (from the Agent Token for agents) |
+| Agent token | HMAC over `(project_id, agent_id, spawn_depth, exp)`; accepted only while its agent is not exited and only for its own agent; 7-day outer limit | Router trusts only the token's project_id; no `target_project_id` parameter exists; a token copied out of an ended agent is dead |
+| Caller decision | Peer process of each UDS connection (`SO_PEERCRED` / `LOCAL_PEERPID`) with its group, session and ancestors, matched against the live agents' programs and the Daemon's own process group; agents may use the agent tools, the Health Check and the Subtree Actions on their own Agent Subtree (#25) | A Developer secret file would sit in the Cajex Home every agent can read; process lineage is the one fact an agent cannot copy |
 | Kill switch | One process group per agent (`Setpgid`), `SIGSTOP` the group | Freezes the agent and everything it spawned |
-| TUI | Bubble Tea v2, Lip Gloss, Bubbles; preview via `charmbracelet/x/vt` | De-facto Go TUI stack |
+| TUI | Bubble Tea v2, Lip Gloss, Bubbles; screens emulated with `charm.land/cvt` (successor of `charmbracelet/x/vt`, PR #22) | De-facto Go TUI stack |
 | TUI mouse | The TUI owns the mouse (tabs, wheel) so it selects text itself: drag in an agent tile, a shell or the Review changes; the text is copied on release via OSC 52 (`tea.SetClipboard`). Over a program that asked for mouse reports (vim, …) the press goes to that program; Shift+drag selects anyway | The outer terminal's own drag-to-select stops working once mouse reporting is on. OSC 52 needs terminal support (iTerm2: allow clipboard access; tmux: `set-clipboard on`; macOS Terminal.app has none). Many terminals keep Shift+drag for their own selection, which also works |
 | Desktop (Phase 4) | Wails v3 + React + xterm.js + React Flow + Monaco diff | Stays Go-native (no Rust toolchain); re-verify Wails v3 stability before starting |
 | Tests | testify; acceptance tests behind `//go:build acceptance` | See `.claude/rules/testing/go-package-by-feature.md` |
 
 ## Spec amendments
 
-1. **Message delivery into an agent.** CLI agents have no reliable push input; writing into PTY stdin mid-output corrupts it. Delivery is:
-   pull via a `cajex_read_inbox` MCP tool, plus Claude Code hooks (`UserPromptSubmit` / `Stop`) that inject unread messages each turn,
-   and a one-line PTY nudge only while the agent is idle.
+1. **Message delivery into an agent.** CLI agents have no reliable push input; writing into PTY stdin mid-output corrupts it. Delivery is
+   pull only: the `cajex_read_inbox` MCP tool (and `cajex inbox`), plus Claude Code hooks (`UserPromptSubmit` / `Stop`) that show
+   unread messages when a turn starts or the agent is about to stop. Nothing is typed into an idle agent, so an agent that waits
+   for a teammate polls `cajex inbox` in a background loop (`.sdd/PLAYBOOK.md`). The spec's PTY nudge was not built.
 2. **`.worktrees/`** is added to `.git/info/exclude` automatically so the main repo's `git status` stays clean.
 3. **Conflict-Resolver Agent** moves to Phase 4. Until then a merge conflict is handed to the user with an attach window.
-4. **TUI cannot embed an agent's full TUI losslessly.** Panes show a low-fidelity preview; Enter switches to `cajex attach`.
+4. **The TUI shows agents as live tiles (2026-12-09, PR #9).** Each tile runs a terminal emulator (`charm.land/cvt` since PR #22, before that `charmbracelet/x/vt`) sized to the
+   tile, so the agent's own screen is shown in full and the Developer types into it in place (ctrl+g / ctrl+] to leave). The first
+   design's low-fidelity preview and the three-column window are gone; `cajex attach` remains for a raw full-screen terminal.
 5. **A worktree per agent is a choice, not a rule (2026-12-09).** The spec's "1 Agent = 1 Git Worktree" is dropped.
    `cajex_spawn_agent` (and `cajex orchestrator spawn --workspace`) takes `workspace`:
    `new_worktree` (default when omitted; a worktree and branch `cajex/<slug>` of its own, from `base_branch`),
@@ -54,15 +62,23 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    worktree was removed; a failed spawn removes a worktree only if that spawn cut it, so a shared worktree and the project
    folder are never removed. Stopping or exiting an agent never removes any worktree. The Developer's own agents
    (`cajex agent start --dir`, TUI `s start`) already pick any folder and are unchanged.
+6. **Agents are not the Developer (2026-12-09, PR #21).** Every agent runs as the Developer's OS user and can reach the socket, so
+   the Daemon decides per request whether it comes from an agent (its process tree, a program the Daemon itself runs, or an Agent
+   Token) or from the Developer. Agents get only the agent tools and the Health Check; every other action answers "this action is
+   for the Developer only". **Amended by PR #25 (2026-12-10):** an agent may stop, see, watch, type into and resize the
+   agents it spawned (transitively), and merge, remove, diff and review the worktrees cut for them, so a lead agent can
+   wind its own team down; projects, freeze / thaw, Terminals, starting agents through the Developer CLI and anything
+   in another project stay Developer-only, and a program the Daemon runs still gets only the agent tools. Accepted limit: a program written on purpose to leave its agent's process tree and call without a
+   token passes as the Developer (closing it needs OS-level separation).
 
 ## Milestones
 
-| Milestone | Delivers | Done when |
-|---|---|---|
-| M1 Core Daemon | Multiple ProjectContexts, worktree create/GC, agent in PTY, SQLite, `cajex attach` | Two projects each run agents via CLI without interfering |
-| M2 MCP Orchestrator | stdio shim, token, spawn/send/list/report/sync/read_inbox, depth limit, queue, rate limit, kill switch | Claude Code spawns a sub-agent and finishes a task through it |
-| M3 TUI | Project rail, agent tree, message stream, preview panes, command palette, merge action | Daily dogfooding |
-| M4 Desktop | Wails app: xterm grid, topology graph, diff viewer, Conflict-Resolver | Full spec experience |
+| Milestone | Delivers | Done when | Status |
+|---|---|---|---|
+| M1 Core Daemon | Multiple ProjectContexts, worktree create/GC, agent in PTY, SQLite, `cajex attach` | Two projects each run agents via CLI without interfering | Done (PRs #1–#5) |
+| M2 MCP Orchestrator | stdio Bridge, token, spawn/send/list/report/read_inbox, depth limit, queue, rate limit, kill switch | Claude Code spawns a sub-agent and finishes a task through it | Done (PRs #6, #8; `worktree_sync` deferred) |
+| M3 TUI | Agents / Terminals / Review pages, Project Switcher, command palette, merge action | Daily dogfooding | Done (PRs #7, #9–#16, #19) |
+| M4 Desktop | Wails app: xterm grid, topology graph, diff viewer, Conflict-Resolver | Full spec experience | Not started |
 
 Each milestone is split into features that go through the SDD workflow in `CLAUDE.md`
-(e.g. M1 → `project-context`, `worktree-lifecycle`, `agent-pty`).
+(e.g. M1 → `project-context`, `worktree-lifecycle`, `agent-runtime`). Small fixes skip the feature folder (Tier 1, see `CLAUDE.md`).

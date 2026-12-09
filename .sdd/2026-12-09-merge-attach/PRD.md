@@ -1,6 +1,9 @@
 # Product Requirements Document (PRD) — Merge & Attach
 
 **Status:** Finalized (autonomous run; see Assumptions in `BRIEF.md`)
+
+> **Superseded in part (2026-12-10):** later changes: merging with removal is refused while an agent still works in the worktree — PR #23; merge, diff and attach are Developer-only — PR #21, except on the caller's own Agent Subtree (its Sub-agents and the worktrees cut for them) — PR #25; the conflict list is stripped of terminal sequences — PR #20. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Version:** v1.0
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering (the terminal UI and orchestrator build on these)

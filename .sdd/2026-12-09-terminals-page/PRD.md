@@ -1,6 +1,9 @@
 # Product Requirements Document (PRD) — Terminals Page
 
 **Status:** Finalized (autonomous run; decisions in `BRIEF.md`, gaps filled under its **Assumptions** heading)
+
+> **Superseded in part (2026-12-10):** later changes: mouse wheel scrolls a shell through its scrollback (PR #16), text selection (PR #19). The terminal emulator module is renamed from `charmbracelet/x/vt` to `charm.land/cvt` (PR #22, same API). Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Version:** v1.0
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering

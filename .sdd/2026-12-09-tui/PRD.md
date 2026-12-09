@@ -1,6 +1,9 @@
 # Product Requirements Document (PRD) — Terminal UI
 
 **Status:** Finalized (autonomous run; see Assumptions in `BRIEF.md`, design in `DESIGN.md`)
+
+> **Superseded in part (2026-12-10):** the three-column window described here (Project Rail, agent list, Preview) was replaced by the page-based window in PR #9 (`.sdd/2026-12-09-workspace-pages/`). Command palette, forms and status logic were kept. Current terms: `.sdd/UL-MAP.md`. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Version:** v1.0
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering (guardrails and message views will extend this window)

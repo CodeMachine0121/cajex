@@ -1,6 +1,9 @@
 # Product Requirements Document (PRD) — Orchestrator for Agents
 
 **Status:** Finalized (autonomous run; see Assumptions in `BRIEF.md`)
+
+> **Superseded in part (2026-12-10):** later changes: the spawner chooses the Agent Workspace and the spawn answer names `working_directory` instead of `worktree_path` — PR #17 (`docs/tech-stack.md` amendment 5); the task is passed after `--` — PR #20; an Agent Token is accepted only while its agent has not exited and only for its own agent, with 7 days as the outer limit — PR #21 (`.sdd/2026-12-09-agent-authorization/`); a `shared_worktree` spawn is refused once that worktree is gone — PR #23. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Version:** v1.0
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering (guardrails, merge and terminal UI features build on this)

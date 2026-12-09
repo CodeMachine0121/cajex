@@ -31,6 +31,7 @@
 | 想開 `XxxHelper`、`XxxUtils` | [code-style.md](.claude/rules/code-style.md)（原則禁止；不得已才放 `utilities/`） |
 | 串接外部資源（含 `git` CLI、PTY、子程序） | [naming.md](.claude/rules/naming.md) + 架構檔差異表（一律 `Proxy`，介面以能力命名） |
 | 定義介面 | 架構檔（放在消費它的 feature 的 `repository.go`） |
+| 一個 feature 要用另一個 feature 的能力 | [naming.md](.claude/rules/naming.md)（跨 feature 的消費端介面：`Reader` / `Runner` / `Provisioner`…，禁 `Manager`） |
 | 存取 SQLite、改資料表結構 | [persistence.md](.claude/rules/persistence.md)（Code First、GORM `AutoMigrate`、禁手寫 SQL） |
 | 寫單元測試、需要 mock | [testing.md](.claude/rules/testing.md) → [testing/go-package-by-feature.md](.claude/rules/testing/go-package-by-feature.md) |
 | 寫 AC 整合測試 | [testing/go-package-by-feature.md](.claude/rules/testing/go-package-by-feature.md)（`test/acceptance/`、build tag、in-memory SQLite） |
@@ -58,45 +59,68 @@
 
 ## Feature workflow (SDD agent team)
 
-Each feature gets its own agent team. All SDD artifacts live in `.sdd/{yyyy-MM-dd}-{feature-slug}/`.
-Agents hand off through these files, not through conversation context: pass a path, never paste a document.
+Work runs as **Cajex agents**: a lead agent spawns its team with `cajex_spawn_agent` and hands off through files and
+`cajex_send_message`. The step-by-step run book — spawning, waiting, merging — is [.sdd/PLAYBOOK.md](.sdd/PLAYBOOK.md).
+Agents hand off through files, not through conversation context: pass a path, never paste a document.
 
-### Roles
+### Process tiers
 
-| Agent | Model | Skills | Owns (writes) | Must not touch |
+| Tier | When | Process |
+|---|---|---|
+| **1** | Bug fix or small change: < ~400 changed lines, no Sensitive path (`.sdd/REVIEW.md`), no proto change, no new feature | **One agent**: change + tests, update every SDD doc the change makes wrong, `/review` on the diff, ship per PLAYBOOK step 7. No new feature folder. |
+| **2** | Cross-module feature, security or isolation boundary, protocol change (proto, MCP tool, hook) | **Full SDD** in `.sdd/{yyyy-MM-dd}-{feature-slug}/`: BRIEF → PRD → ARCH, independent AC tests, `/contract` + `/review` by a different model than the author, `/pr-prep`. |
+
+When in doubt, it is Tier 2.
+
+### Roles (Tier 2)
+
+| Agent | Spawned as | Skills | Owns (writes) | Must not touch |
 |---|---|---|---|---|
-| main-agent | opus | `/clarify` → `/prd` → `/architecture`, later `/pr-prep` | `BRIEF.md`, `PRD.md`, `ARCH.md`, `PR.md` | source code |
-| imple-agent | sonnet | `/implement` (code-first) → `/improve-codebase`, `/commit` | production code, `*_test.go` and mocks inside `internal/` | `test/acceptance/`, SDD docs |
-| ac-agent | sonnet | — | `test/acceptance/`, `AC-REPORT.md` | production code, unit tests |
-| review-agent | opus | `/contract` → `/review` | `CONTRACT.md`, `REVIEW-REPORT.md` | any code (read-only) |
+| main-agent | `new_worktree` from `main` | `/clarify` → `/prd` → `/architecture`, later `/pr-prep` and the merge | `BRIEF.md`, `PRD.md`, `ARCH.md`, `PR.md` | source code |
+| imple-agent | `role: coder`, `shared_worktree` with main-agent | `/implement` (code-first) → `/improve-codebase`, `/commit` | production code, `*_test.go` and mocks inside `internal/`, `tui/`, `cmd/` | `test/acceptance/`, SDD docs |
+| ac-agent | `role: tester`, `shared_worktree` with main-agent | — | `test/acceptance/`, `AC-REPORT.md` | production code, unit tests |
+| review-agent | `role: reviewer`, shared worktree or a model-override sub-session | `/contract` → `/review` | `CONTRACT.md`, `REVIEW-REPORT.md` | any code (read-only) |
 
-Model rationale: opus where ambiguity or judgment decides the outcome (requirements, design, independent review);
-sonnet where the spec already pins the work down (coding, turning Gherkin into tests). review-agent deliberately
-runs on a different model from imple-agent so the review is not anchored on the author's reasoning.
+Spawned agents all run the Daemon's `--spawn-args` model. The review must still run on a **different model from the
+author** so it is not anchored on the author's reasoning: the reviewer runs `/contract` and `/review` in a fresh
+sub-session with an explicit model override (see PLAYBOOK).
 
-### Flow
+### Flow (Tier 2)
 
 1. **main-agent** — `/clarify` → `BRIEF.md`, `/prd` → `PRD.md` (Gherkin AC), `/architecture` → `ARCH.md`.
-   **Gate:** the user approves `PRD.md` and `ARCH.md` before anything else starts.
+   **Gate:** the owner approves `PRD.md` and `ARCH.md`; when the owner is away (autonomous run), main-agent approves
+   them itself and records every judgement call under **Assumptions** in `BRIEF.md`.
 2. **In parallel**, once the gate passes:
    - **imple-agent** — `/implement` in code-first mode, then `/improve-codebase` to refactor the slice. Unit tests stay green; commit per `/commit`.
    - **ac-agent** — extracts every AC scenario from `PRD.md` (fallback `BRIEF.md`) and writes acceptance tests against the public entry points named in `ARCH.md` (Connect-RPC services, MCP tools, CLI sub-commands). It writes from the spec only and does not read the implementation (black-box), so the tests stay an independent oracle. Tests are expected to fail until implementation lands.
 3. **ac-agent** runs the acceptance suite once imple-agent reports done, and writes `AC-REPORT.md` (scenario → pass/fail).
 4. **review-agent** — `/contract` first (uses `PRD.md` and `AC-REPORT.md` as evidence), then `/review` (bug + security pass) in a fresh context.
-5. **Fix loop** — any Important finding, contract violation, or failing AC goes back to imple-agent as a pointer to the report file. After the fix: ac-agent re-runs the suite, review-agent re-reviews only what changed. **Max 3 rounds**; still failing → stop and escalate to the user.
-6. **main-agent** — `/pr-prep` once contract, review and AC are all green on the same HEAD.
+5. **Fix loop** — any Important finding, contract violation, or failing AC goes back to imple-agent as a pointer to the report file. After the fix: ac-agent re-runs the suite, review-agent re-reviews only what changed. **Max 3 rounds**; still failing → stop and report `BLOCKED`.
+6. **main-agent** — `/pr-prep` once contract, review and AC are all green on the same HEAD, then ships per PLAYBOOK step 7:
+   rebase on `origin/main`, PR with `gh pr create`, squash **locally** into one commit `<title> (#<n>)` **with a body**
+   (what and why), CI green, fast-forward `main`, delete the branch. **Never `gh pr merge`.**
+
+### Waiting and hand-off
+
+Messages are not pushed into an agent's terminal and an idle agent is never woken. An agent that waits for a teammate
+runs a **background** loop polling `cajex inbox` (PLAYBOOK, "Waiting for teammates"); it never ends its turn without a
+running loop or `cajex_report_result`. An agent may stop the agents it spawned and remove the worktrees cut for them
+(its Agent Subtree, PR #25); every other Developer action (projects, freeze, Terminals, other teams) is refused with
+"this action is for the Developer only".
 
 ### Escalation rules
 
 - A failing AC test is a code bug by default. If imple-agent believes the **test or the spec** is wrong, it does not edit the test: it raises it to main-agent, who either fixes `PRD.md` (and ac-agent updates the test) or confirms the test.
-- Any spec ambiguity found mid-implementation goes to main-agent, not guessed in code.
+- Any spec ambiguity found mid-implementation goes to main-agent, not guessed in code. Wording and terminology are decided by the agents and recorded in `.sdd/UL-MAP.md`.
 
 ### Test commands
 
 ```bash
+go build ./... && go vet ./...                   # always
+golangci-lint run                                # lint, same config as CI (.golangci.yml)
 go test ./...                                    # unit tests (imple-agent)
 go test -tags acceptance ./test/acceptance/...   # acceptance tests (ac-agent)
 ```
 
 Acceptance tests start a real daemon against an in-memory SQLite (`file::memory:`) and a throwaway git repo in `t.TempDir()`;
-everything is torn down in `t.Cleanup`. Details: [testing/go-package-by-feature.md](.claude/rules/testing/go-package-by-feature.md).
+everything is torn down in `t.Cleanup`. CI (`.github/workflows/ci.yml`) runs all of these, plus `-race` and govulncheck, on macOS and Linux. Details: [testing/go-package-by-feature.md](.claude/rules/testing/go-package-by-feature.md).
