@@ -83,3 +83,25 @@ on real processes; a depth-2 spawn was refused (`.sdd/2026-12-09-guardrails/E2E.
 
 Every agent ran with `--strict-mcp-config` (no MCP server from the global config), and no employer name appears
 anywhere in the repository or its history (checked after every wave).
+
+## Post-MVP: agent-first workspace (2026-12-09)
+
+Four features, run by herdr agent teams under `.sdd/PLAYBOOK.md`, briefs and mock-ups agreed with the owner first.
+
+| Wave | Feature | PR | Main commit | Notes |
+|---|---|---|---|---|
+| R1 | workspace-pages | #9 | `8f7463f` | Page frame (alt+1-3), ctrl+p project switcher, Agents page tiles by hierarchy, zoom, type-into-tile, ctrl+g / ctrl+] leave in every keyboard encoding (also `cajex attach`). |
+| R1 | diff-content | #10 | `52a5b53` | Daemon line-level changes: scopes, changed words, rename/binary/large, whitespace, viewed marks with fingerprints. Needed a 4th review round (looping linked folder), authorised by the orchestrator. |
+| R2 | review-page | #11 | `21572df` | Review page: split/unified, folds, syntax colours, search, viewed ticks, live refresh keeping the line. |
+| R2 | terminals-page | #12 | `6bfd470` | Terminals page: Developer shells in tabs, never agents, end on close/exit/project close (background jobs included). |
+
+Verified on `6bfd470`: build, vet, unit tests and the acceptance suite green; no employer name.
+
+### Known gaps from this round
+- Agents-page +/− counts still come from the 5 s diff summary, not diff-content's line data.
+- No 1-column gap between tiles; the mock-up's block cursor is not drawn.
+- Review search does not look inside folds.
+- ctrl+←/→ on the Terminals page needs the xterm or kitty encoding.
+- Shells are not restored after a Daemon restart.
+- Flaky unit test under full parallel runs: `internal/agent` `TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree`.
+- Each feature's `BRIEF.md` lists its Assumptions; open Nits are in each `REVIEW-REPORT.md`.
