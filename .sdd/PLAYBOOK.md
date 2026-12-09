@@ -20,6 +20,11 @@ Read first: `CLAUDE.md`, `.sdd/PROJECT.md`, `.sdd/UL-MAP.md`, `docs/mvp-plan.md`
 
 1. **Spec** — run `/clarify`, then `/prd`, then `/architecture` for your feature (answer your own questions).
    Commit `BRIEF.md`, `PRD.md`, `ARCH.md`. If you learn new domain terms, update `.sdd/UL-MAP.md` in the same commit.
+   **If `BRIEF.md` already exists** (it was agreed with the owner), do not run `/clarify` and do not change the brief's
+   decisions: read it and every mock-up in the feature's `design/` folder, then run `/prd` and `/architecture`.
+   Cajex's domain is software development: worktree, commit, branch, terminal, shell, key names and Daemon are domain
+   vocabulary (see UL-MAP). If the Jev hook flags them as "technical language", keep them and note it under Assumptions.
+   The approved mock-ups are the visual source of truth for any screen: match their layout, wording and colours.
 
 2. **Start the team** with herdr in your own workspace (`$HERDR_WORKSPACE_ID`). For each agent:
    ```bash

@@ -74,3 +74,17 @@ At most 3 features in flight per wave: each feature runs a 4-agent team, so 3 fe
 
 1. `/prd project` → `.sdd/PROJECT.md`, and `/ul-init` → `.sdd/UL-MAP.md`, so every feature's ARCH shares one vocabulary.
 2. F0's ARCH fixes the cross-feature conventions: error → Connect code mapping, proto naming, the AC harness API.
+
+## Post-MVP: agent-first workspace (2026-12-09)
+
+The owner rejected the three-column TUI. Agreed design (mock-ups in each feature's `design/` folder):
+an **Agents** page of live, self-arranging agent tiles (opens by default), a **Terminals** page of the Developer's own
+shells in tabs, and a read-only **Review** page for a worktree's changes. Pages switch with alt+1-3; keys act only on
+what has focus; ctrl+g / ctrl+] always leave an agent.
+
+| Wave | Mode | Features | Why |
+|---|---|---|---|
+| R1 | Parallel, 2 worktrees | `workspace-pages` (page frame + Agents page + key rules + leave-key fix), `diff-content` (Daemon: line-level changes, viewed marks) | Independent: one is the TUI frame, the other is Daemon-only |
+| R2 | Parallel, 2 worktrees | `terminals-page`, `review-page` | Both need the page frame; Review also needs `diff-content` |
+
+Briefs: `.sdd/2026-12-09-{workspace-pages,diff-content,terminals-page,review-page}/BRIEF.md`.
