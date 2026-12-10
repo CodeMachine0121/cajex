@@ -44,24 +44,27 @@ commit (no squash), and `CLAUDE.md` / `.sdd/PLAYBOOK.md` say so.
 
 ## Testing
 
-Run now on `98caf9b` (the last code change; only this file follows it):
+Run now on `5be7da2`, the last commit that changed code or tests (only `.sdd/` documents follow it):
 
 - `go build ./... && go vet ./...`: ok
 - `golangci-lint run`: 0 issues
 - `go test -count=1 ./...`: 34 packages ok, 0 failed
 - `go test -race -count=1 ./...`: 34 packages ok, 0 failed
 - `go test -tags acceptance -count=1 ./test/acceptance/...`: 119 tests and 665 subtests passed, 0 failed, 0 skipped
-  (255.9 s)
+  (255.2 s)
 - Spec conformance: 73/73 clauses conform (61 scenarios including the name Outline, 7 business rules, 2
   non-functional, 3 edge cases); 55/55 acceptance scenarios pass, US-09's six screen scenarios by `tui/window` unit
   tests
 - Repository search benchmark: about 0.17–0.20 s per search of 10,000 folders (target ≤ 1 s, not gating)
-- Independent review: 5 rounds by a Sonnet sub-session (author on Opus); Important 0; Nits N1–N14 and pre-existing P1
-  fixed. Round 3 passed the feature on `215effc`; round 4 reviewed the commits after it: a pre-existing race-mode
-  flake in `internal/agent` that CI found on the first push (`TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs`:
-  the exit record is written before the ended output is kept; the test now waits for both, `-race -count=200` ok),
-  the shipping rule without squash in `CLAUDE.md`, `.sdd/PLAYBOOK.md`, `.sdd/PROJECT.md`, `docs/progress.md` and
-  `docs/mvp-plan.md`, and this description; round 5 passed on `60df9b5` (`-race -count=200` of the fixed test ok).
+- Two pre-existing race-mode timing flakes surfaced by CI on this pull request are fixed in the tests only:
+  `internal/agent` `TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs` (the exit record is written before the
+  ended output is kept; the test now waits for both) in `5a422ed`, and `internal/shell` `TestShellUseCase_Close`
+  (a 50 ms grace period raced a slow runner, so a kill was sent) in `6617788`. Checked with
+  `GOMAXPROCS=2 go test -race -count=20 ./...` and `-count=200` on both tests: ok.
+- Independent review: 6 rounds by a Sonnet sub-session (author on Opus); Important 0; every Nit (N1–N15) and the
+  pre-existing P1 fixed. Round 3 passed the feature on `215effc`; rounds 4–6 reviewed the two flake fixes, the shipping
+  rule without squash (`CLAUDE.md`, `.sdd/PLAYBOOK.md`, `.sdd/PROJECT.md`, `docs/progress.md`, `docs/mvp-plan.md`) and
+  this description.
 
 ## How to revert
 
