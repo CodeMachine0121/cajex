@@ -98,8 +98,8 @@ sub-session with an explicit model override instead (see PLAYBOOK).
 4. **review-agent** — `/contract` first (uses `PRD.md` and `AC-REPORT.md` as evidence), then `/review` (bug + security pass) in a fresh context.
 5. **Fix loop** — any Important finding, contract violation, or failing AC goes back to imple-agent as a pointer to the report file. After the fix: ac-agent re-runs the suite, review-agent re-reviews only what changed. **Max 3 rounds**; still failing → stop and report `BLOCKED`.
 6. **main-agent** — `/pr-prep` once contract, review and AC are all green on the same HEAD, then ships per PLAYBOOK step 7:
-   rebase on `origin/main`, PR with `gh pr create`, squash **locally** into one commit `<title> (#<n>)` **with a body**
-   (what and why), CI green, fast-forward `main`, delete the branch. **Never `gh pr merge`.**
+   rebase on `origin/main`, PR with `gh pr create`, CI green, fast-forward `main` to the branch **keeping every
+   commit** (never squash), delete the branch. **Never `gh pr merge`.**
 
 ### Waiting and hand-off
 

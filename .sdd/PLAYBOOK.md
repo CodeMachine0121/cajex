@@ -111,17 +111,13 @@ the foreground, and do not end your turn without either a running loop or `cajex
    go build ./... && go test ./... && go test -tags acceptance ./test/acceptance/...
    git push -u origin HEAD --force-with-lease
    gh pr create --base main --head <branch> --title "<conventional title>" --body-file <PR.md or body file>
-   # Squash LOCALLY so author and committer stay CodeMachine0121 (gh pr merge makes GitHub the committer).
-   # The squashed commit HAS a body: what changed and why (the PR summary, wrapped at 72 columns),
-   # ending with the Co-Authored-By trailer.
-   git reset --soft origin/main
-   git commit -F <message file>                       # subject: "<conventional title> (#<number>)"
-   git push origin HEAD --force-with-lease            # the PR now shows the single squashed commit
    gh pr checks <number> --watch                      # when CI runs on the PR: wait until it is green
-   git push origin HEAD:main                          # fast-forward main; GitHub marks the PR merged
+   git push origin HEAD:main                          # fast-forward main with every commit; GitHub marks the PR merged
    git push origin --delete <branch>
    ```
-   **Never** use `gh pr merge` or the GitHub merge button. If `main` moved before the fast-forward, repeat from the
+   **Never squash** (the owner's rule since 2026-12-10): every commit of the branch lands on `main` as it is, so each
+   commit must already be a clean English Conventional Commit. **Never** use `gh pr merge` or the GitHub merge button
+   either: it makes GitHub the committer; the fast-forward keeps author and committer CodeMachine0121. If `main` moved before the fast-forward, repeat from the
    rebase. The acceptance suite may be skipped for a docs-only change; build and unit tests never are.
 
 8. **Wind down** — tell every teammate the work is merged (`cajex_send_message`) so its inbox loop ends and it calls
