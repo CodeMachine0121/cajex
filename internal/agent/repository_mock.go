@@ -81,6 +81,10 @@ func (m *MockRunningProcess) Signal(signal ProcessSignal) error {
 	return m.Called(signal).Error(0)
 }
 
+func (m *MockRunningProcess) HangUpSession() {
+	m.Called()
+}
+
 func (m *MockRunningProcess) Wait() int {
 	return m.Called().Int(0)
 }

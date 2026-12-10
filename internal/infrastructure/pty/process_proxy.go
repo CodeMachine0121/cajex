@@ -139,6 +139,14 @@ func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
 	return err
 }
 
+// HangUpSession sends SIGHUP to every process the session still holds, found afresh. The program's own process group
+// is not signalled: once the program has ended, its number may already belong to someone else.
+func (r *runningProcess) HangUpSession() {
+	for _, member := range sessionMembers(r.command.Process.Pid) {
+		_ = syscall.Kill(member, syscall.SIGHUP)
+	}
+}
+
 // Wait blocks until the program ends; a signal death reads as 128 plus the signal number.
 func (r *runningProcess) Wait() int {
 	<-r.exited

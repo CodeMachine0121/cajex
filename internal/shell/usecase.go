@@ -397,7 +397,8 @@ func (u *ShellUseCase) projectShellDtos(projectID string) []ShellDto {
 }
 
 // Close ends a shell and removes its tab: a running shell is hung up (its programs end with it) and forced to end
-// when it is still alive after the grace period.
+// when it is still alive after the grace period; then every process its session still holds is hung up, as when a
+// terminal goes away.
 func (u *ShellUseCase) Close(ctx context.Context, shellID string) error {
 	u.mutex.Lock()
 	live, found := u.shells[shellID]
@@ -412,6 +413,9 @@ func (u *ShellUseCase) Close(ctx context.Context, shellID string) error {
 		return ErrShellNotFound
 	}
 	u.forget(ctx, shellID)
+	// Once the shell has ended, whatever its session still holds is hung up as a closing terminal would: a job that
+	// missed the shell's own hang-up, or that the shell never passed it to, ends too; a nohup job keeps running.
+	defer live.process.HangUpSession()
 	if exited {
 		return nil
 	}

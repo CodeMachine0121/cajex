@@ -2,15 +2,19 @@ package pty
 
 import "golang.org/x/sys/unix"
 
-// sessionMembers lists the processes of a session, as the kernel's process table reports them.
+// sessionMembers lists the processes of a session by asking every process the kernel reports for its session.
+// (The kernel's own per-session listing, kern.proc.session, reports nothing on current macOS.)
 func sessionMembers(sessionID int) []int {
-	processes, err := unix.SysctlKinfoProcSlice("kern.proc.session", sessionID)
+	processes, err := unix.SysctlKinfoProcSlice("kern.proc.all")
 	if err != nil {
 		return nil
 	}
-	members := make([]int, 0, len(processes))
+	members := make([]int, 0, 4)
 	for _, process := range processes {
-		members = append(members, int(process.Proc.P_pid))
+		processID := int(process.Proc.P_pid)
+		if session, err := unix.Getsid(processID); err == nil && session == sessionID {
+			members = append(members, processID)
+		}
 	}
 	return members
 }

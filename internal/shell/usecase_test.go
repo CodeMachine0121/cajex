@@ -26,6 +26,9 @@ type scriptedShell struct {
 	*agent.MockRunningProcess
 	finished chan struct{}
 	once     sync.Once
+	// sessionHungUpAfterEnd counts the hang-ups of the session that came once the shell had ended; any other counts in
+	// sessionHungUpEarly.
+	sessionHungUpAfterEnd, sessionHungUpEarly atomic.Int32
 }
 
 // newScriptedShell ends when it is hung up when hangsUp is true; a stubborn shell only ends when killed.
@@ -37,6 +40,14 @@ func newScriptedShell(hangsUp bool, output ...string) *scriptedShell {
 	shellProcess.On("Read", mock.Anything).Run(func(mock.Arguments) { <-shellProcess.finished }).Return(0, io.EOF).Maybe()
 	shellProcess.On("Wait").Run(func(mock.Arguments) { <-shellProcess.finished }).Return(0).Maybe()
 	shellProcess.On("Close").Return(nil).Maybe()
+	shellProcess.On("HangUpSession").Run(func(mock.Arguments) {
+		select {
+		case <-shellProcess.finished:
+			shellProcess.sessionHungUpAfterEnd.Add(1)
+		default:
+			shellProcess.sessionHungUpEarly.Add(1)
+		}
+	}).Maybe()
 	shellProcess.On("ProcessID").Return(int(scriptedShellIDs.Add(1))).Maybe()
 	shellProcess.On("Signal", agent.ProcessSignalHangUp).Run(func(mock.Arguments) {
 		if hangsUp {
@@ -229,6 +240,8 @@ func TestShellUseCase_Close(t *testing.T) {
 		assert.NoError(t, err)
 		shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
 		shellProcess.AssertNotCalled(t, "Signal", agent.ProcessSignalKill)
+		assert.EqualValues(t, 1, shellProcess.sessionHungUpAfterEnd.Load(), "the session is hung up once the shell ended")
+		assert.Zero(t, shellProcess.sessionHungUpEarly.Load())
 		listed := f.useCase.List("alpha")
 		assert.Empty(t, listed)
 		assert.ErrorIs(t, f.useCase.Close(ctx, opened.ShellID), ErrShellNotFound)
@@ -244,6 +257,8 @@ func TestShellUseCase_Close(t *testing.T) {
 		assert.NoError(t, err)
 		shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
 		shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalKill)
+		assert.EqualValues(t, 1, shellProcess.sessionHungUpAfterEnd.Load(), "the session is hung up after the forced end too")
+		assert.Zero(t, shellProcess.sessionHungUpEarly.Load())
 	})
 	t.Run("Success: an exited shell is simply dropped", func(t *testing.T) {
 		f := newShellFixture()
@@ -258,6 +273,8 @@ func TestShellUseCase_Close(t *testing.T) {
 		assert.NoError(t, err)
 		listed := f.useCase.List("alpha")
 		assert.Empty(t, listed)
+		assert.EqualValues(t, 1, shellProcess.sessionHungUpAfterEnd.Load(), "closing the tab of an ended shell hangs its session up")
+		shellProcess.AssertNotCalled(t, "Signal", agent.ProcessSignalHangUp)
 	})
 	t.Run("Fail: unknown shell", func(t *testing.T) {
 		assert.ErrorIs(t, newShellFixture().useCase.Close(ctx, "sh-none"), ErrShellNotFound)

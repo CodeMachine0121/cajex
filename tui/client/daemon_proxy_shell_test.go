@@ -166,6 +166,7 @@ func TestShellProxy_StreamShellOutput(t *testing.T) {
 	process.On("Read", mock.Anything).Run(func(mock.Arguments) { <-finished }).Return(0, io.EOF).Maybe()
 	process.On("Wait").Run(func(mock.Arguments) { <-finished }).Return(0).Maybe()
 	process.On("Close").Return(nil).Maybe()
+	process.On("HangUpSession").Maybe()
 	process.On("Signal", agent.ProcessSignalHangUp).Run(func(mock.Arguments) { finish.Do(func() { close(finished) }) }).Return(nil).Maybe()
 	processProxy, projects, worktrees := new(shell.MockShellProcessProxy), new(shell.MockProjectReader), new(shell.MockWorktreeLister)
 	processProxy.On("Start", mock.Anything).Return(process, nil)

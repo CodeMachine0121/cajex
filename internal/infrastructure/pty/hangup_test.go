@@ -95,3 +95,63 @@ func TestRunningProcess_HangUpEndsBackgroundJobs(t *testing.T) {
 		})
 	}
 }
+
+// TestRunningProcess_HangUpSession hangs up what a session still holds once its program ended: a job that missed the
+// program's own hang-up ends, a job started with nohup keeps running, as when a terminal goes away.
+func TestRunningProcess_HangUpSession(t *testing.T) {
+	// The missed job ignores hang-ups until the shell is gone, then becomes a plain sleep; the other is nohup's.
+	script := `(trap "" HUP; while kill -0 $$ 2>/dev/null; do sleep 0.05; done; trap - HUP; exec sleep 600) &
+echo MISSED=$!
+nohup sleep 600 >/dev/null 2>&1 &
+echo NOHUP=$!
+read line`
+	process, err := NewProcessProxy().Start(spec(t, "/bin/sh", "-c", script))
+	require.NoError(t, err)
+	var mutex sync.Mutex
+	var output []byte
+	go func() {
+		buffer := make([]byte, 4096)
+		for {
+			count, err := process.Read(buffer)
+			mutex.Lock()
+			output = append(output, buffer[:count]...)
+			mutex.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	pidOf := func(name string) int {
+		pattern := regexp.MustCompile(name + `=(\d+)`)
+		pid := 0
+		require.Eventually(t, func() bool {
+			mutex.Lock()
+			defer mutex.Unlock()
+			if found := pattern.FindSubmatch(output); found != nil {
+				pid, _ = strconv.Atoi(string(found[1]))
+			}
+			return pid > 0
+		}, 15*time.Second, 50*time.Millisecond, "the shell never started "+name)
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+		return pid
+	}
+	missed, nohup := pidOf("MISSED"), pidOf("NOHUP")
+	isSleep := func(pid int) bool {
+		name, err := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(pid)).Output()
+		return err == nil && filepath.Base(strings.TrimSpace(string(name))) == "sleep"
+	}
+	require.Eventually(t, func() bool { return isSleep(nohup) }, 15*time.Second, 50*time.Millisecond, "the nohup job never became sleep")
+
+	// The shell's own hang-up: the missed job ignores it.
+	require.NoError(t, process.Signal(agent.ProcessSignalHangUp))
+	process.Wait()
+	require.Eventually(t, func() bool { return isSleep(missed) }, 15*time.Second, 50*time.Millisecond, "the missed job never became sleep")
+	require.NoError(t, syscall.Kill(missed, 0), "the job outlived the shell's own hang-up")
+
+	process.HangUpSession()
+	_ = process.Close()
+
+	assert.Eventually(t, func() bool { return errors.Is(syscall.Kill(missed, 0), syscall.ESRCH) }, 5*time.Second, 20*time.Millisecond,
+		"a job left in the session ends once the session is hung up")
+	assert.NoError(t, syscall.Kill(nohup, 0), "a nohup job keeps running")
+}

@@ -49,6 +49,9 @@ type IRunningProcess interface {
 	Resize(size TerminalSizeVo) error
 	// Signal reaches the whole process group.
 	Signal(signal ProcessSignal) error
+	// HangUpSession sends a hang-up to every process still in the program's session, as a terminal that goes away
+	// does; meant for after the program ended. Only a hang-up: a job that ignores it on purpose (nohup) keeps running.
+	HangUpSession()
 	// Wait blocks until the program ends and returns its exit code (128 + signal number when killed by a signal).
 	Wait() int
 	// Close releases the terminal and unblocks Read.
