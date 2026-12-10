@@ -232,7 +232,7 @@ next agent that verifies it.
 | Mark / unmark viewed | `MarkViewed` / `UnmarkViewed` / `cajex worktree viewed` / `v` | Developer | Viewed Mark stored / deleted | Withdrawn automatically when content changes |
 | Review a worktree | `ReviewPage` | Developer presses `d` on a tile or picks a worktree | Its Changes shown, nothing altered | Current Project's worktrees only |
 | Open a terminal | `ShellService.OpenShell` | ctrl+t on the Terminals Page | New Terminal in the chosen place, new current tab, Typing | Open Projects only |
-| Close a terminal | `ShellService.CloseShell` | ctrl+w | Shell hung up (forced after 2 s), tab removed | Also when the Project closes |
+| Close a terminal | `ShellService.CloseShell` | ctrl+w | Shell hung up (forced after 2 s), then every process its session still holds hung up, as when a terminal goes away; tab removed | Also when the Project closes or the Daemon stops; a nohup job keeps running |
 | Type into a terminal | `SendShellInput` via `TerminalsPage` | enter, or arriving on the page | Keys reach the shell until a Leave Key | Running Terminals only |
 | Select and copy text | `TextSelectionDomain` | Developer drags with the mouse | Text copied on release (OSC 52) | One pane per drag |
 | Show messages | `MessageService.ListMessages` / `cajex messages` / `v` | Developer | Read-only Messages View | Never marks read |
