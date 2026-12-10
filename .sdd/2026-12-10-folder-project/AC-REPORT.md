@@ -1,6 +1,6 @@
 # Acceptance Report — Folder Projects
 
-Run: `go test -tags acceptance ./test/acceptance/... -count=1 -v` on the working tree based on `511287f` (implementation slice plus the refactor, docs and tests committed with this report), macOS, 2026-12-10. Whole suite: **ok** (773 subtests passed, 0 failed).
+Run: `go test -tags acceptance ./test/acceptance/... -count=1 -v` on the code committed as `827d422` (the only later edit removed an unused test helper), macOS, 2026-12-10. Whole suite: **ok** (773 subtests passed, 0 failed).
 
 Scenarios are taken one by one from `PRD.md` §3; each maps to one subtest of the same name in
 `test/acceptance/folder_project_test.go`, which drives only the public entry points of `ARCH.md` §7 (a real Daemon,
