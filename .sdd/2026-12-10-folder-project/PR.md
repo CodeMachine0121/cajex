@@ -56,12 +56,12 @@ Run now on `98caf9b` (the last code change; only this file follows it):
   non-functional, 3 edge cases); 55/55 acceptance scenarios pass, US-09's six screen scenarios by `tui/window` unit
   tests
 - Repository search benchmark: about 0.17–0.20 s per search of 10,000 folders (target ≤ 1 s, not gating)
-- Independent review: 4 rounds by a Sonnet sub-session (author on Opus); Important 0; Nits N1–N14 and pre-existing P1
+- Independent review: 5 rounds by a Sonnet sub-session (author on Opus); Important 0; Nits N1–N14 and pre-existing P1
   fixed. Round 3 passed the feature on `215effc`; round 4 reviewed the commits after it: a pre-existing race-mode
   flake in `internal/agent` that CI found on the first push (`TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs`:
   the exit record is written before the ended output is kept; the test now waits for both, `-race -count=200` ok),
   the shipping rule without squash in `CLAUDE.md`, `.sdd/PLAYBOOK.md`, `.sdd/PROJECT.md`, `docs/progress.md` and
-  `docs/mvp-plan.md`, and this description.
+  `docs/mvp-plan.md`, and this description; round 5 passed on `60df9b5` (`-race -count=200` of the fixed test ok).
 
 ## How to revert
 
