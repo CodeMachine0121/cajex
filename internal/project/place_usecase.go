@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -69,29 +70,54 @@ func (u *ProjectUseCase) Locate(ctx context.Context, dto LocatePlaceDto) (Projec
 	if u.worktreeHome != "" && NewProjectFolderDomain(u.worktreeHome).Contains(resolved) {
 		return ProjectPlaceDto{}, ErrPlaceInWorktreeHome
 	}
+	// Only a repository the Project lists is a place to cut from: never a hidden, dependency or nested repository,
+	// nor a linked worktree, which the search passes over.
 	top, err := u.proxy.TopLevel(ctx, resolved)
-	if errors.Is(err, ErrNotARepository) {
-		repositories, err := u.repositoriesOf(ctx, domain)
-		if err != nil {
-			return ProjectPlaceDto{}, err
-		}
-		if len(repositories) == 0 {
-			return ProjectPlaceDto{}, ErrProjectHasNoRepository
-		}
-		return ProjectPlaceDto{}, ErrPlaceNotInRepository
+	if err != nil && !errors.Is(err, ErrNotARepository) {
+		return ProjectPlaceDto{}, err
 	}
+	repositories, err := u.repositoriesOf(ctx, domain)
 	if err != nil {
 		return ProjectPlaceDto{}, err
 	}
-	// A Project Folder inside a repository has that repository at its own place.
-	repositoryPlace := "."
-	if projectFolder.Contains(top) {
-		repositoryPlace = projectFolder.PlaceOf(top)
+	if len(repositories) == 0 {
+		return ProjectPlaceDto{}, ErrProjectHasNoRepository
+	}
+	index := slices.IndexFunc(repositories, func(repository ProjectRepositoryDto) bool { return top != "" && repository.Folder == top })
+	if index < 0 {
+		return ProjectPlaceDto{}, ErrPlaceNotInRepository
 	}
 	return ProjectPlaceDto{
-		ProjectID: domain.ProjectID, ProjectName: domain.Name, RepositoryFolder: top, RepositoryPlace: repositoryPlace,
+		ProjectID: domain.ProjectID, ProjectName: domain.Name, RepositoryFolder: top, RepositoryPlace: repositories[index].Place,
 		SubFolder: NewProjectFolderDomain(top).PlaceOf(resolved),
 	}, nil
+}
+
+// RepositoryPlaces maps each folder (links resolved) that lies in a Project Repository to that repository's Repository
+// Place, searching the Project's repositories once; a folder in none is left out.
+func (u *ProjectUseCase) RepositoryPlaces(ctx context.Context, reference string, folders []string) (map[string]string, error) {
+	domain, err := u.resolve(ctx, reference)
+	if err != nil {
+		return nil, err
+	}
+	repositories, err := u.repositoriesOf(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	places := map[string]string{}
+	for _, folder := range folders {
+		resolved, err := u.proxy.ResolveFolder(ctx, folder)
+		if err != nil {
+			continue
+		}
+		for _, repository := range repositories {
+			if NewProjectFolderDomain(repository.Folder).Contains(resolved) {
+				places[folder] = repository.Place
+				break
+			}
+		}
+	}
+	return places, nil
 }
 
 // ContainingProject is the Project whose folder is or holds the folder (links resolved), or ErrProjectNotFound.
@@ -104,10 +130,35 @@ func (u *ProjectUseCase) ContainingProject(ctx context.Context, folder string) (
 	if err != nil {
 		return ProjectDto{}, err
 	}
-	for _, record := range records {
-		if NewProjectFolderDomain(record.RootPath).Contains(resolved) {
-			return u.show(ctx, record.ToDomain()), nil
+	// Projects registered before Folder Projects may nest (two repositories, one inside the other): the innermost wins.
+	found := -1
+	for index, record := range records {
+		if NewProjectFolderDomain(record.RootPath).Contains(resolved) &&
+			(found < 0 || NewProjectFolderDomain(records[found].RootPath).Contains(record.RootPath)) {
+			found = index
 		}
 	}
-	return ProjectDto{}, ErrProjectNotFound
+	if found < 0 {
+		return ProjectDto{}, ErrProjectNotFound
+	}
+	return u.show(ctx, records[found].ToDomain()), nil
+}
+
+// ReportNestedProjects logs every pair of Projects whose folders hold one another: Projects registered before Folder
+// Projects may (two repositories, one inside the other), which no Project registered since can. Each keeps working;
+// a folder in both belongs to the inner one. Nothing is reported when the Projects cannot be listed.
+func (u *ProjectUseCase) ReportNestedProjects(ctx context.Context) {
+	records, err := u.repository.List(ctx)
+	if err != nil {
+		slog.Error("list the projects to check for nesting", "error", err)
+		return
+	}
+	for _, outer := range records {
+		for _, inner := range records {
+			if NewProjectFolderDomain(outer.RootPath).RelationTo(inner.RootPath) == FolderRelationHolds {
+				slog.Warn("a project's folder holds another project's folder; remove one of them",
+					"project", outer.Name, "folder", outer.RootPath, "inner_project", inner.Name, "inner_folder", inner.RootPath)
+			}
+		}
+	}
 }

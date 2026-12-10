@@ -89,3 +89,12 @@ type MockProjectUnregisterListener struct {
 func (m *MockProjectUnregisterListener) ProjectUnregistered(ctx context.Context, projectID string) {
 	m.Called(ctx, projectID)
 }
+
+// MockProjectRegisterListener is a testify mock of IProjectRegisterListener.
+type MockProjectRegisterListener struct {
+	mock.Mock
+}
+
+func (m *MockProjectRegisterListener) ProjectRegistered(ctx context.Context, projectID string) {
+	m.Called(ctx, projectID)
+}

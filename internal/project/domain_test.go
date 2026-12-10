@@ -20,6 +20,12 @@ func TestNewProjectDomain(t *testing.T) {
 		{name: "chosen name is trimmed", chosen: text("  storefront "), expectedName: "storefront"},
 		{name: "blank chosen name is refused", chosen: text("   "), expectedErr: ErrProjectNameBlank},
 		{name: "empty chosen name is refused", chosen: text(""), expectedErr: ErrProjectNameBlank},
+		{name: "a name that climbs out of its folder is refused", chosen: text("../x"), expectedErr: ErrProjectNameNotAFolderName},
+		{name: "a name holding a separator is refused", chosen: text("a/b"), expectedErr: ErrProjectNameNotAFolderName},
+		{name: "a name holding a backslash is refused", chosen: text(`a\b`), expectedErr: ErrProjectNameNotAFolderName},
+		{name: "the name . is refused", chosen: text("."), expectedErr: ErrProjectNameNotAFolderName},
+		{name: "the name .. is refused", chosen: text(".."), expectedErr: ErrProjectNameNotAFolderName},
+		{name: "a dotted name is fine", chosen: text("shop.v2"), expectedName: "shop.v2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

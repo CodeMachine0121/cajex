@@ -104,7 +104,28 @@ func TestWorktreeHomeDomain_CheckoutPath(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, path)
-			assert.Equal(t, "/trees", home.Folder())
+		})
+	}
+}
+
+func TestWorktreeHomeDomain_FoldersAbove(t *testing.T) {
+	home := NewWorktreeHomeDomain("/trees")
+	tests := []struct {
+		name     string
+		checkout string
+		expected []string
+	}{
+		{
+			name: "every folder up to the home, deepest first", checkout: "/trees/workspace/backend/feature/login",
+			expected: []string{"/trees/workspace/backend/feature", "/trees/workspace/backend", "/trees/workspace"},
+		},
+		{name: "a worktree right in its Project's folder", checkout: "/trees/shop/fix-2", expected: []string{"/trees/shop"}},
+		{name: "a worktree kept inside its repository lists nothing", checkout: "/w/shop/.worktrees/wt-1", expected: []string{}},
+		{name: "a folder sharing the start of the home's name lists nothing", checkout: "/trees-old/shop/fix", expected: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, home.FoldersAbove(tt.checkout))
 		})
 	}
 }

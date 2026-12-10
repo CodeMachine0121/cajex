@@ -54,6 +54,8 @@ type IFolderTrustProxy interface {
 type IProjectReader interface {
 	Get(ctx context.Context, reference string) (project.ProjectDto, error)
 	Locate(ctx context.Context, dto project.LocatePlaceDto) (project.ProjectPlaceDto, error)
+	// RepositoryPlaces maps each folder lying in a Project Repository to its Repository Place, with one search.
+	RepositoryPlaces(ctx context.Context, reference string, folders []string) (map[string]string, error)
 }
 
 // IWorktreeProvisioner cuts, finds, lists and removes the worktrees spawned agents work in.

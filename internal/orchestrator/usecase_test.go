@@ -851,7 +851,7 @@ func TestOrchestratorUseCase_ListAgents(t *testing.T) {
 				f.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1", WorkingDirectory: "/w"}, {ID: "h1", Name: "H1", Role: "coder", ParentAgentID: "r1", SpawnDepth: 1}}, nil)
 				f.links.On("ListByProject", mock.Anything, "p1").Return([]AgentWorktree{{AgentID: "h1", WorktreeID: "wt-h", Branch: "cajex/h1", BaseBranch: "main"}}, nil)
 				f.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{{WorktreeID: "wt-h", RepositoryPlace: "backend"}}, nil)
-				f.projects.On("Locate", mock.Anything, project.LocatePlaceDto{ProjectID: "p1", From: "/w"}).Return(project.ProjectPlaceDto{}, project.ErrPlaceNotInRepository)
+				f.projects.On("RepositoryPlaces", mock.Anything, "p1", []string{"/w"}).Return(map[string]string{}, nil)
 			},
 			expectedIDs: []string{"r1", "h1"}, expectedRepositories: []string{"", "backend"},
 		},
@@ -863,9 +863,19 @@ func TestOrchestratorUseCase_ListAgents(t *testing.T) {
 				}, nil)
 				f.links.On("ListByProject", mock.Anything, "p1").Return([]AgentWorktree{}, nil)
 				f.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{{WorktreeID: "wt-b", RepositoryPlace: "backend", CheckoutPath: "/trees/workspace/backend/x"}}, nil)
-				f.projects.On("Locate", mock.Anything, project.LocatePlaceDto{ProjectID: "p1", From: "/w/frontend/src"}).Return(project.ProjectPlaceDto{RepositoryPlace: "frontend"}, nil)
+				f.projects.On("RepositoryPlaces", mock.Anything, "p1", []string{"/w/frontend/src"}).Return(map[string]string{"/w/frontend/src": "frontend"}, nil).Once()
 			},
 			expectedIDs: []string{"api", "ui"}, expectedRepositories: []string{"backend", "frontend"},
+		},
+		{
+			name: "Success: when the repositories cannot be searched, agents outside a worktree show none",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "ui", WorkingDirectory: "/w/frontend"}}, nil)
+				f.links.On("ListByProject", mock.Anything, "p1").Return([]AgentWorktree{}, nil)
+				f.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+				f.projects.On("RepositoryPlaces", mock.Anything, "p1", []string{"/w/frontend"}).Return(nil, errBoom)
+			},
+			expectedIDs: []string{"ui"}, expectedRepositories: []string{""},
 		},
 		{name: "Success: an empty project lists nobody", setup: func(f *useCaseFixture) {
 			f.agents.On("List", mock.Anything, "p1").Return(nil, nil)

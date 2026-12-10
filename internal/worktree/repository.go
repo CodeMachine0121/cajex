@@ -41,6 +41,11 @@ type IWorktreeProxy interface {
 	// AddWorktree creates the folder (and its parents) and checks the branch out in it as the mode says.
 	AddWorktree(ctx context.Context, dto AddWorktreeDto) error
 	PathExists(ctx context.Context, path string) bool
+	// FolderIsTaken reports whether something other than an empty folder is at the path.
+	FolderIsTaken(ctx context.Context, path string) bool
+	// RemoveEmptyFolders removes the folders in order while each is empty, and stops at the first that is not (or
+	// cannot be removed); nothing is reported, an empty folder left behind only costs room.
+	RemoveEmptyFolders(ctx context.Context, folders []string)
 	// HasUncommittedChanges includes untracked files.
 	HasUncommittedChanges(ctx context.Context, checkoutPath string) (bool, error)
 	// RemoveWorktree always forces: the use case owns the uncommitted-changes check. A missing folder is pruned instead.
@@ -69,8 +74,6 @@ type IWorktreeProxy interface {
 	// DiffStats counts committed, uncommitted and new (not ignored) changes against where the checkout's branch left
 	// baseBranch, without touching the checkout's own index. A missing base branch returns ErrBaseBranchNotFound.
 	DiffStats(ctx context.Context, checkoutPath, baseBranch string) (DiffStatsDto, error)
-	// BranchesWithPrefix lists the local branches whose names start with prefix, as git stores them.
-	BranchesWithPrefix(ctx context.Context, repositoryPath, prefix string) ([]string, error)
 }
 
 // IAgentPresenceReader tells which agents still work in a folder.
@@ -86,11 +89,9 @@ type IWorktreeRemovalListener interface {
 	WorktreeRemoved(ctx context.Context, worktreeID string)
 }
 
-// IProjectLister lists the registered projects and their repositories, so clean-up also visits a repository that has
-// no worktree left.
+// IProjectLister lists the registered projects, so worktrees whose Project is unknown can be adopted.
 type IProjectLister interface {
 	List(ctx context.Context) ([]project.ProjectDto, error)
-	Repositories(ctx context.Context, reference string) ([]project.ProjectRepositoryDto, error)
 }
 
 // IProjectReader finds a Project and the Project Repository a place belongs to, for the Developer's own requests.

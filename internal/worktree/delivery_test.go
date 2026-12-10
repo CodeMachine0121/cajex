@@ -35,7 +35,7 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 	proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
 	proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(false, nil)
 	proxy.On("RemoteBranch", mock.Anything, "/repo", "feature/login").Return("", false, nil)
-	proxy.On("PathExists", mock.Anything, "/trees/workspace/frontend/feature/login").Return(false)
+	proxy.On("FolderIsTaken", mock.Anything, "/trees/workspace/frontend/feature/login").Return(false)
 	proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 	repository.On("Create", mock.Anything, mock.Anything).Return(nil)
 	repository.On("ListByProject", mock.Anything, "id-workspace").Return([]Worktree{{ID: "wt-7", ProjectID: "id-workspace", RepositoryPlace: "frontend"}}, nil)
@@ -43,6 +43,7 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 	repository.On("FindByID", mock.Anything, "wt-missing").Return(nil, ErrWorktreeNotFound)
 	repository.On("FindByID", mock.Anything, "wt-1").Return(&Worktree{ID: "wt-1", RepositoryPath: "/repo", CheckoutPath: "/repo/.worktrees/wt-1", Branch: "cajex/alice"}, nil)
 	proxy.On("RemoveWorktree", mock.Anything, "/repo", "/repo/.worktrees/wt-1").Return(nil)
+	proxy.On("RemoveEmptyFolders", mock.Anything, mock.Anything).Return().Maybe()
 	proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
 	repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 

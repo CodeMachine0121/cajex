@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// branchPrefix is Cajex's own branch namespace: the branches it makes up live under it.
+	// branchPrefix is where the branches Cajex makes up live.
 	branchPrefix  = "cajex/"
 	slugSeparator = '-'
 )

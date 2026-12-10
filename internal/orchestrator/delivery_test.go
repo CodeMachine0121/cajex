@@ -174,7 +174,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1"}, {ID: "h1", Name: "H1", ParentAgentID: "r1", SpawnDepth: 1}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
-		fixture.projects.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{RepositoryPlace: "backend"}, nil)
+		fixture.projects.On("RepositoryPlaces", mock.Anything, "p1", mock.Anything).Return(map[string]string{"": "backend"}, nil)
 
 		response, err := fixture.client.ListAgents(ctx, authorized(fixture, &orchestratorv1.ListAgentsRequest{}))
 

@@ -246,6 +246,8 @@ func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenC
 		linksByAgent[links[index].AgentID] = &links[index]
 	}
 	team := make([]TeamAgentDto, 0, len(members))
+	// outside holds the folders, and outsideAt the team positions, of the agents working outside every worktree.
+	outside, outsideAt := []string{}, []int{}
 	for _, member := range members {
 		dto := NewTeamMemberDomain(member, linksByAgent[member.ID]).ToDto()
 		index := slices.IndexFunc(worktrees, func(candidate worktree.WorktreeDto) bool {
@@ -254,10 +256,21 @@ func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenC
 		})
 		if index >= 0 {
 			dto.Repository = worktrees[index].RepositoryPlace
-		} else if located, err := u.projects.Locate(ctx, project.LocatePlaceDto{ProjectID: claims.ProjectID, From: member.WorkingDirectory}); err == nil {
-			dto.Repository = located.RepositoryPlace
+		} else {
+			outside, outsideAt = append(outside, member.WorkingDirectory), append(outsideAt, len(team))
 		}
 		team = append(team, dto)
+	}
+	if len(outside) == 0 {
+		return team, nil
+	}
+	// The repositories are searched once for every agent outside a worktree; a search that fails shows no repository.
+	places, err := u.projects.RepositoryPlaces(ctx, claims.ProjectID, outside)
+	if err != nil {
+		slog.Warn("find the repositories of the team", "project", claims.ProjectID, "error", err)
+	}
+	for position, index := range outsideAt {
+		team[index].Repository = places[outside[position]]
 	}
 	return team, nil
 }

@@ -35,6 +35,11 @@ type IProjectOpenListener interface {
 	ProjectOpened(ctx context.Context, projectID string)
 }
 
+// IProjectRegisterListener is told when a Project has been registered, after its record exists.
+type IProjectRegisterListener interface {
+	ProjectRegistered(ctx context.Context, projectID string)
+}
+
 // IProjectUnregisterListener is told when a Project has been forgotten, after its record is gone.
 type IProjectUnregisterListener interface {
 	ProjectUnregistered(ctx context.Context, projectID string)

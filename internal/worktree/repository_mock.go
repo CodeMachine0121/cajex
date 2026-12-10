@@ -78,6 +78,14 @@ func (m *MockWorktreeProxy) DefaultBranch(ctx context.Context, repositoryPath st
 	return args.String(0), args.Error(1)
 }
 
+func (m *MockWorktreeProxy) FolderIsTaken(ctx context.Context, path string) bool {
+	return m.Called(ctx, path).Bool(0)
+}
+
+func (m *MockWorktreeProxy) RemoveEmptyFolders(ctx context.Context, folders []string) {
+	m.Called(ctx, folders)
+}
+
 func (m *MockWorktreeProxy) IsValidBranchName(ctx context.Context, branch string) (bool, error) {
 	args := m.Called(ctx, branch)
 	return args.Bool(0), args.Error(1)
@@ -174,12 +182,6 @@ func (m *MockWorktreeRemovalListener) WorktreeRemoved(ctx context.Context, workt
 	m.Called(ctx, worktreeID)
 }
 
-func (m *MockWorktreeProxy) BranchesWithPrefix(ctx context.Context, repositoryPath, prefix string) ([]string, error) {
-	args := m.Called(ctx, repositoryPath, prefix)
-	branches, _ := args.Get(0).([]string)
-	return branches, args.Error(1)
-}
-
 type MockProjectLister struct {
 	mock.Mock
 }
@@ -188,12 +190,6 @@ func (m *MockProjectLister) List(ctx context.Context) ([]project.ProjectDto, err
 	args := m.Called(ctx)
 	projects, _ := args.Get(0).([]project.ProjectDto)
 	return projects, args.Error(1)
-}
-
-func (m *MockProjectLister) Repositories(ctx context.Context, reference string) ([]project.ProjectRepositoryDto, error) {
-	args := m.Called(ctx, reference)
-	repositories, _ := args.Get(0).([]project.ProjectRepositoryDto)
-	return repositories, args.Error(1)
 }
 
 // MockProjectReader is a testify mock of IProjectReader.

@@ -177,6 +177,12 @@ func (m *MockFolderTrustProxy) Trust(folder string, environment map[string]strin
 	return m.Called(folder, environment).Error(0)
 }
 
+func (m *MockProjectReader) RepositoryPlaces(ctx context.Context, reference string, folders []string) (map[string]string, error) {
+	args := m.Called(ctx, reference, folders)
+	places, _ := args.Get(0).(map[string]string)
+	return places, args.Error(1)
+}
+
 func (m *MockProjectReader) Locate(ctx context.Context, dto project.LocatePlaceDto) (project.ProjectPlaceDto, error) {
 	args := m.Called(ctx, dto)
 	return args.Get(0).(project.ProjectPlaceDto), args.Error(1)

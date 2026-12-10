@@ -110,8 +110,8 @@ type servedFeatures struct {
 	// StopBegins run, one after the other and at once, the moment the daemon begins to stop, before any stage: a
 	// feature marks itself stopping there, so what ends during the stop is seen as part of it.
 	StopBegins []func()
-	// AdoptLegacyWorktrees gives worktree records made before worktrees knew their Project their Project; it runs once
-	// before the background jobs start.
+	// AdoptLegacyWorktrees reports Projects nested before Folder Projects and gives worktree records with no known
+	// Project the Project holding them; it runs once before the background jobs start.
 	AdoptLegacyWorktrees func(context.Context)
 	// StopStages run when the daemon is asked to stop, before serving ends and the store closes: stage after stage,
 	// the hooks of one stage side by side.
@@ -214,6 +214,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	})
 
 	worktreeUseCase.AddRemovalListener(orchestratorUseCase)
+	projectUseCase.AddRegisterListener(worktreeUseCase)
 
 	shellRepository, err := sqlite.NewShellRepository(store)
 	if err != nil {
@@ -241,7 +242,10 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	return servedFeatures{
 		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop},
-		AdoptLegacyWorktrees: worktreeUseCase.AdoptLegacy,
+		AdoptLegacyWorktrees: func(ctx context.Context) {
+			projectUseCase.ReportNestedProjects(ctx)
+			worktreeUseCase.AdoptLegacy(ctx)
+		},
 		StopStages: stopStages{
 			{{stop: agentUseCase.StopAll, budget: agentsStopBudget}, {stop: shellUseCase.StopAll, budget: terminalsStopBudget}},
 			{{stop: closeSnapshots, budget: snapshotsStopBudget}},

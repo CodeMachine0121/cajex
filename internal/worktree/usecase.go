@@ -1,7 +1,6 @@
 package worktree
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -121,12 +120,15 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	if dto.ProjectID == "" || dto.ProjectName == "" {
 		return WorktreeDto{}, ErrNotInProject
 	}
-	madeUpBranch, err := NewOwnerNameDomain(dto.OwnerName).MadeUpBranch()
-	if err != nil {
-		return WorktreeDto{}, err
-	}
-	branch := strings.TrimSpace(dto.Branch)
-	if branch != "" {
+	// A branch is made up for the owner only when none is named, so only then must the owner's name make one.
+	branch, madeUp := strings.TrimSpace(dto.Branch), false
+	if branch == "" {
+		madeUpBranch, err := NewOwnerNameDomain(dto.OwnerName).MadeUpBranch()
+		if err != nil {
+			return WorktreeDto{}, err
+		}
+		branch, madeUp = madeUpBranch, true
+	} else {
 		valid, err := u.proxy.IsValidBranchName(ctx, branch)
 		if err != nil {
 			return WorktreeDto{}, err
@@ -135,7 +137,7 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 			return WorktreeDto{}, ErrBranchNameInvalid
 		}
 	}
-	checkoutPath, err := u.home.CheckoutPath(dto.ProjectName, dto.RepositoryPlace, cmp.Or(branch, madeUpBranch))
+	checkoutPath, err := u.home.CheckoutPath(dto.ProjectName, dto.RepositoryPlace, branch)
 	if err != nil {
 		return WorktreeDto{}, err
 	}
@@ -168,9 +170,8 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	}
 
 	plan := BranchPlanDomain{}
-	if branch == "" {
+	if madeUp {
 		// A made-up branch is always started: one that exists already is refused, as before.
-		branch = madeUpBranch
 		branchTaken, err := u.proxy.BranchExists(ctx, root, branch)
 		if err != nil {
 			return WorktreeDto{}, err
@@ -188,7 +189,8 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 			return WorktreeDto{}, err
 		}
 	}
-	if u.proxy.PathExists(ctx, checkoutPath) {
+	// An empty folder is free: one left by an earlier worktree whose branch name nested inside it.
+	if u.proxy.FolderIsTaken(ctx, checkoutPath) {
 		return WorktreeDto{}, ErrWorktreeFolderExists.WithDetail(checkoutPath)
 	}
 
@@ -249,16 +251,14 @@ func (u *WorktreeUseCase) ListByProject(ctx context.Context, projectID string) (
 	return dtos, nil
 }
 
-// AdoptLegacy gives every record made before worktrees knew their Project the Project whose folder is its repository's
-// top folder (the only kind of Project there was), at Repository Place ".". Running it again changes nothing. A record
-// that cannot be adopted now is logged and tried again at the next Daemon start; it keeps working by its repository.
+// AdoptLegacy gives every record whose Project is unknown — made before worktrees knew their Project, or whose
+// Project was removed — the Project whose folder holds its repository now, at that repository's Repository Place.
+// Records already of a registered Project are left alone, so running it again changes nothing. A record no Project
+// holds is left for a later round (the next Daemon start or Project registration); it keeps working by its repository.
 func (u *WorktreeUseCase) AdoptLegacy(ctx context.Context) {
 	records, err := u.repository.ListAll(ctx)
 	if err != nil {
 		slog.Error("list the worktrees to adopt", "error", err)
-		return
-	}
-	if !slices.ContainsFunc(records, func(record Worktree) bool { return record.ProjectID == "" }) {
 		return
 	}
 	projects, err := u.projects.List(ctx)
@@ -267,19 +267,26 @@ func (u *WorktreeUseCase) AdoptLegacy(ctx context.Context) {
 		return
 	}
 	for _, record := range records {
-		if record.ProjectID != "" {
+		if slices.ContainsFunc(projects, func(candidate project.ProjectDto) bool { return candidate.ProjectID == record.ProjectID }) {
 			continue
 		}
-		index := slices.IndexFunc(projects, func(candidate project.ProjectDto) bool {
-			return filepath.Clean(candidate.RootPath) == filepath.Clean(record.RepositoryPath)
-		})
-		if index < 0 {
+		owner, err := u.places.ContainingProject(ctx, record.RepositoryPath)
+		if err != nil {
 			continue
 		}
-		if err := u.repository.UpdateProject(ctx, record.ID, projects[index].ProjectID, "."); err != nil {
+		place, err := u.places.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: record.RepositoryPath})
+		if err != nil {
+			continue
+		}
+		if err := u.repository.UpdateProject(ctx, record.ID, owner.ProjectID, place.RepositoryPlace); err != nil {
 			slog.Error("adopt a worktree", "worktree", record.ID, "error", err)
 		}
 	}
+}
+
+// ProjectRegistered adopts the worktrees the new Project holds (project.IProjectRegisterListener).
+func (u *WorktreeUseCase) ProjectRegistered(ctx context.Context, _ string) {
+	u.AdoptLegacy(ctx)
 }
 
 // Get returns one worktree by identifier, or ErrWorktreeNotFound.
@@ -347,6 +354,7 @@ func (u *WorktreeUseCase) removeLocked(ctx context.Context, domain WorktreeDomai
 	if err := u.proxy.RemoveWorktree(ctx, domain.RepositoryPath(), domain.CheckoutPath()); err != nil {
 		return err
 	}
+	u.proxy.RemoveEmptyFolders(ctx, u.home.FoldersAbove(domain.CheckoutPath()))
 	if domain.OwnsBranch() {
 		if err := u.proxy.DeleteBranch(ctx, domain.RepositoryPath(), domain.Branch()); err != nil {
 			return err

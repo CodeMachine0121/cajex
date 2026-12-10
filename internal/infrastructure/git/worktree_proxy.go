@@ -112,21 +112,6 @@ func (p *WorktreeProxy) BranchExists(ctx context.Context, repositoryPath, branch
 	return slices.Contains(strings.Split(output, "\n"), "refs/heads/"+branch), nil
 }
 
-// BranchesWithPrefix lists the local branches whose names start with prefix, as git stores them.
-func (p *WorktreeProxy) BranchesWithPrefix(ctx context.Context, repositoryPath, prefix string) ([]string, error) {
-	output, err := p.run(ctx, repositoryPath, "for-each-ref", "--format=%(refname)", "refs/heads/")
-	if err != nil {
-		return nil, err
-	}
-	branches := []string{}
-	for _, reference := range strings.Split(output, "\n") {
-		if branch, isBranch := strings.CutPrefix(reference, "refs/heads/"); isBranch && strings.HasPrefix(branch, prefix) {
-			branches = append(branches, branch)
-		}
-	}
-	return branches, nil
-}
-
 // DefaultBranch returns the local branch origin/HEAD names, else main or master, else the branch checked out in the
 // repository folder; ErrBaseBranchNotFound when there is none.
 func (p *WorktreeProxy) DefaultBranch(ctx context.Context, repositoryPath string) (string, error) {
@@ -214,6 +199,28 @@ func (p *WorktreeProxy) AddWorktree(ctx context.Context, dto worktree.AddWorktre
 func (p *WorktreeProxy) PathExists(_ context.Context, path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// FolderIsTaken reports whether a file, a link, or a folder with anything in it is at the path.
+func (p *WorktreeProxy) FolderIsTaken(_ context.Context, path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	if !info.IsDir() {
+		return true
+	}
+	entries, err := os.ReadDir(path)
+	return err != nil || len(entries) > 0
+}
+
+// RemoveEmptyFolders removes each folder in order while it is empty; os.Remove refuses a folder with anything in it.
+func (p *WorktreeProxy) RemoveEmptyFolders(_ context.Context, folders []string) {
+	for _, folder := range folders {
+		if os.Remove(folder) != nil {
+			return
+		}
+	}
 }
 
 // HasUncommittedChanges reports changed tracked files and untracked files alike.

@@ -111,6 +111,42 @@ func TestWorktreeProxy_Repository(t *testing.T) {
 	})
 }
 
+func TestWorktreeProxy_Folders(t *testing.T) {
+	proxy := NewWorktreeProxy(t.TempDir())
+	ctx := context.Background()
+	base := t.TempDir()
+	empty := filepath.Join(base, "empty")
+	require.NoError(t, os.Mkdir(empty, 0o755))
+	full := filepath.Join(base, "full")
+	require.NoError(t, os.MkdirAll(filepath.Join(full, "x"), 0o755))
+	file := filepath.Join(base, "file")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o644))
+
+	t.Run("an empty folder or nothing is free; a file or a folder with anything is taken", func(t *testing.T) {
+		assert.False(t, proxy.FolderIsTaken(ctx, empty))
+		assert.False(t, proxy.FolderIsTaken(ctx, filepath.Join(base, "missing")))
+		assert.True(t, proxy.FolderIsTaken(ctx, full))
+		assert.True(t, proxy.FolderIsTaken(ctx, file))
+	})
+	t.Run("a folder that cannot be read is taken", func(t *testing.T) {
+		locked := filepath.Join(base, "locked")
+		require.NoError(t, os.Mkdir(locked, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+		assert.True(t, proxy.FolderIsTaken(ctx, locked))
+	})
+	t.Run("empty folders are removed up to the first that is not empty", func(t *testing.T) {
+		deep := filepath.Join(full, "a", "b")
+		require.NoError(t, os.MkdirAll(deep, 0o755))
+
+		proxy.RemoveEmptyFolders(ctx, []string{deep, filepath.Join(full, "a"), full, base})
+
+		assert.NoDirExists(t, filepath.Join(full, "a"))
+		assert.DirExists(t, full, "a folder with something in it stays, and the ones above it too")
+		assert.DirExists(t, base)
+	})
+}
+
 func TestWorktreeProxy_IsValidBranchName(t *testing.T) {
 	proxy := NewWorktreeProxy(t.TempDir())
 	tests := []struct {
@@ -849,35 +885,4 @@ func TestWorktreeProxy_RevisionsAreNeverReadAsOptions(t *testing.T) {
 			assert.NoFileExists(t, outputFile)
 		})
 	}
-}
-
-func TestWorktreeProxy_BranchesWithPrefix(t *testing.T) {
-	proxy := NewWorktreeProxy(t.TempDir())
-	ctx := context.Background()
-	repository := newRepository(t)
-	runGit(t, repository, "branch", "cajex/api")
-	runGit(t, repository, "branch", "cajex/web")
-	runGit(t, repository, "branch", "feature/cajex/x")
-
-	tests := []struct {
-		name     string
-		prefix   string
-		expected []string
-	}{
-		{"only the branches under the prefix are listed", "cajex/", []string{"cajex/api", "cajex/web"}},
-		{"no branch under an unused prefix", "nobody/", []string{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			branches, err := proxy.BranchesWithPrefix(ctx, repository, tt.prefix)
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.expected, branches)
-		})
-	}
-	t.Run("a folder outside any repository is an error", func(t *testing.T) {
-		_, err := proxy.BranchesWithPrefix(ctx, t.TempDir(), "cajex/")
-
-		assert.Error(t, err)
-	})
 }

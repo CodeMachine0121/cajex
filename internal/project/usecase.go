@@ -23,6 +23,7 @@ type ProjectUseCase struct {
 	listeners    []IProjectCloseListener
 	// openListeners and unregisterListeners are told, like listeners, after the lock is released.
 	openListeners       []IProjectOpenListener
+	registerListeners   []IProjectRegisterListener
 	unregisterListeners []IProjectUnregisterListener
 }
 
@@ -33,7 +34,7 @@ func NewProjectUseCase(repository IProjectRepository, proxy IRepositoryProxy, re
 }
 
 // Register makes the folder, as chosen (links resolved, never widened to a repository), a closed Project. No Project
-// Folder may be, hold or lie inside another one.
+// Folder may be, hold or lie inside another one. The register listeners are told afterwards.
 func (u *ProjectUseCase) Register(ctx context.Context, dto RegisterProjectDto) (ProjectDto, error) {
 	if strings.TrimSpace(dto.Path) == "" {
 		return ProjectDto{}, ErrFolderRequired
@@ -41,41 +42,54 @@ func (u *ProjectUseCase) Register(ctx context.Context, dto RegisterProjectDto) (
 	if !filepath.IsAbs(dto.Path) {
 		return ProjectDto{}, ErrFolderNotAbsolute
 	}
+	registered, listeners, err := u.registerRecord(ctx, dto)
+	if err != nil {
+		return ProjectDto{}, err
+	}
+	// Listeners run after the lock is released: they may take a while and may call back into the use case.
+	for _, listener := range listeners {
+		listener.ProjectRegistered(ctx, registered.ProjectID)
+	}
+	return registered, nil
+}
+
+// registerRecord stores the new Project and returns it with the listeners to tell.
+func (u *ProjectUseCase) registerRecord(ctx context.Context, dto RegisterProjectDto) (ProjectDto, []IProjectRegisterListener, error) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 
 	rootPath, err := u.proxy.ResolveFolder(ctx, dto.Path)
 	if err != nil {
-		return ProjectDto{}, err
+		return ProjectDto{}, nil, err
 	}
 	registered, err := u.repository.List(ctx)
 	if err != nil {
-		return ProjectDto{}, err
+		return ProjectDto{}, nil, err
 	}
 	folder := NewProjectFolderDomain(rootPath)
 	for _, other := range registered {
 		switch folder.RelationTo(other.RootPath) {
 		case FolderRelationSame:
-			return ProjectDto{}, ErrProjectAlreadyRegistered
+			return ProjectDto{}, nil, ErrProjectAlreadyRegistered
 		case FolderRelationInside:
-			return ProjectDto{}, ErrFolderInsideProject.WithSubject(other.Name)
+			return ProjectDto{}, nil, ErrFolderInsideProject.WithSubject(other.Name)
 		case FolderRelationHolds:
-			return ProjectDto{}, ErrFolderHoldsProject.WithSubject(other.Name)
+			return ProjectDto{}, nil, ErrFolderHoldsProject.WithSubject(other.Name)
 		}
 	}
 	domain, err := NewProjectDomain(uuid.NewString(), rootPath, dto.Name)
 	if err != nil {
-		return ProjectDto{}, err
+		return ProjectDto{}, nil, err
 	}
 	if _, err := u.repository.FindByName(ctx, domain.Name); err == nil {
-		return ProjectDto{}, ErrProjectNameTaken
+		return ProjectDto{}, nil, ErrProjectNameTaken
 	} else if !errors.Is(err, ErrProjectNotFound) {
-		return ProjectDto{}, err
+		return ProjectDto{}, nil, err
 	}
 	if err := u.repository.Create(ctx, domain.ToEntity()); err != nil {
-		return ProjectDto{}, err
+		return ProjectDto{}, nil, err
 	}
-	return u.withBranch(ctx, domain.ToDto(nil)), nil
+	return u.withBranch(ctx, domain.ToDto(nil)), append([]IProjectRegisterListener(nil), u.registerListeners...), nil
 }
 
 // List shows every Project ordered by name.
@@ -137,6 +151,13 @@ func (u *ProjectUseCase) AddOpenListener(listener IProjectOpenListener) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	u.openListeners = append(u.openListeners, listener)
+}
+
+// AddRegisterListener tells the listener whenever a Project is registered; only the composition root calls it.
+func (u *ProjectUseCase) AddRegisterListener(listener IProjectRegisterListener) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.registerListeners = append(u.registerListeners, listener)
 }
 
 // AddUnregisterListener tells the listener whenever a Project is forgotten; only the composition root calls it.

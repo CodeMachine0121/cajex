@@ -1,8 +1,11 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -485,4 +488,65 @@ func TestProjectUseCase_UnregisterTellsListeners(t *testing.T) {
 			listener.AssertNumberOfCalls(t, "ProjectUnregistered", tt.expectedCalls)
 		})
 	}
+}
+
+func TestProjectUseCase_RegisterTellsListeners(t *testing.T) {
+	t.Run("a registered Project is told to the listeners", func(t *testing.T) {
+		f := newFixture()
+		listener := new(MockProjectRegisterListener)
+		f.useCase.AddRegisterListener(listener)
+		f.proxy.On("ResolveFolder", mock.Anything, "/w/shop").Return("/w/shop", nil)
+		f.repository.On("List", mock.Anything).Return([]Project{}, nil)
+		f.repository.On("FindByName", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+		f.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+		listener.On("ProjectRegistered", mock.Anything, mock.AnythingOfType("string")).Once()
+
+		registered, err := f.useCase.Register(context.Background(), RegisterProjectDto{Path: "/w/shop"})
+
+		require.NoError(t, err)
+		listener.AssertCalled(t, "ProjectRegistered", mock.Anything, registered.ProjectID)
+	})
+	t.Run("a refused registration tells nobody", func(t *testing.T) {
+		f := newFixture()
+		listener := new(MockProjectRegisterListener)
+		f.useCase.AddRegisterListener(listener)
+		f.proxy.On("ResolveFolder", mock.Anything, "/w/missing").Return("", ErrFolderMissing)
+
+		_, err := f.useCase.Register(context.Background(), RegisterProjectDto{Path: "/w/missing"})
+
+		assert.ErrorIs(t, err, ErrFolderMissing)
+		listener.AssertNotCalled(t, "ProjectRegistered", mock.Anything, mock.Anything)
+	})
+}
+
+func TestProjectUseCase_ReportNestedProjects(t *testing.T) {
+	t.Run("nested Projects are reported, apart ones are not", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("List", mock.Anything).Return([]Project{
+			{Name: "shop", RootPath: "/w/shop"}, {Name: "lib", RootPath: "/w/shop/lib"}, {Name: "shop-v2", RootPath: "/w/shop-v2"},
+		}, nil)
+
+		var logged bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+		defer slog.SetDefault(previous)
+
+		f.useCase.ReportNestedProjects(context.Background())
+
+		assert.Equal(t, 1, strings.Count(logged.String(), "holds another project"))
+		assert.Contains(t, logged.String(), "inner_project=lib")
+	})
+	t.Run("a failing listing is logged", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("List", mock.Anything).Return(nil, errors.New("store down"))
+
+		var logged bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+		defer slog.SetDefault(previous)
+
+		f.useCase.ReportNestedProjects(context.Background())
+
+		assert.Contains(t, logged.String(), "store down")
+	})
 }

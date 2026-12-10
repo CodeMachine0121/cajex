@@ -10,12 +10,14 @@ import (
 
 // Refusals a Project request can end with.
 var (
-	ErrFolderRequired           = domainerror.New(domainerror.InvalidArgument, "folder is required")
-	ErrFolderNotAbsolute        = domainerror.New(domainerror.InvalidArgument, "folder must be an absolute path")
-	ErrFolderMissing            = domainerror.New(domainerror.InvalidArgument, "folder does not exist")
-	ErrNotARepository           = domainerror.New(domainerror.InvalidArgument, "folder is not a repository")
-	ErrProjectNameBlank         = domainerror.New(domainerror.InvalidArgument, "project name must not be blank")
-	ErrProjectAlreadyRegistered = domainerror.New(domainerror.AlreadyExists, "folder already registered")
+	ErrFolderRequired    = domainerror.New(domainerror.InvalidArgument, "folder is required")
+	ErrFolderNotAbsolute = domainerror.New(domainerror.InvalidArgument, "folder must be an absolute path")
+	ErrFolderMissing     = domainerror.New(domainerror.InvalidArgument, "folder does not exist")
+	ErrNotARepository    = domainerror.New(domainerror.InvalidArgument, "folder is not a repository")
+	ErrProjectNameBlank  = domainerror.New(domainerror.InvalidArgument, "project name must not be blank")
+	// ErrProjectNameNotAFolderName means the name cannot name the Project's folder in the Worktree Home.
+	ErrProjectNameNotAFolderName = domainerror.New(domainerror.InvalidArgument, "project name must be usable as a folder name (no /, \\, . or ..)")
+	ErrProjectAlreadyRegistered  = domainerror.New(domainerror.AlreadyExists, "folder already registered")
 	// ErrFolderInsideProject and ErrFolderHoldsProject are refused with the other Project's name as their subject.
 	ErrFolderInsideProject  = domainerror.New(domainerror.AlreadyExists, "folder lies inside the Project")
 	ErrFolderHoldsProject   = domainerror.New(domainerror.AlreadyExists, "folder holds the Project")
@@ -37,14 +39,18 @@ type ProjectDomain struct {
 	RootPath  string
 }
 
-// NewProjectDomain names a Project: the chosen name trimmed (blank is refused), else the folder's own name.
+// NewProjectDomain names a Project: the chosen name trimmed (blank is refused), else the folder's own name. The name
+// is one folder of the Worktree Home, so a name holding a path separator, or "." or "..", is refused.
 func NewProjectDomain(projectID, rootPath string, chosenName *string) (ProjectDomain, error) {
-	if chosenName == nil {
-		return ProjectDomain{ProjectID: projectID, Name: filepath.Base(rootPath), RootPath: rootPath}, nil
+	name := filepath.Base(rootPath)
+	if chosenName != nil {
+		name = strings.TrimSpace(*chosenName)
+		if name == "" {
+			return ProjectDomain{}, ErrProjectNameBlank
+		}
 	}
-	name := strings.TrimSpace(*chosenName)
-	if name == "" {
-		return ProjectDomain{}, ErrProjectNameBlank
+	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return ProjectDomain{}, ErrProjectNameNotAFolderName
 	}
 	return ProjectDomain{ProjectID: projectID, Name: name, RootPath: rootPath}, nil
 }

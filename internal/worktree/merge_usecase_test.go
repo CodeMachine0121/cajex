@@ -29,6 +29,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 	}
 	removalSucceeds := func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 		proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
+		proxy.On("RemoveEmptyFolders", mock.Anything, mock.Anything).Return().Maybe()
 		proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/coder-1").Return(nil)
 		repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
 		repository.On("Delete", mock.Anything, "wt-1").Return(nil)
@@ -344,6 +345,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 				proxy.On("CommitTree", mock.Anything, commitDto("m")).Return(longCommit, nil)
 				proxy.On("UpdateBranch", mock.Anything, "/repo", "main", longCommit, "tip-commit").Return(nil)
 				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(errBoom)
+				proxy.On("RemoveEmptyFolders", mock.Anything, mock.Anything).Return().Maybe()
 			},
 			expected:       MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: "main", MergedCommitID: longCommit},
 			expectedError:  ErrMergedButNotRemoved,

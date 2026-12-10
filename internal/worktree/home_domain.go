@@ -15,8 +15,18 @@ func NewWorktreeHomeDomain(home string) WorktreeHomeDomain {
 	return WorktreeHomeDomain{home: filepath.Clean(home)}
 }
 
-// Folder is the Worktree Home itself.
-func (h WorktreeHomeDomain) Folder() string { return h.home }
+// FoldersAbove lists the folders between a worktree's folder and the home, deepest first: the folders a removed
+// worktree may leave empty (a branch "feature/login" leaves "feature"). A folder outside the home lists nothing.
+func (h WorktreeHomeDomain) FoldersAbove(checkoutPath string) []string {
+	folders := []string{}
+	if !strings.HasPrefix(filepath.Clean(checkoutPath), h.home+string(filepath.Separator)) {
+		return folders
+	}
+	for folder := filepath.Dir(filepath.Clean(checkoutPath)); folder != h.home; folder = filepath.Dir(folder) {
+		folders = append(folders, folder)
+	}
+	return folders
+}
 
 // CheckoutPath is where a worktree of the Project's repository on the branch is kept:
 // <home>/<project>/<repository place>/<branch> (place "." adds nothing). A result that does not lie inside the

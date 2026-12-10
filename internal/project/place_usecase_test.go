@@ -105,6 +105,23 @@ func TestProjectUseCase_Repositories(t *testing.T) {
 	})
 }
 
+// workspaceRepositories arms the Project "workspace" (not a repository) holding backend, frontend and services/api.
+func workspaceRepositories(f useCaseFixture) {
+	f.proxy.On("TopLevel", mock.Anything, "/home/workspace").Return("", ErrNotARepository)
+	f.proxy.On("FindRepositories", mock.Anything, NewRepositorySearchVo("/home/workspace", worktreeHome)).
+		Return([]string{"/home/workspace/backend", "/home/workspace/frontend", "/home/workspace/services/api"}, nil)
+}
+
+// resolvesIn arms a place that resolves to itself and lies in the repository top ("" for none).
+func resolvesIn(f useCaseFixture, place, top string) {
+	f.proxy.On("ResolveFolder", mock.Anything, place).Return(place, nil)
+	if top == "" {
+		f.proxy.On("TopLevel", mock.Anything, place).Return("", ErrNotARepository)
+		return
+	}
+	f.proxy.On("TopLevel", mock.Anything, place).Return(top, nil)
+}
+
 func TestProjectUseCase_Locate(t *testing.T) {
 	boom := errors.New("git failed")
 	tests := []struct {
@@ -117,20 +134,18 @@ func TestProjectUseCase_Locate(t *testing.T) {
 		expectedText string
 	}{
 		{
-			name: "no place named is where the asker works", record: workspaceRecord,
-			dto: LocatePlaceDto{From: "/home/workspace/backend"},
+			name: "no place named is where the asker works", record: workspaceRecord, dto: LocatePlaceDto{From: "/home/workspace/backend"},
 			setup: func(f useCaseFixture) {
-				f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace/backend").Return("/home/workspace/backend", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/home/workspace/backend").Return("/home/workspace/backend", nil)
+				resolvesIn(f, "/home/workspace/backend", "/home/workspace/backend")
+				workspaceRepositories(f)
 			},
 			expected: ProjectPlaceDto{RepositoryFolder: "/home/workspace/backend", RepositoryPlace: "backend", SubFolder: "."},
 		},
 		{
-			name: "a relative place is taken from the Project Folder", record: workspaceRecord,
-			dto: LocatePlaceDto{Place: "frontend", From: "/home/workspace/backend"},
+			name: "a relative place is taken from the Project Folder", record: workspaceRecord, dto: LocatePlaceDto{Place: "frontend", From: "/home/workspace/backend"},
 			setup: func(f useCaseFixture) {
-				f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace/frontend").Return("/home/workspace/frontend", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/home/workspace/frontend").Return("/home/workspace/frontend", nil)
+				resolvesIn(f, "/home/workspace/frontend", "/home/workspace/frontend")
+				workspaceRepositories(f)
 			},
 			expected: ProjectPlaceDto{RepositoryFolder: "/home/workspace/frontend", RepositoryPlace: "frontend", SubFolder: "."},
 		},
@@ -138,28 +153,35 @@ func TestProjectUseCase_Locate(t *testing.T) {
 			name: "a folder inside a repository names the whole repository and the folder inside it", record: workspaceRecord,
 			dto: LocatePlaceDto{Place: "backend/src", From: "/home/workspace"},
 			setup: func(f useCaseFixture) {
-				f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace/backend/src").Return("/home/workspace/backend/src", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/home/workspace/backend/src").Return("/home/workspace/backend", nil)
+				resolvesIn(f, "/home/workspace/backend/src", "/home/workspace/backend")
+				workspaceRepositories(f)
 			},
 			expected: ProjectPlaceDto{RepositoryFolder: "/home/workspace/backend", RepositoryPlace: "backend", SubFolder: "src"},
 		},
 		{
-			name: "an absolute place inside the Project is accepted", record: workspaceRecord,
-			dto: LocatePlaceDto{Place: "/home/workspace/services/api"},
+			name: "an absolute place inside the Project is accepted", record: workspaceRecord, dto: LocatePlaceDto{Place: "/home/workspace/services/api"},
 			setup: func(f useCaseFixture) {
-				f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace/services/api").Return("/home/workspace/services/api", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/home/workspace/services/api").Return("/home/workspace/services/api", nil)
+				resolvesIn(f, "/home/workspace/services/api", "/home/workspace/services/api")
+				workspaceRepositories(f)
 			},
 			expected: ProjectPlaceDto{RepositoryFolder: "/home/workspace/services/api", RepositoryPlace: "services/api", SubFolder: "."},
 		},
 		{
-			name: "a Project Folder inside a repository puts the repository at its own place", record: srcRecord,
-			dto: LocatePlaceDto{Place: "api"},
+			name: "a Project Folder inside a repository puts the repository at its own place", record: srcRecord, dto: LocatePlaceDto{Place: "api"},
 			setup: func(f useCaseFixture) {
-				f.proxy.On("ResolveFolder", mock.Anything, "/work/shop/src/api").Return("/work/shop/src/api", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/work/shop/src/api").Return("/work/shop", nil)
+				resolvesIn(f, "/work/shop/src/api", "/work/shop")
+				f.proxy.On("TopLevel", mock.Anything, "/work/shop/src").Return("/work/shop", nil)
 			},
 			expected: ProjectPlaceDto{RepositoryFolder: "/work/shop", RepositoryPlace: ".", SubFolder: "src/api"},
+		},
+		{
+			name: "a repository the Project does not list (nested, dependency, hidden or a worktree) is refused", record: workspaceRecord,
+			dto: LocatePlaceDto{Place: "backend/vendor/lib"},
+			setup: func(f useCaseFixture) {
+				resolvesIn(f, "/home/workspace/backend/vendor/lib", "/home/workspace/backend/vendor/lib")
+				workspaceRepositories(f)
+			},
+			expectedErr: ErrPlaceNotInRepository,
 		},
 		{
 			name: "a place outside the Project is refused", record: workspaceRecord, dto: LocatePlaceDto{Place: "/home/elsewhere"},
@@ -202,29 +224,25 @@ func TestProjectUseCase_Locate(t *testing.T) {
 			setup: func(useCaseFixture) {}, expectedErr: ErrPlaceNotInRepository,
 		},
 		{
-			name: "a place in no repository of a Project with repositories asks to name one", record: workspaceRecord,
-			dto: LocatePlaceDto{From: "/home/workspace"},
+			name: "a place in no repository of a Project with repositories asks to name one", record: workspaceRecord, dto: LocatePlaceDto{From: "/home/workspace"},
 			setup: func(f useCaseFixture) {
 				f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace").Return("/home/workspace", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/home/workspace").Return("", ErrNotARepository)
-				f.proxy.On("FindRepositories", mock.Anything, mock.Anything).Return([]string{"/home/workspace/backend"}, nil)
+				workspaceRepositories(f)
 			},
 			expectedErr: ErrPlaceNotInRepository, expectedText: "this place is not in a repository; name one",
 		},
 		{
 			name: "a Project with no repository has no place to cut from", record: notesRecord, dto: LocatePlaceDto{From: "/home/notes"},
 			setup: func(f useCaseFixture) {
-				f.proxy.On("ResolveFolder", mock.Anything, "/home/notes").Return("/home/notes", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/home/notes").Return("", ErrNotARepository)
+				resolvesIn(f, "/home/notes", "")
 				f.proxy.On("FindRepositories", mock.Anything, mock.Anything).Return([]string{}, nil)
 			},
 			expectedErr: ErrProjectHasNoRepository, expectedText: "this Project has no repository",
 		},
 		{
-			name: "a failing search while refusing passes through", record: notesRecord, dto: LocatePlaceDto{From: "/home/notes"},
+			name: "a failing search passes through", record: notesRecord, dto: LocatePlaceDto{From: "/home/notes"},
 			setup: func(f useCaseFixture) {
-				f.proxy.On("ResolveFolder", mock.Anything, "/home/notes").Return("/home/notes", nil)
-				f.proxy.On("TopLevel", mock.Anything, "/home/notes").Return("", ErrNotARepository)
+				resolvesIn(f, "/home/notes", "")
 				f.proxy.On("FindRepositories", mock.Anything, mock.Anything).Return(nil, boom)
 			},
 			expectedErr: boom,
@@ -271,6 +289,44 @@ func TestProjectUseCase_Locate(t *testing.T) {
 	})
 }
 
+func TestProjectUseCase_RepositoryPlaces(t *testing.T) {
+	t.Run("each folder in a repository gets its place, the others none", func(t *testing.T) {
+		f := newFixture()
+		withProject(f, workspaceRecord)
+		workspaceRepositories(f)
+		f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace/backend/src").Return("/home/workspace/backend/src", nil)
+		f.proxy.On("ResolveFolder", mock.Anything, "/link/to/frontend").Return("/home/workspace/frontend", nil)
+		f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace").Return("/home/workspace", nil)
+		f.proxy.On("ResolveFolder", mock.Anything, "/home/workspace/backend-old").Return("/home/workspace/backend-old", nil)
+		f.proxy.On("ResolveFolder", mock.Anything, "/gone").Return("", ErrFolderMissing)
+
+		places, err := f.useCase.RepositoryPlaces(context.Background(), "id-workspace",
+			[]string{"/home/workspace/backend/src", "/link/to/frontend", "/home/workspace", "/home/workspace/backend-old", "/gone"})
+
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"/home/workspace/backend/src": "backend", "/link/to/frontend": "frontend"}, places)
+		f.proxy.AssertNumberOfCalls(t, "FindRepositories", 1)
+	})
+	t.Run("an unknown Project is not found", func(t *testing.T) {
+		f := newFixture()
+		f.repository.On("FindByID", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+		f.repository.On("FindByName", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+
+		_, err := f.useCase.RepositoryPlaces(context.Background(), "ghost", nil)
+
+		assert.ErrorIs(t, err, ErrProjectNotFound)
+	})
+	t.Run("a failing search passes through", func(t *testing.T) {
+		f := newFixture()
+		withProject(f, workspaceRecord)
+		f.proxy.On("TopLevel", mock.Anything, "/home/workspace").Return("", errors.New("git failed"))
+
+		_, err := f.useCase.RepositoryPlaces(context.Background(), "id-workspace", []string{"/home/workspace"})
+
+		assert.Error(t, err)
+	})
+}
+
 func TestProjectUseCase_ContainingProject(t *testing.T) {
 	boom := errors.New("store down")
 	tests := []struct {
@@ -295,6 +351,26 @@ func TestProjectUseCase_ContainingProject(t *testing.T) {
 				f.repository.On("List", mock.Anything).Return([]Project{*notesRecord, *workspaceRecord}, nil)
 			},
 			expectedID: "id-notes",
+		},
+		{
+			name: "of Projects nested before Folder Projects, the innermost holds the folder", folder: "/w/shop/lib/src",
+			setup: func(f useCaseFixture) {
+				f.proxy.On("ResolveFolder", mock.Anything, "/w/shop/lib/src").Return("/w/shop/lib/src", nil)
+				f.repository.On("List", mock.Anything).Return([]Project{
+					{ProjectID: "id-lib", Name: "lib", RootPath: "/w/shop/lib"}, {ProjectID: "id-shop", Name: "shop", RootPath: "/w/shop"},
+				}, nil)
+			},
+			expectedID: "id-lib",
+		},
+		{
+			name: "the innermost wins whatever the listing order", folder: "/w/shop/lib",
+			setup: func(f useCaseFixture) {
+				f.proxy.On("ResolveFolder", mock.Anything, "/w/shop/lib").Return("/w/shop/lib", nil)
+				f.repository.On("List", mock.Anything).Return([]Project{
+					{ProjectID: "id-shop", Name: "shop", RootPath: "/w/shop"}, {ProjectID: "id-lib", Name: "lib", RootPath: "/w/shop/lib"},
+				}, nil)
+			},
+			expectedID: "id-lib",
 		},
 		{
 			name: "a folder in no Project is not found", folder: "/home/workspace-v2",
