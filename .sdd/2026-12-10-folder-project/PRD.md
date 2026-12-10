@@ -83,6 +83,18 @@ Scenario: A folder that does not exist cannot be registered
   When the Developer registers "~/missing", which does not exist
   Then the registration is refused with "folder does not exist"
   And no Project exists
+
+Scenario Outline: A Project name that cannot name a folder is refused
+  When the Developer registers "~/workspace" with the name "<name>"
+  Then the registration is refused with "project name must be usable as a folder name"
+  And no Project exists
+
+  Examples:
+    | name    |
+    | api/web |
+    | api\web |
+    | .       |
+    | ..      |
 ```
 
 ### US-02 — Projects' folders never contain one another [P0]
@@ -465,6 +477,8 @@ Scenario: Removing a Project leaves its worktrees
      over; branch only on the remote → make a local branch following it; branch in use → refuse.
   5. The worktree is kept in the Worktree Home as `<Project>/<Repository Place>/<branch>`.
 - **Core Business Rules:**
+  - **Display Name:** names the Project's folder in the Worktree Home, so it may not hold `/` or `\` and may not be
+    `.` or `..`; such a name (chosen, or taken from the folder) is refused.
   - **Project Folder:** any existing folder, kept as chosen; unique; no Project Folder contains another (by folder
     boundaries, after following links).
   - **Project Repositories:** the Project Folder itself when it is (or lies inside) a repository, plus every repository
@@ -511,6 +525,7 @@ Scenario: Removing a Project leaves its worktrees
 
 - **Performance:** finding a Project's repositories must not make the screens stall: target ≤ 1 s for a Project Folder
   with 10,000 folders outside the skipped ones; screens refresh with the last known list while a search runs.
+  Measured during review on the author's machine: 0.15–0.21 s for 10,000 searched folders.
 - **Security:**
   - Registering a Project and choosing the Worktree Home stay Developer Only.
   - An agent can name only places inside its own Project, after following links; nothing is created outside the
