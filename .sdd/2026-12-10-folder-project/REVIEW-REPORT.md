@@ -236,3 +236,17 @@ None. Important: 0. Nit: 0. Pre-existing open: 0.
   - Suggested fix (product side, plus a test): after the shell ends, or on Kill, signal the remaining session members as HangUp already does. A unit or pty test would pin it: a job forked after the hang-up, or one that missed it, is gone once `Close` returns.
 
 **Verdict: FAIL** (Important 0, Nit 0, Pre-existing 1 open: P2; the owner's rule is zero debt, so the lead decides whether it is fixed in this pull request or in an immediate follow-up).
+
+## Round 9 — FAIL
+
+- Reviewed: `git diff 00147cc..8b9f07d` (fix `a4010b2`, docs `8b9f07d`) by a Sonnet sub-session; review-agent found I1 independently and verified every item.
+- Sound: the macOS root cause is real and fixed (`kern.proc.session` lists nothing; now `kern.proc.all` + `getsid`, as Linux does through `/proc`); only shells are hung up (agents untouched); no lock is held while signalling; mocks only call `m.Called`; the real-pty test cleans up every process it starts.
+
+| # | Grade | Where | Finding and failing scenario | Fix |
+|---|---|---|---|---|
+| I1 | Important | `internal/shell/usecase.go:416-418`, `internal/infrastructure/pty/process_proxy.go:142-148`, `internal/infrastructure/pty/session_members_*.go` | `HangUpSession` runs on every `Close` path, including a tab whose shell ended long ago (`exited`). Its session id is the old shell pid. Once that session is empty, the pid is free again; a new Terminal or agent (both start with `Setsid`) can get it and lead a new session with the same id. Scenario: the Developer types `exit` in Terminal A and leaves the tab; later Terminal B's shell (or an agent) gets that pid; closing tab A SIGHUPs every process of B's session, and B's shell and jobs end, or the agent ends. The test `usecase_test.go:276` asserts this hang-up for an already-ended shell. | Sweep once, in the shell's waiter right after it ended, not at `Close` of an exited tab. Also skip the sweep when a live process has pid == session id (only a reused session can have a live leader after the shell ended). Change the test to assert the opposite: no hang-up for a tab that was already exited. Update UL-MAP, tech-stack and progress wording. |
+| N16 | Nit | `internal/shell/usecase.go:432-436` | When the shell is still alive `drainWindow*3` after Kill, the deferred `HangUpSession` runs before it ended, against the "after the shell ended" contract. Scenario: an unkillable (D-state) shell; the sweep runs early and misses jobs started later. | Moving the sweep into the waiter (I1) removes this. |
+| N17 | Nit | `internal/infrastructure/pty/session_members_darwin.go:12-18`, `session_members_test.go:20-22` | `kern.proc.all` lists pid 0, and `unix.Getsid(0)` answers the caller's own session. So `sessionMembers(<own session>)` contains 0, and `Kill(0, SIGHUP)` would signal the caller's own group. It is unreachable for a shell session today, but the test's `Contains(os.Getpid())` can be met by the same phantom. | Skip pid <= 0, and assert 0 is never a member. |
+| N18 | Nit | `internal/infrastructure/pty/session_members_test.go:23-28` | The loop only checks members `getsid` still answers for, so a lookup that returned unrelated pids that have since exited would pass. Scenario: a regression to "every pid" passes whenever the extra pids are gone. | Start a child in a new session (`Setsid`) and assert its pid is a member of that session and not of the test's session. |
+
+**Verdict: FAIL** (Important 1, Nit 3; I1 is a Project and Terminal isolation defect introduced by this round's fix).
