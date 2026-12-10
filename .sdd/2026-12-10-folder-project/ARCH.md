@@ -81,10 +81,10 @@ GORM + SQLite (Code First) · git CLI behind Proxies · Bubble Tea TUI as a Daem
 | `worktree.WorktreeDomain` | branch from owner slug | constructed from a resolved branch + origin; + `ProjectID()`, `RepositoryPlace()`, `OwnsBranch()` (origin ≠ `taken_over`). |
 | `WorktreeUseCase.removeLocked` (Remove, merge `--remove`, Clean-up forget) | deletes folder, branch, record | `DeleteBranch` only when `OwnsBranch()`. |
 | `WorktreeUseCase.List` / new `ListByProject(ctx, projectID)` | by repository path | `ListByProject` for orchestrator, shell, change, TUI; `List(repositoryPath)` kept for the CLI. |
-| `WorktreeUseCase.CollectGarbage` | repositories = records + project roots | records + every Project's `Repositories`. The step that reclaimed unowned `cajex/` branches is **removed** (review N1, owner decision 2026-12-10): `removeLocked` deletes a Started Branch before its record and keeps the record when that fails, so the next round retries; the step only caught leftovers of versions before #23/#27 and could delete a Taken-over Branch under `cajex/`. |
+| `WorktreeUseCase.CollectGarbage` | repositories = records + project roots | the repositories that hold recorded worktrees only (with nothing left to reclaim, visiting a Project's other repositories would only walk folders). The step that reclaimed unowned `cajex/` branches is **removed** (review N1, owner decision 2026-12-10): `removeLocked` deletes a Started Branch before its record and keeps the record when that fails, so the next round retries; the step only caught leftovers of versions before #23/#27 and could delete a Taken-over Branch under `cajex/`. |
 | `worktree.IWorktreeProxy` | git touches | + `IsValidBranchName`, `RemoteBranch(ctx, repo, branch) (ref string, found bool, err)` (unique remote ref, `refs/remotes/*/<branch>`); `AddWorktreeDto` gains `Mode` (`start` from base / `checkout` existing / `track` remote ref). `ReadExcludeList` / `WriteExcludeList` and `ExcludeListDomain` are removed. |
 | `worktree.IWorktreeRepository` | CRUD | + `ListByProject`, `UpdateProject(id, projectID, place)`. |
-| `worktree.IProjectLister` | `List` | + `Repositories(ctx, ref)`, `ContainingProject(ctx, folder)` (CLI create). |
+| `worktree.IProjectLister` | `List` | + `ContainingProject(ctx, folder)` (CLI create); Clean-up no longer needs `Repositories`. |
 | `worktree` delivery `CreateWorktree` | repository path + owner | `repository_path` is now any place: `ContainingProject` → `Locate` → `Create`; refuses `ErrNotInProject` "folder is not inside a Project". `ListWorktrees` accepts `project` (preferred) or `repository_path`. |
 | `orchestrator.SpawnPlanDomain` | name, role, task, workspace, base, share, model | + `place`, `branch`; both only with `new_worktree` (`ErrPlaceUnexpected`, `ErrBranchUnexpected`), like `base_branch`. |
 | `orchestrator.OrchestratorUseCase.SpawnAgent` | `Create(project.RootPath, callerBranch)` | `Locate({ProjectID, Place, From: caller.WorkingDirectory})` → base default = caller's linked branch **only when the caller's worktree is of the same repository**, else empty (target's current branch) → `Create` → working directory = checkout + `SubFolder`. Project-folder workspace unchanged (`RootPath`). Shared-worktree lookup by `ListByProject`. |
@@ -151,7 +151,6 @@ flowchart TD
     Shell -->|ListByProject| Wt
     Change[ChangeUseCase] -->|ProjectID match| Wt
     GC[WorktreeGarbageCollectionJob] --> Wt
-    Wt -->|Repositories| Proj
     TUI[tui/window] -->|ListProjectRepositories, ListWorktrees project| Proj
 ```
 
