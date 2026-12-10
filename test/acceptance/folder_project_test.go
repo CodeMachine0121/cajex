@@ -247,6 +247,18 @@ func TestFolderProject_RegisterAnyFolder(t *testing.T) {
 		assert.Equal(t, ".", repositories[0].GetPlace())
 		assert.Equal(t, shop, repositories[0].GetFolder())
 	})
+	t.Run("A Project name that cannot name a folder is refused", func(t *testing.T) {
+		for _, name := range []string{"api/web", `api\web`, ".", ".."} {
+			t.Run(name, func(t *testing.T) {
+				rig := newFolderRig(t)
+
+				_, err := registerProject(t, rig.projects, newWorkspace(t), strPtr(name))
+
+				requireRefusal(t, err, connect.CodeInvalidArgument, "project name must be usable as a folder name")
+				assert.Empty(t, listProjects(t, rig.projects))
+			})
+		}
+	})
 	t.Run("A folder that does not exist cannot be registered", func(t *testing.T) {
 		rig := newFolderRig(t)
 
@@ -1057,13 +1069,6 @@ func TestFolderProject_ReviewFollowUps(t *testing.T) {
 
 		refusedWith(t, err, "this place is not in a repository; name one")
 		assert.Len(t, worktreeFolders(t, nested), 1)
-	})
-	t.Run("A Project name must be usable as a folder name", func(t *testing.T) {
-		rig := newFolderRig(t)
-
-		_, err := registerProject(t, rig.projects, newWorkspace(t), strPtr("../x"))
-
-		refusedWith(t, err, "project name must be usable as a folder name")
 	})
 	t.Run("A Project registered again adopts the worktrees it holds", func(t *testing.T) {
 		rig := newFolderRig(t)
