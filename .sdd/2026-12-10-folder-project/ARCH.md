@@ -81,7 +81,7 @@ GORM + SQLite (Code First) · git CLI behind Proxies · Bubble Tea TUI as a Daem
 | `worktree.WorktreeDomain` | branch from owner slug | constructed from a resolved branch + origin; + `ProjectID()`, `RepositoryPlace()`, `OwnsBranch()` (origin ≠ `taken_over`). |
 | `WorktreeUseCase.removeLocked` (Remove, merge `--remove`, Clean-up forget) | deletes folder, branch, record | `DeleteBranch` only when `OwnsBranch()`. |
 | `WorktreeUseCase.List` / new `ListByProject(ctx, projectID)` | by repository path | `ListByProject` for orchestrator, shell, change, TUI; `List(repositoryPath)` kept for the CLI. |
-| `WorktreeUseCase.CollectGarbage` | repositories = records + project roots | records + every Project's `Repositories`; the reclaim of unowned `cajex/` branches skips every branch remembered as taken over (owner decision 2026-12-10, review N1): removing or forgetting a worktree on a Taken-over Branch remembers that branch for its repository until the branch no longer exists. |
+| `WorktreeUseCase.CollectGarbage` | repositories = records + project roots | records + every Project's `Repositories`. The step that reclaimed unowned `cajex/` branches is **removed** (review N1, owner decision 2026-12-10): `removeLocked` deletes a Started Branch before its record and keeps the record when that fails, so the next round retries; the step only caught leftovers of versions before #23/#27 and could delete a Taken-over Branch under `cajex/`. |
 | `worktree.IWorktreeProxy` | git touches | + `IsValidBranchName`, `RemoteBranch(ctx, repo, branch) (ref string, found bool, err)` (unique remote ref, `refs/remotes/*/<branch>`); `AddWorktreeDto` gains `Mode` (`start` from base / `checkout` existing / `track` remote ref). `ReadExcludeList` / `WriteExcludeList` and `ExcludeListDomain` are removed. |
 | `worktree.IWorktreeRepository` | CRUD | + `ListByProject`, `UpdateProject(id, projectID, place)`. |
 | `worktree.IProjectLister` | `List` | + `Repositories(ctx, ref)`, `ContainingProject(ctx, folder)` (CLI create). |
@@ -258,8 +258,9 @@ snapshot; their data (repository per agent and worktree, repositories list) is a
 - **Risks / trade-offs:**
   - Legacy branch origin is inferred (`""` = started). True for every record the old code wrote (it refused existing
     branches); records made after this change always store an explicit origin.
-  - ~~A taken-over `cajex/` branch may be reclaimed~~ — rejected by the owner (review N1): a Taken-over Branch is never
-    deleted, so Cajex remembers it past its worktree's removal and Clean-up's reclaim skips it.
+  - ~~A taken-over `cajex/` branch may be reclaimed~~ — rejected (review N1): Clean-up no longer reclaims unowned
+    branches at all, so a Taken-over Branch is never deleted. Cost: `cajex/` branches left behind by versions before
+    #23/#27 stay until the Developer deletes them.
   - Worktrees outside the repository break relative paths to neighbouring repositories and hide guidance placed above
     the repositories (accepted in the BRIEF).
   - The Developer can no longer cut a worktree in a repository that belongs to no Project (the home path needs a
