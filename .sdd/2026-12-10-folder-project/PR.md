@@ -67,7 +67,7 @@ Run now on `2a1d6ed`, whose code and tests are those of `6cf4889` (the commits a
   gap: on macOS `kern.proc.session` listed no process, so a Terminal's hang-up never reached its jobs
   (`7997f99`, `a4010b2`, `22332ee`). Checked with `GOMAXPROCS=2 go test -race -count=200` on `internal/shell`,
   `internal/infrastructure/pty` and `internal/agent`, `-race -count=20 ./...`, and under hogged CPUs: ok.
-- Independent review: 10 rounds by a Sonnet sub-session (author on Opus). Important found 1 (I1, round 9: the first
+- Independent review: 11 rounds by a Sonnet sub-session (author on Opus); round 11 re-checked this description. Important found 1 (I1, round 9: the first
   session-hang-up fix could signal a reused session id when a long-dead tab was closed), fixed in round 10; every Nit
   (N1–N18) and the pre-existing P1 and P2 fixed. Round 3 passed the feature on `215effc`; round 10 passed `6cf4889`.
 
