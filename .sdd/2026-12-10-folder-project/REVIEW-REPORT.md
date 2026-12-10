@@ -250,3 +250,16 @@ None. Important: 0. Nit: 0. Pre-existing open: 0.
 | N18 | Nit | `internal/infrastructure/pty/session_members_test.go:23-28` | The loop only checks members `getsid` still answers for, so a lookup that returned unrelated pids that have since exited would pass. Scenario: a regression to "every pid" passes whenever the extra pids are gone. | Start a child in a new session (`Setsid`) and assert its pid is a member of that session and not of the test's session. |
 
 **Verdict: FAIL** (Important 1, Nit 3; I1 is a Project and Terminal isolation defect introduced by this round's fix).
+
+## Round 10 — PASS
+
+- Reviewed: `git diff 7655445..6cf4889` (fix `22332ee`, docs `6cf4889`) by a Sonnet sub-session and by review-agent.
+- I1 closed: `Close` hangs nothing up any more. The sweep runs once, in the shell's waiter right after `Wait` returns (`internal/shell/usecase.go:341-344`). By then the shell is reaped (`process_proxy.go:77-82`), so no zombie of it is listed. `HangUpSession` sends nothing while a process leads the session (`process_proxy.go:149-152`): a new session that reused the number has a leader with pid == session id, so it is left alone. The only caller is the shell waiter; agents never call it. The exited-tab test asserts `Close` adds no hang-up, and `TestRunningProcess_HangUpSession_LeavesALedSessionAlone` pins the leader rule.
+- P2 still fixed: a job that missed the first hang-up ends after the sweep, and a nohup job survives (real pty).
+- N16 closed: the sweep follows the shell's real end on every path, the forced kill included.
+- N17 closed: pid <= 0 is skipped on macOS and Linux and asserted.
+- N18 closed: `TestSessionMembers` starts a `Setsid` child, asserts its session is exactly `[child]` and that the child is not in the test's session; `t.Cleanup` kills it.
+- Docs (UL-MAP "Close a terminal", tech-stack "Terminal hang-up", progress) match.
+- Gate by review-agent on `6cf4889`: build, vet, lint 0, `go test ./...` ok; `GOMAXPROCS=2 go test -race -count=50` of the pty hang-up/session tests and of `internal/shell` ok; `go test -count=1 -tags acceptance ./test/acceptance/...` ok (259 s, not cached); no stray process left.
+
+**Verdict: PASS** (no Important, no Nit, no Pre-existing open; contract 73/73 conform).
