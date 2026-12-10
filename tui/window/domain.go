@@ -68,7 +68,7 @@ func (w *WindowDomain) Apply(snapshot WindowSnapshotDto) {
 	}
 	if project, _ := w.CurrentProject(); snapshot.ProjectID != project.ProjectID {
 		w.snapshot.Worktrees = nil
-		w.snapshot.Repositories = nil
+		w.snapshot.Repositories, w.snapshot.RepositoriesKnown = nil, false
 	}
 }
 
@@ -107,7 +107,7 @@ func (w *WindowDomain) SetCurrentProject(projectID string) {
 		if project.ProjectID == projectID {
 			w.currentProjectID = projectID
 			w.snapshot.Worktrees = nil
-			w.snapshot.Repositories = nil
+			w.snapshot.Repositories, w.snapshot.RepositoriesKnown = nil, false
 			return
 		}
 	}
@@ -169,6 +169,13 @@ func (w *WindowDomain) Worktrees() []WorktreeDto { return w.snapshot.Worktrees }
 
 // Repositories lists the current project's repositories, ordered by place.
 func (w *WindowDomain) Repositories() []RepositoryDto { return w.snapshot.Repositories }
+
+// WorksInNoRepository reports whether the folder is known to be in none of the current project's repositories; false
+// while the repositories are not known yet.
+func (w *WindowDomain) WorksInNoRepository(folder string) bool {
+	_, found := w.RepositoryOf(folder)
+	return w.snapshot.RepositoriesKnown && !found
+}
 
 // RepositoryOf is the place of the repository holding the folder: the repository whose folder is the folder or holds
 // it. found is false for a folder in no repository of the current project.

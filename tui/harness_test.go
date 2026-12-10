@@ -201,6 +201,6 @@ func exitedAgent(id string, code int, exitedAt int64) window.AgentDto {
 func alphaWith(agents ...window.AgentDto) window.WindowSnapshotDto {
 	return window.WindowSnapshotDto{
 		ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: agents,
-		Repositories: []window.RepositoryDto{{Place: ".", Folder: "/alpha"}},
+		Repositories: []window.RepositoryDto{{Place: ".", Folder: "/alpha"}}, RepositoriesKnown: true,
 	}
 }

@@ -126,30 +126,31 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 			OwnerName: listed.GetOwnerName(), BaseBranch: listed.GetBaseBranch(), RepositoryPlace: listed.GetRepositoryPlace(),
 		})
 	}
-	repositories, err := p.projectRepositories(ctx, projectID)
+	repositories, known, err := p.projectRepositories(ctx, projectID)
 	if errors.Is(err, rpcerror.ErrUnreachable) {
 		return window.WindowSnapshotDto{}, err
 	}
-	snapshot.Repositories = repositories
+	snapshot.Repositories, snapshot.RepositoriesKnown = repositories, known
 	return snapshot, nil
 }
 
-// projectRepositories is the project's repositories: the last ones found while they are fresh, else a new search. A
-// search that fails keeps showing the last ones found for the project.
-func (p *DaemonProxy) projectRepositories(ctx context.Context, projectID string) ([]window.RepositoryDto, error) {
+// projectRepositories is the project's repositories and whether they are known: the last ones found while they are
+// fresh, else a new search. A search that fails keeps showing the last ones found for the project.
+func (p *DaemonProxy) projectRepositories(ctx context.Context, projectID string) ([]window.RepositoryDto, bool, error) {
 	p.repositoriesMutex.Lock()
 	memo := p.repositories
 	p.repositoriesMutex.Unlock()
 	now := p.clock()
 	if memo.projectID == projectID && now.Sub(memo.foundAt) < repositoriesLifetime {
-		return memo.repositories, nil
+		return memo.repositories, true, nil
 	}
 	listed, err := p.projects.ListProjectRepositories(ctx, connect.NewRequest(&projectv1.ListProjectRepositoriesRequest{Project: projectID}))
 	if err != nil {
-		if memo.projectID == projectID {
-			return memo.repositories, rpcerror.FromClient(err)
+		known := memo.projectID == projectID
+		if !known {
+			return nil, false, rpcerror.FromClient(err)
 		}
-		return nil, rpcerror.FromClient(err)
+		return memo.repositories, true, rpcerror.FromClient(err)
 	}
 	repositories := make([]window.RepositoryDto, 0, len(listed.Msg.GetRepositories()))
 	for _, repository := range listed.Msg.GetRepositories() {
@@ -158,7 +159,7 @@ func (p *DaemonProxy) projectRepositories(ctx context.Context, projectID string)
 	p.repositoriesMutex.Lock()
 	p.repositories = repositoriesMemoVo{projectID: projectID, foundAt: now, repositories: repositories}
 	p.repositoriesMutex.Unlock()
-	return repositories, nil
+	return repositories, true, nil
 }
 
 func (p *DaemonProxy) RegisterProject(ctx context.Context, request window.RegisterProjectDto) error {

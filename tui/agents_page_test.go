@@ -978,6 +978,16 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		assert.Contains(t, h.bottomLine(), "this agent works in no repository")
 		assert.Contains(t, h.screen(), "● r RUN")
 	})
+	t.Run("While the repositories are not known yet, review says the agent has no worktree", func(t *testing.T) {
+		h := newHarness(t)
+		snapshot := alphaWith(liveAgent("r", "", 1))
+		snapshot.Repositories, snapshot.RepositoriesKnown = nil, false
+		h.show(snapshot)
+
+		h.press("d")
+
+		assert.Contains(t, h.bottomLine(), "r has no worktree to review")
+	})
 	t.Run("An Agent Tile names its Project Repository before its branch", func(t *testing.T) {
 		h := newHarness(t)
 		worker := liveAgent("ui-dev", "r", 2)

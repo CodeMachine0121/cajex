@@ -127,6 +127,8 @@ type WindowSnapshotDto struct {
 	Worktrees []WorktreeDto
 	// Repositories are the project's repositories, ordered by place; the Daemon searches for them on a slow cadence.
 	Repositories []RepositoryDto
+	// RepositoriesKnown is false until a search for the project's repositories has answered.
+	RepositoriesKnown bool
 	// FrozenProjectIDs are the projects that are frozen right now.
 	FrozenProjectIDs []string
 	// Warnings are the projects whose agents hit the message rate limit.

@@ -189,6 +189,18 @@ func TestWindowDomain_TileTitle_Repositories(t *testing.T) {
 
 		assert.Empty(t, window.Repositories())
 	})
+	t.Run("a folder is in no repository only once the repositories are known", func(t *testing.T) {
+		window := NewWindowDomain()
+		window.Apply(WindowSnapshotDto{Projects: snapshot.Projects, ProjectID: "p1"})
+		assert.False(t, window.WorksInNoRepository("/home/workspace"), "not known yet")
+
+		known := snapshot
+		known.RepositoriesKnown = true
+		window.Apply(known)
+
+		assert.True(t, window.WorksInNoRepository("/home/workspace"))
+		assert.False(t, window.WorksInNoRepository("/home/workspace/backend"))
+	})
 	t.Run("switching projects forgets the repositories", func(t *testing.T) {
 		window := NewWindowDomain()
 		window.Apply(WindowSnapshotDto{Projects: append(snapshot.Projects, ProjectDto{ProjectID: "p2"}), ProjectID: "p1", Repositories: snapshot.Repositories})

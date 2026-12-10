@@ -263,6 +263,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			assert.Equal(t, []string{"", "", "b"}, []string{snapshot.Agents[0].ParentAgentID, snapshot.Agents[1].ParentAgentID, snapshot.Agents[2].ParentAgentID})
 			assert.Equal(t, tt.expectedWts, snapshot.Worktrees)
 			assert.Equal(t, tt.expectedRepos, snapshot.Repositories)
+			assert.Equal(t, tt.expectedRepos != nil, snapshot.RepositoriesKnown)
 		})
 	}
 }
