@@ -819,6 +819,39 @@ func TestFolderProject_OnlyStartedBranchesAreDeleted(t *testing.T) {
 		assert.True(t, branchExists(t, backend, "feature/login"))
 		assert.Equal(t, tip, git(t, backend, "rev-parse", "feature/login"), "the branch keeps all its changes")
 	})
+	t.Run("Clean-up never reclaims a taken-over branch, even under the Cajex branch prefix", func(t *testing.T) {
+		rig := newFolderRig(t, "CAJEX_WORKTREE_GC_INTERVAL=200ms")
+		workspace := newWorkspace(t)
+		backend := filepath.Join(workspace, "backend")
+		git(t, backend, "branch", "cajex/spike")
+		rig.folderProject(t, "workspace", workspace)
+		created, err := rig.createWorktree(backend, "api-dev", "cajex/spike", "")
+		require.NoError(t, err)
+		require.Equal(t, "taken_over", created.GetBranchOrigin())
+		_, err = rig.worktrees.RemoveWorktree(projectCtx(), connect.NewRequest(&worktreev1.RemoveWorktreeRequest{WorktreeId: created.GetWorktreeId()}))
+		require.NoError(t, err)
+		require.Equal(t, git(t, backend, "rev-parse", "main"), git(t, backend, "rev-parse", "cajex/spike"), "its work is already on the Default Branch")
+
+		time.Sleep(1500 * time.Millisecond)
+
+		assert.True(t, branchExists(t, backend, "cajex/spike"))
+	})
+	t.Run("A worktree can be cut where a removed worktree left an empty folder", func(t *testing.T) {
+		rig := newFolderRig(t)
+		workspace := newWorkspace(t)
+		backend := filepath.Join(workspace, "backend")
+		rig.folderProject(t, "workspace", workspace)
+		nested, err := rig.createWorktree(backend, "api-dev", "feature/login", "")
+		require.NoError(t, err)
+		_, err = rig.worktrees.RemoveWorktree(projectCtx(), connect.NewRequest(&worktreev1.RemoveWorktreeRequest{WorktreeId: nested.GetWorktreeId()}))
+		require.NoError(t, err)
+		assert.NoDirExists(t, filepath.Dir(nested.GetCheckoutPath()), "the empty branch-prefix folder goes with the worktree")
+
+		created, err := rig.createWorktree(backend, "api-dev", "feature", "")
+
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(rig.worktreeHome(t), "workspace", "backend", "feature"), realPath(t, created.GetCheckoutPath()))
+	})
 	t.Run("Removing a worktree on a started branch deletes the branch as before", func(t *testing.T) {
 		rig := newFolderRig(t)
 		workspace := newWorkspace(t)
@@ -1009,5 +1042,52 @@ func TestFolderProject_ExistingProjectsKeepWorking(t *testing.T) {
 
 		assert.Empty(t, listProjects(t, rig.projects))
 		assert.DirExists(t, created.GetCheckoutPath())
+	})
+}
+
+// ---- Review follow-ups (beyond the PRD's scenarios) ----------------------------------------------------
+
+func TestFolderProject_ReviewFollowUps(t *testing.T) {
+	t.Run("A repository the Project does not list cannot be a place to cut from", func(t *testing.T) {
+		rig := newFolderRig(t)
+		workspace, lead := workspaceTeam(t, rig, ".")
+		nested := initRepository(t, filepath.Join(workspace, "backend", "vendor", "lib"))
+
+		_, err := rig.trySpawn(lead.Token, &orchestratorv1.SpawnAgentRequest{Name: "W", Role: "coder", TaskPrompt: "t", Place: "backend/vendor/lib"})
+
+		refusedWith(t, err, "this place is not in a repository; name one")
+		assert.Len(t, worktreeFolders(t, nested), 1)
+	})
+	t.Run("A Project name must be usable as a folder name", func(t *testing.T) {
+		rig := newFolderRig(t)
+
+		_, err := registerProject(t, rig.projects, newWorkspace(t), strPtr("../x"))
+
+		refusedWith(t, err, "project name must be usable as a folder name")
+	})
+	t.Run("A Project registered again adopts the worktrees it holds", func(t *testing.T) {
+		rig := newFolderRig(t)
+		workspace := newWorkspace(t)
+		rig.folderProject(t, "workspace", workspace)
+		created, err := rig.createWorktree(filepath.Join(workspace, "backend"), "api-dev", "feature/login", "")
+		require.NoError(t, err)
+		_, err = rig.projects.CloseProject(projectCtx(), connect.NewRequest(&projectv1.CloseProjectRequest{Project: "workspace"}))
+		require.NoError(t, err)
+		require.NoError(t, unregisterProject(rig.projects, "workspace"))
+
+		again := mustRegister(t, rig.projects, workspace, nil)
+
+		listed := rig.worktreeOf(t, again.GetProjectId(), created.GetWorktreeId())
+		assert.Equal(t, "backend", listed.GetRepositoryPlace())
+	})
+	t.Run("An owner name that makes no branch is fine when the branch is named", func(t *testing.T) {
+		rig := newFolderRig(t)
+		workspace := newWorkspace(t)
+		rig.folderProject(t, "workspace", workspace)
+
+		created, err := rig.createWorktree(filepath.Join(workspace, "backend"), "小明", "fix-1", "")
+
+		require.NoError(t, err)
+		assert.Equal(t, "fix-1", created.GetBranch())
 	})
 }
