@@ -175,3 +175,23 @@ Next: fix N10 (two doc lines) and decide whether a regression test for the 1 s t
 None. Important: 0. Nit: 0. Pre-existing open: 0.
 
 **Verdict: PASS** (no Important, no Nit, no Pre-existing open; every contract clause conforms, 73/73).
+
+## Round 4 — FAIL (docs only)
+
+- Reviewed: `git diff 4bacbfe..HEAD` at HEAD `5a422ed` (a different model from the author): test commit `5a422ed`, docs commits `b38165a`, `165c4a6`. No production code changed. No contract clause is affected, so CONTRACT.md has no Round 4 note.
+- Run: `go test -race -count=50 -run TestAgentUseCase_Watch ./internal/agent/` ok (51.8 s).
+
+### (a) Flake fix `5a422ed` — sound, no finding
+
+- The waiter (`internal/agent/usecase.go:263-270`) does `delete(u.running, id)` and `u.endedOutputs.Keep(...)` inside one `u.mutex` section. `HasProgramEnded` (`query_usecase.go:28`) reads `u.running` through `liveAgent`, which takes the same mutex. So `!HasProgramEnded` true after the exit record implies the delete already happened, hence `Keep` too: no window left. The ended state is set earlier (`markProgramEnded`), so the helper cannot pass before the exit.
+- Bounded: `require.Eventually` with 5 s / 1 ms, fails with a message. Only `mock.Mock` mocks used, no hand fake. Both sibling scenarios (20th kept / 21st lost; running agent keeps output) still assert their outcomes.
+
+### (b) Docs
+
+- **N11 (Nit)** `.sdd/PROJECT.md:100` — Branching Strategy still says "squashed **locally** into one commit with a body". Scenario: an agent reading PROJECT.md (the "read first" list) squashes against the owner's rule. Fix: same wording as `CLAUDE.md:101-102`.
+- **N12 (Nit)** `.sdd/2026-12-10-folder-project/PR.md` Testing — says "Commits after [215effc] touch `.sdd/` and `CLAUDE.md` / `.sdd/PLAYBOOK.md` only", but `5a422ed` changes `internal/agent/usecase_test.go`; the numbers were "Run now on `b38165a`", and "3 rounds" is now 4. Scenario: a human reviewer trusts the claim and skips that file. Fix: re-run on HEAD, state the test-only commit and Round 4.
+- ~~N13~~ Withdrawn by review-agent on verification: line length is formatting, which `.sdd/REVIEW.md` "Do not report" excludes, and the file already holds other lines over 120 columns.
+- **N14 (Nit)** `docs/progress.md:120-122` says every merge since #20 "is squashed locally ... from this change on the squashed commit also carries a body"; now false for this change. Fix: note the owner's no-squash rule since 2026-12-10.
+- PR.md: Risk High with Sensitive paths and Round 3 PASS match the reports; no employer or company name found.
+
+**Verdict: FAIL** (Important 0, Nit 3 open: N11, N12, N14; all in documents, no re-review of code needed).
