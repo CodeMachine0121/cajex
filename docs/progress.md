@@ -118,9 +118,9 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
 - Guardrail state (queue, frozen marks, rate-limit warnings) is memory-only. The kill switch key is `F` (terminals
   cannot send ⌘+.).
 - Commit identity: the history of `main` is not rewritten. PRs #1–#8 and #14–#19 were merged with `gh pr merge` and
-  carry GitHub's committer; every merge since #20 is squashed locally (`.sdd/PLAYBOOK.md` step 7), and from
-  this change on the squashed commit also carries a body (what and why). The local
-  `identity-rewrite` branch was deleted (#22).
+  carry GitHub's committer; merges #20–#29 were squashed locally into one commit (with a body since #22). From
+  the folder projects change (#30) on, nothing is squashed: `main` is fast-forwarded to the branch with every
+  commit kept (`.sdd/PLAYBOOK.md` step 7). The local `identity-rewrite` branch was deleted (#22).
 - Terminals come back only when their Project is next opened (Projects stay closed after a restart), and only those
   still open when the Daemon stopped or crashed; a closed tab, a shell that exited by itself or a closed Project is
   not restored (`.sdd/2026-12-10-followup-core/`).

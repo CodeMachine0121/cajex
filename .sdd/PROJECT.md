@@ -97,8 +97,8 @@
 - **Process:** two tiers (see `CLAUDE.md`): Tier 1 small fixes by one agent; Tier 2 full SDD feature folders.
   Run book: `.sdd/PLAYBOOK.md`.
 - **Branching Strategy:** Trunk-based. One short-lived branch per change (`cajex/<slug>` when cut by a Cajex spawn),
-  in its own git worktree; one pull request; squashed **locally** into one commit with a body and fast-forwarded onto
-  `main` (never `gh pr merge`); remote branch deleted after the merge.
+  in its own git worktree; one pull request; once CI is green `main` is fast-forwarded to the branch with every commit
+  kept (never squashed, never `gh pr merge`); remote branch deleted after the merge.
 - **Testing Requirements:** Unit tests next to code (testify, table-driven, mock only interfaces); acceptance tests in
   `test/acceptance/` behind the `acceptance` build tag, one test per PRD scenario, real Daemon + in-memory SQLite +
   temp git repo.

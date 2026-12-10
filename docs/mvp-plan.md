@@ -71,8 +71,8 @@ At most 3 features in flight per wave: each feature runs a 4-agent team, so 3 fe
 - Before each wave, main-agent runs `/clarify` → `/prd` → `/architecture` for **all** of that wave's features, then fans implementation out.
 - Each feature runs in its own worktree + branch (`feat/<feature-slug>`) with the agent team from `CLAUDE.md`.
 - main-agent opens one PR per feature after `/pr-prep`, squash-merges it once contract, review and AC are green,
-  then removes that feature's agents, worktree and branch (local and remote). (Superseded: merges are squashed locally
-  and fast-forwarded per `.sdd/PLAYBOOK.md` step 7; teams now run as Cajex agents.)
+  then removes that feature's agents, worktree and branch (local and remote). (Superseded: since #30 nothing is
+  squashed; `main` is fast-forwarded to the branch per `.sdd/PLAYBOOK.md` step 7; teams now run as Cajex agents.)
 - The next wave branches from the updated `main`.
 
 ## Prerequisites
