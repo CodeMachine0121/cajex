@@ -3,8 +3,10 @@ package pty
 import (
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -59,6 +61,21 @@ func TestRunningProcess_HangUpEndsBackgroundJobs(t *testing.T) {
 			}, 15*time.Second, 100*time.Millisecond, "the shell never started the background job")
 			require.NoError(t, syscall.Kill(job, 0), "the job is running")
 			t.Cleanup(func() { _ = syscall.Kill(job, syscall.SIGKILL) })
+			// The hang-up must find a settled shell and a job that already runs sleep: "$!" is printed as soon as the
+			// shell forked, while the child may still run the shell's own code (and its hang-up handler) before exec, and
+			// a hang-up caught there is lost. So wait until the shell answers the next command at its prompt, and until
+			// the job's process is sleep itself.
+			_, err = process.Write([]byte("echo READY_$((40+2))\r"))
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				mutex.Lock()
+				defer mutex.Unlock()
+				return strings.Contains(string(output), "READY_42")
+			}, 15*time.Second, 50*time.Millisecond, "the shell never came back to its prompt")
+			require.Eventually(t, func() bool {
+				name, err := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(job)).Output()
+				return err == nil && filepath.Base(strings.TrimSpace(string(name))) == "sleep"
+			}, 15*time.Second, 50*time.Millisecond, "the job never became sleep")
 
 			require.NoError(t, process.Signal(agent.ProcessSignalHangUp))
 			exited := make(chan struct{})
