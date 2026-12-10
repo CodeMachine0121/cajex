@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // PickerRowVo is one worktree of the picker with what it changed.
@@ -22,7 +22,7 @@ type PickerRowVo struct {
 // WorktreePickerDomain lists the Current Project's worktrees with what each changed.
 type WorktreePickerDomain struct {
 	rows     []PickerRowVo
-	worktree []workspace.WorktreeDto
+	worktree []window.WorktreeDto
 	selected int
 }
 
@@ -31,7 +31,7 @@ func NewWorktreePickerDomain() *WorktreePickerDomain { return &WorktreePickerDom
 
 // Apply fills the picker in the order of the worktrees; counts holds the Changes of those that could be read. The
 // selection stays on the same worktree.
-func (p *WorktreePickerDomain) Apply(worktrees []workspace.WorktreeDto, counts map[string]ChangeListDto) {
+func (p *WorktreePickerDomain) Apply(worktrees []window.WorktreeDto, counts map[string]ChangeListDto) {
 	chosen, _ := p.Selected()
 	p.worktree = slices.Clone(worktrees)
 	p.rows = make([]PickerRowVo, 0, len(worktrees))
@@ -76,9 +76,9 @@ func (p *WorktreePickerDomain) Move(delta int) {
 func (p *WorktreePickerDomain) SelectedIndex() int { return p.selected }
 
 // Selected is the selected worktree.
-func (p *WorktreePickerDomain) Selected() (workspace.WorktreeDto, bool) {
+func (p *WorktreePickerDomain) Selected() (window.WorktreeDto, bool) {
 	if p.selected >= len(p.worktree) {
-		return workspace.WorktreeDto{}, false
+		return window.WorktreeDto{}, false
 	}
 	return p.worktree[p.selected], true
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 	"github.com/CodeMachine0121/cajex/tui/review"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 type mockChangeClient struct {
@@ -191,4 +192,82 @@ func TestDaemonProxy_ViewedMarks(t *testing.T) {
 		assert.EqualError(t, proxy.MarkViewed(context.Background(), query), "file is not changed")
 		assert.EqualError(t, proxy.UnmarkViewed(context.Background(), query), "file is not changed")
 	})
+}
+
+func TestDaemonProxy_ChangeCounts(t *testing.T) {
+	list := func(added, removed int32) *connect.Response[changev1.ListChangesResponse] {
+		return connect.NewResponse(&changev1.ListChangesResponse{AddedLines: added, RemovedLines: removed})
+	}
+	request := func(worktreeID string) *changev1.ListChangesRequest {
+		return &changev1.ListChangesRequest{Project: "p1", WorktreeId: worktreeID, Range: changev1.ChangeRange_CHANGE_RANGE_ALL}
+	}
+
+	tests := []struct {
+		name          string
+		setup         func(*mockChangeClient)
+		expected      map[string]window.ChangeCountsVo
+		expectedError error
+	}{
+		{
+			name: "Success: each worktree's Changes of every range are totalled",
+			setup: func(c *mockChangeClient) {
+				c.On("ListChanges", mock.Anything, request("wt-1")).Return(list(42, 1), nil)
+				c.On("ListChanges", mock.Anything, request("wt-2")).Return(list(0, 0), nil)
+			},
+			expected: map[string]window.ChangeCountsVo{"wt-1": {Added: 42, Removed: 1}, "wt-2": {}},
+		},
+		{
+			name: "Success: a worktree that cannot be listed is left out",
+			setup: func(c *mockChangeClient) {
+				c.On("ListChanges", mock.Anything, request("wt-1")).Return(nil, connect.NewError(connect.CodeNotFound, errors.New("worktree not found")))
+				c.On("ListChanges", mock.Anything, request("wt-2")).Return(list(3, 4), nil)
+			},
+			expected: map[string]window.ChangeCountsVo{"wt-2": {Added: 3, Removed: 4}},
+		},
+		{
+			name: "Fail: a lost Daemon fails the call",
+			setup: func(c *mockChangeClient) {
+				c.On("ListChanges", mock.Anything, request("wt-1")).Return(nil, connect.NewError(connect.CodeUnavailable, errors.New("down")))
+				c.On("ListChanges", mock.Anything, request("wt-2")).Return(list(3, 4), nil)
+			},
+			expectedError: rpcerror.ErrUnreachable,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			proxy, client := newChangeProxy()
+			tt.setup(client)
+
+			counts, err := proxy.ChangeCounts(context.Background(), "p1", []string{"wt-1", "wt-2"})
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, counts)
+		})
+	}
+}
+
+func TestDaemonProxy_ChangeCountsAsksEveryWorktreeAtOnce(t *testing.T) {
+	proxy, client := newChangeProxy()
+	secondAnswered := make(chan struct{})
+	request := func(worktreeID string) *changev1.ListChangesRequest {
+		return &changev1.ListChangesRequest{Project: "p1", WorktreeId: worktreeID, Range: changev1.ChangeRange_CHANGE_RANGE_ALL}
+	}
+	client.On("ListChanges", mock.Anything, request("wt-1")).Run(func(args mock.Arguments) {
+		select {
+		case <-secondAnswered: // the slow first worktree answers only once the second one has
+		case <-args.Get(0).(context.Context).Done():
+			t.Error("wt-2 was not asked while wt-1 was still answering")
+		}
+	}).Return(connect.NewResponse(&changev1.ListChangesResponse{AddedLines: 1}), nil)
+	client.On("ListChanges", mock.Anything, request("wt-2")).Run(func(mock.Arguments) { close(secondAnswered) }).
+		Return(connect.NewResponse(&changev1.ListChangesResponse{AddedLines: 2}), nil)
+
+	counts, err := proxy.ChangeCounts(context.Background(), "p1", []string{"wt-1", "wt-2"})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]window.ChangeCountsVo{"wt-1": {Added: 1}, "wt-2": {Added: 2}}, counts)
 }

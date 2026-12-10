@@ -7,7 +7,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // The notes and screens of the Review page that several places need.
@@ -75,9 +75,9 @@ type fileAnswerVo struct {
 // ReviewPage reads one Worktree's Changes and shows them: the picker, the toolbar, the file list and the changes. It
 // never changes a Worktree; the rules live in the domain structs it holds.
 type ReviewPage struct {
-	workspace *workspace.WorkspaceDomain
-	changes   IChangeProxy
-	colourer  SyntaxColourer
+	window   *window.WindowDomain
+	changes  IChangeProxy
+	colourer SyntaxColourer
 
 	settings *ReviewSettingsDomain
 	files    *FileListDomain
@@ -88,7 +88,7 @@ type ReviewPage struct {
 	mouse    screen.MouseSelectionDomain
 
 	projectID       string
-	worktree        workspace.WorktreeDto
+	worktree        window.WorktreeDto
 	chosen          bool
 	wantedWorktree  string
 	openPath        string
@@ -118,10 +118,10 @@ type ReviewPage struct {
 	width, height    int
 }
 
-// NewReviewPage builds the Review page over the workspace and the Daemon's Changes.
-func NewReviewPage(changes IChangeProxy, workspace *workspace.WorkspaceDomain) *ReviewPage {
+// NewReviewPage builds the Review page over the window and the Daemon's Changes.
+func NewReviewPage(changes IChangeProxy, window *window.WindowDomain) *ReviewPage {
 	return &ReviewPage{
-		workspace: workspace, changes: changes, settings: NewReviewSettingsDomain(), files: NewFileListDomain(),
+		window: window, changes: changes, settings: NewReviewSettingsDomain(), files: NewFileListDomain(),
 		picker: NewWorktreePickerDomain(), cursor: NewReviewCursorDomain(), search: NewReviewSearchDomain(),
 		width: page.DefaultWidth, height: page.DefaultHeight,
 	}
@@ -142,7 +142,7 @@ func (p *ReviewPage) RunAction(string) (tea.Cmd, bool) { return nil, false }
 func (p *ReviewPage) Show(target page.TargetVo) tea.Cmd {
 	p.visible = true
 	if target.WorktreeID != "" {
-		worktree, known := p.workspace.WorktreeByID(target.WorktreeID)
+		worktree, known := p.window.WorktreeByID(target.WorktreeID)
 		if !known {
 			p.wantedWorktree = target.WorktreeID
 			return nil
@@ -174,8 +174,8 @@ func (p *ReviewPage) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.resize(msg.Width, msg.Height)
-	case page.WorkspaceChangedMsg:
-		return p.workspaceChanged()
+	case page.SnapshotChangedMsg:
+		return p.snapshotChanged()
 	case reviewListMsg:
 		return p.listLoaded(msg)
 	case reviewFileMsg:
@@ -183,7 +183,7 @@ func (p *ReviewPage) Update(msg tea.Msg) tea.Cmd {
 	case reviewPickerMsg:
 		if p.pickerOpen && msg.generation == p.pickerGeneration {
 			p.pickerCounts = msg.counts
-			p.picker.Apply(p.workspace.Worktrees(), msg.counts)
+			p.picker.Apply(p.window.Worktrees(), msg.counts)
 		}
 	case screen.SelectionScrollMsg:
 		return p.mouse.AutoScroll()
@@ -231,10 +231,10 @@ func (p *ReviewPage) viewHeight() int {
 	return max(panes-2-1, 1)
 }
 
-// workspaceChanged follows the workspace: another project clears the page, a vanished Worktree too, and while the page
+// snapshotChanged follows the window: another project clears the page, a vanished Worktree too, and while the page
 // is visible the list and the open file are read again.
-func (p *ReviewPage) workspaceChanged() tea.Cmd {
-	project, _ := p.workspace.CurrentProject()
+func (p *ReviewPage) snapshotChanged() tea.Cmd {
+	project, _ := p.window.CurrentProject()
 	if p.projectID != "" && project.ProjectID != p.projectID {
 		p.clear()
 		p.projectID = project.ProjectID
@@ -245,13 +245,13 @@ func (p *ReviewPage) workspaceChanged() tea.Cmd {
 	}
 	p.projectID = project.ProjectID
 	if p.wantedWorktree != "" {
-		if worktree, known := p.workspace.WorktreeByID(p.wantedWorktree); known {
+		if worktree, known := p.window.WorktreeByID(p.wantedWorktree); known {
 			p.wantedWorktree = ""
 			return p.choose(worktree)
 		}
 	}
 	if p.chosen {
-		if _, known := p.workspace.WorktreeByID(p.worktree.WorktreeID); !known {
+		if _, known := p.window.WorktreeByID(p.worktree.WorktreeID); !known {
 			p.clear()
 			if p.visible {
 				return p.openPicker()
@@ -262,7 +262,7 @@ func (p *ReviewPage) workspaceChanged() tea.Cmd {
 	if !p.visible {
 		return nil
 	}
-	if worktrees, rows := p.workspace.Worktrees(), p.picker.Rows(); p.pickerOpen && (len(rows) != len(worktrees) || slices.ContainsFunc(worktrees, func(worktree workspace.WorktreeDto) bool {
+	if worktrees, rows := p.window.Worktrees(), p.picker.Rows(); p.pickerOpen && (len(rows) != len(worktrees) || slices.ContainsFunc(worktrees, func(worktree window.WorktreeDto) bool {
 		return !slices.ContainsFunc(rows, func(row PickerRowVo) bool { return row.WorktreeID == worktree.WorktreeID })
 	})) {
 		return p.openPicker()
@@ -279,7 +279,7 @@ func (p *ReviewPage) workspaceChanged() tea.Cmd {
 
 // clear forgets everything about the chosen Worktree.
 func (p *ReviewPage) clear() {
-	p.chosen, p.worktree, p.openPath, p.document = false, workspace.WorktreeDto{}, "", nil
+	p.chosen, p.worktree, p.openPath, p.document = false, window.WorktreeDto{}, "", nil
 	p.fileState, p.deletedNote, p.pickerOpen = fileStateNone, false, false
 	p.searchOpen, p.searchTyping, p.focusList = false, false, false
 	p.files.Reset()
@@ -292,13 +292,13 @@ func (p *ReviewPage) clear() {
 }
 
 // choose starts reviewing a Worktree; choosing the one already reviewed only reads it again.
-func (p *ReviewPage) choose(worktree workspace.WorktreeDto) tea.Cmd {
+func (p *ReviewPage) choose(worktree window.WorktreeDto) tea.Cmd {
 	p.pickerOpen = false
 	if p.chosen && p.worktree.WorktreeID == worktree.WorktreeID {
 		return p.reload()
 	}
 	p.clear()
-	project, _ := p.workspace.CurrentProject()
+	project, _ := p.window.CurrentProject()
 	p.projectID = project.ProjectID
 	p.worktree, p.chosen = worktree, true
 	return p.loadList()

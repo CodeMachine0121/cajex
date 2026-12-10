@@ -10,7 +10,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/client"
 	"github.com/CodeMachine0121/cajex/tui/review"
 	"github.com/CodeMachine0121/cajex/tui/terminals"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // Config carries everything the window needs from its host.
@@ -26,10 +26,10 @@ type Config struct {
 	MacOptionKeys   bool               // true on macOS: Option+1-3 switch pages even when Option does not send Meta
 
 	// The window reaches the Daemon through one Connect proxy over HTTPClient; a test injects its own for any part.
-	WorkspaceProxy IWorkspaceProxy
-	AgentProxy     agents.IAgentProxy
-	ChangeProxy    review.IChangeProxy
-	ShellProxy     terminals.IShellProxy
+	WindowProxy IWindowProxy
+	AgentProxy  agents.IAgentProxy
+	ChangeProxy review.IChangeProxy
+	ShellProxy  terminals.IShellProxy
 }
 
 // New builds the window model, filling defaults and every proxy the host did not inject. It is the window's
@@ -51,8 +51,8 @@ func New(cfg Config) *Model {
 		cfg.UserHome, _ = os.UserHomeDir()
 	}
 	daemon := client.NewDaemonProxy(cfg.HTTPClient, cfg.BaseURL)
-	if cfg.WorkspaceProxy == nil {
-		cfg.WorkspaceProxy = daemon
+	if cfg.WindowProxy == nil {
+		cfg.WindowProxy = daemon
 	}
 	if cfg.AgentProxy == nil {
 		cfg.AgentProxy = daemon
@@ -63,11 +63,11 @@ func New(cfg Config) *Model {
 	if cfg.ShellProxy == nil {
 		cfg.ShellProxy = daemon
 	}
-	current := workspace.NewWorkspaceDomain()
+	current := window.NewWindowDomain()
 	pages := []IPage{
 		agents.NewAgentsPage(cfg.AgentProxy, current, cfg.Clock(), cfg.CountsInterval),
 		terminals.NewTerminalsPage(cfg.ShellProxy, current, cfg.UserHome),
 		review.NewReviewPage(cfg.ChangeProxy, current),
 	}
-	return &Model{cfg: cfg, workspace: current, palette: NewPaletteDomain(), pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
+	return &Model{cfg: cfg, window: current, palette: NewPaletteDomain(), pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
 }

@@ -1150,8 +1150,9 @@ func TestReview_US06_Search(t *testing.T) {
 
 		w.typeText("q")
 
-		w.waitFor("the search line to show /q", func() bool { return strings.Contains(w.rvSearchLine(), "/q") })
-		time.Sleep(300 * time.Millisecond)
+		w.typeText("w") // keys are handled in order: once "w" shows, the q before it was typed, not obeyed
+
+		w.waitFor("the search line to show /qw", func() bool { return strings.Contains(w.rvSearchLine(), "/qw") })
 		assert.False(t, w.closed(), "the window does not quit")
 	})
 
@@ -1179,6 +1180,19 @@ func TestReview_US06_Search(t *testing.T) {
 
 		w.waitFor("n to move to the next change", func() bool { return strings.Contains(w.rvCursorText(), "later change") })
 		assert.NotContains(t, w.rvSearchLine(), "match", "n no longer searches")
+	})
+
+	t.Run("A match inside a fold is found and its fold opens", func(t *testing.T) {
+		p := rvFiles(t, map[string]string{"a.txt": chBuild(52, nil, nil)}, map[string]string{"a.txt": chBuild(52, map[int]string{5: "FIVE", 46: "FORTY-SIX"}, nil)})
+		w := p.window()
+		w.rvReviewFiles("auth-worker")
+		w.rvWaitDoc(`⋯ 34 unchanged lines · enter to expand`)
+
+		w.rvSearch("line 20")
+
+		w.waitFor("match 1 of 1", func() bool { return strings.Contains(w.rvSearchLine(), "match 1 of 1") })
+		w.rvWaitNoDoc(`⋯ 34 unchanged lines`)
+		w.waitFor("the current line to be line 20", func() bool { return strings.Contains(w.rvCursorText(), "line 20") })
 	})
 
 	t.Run("A search without matches", func(t *testing.T) {

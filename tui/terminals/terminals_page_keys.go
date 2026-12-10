@@ -13,8 +13,14 @@ var (
 	hintsTerminals      = []page.KeyHintVo{{Key: "ctrl+t", Label: "new"}, {Key: "ctrl+w", Label: "close"}, {Key: "ctrl+←→", Label: "switch tab"}}
 	hintsTerminalsEmpty = []page.KeyHintVo{{Key: "ctrl+t", Label: "new"}}
 	hintsPlaceChooser   = []page.KeyHintVo{{Key: "enter", Label: "open"}, {Key: "↑↓", Label: "choose"}, {Key: "esc", Label: "cancel"}}
-	helpTerminals       = []page.KeyHintVo{{Key: "ctrl+t", Label: "new"}, {Key: "ctrl+w", Label: "close"}, {Key: "ctrl+←→", Label: "switch tab"}, {Key: "enter", Label: "type"}, page.HintSelectText, page.HintSelectOverMouseProgram}
+	helpTerminals       = []page.KeyHintVo{{Key: "ctrl+t", Label: "new"}, {Key: "ctrl+w", Label: "close"}, {Key: "ctrl+←→", Label: "switch tab"}, {Key: "alt+←→", Label: "switch tab"}, {Key: "enter", Label: "type"}, page.HintSelectText, page.HintSelectOverMouseProgram}
 )
+
+// tabSteps are the keys that move between tabs, by the step they move. Bubble Tea names a key the same in every encoding
+// a terminal sends it in (xterm `CSI 1;5D`, rxvt `ESC Od`, the kitty keyboard protocol, with or without the lock
+// modifiers), so ctrl+←/→ needs one entry each. Alt+←/→ and alt+b/f are the same move for terminals whose ctrl+arrows
+// are taken by the system (macOS Mission Control) or that send ESC b / ESC f for option+arrows (macOS Terminal).
+var tabSteps = map[string]int{"ctrl+left": -1, "alt+left": -1, "alt+b": -1, "ctrl+right": 1, "alt+right": 1, "alt+f": 1}
 
 // KeyHints are the keys that work right now: the chooser's, the empty page's, or the tabs'.
 func (p *TerminalsPage) KeyHints() []page.KeyHintVo {
@@ -41,22 +47,22 @@ func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 	if p.chooser != nil {
 		return p.handleChooserKey(key)
 	}
+	if step, isTabKey := tabSteps[key.String()]; isTabKey {
+		p.tabs.Move(step)
+		return nil
+	}
 	switch key.String() {
 	case "ctrl+t":
 		// A terminal needs a current project that is open: the same rule as starting an agent.
-		if err := p.workspace.CanStartAgent(); err != nil {
+		if err := p.window.CanStartAgent(); err != nil {
 			return page.StatusCmd(err.Error(), page.LevelWarning)
 		}
-		project, _ := p.workspace.CurrentProject()
-		p.chooser = NewPlaceChooserDomain(project, p.workspace.WorktreesOfCurrent())
+		project, _ := p.window.CurrentProject()
+		p.chooser = NewPlaceChooserDomain(project, p.window.WorktreesOfCurrent())
 	case "ctrl+w":
 		if current, found := p.tabs.Current(); found {
 			return p.closeShell(current.ShellID)
 		}
-	case "ctrl+left":
-		p.tabs.Move(-1)
-	case "ctrl+right":
-		p.tabs.Move(1)
 	case "enter":
 		if current, found := p.tabs.Current(); found {
 			if current.Exited {

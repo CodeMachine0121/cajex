@@ -562,7 +562,7 @@ func TestWorkspace_US01_Frame(t *testing.T) {
 		w := openWindow(t, g.daemon)
 
 		w.waitTop("cajex", "alpha ▾", "1 Agents", "2 Terminals", "3 Review")
-		w.waitTop("● daemon · 1 running")
+		w.waitTop("● daemon · 1 live")
 		_, highlighted, _ := w.colourOf(0, "1 Agents")
 		_, other, _ := w.colourOf(0, "2 Terminals")
 		assert.Equal(t, wsAmber, highlighted, "1 Agents should be highlighted")
@@ -607,12 +607,12 @@ func TestWorkspace_US01_Frame(t *testing.T) {
 		g.shAgent(t, "alpha", "a2", wsHoldScript)
 		ending := g.shAgent(t, "alpha", "a3", wsEndsOnInput(0))
 		w := openWindow(t, g.daemon)
-		w.waitTop("alpha ▾", "3 running")
+		w.waitTop("alpha ▾", "3 live")
 
 		require.NoError(t, g.rig.sendInput(ending.AgentId, "go\n"))
 
 		g.rig.waitExited(t, ending.AgentId)
-		w.waitTop("2 running")
+		w.waitTop("2 live")
 	})
 }
 
@@ -852,8 +852,8 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 		b := w.waitTile("b")
 
 		assert.Equal(t, 1, left.Y)
-		assert.Equal(t, wsWidth/2, a.X, "a is in the right half")
-		assert.Equal(t, wsWidth/2, b.X, "b is in the right half")
+		assert.Equal(t, wsWidth/2+1, a.X, "a is in the right half, after the blank column")
+		assert.Equal(t, wsWidth/2+1, b.X, "b is in the right half, after the blank column")
 		assert.Less(t, a.Y, b.Y, "a is above b")
 	})
 
@@ -907,7 +907,7 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 
 		columns := map[int]bool{}
 		for _, name := range []string{"a1", "a2", "a3", "a4"} {
-			area := w.waitTileRect(name, "in the right half", func(a rect) bool { return a.X >= 130 })
+			area := w.waitTileRect(name, "in the right half", func(a rect) bool { return a.X > 130 })
 			columns[area.X] = true
 		}
 
@@ -930,7 +930,7 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 		b := w.waitTile("b")
 
 		assert.Equal(t, 0, left.X, "r1 is in the left group")
-		assert.Equal(t, wsWidth/2, right.X, "r2 is in the right group")
+		assert.Equal(t, wsWidth/2+1, right.X, "r2 is in the right group, after the blank column")
 		assert.Equal(t, left.X, a.X, "a is below r1")
 		assert.Greater(t, a.Y, left.Y)
 		assert.Equal(t, right.X, b.X, "b is below r2")
@@ -1137,10 +1137,19 @@ func TestWorkspace_US07_AgentSize(t *testing.T) {
 		a := g.sub(t, r, "a")
 		rWatcher := g.rig.watch(t, r.ID)
 		aWatcher := g.rig.watch(t, a.ID)
-		openWindow(t, g.daemon)
+		w := openWindow(t, g.daemon)
 
 		waitAgentSize(t, rWatcher, 78, 42)
-		waitAgentSize(t, aWatcher, 78, 42)
+		waitAgentSize(t, aWatcher, 77, 42)
+		w.waitFor("one blank column between the two tiles", func() bool {
+			for _, row := range []int{1, 20, 44} {
+				cells := w.cells()[row]
+				if cells[79] == " " || cells[80] != " " || cells[81] == " " {
+					return false
+				}
+			}
+			return true
+		})
 	})
 
 	t.Run("A zoomed agent gets the zoomed size and gets its tile size back", func(t *testing.T) {
@@ -1151,7 +1160,7 @@ func TestWorkspace_US07_AgentSize(t *testing.T) {
 		g.sub(t, r, "b")
 		aWatcher := g.rig.watch(t, a.ID)
 		w := openWindow(t, g.daemon)
-		waitAgentSize(t, aWatcher, 78, 20)
+		waitAgentSize(t, aWatcher, 77, 20)
 		w.waitFocus("r")
 		w.right() // the focus moves to the agent next to r: a
 		w.waitFocus("a")
@@ -1162,7 +1171,7 @@ func TestWorkspace_US07_AgentSize(t *testing.T) {
 
 		w.typeText("z")
 
-		waitAgentSize(t, aWatcher, 78, 20)
+		waitAgentSize(t, aWatcher, 77, 20)
 	})
 
 	t.Run("Resizing the window resizes the agents", func(t *testing.T) {
@@ -1318,6 +1327,23 @@ func TestWorkspace_US09_TileTitles(t *testing.T) {
 
 		w.waitFor("the title of auth-worker to show its branch and counts", func() bool {
 			return regexp.MustCompile(`● auth-worker RUN · cajex/auth-worker \+42 −0`).MatchString(w.title("auth-worker"))
+		})
+	})
+
+	t.Run("The counts include work that is not committed yet", func(t *testing.T) {
+		g := newWsRig(t)
+		g.project(t, "alpha")
+		r := g.startRoot(t, "alpha", "r")
+		worker := g.sub(t, r, "auth-worker")
+		commitFile(t, worker.Directory, "auth.txt", "one\ntwo\nthree\n")
+		require.NoError(t, os.WriteFile(filepath.Join(worker.Directory, "auth.txt"), []byte("one\nTWO\nthree\nfour\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(worker.Directory, "notes.txt"), []byte("a\nb\n"), 0o600))
+
+		w := openWindow(t, g.daemon)
+
+		// committed: +3; uncommitted on top: two→TWO and four; new file: +2 → against the base: +6 −0
+		w.waitFor("the title of auth-worker to count committed, uncommitted and new lines", func() bool {
+			return regexp.MustCompile(`● auth-worker RUN · cajex/auth-worker \+6 −0`).MatchString(w.title("auth-worker"))
 		})
 	})
 

@@ -109,6 +109,13 @@ Scenario: Moving past the last tab stays on it
   When the Developer presses ctrl+←
   Then "main" is current
 
+Scenario: Tabs switch in every key encoding a terminal sends
+  Given tabs "main" and "auth-worker", "main" current, not typing
+  When the Developer's terminal sends ctrl+→ as rxvt "ESC O c" or with the kitty lock modifiers,
+    or sends alt+→ ("CSI 1;3 C") or option+→ of macOS Terminal ("ESC f")
+  Then "auth-worker" is current
+  And the matching ctrl+←, alt+← or "ESC b" makes "main" current again
+
 Scenario: Closing one of two terminals
   Given tabs "main" and "auth-worker", "main" current, not typing
   When the Developer presses ctrl+w
@@ -278,7 +285,10 @@ Scenario: Resizing the window resizes the shell
 - **Bottom line:** not typing `ctrl+t new · ctrl+w close · ctrl+←→ switch tab · ctrl+p projects · ctrl+k commands ·
   alt+1-3 pages` (page keys amber, as the mock-up); empty `ctrl+t new · …global`; chooser `enter open · ↑↓ choose · esc
   cancel`; typing: the frame's line `Every key goes to <name>. ctrl+g back to Cajex`.
-- **`?` key list:** `ctrl+t new`, `ctrl+w close`, `ctrl+←→ switch tab`, `enter type` + the global keys.
+- **`?` key list:** `ctrl+t new`, `ctrl+w close`, `ctrl+←→ switch tab`, `alt+←→ switch tab`, `enter type` + the global keys.
+- **Tab keys:** ctrl+←/→ in every encoding Bubble Tea decodes (xterm `CSI 1;5 D/C`, rxvt `ESC O d/c`, kitty, lock
+  modifiers ignored); alt+←/→ and `ESC b` / `ESC f` (alt+b/f) do the same, for terminals whose ctrl+arrows are taken by
+  the system (macOS Mission Control) or that send ESC b / ESC f for option+arrows (macOS Terminal).
 
 ---
 

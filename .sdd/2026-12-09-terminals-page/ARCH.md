@@ -42,7 +42,7 @@
 | `tui/repository_mock.go` | **Modify (additive)** | `MockShellProxy` (`m.Called` only) |
 | `tui/dto.go` | **Modify (additive)** | `ShellDto`, `OpenShellDto`; `WorktreeDto.OwnerName` |
 | `tui/daemon_proxy.go` | **Modify (one line)** | map worktree `owner_name` → `WorktreeDto.OwnerName` |
-| `tui/domain.go` | **Modify (additive)** | `WorkspaceDomain.WorktreesOfCurrent() []WorktreeDto` |
+| `tui/domain.go` | **Modify (additive)** | `WindowDomain.WorktreesOfCurrent() []WorktreeDto` |
 | `tui/config.go` | **Modify** | `Config.ShellProxy` (optional override), `Config.UserHome` (default `os.UserHomeDir()`); `pages[1] = NewTerminalsPage(cfg, workspace)` |
 | `tui/key_hints.go` | **Modify (additive)** | Terminals page hint catalogue (§3.10) |
 | `tui/terminal_tabs.go`, `place_chooser.go`, `terminals_page.go`, `terminals_page_view.go` (+ tests) | **Add** | §3.8–3.11 |
@@ -140,7 +140,7 @@ NotFound `worktree not found in this project`. Size errors reuse `agent.ErrInval
 ### 3.5 Why shells are never guarded
 
 `ShellUseCase` has no reference to `AgentUseCase`, the agent repository or the spawn queue; `ListAgents`,
-`RunningCount`, freeze and the concurrency cap therefore never see a shell. Freeze deliberately does not reach shells
+`LiveAgentCount`, freeze and the concurrency cap therefore never see a shell. Freeze deliberately does not reach shells
 (BRIEF Assumption 7).
 
 ### 3.6 TUI DTOs (`tui/dto.go`)
@@ -207,7 +207,7 @@ channel, generation, ended), `generation`, `sentSize map[shellID][2]int`, `listi
   resized to it; every running shell whose `sentSize` differs gets `ResizeShell` (errors ignored, retried on next change).
 - **Messages:** `shellsMsg{projectID, shells, err}`, `shellOpenedMsg{shell, err}`, `shellClosedMsg{shellID, err}`,
   `shellOutputMsg{shellID, generation, data}`, `shellEndedMsg{shellID, generation}`, `shellResizeResultMsg`.
-- **Update:** `tea.WindowSizeMsg` → size, resize all. `workspaceChangedMsg` → current project changed? → stop all
+- **Update:** `tea.WindowSizeMsg` → size, resize all. `page.SnapshotChangedMsg` → current project changed? → stop all
   streams, close screens, `tabs.Reset()`, `chooser = nil`, typing off; then (if no list in flight) `ListShells(project)`
   cmd → `shellsMsg` (ignored if for another project) → `tabs.Apply` → open a stream + screen for each new shell, drop
   gone ones; if typing and the current shell is gone / exited → typing off + `typingEndedMsg{name, "ended"}`.
@@ -251,7 +251,7 @@ channel, generation, ended), `generation`, `sentSize map[shellID][2]int`, `listi
 | `project.ProjectUseCase` | open / close projects | `AddCloseListener(IProjectCloseListener)`; `Close` notifies (§4.1) |
 | `cmd/cajex/daemon.go` `registerFeatures` | wiring | shell feature + listener + stop hook (§4.2) |
 | `tui.New` / `Config` | builds pages | `pages[1] = NewTerminalsPage`, `ShellProxy`, `UserHome` |
-| `tui.WorkspaceDomain` | snapshot, current project | `WorktreesOfCurrent()` |
+| `tui.WindowDomain` | snapshot, current project | `WorktreesOfCurrent()` |
 | `tui.DaemonProxy` | Connect client | maps `owner_name` |
 
 ### 4.1 Project close listener (`internal/project`)
@@ -296,7 +296,7 @@ flowchart TD
       TP --> Chooser[PlaceChooserDomain]
       TP --> Screen[AgentScreenDomain x/vt]
       TP --> SP[IShellProxy / ShellProxy]
-      TP --> WS[WorkspaceDomain]
+      TP --> WS[WindowDomain]
     end
     SP -->|Connect over UDS| SH[shell.Handler]
     SH --> UC[ShellUseCase]
@@ -384,7 +384,7 @@ flowchart TD
 | US-03 Leaving works in every keyboard encoding | frame decoding + `KeyScopeDomain.IsLeaveKey` (unchanged); page never receives leave keys |
 | US-03 Switching page while typing keeps the shell running | frame page switch → `Hide`/`StopTyping`; shell owned by `ShellUseCase` |
 | US-03 Coming back to the page types into the current shell | `TerminalsPage.Show` (BRIEF Assumption 3) |
-| US-04 Only the current project's terminals have tabs | `ListShells(projectID)`; `workspaceChangedMsg` project change → `Reset` |
+| US-04 Only the current project's terminals have tabs | `ListShells(projectID)`; `page.SnapshotChangedMsg` project change → `Reset` |
 | US-04 Terminals survive closing and reopening the window | Daemon-owned `ShellUseCase`; `TerminalsPage.Close` only drops streams; reopen lists + replays scrollback |
 | US-04 A shell that exits keeps its tab | waiter `MarkExited` keeps record + scrollback; stream end → list → `TabLabel` "· exited", dimmed screen, typing off |
 | US-04 Typing into an exited shell is refused | `TerminalsPage` enter on exited → `<name> has exited` |
@@ -402,6 +402,7 @@ flowchart TD
   the 2 s forced kill reaches only the shell's own process group — a job the shell moved to another group and that
   ignores SIGHUP survives. Acceptable for the Developer's own shells; noted.
 - **Default shell rc files** (zsh / bash) can print or prompt slowly; AC pins `SHELL=/bin/sh`.
-- **ctrl+←/→ encodings:** Bubble Tea decodes `ESC[1;5D/C` (xterm) and the kitty forms to ctrl+left/right; terminals that
-  send `ESC b`/`ESC f` for ctrl+arrows (macOS Terminal default) give alt+b/f — not supported; documented.
+- **ctrl+←/→ encodings:** Bubble Tea names the key `ctrl+left/right` for `ESC[1;5D/C` (xterm), `ESC Od/Oc` (rxvt) and
+  the kitty forms, lock modifiers left out of the name. `terminals.tabSteps` also takes `alt+left/right` and `alt+b/f`
+  (`ESC b`/`ESC f`, macOS Terminal's option+arrows), for terminals whose ctrl+arrows the system takes (TUI follow-up PR).
 - **Supersedes** one workspace-pages AC assertion (alt+2 placeholder) — updated by ac-agent, recorded in AC-REPORT.

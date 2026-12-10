@@ -12,7 +12,7 @@ import (
 
 // placePicker draws the picker box over the page.
 func (p *ReviewPage) placePicker(page []string, width, height int) []string {
-	project, _ := p.workspace.CurrentProject()
+	project, _ := p.window.CurrentProject()
 	rows := p.picker.Rows()
 	var content []string
 	boxWidth := min(width-4, pickerMinimumWidth)

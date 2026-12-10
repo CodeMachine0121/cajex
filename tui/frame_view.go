@@ -54,13 +54,13 @@ func (m *Model) render() string {
 // topBarLead is the top bar before the page tabs: the name, the current project and whether it is frozen.
 func (m *Model) topBarLead() string {
 	lead := canvas.OnBar(canvas.StyleAmberBold, " cajex") + canvas.OnBar(canvas.StyleText, "  ")
-	project, found := m.workspace.CurrentProject()
+	project, found := m.window.CurrentProject()
 	name := "no project"
 	if found {
 		name = project.DisplayName()
 	}
 	lead += canvas.OnBar(canvas.StyleTextBold, name+" ▾")
-	if found && m.workspace.IsFrozen(project.ProjectID) {
+	if found && m.window.IsFrozen(project.ProjectID) {
 		lead += canvas.OnBar(canvas.StyleCyan, " ‖ frozen")
 	}
 	return lead + canvas.OnBar(canvas.StyleText, "    ")
@@ -68,7 +68,7 @@ func (m *Model) topBarLead() string {
 
 func (m *Model) renderTopBar(width int) string {
 	left := m.topBarLead()
-	project, found := m.workspace.CurrentProject()
+	project, found := m.window.CurrentProject()
 	for index, page := range m.pages {
 		label := fmt.Sprintf(pageTabFormat, index+1, page.Title())
 		if index == m.current {
@@ -79,8 +79,8 @@ func (m *Model) renderTopBar(width int) string {
 		left += canvas.OnBar(canvas.StyleText, pageTabGap)
 	}
 
-	right := canvas.OnBar(canvas.StyleCyan, fmt.Sprintf("● daemon · %d running ", m.workspace.RunningCount()))
-	if warning, flagged := m.workspace.Warning(project.ProjectID); found && flagged {
+	right := canvas.OnBar(canvas.StyleCyan, fmt.Sprintf("● daemon · %d live ", m.window.LiveAgentCount()))
+	if warning, flagged := m.window.Warning(project.ProjectID); found && flagged {
 		right = canvas.OnBar(canvas.StyleRose, fmt.Sprintf("! rate limit hit (%d refused) · c clear", warning.RefusedCount)) + canvas.OnBar(canvas.StyleText, "  ") + right
 	}
 	gap := max(width-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
@@ -207,7 +207,7 @@ func (m *Model) renderPalette(width int) []string {
 func (m *Model) renderSwitcher(width int) []string {
 	boxWidth := min(overlayWidth, width-2)
 	lines := []string{m.switcherInput.View(), ""}
-	current, _ := m.workspace.CurrentProject()
+	current, _ := m.window.CurrentProject()
 	for index, row := range m.switcher.Rows() {
 		isSelected := index == m.switcher.Cursor()
 		if row.IsAdd {
@@ -257,7 +257,7 @@ func (m *Model) renderKeyList(width int) []string {
 // renderMessages is the project's messages as a panel over the page, the newest at the bottom.
 func (m *Model) renderMessages(width, height int) []string {
 	boxWidth, boxHeight := max(width-4, 3), max(height-2, 3)
-	project, _ := m.workspace.CurrentProject()
+	project, _ := m.window.CurrentProject()
 	title := fmt.Sprintf("Messages · %s · %d", project.DisplayName(), len(m.messages))
 	if len(m.messages) == 0 {
 		return canvas.Pane(title, []string{canvas.StyleMuted.Render(" No messages")}, boxWidth, boxHeight, true)

@@ -44,8 +44,8 @@ type (
 	// ActionFailedMsg tells the frame that a change at the Daemon was refused or could not be made: it says why and
 	// refreshes.
 	ActionFailedMsg struct{ Err error }
-	// WorkspaceChangedMsg tells every page that the workspace (projects, agents, worktrees) changed.
-	WorkspaceChangedMsg struct{}
+	// SnapshotChangedMsg tells every page that the window's snapshot (projects, agents, worktrees) changed.
+	SnapshotChangedMsg struct{}
 )
 
 // StatusCmd tells the frame to show a message on the bottom line.

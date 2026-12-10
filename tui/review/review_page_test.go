@@ -11,7 +11,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/tuitest"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 const (
@@ -28,28 +28,28 @@ type fileFixture struct {
 
 // reviewRig is a Review page over a mock Daemon: the test says what the Daemon answers and reads what the page shows.
 type reviewRig struct {
-	t         *testing.T
-	page      *ReviewPage
-	changes   *MockChangeProxy
-	workspace *workspace.WorkspaceDomain
-	lists     map[string]ChangeListDto
-	files     map[string]fileFixture
+	t       *testing.T
+	page    *ReviewPage
+	changes *MockChangeProxy
+	window  *window.WindowDomain
+	lists   map[string]ChangeListDto
+	files   map[string]fileFixture
 }
 
-func projectSnapshot(projectID, name string, worktrees ...workspace.WorktreeDto) workspace.WorkspaceSnapshotDto {
-	return workspace.WorkspaceSnapshotDto{
-		RepositoryPath: "/" + name, Projects: []workspace.ProjectDto{{ProjectID: projectID, Name: name, RootPath: "/" + name, Open: true}}, Worktrees: worktrees,
+func projectSnapshot(projectID, name string, worktrees ...window.WorktreeDto) window.WindowSnapshotDto {
+	return window.WindowSnapshotDto{
+		RepositoryPath: "/" + name, Projects: []window.ProjectDto{{ProjectID: projectID, Name: name, RootPath: "/" + name, Open: true}}, Worktrees: worktrees,
 	}
 }
 
-var authWorktree = workspace.WorktreeDto{WorktreeID: "wt-auth", OwnerName: "auth-worker", Branch: "cajex/auth-worker", BaseBranch: "main"}
+var authWorktree = window.WorktreeDto{WorktreeID: "wt-auth", OwnerName: "auth-worker", Branch: "cajex/auth-worker", BaseBranch: "main"}
 
-func newReviewRig(t *testing.T, worktrees ...workspace.WorktreeDto) *reviewRig {
+func newReviewRig(t *testing.T, worktrees ...window.WorktreeDto) *reviewRig {
 	t.Helper()
-	workspace := workspace.NewWorkspaceDomain()
-	workspace.Apply(projectSnapshot("p1", "weather-portal", worktrees...))
-	rig := &reviewRig{t: t, changes: new(MockChangeProxy), workspace: workspace, lists: map[string]ChangeListDto{}, files: map[string]fileFixture{}}
-	rig.page = NewReviewPage(rig.changes, workspace)
+	window := window.NewWindowDomain()
+	window.Apply(projectSnapshot("p1", "weather-portal", worktrees...))
+	rig := &reviewRig{t: t, changes: new(MockChangeProxy), window: window, lists: map[string]ChangeListDto{}, files: map[string]fileFixture{}}
+	rig.page = NewReviewPage(rig.changes, window)
 	rig.page.Update(tea.WindowSizeMsg{Width: rigWidth, Height: rigHeight})
 	return rig
 }
@@ -83,7 +83,7 @@ func (r *reviewRig) typeText(text string) {
 	}
 }
 
-func (r *reviewRig) refresh() { r.settle(r.page.Update(page.WorkspaceChangedMsg{})) }
+func (r *reviewRig) refresh() { r.settle(r.page.Update(page.SnapshotChangedMsg{})) }
 
 func (r *reviewRig) screen() string { return screenOf(r.page, rigWidth, rigHeight) }
 
@@ -160,7 +160,7 @@ func (r *reviewRig) open() {
 
 func TestReviewPage_Picker(t *testing.T) {
 	t.Run("The picker shows by itself when nothing is chosen, with what each Worktree changed", func(t *testing.T) {
-		rig := newReviewRig(t, authWorktree, workspace.WorktreeDto{WorktreeID: "wt-docs", OwnerName: "docs-writer", Branch: "cajex/docs-writer", BaseBranch: "main"})
+		rig := newReviewRig(t, authWorktree, window.WorktreeDto{WorktreeID: "wt-docs", OwnerName: "docs-writer", Branch: "cajex/docs-writer", BaseBranch: "main"})
 		rig.lists["wt-auth"] = ChangeListDto{FileCount: 3, AddedLines: 71, RemovedLines: 2}
 		rig.answer()
 
@@ -206,7 +206,7 @@ func TestReviewPage_Picker(t *testing.T) {
 		rig.changes.AssertCalled(t, "ListChanges", anyContext, ChangeQueryDto{ProjectID: "p1", WorktreeID: "wt-auth"})
 	})
 	t.Run("w opens the picker with the current Worktree selected and esc leaves the review alone", func(t *testing.T) {
-		rig := newReviewRig(t, authWorktree, workspace.WorktreeDto{WorktreeID: "wt-ui", OwnerName: "ui-worker", Branch: "cajex/ui-worker", BaseBranch: "main"})
+		rig := newReviewRig(t, authWorktree, window.WorktreeDto{WorktreeID: "wt-ui", OwnerName: "ui-worker", Branch: "cajex/ui-worker", BaseBranch: "main"})
 		rig.open()
 		before := rig.screen()
 
@@ -217,7 +217,7 @@ func TestReviewPage_Picker(t *testing.T) {
 		assert.Equal(t, before, rig.screen())
 	})
 	t.Run("Choosing another Worktree replaces the review and choosing the same one keeps it", func(t *testing.T) {
-		rig := newReviewRig(t, authWorktree, workspace.WorktreeDto{WorktreeID: "wt-ui", OwnerName: "ui-worker", Branch: "cajex/ui-worker", BaseBranch: "main"})
+		rig := newReviewRig(t, authWorktree, window.WorktreeDto{WorktreeID: "wt-ui", OwnerName: "ui-worker", Branch: "cajex/ui-worker", BaseBranch: "main"})
 		rig.open()
 		rig.press("tab")
 
@@ -287,7 +287,7 @@ func TestReviewPage_ChoosingFromTheAgentsPage(t *testing.T) {
 		rig.settle(rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"}))
 		assert.Contains(t, rig.lines()[0], "Reviewing nothing yet")
 
-		rig.workspace.Apply(projectSnapshot("p1", "weather-portal", authWorktree))
+		rig.window.Apply(projectSnapshot("p1", "weather-portal", authWorktree))
 		rig.refresh()
 
 		assert.Contains(t, rig.lines()[0], "auth-worker ▾")
@@ -310,11 +310,11 @@ func TestReviewPage_ProjectAndWorktreeLifecycle(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
 
-		beta := projectSnapshot("p2", "beta", workspace.WorktreeDto{WorktreeID: "wt-beta", OwnerName: "beta-worker", Branch: "cajex/beta-worker", BaseBranch: "main"})
-		beta.Projects = append(beta.Projects, workspace.ProjectDto{ProjectID: "p1", Name: "weather-portal", RootPath: "/weather-portal", Open: true})
-		rig.workspace.Apply(beta)
-		rig.workspace.SetCurrentProject("p2")
-		rig.workspace.Apply(beta)
+		beta := projectSnapshot("p2", "beta", window.WorktreeDto{WorktreeID: "wt-beta", OwnerName: "beta-worker", Branch: "cajex/beta-worker", BaseBranch: "main"})
+		beta.Projects = append(beta.Projects, window.ProjectDto{ProjectID: "p1", Name: "weather-portal", RootPath: "/weather-portal", Open: true})
+		rig.window.Apply(beta)
+		rig.window.SetCurrentProject("p2")
+		rig.window.Apply(beta)
 		rig.refresh()
 
 		screen := rig.screen()
@@ -328,9 +328,9 @@ func TestReviewPage_ProjectAndWorktreeLifecycle(t *testing.T) {
 		rig.open()
 		rig.page.Hide()
 
-		rig.workspace.Apply(workspace.WorkspaceSnapshotDto{Projects: []workspace.ProjectDto{{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}}})
-		rig.workspace.SetCurrentProject("p2")
-		cmd := rig.page.Update(page.WorkspaceChangedMsg{})
+		rig.window.Apply(window.WindowSnapshotDto{Projects: []window.ProjectDto{{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}}})
+		rig.window.SetCurrentProject("p2")
+		cmd := rig.page.Update(page.SnapshotChangedMsg{})
 
 		assert.Nil(t, cmd)
 		rig.settle(rig.page.Show(page.TargetVo{}))
@@ -340,7 +340,7 @@ func TestReviewPage_ProjectAndWorktreeLifecycle(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
 
-		rig.workspace.Apply(projectSnapshot("p1", "weather-portal"))
+		rig.window.Apply(projectSnapshot("p1", "weather-portal"))
 		rig.refresh()
 
 		assert.NotContains(t, rig.screen(), "login.go")
@@ -351,7 +351,7 @@ func TestReviewPage_ProjectAndWorktreeLifecycle(t *testing.T) {
 		rig.open()
 		rig.page.Hide()
 
-		rig.workspace.Apply(projectSnapshot("p1", "weather-portal"))
+		rig.window.Apply(projectSnapshot("p1", "weather-portal"))
 		rig.refresh()
 
 		assert.Contains(t, rig.lines()[0], "Reviewing nothing yet")
@@ -362,7 +362,7 @@ func TestReviewPage_ProjectAndWorktreeLifecycle(t *testing.T) {
 		rig.answer()
 		rig.settle(rig.page.Show(page.TargetVo{}))
 
-		rig.workspace.Apply(projectSnapshot("p1", "weather-portal", authWorktree))
+		rig.window.Apply(projectSnapshot("p1", "weather-portal", authWorktree))
 		rig.refresh()
 
 		assert.Contains(t, rig.screen(), "auth-worker")

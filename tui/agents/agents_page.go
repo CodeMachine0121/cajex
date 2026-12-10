@@ -9,7 +9,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 const (
@@ -26,7 +26,7 @@ type (
 	// CountsTickMsg asks the page to fetch the lines-changed counts again.
 	CountsTickMsg struct{}
 	countsMsg     struct {
-		counts map[string]workspace.ChangeCountsVo
+		counts map[string]window.ChangeCountsVo
 	}
 	resizeResultMsg struct {
 		agentID string
@@ -39,14 +39,14 @@ type (
 type AgentsPage struct {
 	proxy          IAgentProxy
 	countsInterval time.Duration
-	workspace      *workspace.WorkspaceDomain
+	window         *window.WindowDomain
 	layout         *TileLayoutDomain
 
 	width, height int
 	visible       bool
 	projectID     string
 	lastLayout    LayoutVo
-	agents        []workspace.AgentDto // the agents that have a tile or wait in the strip, oldest first
+	agents        []window.AgentDto // the agents that have a tile or wait in the strip, oldest first
 
 	streams  map[string]*screen.OutputStream
 	sentSize map[string][2]int
@@ -60,16 +60,16 @@ type AgentsPage struct {
 	seenLive   map[string]bool
 	openedAt   time.Time
 
-	counts          map[string]workspace.ChangeCountsVo
+	counts          map[string]window.ChangeCountsVo
 	countsAttempted map[string]bool
 	countsTicking   bool
 }
 
-// NewAgentsPage creates the page over the window's workspace; the window's clock decides which agents ended before
+// NewAgentsPage creates the page over the window's snapshot; the window's clock decides which agents ended before
 // the window opened.
-func NewAgentsPage(agents IAgentProxy, workspace *workspace.WorkspaceDomain, openedAt time.Time, countsInterval time.Duration) *AgentsPage {
+func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt time.Time, countsInterval time.Duration) *AgentsPage {
 	agentsPage := &AgentsPage{
-		proxy: agents, countsInterval: countsInterval, workspace: workspace, layout: NewTileLayoutDomain(),
+		proxy: agents, countsInterval: countsInterval, window: window, layout: NewTileLayoutDomain(),
 		width: page.DefaultWidth, height: page.DefaultHeight, openedAt: openedAt, closed: map[string]bool{}, seenLive: map[string]bool{},
 	}
 	agentsPage.resetForProject("")
@@ -105,7 +105,7 @@ func (p *AgentsPage) Update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		return p.sync()
-	case page.WorkspaceChangedMsg:
+	case page.SnapshotChangedMsg:
 		return p.sync()
 	case screen.OutputMsg:
 		if stream := p.streams[msg.Stream.ID()]; stream == msg.Stream {
@@ -154,7 +154,7 @@ func (p *AgentsPage) resetForProject(projectID string) {
 	p.projectID = projectID
 	p.streams = map[string]*screen.OutputStream{}
 	p.sentSize = map[string][2]int{}
-	p.counts = map[string]workspace.ChangeCountsVo{}
+	p.counts = map[string]window.ChangeCountsVo{}
 	p.countsAttempted = map[string]bool{}
 	p.layout = NewTileLayoutDomain()
 	p.lastLayout = LayoutVo{}
@@ -165,13 +165,13 @@ func (p *AgentsPage) resetForProject(projectID string) {
 
 // visibleAgents are the current project's agents that get a tile or a strip card: not closed, and not agents that had
 // ended before the window opened.
-func (p *AgentsPage) visibleAgents() []workspace.AgentDto {
-	var visible []workspace.AgentDto
-	for _, agent := range p.workspace.AgentsOfCurrent() {
-		if agent.Status != workspace.AgentStatusExited {
+func (p *AgentsPage) visibleAgents() []window.AgentDto {
+	var visible []window.AgentDto
+	for _, agent := range p.window.AgentsOfCurrent() {
+		if agent.Status != window.AgentStatusExited {
 			p.seenLive[agent.AgentID] = true
 		}
-		endedBefore := agent.Status == workspace.AgentStatusExited && !p.seenLive[agent.AgentID] && agent.ExitedAtUnixMilli < p.openedAt.UnixMilli()
+		endedBefore := agent.Status == window.AgentStatusExited && !p.seenLive[agent.AgentID] && agent.ExitedAtUnixMilli < p.openedAt.UnixMilli()
 		if !p.closed[agent.AgentID] && !endedBefore {
 			visible = append(visible, agent)
 		}
@@ -179,17 +179,17 @@ func (p *AgentsPage) visibleAgents() []workspace.AgentDto {
 	return visible
 }
 
-func (p *AgentsPage) agentByID(agentID string) (workspace.AgentDto, bool) {
-	index := slices.IndexFunc(p.agents, func(agent workspace.AgentDto) bool { return agent.AgentID == agentID })
+func (p *AgentsPage) agentByID(agentID string) (window.AgentDto, bool) {
+	index := slices.IndexFunc(p.agents, func(agent window.AgentDto) bool { return agent.AgentID == agentID })
 	if index < 0 {
-		return workspace.AgentDto{}, false
+		return window.AgentDto{}, false
 	}
 	return p.agents[index], true
 }
 
-// sync brings the tiles, the streams, the terminal sizes, the focus and the typing in line with the workspace.
+// sync brings the tiles, the streams, the terminal sizes, the focus and the typing in line with the window.
 func (p *AgentsPage) sync() tea.Cmd {
-	project, _ := p.workspace.CurrentProject()
+	project, _ := p.window.CurrentProject()
 	if project.ProjectID != p.projectID {
 		p.resetForProject(project.ProjectID)
 	}
@@ -198,7 +198,7 @@ func (p *AgentsPage) sync() tea.Cmd {
 	for _, agent := range p.agents {
 		tileAgents = append(tileAgents, TileAgentVo{AgentID: agent.AgentID, CreatedAtUnixMilli: agent.CreatedAtUnixMilli})
 	}
-	p.lastLayout = p.layout.Arrange(tileAgents, p.workspace.Ancestors(), canvas.RectVo{Width: p.width, Height: p.height})
+	p.lastLayout = p.layout.Arrange(tileAgents, p.window.Ancestors(), canvas.RectVo{Width: p.width, Height: p.height})
 
 	var cmds []tea.Cmd
 	cmds = append(cmds, p.syncStreams()...)
@@ -224,7 +224,7 @@ func (p *AgentsPage) syncFocus() []tea.Cmd {
 		return nil
 	}
 	agent, shown := p.agentByID(p.typingID)
-	if shown && agent.Status != workspace.AgentStatusExited {
+	if shown && agent.Status != window.AgentStatusExited {
 		return nil
 	}
 	name := p.typingID

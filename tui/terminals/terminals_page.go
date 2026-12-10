@@ -9,7 +9,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 const (
@@ -49,11 +49,11 @@ type (
 
 // TerminalsPage shows the Developer's own shells of the current project, one tab each, and types into the current one.
 type TerminalsPage struct {
-	shells    IShellProxy
-	userHome  string
-	workspace *workspace.WorkspaceDomain
-	tabs      *TerminalTabsDomain
-	chooser   *PlaceChooserDomain
+	shells   IShellProxy
+	userHome string
+	window   *window.WindowDomain
+	tabs     *TerminalTabsDomain
+	chooser  *PlaceChooserDomain
 
 	width, height int
 	visible       bool
@@ -71,10 +71,10 @@ type TerminalsPage struct {
 	closing map[string]bool
 }
 
-// NewTerminalsPage creates the page over the window's workspace.
-func NewTerminalsPage(shells IShellProxy, workspace *workspace.WorkspaceDomain, userHome string) *TerminalsPage {
+// NewTerminalsPage creates the page over the window's snapshot.
+func NewTerminalsPage(shells IShellProxy, window *window.WindowDomain, userHome string) *TerminalsPage {
 	return &TerminalsPage{
-		shells: shells, userHome: userHome, workspace: workspace, tabs: NewTerminalTabsDomain(), width: page.DefaultWidth, height: page.DefaultHeight,
+		shells: shells, userHome: userHome, window: window, tabs: NewTerminalTabsDomain(), width: page.DefaultWidth, height: page.DefaultHeight,
 		streams: map[string]*screen.OutputStream{}, sentSize: map[string][2]int{}, closing: map[string]bool{},
 	}
 }
@@ -130,7 +130,7 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		return tea.Batch(p.syncSizes()...)
-	case page.WorkspaceChangedMsg:
+	case page.SnapshotChangedMsg:
 		return p.followProject()
 	case shellsMsg:
 		return p.handleShells(msg)
@@ -165,7 +165,7 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 
 // followProject forgets the old project's terminals when the current project changed, then asks for the list.
 func (p *TerminalsPage) followProject() tea.Cmd {
-	project, _ := p.workspace.CurrentProject()
+	project, _ := p.window.CurrentProject()
 	if project.ProjectID != p.projectID {
 		p.forgetShells()
 		p.chooser = nil
@@ -173,7 +173,7 @@ func (p *TerminalsPage) followProject() tea.Cmd {
 		p.projectID = project.ProjectID
 	}
 	if p.chooser != nil {
-		p.chooser.Refresh(project, p.workspace.WorktreesOfCurrent())
+		p.chooser.Refresh(project, p.window.WorktreesOfCurrent())
 	}
 	return p.requestList()
 }

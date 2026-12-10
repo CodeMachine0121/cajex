@@ -18,7 +18,7 @@ func (m *Model) refresh() tea.Cmd {
 		return nil
 	}
 	m.refreshing = true
-	project, found := m.workspace.CurrentProject()
+	project, found := m.window.CurrentProject()
 	repositoryPath, messagesOf := "", ""
 	if found {
 		repositoryPath = project.RootPath
@@ -26,7 +26,7 @@ func (m *Model) refresh() tea.Cmd {
 			messagesOf = project.ProjectID
 		}
 	}
-	daemon := m.cfg.WorkspaceProxy
+	daemon := m.cfg.WindowProxy
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 		defer cancel()

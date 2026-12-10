@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // projectFolderLabel is the first row of the chooser: the folder of the project itself.
@@ -27,7 +27,7 @@ type PlaceChooserDomain struct {
 
 // NewPlaceChooserDomain offers the project folder first, then one row per worktree in the given order. Names and
 // folders are made safe to draw.
-func NewPlaceChooserDomain(project workspace.ProjectDto, worktrees []workspace.WorktreeDto) *PlaceChooserDomain {
+func NewPlaceChooserDomain(project window.ProjectDto, worktrees []window.WorktreeDto) *PlaceChooserDomain {
 	chooser := &PlaceChooserDomain{}
 	chooser.Refresh(project, worktrees)
 	return chooser
@@ -35,7 +35,7 @@ func NewPlaceChooserDomain(project workspace.ProjectDto, worktrees []workspace.W
 
 // Refresh lists the places again (the Daemon may have learned of worktrees since the chooser opened) and keeps the
 // highlight on the same place; when that place is gone it stays on the same row number, within the new list.
-func (d *PlaceChooserDomain) Refresh(project workspace.ProjectDto, worktrees []workspace.WorktreeDto) {
+func (d *PlaceChooserDomain) Refresh(project window.ProjectDto, worktrees []window.WorktreeDto) {
 	var sanitizer terminaltext.TerminalTextSanitizer
 	highlighted := PlaceRowVo{}
 	if len(d.rows) > 0 {

@@ -7,56 +7,56 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-// MockWorkspaceProxy is a testify mock of IWorkspaceProxy.
-type MockWorkspaceProxy struct {
+// MockWindowProxy is a testify mock of IWindowProxy.
+type MockWindowProxy struct {
 	mock.Mock
 }
 
-func (m *MockWorkspaceProxy) Snapshot(ctx context.Context, repositoryPath string) (workspace.WorkspaceSnapshotDto, error) {
+func (m *MockWindowProxy) Snapshot(ctx context.Context, repositoryPath string) (window.WindowSnapshotDto, error) {
 	args := m.Called(ctx, repositoryPath)
-	return args.Get(0).(workspace.WorkspaceSnapshotDto), args.Error(1)
+	return args.Get(0).(window.WindowSnapshotDto), args.Error(1)
 }
 
-func (m *MockWorkspaceProxy) RegisterProject(ctx context.Context, request workspace.RegisterProjectDto) error {
+func (m *MockWindowProxy) RegisterProject(ctx context.Context, request window.RegisterProjectDto) error {
 	return m.Called(ctx, request).Error(0)
 }
 
-func (m *MockWorkspaceProxy) OpenProject(ctx context.Context, projectID string) error {
+func (m *MockWindowProxy) OpenProject(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
 }
 
-func (m *MockWorkspaceProxy) CloseProject(ctx context.Context, projectID string) error {
+func (m *MockWindowProxy) CloseProject(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
 }
 
-func (m *MockWorkspaceProxy) StartAgent(ctx context.Context, request workspace.StartAgentDto) error {
+func (m *MockWindowProxy) StartAgent(ctx context.Context, request window.StartAgentDto) error {
 	return m.Called(ctx, request).Error(0)
 }
 
-func (m *MockWorkspaceProxy) Freeze(ctx context.Context, projectID string) error {
+func (m *MockWindowProxy) Freeze(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
 }
 
-func (m *MockWorkspaceProxy) Thaw(ctx context.Context, projectID string) error {
+func (m *MockWindowProxy) Thaw(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
 }
 
-func (m *MockWorkspaceProxy) ListMessages(ctx context.Context, projectID string) ([]workspace.MessageDto, error) {
+func (m *MockWindowProxy) ListMessages(ctx context.Context, projectID string) ([]window.MessageDto, error) {
 	args := m.Called(ctx, projectID)
-	messages, _ := args.Get(0).([]workspace.MessageDto)
+	messages, _ := args.Get(0).([]window.MessageDto)
 	return messages, args.Error(1)
 }
 
-func (m *MockWorkspaceProxy) ClearRateLimitWarning(ctx context.Context, projectID string) error {
+func (m *MockWindowProxy) ClearRateLimitWarning(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
 }
 
-func (m *MockWorkspaceProxy) MergeWorktree(ctx context.Context, worktreeID string) (workspace.MergeOutcomeDto, error) {
+func (m *MockWindowProxy) MergeWorktree(ctx context.Context, worktreeID string) (window.MergeOutcomeDto, error) {
 	args := m.Called(ctx, worktreeID)
-	return args.Get(0).(workspace.MergeOutcomeDto), args.Error(1)
+	return args.Get(0).(window.MergeOutcomeDto), args.Error(1)
 }
 
 // MockPage is a mock IPage.

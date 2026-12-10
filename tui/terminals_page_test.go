@@ -9,13 +9,14 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/terminals"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 func ctrl(letter rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: letter, Mod: tea.ModCtrl} }
@@ -26,6 +27,17 @@ var (
 	ctrlLeft  = tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModCtrl}
 	ctrlRight = tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModCtrl}
 )
+
+// decodedKey is the key Bubble Tea reports for the bytes a terminal sends.
+func decodedKey(t *testing.T, sent string) tea.KeyPressMsg {
+	t.Helper()
+	var decoder uv.EventDecoder
+	length, event := decoder.Decode([]byte(sent))
+	require.Equal(t, len(sent), length, "%q is one key", sent)
+	key, isKey := event.(uv.KeyPressEvent)
+	require.True(t, isKey, "%q is a key press, got %T", sent, event)
+	return tea.KeyPressMsg(key)
+}
 
 func mainShell() terminals.ShellDto {
 	return terminals.ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: "/alpha"}
@@ -50,7 +62,7 @@ func terminalsWindow(t *testing.T, existing ...terminals.ShellDto) terminalsHarn
 		typed.add(args.String(1), args.Get(2).([]byte))
 	}).Return(nil).Maybe()
 	snapshot := alphaWith()
-	snapshot.Worktrees = []workspace.WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", Branch: "cajex/auth", CheckoutPath: "/home/dev/alpha/.worktrees/w1"}}
+	snapshot.Worktrees = []window.WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", Branch: "cajex/auth", CheckoutPath: "/home/dev/alpha/.worktrees/w1"}}
 	for _, shell := range existing {
 		h.runningStream(shell.ShellID, "")
 	}
@@ -86,7 +98,7 @@ func (h harness) exitedStream(shellID, output string) {
 }
 
 func (h harness) refreshShells() {
-	_, cmd := h.model.Update(page.WorkspaceChangedMsg{})
+	_, cmd := h.model.Update(page.SnapshotChangedMsg{})
 	settle(h.model, cmd)
 }
 
@@ -176,15 +188,15 @@ func TestTerminalsPage_OpeningATerminal(t *testing.T) {
 func TestTerminalsPage_ClosedProjectHasNoTerminalsToOpen(t *testing.T) {
 	tests := []struct {
 		name     string
-		snapshot workspace.WorkspaceSnapshotDto
+		snapshot window.WindowSnapshotDto
 		expected string
 	}{
 		{
 			name:     "Fail: closed project",
-			snapshot: workspace.WorkspaceSnapshotDto{RepositoryPath: "/gamma", Projects: []workspace.ProjectDto{{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}}},
+			snapshot: window.WindowSnapshotDto{RepositoryPath: "/gamma", Projects: []window.ProjectDto{{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}}},
 			expected: "open the project first",
 		},
-		{name: "Fail: no project at all", snapshot: workspace.WorkspaceSnapshotDto{}, expected: "select a project first"},
+		{name: "Fail: no project at all", snapshot: window.WindowSnapshotDto{}, expected: "select a project first"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,6 +226,29 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 		h.pressKeys(ctrlLeft)
 		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"))
 	})
+	encodings := []struct {
+		name        string
+		right, left string
+	}{
+		{name: "xterm", right: "\x1b[1;5C", left: "\x1b[1;5D"},
+		{name: "rxvt", right: "\x1bOc", left: "\x1bOd"},
+		{name: "kitty with num lock", right: "\x1b[1;133C", left: "\x1b[1;133D"},
+		{name: "kitty with caps lock and event type", right: "\x1b[1;69:1C", left: "\x1b[1;69:1D"},
+		{name: "alt+arrows, where ctrl+arrows are taken by the system", right: "\x1b[1;3C", left: "\x1b[1;3D"},
+		{name: "ESC-prefixed arrows", right: "\x1b\x1b[C", left: "\x1b\x1b[D"},
+		{name: "macOS Terminal option+arrows (ESC f / ESC b)", right: "\x1bf", left: "\x1bb"},
+	}
+	for _, tt := range encodings {
+		t.Run("Success: the tabs switch with "+tt.name, func(t *testing.T) {
+			h := terminalsWindow(t, mainShell(), workerShell())
+			h.press("ctrl+g")
+
+			h.pressKeys(decodedKey(t, tt.right))
+			assert.True(t, strings.HasSuffix(h.tabRow(), "~/alpha/.worktrees/w1"), h.tabRow())
+			h.pressKeys(decodedKey(t, tt.left))
+			assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"), h.tabRow())
+		})
+	}
 	t.Run("Success: ctrl+w closes the current tab and the next one becomes current", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell(), workerShell())
 		h.press("ctrl+g")
@@ -396,20 +431,20 @@ func TestTerminalsPage_ExitedShells(t *testing.T) {
 
 func TestTerminalsPage_ProjectScope(t *testing.T) {
 	h := newHarness(t)
-	betaProject := workspace.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
+	betaProject := window.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
 	betaShell := terminals.ShellDto{ShellID: "sh-9", ProjectID: "p2", Name: "main", WorkingDirectory: "/beta"}
 	h.runningStream("sh-1", "")
 	h.runningStream("sh-2", "")
 	h.runningStream("sh-9", "")
 	h.listShells("p1", mainShell(), workerShell())
 	h.listShells("p2", betaShell)
-	h.show(workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject, betaProject}})
+	h.show(window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{alphaProject, betaProject}})
 	h.press("alt+2")
 	assert.Contains(t, h.tabRow(), " auth-worker  × ")
 
 	h.press("ctrl+g")
-	h.show(workspace.WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: []workspace.ProjectDto{alphaProject, betaProject}})
-	h.model.workspace.SetCurrentProject("p2")
+	h.show(window.WindowSnapshotDto{RepositoryPath: "/beta", Projects: []window.ProjectDto{alphaProject, betaProject}})
+	h.model.window.SetCurrentProject("p2")
 	h.refreshShells()
 
 	assert.NotContains(t, h.tabRow(), "auth-worker")
@@ -462,7 +497,7 @@ func TestTerminalsPage_HintsAndHelp(t *testing.T) {
 	terminals := h.model.page()
 
 	assert.Equal(t, "Terminals", terminals.Title())
-	assert.Equal(t, []page.KeyHintVo{{Key: "ctrl+t", Label: "new"}, {Key: "ctrl+w", Label: "close"}, {Key: "ctrl+←→", Label: "switch tab"}, {Key: "enter", Label: "type"}, {Key: "drag", Label: "select & copy"}, {Key: "shift+drag", Label: "select over a mouse app"}}, terminals.HelpKeys())
+	assert.Equal(t, []page.KeyHintVo{{Key: "ctrl+t", Label: "new"}, {Key: "ctrl+w", Label: "close"}, {Key: "ctrl+←→", Label: "switch tab"}, {Key: "alt+←→", Label: "switch tab"}, {Key: "enter", Label: "type"}, {Key: "drag", Label: "select & copy"}, {Key: "shift+drag", Label: "select over a mouse app"}}, terminals.HelpKeys())
 	action, handled := terminals.RunAction("anything")
 	assert.Nil(t, action)
 	assert.False(t, handled)
@@ -606,7 +641,7 @@ func TestTerminalsPage_ChooserLearnsWorktreesThatArriveAfterItOpened(t *testing.
 	assert.NotContains(t, h.screen(), "auth-worker")
 
 	withWorktree := alphaWith()
-	withWorktree.Worktrees = []workspace.WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/alpha/.worktrees/w1"}}
+	withWorktree.Worktrees = []window.WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/alpha/.worktrees/w1"}}
 	h.show(withWorktree)
 
 	assert.Contains(t, h.screen(), "auth-worker     /alpha/.worktrees/w1")

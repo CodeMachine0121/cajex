@@ -55,7 +55,7 @@ Scenario: The window opens on the Agents page
   Given project "alpha" is open with 1 running agent
   When the Developer opens the window
   Then the top bar shows "cajex", "alpha ▾", "1 Agents", "2 Terminals", "3 Review" with "1 Agents" highlighted
-  And the top bar shows "● daemon · 1 running"
+  And the top bar shows "● daemon · 1 live"
 
 Scenario: alt+2 and alt+3 show pages that are not available yet
   Given the window shows the Agents page
@@ -69,7 +69,7 @@ Scenario: alt+2 and alt+3 show pages that are not available yet
 Scenario: The running count counts only the current project's live agents
   Given project "alpha" has 2 running agents and 1 agent that ended while the window was open
   When the window shows project "alpha"
-  Then the top bar shows "2 running"
+  Then the top bar shows "2 live"
 ```
 
 ### US-02 — Keys act only on what has focus [P0]
@@ -261,14 +261,15 @@ Scenario: A single agent gets the whole page's size
 Scenario: Agents side by side get half the width
   Given the window is 160 × 46 and root agent "r" started agent "a"
   Then agent "r"'s terminal is 78 columns × 42 rows
-  And agent "a"'s terminal is 78 columns × 42 rows
+  And agent "a"'s terminal is 77 columns × 42 rows
+  And one blank column separates the two tiles
 
 Scenario: A zoomed agent gets the zoomed size and gets its tile size back
   Given the window is 160 × 46 and root agent "r" started agents "a" and "b"
   When the Developer focuses "a" and presses "z"
   Then agent "a"'s terminal is 158 columns × 42 rows
   When the Developer presses "z" again
-  Then agent "a"'s terminal is 78 columns × 20 rows
+  Then agent "a"'s terminal is 77 columns × 20 rows
 
 Scenario: Resizing the window resizes the agents
   Given the current project has one running root agent "r"
@@ -308,9 +309,15 @@ Scenario: Stopping a running agent first
 
 ```gherkin
 Scenario: An agent working in a worktree
-  Given agent "auth-worker" works in a worktree on branch "cajex/auth-worker" whose saved work added 42 lines and
+  Given agent "auth-worker" works in a worktree on branch "cajex/auth-worker" whose work added 42 lines and
         removed none
   Then its title shows "● auth-worker RUN · cajex/auth-worker +42 −0"
+
+Scenario: The counts include work that is not committed yet
+  Given agent "auth-worker" committed a 3-line file "auth.txt" in its worktree
+  And then changed its second line and added a fourth line without committing
+  And created a 2-line file "notes.txt" without adding it
+  Then its title shows "+6 −0": the same totals the Review page shows for range All
 
 Scenario: A root agent working in the project folder
   Given root agent "r" works in the project folder, whose current branch is "main"
@@ -438,7 +445,8 @@ Scenario: Other keys still reach the agent
   - **Leave keys:** ctrl+g and ctrl+] leave typing in every encoding a terminal may send them in; they never reach the
     agent. Every other key while typing goes to the agent in the plain (legacy) key encoding, honouring the agent's own cursor-key and bracketed-paste modes; enhanced keyboard encodings toward the agent are not provided.
   - **Names are shown as plain text:** an agent or project name containing control characters is shown with them removed, so a name can never act on the Developer's terminal.
-  - **Layout:** groups = root agents in start order, side by side, equal width. One group: root on the left half,
+  - **Layout:** groups = root agents in start order, side by side, equal width, with one blank column between any two
+    tiles side by side (tiles above one another touch). One group: root on the left half,
     the agents it (or its agents) started in the right half, stacked in start order, in two columns when the right half
     is at least 120 columns wide and they do not all fit stacked. Several groups: root on the top half of its group, its
     agents share the bottom half the same way. A tile is at least 60 columns × 12 rows (except a lone first root);
@@ -466,7 +474,7 @@ Scenario: Other keys still reach the agent
 - **Prototype:** the five approved mock-ups in `design/`. Colours: amber focus/attention, emerald running, rose errors,
   cyan information, slate structure.
 - **Top bar:** `cajex  <project> ▾ [‖ frozen]   1 Agents  2 Terminals  3 Review   [! rate limit hit (n refused) · c clear]
-  ● daemon · N running`.
+  ● daemon · N live`.
 - **Tile:** rounded-free single-line border; focused tile amber, others slate; title left `● name STATUS · branch +a −r`,
   right `root` for roots; typing → amber `TYPING · ctrl+g to leave` badge at the right of the title; zoomed → bottom
   border `ZOOMED · N more agents · z to restore`; finished → dimmed screen, `○` dot, `EXIT n`, bottom border `x close`

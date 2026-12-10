@@ -17,7 +17,7 @@ agent-runtime services **only through their generated Connect clients** (no `int
 
 - **In one sentence:** a top-level `tui` package exposing `tui.New(tui.Config) *tui.Model` (a Bubble Tea v2 model) that
   reads the Daemon through one consumer-defined `IDaemonProxy` (one `Snapshot` per refresh + one method per action + an
-  output stream), keeps all selection / tree / availability rules in a `WorkspaceDomain`, renders the agent stream
+  output stream), keeps all selection / tree / availability rules in a `WindowDomain`, renders the agent stream
   through a `PreviewDomain` (x/vt emulator), and hands attach / merge to the `cajex` binary through an
   `ICajexCommandProxy`; `cajex tui` wires it with the UDS HTTP client.
 - **Guiding principle:** **the Bubble Tea model only routes messages.** Every rule a test cares about (what is selected,
@@ -49,12 +49,12 @@ agent-runtime services **only through their generated Connect clients** (no `int
 | File | Contents |
 | :--- | :--- |
 | `config.go` | `Config`, `New(cfg Config) *Model` (the composition point for the package: builds proxies from `Config` unless injected) |
-| `dto.go` | `ProjectDto`, `AgentDto`, `WorktreeDto`, `WorkspaceSnapshotDto`, `RegisterProjectDto`, `StartAgentDto`, `MergeResultDto`, `AgentStatus` (string enum `starting`/`running`/`exited`) |
+| `dto.go` | `ProjectDto`, `AgentDto`, `WorktreeDto`, `WindowSnapshotDto`, `RegisterProjectDto`, `StartAgentDto`, `MergeResultDto`, `AgentStatus` (string enum `starting`/`running`/`exited`) |
 | `repository.go` | interfaces `IDaemonProxy`, `ICajexCommandProxy`; sentinel `ErrDaemonUnreachable` |
 | `repository_mock.go` | `MockDaemonProxy`, `MockCajexCommandProxy` (testify/mock, `m.Called` only) |
 | `daemon_proxy.go` | `DaemonProxy` — Connect implementation of `IDaemonProxy` (Project/Agent/Worktree service clients) |
 | `cajex_command_proxy.go` | `CajexCommandProxy` — `os/exec` implementation of `ICajexCommandProxy` |
-| `domain.go` | `WorkspaceDomain` (snapshot + selection + rules), `AgentRowVo` |
+| `domain.go` | `WindowDomain` (snapshot + selection + rules), `AgentRowVo` |
 | `palette.go` | `PaletteDomain` + `ActionVo` catalogue (id, title, group, key) |
 | `preview.go` | `PreviewDomain` (x/vt emulator for one agent) |
 | `delivery.go` | `Model` (`Init`/`Update`/`View`), message types, commands (refresh tick, stream pump, exec) |
@@ -90,7 +90,7 @@ func New(cfg Config) *Model
 ```go
 type IDaemonProxy interface {
     // Snapshot lists all projects, all agents, and the worktrees of repositoryPath ("" → none).
-    Snapshot(ctx context.Context, repositoryPath string) (WorkspaceSnapshotDto, error)
+    Snapshot(ctx context.Context, repositoryPath string) (WindowSnapshotDto, error)
     RegisterProject(ctx context.Context, request RegisterProjectDto) error
     OpenProject(ctx context.Context, projectID string) error
     CloseProject(ctx context.Context, projectID string) error
@@ -117,9 +117,9 @@ var ErrDaemonUnreachable = errors.New("cannot reach the daemon")
   `MergeResultDto{Succeeded bool, Message string}` where Message = trimmed output with newlines joined by `" "`; a
   non-zero exit is `Succeeded=false` (not an error); error only when the program cannot start.
 
-### 3.4 `WorkspaceDomain` (`domain.go`)
+### 3.4 `WindowDomain` (`domain.go`)
 
-State: last `WorkspaceSnapshotDto`, `selectedProjectID`, `selectedRow` (index in middle rows), `focus` (`FocusRail` |
+State: last `WindowSnapshotDto`, `selectedProjectID`, `selectedRow` (index in middle rows), `focus` (`FocusRail` |
 `FocusMiddle`). Methods (all pure, value-tested):
 
 | Method | Rule |
@@ -169,7 +169,7 @@ Availability errors are plain `errors.New` values shown verbatim (amber) in the 
   `waitForOutput(gen, ch)` command drains **all** chunks currently queued into one `outputMsg{gen, data}` (coalescing,
   keeps 15 agents cheap) and is re-issued after each message; `streamEndedMsg{gen}` on close. Messages with a stale
   generation are dropped. No agent → preview closed, placeholder text.
-- **Actions** (key or palette): check `WorkspaceDomain.CanX()`; on refusal set status (amber) and return. Otherwise run
+- **Actions** (key or palette): check `WindowDomain.CanX()`; on refusal set status (amber) and return. Otherwise run
   the proxy call in a `tea.Cmd` (context 5 s) → `actionDoneMsg{text}` (emerald `✓`) or `actionFailedMsg{err}` (rose
   `✗ <reason>`), then an immediate refresh. Status message expires after 5 s (`statusExpiredMsg` with a sequence number).
   - Add project → `FormDomain` (Folder, Name) → `RegisterProject`.
@@ -184,7 +184,7 @@ Availability errors are plain `errors.New` values shown verbatim (amber) in the 
     `✓ merge <wt-id> succeeded: <message>` or `✗ merge <wt-id> failed: <message>`.
 - **Keys:** DESIGN §3. While the palette or a form is open, keys go to it only (`q` types a `q`). `ctrl+c` always quits.
   On the daemon-away screen only `r`, `q`, `ctrl+c` act.
-- `View()` returns `tea.View` with `AltScreen = true`; layout per DESIGN §2. The window is rendered from `WorkspaceDomain`
+- `View()` returns `tea.View` with `AltScreen = true`; layout per DESIGN §2. The window is rendered from `WindowDomain`
   + `PreviewDomain.Lines()` only — no RPC from `View`.
 - `tea.WindowSizeMsg` → store size, resize preview emulator to the pane inner size.
 
@@ -218,7 +218,7 @@ Usage line in `main.go` already lists `tui`.
 ```
 cmd/cajex/tui.go ──builds──▶ tui.Config ──▶ tui.New ──▶ Model
                                              │
-           Model ──rules──▶ WorkspaceDomain, PaletteDomain, FormDomain, PreviewDomain(x/vt)
+           Model ──rules──▶ WindowDomain, PaletteDomain, FormDomain, PreviewDomain(x/vt)
            Model ──calls──▶ IDaemonProxy ──impl──▶ DaemonProxy ──Connect/UDS──▶ daemon (project, agent, worktree services)
            Model ──calls──▶ ICajexCommandProxy ──impl──▶ CajexCommandProxy ──exec──▶ cajex attach / cajex worktree merge
 ```
@@ -238,7 +238,7 @@ cmd/cajex/tui.go ──builds──▶ tui.Config ──▶ tui.New ──▶ Mo
 
 ## 7. Testing Notes
 
-- **Unit (imple-agent):** `WorkspaceDomain` (selection by id, live count, tree/flat rows, `CanX` reasons), `PaletteDomain`
+- **Unit (imple-agent):** `WindowDomain` (selection by id, live count, tree/flat rows, `CanX` reasons), `PaletteDomain`
   (filter, empty, move), `PreviewDomain` (write → lines, does not block on `\x1b[c` device-attribute query), `FormDomain`,
   `CajexCommandProxy` (with a temp shell script: args, env `CAJEX_HOME`, exit code → `Succeeded`), `DaemonProxy` error
   mapping (unreachable socket → `ErrDaemonUnreachable`), `Model.Update` table tests with `MockDaemonProxy` /
@@ -257,7 +257,7 @@ cmd/cajex/tui.go ──builds──▶ tui.Config ──▶ tui.New ──▶ Mo
   - Daemon away: `home := NewTempHome(t)`; `Config.HTTPClient = NewUnixHTTPClient(<home>/cajex.sock)` before any daemon;
     then `StartDaemon(t, WithHome(home))` → layout returns. Stop: `d.Stop(t)` → away screen.
   - Tree scenario: no public entry point can create a parent link before F5; the subtest `t.Skip`s with that reason
-    while no agent RPC accepts a parent (covered by `WorkspaceDomain` unit tests).
+    while no agent RPC accepts a parent (covered by `WindowDomain` unit tests).
   - Quit: send `q`, `tm.WaitFinished(t, teatest.WithFinalTimeout(5s))`.
   - Agents run `sleep 30` / `sh -c '...'` (never real `claude`).
 
@@ -267,7 +267,7 @@ cmd/cajex/tui.go ──builds──▶ tui.Config ──▶ tui.New ──▶ Mo
 
 - **Most likely next requirements:** F6 messages / freeze views; spawn tree once F5 adds parent ids; worktree create/remove;
   sending a line to an agent from the TUI.
-- **Where they land:** new data → a new field in `WorkspaceSnapshotDto` filled by `DaemonProxy.Snapshot`; new actions →
+- **Where they land:** new data → a new field in `WindowSnapshotDto` filled by `DaemonProxy.Snapshot`; new actions →
   one `ActionVo` + one `CanX` + one handler; parent ids → one mapping line in `DaemonProxy`; F7/F9 → flip
   `MergeEnabled` / `AttachEnabled` in `cmd/cajex/tui.go`.
 - **Do not hardcode:** colours outside `styles.go`; status strings outside one place per message; the `cajex` path
@@ -281,14 +281,14 @@ cmd/cajex/tui.go ──builds──▶ tui.Config ──▶ tui.New ──▶ Mo
 
 | PRD Scenario | Fulfilled by | Verified by |
 | :--- | :--- | :--- |
-| An open project shows its live agent count | `WorkspaceDomain.LiveAgentCount`, rail view | AC + domain test |
+| An open project shows its live agent count | `WindowDomain.LiveAgentCount`, rail view | AC + domain test |
 | A closed project without agents shows zero | `LiveAgentCount`, rail view `○` | AC + domain test |
 | No projects registered | rail empty state | AC + model test |
 | Adding a repository folder registers it | add-project form → `RegisterProject` | AC + model test |
 | Opening a closed project | `o` → `OpenProject` | AC + model test |
 | Closing an open project | `o` → `CloseProject` | AC + model test |
 | Adding a folder that is not a repository is refused | `DaemonProxy` error mapping → status bar | AC + proxy/model test |
-| Only the selected project's agents are listed | `WorkspaceDomain.AgentRows` filter | AC + domain test |
+| Only the selected project's agents are listed | `WindowDomain.AgentRows` filter | AC + domain test |
 | A project without agents | middle empty state | AC + model test |
 | Agents that record who started them are shown as a tree | `AgentRows` tree | domain test (AC skips until F5) |
 | Agents without a recorded starter are listed flat, oldest first | `AgentRows` ordering | AC + domain test |
@@ -340,14 +340,14 @@ Dependencies point downwards only; no package imports one listed above it.
 
 | Package | Role | Holds |
 | :--- | :--- | :--- |
-| `tui` (root) | The window's frame and composition point | `Config`, `New`, `Model` (`frame.go` routing, `frame_input.go` keys/mouse/overlays, `frame_actions.go` actions, `frame_refresh.go` refresh loop + status line, `frame_view.go`), palette, project switcher, form, key scope; `IWorkspaceProxy`, `IPage` and the optional page interfaces (consumer side); window-level tests (`harness_test.go`) |
-| `tui/client` | Infrastructure: the one Connect proxy | `DaemonProxy` — implements `IWorkspaceProxy`, `agents.IAgentProxy`, `review.IChangeProxy`, `terminals.IShellProxy`; maps wire → DTO, errors through `rpcerror.FromClient` |
+| `tui` (root) | The window's frame and composition point | `Config`, `New`, `Model` (`frame.go` routing, `frame_input.go` keys/mouse/overlays, `frame_actions.go` actions, `frame_refresh.go` refresh loop + status line, `frame_view.go`), palette, project switcher, form, key scope; `IWindowProxy`, `IPage` and the optional page interfaces (consumer side); window-level tests (`harness_test.go`) |
+| `tui/client` | Infrastructure: the one Connect proxy | `DaemonProxy` — implements `IWindowProxy`, `agents.IAgentProxy`, `review.IChangeProxy`, `terminals.IShellProxy`; maps wire → DTO, errors through `rpcerror.FromClient` |
 | `tui/agents` | Agents page | `AgentsPage` (page, keys, mouse, streams, counts, view), `TileLayoutDomain`, `IAgentProxy` + mock |
 | `tui/terminals` | Terminals page | `TerminalsPage` (page, keys, mouse, streams, view), `TerminalTabsDomain`, `PlaceChooserDomain`, `ShellDto`, `IShellProxy` + mock |
 | `tui/review` | Review page | `ReviewPage` (page, load, keys, mouse, views), document / cursor / line / search / settings / picker / file list / syntax, change DTOs, `IChangeProxy` + mock |
 | `tui/screen` | Terminal screens | `TerminalScreenDomain` (x/vt wrapper, shared by agents and shells), `OutputStream`, input delivery, `ControlStringDomain`, `TerminalModesDomain`, `TextSelectionDomain`, `MouseSelectionDomain` |
-| `tui/workspace` | The shared workspace model | project / agent / worktree / message DTOs, `WorkspaceDomain`, `MergeOutcomeDto`, `CommandLineVo` |
-| `tui/page` | What the frame and the pages say to each other | messages (`StatusMsg`, `ActionDoneMsg`, `ActionFailedMsg`, `FrameActionMsg`, `PageSwitchMsg`, `TypingEndedMsg`, `MergeWorktreeMsg`, `WorkspaceChangedMsg`), action ids, `KeyHintVo`, `TargetVo`, `HintPolicyVo` |
+| `tui/window` | The window's snapshot of the Daemon | project / agent / worktree / message DTOs, `WindowDomain`, `MergeOutcomeDto`, `CommandLineVo` |
+| `tui/page` | What the frame and the pages say to each other | messages (`StatusMsg`, `ActionDoneMsg`, `ActionFailedMsg`, `FrameActionMsg`, `PageSwitchMsg`, `TypingEndedMsg`, `MergeWorktreeMsg`, `SnapshotChangedMsg`), action ids, `KeyHintVo`, `TargetVo`, `HintPolicyVo` |
 | `tui/canvas` | Drawing on a grid of terminal cells | colour tokens and styles, `RectVo` / `CursorPositionVo` / `DirectionVo`, stateless drawing functions (`Pane`, `PlaceOver`, `PlaceAt`, `Fit`, `Spread`, `Gutter`, `RowText`, `OnBar`) |
 | `tui/tuitest` | Test support only | key presses, `MessagesOf` / `MessagesNowOrLater`, clipboard and cell helpers |
 
@@ -355,7 +355,7 @@ Dependencies point downwards only; no package imports one listed above it.
 
 | # | Decision | Why |
 | :--- | :--- | :--- |
-| D1 | One `client.DaemonProxy` for the whole window; each consumer declares the capability interface it needs (`IWorkspaceProxy`, `IAgentProxy`, `IChangeProxy`, `IShellProxy`) | naming rule "one external resource, one Proxy" + "interfaces on the consumer side, named by capability". The old `ShellProxy` folded into it; `IDaemonProxy` became `IWorkspaceProxy` |
+| D1 | One `client.DaemonProxy` for the whole window; each consumer declares the capability interface it needs (`IWindowProxy`, `IAgentProxy`, `IChangeProxy`, `IShellProxy`) | naming rule "one external resource, one Proxy" + "interfaces on the consumer side, named by capability". The old `ShellProxy` folded into it; `IDaemonProxy` became `IWindowProxy` |
 | D2 | `tui.New` stays the window's composition point and builds the proxy from `Config.HTTPClient` when none is injected | the acceptance tests drive the public entry point `tui.New(tui.Config{HTTPClient, BaseURL, …})`; `cmd/cajex/tui.go` stays a thin host |
 | D3 | Drawing functions live in `tui/canvas`, not `internal/utilities/` | they meet the helper threshold (stateless, no domain data, technical) but are TUI-only and depend on lipgloss/ansi; keeping them with the colour tokens they use is the cohesive place. Recorded as an exception in `.claude/rules/architecture/go-package-by-feature.md` |
 | D4 | Merge goes through `WorktreeService.MergeWorktree` (no `--remove`, default message) and the status line shows `merged <branch> into <base> as <12-char id>`, `conflict merging <branch> into <base>, nothing was merged: a, b, c +N more`, or `cannot merge <branch>: <Daemon's reason>` | every other Daemon call is Connect; shelling out to `cajex` and parsing its text was fragile. `Config.ExecutablePath`, `Home`, `MergeEnabled` and `ICajexCommandProxy` are gone. All status text is still sanitised (`TerminalTextSanitizer.SanitizeLine`) before it is drawn |
@@ -363,7 +363,7 @@ Dependencies point downwards only; no package imports one listed above it.
 | D6 | Input is never dropped silently and typing never waits for the Daemon: the emulator's reader appends to a pending buffer owned by the screen (up to 16 MiB) and one goroutine sends it in order in batches of up to 64 KiB; input that does not fit behind a stuck Daemon, and all input after it until the pending input drained, is counted and reported (`too much input is waiting for the daemon`), so the program never gets later input after a gap | the old `select { default: }` dropped input silently and one RPC per 4 KiB chunk made slow Daemons worse. A blocking queue was tried and rejected in review: x/vt's input pipe is synchronous and written from the update loop, so blocking the reader froze the whole window |
 | D7 | A refused send is reported: `InputFailedMsg` → bottom line `<name> did not get <n> bytes of input: <reason>`; the input already waiting behind the failed batch is dropped with it and counted, typing goes on | errors were ignored. Dropping the queued tail keeps the program from receiving later input after a gap it does not know about; the count makes the loss visible |
 | D8 | The sink is read when input is delivered: input still waiting when typing ends (ctrl+g right after a paste), or when its screen is closed (the stream is replaced after it ended), goes nowhere | the emulator's input pipe gives no way to tag bytes with the sink at the moment they were typed; these are the only remaining discards: one follows the Developer's own leave key, the other a terminal whose output stream already ended (its input would be refused) |
-| D9 | The Start agent program line is split shell-style by `workspace.CommandLineVo` (blanks, `'…'`, `"…"` with `\ " $ \`` escapes, backslash outside quotes, empty quotes = empty argument); an unclosed quote or a trailing backslash keeps the form open with the reason | `strings.Fields` could not express an argument with a space. No variables or globbing: the line is never run by a shell |
+| D9 | The Start agent program line is split shell-style by `window.CommandLineVo` (blanks, `'…'`, `"…"` with `\ " $ \`` escapes, backslash outside quotes, empty quotes = empty argument); an unclosed quote or a trailing backslash keeps the form open with the reason | `strings.Fields` could not express an argument with a space. No variables or globbing: the line is never run by a shell |
 | D10 | Agents and Terminals share `screen.OutputStream`; a page recognises its own stream by identity (`p.streams[id] == msg.Stream`) instead of a generation counter | the two pages had copies of the pump / burst / generation logic |
 | D11 | `PlaceholderPage`, `TileLayoutDomain.ZoomedAgentID` and `FileDocumentDomain.ChangeCount` were removed | dead code (used by tests only) |
 | D12 | Review follow-ups: a closed screen drops its sink (an old screen's queued input never races a reconnected one), an empty program name (`"" --model x`) is refused instead of starting `claude`, a merge without an outcome says so, the tile title's branch is sanitised (`TileTitleVo.DisplayBranch`), and the page close capability is the named `IClosable` | findings of the independent review |

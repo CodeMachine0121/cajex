@@ -48,7 +48,7 @@ Connect-RPC over UDS · new dependency `github.com/alecthomas/chroma/v2` **v2.27
 | `test/acceptance/review_test.go` (+ `test/acceptance/testdata/review/*.golden`) | **Add (ac-agent)** | one subtest per PRD scenario; golden screens (§7) |
 | `internal/…`, `proto/…`, `cmd/cajex/…` | **Not touched** | the Daemon's Changes are complete for this page (diff-content §6 "only a client"). `cmd/cajex/tui.go` keeps calling `tui.New` unchanged |
 | `tui/agents_page*.go` | **Not touched** | `d` already switches to page 3 with the worktree target |
-| `DaemonProxy.ChangeCounts` (tile counts) | **Not touched** | not in this PRD |
+| `DaemonProxy.ChangeCounts` (tile counts) | **Not touched** | not in this PRD (the TUI follow-up PR later moved it onto `ListChanges`, range All) |
 | Terminals page | **Not touched** | parallel feature; only the `pages` slice in `New` and possibly `repository.go` / `repository_mock.go` meet (merge: keep both) |
 
 ---
@@ -217,9 +217,13 @@ func (c *ReviewCursorDomain) Restore(rows, anchor LineAnchorVo, viewHeight int) 
   the nearest row by new number) and sets `Top = index − ScreenRow` (clamped). Expanded folds survive reloads through
   `FileDocumentDomain.Restore(expanded)`.
 - `ReviewSearchDomain`: `Set(query)`, `Matches(rows) []SearchMatchVo{Row int; Side int; Range CellMarkVo}` (case-
-  sensitive substring over every shown line's text, both sides in split; fold / note rows excluded), `Current()`,
-  `Next()` / `Prev()` (wrap, like every search), `Status() string` → `match i of N` / `no matches`. Matches are recomputed
-  when rows change; the current match is kept by (row number, range) when it still exists.
+  sensitive substring over every shown line's text, both sides in split, **and the lines a fold hides** — a fold row
+  carries them as `ReviewRowVo.Hidden` and their matches are `InFold` on the fold's row; note rows excluded),
+  `Current()`, `Next()` / `Prev()` (wrap, like every search), `Status() string` → `match i of N` / `no matches`. Matches
+  are recomputed when rows change; the current match is kept by (line kind, line number, range, side) when it still
+  exists — the kind keeps a removed and an unchanged line with the same number apart in unified view — and a folded
+  match is kept on the unchanged line it becomes, on whichever side the view shows it. Jumping to an `InFold` match
+  (`enter`, `n`, `N`) opens that fold first (`ReviewPage.showCurrentMatch`); typing the query never opens a fold.
 
 ### 3.7 File list and picker
 
@@ -273,7 +277,7 @@ func (SyntaxColourer) Colour(path string, lines []string) [][]SyntaxSpanVo
 
 ### 3.9 `ReviewPage` (`review_page.go`) — state and flow
 
-State: `cfg`, `workspace *WorkspaceDomain`, `changes IChangeProxy`, `settings *ReviewSettingsDomain`, `projectID`,
+State: `cfg`, `window *WindowDomain`, `changes IChangeProxy`, `settings *ReviewSettingsDomain`, `projectID`,
 `worktree WorktreeDto` (zero = nothing chosen), `files *FileListDomain`, `document *FileDocumentDomain`,
 `openPath`, `fileState` (loading / lines / withheld / binary / renamed-unchanged / whitespace-hidden / error / none),
 `deletedNote bool`, `confirmedLarge map[path]bool`, `cursor`, `search`, `searchTyping bool`, `focusList bool`,
@@ -281,10 +285,10 @@ State: `cfg`, `workspace *WorkspaceDomain`, `changes IChangeProxy`, `settings *R
 counters `listGen`, `fileGen`, `pickerGen`, `loadingList`, `loadingFile`, `visible bool`, size.
 
 - **Show(target):** `visible = true`. Target with a worktree id → `choose(worktree from workspace snapshot)` (if the
-  snapshot does not know it yet, remember the id and choose on the next `workspaceChangedMsg`). No target and nothing
+  snapshot does not know it yet, remember the id and choose on the next `page.SnapshotChangedMsg`). No target and nothing
   chosen → open the picker. Otherwise reload list + open file.
 - **Hide():** `visible = false`; search typing ends. State is kept.
-- **workspaceChangedMsg** (every refresh, ~1 s): current project id changed → `clear()` (forget worktree, files,
+- **page.SnapshotChangedMsg** (every refresh, ~1 s): current project id changed → `clear()` (forget worktree, files,
   document, confirmations, search) and, when visible, open the picker; chosen worktree no longer in the snapshot →
   `clear()` + picker; else when visible and no list load in flight → reload list (live refresh) and, when the open file
   is still listed and no file load in flight, reload the open file.
@@ -402,7 +406,7 @@ flowchart TD
     Frame -->|IPage / IInputCapture| RP[ReviewPage]
     Frame --> Scope[KeyScopeDomain + FocusPageInput]
     Agents[AgentsPage d] -->|pageSwitchMsg 3 + worktree| Frame
-    RP --> WS[WorkspaceDomain snapshot: worktrees, current project]
+    RP --> WS[WindowDomain snapshot: worktrees, current project]
     RP --> CP[IChangeProxy = DaemonProxy]
     CP -->|Connect over UDS| CS[(ChangeService)]
     RP --> Set[ReviewSettingsDomain]
@@ -424,7 +428,7 @@ flowchart TD
   (5) more syntax languages / themes.
 - **Where they land:** (1) the cursor already names a line (`LineAnchorVo`) — a note action reads it and calls a new
   proxy method; rows can carry inline note rows (`RowNote` exists). (2) a new `ChangeRangeVo` value → one toolbar button
-  in `ReviewSettingsDomain` + the Daemon range. (3) replace the `workspaceChangedMsg` trigger in `ReviewPage` with the
+  in `ReviewSettingsDomain` + the Daemon range. (3) replace the `page.SnapshotChangedMsg` trigger in `ReviewPage` with the
   feed's message; reload + anchor restore stay. (4) `ReviewLineDomain.Render` is the only place that cuts lines.
   (5) `SyntaxColourer` + the token table in `styles.go` only.
 - **Do not hardcode:** `foldThreshold`, the split width `120`, sideways step `8`, tab width `4`, file-list width rule —
@@ -478,7 +482,7 @@ flowchart TD
 | US-01 w opens the picker again | `w` → picker (selection = current) · `esc` closes |
 | US-01 d on an agent tile opens that agent's Worktree | existing `AgentsPage.review` `pageSwitchMsg{3, target}` → `ReviewPage.Show(target)` |
 | US-01 A Worktree without Changes | `FileListDomain.Title` · "No changes" screen §4.4 |
-| US-01 Switching project clears the page | `workspaceChangedMsg` project id change → `clear()` + picker |
+| US-01 Switching project clears the page | `page.SnapshotChangedMsg` project id change → `clear()` + picker |
 | US-01 A project without Worktrees | `WorktreePickerDomain` empty → "No worktrees in <project> yet." |
 | US-02 The toolbar of a wide terminal | `review_page_view` toolbar §4.1 · `ReviewSettingsDomain` · §3.8 buttons |
 | US-02 All Changes hold committed and uncommitted files | `ReviewSettingsDomain` default All · `ListChanges` |

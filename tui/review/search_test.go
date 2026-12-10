@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func textRow(kind LineKindVo, number int, text string) ReviewRowVo {
@@ -14,21 +15,22 @@ func TestReviewSearchDomain(t *testing.T) {
 	rows := []ReviewRowVo{
 		{Kind: RowNote, Note: "token in a note", ChangeIndex: -1},
 		textRow(LineUnchanged, 1, "token and token"),
-		{Kind: RowFold, Fold: FoldVo{Count: 9}, ChangeIndex: -1},
+		{Kind: RowFold, Fold: FoldVo{FromNew: 10, ToNew: 18, Count: 9}, Hidden: []DiffLineDto{{Kind: LineUnchanged, OldNumber: 9, NewNumber: 10, Text: "folded token"}}, ChangeIndex: -1},
 		textRow(LineUnchanged, 2, "none here"),
 		textRow(LineAdded, 3, "a token"),
 	}
 
-	t.Run("Every occurrence on every shown line is a match; notes and folds are not searched", func(t *testing.T) {
+	t.Run("Every occurrence on every line is a match, folded lines included; notes are not searched", func(t *testing.T) {
 		search := NewReviewSearchDomain()
 
 		search.Set("token", rows)
 
 		matches := search.Matches()
-		assert.Len(t, matches, 3)
-		assert.Equal(t, SearchMatchVo{Row: 1, Side: sideLeft, Number: 1, Range: CellMarkVo{Start: 0, End: 5}}, matches[0])
+		assert.Len(t, matches, 4)
+		assert.Equal(t, SearchMatchVo{Row: 1, Side: sideLeft, Kind: LineUnchanged, Number: 1, Range: CellMarkVo{Start: 0, End: 5}}, matches[0])
 		assert.Equal(t, CellMarkVo{Start: 10, End: 15}, matches[1].Range)
-		assert.Equal(t, "match 1 of 3", search.Status())
+		assert.Equal(t, SearchMatchVo{Row: 2, Side: sideRight, Kind: LineUnchanged, Number: 10, Range: CellMarkVo{Start: 7, End: 12}, InFold: true}, matches[2])
+		assert.Equal(t, "match 1 of 4", search.Status())
 	})
 	t.Run("The search is case-sensitive", func(t *testing.T) {
 		search := NewReviewSearchDomain()
@@ -46,9 +48,10 @@ func TestReviewSearchDomain(t *testing.T) {
 		search.Next()
 		search.Next()
 		search.Next()
-		assert.Equal(t, "match 1 of 3", search.Status())
+		search.Next()
+		assert.Equal(t, "match 1 of 4", search.Status())
 		search.Prev()
-		assert.Equal(t, "match 3 of 3", search.Status())
+		assert.Equal(t, "match 4 of 4", search.Status())
 		current, _ := search.Current()
 		assert.Equal(t, 4, current.Row)
 	})
@@ -106,11 +109,51 @@ func TestReviewSearchDomain(t *testing.T) {
 		search.Next()
 
 		search.Refresh(append([]ReviewRowVo{textRow(LineUnchanged, 0, "a token")}, rows...))
-		assert.Equal(t, "match 4 of 4", search.Status())
+		assert.Equal(t, "match 4 of 5", search.Status())
 		search.Refresh(rows[:2])
 		assert.Equal(t, "match 1 of 2", search.Status())
 		search.Refresh(nil)
 		assert.Equal(t, "no matches", search.Status())
+	})
+	opened := func(split bool) []ReviewRowVo {
+		folded := &ReviewLineDomain{Kind: LineUnchanged, Number: 10, Text: "folded token"}
+		openedRow := ReviewRowVo{Kind: RowLine, Left: folded, ChangeIndex: -1}
+		if split {
+			openedRow = ReviewRowVo{Kind: RowLine, Left: &ReviewLineDomain{Kind: LineUnchanged, Number: 9, Text: "folded token"}, Right: folded, ChangeIndex: -1}
+		}
+		removed := ReviewRowVo{Kind: RowLine, Left: &ReviewLineDomain{Kind: LineRemoved, Number: 10, Text: "folded token"}, ChangeIndex: 0}
+		return []ReviewRowVo{rows[0], rows[1], removed, openedRow, rows[3], rows[4]}
+	}
+	for _, view := range []struct {
+		name  string
+		split bool
+		side  int
+	}{{name: "unified", split: false, side: sideLeft}, {name: "split", split: true, side: sideRight}} {
+		t.Run("Opening the fold of the current match keeps it current on the opened line in "+view.name+" view", func(t *testing.T) {
+			search := NewReviewSearchDomain()
+			search.Set("token", rows)
+			search.Next()
+			search.Next()
+			inFold, _ := search.Current()
+			require.True(t, inFold.InFold)
+
+			search.Refresh(opened(view.split))
+
+			current, found := search.Current()
+			require.True(t, found)
+			assert.Equal(t, SearchMatchVo{Row: 3, Side: view.side, Kind: LineUnchanged, Number: 10, Range: CellMarkVo{Start: 7, End: 12}}, current, "not the removed line with the same number")
+		})
+	}
+	t.Run("In unified view a removed line and an unchanged line with the same number and text stay apart", func(t *testing.T) {
+		unified := []ReviewRowVo{textRow(LineRemoved, 4, "token"), textRow(LineUnchanged, 4, "token")}
+		search := NewReviewSearchDomain()
+		search.Set("token", unified)
+
+		search.Refresh(unified)
+		assert.Equal(t, "match 1 of 2", search.Status(), "the removed line stays current")
+		search.Next()
+		search.Refresh(unified)
+		assert.Equal(t, "match 2 of 2", search.Status(), "the unchanged line stays current")
 	})
 	t.Run("Clear ends the search", func(t *testing.T) {
 		search := NewReviewSearchDomain()

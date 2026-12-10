@@ -13,7 +13,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/tuitest"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 func (r *reviewRig) lineWith(text string) (string, bool) {
@@ -138,14 +138,14 @@ func TestReviewPage_SplitAndUnifiedViews(t *testing.T) {
 		assert.Contains(t, narrow, "Uncommitted")
 	})
 	t.Run("A Worktree without an owner shows its branch in the chip", func(t *testing.T) {
-		rig := newReviewRig(t, workspace.WorktreeDto{WorktreeID: "wt-x", Branch: "cajex/x", BaseBranch: "main"})
+		rig := newReviewRig(t, window.WorktreeDto{WorktreeID: "wt-x", Branch: "cajex/x", BaseBranch: "main"})
 		rig.answer()
 		rig.settle(rig.page.Show(page.TargetVo{WorktreeID: "wt-x"}))
 
 		assert.Contains(t, rig.lines()[0], " cajex/x ▾ ")
 	})
 	t.Run("Names are drawn without control sequences", func(t *testing.T) {
-		rig := newReviewRig(t, workspace.WorktreeDto{WorktreeID: "wt-x", OwnerName: "evil\x1b[2Jname", Branch: "cajex/x\x07", BaseBranch: "main"})
+		rig := newReviewRig(t, window.WorktreeDto{WorktreeID: "wt-x", OwnerName: "evil\x1b[2Jname", Branch: "cajex/x\x07", BaseBranch: "main"})
 		rig.answer()
 		rig.settle(rig.page.Show(page.TargetVo{WorktreeID: "wt-x"}))
 
@@ -442,6 +442,33 @@ func TestReviewPage_Search(t *testing.T) {
 		assert.Contains(t, rig.page.View(rigWidth, rigHeight), paint("token", canvas.ColourText, canvas.ColourSearchCurrent))
 		assert.Contains(t, rig.page.View(rigWidth, rigHeight), paint("token", canvas.ColourText, canvas.ColourSearchMatch))
 		assert.Equal(t, "n/N next match · s split/unified · esc close search", rig.hints())
+	})
+	t.Run("A match inside a fold is counted, and jumping to it opens the fold on the matched line", func(t *testing.T) {
+		rig := newReviewRig(t, authWorktree)
+		rig.open()
+
+		rig.press("/")
+		rig.typeText("line 7")
+		assert.Contains(t, rig.lines()[rigHeight-1], "match 1 of 1")
+		assert.Contains(t, rig.screen(), "⋯ 11 unchanged lines", "typing does not open the fold")
+		rig.press("enter")
+
+		assert.NotContains(t, rig.screen(), "⋯ 11 unchanged lines")
+		assert.Contains(t, rig.cursorLine(), "line 7")
+		assert.Contains(t, rig.lines()[rigHeight-1], "match 1 of 1")
+	})
+	t.Run("n moves on to the next match inside the opened fold", func(t *testing.T) {
+		rig := newReviewRig(t, authWorktree)
+		rig.open()
+		rig.press("/")
+		rig.typeText("line 1")
+		rig.press("enter")
+		assert.Contains(t, rig.cursorLine(), " line 1 ")
+
+		rig.press("n")
+
+		assert.Contains(t, rig.cursorLine(), "line 10")
+		assert.Contains(t, rig.lines()[rigHeight-1], "match 2 of 3")
 	})
 	t.Run("n and N move between matches instead of changes", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
@@ -856,8 +883,8 @@ func TestReviewPage_StaysCurrentWhileTheAgentWrites(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
 
-		first := rig.page.Update(page.WorkspaceChangedMsg{})
-		second := rig.page.Update(page.WorkspaceChangedMsg{})
+		first := rig.page.Update(page.SnapshotChangedMsg{})
+		second := rig.page.Update(page.SnapshotChangedMsg{})
 
 		assert.NotNil(t, first)
 		assert.Nil(t, second)
@@ -885,7 +912,7 @@ func TestReviewPage_PickerFollowsRenamedWorktrees(t *testing.T) {
 	rig.answer()
 	rig.settle(rig.page.Show(page.TargetVo{}))
 
-	rig.workspace.Apply(projectSnapshot("p1", "weather-portal", workspace.WorktreeDto{WorktreeID: "wt-other", OwnerName: "other-worker", Branch: "cajex/other", BaseBranch: "main"}))
+	rig.window.Apply(projectSnapshot("p1", "weather-portal", window.WorktreeDto{WorktreeID: "wt-other", OwnerName: "other-worker", Branch: "cajex/other", BaseBranch: "main"}))
 	rig.refresh()
 
 	assert.Contains(t, rig.screen(), "other-worker")
@@ -905,7 +932,7 @@ func TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay(t *testing.T) {
 	t.Run("The reload puts the reader where they are when the answer arrives, not where they were when it was asked", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
-		reload := rig.page.Update(page.WorkspaceChangedMsg{})
+		reload := rig.page.Update(page.SnapshotChangedMsg{})
 		rig.press("j", "j", "j")
 		moved := rig.cursorLine()
 
@@ -916,7 +943,7 @@ func TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay(t *testing.T) {
 	t.Run("n pressed while a reload is in flight is not swallowed", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
-		reload := rig.page.Update(page.WorkspaceChangedMsg{})
+		reload := rig.page.Update(page.SnapshotChangedMsg{})
 
 		rig.press("n")
 		rig.settle(reload)
@@ -956,7 +983,7 @@ func TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay(t *testing.T) {
 		rig.lists["wt-auth"] = list
 		rig.answer()
 		rig.prefer(rig.changes.On("GetFileChange", anyContext, mock.MatchedBy(func(q FileChangeQueryDto) bool { return q.Path == "internal/auth/login.go" })).Return(FileChangeDto{}, errors.New("file is not in the changes")))
-		reload := rig.page.Update(page.WorkspaceChangedMsg{})
+		reload := rig.page.Update(page.SnapshotChangedMsg{})
 
 		rig.settle(reload)
 

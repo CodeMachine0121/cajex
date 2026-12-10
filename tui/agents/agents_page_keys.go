@@ -7,7 +7,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 var (
@@ -105,13 +105,13 @@ func (p *AgentsPage) enter() tea.Cmd {
 	}
 	agent, _ := p.agentByID(p.focusedID)
 	switch agent.Status {
-	case workspace.AgentStatusExited:
+	case window.AgentStatusExited:
 		return page.StatusCmd(agent.DisplayName()+" has ended", page.LevelWarning)
-	case workspace.AgentStatusQueued:
+	case window.AgentStatusQueued:
 		return page.StatusCmd(agent.DisplayName()+" is waiting in the spawn queue", page.LevelWarning)
-	case workspace.AgentStatusFrozen:
+	case window.AgentStatusFrozen:
 		return page.StatusCmd(agent.DisplayName()+" is frozen", page.LevelWarning)
-	case workspace.AgentStatusStarting:
+	case window.AgentStatusStarting:
 		return page.StatusCmd(agent.DisplayName()+" is still starting", page.LevelWarning)
 	}
 	p.typingID = agent.AgentID
@@ -125,7 +125,7 @@ func (p *AgentsPage) enter() tea.Cmd {
 // zoom makes the focused tile fill the page, or restores the layout.
 func (p *AgentsPage) zoom() tea.Cmd {
 	if p.focusedID == "" {
-		return page.StatusCmd(workspace.ErrSelectAgent.Error(), page.LevelWarning)
+		return page.StatusCmd(window.ErrSelectAgent.Error(), page.LevelWarning)
 	}
 	p.layout.ToggleZoom(p.focusedID)
 	p.stripIndex = -1
@@ -136,9 +136,9 @@ func (p *AgentsPage) zoom() tea.Cmd {
 func (p *AgentsPage) stop() tea.Cmd {
 	agent, found := p.agentByID(p.focusedID)
 	if !found {
-		return page.StatusCmd(workspace.ErrSelectAgent.Error(), page.LevelWarning)
+		return page.StatusCmd(window.ErrSelectAgent.Error(), page.LevelWarning)
 	}
-	if agent.Status == workspace.AgentStatusExited {
+	if agent.Status == window.AgentStatusExited {
 		p.closed[agent.AgentID] = true
 		return p.sync()
 	}
@@ -157,9 +157,9 @@ func (p *AgentsPage) stop() tea.Cmd {
 func (p *AgentsPage) review() tea.Cmd {
 	agent, found := p.agentByID(p.focusedID)
 	if !found {
-		return page.StatusCmd(workspace.ErrSelectAgent.Error(), page.LevelWarning)
+		return page.StatusCmd(window.ErrSelectAgent.Error(), page.LevelWarning)
 	}
-	worktree, hasWorktree := p.workspace.WorktreeOf(agent)
+	worktree, hasWorktree := p.window.WorktreeOf(agent)
 	if !hasWorktree {
 		return page.StatusCmd(agent.DisplayName()+" has no worktree to review", page.LevelWarning)
 	}
@@ -170,30 +170,30 @@ func (p *AgentsPage) review() tea.Cmd {
 func (p *AgentsPage) merge() tea.Cmd {
 	agent, found := p.agentByID(p.focusedID)
 	if !found {
-		return page.StatusCmd(workspace.ErrSelectWorktree.Error(), page.LevelWarning)
+		return page.StatusCmd(window.ErrSelectWorktree.Error(), page.LevelWarning)
 	}
-	worktree, hasWorktree := p.workspace.WorktreeOf(agent)
+	worktree, hasWorktree := p.window.WorktreeOf(agent)
 	if !hasWorktree {
-		return page.StatusCmd(workspace.ErrSelectWorktree.Error(), page.LevelWarning)
+		return page.StatusCmd(window.ErrSelectWorktree.Error(), page.LevelWarning)
 	}
 	return func() tea.Msg { return page.MergeWorktreeMsg{WorktreeID: worktree.WorktreeID} }
 }
 
 // KeyHints are the keys that work on the page right now.
 func (p *AgentsPage) KeyHints() []page.KeyHintVo {
-	project, _ := p.workspace.CurrentProject()
+	project, _ := p.window.CurrentProject()
 	switch agent, focused := p.agentByID(p.focusedID); {
 	case p.stripIndex >= 0:
 		return hintsStrip
 	case !focused:
 		return hintsStart
-	case agent.Status == workspace.AgentStatusExited:
+	case agent.Status == window.AgentStatusExited:
 		return []page.KeyHintVo{{Key: "x", Label: "close"}, {Key: "d", Label: "review changes"}, hintsMove}
 	case p.lastLayout.Zoomed:
 		return []page.KeyHintVo{{Key: "z", Label: "restore"}, {Key: "enter", Label: "type"}, {Key: "x", Label: "stop"}}
 	default:
 		hints := []page.KeyHintVo{{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "d", Label: "review changes"}, {Key: "x", Label: "stop"}, hintsMove}
-		if _, flagged := p.workspace.Warning(project.ProjectID); flagged {
+		if _, flagged := p.window.Warning(project.ProjectID); flagged {
 			hints = append(hints, page.KeyHintVo{Key: "c", Label: "clear warning"})
 		}
 		return hints

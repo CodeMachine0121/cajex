@@ -265,9 +265,7 @@ func (p *ReviewPage) nextChange(delta int) tea.Cmd {
 		} else {
 			p.search.Prev()
 		}
-		if match, found := p.search.Current(); found {
-			p.cursor.Goto(rows, match.Row, height)
-		}
+		p.showCurrentMatch()
 		return nil
 	}
 	if delta > 0 && p.cursor.NextChange(rows, height) || delta < 0 && p.cursor.PrevChange(rows, height) {
@@ -300,9 +298,7 @@ func (p *ReviewPage) searchKey(key tea.KeyPressMsg) tea.Cmd {
 			p.closeSearch()
 			return nil
 		}
-		if match, found := p.search.Current(); found {
-			p.cursor.Goto(p.rows(), match.Row, p.viewHeight())
-		}
+		p.showCurrentMatch()
 	case "backspace":
 		if query := []rune(p.search.Query()); len(query) > 0 {
 			p.typeSearch(string(query[:len(query)-1]))
@@ -313,6 +309,20 @@ func (p *ReviewPage) searchKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// showCurrentMatch moves the Current Line to the current match, opening first the fold that hides it.
+func (p *ReviewPage) showCurrentMatch() {
+	match, found := p.search.Current()
+	if !found {
+		return
+	}
+	if match.InFold {
+		p.document.Expand(p.rows()[match.Row].Fold)
+		p.search.Refresh(p.rows())
+		match, _ = p.search.Current()
+	}
+	p.cursor.Goto(p.rows(), match.Row, p.viewHeight())
 }
 
 func (p *ReviewPage) typeSearch(query string) {

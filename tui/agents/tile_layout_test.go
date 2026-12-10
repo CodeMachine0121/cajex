@@ -45,50 +45,50 @@ func TestTileLayoutDomain_Arrange(t *testing.T) {
 		},
 		{
 			name: "A root and the one agent it started share the width", agents: started("r", "a"), ancestors: map[string]string{"r": "", "a": "r"}, area: page,
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a": {X: 80, Y: 0, Width: 80, Height: 44}},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a": {X: 81, Y: 0, Width: 79, Height: 44}},
 		},
 		{
 			name: "A root and two agents: the agents are stacked in the right half in start order", agents: started("r", "a", "b"),
 			ancestors:     map[string]string{"r": "", "a": "r", "b": "r"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a": {X: 80, Y: 0, Width: 80, Height: 22}, "b": {X: 80, Y: 22, Width: 80, Height: 22}},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a": {X: 81, Y: 0, Width: 79, Height: 22}, "b": {X: 81, Y: 22, Width: 79, Height: 22}},
 		},
 		{
 			name: "Three agents fit stacked at 12 rows or more each", agents: started("r", "a1", "a2", "a3"),
 			ancestors:     map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a1": {X: 80, Y: 0, Width: 80, Height: 15}, "a2": {X: 80, Y: 15, Width: 80, Height: 15}, "a3": {X: 80, Y: 30, Width: 80, Height: 14}},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a1": {X: 81, Y: 0, Width: 79, Height: 15}, "a2": {X: 81, Y: 15, Width: 79, Height: 15}, "a3": {X: 81, Y: 30, Width: 79, Height: 14}},
 		},
 		{
 			name: "The fourth agent waits in the strip and the page loses a row to it", agents: started("r", "a1", "a2", "a3", "a4"),
 			ancestors:     map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r", "a4": "r"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 43}, "a1": {X: 80, Y: 0, Width: 80, Height: 15}, "a2": {X: 80, Y: 15, Width: 80, Height: 14}, "a3": {X: 80, Y: 29, Width: 80, Height: 14}},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 43}, "a1": {X: 81, Y: 0, Width: 79, Height: 15}, "a2": {X: 81, Y: 15, Width: 79, Height: 14}, "a3": {X: 81, Y: 29, Width: 79, Height: 14}},
 			expectedStrip: []string{"a4"},
 		},
 		{
 			name: "A wide right half uses two columns and needs no strip", agents: started("r", "a1", "a2", "a3", "a4"),
 			ancestors:     map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r", "a4": "r"},
 			area:          canvas.RectVo{Width: 260, Height: 44},
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 130, Height: 44}, "a1": {X: 130, Y: 0, Width: 65, Height: 22}, "a2": {X: 130, Y: 22, Width: 65, Height: 22}, "a3": {X: 195, Y: 0, Width: 65, Height: 22}, "a4": {X: 195, Y: 22, Width: 65, Height: 22}},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 130, Height: 44}, "a1": {X: 131, Y: 0, Width: 64, Height: 22}, "a2": {X: 131, Y: 22, Width: 64, Height: 22}, "a3": {X: 196, Y: 0, Width: 64, Height: 22}, "a4": {X: 196, Y: 22, Width: 64, Height: 22}},
 		},
 		{
 			name: "Agents started by an agent are in the same group, depth first", agents: started("r", "a", "b", "a1"),
 			ancestors:     map[string]string{"r": "", "a": "r", "b": "r", "a1": "a"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a": {X: 80, Y: 0, Width: 80, Height: 15}, "a1": {X: 80, Y: 15, Width: 80, Height: 15}, "b": {X: 80, Y: 30, Width: 80, Height: 14}},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a": {X: 81, Y: 0, Width: 79, Height: 15}, "a1": {X: 81, Y: 15, Width: 79, Height: 15}, "b": {X: 81, Y: 30, Width: 79, Height: 14}},
 		},
 		{
 			name: "Two roots form two groups, each root on top of its agent", agents: started("r1", "a", "r2", "b"),
 			ancestors:     map[string]string{"r1": "", "a": "r1", "r2": "", "b": "r2"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 80, Height: 22}, "a": {X: 0, Y: 22, Width: 80, Height: 22}, "r2": {X: 80, Y: 0, Width: 80, Height: 22}, "b": {X: 80, Y: 22, Width: 80, Height: 22}},
+			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 80, Height: 22}, "a": {X: 0, Y: 22, Width: 80, Height: 22}, "r2": {X: 81, Y: 0, Width: 79, Height: 22}, "b": {X: 81, Y: 22, Width: 79, Height: 22}},
 		},
 		{
 			name: "A root without agents fills its group", agents: started("r1", "r2", "b"),
 			ancestors:     map[string]string{"r1": "", "r2": "", "b": "r2"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 80, Height: 44}, "r2": {X: 80, Y: 0, Width: 80, Height: 22}, "b": {X: 80, Y: 22, Width: 80, Height: 22}},
+			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 80, Height: 44}, "r2": {X: 81, Y: 0, Width: 79, Height: 22}, "b": {X: 81, Y: 22, Width: 79, Height: 22}},
 		},
 		{
 			name: "A group that does not fit 60 columns waits in the strip", agents: started("r1", "r2", "r3"),
@@ -98,16 +98,35 @@ func TestTileLayoutDomain_Arrange(t *testing.T) {
 			expectedStrip: []string{"r2", "r3"},
 		},
 		{
+			name: "Two groups need 60 columns each plus the 1-column gap: 120 columns show one", agents: started("r1", "r2"),
+			ancestors:     map[string]string{"r1": "", "r2": ""},
+			area:          canvas.RectVo{Width: 120, Height: 30},
+			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 120, Height: 29}},
+			expectedStrip: []string{"r2"},
+		},
+		{
+			name: "Two groups need 60 columns each plus the 1-column gap: 121 columns show both", agents: started("r1", "r2"),
+			ancestors:     map[string]string{"r1": "", "r2": ""},
+			area:          canvas.RectVo{Width: 121, Height: 30},
+			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 60, Height: 30}, "r2": {X: 61, Y: 0, Width: 60, Height: 30}},
+		},
+		{
+			name: "A lone root keeps the full width above its agent when the halves would be under 60 columns", agents: started("r", "a"),
+			ancestors:     map[string]string{"r": "", "a": "r"},
+			area:          canvas.RectVo{Width: 120, Height: 30},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 120, Height: 15}, "a": {X: 0, Y: 15, Width: 120, Height: 15}},
+		},
+		{
 			name: "Agents under a closed parent attach to the closest agent still shown", agents: started("r", "c"),
 			ancestors:     map[string]string{"r": "", "closed": "r", "c": "closed"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "c": {X: 80, Y: 0, Width: 80, Height: 44}},
+			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "c": {X: 81, Y: 0, Width: 79, Height: 44}},
 		},
 		{
 			name: "Agents whose ancestors are all closed form their own group", agents: started("a", "b"),
 			ancestors:     map[string]string{"closed": "", "a": "closed", "b": "closed"},
 			area:          page,
-			expectedRects: map[string]canvas.RectVo{"a": {X: 0, Y: 0, Width: 80, Height: 44}, "b": {X: 80, Y: 0, Width: 80, Height: 44}},
+			expectedRects: map[string]canvas.RectVo{"a": {X: 0, Y: 0, Width: 80, Height: 44}, "b": {X: 81, Y: 0, Width: 79, Height: 44}},
 		},
 		{
 			name: "A narrow window stacks the root over its agents", agents: started("r", "a"),
@@ -172,7 +191,7 @@ func TestTileLayoutDomain_Zoom(t *testing.T) {
 
 		assert.False(t, arranged.Zoomed)
 		assert.Len(t, arranged.Tiles, 3)
-		assert.Equal(t, canvas.RectVo{X: 80, Y: 0, Width: 80, Height: 22}, rectsOf(arranged)["a"])
+		assert.Equal(t, canvas.RectVo{X: 81, Y: 0, Width: 79, Height: 22}, rectsOf(arranged)["a"])
 	})
 	t.Run("Zooming another agent moves the zoom", func(t *testing.T) {
 		layout := NewTileLayoutDomain()

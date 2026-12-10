@@ -511,13 +511,30 @@ func TestTerminals_US02_SwitchingAndClosing(t *testing.T) {
 		w.waitCurrentTab("auth-worker")
 
 		w.raw(keyCtrlRight)
-
-		time.Sleep(500 * time.Millisecond)
+		w.raw(keyCtrlT) // keys are handled in order: once the chooser shows, the ctrl+→ before it was handled
+		w.waitShows("New terminal")
 		assert.Equal(t, "auth-worker", w.currentTab())
+		w.raw("\x1b")
+		w.waitGone("New terminal")
 
 		w.raw(keyCtrlLeft)
 
 		w.waitCurrentTab("main")
+	})
+
+	t.Run("Tabs switch in every key encoding a terminal sends", func(t *testing.T) {
+		_, w, _ := twoTabs(t)
+		for _, encoding := range []struct{ name, right, left string }{
+			{name: "rxvt", right: "\x1bOc", left: "\x1bOd"},
+			{name: "kitty with num lock", right: "\x1b[1;133C", left: "\x1b[1;133D"},
+			{name: "alt+arrows", right: "\x1b[1;3C", left: "\x1b[1;3D"},
+			{name: "option+arrows of macOS Terminal", right: "\x1bf", left: "\x1bb"},
+		} {
+			w.raw(encoding.right)
+			w.waitCurrentTab("auth-worker")
+			w.raw(encoding.left)
+			w.waitCurrentTab("main")
+		}
 	})
 
 	t.Run("Closing one of two terminals", func(t *testing.T) {
@@ -796,10 +813,10 @@ func TestTerminals_US05_NotAgents(t *testing.T) {
 		w := openWindow(t, g.daemon)
 
 		w.waitTile("r")
-		w.waitTop("alpha ▾", "1 running")
+		w.waitTop("alpha ▾", "1 live")
 		time.Sleep(1500 * time.Millisecond) // past a refresh of the terminal list
 		assert.Equal(t, 1, w.tileCount())
-		assert.Contains(t, w.top(), "1 running")
+		assert.Contains(t, w.top(), "1 live")
 		assert.Len(t, g.rig.list(t, g.ids["alpha"]), 1)
 	})
 

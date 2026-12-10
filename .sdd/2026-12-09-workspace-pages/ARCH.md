@@ -60,7 +60,7 @@ three-column window; what is not mentioned keeps working as designed there.
 | `repository_mock.go` | `MockDaemonProxy`, `MockCajexCommandProxy` updated (`m.Called` only) |
 | `daemon_proxy.go` | Connect implementation (+ `SendInput`, `ResizeAgent`, `ChangeCounts`, new DTO fields) |
 | `cajex_command_proxy.go` | `Merge` only |
-| `domain.go` | `WorkspaceDomain`: snapshot + **current project** (rail/middle selection removed) |
+| `domain.go` | `WindowDomain`: snapshot + **current project** (rail/middle selection removed) |
 | `key_scope.go` | `FocusVo`, `KeyTargetVo`, `KeyScopeDomain` (§3.3) |
 | `key_hints.go` | `KeyHintVo`, the hint catalogue per focus, bottom-line and `?` list builders (§3.4) |
 | `layout.go` | `RectVo`, `TileAgentVo`, `TileVo`, `LayoutVo`, `TileLayoutDomain` (§3.7) |
@@ -85,22 +85,24 @@ type WorktreeDto struct { WorktreeID, Branch, CheckoutPath string }             
 type ChangeCountsVo struct { Added, Removed int }
 
 type IDaemonProxy interface {
-    Snapshot(ctx, repositoryPath string) (WorkspaceSnapshotDto, error)   // unchanged contract
+    Snapshot(ctx, repositoryPath string) (WindowSnapshotDto, error)   // unchanged contract
     RegisterProject, OpenProject, CloseProject, StartAgent, StopAgent, Freeze, Thaw, ListMessages,
     ClearRateLimitWarning, StreamOutput                                     // unchanged
     SendInput(ctx context.Context, agentID string, data []byte) error
     ResizeAgent(ctx context.Context, agentID string, columns, rows int) error
-    // ChangeCounts sums each worktree's Diff Summary; a worktree that fails is left out (never an error for it alone).
-    ChangeCounts(ctx context.Context, worktreeIDs []string) (map[string]ChangeCountsVo, error)
+    // ChangeCounts totals each worktree's Changes (range All); a worktree that fails is left out (never an error for it alone).
+    ChangeCounts(ctx context.Context, projectID string, worktreeIDs []string) (map[string]ChangeCountsVo, error)
 }
 type ICajexCommandProxy interface { Merge(ctx context.Context, worktreeID string) (MergeResultDto, error) }
 ```
 
-`ChangeCounts` calls `DiffWorktree` per id (sequential, one 2 s context for all) and sums `added_lines` /
-`removed_lines`; `ErrDaemonUnreachable` mapping as today. **When the diff-content feature lands, only this method changes**
-to ask for "All changes" (BRIEF Assumption 2).
+`ChangeCounts` calls `ChangeService.ListChanges` (range All, whitespace counted) for every id at once (at most 4 in flight, one 2 s context
+for all, so a slow worktree never starves the others) and keeps the response's `added_lines` / `removed_lines`: committed, uncommitted and new files, the totals the Review
+page shows; `ErrDaemonUnreachable` mapping as today. Done in the TUI follow-up PR (BRIEF Assumption 2); a repeat look at an
+unchanged worktree reuses the Daemon's change snapshot (#23), so the 5-second tick stays cheap. It lives in
+`tui/client/daemon_proxy_change.go`.
 
-`AgentDto.BranchAndCounts` is *not* on the DTO: the tile title is derived by `WorkspaceDomain.TileTitle(agent)`
+`AgentDto.BranchAndCounts` is *not* on the DTO: the tile title is derived by `WindowDomain.TileTitle(agent)`
 (`TileTitleVo{Branch string; Counts *ChangeCountsVo; Root bool}`): worktree whose `CheckoutPath == WorkingDirectory`
 → its branch + counts (counts nil until first fetched); `WorkingDirectory == project.RootPath` → `CurrentBranch`, no
 counts; else no branch. Root = `ParentAgentID == ""`.
@@ -202,14 +204,16 @@ Rules (area = the page area; `MinWidth = 60`, `MinHeight = 12`):
    order; a group's members = the root's descendants in depth-first creation order.
 2. **Zoom:** if zoomed agent is in the list → one tile = whole area, `Strip` empty, `Zoomed=true`; others hidden. If it is
    gone, zoom is cleared.
-3. **Groups:** `k` roots; `shown = min(k, max(1, area.Width/MinWidth))`; groups beyond `shown` go entirely to the strip.
-   Group widths: `area.Width/shown`, the first `area.Width % shown` get +1.
+3. **Groups:** `k` roots; `shown = min(k, max(1, (area.Width+Gap)/(MinWidth+Gap)))` with `Gap = 1` (the mock-ups' blank
+   column between tiles side by side); groups beyond `shown` go entirely to the strip. Group widths (`splitColumns`):
+   `area.Width - Gap*(shown-1)` split evenly, the first ones +1, a `Gap` column after each but the last.
 4. **Inside a group** (rect `g`, children `n`):
    - `n == 0` → root fills `g`.
-   - **one group and `g.Width >= 2*MinWidth`** → root left `g.Width/2`, children region = right rest, full height.
+   - **one group and `g.Width >= 2*MinWidth+Gap`** → `g.Width` split in two like group widths: root left, children
+     region right after the gap, full height.
    - otherwise → root top `g.Height/2`, children region = bottom rest; if that region is `< MinHeight` rows, children go
      to the strip and the root fills `g`.
-   - **Children region** (`w × h`): `rowsMax = h/MinHeight`; `cols = 2` if `w >= 2*MinWidth && n > rowsMax`, else 1;
+   - **Children region** (`w × h`): `rowsMax = h/MinHeight`; `cols = 2` if `w >= 2*MinWidth+Gap && n > rowsMax`, else 1;
      if `w < MinWidth` (several groups narrower than 60) → `cols = 1` anyway (a lone root rule only covers roots).
      `capacity = cols*rowsMax`; first `capacity` children get tiles, the rest go to the strip. Column `c` gets
      `ceil(placed/cols)` for the first column, the rest to the second (column-major, start order). Column widths split
@@ -222,9 +226,9 @@ Rules (area = the page area; `MinWidth = 60`, `MinHeight = 12`):
 7. **Neighbour:** candidates strictly in the direction (`right`: `t.X >= f.X+f.Width`, etc.); prefer candidates
    overlapping the focused tile on the other axis; then smallest gap; ties → smaller Y, then smaller X.
 
-Sizes check (160×46 window → area 160×44): lone root 160×44 (inner 158×42); root + 1 child → 80×44 each (inner 78×42);
-root + 2 → children 80×22 (inner 78×20); root + 4 → strip, area 43 rows, `rowsMax = 3`; 260 wide + 4 children → right
-130 ≥ 120 and 4 > 3 → 2 columns.
+Sizes check (160×46 window → area 160×44): lone root 160×44 (inner 158×42); root + 1 child → root 80×44 (inner 78×42),
+gap column 80, child 79×44 at x 81 (inner 77×42); root + 2 → children 79×22 (inner 77×20); root + 4 → strip, area 43
+rows, `rowsMax = 3`; 260 wide + 4 children → root 130, right 129 ≥ 121 and 4 > 3 → 2 columns of 64.
 
 ### 3.8 `AgentScreenDomain` (`screen.go`)
 
@@ -264,7 +268,7 @@ func (k *KeystrokeFilterDomain) Filter(keystrokes []byte) ([]byte, bool)
 
 ### 3.10 Frame (`frame.go`) — message flow
 
-State: `WorkspaceDomain`, `pages []IPage`, `current int`, `overlay` (palette / switcher / form / key list / messages /
+State: `WindowDomain`, `pages []IPage`, `current int`, `overlay` (palette / switcher / form / key list / messages /
 none), `status`, `away`, size, refresh bookkeeping (unchanged from the old model).
 
 - **Focus** = `FocusAway` if away; else the open overlay's focus; else `FocusTyping` if `page.Typing()`; else
@@ -274,9 +278,9 @@ none), `status`, `away`, size, refresh bookkeeping (unchanged from the old model
   switch, `Show({})`; Leave → `page.StopTyping()`; Global → action; Overlay → overlay handler; PageKey /
   ForwardToAgent → `page.HandleKey`. `tea.PasteMsg` → typing page `HandlePaste`, overlay input, else ignored.
 - **Refresh:** as before (1 s, 2 s when away), `Snapshot(currentProject.RootPath)` + `ListMessages` while the messages
-  overlay is open. `snapshotMsg` → `WorkspaceDomain.Apply` → forwarded to **every** page's `Update`. Away → typing stops
+  overlay is open. `snapshotMsg` → `WindowDomain.Apply` → forwarded to **every** page's `Update`. Away → typing stops
   (`StopTyping`).
-- **Current project:** `WorkspaceDomain.CurrentProject()`; default per BRIEF Assumption 4; kept by id; if it vanished →
+- **Current project:** `WindowDomain.CurrentProject()`; default per BRIEF Assumption 4; kept by id; if it vanished →
   first project. Switching: `SetCurrentProject(id)` → immediate refresh; pages receive the next snapshot and rebuild.
   Choosing a closed project → `OpenProject` then switch.
 - **Actions** (palette, keys, `frameActionMsg`): one `runAction(id)` as before. Catalogue: `add-project`,
@@ -291,7 +295,7 @@ none), `status`, `away`, size, refresh bookkeeping (unchanged from the old model
 - **Top bar:** left `cajex` (amber bold) `  <project> ▾` (bold) [` ‖ frozen` cyan]; then tabs: current tab amber
   background with dark text `" 1 Agents "`, others `" 2 Terminals "` muted; right: [`! rate limit hit (<n> refused) ·
   c clear` rose `  `] `● daemon · <n> running` cyan. Whole line slate background `#1e293b`. Running count =
-  `WorkspaceDomain.RunningCount()` (starting/running/frozen of the current project).
+  `WindowDomain.LiveAgentCount()` (starting/running/frozen of the current project).
 - **Messages overlay:** box over the page area (inset 2 columns / 1 row), title `Messages · <project> · <count>`,
   rendering as in guardrails DESIGN §6 (newest visible, `No messages`). `v` or `esc` closes.
 
@@ -323,7 +327,7 @@ State: `screens map[agentID]*AgentScreenDomain`, per-agent stream (`cancel`, `ge
   ? `pageSwitchMsg{3, {WorktreeID, AgentID}}` : status `<name> has no worktree to review`.
 - **Typing:** `typingID = focused`; screen `SetSink(sendInput)`; keys → `screen.SendKey`; paste → `screen.Paste`;
   `StopTyping` → `SetSink(nil)`, `typingID = ""`. `Hide()` calls `StopTyping`.
-- **Counts:** a page-owned tick every `CountsInterval` → `ChangeCounts(worktree ids of current project's shown agents)` →
+- **Counts:** a page-owned tick every `CountsInterval` → `ChangeCounts(current project, worktree ids of its shown agents)` →
   `countsMsg` → stored; first fetch right after the first snapshot with worktrees.
 - **View:** each tile = Lip Gloss normal border (`┌─┐`), border colour amber when focused, slate otherwise; title drawn
   into the top border: ` ● name STATUS · branch  +a −r ` left (dot emerald for running, amber starting/queued, cyan
@@ -340,7 +344,7 @@ State: `screens map[agentID]*AgentScreenDomain`, per-agent stream (`cancel`, `ge
 | Component | Current role | Change needed |
 | :--- | :--- | :--- |
 | `tui.Model` (`delivery.go`/`view.go`) | three-column window | replaced by frame (§3.10); daemon-away screen texts, palette, forms and status logic reused |
-| `WorkspaceDomain` | rail / middle selection, `CanX` | keeps snapshot + `CurrentProject`, `SetCurrentProject`, `Projects`, `AgentsOfCurrent`, `RunningCount`, `IsFrozen`, `Warning`, `TileTitle`, `CanStartAgent`; drops rail/middle/focus/row logic |
+| `WindowDomain` | rail / middle selection, `CanX` | keeps snapshot + `CurrentProject`, `SetCurrentProject`, `Projects`, `AgentsOfCurrent`, `LiveAgentCount`, `IsFrozen`, `Warning`, `TileTitle`, `CanStartAgent`; drops rail/middle/focus/row logic |
 | `PreviewDomain` | single preview | becomes `AgentScreenDomain` (§3.8) |
 | `PaletteDomain` | catalogue | catalogue per §3.10; filter / move unchanged |
 | `DaemonProxy` | Connect client | + `SendInput`, `ResizeAgent`, `ChangeCounts`; maps `working_directory`, `exited_at_unix_milli`, `checkout_path`, `current_branch` |
@@ -358,7 +362,7 @@ flowchart TD
     Cmd[cmd/cajex/tui.go] --> New[tui.New]
     New --> Frame[Model frame]
     Frame --> Scope[KeyScopeDomain]
-    Frame --> WS[WorkspaceDomain]
+    Frame --> WS[WindowDomain]
     Frame --> Overlays[Palette / ProjectSwitcher / Form / key list / messages]
     Frame -->|IPage| Agents[AgentsPage]
     Frame -->|IPage| PH1[PlaceholderPage Terminals]
@@ -394,7 +398,7 @@ flowchart TD
   `a` while navigating → PageKey that the Agents page ignores, alt+1-3 everywhere, leave keys with lock modifiers);
   `TileLayoutDomain` table (every PRD US-04 / US-05 / US-07 case with exact rects, groups, strip re-run, swaps,
   neighbours, closed parents); `AgentScreenDomain` (write → lines, `\x1b[c` does not block, `SendKey` reaches the sink in
-  order, nil sink discards); `ProjectSwitcherDomain`; `WorkspaceDomain` (current project default / kept / fallback,
+  order, nil sink discards); `ProjectSwitcherDomain`; `WindowDomain` (current project default / kept / fallback,
   running count, tile title); `KeystrokeFilterDomain` (each encoding, split CSI, lone ESC, release event, other CSI
   passthrough); `RepositoryProxy.CurrentBranch` (temp repo, detached HEAD → ""); `ProjectUseCase` with mock; frame /
   page `Update` tests with `MockDaemonProxy` asserting `View()` and mock calls (`SendInput`, `ResizeAgent`).
@@ -423,16 +427,16 @@ flowchart TD
 
 | PRD Scenario | Fulfilled by |
 | :--- | :--- |
-| US-01 The window opens on the Agents page | `New` (page 0), top bar view, `RunningCount` |
+| US-01 The window opens on the Agents page | `New` (page 0), top bar view, `LiveAgentCount` |
 | US-01 alt+2 and alt+3 show pages that are not available yet | `KeyScopeDomain` (Page), `PlaceholderPage` |
-| US-01 The running count counts only the current project's live agents | `WorkspaceDomain.RunningCount` |
+| US-01 The running count counts only the current project's live agents | `WindowDomain.LiveAgentCount` |
 | US-02 A key that belongs elsewhere does nothing on the Agents page | `KeyScopeDomain` → PageKey; `AgentsPage.HandleKey` ignores `a` |
 | US-02 Adding a project is offered from the command palette | palette `add-project` → form |
 | US-02 While typing, the window's keys go to the agent | `KeyScopeDomain` (Typing → Forward), `AgentScreenDomain.SendKey` → `SendInput` |
 | US-02 Page keys still work while typing | `KeyScopeDomain` (Typing → Page), `IPage.Hide` / `StopTyping` |
 | US-02 The full key list of the current page | `show-keys` overlay, `IPage.HelpKeys` + global hints |
 | US-02 The bottom line follows the focus | `key_hints.go`, frame bottom line |
-| US-03 Only the current project's agents have tiles | `WorkspaceDomain.AgentsOfCurrent`, `AgentsPage` |
+| US-03 Only the current project's agents have tiles | `WindowDomain.AgentsOfCurrent`, `AgentsPage` |
 | US-03 Switching project from the project switcher | `ProjectSwitcherDomain`, `SetCurrentProject` |
 | US-03 Choosing a closed project opens it | switcher → `OpenProject` then switch |
 | US-03 A project without agents | `AgentsPage` empty state |
@@ -459,10 +463,10 @@ flowchart TD
 | US-08 A failing exit code is shown in rose | tile title style |
 | US-08 Closing a finished tile | `x` on exited → `closed` set → re-layout |
 | US-08 Stopping a running agent first | `x` on running → `StopAgent` |
-| US-09 An agent working in a worktree | `WorkspaceDomain.TileTitle`, `ChangeCounts` |
+| US-09 An agent working in a worktree | `WindowDomain.TileTitle`, `ChangeCounts` |
 | US-09 A root agent working in the project folder | `TileTitle` + `Project.current_branch` (`RepositoryProxy.CurrentBranch`) |
 | US-10 Starting a new root agent | `s` → `frameActionMsg` → start form → `StartAgent` |
-| US-10 Starting an agent in a closed project is refused | `WorkspaceDomain.CanStartAgent` |
+| US-10 Starting an agent in a closed project is refused | `WindowDomain.CanStartAgent` |
 | US-10 Reviewing an agent's worktree | `d` → `pageSwitchMsg{3}` → Review placeholder |
 | US-10 Reviewing an agent without a worktree | `d` refusal text |
 | US-11 Opening the window without a Daemon | frame away screen (unchanged texts) |

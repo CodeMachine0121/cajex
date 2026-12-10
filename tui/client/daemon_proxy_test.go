@@ -22,7 +22,7 @@ import (
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // The generated Connect clients are interfaces; these mocks implement only the calls the proxy makes.
@@ -95,12 +95,6 @@ func (m *mockWorktreeClient) MergeWorktree(ctx context.Context, request *connect
 	return response, args.Error(1)
 }
 
-func (m *mockWorktreeClient) DiffWorktree(ctx context.Context, request *connect.Request[worktreev1.DiffWorktreeRequest]) (*connect.Response[worktreev1.DiffWorktreeResponse], error) {
-	args := m.Called(ctx, request.Msg.GetWorktreeId())
-	response, _ := args.Get(0).(*connect.Response[worktreev1.DiffWorktreeResponse])
-	return response, args.Error(1)
-}
-
 type mockMessageClient struct {
 	mock.Mock
 	orchestratorv1connect.MessageServiceClient
@@ -160,7 +154,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 		repository    string
 		setup         func(*mockProjectClient, *mockAgentClient, *mockWorktreeClient)
 		expectedError error
-		expectedWts   []workspace.WorktreeDto
+		expectedWts   []window.WorktreeDto
 	}{
 		{
 			name: "Projects, agents ordered by creation, and worktrees are mapped", repository: "/alpha",
@@ -169,7 +163,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "/alpha").Return(worktreesResponse, nil)
 			},
-			expectedWts: []workspace.WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}},
+			expectedWts: []window.WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}},
 		},
 		{
 			name: "Without a repository no worktrees are asked for",
@@ -220,7 +214,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, []workspace.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}, snapshot.Projects)
+			assert.Equal(t, []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}, snapshot.Projects)
 			assert.Equal(t, "/alpha", snapshot.Agents[0].WorkingDirectory)
 			assert.Equal(t, int64(99), snapshot.Agents[0].ExitedAtUnixMilli)
 			agentIDs := make([]string, len(snapshot.Agents))
@@ -229,9 +223,9 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			}
 			assert.Equal(t, []string{"b", "a", "c"}, agentIDs, "the Daemon's order is kept")
 			assert.Equal(t, tt.repository, snapshot.RepositoryPath)
-			assert.Equal(t, workspace.AgentStatusExited, snapshot.Agents[0].Status)
-			assert.Equal(t, workspace.AgentStatusRunning, snapshot.Agents[1].Status)
-			assert.Equal(t, workspace.AgentStatusStarting, snapshot.Agents[2].Status)
+			assert.Equal(t, window.AgentStatusExited, snapshot.Agents[0].Status)
+			assert.Equal(t, window.AgentStatusRunning, snapshot.Agents[1].Status)
+			assert.Equal(t, window.AgentStatusStarting, snapshot.Agents[2].Status)
 			require.NotNil(t, snapshot.Agents[0].ExitCode)
 			assert.Equal(t, 3, *snapshot.Agents[0].ExitCode)
 			assert.Nil(t, snapshot.Agents[1].ExitCode)
@@ -251,18 +245,18 @@ func TestDaemonProxy_Actions(t *testing.T) {
 		expectedError string
 	}{
 		{"Register with a name", func(p *DaemonProxy) error {
-			return p.RegisterProject(context.Background(), workspace.RegisterProjectDto{Path: "/g", Name: "gamma"})
+			return p.RegisterProject(context.Background(), window.RegisterProjectDto{Path: "/g", Name: "gamma"})
 		}, func(pc *mockProjectClient, _ *mockAgentClient) {
 			name := "gamma"
 			pc.On("RegisterProject", mock.Anything, &projectv1.RegisterProjectRequest{Path: "/g", Name: &name}).Return(nil)
 		}, ""},
 		{"Register without a name leaves it unset", func(p *DaemonProxy) error {
-			return p.RegisterProject(context.Background(), workspace.RegisterProjectDto{Path: "/g"})
+			return p.RegisterProject(context.Background(), window.RegisterProjectDto{Path: "/g"})
 		}, func(pc *mockProjectClient, _ *mockAgentClient) {
 			pc.On("RegisterProject", mock.Anything, &projectv1.RegisterProjectRequest{Path: "/g"}).Return(nil)
 		}, ""},
 		{"A refusal keeps only the Daemon's reason", func(p *DaemonProxy) error {
-			return p.RegisterProject(context.Background(), workspace.RegisterProjectDto{Path: "/x"})
+			return p.RegisterProject(context.Background(), window.RegisterProjectDto{Path: "/x"})
 		}, func(pc *mockProjectClient, _ *mockAgentClient) {
 			pc.On("RegisterProject", mock.Anything, mock.Anything).Return(refusal)
 		}, "folder is not a repository"},
@@ -273,7 +267,7 @@ func TestDaemonProxy_Actions(t *testing.T) {
 			pc.On("CloseProject", mock.Anything, "p1").Return(nil)
 		}, ""},
 		{"Start", func(p *DaemonProxy) error {
-			return p.StartAgent(context.Background(), workspace.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/a", Command: "sleep", Args: []string{"30"}})
+			return p.StartAgent(context.Background(), window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/a", Command: "sleep", Args: []string{"30"}})
 		}, func(_ *mockProjectClient, ac *mockAgentClient) {
 			ac.On("StartAgent", mock.Anything, &agentv1.StartAgentRequest{ProjectId: "p1", WorkingDirectory: "/a", Command: "sleep", Args: []string{"30"}}).Return(nil)
 		}, ""},
@@ -329,76 +323,23 @@ func TestDaemonProxy_UnreachableSocket(t *testing.T) {
 	assert.ErrorIs(t, err, rpcerror.ErrUnreachable)
 }
 
-func TestDaemonProxy_ChangeCounts(t *testing.T) {
-	diff := func(files ...*worktreev1.FileChange) *connect.Response[worktreev1.DiffWorktreeResponse] {
-		return connect.NewResponse(&worktreev1.DiffWorktreeResponse{Files: files})
-	}
-	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
-
-	tests := []struct {
-		name          string
-		setup         func(*mockWorktreeClient)
-		expected      map[string]workspace.ChangeCountsVo
-		expectedError error
-	}{
-		{
-			name: "Every file of a worktree is summed",
-			setup: func(w *mockWorktreeClient) {
-				w.On("DiffWorktree", mock.Anything, "wt-1").Return(diff(&worktreev1.FileChange{AddedLines: 40, RemovedLines: 1}, &worktreev1.FileChange{AddedLines: 2}), nil)
-				w.On("DiffWorktree", mock.Anything, "wt-2").Return(diff(), nil)
-			},
-			expected: map[string]workspace.ChangeCountsVo{"wt-1": {Added: 42, Removed: 1}, "wt-2": {}},
-		},
-		{
-			name: "A worktree that cannot be diffed is left out",
-			setup: func(w *mockWorktreeClient) {
-				w.On("DiffWorktree", mock.Anything, "wt-1").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("worktree not found")))
-				w.On("DiffWorktree", mock.Anything, "wt-2").Return(diff(&worktreev1.FileChange{AddedLines: 3, RemovedLines: 4}), nil)
-			},
-			expected: map[string]workspace.ChangeCountsVo{"wt-2": {Added: 3, Removed: 4}},
-		},
-		{
-			name: "A lost Daemon fails the call",
-			setup: func(w *mockWorktreeClient) {
-				w.On("DiffWorktree", mock.Anything, "wt-1").Return(nil, unavailable)
-			},
-			expectedError: rpcerror.ErrUnreachable,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			proxy, _, _, worktrees := newProxyWithMocks()
-			tt.setup(worktrees)
-
-			counts, err := proxy.ChangeCounts(context.Background(), []string{"wt-1", "wt-2"})
-
-			if tt.expectedError != nil {
-				assert.ErrorIs(t, err, tt.expectedError)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.expected, counts)
-		})
-	}
-}
-
 func TestDaemonProxy_MergeWorktree(t *testing.T) {
 	tests := []struct {
 		name          string
 		response      *worktreev1.MergeWorktreeResponse
 		err           error
-		expected      workspace.MergeOutcomeDto
+		expected      window.MergeOutcomeDto
 		expectedError string
 	}{
 		{
 			name:     "Success: a merge keeps the worktree and reports the base branch and the change",
 			response: &worktreev1.MergeWorktreeResponse{Outcome: worktreev1.MergeOutcome_MERGE_OUTCOME_MERGED, BaseBranch: "main", MergedCommit: "abc123"},
-			expected: workspace.MergeOutcomeDto{Merged: true, BaseBranch: "main", MergedCommit: "abc123"},
+			expected: window.MergeOutcomeDto{Merged: true, BaseBranch: "main", MergedCommit: "abc123"},
 		},
 		{
 			name:     "Fail: a conflict is an outcome with its files",
 			response: &worktreev1.MergeWorktreeResponse{Outcome: worktreev1.MergeOutcome_MERGE_OUTCOME_CONFLICT, BaseBranch: "main", ConflictingPaths: []string{"a.go", "b.go"}},
-			expected: workspace.MergeOutcomeDto{BaseBranch: "main", ConflictingPaths: []string{"a.go", "b.go"}},
+			expected: window.MergeOutcomeDto{BaseBranch: "main", ConflictingPaths: []string{"a.go", "b.go"}},
 		},
 		{
 			name:          "Fail: a refusal keeps only the Daemon's reason",

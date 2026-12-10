@@ -11,10 +11,10 @@ import (
 
 	"github.com/CodeMachine0121/cajex/tui/review"
 	"github.com/CodeMachine0121/cajex/tui/tuitest"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-var alphaWorktree = workspace.WorktreeDto{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/auth-worker", BaseBranch: "main", CheckoutPath: "/alpha/.worktrees/wt-1"}
+var alphaWorktree = window.WorktreeDto{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/auth-worker", BaseBranch: "main", CheckoutPath: "/alpha/.worktrees/wt-1"}
 
 // loginChange is one changed file: line 15 of login.go rewritten, with two unchanged lines around it.
 func loginChange() (review.FileChangeDto, []review.DiffLineDto) {
@@ -42,7 +42,7 @@ func reviewHarness(t *testing.T) harness {
 	h.changes.On("GetFileChange", mock.Anything, mock.Anything).Return(login, nil).Maybe()
 	h.changes.On("GetNewVersion", mock.Anything, mock.Anything).Return(newVersion, nil).Maybe()
 	snapshot := alphaWith(liveAgent("r", "", 1))
-	snapshot.Worktrees = []workspace.WorktreeDto{alphaWorktree}
+	snapshot.Worktrees = []window.WorktreeDto{alphaWorktree}
 	h.show(snapshot)
 	return h
 }

@@ -5,12 +5,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 func TestPlaceChooserDomain(t *testing.T) {
-	project := workspace.ProjectDto{ProjectID: "p1", RootPath: "/alpha"}
-	worktrees := []workspace.WorktreeDto{
+	project := window.ProjectDto{ProjectID: "p1", RootPath: "/alpha"}
+	worktrees := []window.WorktreeDto{
 		{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/alpha/.worktrees/w1"},
 		{WorktreeID: "w2", OwnerName: "evil\x1b[2Jname", CheckoutPath: "/alpha/.worktrees/w2"},
 	}
@@ -59,20 +59,20 @@ func TestPlaceChooserDomain(t *testing.T) {
 }
 
 func TestPlaceChooserDomain_Refresh(t *testing.T) {
-	project := workspace.ProjectDto{ProjectID: "p1", RootPath: "/alpha"}
-	first := workspace.WorktreeDto{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/wt/1"}
-	second := workspace.WorktreeDto{WorktreeID: "w2", OwnerName: "docs", CheckoutPath: "/wt/2"}
+	project := window.ProjectDto{ProjectID: "p1", RootPath: "/alpha"}
+	first := window.WorktreeDto{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/wt/1"}
+	second := window.WorktreeDto{WorktreeID: "w2", OwnerName: "docs", CheckoutPath: "/wt/2"}
 	tests := []struct {
 		name          string
-		before        []workspace.WorktreeDto
+		before        []window.WorktreeDto
 		moveDown      int
-		after         []workspace.WorktreeDto
+		after         []window.WorktreeDto
 		expectedRows  int
 		expectedLabel string
 	}{
-		{name: "Success: a worktree learned later is offered", before: nil, after: []workspace.WorktreeDto{first}, expectedRows: 2, expectedLabel: "project folder"},
-		{name: "Success: the highlight stays on the same worktree when another one appears before it", before: []workspace.WorktreeDto{second}, moveDown: 1, after: []workspace.WorktreeDto{first, second}, expectedRows: 3, expectedLabel: "docs"},
-		{name: "Success: the highlight stays within the list when its worktree is gone", before: []workspace.WorktreeDto{first, second}, moveDown: 2, after: []workspace.WorktreeDto{first}, expectedRows: 2, expectedLabel: "auth-worker"},
+		{name: "Success: a worktree learned later is offered", before: nil, after: []window.WorktreeDto{first}, expectedRows: 2, expectedLabel: "project folder"},
+		{name: "Success: the highlight stays on the same worktree when another one appears before it", before: []window.WorktreeDto{second}, moveDown: 1, after: []window.WorktreeDto{first, second}, expectedRows: 3, expectedLabel: "docs"},
+		{name: "Success: the highlight stays within the list when its worktree is gone", before: []window.WorktreeDto{first, second}, moveDown: 2, after: []window.WorktreeDto{first}, expectedRows: 2, expectedLabel: "auth-worker"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

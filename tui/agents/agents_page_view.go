@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // segmentVo is one tile's line placed at a column.
@@ -48,7 +48,7 @@ func (p *AgentsPage) View(width, height int) string {
 }
 
 func (p *AgentsPage) renderEmpty(width, height int) []string {
-	project, found := p.workspace.CurrentProject()
+	project, found := p.window.CurrentProject()
 	title, hint := "No agents", "press s to start one"
 	switch {
 	case !found:
@@ -69,13 +69,13 @@ func (p *AgentsPage) renderEmpty(width, height int) []string {
 }
 
 // tileTitle is " ● name STATUS · branch +a −r ".
-func (p *AgentsPage) tileTitle(agent workspace.AgentDto) string {
+func (p *AgentsPage) tileTitle(agent window.AgentDto) string {
 	nameStyle := canvas.StyleTextBold
-	if agent.Status == workspace.AgentStatusExited {
+	if agent.Status == window.AgentStatusExited {
 		nameStyle = canvas.StyleMuted.Bold(true)
 	}
 	title := " " + agent.StatusDot() + " " + nameStyle.Render(agent.DisplayName()) + " " + agent.StatusStyle().Render(agent.StatusWord())
-	detail := p.workspace.TileTitle(agent, p.counts)
+	detail := p.window.TileTitle(agent, p.counts)
 	if detail.Branch != "" {
 		title += canvas.StyleMuted.Render(" · " + detail.DisplayBranch())
 	}
@@ -88,7 +88,7 @@ func (p *AgentsPage) tileTitle(agent workspace.AgentDto) string {
 // renderTile draws one tile: a single-line border with the title in the top edge and the agent's screen inside.
 func (p *AgentsPage) renderTile(tile TileVo) []string {
 	agent, _ := p.agentByID(tile.AgentID)
-	exited := agent.Status == workspace.AgentStatusExited
+	exited := agent.Status == window.AgentStatusExited
 	border := canvas.StyleBorder
 	if tile.AgentID == p.focusedID {
 		border = canvas.StyleAmber
@@ -133,16 +133,16 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 	return append(block, bottom)
 }
 
-func (p *AgentsPage) renderBody(agent workspace.AgentDto, width, height int) []string {
+func (p *AgentsPage) renderBody(agent window.AgentDto, width, height int) []string {
 	lines := make([]string, height)
 	switch stream := p.streams[agent.AgentID]; {
-	case agent.Status == workspace.AgentStatusQueued:
+	case agent.Status == window.AgentStatusQueued:
 		text := canvas.StyleMuted.Render(fmt.Sprintf("waiting in the spawn queue (#%d)", agent.QueuePosition))
 		if height > 0 {
 			lines[height/2] = strings.Repeat(" ", max((width-ansi.StringWidth(text))/2, 0)) + text
 		}
 	case stream != nil:
-		copy(lines, p.mouse.Highlight(agent.AgentID, stream.Screen().Lines(agent.Status == workspace.AgentStatusExited)))
+		copy(lines, p.mouse.Highlight(agent.AgentID, stream.Screen().Lines(agent.Status == window.AgentStatusExited)))
 	}
 	return lines
 }

@@ -8,28 +8,28 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // ErrDaemonUnreachable means the Daemon could not be reached at all; every proxy of the window wraps it then.
 var ErrDaemonUnreachable = rpcerror.ErrUnreachable
 
-// IWorkspaceProxy reads and changes the workspace held by the Daemon: projects, agents, worktrees and messages.
-type IWorkspaceProxy interface {
+// IWindowProxy reads and changes what the window shows of the Daemon: projects, agents, worktrees and messages.
+type IWindowProxy interface {
 	// Snapshot lists all projects, all agents, and the worktrees of repositoryPath ("" lists none).
-	Snapshot(ctx context.Context, repositoryPath string) (workspace.WorkspaceSnapshotDto, error)
-	RegisterProject(ctx context.Context, request workspace.RegisterProjectDto) error
+	Snapshot(ctx context.Context, repositoryPath string) (window.WindowSnapshotDto, error)
+	RegisterProject(ctx context.Context, request window.RegisterProjectDto) error
 	OpenProject(ctx context.Context, projectID string) error
 	CloseProject(ctx context.Context, projectID string) error
-	StartAgent(ctx context.Context, request workspace.StartAgentDto) error
+	StartAgent(ctx context.Context, request window.StartAgentDto) error
 	// Freeze pauses every agent of the project; an empty projectID freezes all projects. Thaw undoes it.
 	Freeze(ctx context.Context, projectID string) error
 	Thaw(ctx context.Context, projectID string) error
 	// ListMessages lists the project's messages and result reports, oldest first, without marking them read.
-	ListMessages(ctx context.Context, projectID string) ([]workspace.MessageDto, error)
+	ListMessages(ctx context.Context, projectID string) ([]window.MessageDto, error)
 	ClearRateLimitWarning(ctx context.Context, projectID string) error
 	// MergeWorktree merges a worktree into its base branch as one change; a conflict is an outcome, not an error.
-	MergeWorktree(ctx context.Context, worktreeID string) (workspace.MergeOutcomeDto, error)
+	MergeWorktree(ctx context.Context, worktreeID string) (window.MergeOutcomeDto, error)
 }
 
 // IPage is one page of the window: the frame owns the top bar, the bottom line, the overlays and key routing; a page
@@ -41,7 +41,7 @@ type IPage interface {
 	Show(target page.TargetVo) tea.Cmd
 	// Hide makes the page stop being visible; typing ends.
 	Hide() tea.Cmd
-	// Update handles every message that is not a key: workspace changes, window size and the page's own messages.
+	// Update handles every message that is not a key: window changes, window size and the page's own messages.
 	Update(msg tea.Msg) tea.Cmd
 	// HandleKey handles keys that belong to the page, and keys typed into an agent while the page is typing.
 	HandleKey(key tea.KeyPressMsg) tea.Cmd

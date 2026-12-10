@@ -274,6 +274,12 @@ Scenario: esc closes the search
   When the Developer presses esc
   Then the search line and every search mark are gone and n moves between changes again
 
+Scenario: A match inside a fold is found and its fold opens
+  Given the open file has 34 unchanged lines folded and "line 20" is one of them
+  When the Developer searches "/line 20"
+  Then the search line says "match 1 of 1"
+  And the fold is open and the Current Line is "line 20"
+
 Scenario: A search without matches
   Given the open file does not contain "zzz"
   When the Developer searches "/zzz"

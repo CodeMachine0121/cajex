@@ -218,7 +218,7 @@ func (p *ReviewPage) openPicker() tea.Cmd {
 	p.pickerOpen = true
 	p.pickerGeneration++
 	p.searchTyping = false
-	worktrees := p.workspace.Worktrees()
+	worktrees := p.window.Worktrees()
 	p.picker.Apply(worktrees, nil)
 	p.picker.Select(p.worktree.WorktreeID)
 	generation, changes, projectID := p.pickerGeneration, p.changes, p.projectID

@@ -13,7 +13,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
 	"github.com/CodeMachine0121/cajex/tui/tuitest"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // openPage shows the Terminals page of project p1 with the shells the Daemon lists; their streams stay open.
@@ -25,13 +25,13 @@ func openPage(t *testing.T, shells ...ShellDto) (*TerminalsPage, *MockShellProxy
 	proxy.On("StreamShellOutput", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		<-args.Get(0).(context.Context).Done()
 	}).Return(nil).Maybe()
-	current := workspace.NewWorkspaceDomain()
-	current.Apply(workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true}}})
+	current := window.NewWindowDomain()
+	current.Apply(window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true}}})
 	terminals := NewTerminalsPage(proxy, current, "/home/dev")
 	t.Cleanup(terminals.Close)
 	settle(terminals, terminals.Update(tea.WindowSizeMsg{Width: 100, Height: 20}))
 	settle(terminals, terminals.Show(page.TargetVo{}))
-	settle(terminals, terminals.Update(page.WorkspaceChangedMsg{}))
+	settle(terminals, terminals.Update(page.SnapshotChangedMsg{}))
 	return terminals, proxy
 }
 

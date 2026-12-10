@@ -81,7 +81,7 @@
 | `internal/infrastructure/daemonclient` | Agent session proxy used by `cajex attach` |
 | `tui` | Terminal UI frame: pages, top and bottom bars, Project Switcher, Command Palette, start form |
 | `tui/agents`, `tui/terminals`, `tui/review` | The three Pages (Agent Tiles and Tile Layout; Terminal tabs; Changes review) |
-| `tui/workspace` | The window's snapshot of the Daemon and the Current Project |
+| `tui/window` | The window's snapshot of the Daemon and the Current Project |
 | `tui/screen` | Terminal screens (vt emulator), input delivery, Text Selection |
 | `tui/canvas`, `tui/page` | Drawing (colours, geometry) and what every Page shares (key hints, actions, messages) |
 | `tui/client` | `DaemonProxy`: the TUI's only Connect client, implementing every page's consumer interfaces |

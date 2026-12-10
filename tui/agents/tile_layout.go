@@ -11,8 +11,10 @@ import (
 const (
 	tileMinWidth  = 60
 	tileMinHeight = 12
+	// tileGap is the blank column between two tiles side by side (the approved mock-ups); tiles above one another touch.
+	tileGap = 1
 	// twoColumnWidth is how wide a region must be before its tiles may use two columns.
-	twoColumnWidth = 2 * tileMinWidth
+	twoColumnWidth = 2*tileMinWidth + tileGap
 )
 
 // TileAgentVo is an agent to place, with its start time.
@@ -177,19 +179,19 @@ func (d *TileLayoutDomain) Neighbour(layout LayoutVo, fromAgentID string, direct
 	return best.AgentID, true
 }
 
-// placeGroups splits the area into side-by-side groups (as many as fit 60 columns each, the rest wait in the strip) and
-// places each group inside its share.
+// placeGroups splits the area into side-by-side groups (as many as fit 60 columns each with a blank column between
+// them, the rest wait in the strip) and places each group inside its share.
 func (d *TileLayoutDomain) placeGroups(groups []groupVo, area canvas.RectVo) LayoutVo {
 	var layout LayoutVo
 	if len(groups) == 0 {
 		return layout
 	}
-	shown := min(len(groups), max(1, area.Width/tileMinWidth))
-	widths := splitEvenly(area.Width, shown)
+	shown := min(len(groups), max(1, (area.Width+tileGap)/(tileMinWidth+tileGap)))
+	widths := splitColumns(area.Width, shown)
 	x := area.X
 	for index, group := range groups[:shown] {
 		rect := canvas.RectVo{X: x, Y: area.Y, Width: widths[index], Height: area.Height}
-		x += widths[index]
+		x += widths[index] + tileGap
 		tiles, waiting := d.placeGroup(group, rect, shown == 1)
 		layout.Tiles = append(layout.Tiles, tiles...)
 		layout.Strip = append(layout.Strip, waiting...)
@@ -209,8 +211,9 @@ func (d *TileLayoutDomain) placeGroup(group groupVo, rect canvas.RectVo, alone b
 	}
 	rootRect, region := rect, rect
 	if alone && rect.Width >= twoColumnWidth {
-		rootRect.Width = rect.Width / 2
-		region = canvas.RectVo{X: rect.X + rootRect.Width, Y: rect.Y, Width: rect.Width - rootRect.Width, Height: rect.Height}
+		halves := splitColumns(rect.Width, 2)
+		rootRect.Width = halves[0]
+		region = canvas.RectVo{X: rect.X + halves[0] + tileGap, Y: rect.Y, Width: halves[1], Height: rect.Height}
 	} else {
 		rootRect.Height = rect.Height / 2
 		region = canvas.RectVo{X: rect.X, Y: rect.Y + rootRect.Height, Width: rect.Width, Height: rect.Height - rootRect.Height}
@@ -225,7 +228,7 @@ func (d *TileLayoutDomain) placeGroup(group groupVo, rect canvas.RectVo, alone b
 	}
 	count := min(len(group.members), columns*rowsMax)
 	tiles := []TileVo{{AgentID: group.root, Rect: rootRect, Root: true}}
-	columnWidths := splitEvenly(region.Width, columns)
+	columnWidths := splitColumns(region.Width, columns)
 	next, x := 0, region.X
 	for column := 0; column < columns; column++ {
 		inColumn := count / columns
@@ -242,9 +245,14 @@ func (d *TileLayoutDomain) placeGroup(group groupVo, rect canvas.RectVo, alone b
 			next++
 			y += heights[row]
 		}
-		x += columnWidths[column]
+		x += columnWidths[column] + tileGap
 	}
 	return tiles, group.members[count:]
+}
+
+// splitColumns cuts total columns into parts side by side with a tileGap between each two, the first ones one larger.
+func splitColumns(total, parts int) []int {
+	return splitEvenly(max(total-tileGap*(parts-1), parts), parts)
 }
 
 // splitEvenly cuts total into parts, the first total%parts of them one larger.

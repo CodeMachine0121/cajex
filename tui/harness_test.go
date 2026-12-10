@@ -17,7 +17,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/review"
 	"github.com/CodeMachine0121/cajex/tui/terminals"
 	"github.com/CodeMachine0121/cajex/tui/tuitest"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // settle feeds a command's results back into the model until nothing more comes.
@@ -86,7 +86,7 @@ func (l *inputLog) of(agentID string) string {
 type harness struct {
 	t       *testing.T
 	model   *Model
-	daemon  *MockWorkspaceProxy
+	daemon  *MockWindowProxy
 	agents  *agents.MockAgentProxy
 	changes *review.MockChangeProxy
 	shells  *terminals.MockShellProxy
@@ -98,7 +98,7 @@ var openedAt = time.UnixMilli(1_000_000)
 
 func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 	t.Helper()
-	daemon, changes := new(MockWorkspaceProxy), new(review.MockChangeProxy)
+	daemon, changes := new(MockWindowProxy), new(review.MockChangeProxy)
 	changes.On("ListChanges", mock.Anything, mock.Anything).Return(review.ChangeListDto{}, nil).Maybe()
 	input := &inputLog{typed: map[string]string{}}
 	agentProxy := new(agents.MockAgentProxy)
@@ -106,12 +106,12 @@ func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 		input.add(args.String(1), args.Get(2).([]byte))
 	}).Return(nil).Maybe()
 	agentProxy.On("ResizeAgent", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-	agentProxy.On("ChangeCounts", mock.Anything, mock.Anything).Return(map[string]workspace.ChangeCountsVo{}, nil).Maybe()
+	agentProxy.On("ChangeCounts", mock.Anything, mock.Anything, mock.Anything).Return(map[string]window.ChangeCountsVo{}, nil).Maybe()
 	shells := new(terminals.MockShellProxy)
 	shells.On("ListShells", mock.Anything, mock.Anything).Return([]terminals.ShellDto(nil), nil).Maybe()
 	shells.On("ResizeShell", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	cfg := Config{
-		WorkspaceProxy: daemon, AgentProxy: agentProxy, ChangeProxy: changes, ShellProxy: shells,
+		WindowProxy: daemon, AgentProxy: agentProxy, ChangeProxy: changes, ShellProxy: shells,
 		UserHome: "/home/dev", SocketPath: "/tmp/cajex.sock", Clock: func() time.Time { return openedAt },
 	}
 	for _, change := range adjust {
@@ -134,7 +134,7 @@ func (h harness) expectStream(agentID, output string) {
 }
 
 // show applies a snapshot; agents nobody set a stream expectation for get a silent one.
-func (h harness) show(snapshot workspace.WorkspaceSnapshotDto) {
+func (h harness) show(snapshot window.WindowSnapshotDto) {
 	for _, agent := range snapshot.Agents {
 		h.expectStream(agent.AgentID, "")
 	}
@@ -186,18 +186,18 @@ func (h harness) bottomLine() string {
 	return strings.TrimRight(lines[len(lines)-1], " ")
 }
 
-var alphaProject = workspace.ProjectDto{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}
+var alphaProject = window.ProjectDto{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}
 
-func liveAgent(id, parent string, created int64) workspace.AgentDto {
-	return workspace.AgentDto{AgentID: id, ProjectID: "p1", ParentAgentID: parent, Name: id, Status: workspace.AgentStatusRunning, CreatedAtUnixMilli: created, WorkingDirectory: "/alpha"}
+func liveAgent(id, parent string, created int64) window.AgentDto {
+	return window.AgentDto{AgentID: id, ProjectID: "p1", ParentAgentID: parent, Name: id, Status: window.AgentStatusRunning, CreatedAtUnixMilli: created, WorkingDirectory: "/alpha"}
 }
 
-func exitedAgent(id string, code int, exitedAt int64) workspace.AgentDto {
+func exitedAgent(id string, code int, exitedAt int64) window.AgentDto {
 	agent := liveAgent(id, "", 1)
-	agent.Status, agent.ExitCode, agent.ExitedAtUnixMilli = workspace.AgentStatusExited, &code, exitedAt
+	agent.Status, agent.ExitCode, agent.ExitedAtUnixMilli = window.AgentStatusExited, &code, exitedAt
 	return agent
 }
 
-func alphaWith(agents ...workspace.AgentDto) workspace.WorkspaceSnapshotDto {
-	return workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject}, Agents: agents}
+func alphaWith(agents ...window.AgentDto) window.WindowSnapshotDto {
+	return window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{alphaProject}, Agents: agents}
 }

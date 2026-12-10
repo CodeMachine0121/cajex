@@ -24,7 +24,7 @@ next agent that verifies it.
 | Display Name | `Project.Name` | Name | Short unique name of a Project; defaults to the Top Folder's name. Commands accept it in place of the identifier. | Confirmed |
 | Project Context | `ProjectContextDomain` in `ProjectContextRegistry` | — | The isolated runtime space of one open Project. Everything the Daemon holds for a Project (agents, worktrees, Terminals, Inbox) is scoped by its `project_id`; nothing crosses from one Project Context to another. | Confirmed |
 | Open / Closed Project | `ProjectContextRegistry` | open / closed | A Project is open while it has a Project Context. Open state lives only in the running Daemon: every Project is closed after a restart. Closing a Project ends its Terminals. | Confirmed |
-| Current Project | `workspace.WorkspaceDomain` current project (`tui/workspace`) | `<name> ▾` | The one Project every Page shows; nothing of another Project appears. Chosen in the Project Switcher. | Confirmed |
+| Current Project | `window.WindowDomain` current project (`tui/window`) | `<name> ▾` | The one Project every Page shows; nothing of another Project appears. Chosen in the Project Switcher. | Confirmed |
 
 ### Agents
 
@@ -63,7 +63,7 @@ next agent that verifies it.
 | Merged Change | `MergeResultDto.MergedCommitID` | `merged <wt> into <base> as <id>` | The single new change a successful merge adds on top of the Base Branch's latest change (one parent). Message given by the Developer or `Merge work of <owner> (<branch>)`. Merging is refused while the worktree has uncommitted changes. | Confirmed |
 | Conflicting Files | `MergeTreeVo.ConflictingPaths` | `conflict: nothing was merged` | Files both the Base Branch and the worktree changed incompatibly; a conflicting merge changes nothing and lists them for the Developer. | Confirmed |
 | Open Folder (of a branch) | `IWorktreeProxy.CheckoutOfBranch` | — | A folder (Top Folder or a worktree) whose current branch is the Base Branch. A merge keeps it in step and refuses if it has unsaved edits to tracked files. | Confirmed |
-| Diff Summary | `worktree.FileChangeDto` (`DiffWorktree`) | +N −M (tile title) | Per-file lines added / removed by a worktree's committed work since it left its Base Branch. | Confirmed |
+| Diff Summary | `worktree.FileChangeDto` (`DiffWorktree`) | `cajex worktree diff` | Per-file lines added / removed by a worktree's committed work since it left its Base Branch. Not what the Agent Tile counts. | Confirmed |
 | Change Counts | `worktree.DiffStatsDto` | — (in the Result Report) | Files changed, lines added, lines removed in a worktree against its Split-off Point (committed, uncommitted and new files). A shared worktree's counts include every sharer's work; an agent in the project folder, or whose worktree was removed, reports zero; counts that cannot be taken are reported as unavailable. | Confirmed |
 
 ### Agent tools, tokens and messages
@@ -127,10 +127,10 @@ next agent that verifies it.
 | Page | `tui.IPage` | 1 Agents · 2 Terminals · 3 Review | One full screen of the Terminal UI, switched with alt+1-3 (opt+1-3 on macOS) or a click on its tab. Opens on the Agents Page. | Confirmed |
 | Project Switcher | `ProjectSwitcherDomain` | Projects (ctrl+p) | Searchable overlay listing every Project; choosing one makes it the Current Project (opening it if closed); also offers Add project. | Confirmed |
 | Command Palette | `PaletteDomain` | Cajex Everywhere (ctrl+k) | Overlay listing every Terminal UI action by name, filtered as the Developer types. | Confirmed |
-| Live Agent Count | `workspace.WorkspaceDomain.RunningCount` | ● daemon · N running | Number of the Current Project's Live Agents, on the top bar. | Confirmed |
+| Live Agent Count | `window.WindowDomain.LiveAgentCount` | ● daemon · N live | Number of the Current Project's Live Agents, on the top bar. | Confirmed |
 | Agents Page | `AgentsPage` | 1 Agents | Page showing every agent of the Current Project live, each in an Agent Tile, arranged by the Tile Layout. | Confirmed |
-| Agent Tile | `screen.TerminalScreenDomain` + tile view (`tui/agents`) | tile | Bordered area showing one agent's live screen; title: status dot, name, status word, branch, `+N −M` (Diff Summary totals, refreshed every few seconds), `root` label. The agent's terminal is sized to the tile's inside. | Confirmed |
-| Tile Layout | `TileLayoutDomain` | — | Automatic arrangement by hierarchy: one group per Root Agent side by side; the root takes the left (one group) or top (several groups) half, the agents it started share the rest. Minimum tile 60 columns × 12 rows. | Confirmed |
+| Agent Tile | `screen.TerminalScreenDomain` + tile view (`tui/agents`) | tile | Bordered area showing one agent's live screen; title: status dot, name, status word, branch, `+N −M` (line totals of the worktree's Changes, range All: committed, uncommitted and new files, the same numbers the Review Page shows; refreshed every few seconds), `root` label. The agent's terminal is sized to the tile's inside. | Confirmed |
+| Tile Layout | `TileLayoutDomain` | — | Automatic arrangement by hierarchy: one group per Root Agent side by side; the root takes the left (one group) or top (several groups) half, the agents it started share the rest. One blank column between tiles side by side. Minimum tile 60 columns × 12 rows. | Confirmed |
 | Overflow Strip | `TileLayoutDomain` strip | +N more | One-line row of cards for agents with no room in the Tile Layout; tab cycles, enter swaps the card's agent into the focused tile. | Confirmed |
 | Zoom | `TileLayoutDomain` zoom | ZOOMED · N more · z to restore | The focused tile fills the whole Page; `z` toggles. | Confirmed |
 | Typing (into an agent or Terminal) | `FocusTyping` | TYPING · ctrl+g to leave | Focus state in which every key goes to one agent or Terminal, except the page keys and the Leave Keys. Shift+Enter and Option+Enter send a newline. | Confirmed |
@@ -156,7 +156,7 @@ next agent that verifies it.
 | Viewed Mark | `change.ViewedMark` / `ViewedMarkDomain` | ✓ viewed (v) | The Developer's tick on one file of one worktree, stored with a fingerprint of the file's content; survives restarts. | Confirmed |
 | Changed Since Viewed | `changed_since_viewed` | changed since viewed | A marked file whose content fingerprint changed: it counts as not viewed until marked again. | Confirmed |
 | Lines Left | `lines_left` | L lines left | Added + removed lines of listed files that are not viewed. | Confirmed |
-| Review Page | `ReviewPage` | 3 Review | Read-only page showing one worktree's Changes: file list with Viewed Marks, Split / Unified View, Folds, search over the shown lines. Opened with alt+3 or `d` on an Agent Tile. | Confirmed |
+| Review Page | `ReviewPage` | 3 Review | Read-only page showing one worktree's Changes: file list with Viewed Marks, Split / Unified View, Folds, search over every line of the open file (a match inside a Fold opens it when jumped to). Opened with alt+3 or `d` on an Agent Tile. | Confirmed |
 | Worktree Picker | `WorktreePickerDomain` | Pick a worktree to review | Box listing the Current Project's worktrees (owner, branch, files and lines changed); shows by itself while nothing is reviewed; `w` opens it. | Confirmed |
 | Split View / Unified View | `ReviewSettingsDomain.IsSplit` | s split/unified | Split: old version left, new right, line numbers on both sides (needs ≥ 120 columns). Unified: removed lines above added lines in one column (automatic below 120 columns). | Confirmed |
 | Fold | `FoldVo` | ⋯ N unchanged lines · enter to expand | One line standing for an unchanged stretch of more than 8 lines between or around changes (3 lines kept next to each change); enter expands it. | Confirmed |
@@ -233,10 +233,10 @@ next agent that verifies it.
 | Session | Claude Code session inside an agent | Terminal multiplexer session | Not a domain term; say **Agent** for the process, **Terminal** for the Developer's shell |
 | Merge | Git merge of branches | "Merge Ready" readiness | **Merge** = the Developer's action producing a Merged Change; readiness is a **Result Report** |
 | Project | Cajex registered project | Go module / proto package | **Project** only means a registered repository in domain code |
-| Workspace | `workspace.WorkspaceDomain` / package `tui/workspace` (the window's snapshot and Current Project) | **Agent Workspace** (where a spawned agent works) | **Agent Workspace** is the domain term. The TUI package and types are renamed `tui/window`, `WindowDomain` / `WindowSnapshotDto` (follow-up); "workspace" alone is not used |
+| Workspace | The TUI's snapshot of the Daemon and Current Project (formerly `tui/workspace`) | **Agent Workspace** (where a spawned agent works) | **Agent Workspace** is the domain term. The TUI's model is package `tui/window` (`WindowDomain`, `WindowSnapshotDto`, `IWindowProxy`, `page.SnapshotChangedMsg`) (done in the TUI follow-up PR); "workspace" alone is not used |
 | Pass / token | "pass" in the agent-authorization brief | `AgentToken…` in code (`AgentTokenKeyDomain`, `AgentTokenClaimsVo`) | **Agent Token** everywhere |
 | User / Developer | "user" in early specs | "Developer" in UI and code | **Developer** for the person at the keyboard; agents are never "users" |
-| Running | `AgentStatus` `running` | "N running" on the top bar, which also counts starting and frozen agents | The top bar counts **Live Agents**; its label becomes "N live" (follow-up) |
+| Running | `AgentStatus` `running` | The top bar's agent count, which also counts starting and frozen agents | The top bar counts **Live Agents**: `● daemon · N live` (`WindowDomain.LiveAgentCount`) (done in the TUI follow-up PR) |
 | Manager | `IWorktreeManager` (orchestrator) | Banned suffix (`code-style.md`) | Split into **`IWorktreeProvisioner`** (Create, Get, List, Remove) and **`IWorktreeChangeCounter`** (DiffStats) (done in #27); naming rule in `naming.md` |
 
 ---

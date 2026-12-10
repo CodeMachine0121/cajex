@@ -16,7 +16,7 @@ func (p *AgentsPage) countsTick() tea.Cmd {
 func (p *AgentsPage) worktreeIDs() []string {
 	var ids []string
 	for _, agent := range p.agents {
-		if worktree, found := p.workspace.WorktreeOf(agent); found && !slices.Contains(ids, worktree.WorktreeID) {
+		if worktree, found := p.window.WorktreeOf(agent); found && !slices.Contains(ids, worktree.WorktreeID) {
 			ids = append(ids, worktree.WorktreeID)
 		}
 	}
@@ -25,14 +25,15 @@ func (p *AgentsPage) worktreeIDs() []string {
 
 func (p *AgentsPage) fetchCounts() tea.Cmd {
 	ids := p.worktreeIDs()
-	if len(ids) == 0 {
+	project, found := p.window.CurrentProject()
+	if len(ids) == 0 || !found {
 		return nil
 	}
 	daemon := p.proxy
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), countsTimeout)
 		defer cancel()
-		counts, err := daemon.ChangeCounts(ctx, ids)
+		counts, err := daemon.ChangeCounts(ctx, project.ProjectID, ids)
 		if err != nil {
 			return nil
 		}

@@ -66,7 +66,7 @@ In the Terminal UI: `alt+1-3` (`opt+1-3` on macOS, or click a tab) switch betwee
 **Review** pages · `ctrl+p` projects · `ctrl+k` command palette · `?` all keys · `q` quit.
 Agents page: arrows move · `s` start an agent · `enter` type into it (`ctrl+g` or `ctrl+]` to leave) · `z` zoom ·
 `x` stop / close · `d` review its changes · `v` messages · `f` / `F` freeze one / all · `c` clear a rate-limit warning.
-Terminals page: `ctrl+t` open, `ctrl+w` close, `ctrl+←/→` switch tabs. Review page: `w` pick a worktree, `j/k`, `n/N`,
+Terminals page: `ctrl+t` open, `ctrl+w` close, `ctrl+←/→` (or `alt+←/→`) switch tabs. Review page: `w` pick a worktree, `j/k`, `n/N`,
 `]/[`, `v` viewed, `s` split / unified, `a/c/u` scope, `i` whitespace, `/` search. Drag with the mouse to copy text.
 
 Agents started by Cajex load the `cajex mcp` Bridge: inside Claude Code they call `cajex_spawn_agent` (with
@@ -123,13 +123,7 @@ checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode s
 
 | Follow-up | Where | Kind |
 |---|---|---|
-| Rename package `tui/workspace` and its `WorkspaceDomain` / `WorkspaceSnapshotDto` → `tui/window`, `WindowDomain` / `WindowSnapshotDto` (clashes with Agent Workspace) | `tui/workspace/` and users | naming (UL-MAP §3) |
-| Rename `WorkspaceDomain.RunningCount` → `LiveAgentCount`; top-bar label "N running" → "N live" (it counts starting and frozen agents too) | `tui/workspace/domain.go`, `tui/frame_view.go` | naming (UL-MAP §3) |
-| Agent Tile `+N −M` comes from the 5-second Diff Summary (committed work only), not from diff-content's line data, so uncommitted work is not counted | `tui/agents/agents_page_counts.go`, `tui/client/daemon_proxy.go` | behaviour gap |
-| Review search does not look inside folds | `tui/review/search.go` | behaviour gap |
-| `ctrl+←/→` on the Terminals page needs the xterm or kitty key encoding | `tui/terminals/terminals_page_keys.go` | behaviour gap |
 | Terminals are not restored after a Daemon restart | `internal/shell` | behaviour gap |
-| The mock-up's 1-column gap between tiles is not drawn | `tui/agents/tile_layout.go`, `tui/agents/agents_page_view.go` | behaviour gap |
 | Spawned agents cannot choose a model; the "review by a different model" rule needs a sub-session. Consider a per-spawn model option bounded by the Spawn Settings | `internal/orchestrator` (spawn tool schema) | workflow gap (Tier 2) |
 | Claude Code's first "trust this folder?" prompt in a new repository must be answered by typing into the Root Agent | `internal/orchestrator/launch.go` | usability |
 

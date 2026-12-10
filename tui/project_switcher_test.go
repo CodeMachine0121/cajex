@@ -5,10 +5,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-var switcherProjects = []workspace.ProjectDto{
+var switcherProjects = []window.ProjectDto{
 	{ProjectID: "p1", Name: "alpha", Open: true},
 	{ProjectID: "p2", Name: "beta", Open: true},
 	{ProjectID: "p3", Name: "gamma"},

@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 func file(path string) ChangedFileDto {
@@ -176,7 +176,7 @@ func TestFileListDomain_Selection(t *testing.T) {
 }
 
 func TestWorktreePickerDomain(t *testing.T) {
-	worktrees := []workspace.WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", Branch: "cajex/auth-worker"}, {WorktreeID: "w2", OwnerName: "docs-writer", Branch: "cajex/docs-writer"}, {WorktreeID: "w3", OwnerName: "ui", Branch: "cajex/ui"}}
+	worktrees := []window.WorktreeDto{{WorktreeID: "w1", OwnerName: "auth-worker", Branch: "cajex/auth-worker"}, {WorktreeID: "w2", OwnerName: "docs-writer", Branch: "cajex/docs-writer"}, {WorktreeID: "w3", OwnerName: "ui", Branch: "cajex/ui"}}
 	counts := map[string]ChangeListDto{
 		"w1": {FileCount: 3, AddedLines: 71, RemovedLines: 2},
 		"w2": {},

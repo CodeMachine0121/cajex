@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 const (
@@ -27,8 +27,8 @@ const (
 type (
 	tickMsg     struct{}
 	snapshotMsg struct {
-		snapshot workspace.WorkspaceSnapshotDto
-		messages []workspace.MessageDto
+		snapshot window.WindowSnapshotDto
+		messages []window.MessageDto
 	}
 	refreshFailedMsg struct{ err error }
 	statusExpiredMsg struct{ sequence int }
@@ -48,12 +48,12 @@ const (
 // Model is the window's frame: top bar, the page, the bottom line, overlays and key routing. It only routes: the rules
 // live in the domain structs and the pages.
 type Model struct {
-	cfg       Config
-	workspace *workspace.WorkspaceDomain
-	scope     KeyScopeDomain
-	palette   *PaletteDomain
-	pages     []IPage
-	current   int
+	cfg     Config
+	window  *window.WindowDomain
+	scope   KeyScopeDomain
+	palette *PaletteDomain
+	pages   []IPage
+	current int
 
 	overlay       overlayKind
 	paletteInput  textinput.Model
@@ -61,7 +61,7 @@ type Model struct {
 	switcherInput textinput.Model
 	form          *FormDomain
 	formAction    string
-	messages      []workspace.MessageDto
+	messages      []window.MessageDto
 
 	width, height int
 	loaded        bool
@@ -101,9 +101,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 	case snapshotMsg:
 		m.refreshing, m.away, m.loaded = false, false, true
-		m.workspace.Apply(msg.snapshot)
+		m.window.Apply(msg.snapshot)
 		m.messages = msg.messages
-		return m, tea.Batch(m.afterRefresh(), m.broadcast(page.WorkspaceChangedMsg{}))
+		return m, tea.Batch(m.afterRefresh(), m.broadcast(page.SnapshotChangedMsg{}))
 	case refreshFailedMsg:
 		m.refreshing, m.loaded = false, true
 		if errors.Is(msg.err, ErrDaemonUnreachable) {

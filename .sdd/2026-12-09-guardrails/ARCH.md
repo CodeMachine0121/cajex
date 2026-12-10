@@ -8,7 +8,7 @@
 **Tech context:** Go 1.27 · package-by-feature · Connect-RPC over UDS · GORM + glebarez/sqlite · Bubble Tea v2 TUI.
 **Binding conventions:** `.sdd/2026-12-09-skeleton/ARCH.md` §6. Reuses agent-runtime (`AgentUseCase`), orchestrator-mcp
 (`OrchestratorUseCase`, launch preparer, message repository), project-context (`IProjectReader`) and the TUI
-(`IDaemonProxy`, `WorkspaceDomain`, palette) — no logic is duplicated, no new feature package is created.
+(`IDaemonProxy`, `WindowDomain`, palette) — no logic is duplicated, no new feature package is created.
 
 ---
 
@@ -227,14 +227,14 @@ exit 1, refusal → `cajex <cmd>: <message>` exit 1, usage → stderr exit 2).
 
 ### 4.6 TUI (`tui/`) — follows DESIGN.md §6 (added by this feature)
 
-- `dto.go`: `AgentStatusQueued`, `AgentStatusFrozen`; `AgentDto.QueuePosition int`; `WorkspaceSnapshotDto` gains
+- `dto.go`: `AgentStatusQueued`, `AgentStatusFrozen`; `AgentDto.QueuePosition int`; `WindowSnapshotDto` gains
   `FrozenProjectIDs []string`, `Warnings []RateLimitWarningDto{ProjectID string; RefusedCount int}`;
   new `MessageDto{SenderName, RecipientName string; IsReport bool; Body string; SentAtUnixMilli int64}`.
 - `repository.go` `IDaemonProxy` gains: `Freeze(ctx, projectID string) error` / `Thaw(ctx, projectID string) error`
   (`""` = all projects), `ListMessages(ctx, projectID string) ([]MessageDto, error)`,
   `ClearRateLimitWarning(ctx, projectID string) error`. `Snapshot` additionally fills frozen ids (from
   `ListAgents.frozen_project_ids`) and warnings (`ListRateLimitWarnings`). Mock updated.
-- `domain.go` `WorkspaceDomain`: `IsFrozen(projectID) bool`, `Warning(projectID) (RateLimitWarningDto, bool)`,
+- `domain.go` `WindowDomain`: `IsFrozen(projectID) bool`, `Warning(projectID) (RateLimitWarningDto, bool)`,
   `Warnings()`; agent badge / suffix rules (`QUEUE` + `#n`, `FROZEN`).
 - `delivery.go`: `rightPane` mode (`preview` | `messages`), toggled by `v`; in messages mode each refresh also calls
   `ListMessages(selected project)`. Keys: `f` → freeze or thaw selected project (by `IsFrozen`), `F` / `shift+f` →

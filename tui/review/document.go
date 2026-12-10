@@ -37,6 +37,8 @@ type ReviewRowVo struct {
 	Right *ReviewLineDomain
 	// Fold is the hidden stretch of a RowFold.
 	Fold FoldVo
+	// Hidden are the unchanged lines a RowFold hides, so a search finds them.
+	Hidden []DiffLineDto
 	// Note is the text of a RowNote.
 	Note string
 	// ChangeIndex numbers the change a row belongs to; -1 for unchanged, fold and note rows.
@@ -227,7 +229,7 @@ func (d *FileDocumentDomain) Rows(split bool) []ReviewRowVo {
 func (d *FileDocumentDomain) gapRows(segment documentSegment, split bool) []ReviewRowVo {
 	if len(segment.gap) > foldThreshold && !slices.Contains(d.expanded, segment.gap[0].NewNumber) {
 		fold := FoldVo{FromNew: segment.gap[0].NewNumber, ToNew: segment.gap[len(segment.gap)-1].NewNumber, Count: len(segment.gap)}
-		return []ReviewRowVo{{Kind: RowFold, Fold: fold, ChangeIndex: -1}}
+		return []ReviewRowVo{{Kind: RowFold, Fold: fold, Hidden: segment.gap, ChangeIndex: -1}}
 	}
 	rows := make([]ReviewRowVo, 0, len(segment.gap))
 	for _, line := range segment.gap {

@@ -3,12 +3,12 @@ package tui
 import (
 	"strings"
 
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // SwitcherRowVo is one row of the project switcher: a project, or the "+ Add project" row.
 type SwitcherRowVo struct {
-	Project workspace.ProjectDto
+	Project window.ProjectDto
 	// IsAdd marks the last row, which adds a project instead of choosing one.
 	IsAdd bool
 }
@@ -16,13 +16,13 @@ type SwitcherRowVo struct {
 // ProjectSwitcherDomain filters the registered projects by name and tracks the highlighted row; the "+ Add project"
 // row is always last.
 type ProjectSwitcherDomain struct {
-	projects []workspace.ProjectDto
+	projects []window.ProjectDto
 	rows     []SwitcherRowVo
 	cursor   int
 }
 
 // NewProjectSwitcherDomain lists every project, with the cursor on the current one.
-func NewProjectSwitcherDomain(projects []workspace.ProjectDto, currentProjectID string) *ProjectSwitcherDomain {
+func NewProjectSwitcherDomain(projects []window.ProjectDto, currentProjectID string) *ProjectSwitcherDomain {
 	switcher := &ProjectSwitcherDomain{projects: projects}
 	switcher.Filter("")
 	for index, row := range switcher.rows {

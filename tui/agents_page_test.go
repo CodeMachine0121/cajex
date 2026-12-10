@@ -16,12 +16,12 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/screen"
 	"github.com/CodeMachine0121/cajex/tui/tuitest"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // team is root "r" and the agents it started, in start order.
-func team(names ...string) workspace.WorkspaceSnapshotDto {
-	agents := []workspace.AgentDto{liveAgent("r", "", 1)}
+func team(names ...string) window.WindowSnapshotDto {
+	agents := []window.AgentDto{liveAgent("r", "", 1)}
 	for index, name := range names {
 		agents = append(agents, liveAgent(name, "r", int64(index+2)))
 	}
@@ -53,10 +53,16 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		bRow, bColumn, _ := h.where("● b RUN")
 		assert.Equal(t, 1, rootRow)
 		assert.Equal(t, 3, rootColumn)
-		assert.Equal(t, 80+3, aColumn)
-		assert.Equal(t, 80+3, bColumn)
+		assert.Equal(t, 81+3, aColumn)
+		assert.Equal(t, 81+3, bColumn)
 		assert.Equal(t, 1, aRow)
 		assert.Equal(t, 23, bRow)
+		for _, row := range []int{1, 10, 44 - 1} {
+			cells := []rune(h.lines()[row])
+			assert.Equal(t, " ", string(cells[80]), "row %d: one blank column between the tiles side by side", row)
+			assert.NotEqual(t, " ", string(cells[79]), "row %d: the root's right border", row)
+			assert.NotEqual(t, " ", string(cells[81]), "row %d: the agents' left border", row)
+		}
 	})
 	t.Run("A newly started agent appears by itself and takes the right half's second place", func(t *testing.T) {
 		h := newHarness(t)
@@ -69,7 +75,7 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		cRow, cColumn, found := h.where("● c RUN")
 		assert.False(t, before)
 		assert.True(t, found)
-		assert.Equal(t, 83, cColumn)
+		assert.Equal(t, 84, cColumn)
 		assert.Less(t, aRow, cRow)
 	})
 	t.Run("Agents that do not fit wait in the strip", func(t *testing.T) {
@@ -99,13 +105,13 @@ func TestAgentsPage_Tiles(t *testing.T) {
 
 		_, column1, _ := h.where("● a1 RUN")
 		_, column3, _ := h.where("● a3 RUN")
-		assert.Equal(t, 130+3, column1)
-		assert.Equal(t, 195+3, column3)
+		assert.Equal(t, 131+3, column1)
+		assert.Equal(t, 196+3, column3)
 		assert.NotContains(t, h.screen(), "more")
 	})
 	t.Run("Two root agents form two groups side by side", func(t *testing.T) {
 		h := newHarness(t)
-		agents := []workspace.AgentDto{liveAgent("r1", "", 1), liveAgent("a", "r1", 2), liveAgent("r2", "", 3), liveAgent("b", "r2", 4)}
+		agents := []window.AgentDto{liveAgent("r1", "", 1), liveAgent("a", "r1", 2), liveAgent("r2", "", 3), liveAgent("b", "r2", 4)}
 
 		h.show(alphaWith(agents...))
 
@@ -115,8 +121,8 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		bRow, bColumn, _ := h.where("● b RUN")
 		assert.Equal(t, [2]int{1, 3}, [2]int{r1Row, r1Column})
 		assert.Equal(t, [2]int{23, 3}, [2]int{aRow, aColumn})
-		assert.Equal(t, [2]int{1, 83}, [2]int{r2Row, r2Column})
-		assert.Equal(t, [2]int{23, 83}, [2]int{bRow, bColumn})
+		assert.Equal(t, [2]int{1, 84}, [2]int{r2Row, r2Column})
+		assert.Equal(t, [2]int{23, 84}, [2]int{bRow, bColumn})
 		assert.Equal(t, 2, strings.Count(h.screen(), " root ─┐"), "both roots are labelled root")
 	})
 	t.Run("An agent's output shows on its tile", func(t *testing.T) {
@@ -145,7 +151,7 @@ func TestAgentsPage_Tiles(t *testing.T) {
 	t.Run("The queued agent's tile says it waits", func(t *testing.T) {
 		h := newHarness(t)
 		queued := liveAgent("q", "r", 2)
-		queued.Status, queued.QueuePosition = workspace.AgentStatusQueued, 1
+		queued.Status, queued.QueuePosition = window.AgentStatusQueued, 1
 
 		h.show(alphaWith(liveAgent("r", "", 1), queued))
 
@@ -155,7 +161,7 @@ func TestAgentsPage_Tiles(t *testing.T) {
 	t.Run("An agent that is starting shows START", func(t *testing.T) {
 		h := newHarness(t)
 		starting := liveAgent("r", "", 1)
-		starting.Status = workspace.AgentStatusStarting
+		starting.Status = window.AgentStatusStarting
 
 		h.show(alphaWith(starting))
 
@@ -169,11 +175,11 @@ func TestAgentsPage_Titles(t *testing.T) {
 		h.agents.ExpectedCalls = nil
 		h.agents.On("SendInput", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		h.agents.On("ResizeAgent", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-		h.agents.On("ChangeCounts", mock.Anything, []string{"wt-1"}).Return(map[string]workspace.ChangeCountsVo{"wt-1": {Added: 42}}, nil)
+		h.agents.On("ChangeCounts", mock.Anything, "p1", []string{"wt-1"}).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 42}}, nil)
 		worker := liveAgent("auth-worker", "r", 2)
 		worker.WorkingDirectory = "/alpha/.worktrees/wt-1"
 		snapshot := alphaWith(liveAgent("r", "", 1), worker)
-		snapshot.Worktrees = []workspace.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/auth-worker", CheckoutPath: "/alpha/.worktrees/wt-1"}}
+		snapshot.Worktrees = []window.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/auth-worker", CheckoutPath: "/alpha/.worktrees/wt-1"}}
 
 		h.show(snapshot)
 
@@ -196,10 +202,10 @@ func TestAgentsPage_Titles(t *testing.T) {
 		worker := liveAgent("w", "r", 2)
 		worker.WorkingDirectory = "/alpha/.worktrees/wt-1"
 		snapshot := alphaWith(liveAgent("r", "", 1), worker)
-		snapshot.Worktrees = []workspace.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
+		snapshot.Worktrees = []window.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
 		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "ChangeCounts")
-		h.agents.On("ChangeCounts", mock.Anything, []string{"wt-1"}).Return(map[string]workspace.ChangeCountsVo{"wt-1": {Added: 1, Removed: 2}}, nil).Once()
-		h.agents.On("ChangeCounts", mock.Anything, []string{"wt-1"}).Return(map[string]workspace.ChangeCountsVo{"wt-1": {Added: 5, Removed: 6}}, nil)
+		h.agents.On("ChangeCounts", mock.Anything, "p1", []string{"wt-1"}).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 1, Removed: 2}}, nil).Once()
+		h.agents.On("ChangeCounts", mock.Anything, "p1", []string{"wt-1"}).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 5, Removed: 6}}, nil)
 
 		h.show(snapshot)
 		assert.Contains(t, h.screen(), "+1 −2")
@@ -213,10 +219,10 @@ func TestAgentsPage_Titles(t *testing.T) {
 		worker := liveAgent("w", "r", 2)
 		worker.WorkingDirectory = "/alpha/.worktrees/wt-1"
 		snapshot := alphaWith(liveAgent("r", "", 1), worker)
-		snapshot.Worktrees = []workspace.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
+		snapshot.Worktrees = []window.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
 		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "ChangeCounts")
-		h.agents.On("ChangeCounts", mock.Anything, mock.Anything).Return(map[string]workspace.ChangeCountsVo{"wt-1": {Added: 7}}, nil).Once()
-		h.agents.On("ChangeCounts", mock.Anything, mock.Anything).Return(nil, errors.New("down"))
+		h.agents.On("ChangeCounts", mock.Anything, mock.Anything, mock.Anything).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 7}}, nil).Once()
+		h.agents.On("ChangeCounts", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.New("down"))
 
 		h.show(snapshot)
 		_, cmd := h.model.Update(agents.CountsTickMsg{})
@@ -363,7 +369,7 @@ func TestAgentsPage_Zoom(t *testing.T) {
 }
 
 func TestAgentsPage_Strip(t *testing.T) {
-	five := func() workspace.WorkspaceSnapshotDto { return team("a1", "a2", "a3", "a4") }
+	five := func() window.WindowSnapshotDto { return team("a1", "a2", "a3", "a4") }
 
 	t.Run("tab highlights the next card and the bottom line says what the strip keys do", func(t *testing.T) {
 		h := newHarness(t)
@@ -439,7 +445,7 @@ func TestAgentsPage_Strip(t *testing.T) {
 	t.Run("A narrow window truncates the strip instead of overflowing", func(t *testing.T) {
 		h := newHarness(t)
 		h.resize(100, 30)
-		agents := []workspace.AgentDto{liveAgent("r1", "", 1), liveAgent("r2", "", 2), liveAgent("r3", "", 3)}
+		agents := []window.AgentDto{liveAgent("r1", "", 1), liveAgent("r2", "", 2), liveAgent("r3", "", 3)}
 
 		h.show(alphaWith(agents...))
 
@@ -534,7 +540,7 @@ func TestAgentsPage_Typing(t *testing.T) {
 		h.press("right", "enter")
 		require.Contains(t, h.screen(), "TYPING")
 		ended := team("x")
-		ended.Agents[1].Status, ended.Agents[1].ExitCode, ended.Agents[1].ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()+5
+		ended.Agents[1].Status, ended.Agents[1].ExitCode, ended.Agents[1].ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()+5
 
 		h.show(ended)
 
@@ -545,7 +551,7 @@ func TestAgentsPage_Typing(t *testing.T) {
 	t.Run("Typing into an agent that has ended is refused", func(t *testing.T) {
 		h := newHarness(t)
 		agents := alphaWith(liveAgent("r", "", 1), liveAgent("u", "r", 2))
-		agents.Agents[1].Status, agents.Agents[1].ExitCode, agents.Agents[1].ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()+5
+		agents.Agents[1].Status, agents.Agents[1].ExitCode, agents.Agents[1].ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()+5
 		h.show(agents)
 		h.press("right", "enter")
 
@@ -554,12 +560,12 @@ func TestAgentsPage_Typing(t *testing.T) {
 	})
 	t.Run("Typing into agents that cannot take input is refused with the reason", func(t *testing.T) {
 		tests := []struct {
-			status   workspace.AgentStatus
+			status   window.AgentStatus
 			expected string
 		}{
-			{workspace.AgentStatusQueued, "q is waiting in the spawn queue"},
-			{workspace.AgentStatusFrozen, "q is frozen"},
-			{workspace.AgentStatusStarting, "q is still starting"},
+			{window.AgentStatusQueued, "q is waiting in the spawn queue"},
+			{window.AgentStatusFrozen, "q is frozen"},
+			{window.AgentStatusStarting, "q is still starting"},
 		}
 		for _, tt := range tests {
 			t.Run(string(tt.status), func(t *testing.T) {
@@ -653,7 +659,7 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 		h.show(team("a"))
 
 		assert.True(t, resized(h, "r", 78, 42))
-		assert.True(t, resized(h, "a", 78, 42))
+		assert.True(t, resized(h, "a", 77, 42))
 	})
 	t.Run("A zoomed agent gets the zoomed size and its tile size back", func(t *testing.T) {
 		h := newHarness(t)
@@ -664,7 +670,7 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 		assert.Equal(t, [2]int{158, 42}, lastSize(h, "a"))
 		h.press("z")
 
-		assert.Equal(t, [2]int{78, 20}, lastSize(h, "a"))
+		assert.Equal(t, [2]int{77, 20}, lastSize(h, "a"))
 	})
 	t.Run("Resizing the window resizes the agents", func(t *testing.T) {
 		h := newHarness(t)
@@ -707,9 +713,9 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 	t.Run("Agents that ended or wait in the queue are not resized", func(t *testing.T) {
 		h := newHarness(t)
 		queued := liveAgent("q", "r", 2)
-		queued.Status = workspace.AgentStatusQueued
+		queued.Status = window.AgentStatusQueued
 		ended := liveAgent("e", "r", 3)
-		ended.Status, ended.ExitCode, ended.ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()+1
+		ended.Status, ended.ExitCode, ended.ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()+1
 
 		h.show(alphaWith(liveAgent("r", "", 1), queued, ended))
 
@@ -724,9 +730,9 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 }
 
 func TestAgentsPage_FinishedTiles(t *testing.T) {
-	ending := func(code int, id string) workspace.WorkspaceSnapshotDto {
+	ending := func(code int, id string) window.WindowSnapshotDto {
 		snapshot := alphaWith(liveAgent("r", "", 1), liveAgent(id, "r", 2))
-		snapshot.Agents[1].Status, snapshot.Agents[1].ExitCode, snapshot.Agents[1].ExitedAtUnixMilli = workspace.AgentStatusExited, &code, openedAt.UnixMilli()+5
+		snapshot.Agents[1].Status, snapshot.Agents[1].ExitCode, snapshot.Agents[1].ExitedAtUnixMilli = window.AgentStatusExited, &code, openedAt.UnixMilli()+5
 		return snapshot
 	}
 
@@ -822,18 +828,18 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 	t.Run("An agent that had ended before the window opened gets no tile", func(t *testing.T) {
 		h := newHarness(t)
 		old := liveAgent("old", "r", 2)
-		old.Status, old.ExitCode, old.ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()-10_000
+		old.Status, old.ExitCode, old.ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()-10_000
 
 		h.show(alphaWith(liveAgent("r", "", 1), old))
 
 		assert.NotContains(t, h.screen(), "old")
-		assert.Contains(t, h.topBar(), "1 running")
+		assert.Contains(t, h.topBar(), "1 live")
 	})
 	t.Run("An agent seen live keeps its tile after it ends even if the clock says it ended earlier", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team("a"))
 		gone := team("a")
-		gone.Agents[1].Status, gone.Agents[1].ExitCode, gone.Agents[1].ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()-10_000
+		gone.Agents[1].Status, gone.Agents[1].ExitCode, gone.Agents[1].ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()-10_000
 
 		h.show(gone)
 
@@ -842,14 +848,14 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 	t.Run("Closing the tile of a parent attaches its agents to the closest agent still shown", func(t *testing.T) {
 		h := newHarness(t)
 		snapshot := alphaWith(liveAgent("r", "", 1), liveAgent("p", "r", 2), liveAgent("c", "p", 3))
-		snapshot.Agents[1].Status, snapshot.Agents[1].ExitCode, snapshot.Agents[1].ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()+5
+		snapshot.Agents[1].Status, snapshot.Agents[1].ExitCode, snapshot.Agents[1].ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()+5
 		h.show(snapshot)
 		h.press("right", "x")
 
 		assert.NotContains(t, h.screen(), "○ p")
 		assert.Contains(t, h.screen(), "● c RUN")
 		_, column, _ := h.where("● c RUN")
-		assert.Equal(t, 83, column, "c sits in the right half next to r")
+		assert.Equal(t, 84, column, "c sits in the right half next to r")
 	})
 }
 
@@ -857,7 +863,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 	t.Run("s opens the start form for a new root agent and enter starts it", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
-		h.daemon.On("StartAgent", mock.Anything, workspace.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "sh", Args: []string{"-c", "echo", "ready"}}).Return(nil)
+		h.daemon.On("StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "sh", Args: []string{"-c", "echo", "ready"}}).Return(nil)
 
 		h.press("s")
 		assert.Contains(t, h.screen(), "Start agent")
@@ -865,13 +871,13 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		h.typeText("sh -c echo ready")
 		h.press("enter")
 
-		h.daemon.AssertCalled(t, "StartAgent", mock.Anything, workspace.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "sh", Args: []string{"-c", "echo", "ready"}})
+		h.daemon.AssertCalled(t, "StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "sh", Args: []string{"-c", "echo", "ready"}})
 		assert.Contains(t, h.bottomLine(), "started agent sh")
 	})
 	t.Run("Quotes keep blanks inside one argument", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
-		quoted := workspace.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{"-p", "fix the login bug", "it's"}}
+		quoted := window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{"-p", "fix the login bug", "it's"}}
 		h.daemon.On("StartAgent", mock.Anything, quoted).Return(nil)
 
 		h.press("s", "tab")
@@ -899,7 +905,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 	t.Run("The default program is claude", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
-		h.daemon.On("StartAgent", mock.Anything, workspace.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{}}).Return(nil)
+		h.daemon.On("StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{}}).Return(nil)
 
 		h.press("s", "enter")
 
@@ -908,7 +914,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 	t.Run("A blank program falls back to claude", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
-		h.daemon.On("StartAgent", mock.Anything, workspace.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{}}).Return(nil)
+		h.daemon.On("StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{}}).Return(nil)
 
 		h.press("s", "tab", "backspace", "enter")
 
@@ -916,7 +922,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 	})
 	t.Run("Starting an agent in a closed project is refused", func(t *testing.T) {
 		h := newHarness(t)
-		h.show(workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha"}}})
+		h.show(window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha"}}})
 
 		h.press("s")
 
@@ -925,7 +931,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 	})
 	t.Run("s with no project is refused", func(t *testing.T) {
 		h := newHarness(t)
-		h.show(workspace.WorkspaceSnapshotDto{})
+		h.show(window.WindowSnapshotDto{})
 
 		h.press("s")
 
@@ -942,7 +948,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		worker := liveAgent("a", "r", 2)
 		worker.WorkingDirectory = "/alpha/.worktrees/wt-1"
 		snapshot := alphaWith(liveAgent("r", "", 1), worker)
-		snapshot.Worktrees = []workspace.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/a", CheckoutPath: "/alpha/.worktrees/wt-1"}}
+		snapshot.Worktrees = []window.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/a", CheckoutPath: "/alpha/.worktrees/wt-1"}}
 		h.show(snapshot)
 		h.press("right")
 
@@ -992,15 +998,15 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 func TestAgentsPage_Streams(t *testing.T) {
 	t.Run("Switching project stops the old project's streams and clears zoom", func(t *testing.T) {
 		h := newHarness(t)
-		beta := workspace.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
-		two := func(agents ...workspace.AgentDto) workspace.WorkspaceSnapshotDto {
-			return workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject, beta}, Agents: agents}
+		beta := window.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
+		two := func(agents ...window.AgentDto) window.WindowSnapshotDto {
+			return window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{alphaProject, beta}, Agents: agents}
 		}
 		h.show(two(liveAgent("a1", "", 1)))
 		h.press("z")
 		other := liveAgent("b1", "", 2)
 		other.ProjectID, other.WorkingDirectory = "p2", "/beta"
-		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(workspace.WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects, Agents: []workspace.AgentDto{liveAgent("a1", "", 1), other}}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(window.WindowSnapshotDto{RepositoryPath: "/beta", Projects: two().Projects, Agents: []window.AgentDto{liveAgent("a1", "", 1), other}}, nil)
 		h.expectStream("b1", "beta screen")
 
 		h.press("ctrl+p", "down", "enter")
@@ -1011,14 +1017,14 @@ func TestAgentsPage_Streams(t *testing.T) {
 	})
 	t.Run("A closed finished tile stays closed after switching to another project and back", func(t *testing.T) {
 		h := newHarness(t)
-		beta := workspace.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
+		beta := window.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
 		ended := liveAgent("u", "r", 2)
-		ended.Status, ended.ExitCode, ended.ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()+5
-		snapshot := workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{alphaProject, beta}, Agents: []workspace.AgentDto{liveAgent("r", "", 1), ended}}
+		ended.Status, ended.ExitCode, ended.ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()+5
+		snapshot := window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{alphaProject, beta}, Agents: []window.AgentDto{liveAgent("r", "", 1), ended}}
 		h.show(snapshot)
 		h.press("right", "x")
 		require.NotContains(t, h.screen(), "EXIT 0")
-		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(workspace.WorkspaceSnapshotDto{RepositoryPath: "/beta", Projects: snapshot.Projects, Agents: snapshot.Agents}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "/beta").Return(window.WindowSnapshotDto{RepositoryPath: "/beta", Projects: snapshot.Projects, Agents: snapshot.Agents}, nil)
 
 		h.press("ctrl+p", "down", "enter")
 		h.press("ctrl+p", "up", "enter")
@@ -1032,7 +1038,7 @@ func TestAgentsPage_Streams(t *testing.T) {
 		hostile.Name = "evil\x1b[2Jname\x1b]0;title\x07"
 		project := alphaProject
 		project.Name = "proj\x1b[2Jname"
-		snapshot := workspace.WorkspaceSnapshotDto{RepositoryPath: "/alpha", Projects: []workspace.ProjectDto{project}, Agents: []workspace.AgentDto{hostile}}
+		snapshot := window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{project}, Agents: []window.AgentDto{hostile}}
 
 		h.show(snapshot)
 		h.press("ctrl+p")
@@ -1060,7 +1066,7 @@ func TestAgentsPage_Streams(t *testing.T) {
 	t.Run("A finished agent's stream is not reconnected", func(t *testing.T) {
 		h := newHarness(t)
 		snapshot := alphaWith(liveAgent("r", "", 1))
-		snapshot.Agents[0].Status, snapshot.Agents[0].ExitCode, snapshot.Agents[0].ExitedAtUnixMilli = workspace.AgentStatusExited, new(int), openedAt.UnixMilli()+5
+		snapshot.Agents[0].Status, snapshot.Agents[0].ExitCode, snapshot.Agents[0].ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()+5
 
 		h.show(snapshot)
 		h.show(snapshot)
@@ -1109,7 +1115,7 @@ func cellAfter(h harness, text string) [2]int {
 func TestAgentsPage_TextCursor(t *testing.T) {
 	tests := []struct {
 		name      string
-		snapshot  workspace.WorkspaceSnapshotDto
+		snapshot  window.WindowSnapshotDto
 		agentID   string
 		output    string
 		keys      []string

@@ -133,7 +133,7 @@ On a Mac the page keys read `opt+1-3`.
 |---|---|
 | `ctrl+t` | New terminal |
 | `ctrl+w` | Close terminal |
-| `ctrl+←` / `ctrl+→` | Switch tab |
+| `ctrl+←` / `ctrl+→` (or `alt+←` / `alt+→`, macOS Terminal's `option+←` / `option+→`) | Switch tab |
 
 **Review page**
 

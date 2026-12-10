@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // MockAgentProxy is a mock IAgentProxy.
@@ -29,8 +29,8 @@ func (m *MockAgentProxy) ResizeAgent(ctx context.Context, agentID string, column
 	return m.Called(ctx, agentID, columns, rows).Error(0)
 }
 
-func (m *MockAgentProxy) ChangeCounts(ctx context.Context, worktreeIDs []string) (map[string]workspace.ChangeCountsVo, error) {
-	args := m.Called(ctx, worktreeIDs)
-	counts, _ := args.Get(0).(map[string]workspace.ChangeCountsVo)
+func (m *MockAgentProxy) ChangeCounts(ctx context.Context, projectID string, worktreeIDs []string) (map[string]window.ChangeCountsVo, error) {
+	args := m.Called(ctx, projectID, worktreeIDs)
+	counts, _ := args.Get(0).(map[string]window.ChangeCountsVo)
 	return counts, args.Error(1)
 }

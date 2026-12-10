@@ -3,7 +3,7 @@ package agents
 import (
 	"context"
 
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // IAgentProxy follows, types into, sizes and stops the agents the Agents page shows, and counts their worktrees' changes.
@@ -15,6 +15,7 @@ type IAgentProxy interface {
 	SendInput(ctx context.Context, agentID string, data []byte) error
 	// ResizeAgent gives the agent's terminal a new size.
 	ResizeAgent(ctx context.Context, agentID string, columns, rows int) error
-	// ChangeCounts sums each worktree's Diff Summary; a worktree that fails is left out of the result.
-	ChangeCounts(ctx context.Context, worktreeIDs []string) (map[string]workspace.ChangeCountsVo, error)
+	// ChangeCounts totals each worktree's Changes (committed, uncommitted and new files); a worktree that fails is left
+	// out of the result.
+	ChangeCounts(ctx context.Context, projectID string, worktreeIDs []string) (map[string]window.ChangeCountsVo, error)
 }

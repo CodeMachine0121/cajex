@@ -1,4 +1,4 @@
-package workspace
+package window
 
 import (
 	"fmt"
@@ -104,14 +104,14 @@ type WorktreeDto struct {
 	BaseBranch string
 }
 
-// ChangeCountsVo is how many lines a worktree's saved work added and removed.
+// ChangeCountsVo is how many lines a worktree's Changes added and removed: committed, uncommitted and new files.
 type ChangeCountsVo struct {
 	Added   int
 	Removed int
 }
 
-// WorkspaceSnapshotDto is everything one refresh learns from the Daemon.
-type WorkspaceSnapshotDto struct {
+// WindowSnapshotDto is everything one refresh learns from the Daemon.
+type WindowSnapshotDto struct {
 	// RepositoryPath is the repository the worktrees were listed for ("" when none were asked for).
 	RepositoryPath string
 	Projects       []ProjectDto

@@ -10,14 +10,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // runAction is the one handler behind every key and every palette entry, so availability checks are shared. Actions on
 // what the page has focused go to the page.
 func (m *Model) runAction(id string) tea.Cmd {
-	daemon := m.cfg.WorkspaceProxy
-	project, _ := m.workspace.CurrentProject()
+	daemon := m.cfg.WindowProxy
+	project, _ := m.window.CurrentProject()
 
 	switch id {
 	case page.ActionAddProject:
@@ -33,9 +33,9 @@ func (m *Model) runAction(id string) tea.Cmd {
 		m.switcherInput.Prompt = ""
 		m.switcherInput.Placeholder = "find a project"
 		m.switcherInput.Focus()
-		m.switcher = NewProjectSwitcherDomain(m.workspace.Projects(), project.ProjectID)
+		m.switcher = NewProjectSwitcherDomain(m.window.Projects(), project.ProjectID)
 	case page.ActionCloseProject:
-		if err := m.workspace.CanToggleProject(); err != nil {
+		if err := m.window.CanToggleProject(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
 		}
 		if !project.Open {
@@ -43,7 +43,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		}
 		return m.call("closed project "+project.DisplayName(), func(ctx context.Context) error { return daemon.CloseProject(ctx, project.ProjectID) })
 	case page.ActionStartAgent:
-		if err := m.workspace.CanStartAgent(); err != nil {
+		if err := m.window.CanStartAgent(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
 		}
 		m.formAction = id
@@ -59,11 +59,11 @@ func (m *Model) runAction(id string) tea.Cmd {
 		}
 		return cmd
 	case page.ActionFreezeProject, page.ActionThawProject, page.ActionClearWarning:
-		if err := m.workspace.CanToggleProject(); err != nil {
+		if err := m.window.CanToggleProject(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
 		}
 		switch {
-		case id == page.ActionFreezeProject && !m.workspace.IsFrozen(project.ProjectID):
+		case id == page.ActionFreezeProject && !m.window.IsFrozen(project.ProjectID):
 			return m.call("froze "+project.DisplayName(), func(ctx context.Context) error { return daemon.Freeze(ctx, project.ProjectID) })
 		case id == page.ActionClearWarning:
 			return m.call("cleared warning of "+project.DisplayName(), func(ctx context.Context) error { return daemon.ClearRateLimitWarning(ctx, project.ProjectID) })
@@ -78,7 +78,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 			m.overlay = overlayNone
 			return nil
 		}
-		if err := m.workspace.CanToggleProject(); err != nil {
+		if err := m.window.CanToggleProject(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
 		}
 		m.overlay = overlayMessages
@@ -104,13 +104,13 @@ func (m *Model) chooseProject(row SwitcherRowVo) tea.Cmd {
 	if row.IsAdd {
 		return m.runAction(page.ActionAddProject)
 	}
-	m.workspace.SetCurrentProject(row.Project.ProjectID)
+	m.window.SetCurrentProject(row.Project.ProjectID)
 	m.messages = nil
-	changed := m.broadcast(page.WorkspaceChangedMsg{})
+	changed := m.broadcast(page.SnapshotChangedMsg{})
 	if row.Project.Open {
 		return tea.Batch(changed, m.refresh())
 	}
-	daemon, project := m.cfg.WorkspaceProxy, row.Project
+	daemon, project := m.cfg.WindowProxy, row.Project
 	return tea.Batch(changed, m.call("opened project "+project.DisplayName(), func(ctx context.Context) error { return daemon.OpenProject(ctx, project.ProjectID) }))
 }
 
@@ -118,14 +118,14 @@ func (m *Model) chooseProject(row SwitcherRowVo) tea.Cmd {
 // argument may hold blanks in quotes; a line that cannot be split keeps the form open and says why.
 func (m *Model) submitForm() tea.Cmd {
 	values, action := m.form.Values(), m.formAction
-	daemon := m.cfg.WorkspaceProxy
+	daemon := m.cfg.WindowProxy
 	if action == page.ActionAddProject {
 		m.overlay = overlayNone
-		request := workspace.RegisterProjectDto{Path: strings.TrimSpace(values[0]), Name: strings.TrimSpace(values[1])}
+		request := window.RegisterProjectDto{Path: strings.TrimSpace(values[0]), Name: strings.TrimSpace(values[1])}
 		return m.call("added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
 	}
 
-	commandLine, err := workspace.NewCommandLineVo(values[1])
+	commandLine, err := window.NewCommandLineVo(values[1])
 	if err != nil {
 		return m.setStatus(err.Error(), page.LevelWarning)
 	}
@@ -133,7 +133,7 @@ func (m *Model) submitForm() tea.Cmd {
 	if commandLine.Program == "" {
 		commandLine.Program = defaultProgram
 	}
-	project, _ := m.workspace.CurrentProject()
+	project, _ := m.window.CurrentProject()
 	request := commandLine.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]))
 	return m.call("started agent "+commandLine.Program, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
 }
@@ -153,8 +153,8 @@ func (m *Model) call(done string, change func(ctx context.Context) error) tea.Cm
 // merge merges the worktree through the Daemon and says on the bottom line how it ended: merged as which change, a
 // conflict and its files, or the Daemon's reason. The text is made safe to draw when the status line paints it.
 func (m *Model) merge(worktreeID string) tea.Cmd {
-	daemon, name := m.cfg.WorkspaceProxy, worktreeID
-	if worktree, found := m.workspace.WorktreeByID(worktreeID); found {
+	daemon, name := m.cfg.WindowProxy, worktreeID
+	if worktree, found := m.window.WorktreeByID(worktreeID); found {
 		name = worktree.Branch
 	}
 	return func() tea.Msg {

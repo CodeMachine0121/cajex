@@ -6,7 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/screen"
-	"github.com/CodeMachine0121/cajex/tui/workspace"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // syncStreams gives every agent that has a tile or a card a screen and a stream, reconnects a live agent whose stream
@@ -22,7 +22,7 @@ func (p *AgentsPage) syncStreams() []tea.Cmd {
 	}
 	for _, agent := range p.agents {
 		stream := p.streams[agent.AgentID]
-		reconnect := stream != nil && stream.Ended() && agent.Status != workspace.AgentStatusExited
+		reconnect := stream != nil && stream.Ended() && agent.Status != window.AgentStatusExited
 		if stream != nil && !reconnect {
 			continue
 		}
@@ -60,7 +60,7 @@ func (p *AgentsPage) syncSizes() []tea.Cmd {
 		agent, _ := p.agentByID(tile.AgentID)
 		size := [2]int{max(tile.Rect.Width-2, 1), max(tile.Rect.Height-2, 1)}
 		stream.Screen().Resize(size[0], size[1])
-		if agent.Status == workspace.AgentStatusExited || agent.Status == workspace.AgentStatusQueued || p.sentSize[tile.AgentID] == size {
+		if agent.Status == window.AgentStatusExited || agent.Status == window.AgentStatusQueued || p.sentSize[tile.AgentID] == size {
 			continue
 		}
 		p.sentSize[tile.AgentID] = size

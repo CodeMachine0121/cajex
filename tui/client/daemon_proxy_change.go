@@ -2,7 +2,9 @@ package client
 
 import (
 	"context"
+	"errors"
 	"math"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -10,11 +12,16 @@ import (
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 	"github.com/CodeMachine0121/cajex/tui/review"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 const (
 	changeListTimeout = 5 * time.Second
 	changeFileTimeout = 10 * time.Second
+	// changeCountsTimeout is the one deadline the worktree lists of a ChangeCounts call share.
+	changeCountsTimeout = 2 * time.Second
+	// changeCountsInFlight is how many worktree lists one ChangeCounts call keeps asking for at the same time.
+	changeCountsInFlight = 4
 )
 
 var (
@@ -53,6 +60,45 @@ func (p *DaemonProxy) ListChanges(ctx context.Context, query review.ChangeQueryD
 		list.Files = append(list.Files, toChangedFileDto(file))
 	}
 	return list, nil
+}
+
+// ChangeCounts asks for every worktree's Changes (range All: committed, uncommitted and new files, whitespace counted)
+// at the same time (at most changeCountsInFlight at once) under one deadline, so a slow worktree never keeps the others
+// from being counted, and keeps their line totals: the same numbers the Review page shows. A worktree that cannot be
+// listed in time is left out; only a lost Daemon fails the call.
+func (p *DaemonProxy) ChangeCounts(ctx context.Context, projectID string, worktreeIDs []string) (map[string]window.ChangeCountsVo, error) {
+	ctx, cancel := context.WithTimeout(ctx, changeCountsTimeout)
+	defer cancel()
+	var (
+		mutex       sync.Mutex
+		waiting     sync.WaitGroup
+		unreachable error
+		slots       = make(chan struct{}, changeCountsInFlight)
+	)
+	counts := make(map[string]window.ChangeCountsVo, len(worktreeIDs))
+	for _, worktreeID := range worktreeIDs {
+		waiting.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			listed, err := p.changes.ListChanges(ctx, connect.NewRequest(&changev1.ListChangesRequest{
+				Project: projectID, WorktreeId: worktreeID, Range: changev1.ChangeRange_CHANGE_RANGE_ALL,
+			}))
+			mutex.Lock()
+			defer mutex.Unlock()
+			if err != nil {
+				if translated := rpcerror.FromClient(err); errors.Is(translated, rpcerror.ErrUnreachable) {
+					unreachable = translated
+				}
+				return
+			}
+			counts[worktreeID] = window.ChangeCountsVo{Added: int(listed.Msg.GetAddedLines()), Removed: int(listed.Msg.GetRemovedLines())}
+		})
+	}
+	waiting.Wait()
+	if unreachable != nil {
+		return nil, unreachable
+	}
+	return counts, nil
 }
 
 func (p *DaemonProxy) GetFileChange(ctx context.Context, query review.FileChangeQueryDto) (review.FileChangeDto, error) {

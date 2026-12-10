@@ -1,4 +1,4 @@
-package workspace
+package window
 
 import (
 	"errors"
@@ -34,21 +34,21 @@ func (t TileTitleVo) DisplayBranch() string {
 	return sanitizer.SanitizeLine(t.Branch)
 }
 
-// WorkspaceDomain holds the last snapshot, the current project and the rules about what may run.
-type WorkspaceDomain struct {
-	snapshot         WorkspaceSnapshotDto
+// WindowDomain holds the last snapshot, the current project and the rules about what may run.
+type WindowDomain struct {
+	snapshot         WindowSnapshotDto
 	currentProjectID string
 }
 
-// NewWorkspaceDomain starts empty.
-func NewWorkspaceDomain() *WorkspaceDomain {
-	return &WorkspaceDomain{}
+// NewWindowDomain starts empty.
+func NewWindowDomain() *WindowDomain {
+	return &WindowDomain{}
 }
 
 // Apply replaces the data and keeps the current project by id. With no current project the first open project (else the
 // first registered one) becomes current; when the current project is gone the first project does. Worktrees listed for
 // another project's repository (a refresh that was already in flight) are dropped.
-func (w *WorkspaceDomain) Apply(snapshot WorkspaceSnapshotDto) {
+func (w *WindowDomain) Apply(snapshot WindowSnapshotDto) {
 	w.snapshot = snapshot
 	if _, found := w.CurrentProject(); !found {
 		w.currentProjectID = w.defaultProjectID(w.currentProjectID == "")
@@ -58,7 +58,7 @@ func (w *WorkspaceDomain) Apply(snapshot WorkspaceSnapshotDto) {
 	}
 }
 
-func (w *WorkspaceDomain) defaultProjectID(preferOpen bool) string {
+func (w *WindowDomain) defaultProjectID(preferOpen bool) string {
 	projects := w.snapshot.Projects
 	if len(projects) == 0 {
 		return ""
@@ -72,10 +72,10 @@ func (w *WorkspaceDomain) defaultProjectID(preferOpen bool) string {
 }
 
 // Projects lists every registered project.
-func (w *WorkspaceDomain) Projects() []ProjectDto { return w.snapshot.Projects }
+func (w *WindowDomain) Projects() []ProjectDto { return w.snapshot.Projects }
 
 // CurrentProject is the project every page shows.
-func (w *WorkspaceDomain) CurrentProject() (ProjectDto, bool) {
+func (w *WindowDomain) CurrentProject() (ProjectDto, bool) {
 	for _, project := range w.snapshot.Projects {
 		if project.ProjectID == w.currentProjectID {
 			return project, true
@@ -85,7 +85,7 @@ func (w *WorkspaceDomain) CurrentProject() (ProjectDto, bool) {
 }
 
 // SetCurrentProject makes a registered project current and forgets the old project's worktrees.
-func (w *WorkspaceDomain) SetCurrentProject(projectID string) {
+func (w *WindowDomain) SetCurrentProject(projectID string) {
 	if _, found := w.CurrentProject(); found && w.currentProjectID == projectID {
 		return
 	}
@@ -99,12 +99,12 @@ func (w *WorkspaceDomain) SetCurrentProject(projectID string) {
 }
 
 // IsFrozen reports whether the project is frozen.
-func (w *WorkspaceDomain) IsFrozen(projectID string) bool {
+func (w *WindowDomain) IsFrozen(projectID string) bool {
 	return slices.Contains(w.snapshot.FrozenProjectIDs, projectID)
 }
 
 // Warning is the project's rate-limit warning, if it carries one.
-func (w *WorkspaceDomain) Warning(projectID string) (RateLimitWarningDto, bool) {
+func (w *WindowDomain) Warning(projectID string) (RateLimitWarningDto, bool) {
 	for _, warning := range w.snapshot.Warnings {
 		if warning.ProjectID == projectID {
 			return warning, true
@@ -113,8 +113,8 @@ func (w *WorkspaceDomain) Warning(projectID string) (RateLimitWarningDto, bool) 
 	return RateLimitWarningDto{}, false
 }
 
-// RunningCount counts the current project's agents that are starting, running or frozen.
-func (w *WorkspaceDomain) RunningCount() int {
+// LiveAgentCount counts the current project's Live Agents: starting, running or frozen.
+func (w *WindowDomain) LiveAgentCount() int {
 	count := 0
 	for _, agent := range w.AgentsOfCurrent() {
 		if agent.Status == AgentStatusStarting || agent.Status == AgentStatusRunning || agent.Status == AgentStatusFrozen {
@@ -126,7 +126,7 @@ func (w *WorkspaceDomain) RunningCount() int {
 
 // AgentsOfCurrent lists the current project's agents, oldest first; agents started in the same millisecond keep the
 // Daemon's order.
-func (w *WorkspaceDomain) AgentsOfCurrent() []AgentDto {
+func (w *WindowDomain) AgentsOfCurrent() []AgentDto {
 	var agents []AgentDto
 	for _, agent := range w.snapshot.Agents {
 		if agent.ProjectID == w.currentProjectID {
@@ -138,10 +138,10 @@ func (w *WorkspaceDomain) AgentsOfCurrent() []AgentDto {
 }
 
 // WorktreesOfCurrent lists the current project's worktrees in the order the Daemon gave them.
-func (w *WorkspaceDomain) WorktreesOfCurrent() []WorktreeDto { return w.snapshot.Worktrees }
+func (w *WindowDomain) WorktreesOfCurrent() []WorktreeDto { return w.snapshot.Worktrees }
 
 // Ancestors maps every agent of the current project to the agent that started it.
-func (w *WorkspaceDomain) Ancestors() map[string]string {
+func (w *WindowDomain) Ancestors() map[string]string {
 	ancestors := map[string]string{}
 	for _, agent := range w.AgentsOfCurrent() {
 		ancestors[agent.AgentID] = agent.ParentAgentID
@@ -150,10 +150,10 @@ func (w *WorkspaceDomain) Ancestors() map[string]string {
 }
 
 // Worktrees lists the current project's worktrees, in the Daemon's order.
-func (w *WorkspaceDomain) Worktrees() []WorktreeDto { return w.snapshot.Worktrees }
+func (w *WindowDomain) Worktrees() []WorktreeDto { return w.snapshot.Worktrees }
 
 // WorktreeByID finds one of the current project's worktrees.
-func (w *WorkspaceDomain) WorktreeByID(worktreeID string) (WorktreeDto, bool) {
+func (w *WindowDomain) WorktreeByID(worktreeID string) (WorktreeDto, bool) {
 	index := slices.IndexFunc(w.snapshot.Worktrees, func(worktree WorktreeDto) bool { return worktree.WorktreeID == worktreeID })
 	if index < 0 {
 		return WorktreeDto{}, false
@@ -162,7 +162,7 @@ func (w *WorkspaceDomain) WorktreeByID(worktreeID string) (WorktreeDto, bool) {
 }
 
 // WorktreeOf is the worktree the agent works in, if it works in one.
-func (w *WorkspaceDomain) WorktreeOf(agent AgentDto) (WorktreeDto, bool) {
+func (w *WindowDomain) WorktreeOf(agent AgentDto) (WorktreeDto, bool) {
 	for _, worktree := range w.snapshot.Worktrees {
 		if worktree.CheckoutPath != "" && worktree.CheckoutPath == agent.WorkingDirectory {
 			return worktree, true
@@ -173,7 +173,7 @@ func (w *WorkspaceDomain) WorktreeOf(agent AgentDto) (WorktreeDto, bool) {
 
 // TileTitle says which branch and which counts the agent's tile title shows: a worktree's branch and counts, the project
 // folder's current branch, or nothing for any other folder.
-func (w *WorkspaceDomain) TileTitle(agent AgentDto, counts map[string]ChangeCountsVo) TileTitleVo {
+func (w *WindowDomain) TileTitle(agent AgentDto, counts map[string]ChangeCountsVo) TileTitleVo {
 	title := TileTitleVo{Root: agent.ParentAgentID == ""}
 	if worktree, found := w.WorktreeOf(agent); found {
 		title.Branch = worktree.Branch
@@ -189,7 +189,7 @@ func (w *WorkspaceDomain) TileTitle(agent AgentDto, counts map[string]ChangeCoun
 }
 
 // CanStartAgent refuses while there is no current project or it is closed.
-func (w *WorkspaceDomain) CanStartAgent() error {
+func (w *WindowDomain) CanStartAgent() error {
 	project, found := w.CurrentProject()
 	if !found {
 		return ErrSelectProject
@@ -201,7 +201,7 @@ func (w *WorkspaceDomain) CanStartAgent() error {
 }
 
 // CanToggleProject refuses while there is no current project.
-func (w *WorkspaceDomain) CanToggleProject() error {
+func (w *WindowDomain) CanToggleProject() error {
 	if _, found := w.CurrentProject(); !found {
 		return ErrSelectProject
 	}

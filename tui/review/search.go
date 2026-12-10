@@ -5,12 +5,16 @@ import (
 	"strings"
 )
 
-// SearchMatchVo is one place a search matched: the row, the side of a split row, and the bytes of the line.
+// SearchMatchVo is one place a search matched: the row, the side of a split row, the line (its kind and number: old
+// numbers for removed lines, new ones otherwise) and the bytes of the line. A match in a folded line is on the fold's
+// row until the fold is opened.
 type SearchMatchVo struct {
 	Row    int
 	Side   int
+	Kind   LineKindVo
 	Number int
 	Range  CellMarkVo
+	InFold bool
 }
 
 // The sides of a row.
@@ -19,7 +23,7 @@ const (
 	sideRight = 1
 )
 
-// ReviewSearchDomain searches the shown lines of the open file, case-sensitively.
+// ReviewSearchDomain searches the lines of the open file, folded ones included, case-sensitively.
 type ReviewSearchDomain struct {
 	query   string
 	matches []SearchMatchVo
@@ -50,20 +54,30 @@ func (s *ReviewSearchDomain) Refresh(rows []ReviewRowVo) {
 	s.matches = s.find(rows)
 	s.current = 0
 	for index, match := range s.matches {
-		if hadCurrent && match.Side == kept.Side && match.Number == kept.Number && match.Range == kept.Range {
+		// A folded line shows on the new side in split view and on the one side in unified view once its fold opens.
+		if hadCurrent && match.Kind == kept.Kind && match.Number == kept.Number && match.Range == kept.Range && (match.Side == kept.Side || kept.InFold) {
 			s.current = index
+			break
 		}
 	}
 }
 
-// find lists every match in the lines the rows show. An unchanged line shows on both sides of a split row but is one
-// line: only its new side counts.
+// find lists every match in the lines the rows show and the lines their folds hide. An unchanged line shows on both
+// sides of a split row but is one line: only its new side counts.
 func (s *ReviewSearchDomain) find(rows []ReviewRowVo) []SearchMatchVo {
 	var matches []SearchMatchVo
 	if s.query == "" {
 		return matches
 	}
 	for index, row := range rows {
+		if row.Kind == RowFold {
+			for _, line := range row.Hidden {
+				for _, found := range s.rangesIn(line.Text) {
+					matches = append(matches, SearchMatchVo{Row: index, Side: sideRight, Kind: LineUnchanged, Number: line.NewNumber, Range: found, InFold: true})
+				}
+			}
+			continue
+		}
 		if row.Kind != RowLine {
 			continue
 		}
@@ -75,18 +89,27 @@ func (s *ReviewSearchDomain) find(rows []ReviewRowVo) []SearchMatchVo {
 			if line == nil {
 				continue
 			}
-			for from := 0; from <= len(line.Text); {
-				found := strings.Index(line.Text[from:], s.query)
-				if found < 0 {
-					break
-				}
-				start := from + found
-				matches = append(matches, SearchMatchVo{Row: index, Side: side, Number: line.Number, Range: CellMarkVo{Start: start, End: start + len(s.query)}})
-				from = start + len(s.query)
+			for _, found := range s.rangesIn(line.Text) {
+				matches = append(matches, SearchMatchVo{Row: index, Side: side, Kind: line.Kind, Number: line.Number, Range: found})
 			}
 		}
 	}
 	return matches
+}
+
+// rangesIn are the bytes of every match of the query in one line's text.
+func (s *ReviewSearchDomain) rangesIn(text string) []CellMarkVo {
+	var ranges []CellMarkVo
+	for from := 0; from <= len(text); {
+		found := strings.Index(text[from:], s.query)
+		if found < 0 {
+			break
+		}
+		start := from + found
+		ranges = append(ranges, CellMarkVo{Start: start, End: start + len(s.query)})
+		from = start + len(s.query)
+	}
+	return ranges
 }
 
 // Matches lists every match.
