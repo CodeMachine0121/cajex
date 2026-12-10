@@ -206,3 +206,11 @@ None. Important: 0. Nit: 0. Pre-existing open: 0.
 - Gate on `5a422ed` (no code since): build, vet, lint 0, `go test ./...`, `go test -race -count=200 -run TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs ./internal/agent/` ok, `GOMAXPROCS=2 go test -race -count=100 -run TestAgentUseCase_Watch ./internal/agent/` ok, acceptance ok.
 
 **Verdict: PASS** (no Important, no Nit, no Pre-existing open; contract 73/73 conform).
+
+## Round 6 — FAIL (one doc Nit)
+
+- Reviewed: `git diff d77b55f..6617788` (test commit `6617788`, docs commit `75eef61`) by a Sonnet sub-session, verified by review-agent.
+- Test fix sound, no finding: `closeGracePeriod` is a field of the fixture's own `ShellUseCase` (`internal/shell/usecase.go:59`), so nothing global is changed and nothing needs restoring (no `t.Parallel` in the package). `Close` hangs up, then waits on `live.done` against the grace (`usecase.go:420-425`); the scripted shell ends on the hang-up at once, so the 30 s is never waited on, and the subtest still asserts HangUp sent and Kill never sent. The "ignores the hang-up" subtest keeps the 50 ms grace and asserts the kill, which a slow runner only delays. `GOMAXPROCS=2 go test -race -count=50 -run TestShellUseCase_Close ./internal/shell/`: ok, about 0.12 s per run.
+- **N15 (Nit)** `.sdd/2026-12-10-folder-project/PR.md:47` — "Run now on `98caf9b` (the last code change; only this file follows it)" is false since `6617788` changed `internal/shell/usecase_test.go`. Scenario: a human reviewer trusts the line and skips the shell test change. Fix: state the test-only commits after `98caf9b` (`5a422ed`, `6617788`) and the run they were checked on.
+
+**Verdict: FAIL** (Important 0, Nit 1 open: N15, in the lead's PR.md; no code re-review needed).
