@@ -1,5 +1,11 @@
 # Review Page — Architecture Design
 
+> **Superseded in part (2026-12-10, Folder Projects — `.sdd/2026-12-10-folder-project/`):** a Project is any folder
+> (kept as chosen, no repository needed; no Project Folder holds another); its repositories are found by themselves;
+> worktrees are cut at a place on a branch (started, taken over or followed from the remote) and kept under the
+> Worktree Home, not in `<repository>/.worktrees/` (nothing is written to `.git/info/exclude` any more); only branches
+> Cajex started are deleted. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Status:** Confirmed (autonomous run)
 **Source PRD:** `.sdd/2026-12-09-review-page/PRD.md` · **Look:** `design/*.png` (binding; `r1-split.png` is the
 reference for toolbar and split view) · **Assumptions:** `BRIEF.md` §Assumptions

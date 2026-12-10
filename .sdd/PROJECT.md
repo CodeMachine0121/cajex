@@ -57,8 +57,8 @@
 
 | Package | Responsibility |
 | :--- | :--- |
-| `internal/project` | Register / open / close / unregister Projects; Project Context registry; close listeners |
-| `internal/worktree` | Create, list, merge (squash), diff, remove, garbage-collect worktrees; `.worktrees/` exclusion; Base Branch fallback; in-use refusal |
+| `internal/project` | Register / open / close / unregister Projects on any folder; find a Project's repositories and locate a place in one; Project Context registry; open / close / unregister listeners |
+| `internal/worktree` | Create (at a place, by branch, under the Worktree Home), list, merge (squash), diff, remove, garbage-collect worktrees; started / taken-over branches; legacy adoption; Base Branch fallback; in-use refusal |
 | `internal/change` | Line-level Changes of a worktree (ranges, kinds, Changed Sections, Changed Words), Viewed Marks |
 | `internal/agent` | Agent lifecycle in a PTY, scrollback and watchers (bounded for ended agents), Spawn Queue / Concurrency Cap, freeze and thaw, input and resize, who works in a folder |
 | `internal/orchestrator` | Agent tools (spawn, list, send, read inbox, report), Agent Token, Agent Workspace, Max Spawn Depth, Message Rate Limit, launch files and hooks, Messages View data |
@@ -143,13 +143,13 @@
 
 | Term | Short Definition |
 | :--- | :--- |
-| Project | A registered local git repository |
+| Project | Any registered local folder; its repositories (none, one or many) are found by themselves |
 | Project Context | The isolated runtime space of one open Project |
 | Agent | One coding-agent program running in a Daemon-owned PTY for one Project |
 | Root Agent / Sub-agent | Started by the Developer / spawned by another agent of the same Project |
 | Spawn Depth | Distance from the Root Agent; capped by Max Spawn Depth (default 2) |
 | Agent Workspace | Where a spawned agent works: `new_worktree` (default), `shared_worktree` or `project_folder` |
-| Worktree | A git worktree at `.worktrees/<worktree_id>` on branch `cajex/<slug>`; cut for one agent, shareable within its Project |
+| Worktree | A git worktree of one Project Repository, kept at `<Worktree Home>/<project>/<repository place>/<branch>` on a started or taken-over branch; cut for one agent, shareable within its Project |
 | Agent Token | Signed credential binding an agent to its Project; valid only while the agent has not exited |
 | Caller | Who a request comes from: a Developer's Call or an Agent's Call |
 | Developer Only | Refusal of a Developer action requested by an Agent's Call |

@@ -4,9 +4,11 @@ Cajex runs a team of AI coding agents on your machine, one project at a time. It
 worktree and its own terminal, keeps the agents of one project fenced off from every other project, and lets you
 watch, type into, freeze, review and merge their work from a single terminal UI.
 
-- **Projects** — register a git repository once; everything an agent does is scoped to its project.
+- **Projects** — register any folder once (one repository, or a folder holding several, e.g. a back end and a front
+  end); its repositories are found by themselves and everything an agent does is scoped to its project.
 - **Agents** — any command-line agent (or any program) runs in a daemon-owned PTY, so it survives the UI closing.
-- **Worktrees** — each agent can work in its own `git worktree`; review its changes and merge them back as one change.
+- **Worktrees** — each agent can work in its own `git worktree` of any repository of the project, on a new or an
+  existing branch, kept outside your repositories; review its changes and merge them back as one change.
 - **Orchestration** — agents can spawn, list and message other agents of the same project through MCP tools.
 - **Guardrails** — a per-project concurrency cap with a queue, spawn depth limits, and a kill switch that freezes
   an agent together with everything it started.
@@ -57,12 +59,13 @@ cajex version
 # 1. Start the daemon (leave it running in its own terminal).
 cajex daemon
 
-# 2. Register a repository as a project.
+# 2. Register a folder as a project: a repository, or a folder holding several repositories.
 cajex project add ~/code/shop --name shop
 cajex project list
+cajex project repos shop
 
-# 3. Cut a worktree for an agent to work in.
-cajex worktree create ~/code/shop feature-login
+# 3. Cut a worktree for an agent to work in (kept under ~/.cajex/worktrees/shop/<branch>).
+cajex worktree create ~/code/shop feature-login --branch feature/login
 cajex worktree list ~/code/shop
 
 # 4. Start an agent in it; everything after -- is the program and its arguments.
@@ -87,7 +90,7 @@ Run `cajex` with no arguments (or `cajex <command>` with no action) for the full
 |---|---|
 | `cajex daemon` | Run the daemon |
 | `cajex tui` | Open the terminal UI |
-| `cajex project add\|list\|open\|close\|remove` | Manage registered projects |
+| `cajex project add\|list\|repos\|open\|close\|remove` | Manage registered projects and see their repositories |
 | `cajex worktree create\|list\|remove\|merge\|diff\|changes\|viewed` | Manage git worktrees and review their changes |
 | `cajex agent start\|list\|stop\|logs` | Manage agents |
 | `cajex attach <agent>` | Attach your terminal to an agent |

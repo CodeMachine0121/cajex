@@ -53,14 +53,16 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Docs match the code: progress, PROJECT, UL-MAP confirmed, REVIEW sensitive paths, rules without other domains' examples, playbook for Cajex agent teams with process tiers | [#26](https://github.com/CodeMachine0121/cajex/pull/26) |
 | Backend debt sweep: worktree interfaces split, stale agent links and branches reclaimed, git revisions after `--end-of-options`, per-hook stop budgets | [#27](https://github.com/CodeMachine0121/cajex/pull/27) |
 | TUI follow-ups: `tui/window` rename, "N live", tile counts from the worktree's Changes, search inside folds, Terminal tabs switch in every key encoding, gap between tiles | [#28](https://github.com/CodeMachine0121/cajex/pull/28) |
-| Terminals come back when their Project is next opened after a Daemon restart; a Sub-agent may run on a model the Developer allows (`--spawn-models`), so reviews run on another model; Claude Code no longer stops at the folder trust question (`--claude-folder-trust`) | this change |
+| Terminals come back when their Project is next opened after a Daemon restart; a Sub-agent may run on a model the Developer allows (`--spawn-models`), so reviews run on another model; Claude Code no longer stops at the folder trust question (`--claude-folder-trust`) | [#29](https://github.com/CodeMachine0121/cajex/pull/29) |
+| Folder Projects: any folder is a Project and its repositories are found by themselves; agents of a back end and a front end in one folder work together; a worktree is cut at a place on a branch (started, taken over, or followed from the remote), kept under the Worktree Home outside the repositories; only branches Cajex started are deleted; the window names each agent's repository and groups worktrees and Terminal places by repository (`.sdd/2026-12-10-folder-project/`) | this change |
 
 ## Try it
 
 ```bash
 go build -o cajex ./cmd/cajex
 ./cajex daemon &                                  # default home ~/.cajex; or --home /tmp/cjx (then export CAJEX_HOME=/tmp/cjx)
-./cajex project add ~/some/repo --name demo
+./cajex project add ~/workspace --name demo       # any folder: a repository, or a folder holding several
+./cajex project repos demo                        # the repositories found inside it
 ./cajex project open demo
 ./cajex tui
 ```
@@ -73,7 +75,8 @@ Terminals page: `ctrl+t` open, `ctrl+w` close, `ctrl+←/→` (or `alt+←/→`)
 `]/[`, `v` viewed, `s` split / unified, `a/c/u` scope, `i` whitespace, `/` search. Drag with the mouse to copy text.
 
 Agents started by Cajex load the `cajex mcp` Bridge: inside Claude Code they call `cajex_spawn_agent` (with
-`workspace`), `cajex_list_agents`, `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`. Unread messages are
+`workspace`, and for a new worktree `place` — e.g. `frontend` — and `branch`), `cajex_list_agents` (with each agent's
+repository), `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`. Unread messages are
 shown at the start of a turn and before the agent stops; an agent that waits for a teammate polls `cajex inbox`.
 
 Useful daemon options (each also has a `CAJEX_*` environment variable):
@@ -87,9 +90,11 @@ Useful daemon options (each also has a `CAJEX_*` environment variable):
   marks exactly that folder trusted in Claude Code's user config (`$CLAUDE_CONFIG_DIR/.claude.json`, else
   `~/.claude.json`), keeping the previous file as `.claude.json.cajex-backup`. Nothing else in the file changes.
 - `--background-jobs on|off`, `--worktree-gc-interval 10m` (0 = off).
+- `--worktree-home <folder>`: where new worktrees are kept, as `<project>/<repository place>/<branch>` (default
+  `<home>/worktrees`). Worktrees made before keep their folder.
 
 Developer commands (refused from inside an agent): `cajex agent start|list|stop|logs`, `cajex attach <id>`,
-`cajex worktree create|list|diff|merge|remove|changes|viewed`, `cajex project add|list|open|close|remove`,
+`cajex worktree create [--branch]|list|diff|merge|remove|changes|viewed`, `cajex project add|list|repos|open|close|remove`,
 `cajex messages <project>`, `cajex freeze|thaw`. Agent commands (need the Agent Token): `cajex orchestrator
 spawn|list|send|report`, `cajex inbox`.
 Tests: `go test ./...` and `go test -tags acceptance ./test/acceptance/...`.
@@ -101,8 +106,13 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
 - Agent Tokens: 7-day outer limit, dead as soon as their agent exits (#21); another project's agent reads as "not found".
 - Agents cannot do Developer actions (#21), except on their own Agent Subtree (#25): an agent may stop the agents it
   spawned and merge or remove the worktrees cut for them; projects, freeze / thaw and Terminals stay the Developer's.
-- Removing a worktree also deletes its branch, even with unmerged commits; a worktree an agent still works in cannot be
-  removed, even forced (#23). Clean-up deletes a vanished worktree's branch only when its work is on the Base Branch.
+- Removing a worktree also deletes its branch, even with unmerged commits, but only a branch Cajex started; a branch
+  that was taken over is never deleted. A worktree an agent still works in cannot be removed, even forced (#23).
+  Clean-up deletes a vanished worktree's started branch only when its work is on the Base Branch.
+- Folder Projects (`.sdd/2026-12-10-folder-project/BRIEF.md`, Assumptions): repositories are searched on demand with
+  no cache; dependency folders skipped by name (`node_modules`, `vendor`, …); a branch Cajex makes up stays
+  `cajex/<owner>`; a record made before branch origins were kept counts as started; the window refreshes the
+  repository list every 30 s; a Terminal can open in a repository's own folder.
 - A squash merge lands as one linear commit; merging is refused while the worktree has uncommitted changes.
 - Guardrail state (queue, frozen marks, rate-limit warnings) is memory-only. The kill switch key is `F` (terminals
   cannot send ⌘+.).

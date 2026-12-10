@@ -1,5 +1,11 @@
 # Worktree Lifecycle — Architecture Design
 
+> **Superseded in part (2026-12-10, Folder Projects — `.sdd/2026-12-10-folder-project/`):** a Project is any folder
+> (kept as chosen, no repository needed; no Project Folder holds another); its repositories are found by themselves;
+> worktrees are cut at a place on a branch (started, taken over or followed from the remote) and kept under the
+> Worktree Home, not in `<repository>/.worktrees/` (nothing is written to `.git/info/exclude` any more); only branches
+> Cajex started are deleted. Where this document and the code differ, the code and `docs/tech-stack.md` win.
+
 **Status:** Confirmed (autonomous run)
 
 > **Superseded in part (2026-12-10):** later changes: a worktree is cut for one agent but may be shared, or skipped (`project_folder`) — PR #17; a deleted Base Branch falls back up the lineage — PR #18; a worktree an agent works in cannot be removed even forced, and clean-up deletes a vanished worktree's branch when its work is already on the Base Branch (otherwise keeps it) — PR #23 (`.sdd/2026-12-09-daemon-lifecycle/`); worktree actions are Developer-only — PR #21, except merge / remove / diff / review of the worktrees cut for the caller's own Agent Subtree — PR #25. Where this document and the code differ, the code and `docs/tech-stack.md` win.

@@ -44,14 +44,18 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    pull only: the `cajex_read_inbox` MCP tool (and `cajex inbox`), plus Claude Code hooks (`UserPromptSubmit` / `Stop`) that show
    unread messages when a turn starts or the agent is about to stop. Nothing is typed into an idle agent, so an agent that waits
    for a teammate polls `cajex inbox` in a background loop (`.sdd/PLAYBOOK.md`). The spec's PTY nudge was not built.
-2. **`.worktrees/`** is added to `.git/info/exclude` automatically so the main repo's `git status` stays clean.
+2. **Worktrees live outside the repository (2026-12-10, Folder Projects).** New worktrees are kept under the Worktree
+   Home (`--worktree-home`, `CAJEX_WORKTREE_HOME`, default `<Cajex Home>/worktrees`, owner-only) at
+   `<project>/<repository place>/<branch>`, so nothing is written inside the user's repositories (the earlier
+   `.worktrees/` folder and its `.git/info/exclude` line are no longer made). Worktrees made before stay where they are.
 3. **Conflict-Resolver Agent** moves to Phase 4. Until then a merge conflict is handed to the user with an attach window.
 4. **The TUI shows agents as live tiles (2026-12-09, PR #9).** Each tile runs a terminal emulator (`charm.land/cvt` since PR #22, before that `charmbracelet/x/vt`) sized to the
    tile, so the agent's own screen is shown in full and the Developer types into it in place (ctrl+g / ctrl+] to leave). The first
    design's low-fidelity preview and the three-column window are gone; `cajex attach` remains for a raw full-screen terminal.
 5. **A worktree per agent is a choice, not a rule (2026-12-09).** The spec's "1 Agent = 1 Git Worktree" is dropped.
    `cajex_spawn_agent` (and `cajex orchestrator spawn --workspace`) takes `workspace`:
-   `new_worktree` (default when omitted; a worktree and branch `cajex/<slug>` of its own, from `base_branch`),
+   `new_worktree` (default when omitted; a worktree of its own, from `base_branch`; since Folder Projects at `place` on
+   `branch`, see 9),
    `shared_worktree` (joins the worktree of `share_with_agent_id`, an agent of the same project; the caller may name itself), or
    `project_folder` (runs in the project folder, no worktree, no branch of its own).
    The default stays `new_worktree` because it is the only choice that keeps agents from overwriting each other and keeps
@@ -80,6 +84,18 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    Claude Code's user config (only when neither it nor a folder above it is trusted, and only when the file exists and
    parses), keeping the previous file as `<config>.cajex-backup`. `--claude-folder-trust off` turns it off. A mark is
    permanent, like the Developer's own answer: a later `claude` in the same folder is not asked either.
+9. **A Project is any folder (2026-12-10, Folder Projects).** The spec's "a Project is a repository" is dropped: any
+   existing folder can be registered (kept as chosen, links resolved; no Project Folder is, holds or lies inside another),
+   and its repositories — none, one or many, at any depth — are found on demand (`cajex project repos`), skipping
+   hidden and dependency folders, the Worktree Home and anything inside a repository already found. The collaboration
+   boundary stays the Project, so agents in a back end and a front end of one folder work together. A worktree is
+   asked for at a place inside the Project (default: where the spawner works) and by branch: a missing branch is
+   started, an existing one taken over (a remote-only one becomes a local branch following it), one in use elsewhere
+   refused. Cajex deletes only branches it started. Accepted costs: a path that reaches a neighbouring repository by
+   relative position does not reach it from a worktree; guidance placed above the repositories is not seen in
+   worktrees; a folder with no repository has no worktree isolation. Repository search runs on every call with no
+   cache (target ≤ 1 s for 10,000 searched folders); the window shows the last list found and searches again every
+   30 s.
 
 ## Milestones
 
