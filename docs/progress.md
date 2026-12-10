@@ -112,7 +112,8 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
 - Folder Projects (`.sdd/2026-12-10-folder-project/BRIEF.md`, Assumptions): repositories are searched on demand with
   no cache; dependency folders skipped by name (`node_modules`, `vendor`, …); a branch Cajex makes up stays
   `cajex/<owner>`; a record made before branch origins were kept counts as started; the window refreshes the
-  repository list every 30 s; a Terminal can open in a repository's own folder.
+  repository list every 30 s; a Terminal can open in a repository's own folder. Clean-up's reclaim of `cajex/`
+  branches no worktree owns (#27) is dropped, so a taken-over branch is never deleted whatever its name.
 - A squash merge lands as one linear commit; merging is refused while the worktree has uncommitted changes.
 - Guardrail state (queue, frozen marks, rate-limit warnings) is memory-only. The kill switch key is `F` (terminals
   cannot send ⌘+.).

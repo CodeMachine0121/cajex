@@ -91,7 +91,8 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    boundary stays the Project, so agents in a back end and a front end of one folder work together. A worktree is
    asked for at a place inside the Project (default: where the spawner works) and by branch: a missing branch is
    started, an existing one taken over (a remote-only one becomes a local branch following it), one in use elsewhere
-   refused. Cajex deletes only branches it started. Accepted costs: a path that reaches a neighbouring repository by
+   refused. Cajex deletes only branches it started; Clean-up no longer reclaims branches no worktree owns (#27).
+   Accepted costs: a path that reaches a neighbouring repository by
    relative position does not reach it from a worktree; guidance placed above the repositories is not seen in
    worktrees; a folder with no repository has no worktree isolation. Repository search runs on every call with no
    cache (target ≤ 1 s for 10,000 searched folders); the window shows the last list found and searches again every
