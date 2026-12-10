@@ -44,7 +44,8 @@ commit (no squash), and `CLAUDE.md` / `.sdd/PLAYBOOK.md` say so.
 
 ## Testing
 
-Run now on `5be7da2`, the last commit that changed code or tests (only `.sdd/` documents follow it):
+Run now on `5be7da2`, whose code and tests are those of `6617788`, the last commit that changed them (only `.sdd/`
+documents follow it):
 
 - `go build ./... && go vet ./...`: ok
 - `golangci-lint run`: 0 issues
@@ -61,10 +62,10 @@ Run now on `5be7da2`, the last commit that changed code or tests (only `.sdd/` d
   ended output is kept; the test now waits for both) in `5a422ed`, and `internal/shell` `TestShellUseCase_Close`
   (a 50 ms grace period raced a slow runner, so a kill was sent) in `6617788`. Checked with
   `GOMAXPROCS=2 go test -race -count=20 ./...` and `-count=200` on both tests: ok.
-- Independent review: 6 rounds by a Sonnet sub-session (author on Opus); Important 0; every Nit (N1–N15) and the
-  pre-existing P1 fixed. Round 3 passed the feature on `215effc`; rounds 4–6 reviewed the two flake fixes, the shipping
+- Independent review: 7 rounds by a Sonnet sub-session (author on Opus); Important 0; every Nit (N1–N15) and the
+  pre-existing P1 fixed. Round 3 passed the feature on `215effc`; rounds 4–7 reviewed the two flake fixes, the shipping
   rule without squash (`CLAUDE.md`, `.sdd/PLAYBOOK.md`, `.sdd/PROJECT.md`, `docs/progress.md`, `docs/mvp-plan.md`) and
-  this description.
+  this description; round 7 passed on `7e7eb31`.
 
 ## How to revert
 
