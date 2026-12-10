@@ -2,6 +2,8 @@ package pty
 
 import (
 	"os"
+	"os/exec"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,21 +12,26 @@ import (
 )
 
 func TestSessionMembers(t *testing.T) {
-	t.Run("the members of a session are exactly the processes in it, the asker included", func(t *testing.T) {
-		session, err := unix.Getsid(os.Getpid())
-		require.NoError(t, err)
+	ownSession, err := unix.Getsid(os.Getpid())
+	require.NoError(t, err)
+	child := exec.Command("sleep", "600")
+	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	require.NoError(t, child.Start())
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	childID := child.Process.Pid
 
-		// Every process the system has is asked; one that cannot be asked (another user's, or gone meanwhile) is passed
-		// over without losing the others.
-		members := sessionMembers(session)
+	t.Run("a session of its own holds exactly the program that leads it", func(t *testing.T) {
+		assert.Equal(t, []int{childID}, sessionMembers(childID))
+	})
+	t.Run("a program in a session of its own is no member of the session it came from", func(t *testing.T) {
+		members := sessionMembers(ownSession)
 
+		assert.NotContains(t, members, childID)
 		assert.Contains(t, members, os.Getpid())
-		for _, member := range members {
-			memberSession, err := unix.Getsid(member)
-			if err == nil {
-				assert.Equal(t, session, memberSession)
-			}
-		}
+		assert.NotContains(t, members, 0, "the kernel's process 0 is never a member, whatever getsid(0) answers")
 	})
 	t.Run("a session nobody is in has no members", func(t *testing.T) {
 		assert.Empty(t, sessionMembers(1<<30))

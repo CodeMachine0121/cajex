@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -139,10 +140,16 @@ func (r *runningProcess) Signal(signal agent.ProcessSignal) error {
 	return err
 }
 
-// HangUpSession sends SIGHUP to every process the session still holds, found afresh. The program's own process group
-// is not signalled: once the program has ended, its number may already belong to someone else.
+// HangUpSession sends SIGHUP to every process the session still holds, found afresh. A session with a leader is left
+// alone: either the program still runs, or its number now belongs to another program that leads a session of its own.
+// The program's own process group is never signalled for the same reason.
 func (r *runningProcess) HangUpSession() {
-	for _, member := range sessionMembers(r.command.Process.Pid) {
+	sessionID := r.command.Process.Pid
+	members := sessionMembers(sessionID)
+	if slices.Contains(members, sessionID) {
+		return
+	}
+	for _, member := range members {
 		_ = syscall.Kill(member, syscall.SIGHUP)
 	}
 }

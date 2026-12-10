@@ -267,13 +267,15 @@ func TestShellUseCase_Close(t *testing.T) {
 		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
 		shellProcess.exit()
 		require.Eventually(t, func() bool { return exitedShell(f, "alpha") }, 5*time.Second, 5*time.Millisecond)
+		require.EqualValues(t, 1, shellProcess.sessionHungUpAfterEnd.Load(), "the session was hung up when the shell ended")
 
 		err := f.useCase.Close(ctx, opened.ShellID)
 
 		assert.NoError(t, err)
 		listed := f.useCase.List("alpha")
 		assert.Empty(t, listed)
-		assert.EqualValues(t, 1, shellProcess.sessionHungUpAfterEnd.Load(), "closing the tab of an ended shell hangs its session up")
+		assert.EqualValues(t, 1, shellProcess.sessionHungUpAfterEnd.Load(),
+			"closing the tab of a shell that ended long ago hangs nothing up: its session's number may be someone else's now")
 		shellProcess.AssertNotCalled(t, "Signal", agent.ProcessSignalHangUp)
 	})
 	t.Run("Fail: unknown shell", func(t *testing.T) {

@@ -96,6 +96,49 @@ func TestRunningProcess_HangUpEndsBackgroundJobs(t *testing.T) {
 	}
 }
 
+// TestRunningProcess_HangUpSession_LeavesALedSessionAlone sends nothing while the session has a leader: the program
+// still runs (or another program took its number and leads a session of its own).
+func TestRunningProcess_HangUpSession_LeavesALedSessionAlone(t *testing.T) {
+	process, err := NewProcessProxy().Start(spec(t, "/bin/sh", "-c", "sleep 600 & echo JOB=$!; wait"))
+	require.NoError(t, err)
+	var mutex sync.Mutex
+	var output []byte
+	go func() {
+		buffer := make([]byte, 4096)
+		for {
+			count, err := process.Read(buffer)
+			mutex.Lock()
+			output = append(output, buffer[:count]...)
+			mutex.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	pattern := regexp.MustCompile(`JOB=(\d+)`)
+	job := 0
+	require.Eventually(t, func() bool {
+		mutex.Lock()
+		defer mutex.Unlock()
+		if found := pattern.FindSubmatch(output); found != nil {
+			job, _ = strconv.Atoi(string(found[1]))
+		}
+		return job > 0
+	}, 15*time.Second, 50*time.Millisecond)
+	t.Cleanup(func() {
+		_ = syscall.Kill(job, syscall.SIGKILL)
+		_ = process.Signal(agent.ProcessSignalKill)
+		process.Wait()
+		_ = process.Close()
+	})
+
+	process.HangUpSession()
+
+	time.Sleep(200 * time.Millisecond)
+	assert.NoError(t, syscall.Kill(job, 0), "the job of a running program is left alone")
+	assert.NoError(t, syscall.Kill(process.ProcessID(), 0), "the program itself is left alone")
+}
+
 // TestRunningProcess_HangUpSession hangs up what a session still holds once its program ended: a job that missed the
 // program's own hang-up ends, a job started with nohup keeps running, as when a terminal goes away.
 func TestRunningProcess_HangUpSession(t *testing.T) {

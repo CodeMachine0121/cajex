@@ -50,7 +50,8 @@ type IRunningProcess interface {
 	// Signal reaches the whole process group.
 	Signal(signal ProcessSignal) error
 	// HangUpSession sends a hang-up to every process still in the program's session, as a terminal that goes away
-	// does; meant for after the program ended. Only a hang-up: a job that ignores it on purpose (nohup) keeps running.
+	// does; meant for right after the program ended. Only a hang-up: a job that ignores it on purpose (nohup) keeps
+	// running. Nothing is sent while a process leads the session (the program itself, or one that took its number).
 	HangUpSession()
 	// Wait blocks until the program ends and returns its exit code (128 + signal number when killed by a signal).
 	Wait() int

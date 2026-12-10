@@ -16,7 +16,8 @@ func sessionMembers(sessionID int) []int {
 	members := make([]int, 0, 4)
 	for _, entry := range entries {
 		processID, err := strconv.Atoi(entry.Name())
-		if err != nil {
+		// getsid(0) answers for the caller: never a member.
+		if err != nil || processID <= 0 {
 			continue
 		}
 		if session, err := unix.Getsid(processID); err == nil && session == sessionID {

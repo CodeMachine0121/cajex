@@ -12,6 +12,10 @@ func sessionMembers(sessionID int) []int {
 	members := make([]int, 0, 4)
 	for _, process := range processes {
 		processID := int(process.Proc.P_pid)
+		// The kernel lists itself as process 0, and getsid(0) answers for the caller: never a member.
+		if processID <= 0 {
+			continue
+		}
 		if session, err := unix.Getsid(processID); err == nil && session == sessionID {
 			members = append(members, processID)
 		}
