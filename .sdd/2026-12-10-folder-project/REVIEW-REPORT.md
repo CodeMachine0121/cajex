@@ -195,3 +195,14 @@ None. Important: 0. Nit: 0. Pre-existing open: 0.
 - PR.md: Risk High with Sensitive paths and Round 3 PASS match the reports; no employer or company name found.
 
 **Verdict: FAIL** (Important 0, Nit 3 open: N11, N12, N14; all in documents, no re-review of code needed).
+
+## Round 5 — PASS
+
+- Reviewed: `git diff 11eacae..60df9b5` (docs only: `.sdd/PROJECT.md`, `docs/progress.md`, `docs/mvp-plan.md`, `PR.md`), re-checked by review-agent directly because no code changed.
+- N11 fixed: `.sdd/PROJECT.md:100-101` describes the fast-forward with every commit kept.
+- N14 fixed: `docs/progress.md:120-123` separates #20–#29 (squashed) from #30 on (nothing squashed); the same stale line in `docs/mvp-plan.md:74-75` is fixed too.
+- N12 fixed: `PR.md` Testing is a run on `98caf9b` (the last non-docs commit), names 4 rounds, the test-only flake fix and the docs after `215effc`; its "Where to look first" line numbers match the code.
+- The remaining "squash" mentions in the repository describe Cajex's own worktree `Merge` (a product feature) or historical feature folders, not the shipping rule.
+- Gate on `5a422ed` (no code since): build, vet, lint 0, `go test ./...`, `go test -race -count=200 -run TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs ./internal/agent/` ok, `GOMAXPROCS=2 go test -race -count=100 -run TestAgentUseCase_Watch ./internal/agent/` ok, acceptance ok.
+
+**Verdict: PASS** (no Important, no Nit, no Pre-existing open; contract 73/73 conform).
