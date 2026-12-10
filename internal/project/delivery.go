@@ -16,6 +16,8 @@ import (
 type Deps struct {
 	ProjectRepository IProjectRepository
 	RepositoryProxy   IRepositoryProxy
+	// WorktreeHome is the folder worktrees are kept in, links resolved.
+	WorktreeHome string
 }
 
 // Handler serves the Connect-RPC project service.
@@ -37,7 +39,7 @@ func (d ProjectDto) ToProto() *projectv1.Project {
 	return wire
 }
 
-// RegisterProject registers a repository as a Project.
+// RegisterProject registers a folder as a Project.
 func (h *Handler) RegisterProject(ctx context.Context, request *connect.Request[projectv1.RegisterProjectRequest]) (*connect.Response[projectv1.RegisterProjectResponse], error) {
 	dto, err := h.useCase.Register(ctx, RegisterProjectDto{Path: request.Msg.GetPath(), Name: request.Msg.Name})
 	if err != nil {
@@ -94,9 +96,22 @@ func (h *Handler) UnregisterProject(ctx context.Context, request *connect.Reques
 	return connect.NewResponse(&projectv1.UnregisterProjectResponse{}), nil
 }
 
+// ListProjectRepositories finds the repositories of one Project.
+func (h *Handler) ListProjectRepositories(ctx context.Context, request *connect.Request[projectv1.ListProjectRepositoriesRequest]) (*connect.Response[projectv1.ListProjectRepositoriesResponse], error) {
+	dtos, err := h.useCase.Repositories(ctx, request.Msg.GetProject())
+	if err != nil {
+		return nil, err
+	}
+	wire := make([]*projectv1.ProjectRepository, 0, len(dtos))
+	for _, dto := range dtos {
+		wire = append(wire, &projectv1.ProjectRepository{Place: dto.Place, Folder: dto.Folder})
+	}
+	return connect.NewResponse(&projectv1.ListProjectRepositoriesResponse{Repositories: wire}), nil
+}
+
 // Register mounts the project service on the mux and returns the use case it builds.
 func Register(mux *http.ServeMux, deps Deps) *ProjectUseCase {
-	useCase := NewProjectUseCase(deps.ProjectRepository, deps.RepositoryProxy, NewProjectContextRegistry())
+	useCase := NewProjectUseCase(deps.ProjectRepository, deps.RepositoryProxy, NewProjectContextRegistry(), deps.WorktreeHome)
 	path, handler := projectv1connect.NewProjectServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)

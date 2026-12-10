@@ -1,15 +1,19 @@
 package worktree
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
 const (
@@ -23,6 +27,7 @@ type WorktreeUseCase struct {
 	proxy      IWorktreeProxy
 	agents     IAgentPresenceReader
 	projects   IProjectLister
+	home       WorktreeHomeDomain
 
 	locksMutex sync.Mutex
 	locks      map[string]*sync.Mutex
@@ -31,9 +36,9 @@ type WorktreeUseCase struct {
 	listeners      []IWorktreeRemovalListener
 }
 
-// NewWorktreeUseCase creates the use case around its outside dependencies.
-func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader, projects IProjectLister) *WorktreeUseCase {
-	return &WorktreeUseCase{repository: repository, proxy: proxy, agents: agents, projects: projects, locks: map[string]*sync.Mutex{}}
+// NewWorktreeUseCase creates the use case around its outside dependencies; new worktrees are kept under home.
+func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader, projects IProjectLister, home WorktreeHomeDomain) *WorktreeUseCase {
+	return &WorktreeUseCase{repository: repository, proxy: proxy, agents: agents, projects: projects, home: home, locks: map[string]*sync.Mutex{}}
 }
 
 // AddRemovalListener tells the listener whenever a worktree is gone; only the composition root calls it.
@@ -68,19 +73,40 @@ func (u *WorktreeUseCase) lock(repositoryPath string) func() {
 	return repositoryLock.Unlock
 }
 
-// Create cuts a new worktree and branch for the owner inside the repository and records it.
+// Create cuts a worktree of a Project Repository on a branch and records it. The branch is the one named (started from
+// the base when it does not exist, taken over when it does, followed from the shared remote when only there, refused
+// when in use elsewhere), else one made up for the owner under "cajex/". The folder is <Worktree Home>/<Project>/
+// <Repository Place>/<branch>; nothing is written inside the repository's own folder.
 func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (WorktreeDto, error) {
 	if !filepath.IsAbs(dto.RepositoryPath) {
 		return WorktreeDto{}, ErrRepositoryPathNotAbsolute
+	}
+	if dto.ProjectID == "" || dto.ProjectName == "" {
+		return WorktreeDto{}, ErrNotInProject
+	}
+	madeUpBranch, err := NewOwnerNameDomain(dto.OwnerName).MadeUpBranch()
+	if err != nil {
+		return WorktreeDto{}, err
+	}
+	branch := strings.TrimSpace(dto.Branch)
+	if branch != "" {
+		valid, err := u.proxy.IsValidBranchName(ctx, branch)
+		if err != nil {
+			return WorktreeDto{}, err
+		}
+		if !valid {
+			return WorktreeDto{}, ErrBranchNameInvalid
+		}
+	}
+	checkoutPath, err := u.home.CheckoutPath(dto.ProjectName, dto.RepositoryPlace, cmp.Or(branch, madeUpBranch))
+	if err != nil {
+		return WorktreeDto{}, err
 	}
 	identifier := make([]byte, 4)
 	if _, err := rand.Read(identifier); err != nil {
 		return WorktreeDto{}, fmt.Errorf("generate worktree id: %w", err)
 	}
 	worktreeID := worktreeIDPrefix + hex.EncodeToString(identifier)
-	if _, err := NewWorktreeDomain(worktreeID, dto.RepositoryPath, dto.OwnerName, dto.BaseBranch); err != nil {
-		return WorktreeDto{}, err
-	}
 
 	root, err := u.proxy.RepositoryRoot(ctx, dto.RepositoryPath)
 	if err != nil {
@@ -104,46 +130,119 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 		}
 	}
 
-	domain, err := NewWorktreeDomain(worktreeID, root, dto.OwnerName, baseBranch)
-	if err != nil {
-		return WorktreeDto{}, err
-	}
-	branchTaken, err := u.proxy.BranchExists(ctx, root, domain.Branch())
-	if err != nil {
-		return WorktreeDto{}, err
-	}
-	if branchTaken {
-		return WorktreeDto{}, ErrWorktreeBranchExists
-	}
-
-	excludeContent, err := u.proxy.ReadExcludeList(ctx, root)
-	if err != nil {
-		return WorktreeDto{}, err
-	}
-	if updated, changed := NewExcludeListDomain(excludeContent).WithLine(excludeLine); changed {
-		if err := u.proxy.WriteExcludeList(ctx, root, updated); err != nil {
+	plan := BranchPlanDomain{}
+	if branch == "" {
+		// A made-up branch is always started: one that exists already is refused, as before.
+		branch = madeUpBranch
+		branchTaken, err := u.proxy.BranchExists(ctx, root, branch)
+		if err != nil {
+			return WorktreeDto{}, err
+		}
+		if branchTaken {
+			return WorktreeDto{}, ErrWorktreeBranchExists
+		}
+		plan, _ = NewBranchPlanDomain(branch, BranchStateVo{})
+	} else {
+		state, err := u.branchState(ctx, root, branch)
+		if err != nil {
+			return WorktreeDto{}, err
+		}
+		if plan, err = NewBranchPlanDomain(branch, state); err != nil {
 			return WorktreeDto{}, err
 		}
 	}
+	if u.proxy.PathExists(ctx, checkoutPath) {
+		return WorktreeDto{}, ErrWorktreeFolderExists.WithDetail(checkoutPath)
+	}
 
+	domain := NewWorktreeDomain(worktreeID, dto, root, branch, plan.Origin(), baseBranch, checkoutPath)
 	if err := u.proxy.AddWorktree(ctx, AddWorktreeDto{
 		RepositoryPath: root,
-		CheckoutPath:   domain.CheckoutPath(),
-		Branch:         domain.Branch(),
+		CheckoutPath:   checkoutPath,
+		Branch:         branch,
+		Mode:           plan.Mode(),
 		BaseBranch:     baseBranch,
+		RemoteRef:      plan.RemoteRef(),
 	}); err != nil {
 		return WorktreeDto{}, err
 	}
 	// The worktree now exists on disk: a client that goes away from here on must not leave it without a record.
 	persistContext := context.WithoutCancel(ctx)
 	if err := u.repository.Create(persistContext, domain.ToEntity()); err != nil {
-		rollbackErr := errors.Join(
-			u.proxy.RemoveWorktree(persistContext, root, domain.CheckoutPath()),
-			u.proxy.DeleteBranch(persistContext, root, domain.Branch()),
-		)
+		rollbackErr := u.proxy.RemoveWorktree(persistContext, root, checkoutPath)
+		if domain.OwnsBranch() {
+			rollbackErr = errors.Join(rollbackErr, u.proxy.DeleteBranch(persistContext, root, branch))
+		}
 		return WorktreeDto{}, errors.Join(err, rollbackErr)
 	}
 	return domain.ToDto(), nil
+}
+
+// branchState reads what the repository knows of a named branch: on this machine (and where it is checked out), else
+// on the shared remote.
+func (u *WorktreeUseCase) branchState(ctx context.Context, root, branch string) (BranchStateVo, error) {
+	localExists, err := u.proxy.BranchExists(ctx, root, branch)
+	if err != nil {
+		return BranchStateVo{}, err
+	}
+	if localExists {
+		folder, inUse, err := u.proxy.CheckoutOfBranch(ctx, root, branch)
+		if err != nil || !inUse {
+			return BranchStateVo{LocalExists: true}, err
+		}
+		return BranchStateVo{LocalExists: true, InUseAt: folder}, nil
+	}
+	remoteRef, found, err := u.proxy.RemoteBranch(ctx, root, branch)
+	if err != nil || !found {
+		return BranchStateVo{}, err
+	}
+	return BranchStateVo{RemoteRef: remoteRef}, nil
+}
+
+// ListByProject returns the worktrees of every repository of the Project, oldest first.
+func (u *WorktreeUseCase) ListByProject(ctx context.Context, projectID string) ([]WorktreeDto, error) {
+	records, err := u.repository.ListByProject(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	dtos := make([]WorktreeDto, 0, len(records))
+	for _, record := range records {
+		dtos = append(dtos, record.ToDto())
+	}
+	return dtos, nil
+}
+
+// AdoptLegacy gives every record made before worktrees knew their Project the Project whose folder is its repository's
+// top folder (the only kind of Project there was), at Repository Place ".". Running it again changes nothing. A record
+// that cannot be adopted now is logged and tried again at the next Daemon start; it keeps working by its repository.
+func (u *WorktreeUseCase) AdoptLegacy(ctx context.Context) {
+	records, err := u.repository.ListAll(ctx)
+	if err != nil {
+		slog.Error("list the worktrees to adopt", "error", err)
+		return
+	}
+	if !slices.ContainsFunc(records, func(record Worktree) bool { return record.ProjectID == "" }) {
+		return
+	}
+	projects, err := u.projects.List(ctx)
+	if err != nil {
+		slog.Error("list the projects that adopt worktrees", "error", err)
+		return
+	}
+	for _, record := range records {
+		if record.ProjectID != "" {
+			continue
+		}
+		index := slices.IndexFunc(projects, func(candidate project.ProjectDto) bool {
+			return filepath.Clean(candidate.RootPath) == filepath.Clean(record.RepositoryPath)
+		})
+		if index < 0 {
+			continue
+		}
+		if err := u.repository.UpdateProject(ctx, record.ID, projects[index].ProjectID, "."); err != nil {
+			slog.Error("adopt a worktree", "worktree", record.ID, "error", err)
+		}
+	}
 }
 
 // Get returns one worktree by identifier, or ErrWorktreeNotFound.
@@ -179,7 +278,7 @@ func (u *WorktreeUseCase) List(ctx context.Context, repositoryPath string) ([]Wo
 	return dtos, nil
 }
 
-// Remove deletes the worktree folder, its branch and its record. An agent working in it blocks it even when forced;
+// Remove deletes the worktree folder, its branch (only one Cajex started) and its record. An agent working in it blocks it even when forced;
 // unsaved edits block it unless forced.
 func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) error {
 	record, err := u.repository.FindByID(ctx, dto.WorktreeID)
@@ -205,13 +304,16 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 	return u.removeLocked(ctx, domain)
 }
 
-// removeLocked removes the folder, branch and record; the caller holds the repository lock.
+// removeLocked removes the folder, the branch when Cajex started it, and the record; the caller holds the repository
+// lock. A branch that was taken over is never deleted.
 func (u *WorktreeUseCase) removeLocked(ctx context.Context, domain WorktreeDomain) error {
 	if err := u.proxy.RemoveWorktree(ctx, domain.RepositoryPath(), domain.CheckoutPath()); err != nil {
 		return err
 	}
-	if err := u.proxy.DeleteBranch(ctx, domain.RepositoryPath(), domain.Branch()); err != nil {
-		return err
+	if domain.OwnsBranch() {
+		if err := u.proxy.DeleteBranch(ctx, domain.RepositoryPath(), domain.Branch()); err != nil {
+			return err
+		}
 	}
 	// Worktrees cut from this branch are re-pointed while this record still exists, so a failure here leaves the
 	// lineage intact for the next base lookup to walk.

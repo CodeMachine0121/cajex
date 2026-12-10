@@ -64,3 +64,17 @@ func (r *WorktreeRepository) Delete(ctx context.Context, worktreeID string) erro
 func (r *WorktreeRepository) UpdateBaseBranch(ctx context.Context, worktreeID, baseBranch string) error {
 	return r.db.WithContext(ctx).Model(&worktree.Worktree{}).Where("id = ?", worktreeID).Update("base_branch", baseBranch).Error
 }
+
+// ListByProject returns the Project's records oldest first.
+func (r *WorktreeRepository) ListByProject(ctx context.Context, projectID string) ([]worktree.Worktree, error) {
+	var records []worktree.Worktree
+	err := r.db.WithContext(ctx).Where("project_id = ?", projectID).Order("created_at, id").Find(&records).Error
+	return records, err
+}
+
+// UpdateProject records the Project and Repository Place of the worktree.
+func (r *WorktreeRepository) UpdateProject(ctx context.Context, worktreeID, projectID, repositoryPlace string) error {
+	return r.db.WithContext(ctx).Model(&worktree.Worktree{}).Where("id = ?", worktreeID).
+		Select("project_id", "repository_place").
+		Updates(worktree.Worktree{ProjectID: projectID, RepositoryPlace: repositoryPlace}).Error
+}

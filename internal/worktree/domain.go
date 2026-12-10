@@ -2,7 +2,6 @@ package worktree
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -10,10 +9,9 @@ import (
 )
 
 const (
-	branchPrefix       = "cajex/"
-	checkoutFolderName = ".worktrees"
-	excludeLine        = ".worktrees/"
-	slugSeparator      = '-'
+	// branchPrefix is Cajex's own branch namespace: the branches it makes up live under it.
+	branchPrefix  = "cajex/"
+	slugSeparator = '-'
 )
 
 // Refusals the worktree feature raises.
@@ -26,6 +24,11 @@ var (
 	ErrWorktreeBranchExists          = domainerror.New(domainerror.AlreadyExists, "worktree branch already exists")
 	ErrWorktreeNotFound              = domainerror.New(domainerror.NotFound, "worktree not found")
 	ErrWorktreeHasUncommittedChanges = domainerror.New(domainerror.FailedPrecondition, "worktree has uncommitted changes")
+	ErrBranchNameInvalid             = domainerror.New(domainerror.InvalidArgument, "not a valid branch name")
+	// ErrBranchInUse is refused with "<branch> is in use in <folder>" as its detail.
+	ErrBranchInUse          = domainerror.New(domainerror.FailedPrecondition, "branch is in use elsewhere")
+	ErrWorktreeFolderExists = domainerror.New(domainerror.AlreadyExists, "worktree folder already exists")
+	ErrNotInProject         = domainerror.New(domainerror.FailedPrecondition, "folder is not inside a Project")
 
 	ErrNothingToMerge                    = domainerror.New(domainerror.FailedPrecondition, "nothing to merge")
 	ErrBaseCheckoutHasUncommittedChanges = domainerror.New(domainerror.FailedPrecondition, "base branch is checked out with uncommitted changes")
@@ -38,22 +41,53 @@ var (
 	ErrWorktreeInUse = domainerror.New(domainerror.FailedPrecondition, "worktree is in use by an agent")
 )
 
+// BranchOrigin says whether Cajex started a worktree's branch (and may delete it) or took it over (and never does).
+type BranchOrigin string
+
+const (
+	// BranchOriginStarted is a branch Cajex started (made up or named); records made before origins were kept read "".
+	BranchOriginStarted BranchOrigin = "started"
+	// BranchOriginTakenOver is a branch that existed (on this machine or on the shared remote) and was taken over.
+	BranchOriginTakenOver BranchOrigin = "taken_over"
+)
+
 // WorktreeDomain is one worktree: whose it is, which branch it works on, and where its folder lives.
 type WorktreeDomain struct {
-	worktreeID     string
-	repositoryPath string
-	ownerName      string
-	branch         string
-	baseBranch     string
-	checkoutPath   string
+	worktreeID      string
+	projectID       string
+	repositoryPath  string
+	repositoryPlace string
+	ownerName       string
+	branch          string
+	branchOrigin    BranchOrigin
+	baseBranch      string
+	checkoutPath    string
 }
 
-// NewWorktreeDomain derives the branch from the owner name and the folder from the identifier.
-// An owner name with no letter or digit in it cannot name a branch and is refused.
-func NewWorktreeDomain(worktreeID, repositoryPath, ownerName, baseBranch string) (WorktreeDomain, error) {
+// NewWorktreeDomain is a new worktree of the requested repository on the resolved branch, at its folder.
+func NewWorktreeDomain(worktreeID string, request CreateWorktreeDto, repositoryPath, branch string, origin BranchOrigin, baseBranch, checkoutPath string) WorktreeDomain {
+	return WorktreeDomain{
+		worktreeID: worktreeID, projectID: request.ProjectID, repositoryPath: repositoryPath, repositoryPlace: request.RepositoryPlace,
+		ownerName: request.OwnerName, branch: branch, branchOrigin: origin, baseBranch: baseBranch, checkoutPath: checkoutPath,
+	}
+}
+
+// OwnerNameDomain is the name of the agent a worktree is for.
+type OwnerNameDomain struct {
+	name string
+}
+
+// NewOwnerNameDomain wraps the owner name as given.
+func NewOwnerNameDomain(name string) OwnerNameDomain {
+	return OwnerNameDomain{name: name}
+}
+
+// MadeUpBranch is the branch Cajex makes up for the owner: "cajex/" and the name in lower case, letters and digits
+// only, runs of anything else joined by "-". A name with no letter or digit cannot name a branch and is refused.
+func (o OwnerNameDomain) MadeUpBranch() (string, error) {
 	slug := strings.Builder{}
 	pendingSeparator := false
-	for _, character := range strings.ToLower(ownerName) {
+	for _, character := range strings.ToLower(o.name) {
 		if (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') {
 			if pendingSeparator && slug.Len() > 0 {
 				slug.WriteRune(slugSeparator)
@@ -65,16 +99,9 @@ func NewWorktreeDomain(worktreeID, repositoryPath, ownerName, baseBranch string)
 		pendingSeparator = true
 	}
 	if slug.Len() == 0 {
-		return WorktreeDomain{}, ErrOwnerNameNotUsable
+		return "", ErrOwnerNameNotUsable
 	}
-	return WorktreeDomain{
-		worktreeID:     worktreeID,
-		repositoryPath: repositoryPath,
-		ownerName:      ownerName,
-		branch:         branchPrefix + slug.String(),
-		baseBranch:     baseBranch,
-		checkoutPath:   filepath.Join(repositoryPath, checkoutFolderName, worktreeID),
-	}, nil
+	return branchPrefix + slug.String(), nil
 }
 
 // WorktreeID is the identifier of the worktree.
@@ -82,6 +109,16 @@ func (w WorktreeDomain) WorktreeID() string { return w.worktreeID }
 
 // RepositoryPath is the repository top folder.
 func (w WorktreeDomain) RepositoryPath() string { return w.repositoryPath }
+
+// ProjectID is the Project the worktree belongs to; empty for a record not adopted yet.
+func (w WorktreeDomain) ProjectID() string { return w.projectID }
+
+// RepositoryPlace is the repository's place inside the Project Folder.
+func (w WorktreeDomain) RepositoryPlace() string { return w.repositoryPlace }
+
+// OwnsBranch reports whether Cajex started the branch and so may delete it. Only a branch recorded as taken over is
+// never deleted; records made before origins were kept only ever held branches Cajex started.
+func (w WorktreeDomain) OwnsBranch() bool { return w.branchOrigin != BranchOriginTakenOver }
 
 // OwnerName is the name the caller gave.
 func (w WorktreeDomain) OwnerName() string { return w.ownerName }
@@ -114,24 +151,34 @@ func (w WorktreeDomain) RepointedPast(removed WorktreeDomain) (WorktreeDomain, b
 // ToEntity is the record to store.
 func (w WorktreeDomain) ToEntity() *Worktree {
 	return &Worktree{
-		ID:             w.worktreeID,
-		RepositoryPath: w.repositoryPath,
-		OwnerName:      w.ownerName,
-		Branch:         w.branch,
-		BaseBranch:     w.baseBranch,
-		CheckoutPath:   w.checkoutPath,
+		ID:              w.worktreeID,
+		ProjectID:       w.projectID,
+		RepositoryPath:  w.repositoryPath,
+		RepositoryPlace: w.repositoryPlace,
+		OwnerName:       w.ownerName,
+		Branch:          w.branch,
+		BranchOrigin:    string(w.branchOrigin),
+		BaseBranch:      w.baseBranch,
+		CheckoutPath:    w.checkoutPath,
 	}
 }
 
 // ToDto is the shape handed to callers.
 func (w WorktreeDomain) ToDto() WorktreeDto {
+	origin := w.branchOrigin
+	if origin == "" {
+		origin = BranchOriginStarted
+	}
 	return WorktreeDto{
-		WorktreeID:     w.worktreeID,
-		RepositoryPath: w.repositoryPath,
-		OwnerName:      w.ownerName,
-		Branch:         w.branch,
-		BaseBranch:     w.baseBranch,
-		CheckoutPath:   w.checkoutPath,
+		WorktreeID:      w.worktreeID,
+		ProjectID:       w.projectID,
+		RepositoryPath:  w.repositoryPath,
+		RepositoryPlace: w.repositoryPlace,
+		OwnerName:       w.ownerName,
+		Branch:          w.branch,
+		BranchOrigin:    string(origin),
+		BaseBranch:      w.baseBranch,
+		CheckoutPath:    w.checkoutPath,
 	}
 }
 
@@ -160,31 +207,6 @@ func (l BaseLineageDomain) Candidates(branch string) []string {
 		branch = l.baseOf[branch]
 	}
 	return candidates
-}
-
-// ExcludeListDomain is the repository's private ignore list.
-type ExcludeListDomain struct {
-	content string
-}
-
-// NewExcludeListDomain wraps the current content of the list ("" when there is none yet).
-func NewExcludeListDomain(content string) ExcludeListDomain {
-	return ExcludeListDomain{content: content}
-}
-
-// WithLine returns the list content with the line present, and whether it changed.
-// Other lines are kept, and the line is never added twice.
-func (e ExcludeListDomain) WithLine(line string) (string, bool) {
-	for _, existing := range strings.Split(e.content, "\n") {
-		if strings.TrimSpace(existing) == line {
-			return e.content, false
-		}
-	}
-	content := e.content
-	if content != "" && !strings.HasSuffix(content, "\n") {
-		content += "\n"
-	}
-	return content + line + "\n", true
 }
 
 // MergeMessage is the message of the merged change: the given one trimmed, else one that names the owner and branch.

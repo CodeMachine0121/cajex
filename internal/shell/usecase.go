@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -86,8 +87,12 @@ func NewShellUseCase(processProxy IShellProcessProxy, repository IShellRepositor
 	}
 }
 
-// Open starts a shell in the project folder or in one of the Project's worktrees and remembers it while it stays open.
+// Open starts a shell in the project folder, in a Project Repository's folder or in one of the Project's worktrees and
+// remembers it while it stays open.
 func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, error) {
+	if dto.WorktreeID != "" && dto.RepositoryPlace != "" {
+		return ShellDto{}, ErrPlaceAmbiguous
+	}
 	owner, err := u.projectReader.Get(ctx, dto.ProjectID)
 	if err != nil {
 		return ShellDto{}, err
@@ -96,8 +101,9 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 		return ShellDto{}, ErrProjectNotOpen
 	}
 	place := NewProjectFolderPlaceVo(owner.RootPath)
-	if dto.WorktreeID != "" {
-		worktrees, err := u.worktreeLister.List(ctx, owner.RootPath)
+	switch {
+	case dto.WorktreeID != "":
+		worktrees, err := u.worktreeLister.ListByProject(ctx, owner.ProjectID)
 		if err != nil {
 			return ShellDto{}, err
 		}
@@ -106,6 +112,16 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 			return ShellDto{}, ErrWorktreeNotInProject
 		}
 		place = worktreePlace
+	case dto.RepositoryPlace != "":
+		repositories, err := u.projectReader.Repositories(ctx, owner.ProjectID)
+		if err != nil {
+			return ShellDto{}, err
+		}
+		repositoryPlace, found := u.repositoryPlace(owner, repositories, dto.RepositoryPlace)
+		if !found {
+			return ShellDto{}, ErrRepositoryNotInProject
+		}
+		place = repositoryPlace
 	}
 	size := agent.DefaultTerminalSize
 	if dto.Size != nil {
@@ -140,13 +156,20 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 		slog.Error("list the terminals to bring back", "project", projectID, "error", err)
 		return
 	}
-	// The worktrees are only looked up when a Terminal worked in one.
+	// The worktrees and repositories are only looked up when a Terminal worked in one.
 	worktrees, worktreesErr := []worktree.WorktreeDto(nil), error(nil)
 	if slices.ContainsFunc(records, func(record Shell) bool { return record.WorktreeID != "" }) {
-		worktrees, worktreesErr = u.worktreeLister.List(ctx, owner.RootPath)
+		worktrees, worktreesErr = u.worktreeLister.ListByProject(ctx, owner.ProjectID)
 	}
 	if worktreesErr != nil {
 		slog.Error("list the worktrees of the terminals to bring back", "project", projectID, "error", worktreesErr)
+	}
+	repositories, repositoriesErr := []project.ProjectRepositoryDto(nil), error(nil)
+	if slices.ContainsFunc(records, func(record Shell) bool { return record.RepositoryPlace != "" }) {
+		repositories, repositoriesErr = u.projectReader.Repositories(ctx, owner.ProjectID)
+	}
+	if repositoriesErr != nil {
+		slog.Error("find the repositories of the terminals to bring back", "project", projectID, "error", repositoriesErr)
 	}
 	for _, record := range records {
 		u.mutex.Lock()
@@ -156,7 +179,8 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 			continue
 		}
 		place := NewProjectFolderPlaceVo(owner.RootPath)
-		if record.WorktreeID != "" {
+		switch {
+		case record.WorktreeID != "":
 			if worktreesErr != nil {
 				// Whether the worktree is still there is unknown: the Terminal is kept for the next open.
 				continue
@@ -167,6 +191,17 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 				continue
 			}
 			place = worktreePlace
+		case record.RepositoryPlace != "":
+			if repositoriesErr != nil {
+				// Whether the repository is still there is unknown: the Terminal is kept for the next open.
+				continue
+			}
+			repositoryPlace, found := u.repositoryPlace(owner, repositories, record.RepositoryPlace)
+			if !found {
+				u.forget(ctx, record.ID)
+				continue
+			}
+			place = repositoryPlace
 		}
 		// A Terminal that cannot come back is forgotten, except while the Daemon stops (forget keeps it then).
 		if _, err := u.start(ctx, projectID, place, agent.DefaultTerminalSize, &record); err != nil {
@@ -182,6 +217,21 @@ func (u *ShellUseCase) worktreePlace(worktrees []worktree.WorktreeDto, worktreeI
 		if candidate.WorktreeID == worktreeID {
 			return NewWorktreePlaceVo(candidate.WorktreeID, candidate.CheckoutPath, candidate.OwnerName), true
 		}
+	}
+	return ShellPlaceVo{}, false
+}
+
+// repositoryPlace is the place of a shell in the folder of the Project Repository at that Repository Place, when it is
+// one of the Project's. The repository at the Project Folder's own place is the Project Folder.
+func (u *ShellUseCase) repositoryPlace(owner project.ProjectDto, repositories []project.ProjectRepositoryDto, repositoryPlace string) (ShellPlaceVo, bool) {
+	for _, candidate := range repositories {
+		if candidate.Place != repositoryPlace {
+			continue
+		}
+		if candidate.Place == "." {
+			return NewProjectFolderPlaceVo(owner.RootPath), true
+		}
+		return NewRepositoryPlaceVo(candidate.Place, candidate.Folder), true
 	}
 	return ShellPlaceVo{}, false
 }

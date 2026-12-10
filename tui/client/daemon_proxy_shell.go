@@ -32,7 +32,7 @@ func (p *DaemonProxy) ListShells(ctx context.Context, projectID string) ([]termi
 
 func (p *DaemonProxy) OpenShell(ctx context.Context, request terminals.OpenShellDto) (terminals.ShellDto, error) {
 	response, err := p.shells.OpenShell(ctx, connect.NewRequest(&shellv1.OpenShellRequest{
-		ProjectId: request.ProjectID, WorktreeId: request.WorktreeID,
+		ProjectId: request.ProjectID, WorktreeId: request.WorktreeID, RepositoryPlace: request.RepositoryPlace,
 		Size: &shellv1.ShellSize{Columns: uint32(request.Columns), Rows: uint32(request.Rows)},
 	}))
 	if err != nil {

@@ -24,6 +24,38 @@ func TestWorktreeRepository(t *testing.T) {
 	ctx := context.Background()
 	earlier := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
+	t.Run("lists one Project's records of every repository oldest first", func(t *testing.T) {
+		repository := newWorktreeRepository(t)
+		for _, record := range []worktree.Worktree{
+			{ID: "wt-ui", ProjectID: "p1", RepositoryPath: "/w/frontend", RepositoryPlace: "frontend", BranchOrigin: "started", CreatedAt: earlier.Add(time.Hour)},
+			{ID: "wt-api", ProjectID: "p1", RepositoryPath: "/w/backend", RepositoryPlace: "backend", BranchOrigin: "taken_over", CreatedAt: earlier},
+			{ID: "wt-other", ProjectID: "p2", RepositoryPath: "/x", CreatedAt: earlier},
+		} {
+			require.NoError(t, repository.Create(ctx, &record))
+		}
+
+		records, err := repository.ListByProject(ctx, "p1")
+
+		require.NoError(t, err)
+		require.Len(t, records, 2)
+		assert.Equal(t, "wt-api", records[0].ID)
+		assert.Equal(t, "backend", records[0].RepositoryPlace)
+		assert.Equal(t, "taken_over", records[0].BranchOrigin)
+		assert.Equal(t, "wt-ui", records[1].ID)
+	})
+	t.Run("a record made before worktrees knew their Project is adopted", func(t *testing.T) {
+		repository := newWorktreeRepository(t)
+		require.NoError(t, repository.Create(ctx, &worktree.Worktree{ID: "wt-old", RepositoryPath: "/w/shop", Branch: "cajex/a", CreatedAt: earlier}))
+
+		require.NoError(t, repository.UpdateProject(ctx, "wt-old", "p-shop", "."))
+
+		adopted, err := repository.FindByID(ctx, "wt-old")
+		require.NoError(t, err)
+		assert.Equal(t, "p-shop", adopted.ProjectID)
+		assert.Equal(t, ".", adopted.RepositoryPlace)
+		assert.Equal(t, "cajex/a", adopted.Branch, "nothing else changes")
+	})
+
 	t.Run("lists one repository's records oldest first, then by id", func(t *testing.T) {
 		repository := newWorktreeRepository(t)
 		for _, record := range []worktree.Worktree{

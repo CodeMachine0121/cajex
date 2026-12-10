@@ -18,6 +18,7 @@ import (
 
 	healthv1 "github.com/CodeMachine0121/cajex/gen/cajex/health/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
+	"github.com/CodeMachine0121/cajex/internal/daemon"
 )
 
 type lockedBuffer struct {
@@ -199,4 +200,62 @@ func TestStopStages_EveryHookHasItsOwnBudget(t *testing.T) {
 	assert.Greater(t, terminalsLeft, 500*time.Millisecond, "the terminals' budget is not shared with the agents'")
 	assert.Equal(t, []string{"terminals stopped", "agents stopped", "snapshots removed"}, order,
 		"a stage's hooks run side by side and the next stage waits for all of them")
+}
+
+func TestPrepareWorktreeHome(t *testing.T) {
+	t.Run("the default Worktree Home is made owner-only inside the Cajex Home", func(t *testing.T) {
+		home := shortHome(t)
+
+		folder, err := prepareWorktreeHome(daemon.NewHomeDomain(home, "", ""), "", "")
+
+		require.NoError(t, err)
+		resolved, err := filepath.EvalSymlinks(filepath.Join(home, "worktrees"))
+		require.NoError(t, err)
+		assert.Equal(t, resolved, folder)
+		info, err := os.Stat(folder)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	})
+	t.Run("a chosen Worktree Home is created and wins over the environment", func(t *testing.T) {
+		chosen := filepath.Join(shortHome(t), "trees")
+
+		folder, err := prepareWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", ""), chosen, "/elsewhere/trees")
+
+		require.NoError(t, err)
+		assert.DirExists(t, folder)
+		assert.Equal(t, "trees", filepath.Base(folder))
+	})
+	t.Run("a default Worktree Home that cannot be made owner-only is refused", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("the owner of every folder can change it")
+		}
+		home := shortHome(t)
+		require.NoError(t, os.Symlink("/", filepath.Join(home, "worktrees")))
+
+		_, err := prepareWorktreeHome(daemon.NewHomeDomain(home, "", ""), "", "")
+
+		assert.ErrorContains(t, err, "cannot restrict worktree home")
+	})
+	t.Run("a relative Worktree Home is refused", func(t *testing.T) {
+		_, err := prepareWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", ""), "trees", "")
+
+		assert.ErrorContains(t, err, "must be an absolute path")
+	})
+	t.Run("a Worktree Home that cannot be made is refused", func(t *testing.T) {
+		file := filepath.Join(shortHome(t), "file")
+		require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+
+		_, err := prepareWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", ""), filepath.Join(file, "trees"), "")
+
+		assert.ErrorContains(t, err, "cannot create worktree home")
+	})
+}
+
+func TestRunDaemon_RefusesARelativeWorktreeHome(t *testing.T) {
+	var stderr lockedBuffer
+
+	code := runDaemon([]string{"--home", filepath.Join(shortHome(t), "home"), "--database", "file::memory:", "--worktree-home", "relative"}, &stderr)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), "worktree home relative must be an absolute path")
 }

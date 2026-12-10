@@ -37,8 +37,8 @@ type MockWorktreeLister struct {
 	mock.Mock
 }
 
-func (m *MockWorktreeLister) List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error) {
-	args := m.Called(ctx, repositoryPath)
+func (m *MockWorktreeLister) ListByProject(ctx context.Context, projectID string) ([]worktree.WorktreeDto, error) {
+	args := m.Called(ctx, projectID)
 	dtos, _ := args.Get(0).([]worktree.WorktreeDto)
 	return dtos, args.Error(1)
 }
@@ -64,4 +64,10 @@ func (m *MockShellRepository) ListByProject(ctx context.Context, projectID strin
 
 func (m *MockShellRepository) DeleteByProject(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
+}
+
+func (m *MockProjectReader) Repositories(ctx context.Context, reference string) ([]project.ProjectRepositoryDto, error) {
+	args := m.Called(ctx, reference)
+	repositories, _ := args.Get(0).([]project.ProjectRepositoryDto)
+	return repositories, args.Error(1)
 }

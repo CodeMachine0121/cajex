@@ -52,6 +52,28 @@ func TestHomeDomain_DatabaseDsn(t *testing.T) {
 	}
 }
 
+func TestHomeDomain_WorktreeHome(t *testing.T) {
+	tests := []struct {
+		name            string
+		chosen          string
+		environment     string
+		expected        string
+		expectedDefault bool
+	}{
+		{name: "default is the worktrees folder in the Cajex Home", expected: "/h/worktrees", expectedDefault: true},
+		{name: "environment is used when nothing is chosen", environment: "/trees/", expected: "/trees"},
+		{name: "chosen wins over the environment", chosen: "/x/trees", environment: "/y/trees", expected: "/x/trees"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			folder, isDefault := NewHomeDomain("/h", "", "/users/dev").WorktreeHome(tt.chosen, tt.environment)
+
+			assert.Equal(t, tt.expected, folder)
+			assert.Equal(t, tt.expectedDefault, isDefault)
+		})
+	}
+}
+
 func TestGuardrailSettingsDomain(t *testing.T) {
 	tests := []struct {
 		name                                             string

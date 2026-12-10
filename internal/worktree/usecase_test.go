@@ -31,59 +31,149 @@ func noProjects() *MockProjectLister {
 	return projects
 }
 
+// testHome is the Worktree Home of the use cases under test.
+var testHome = NewWorktreeHomeDomain("/trees")
+
+// backendRequest asks for a worktree of the repository "backend" of the Project "workspace".
+func backendRequest(branch, baseBranch string) CreateWorktreeDto {
+	return CreateWorktreeDto{
+		ProjectID: "id-workspace", ProjectName: "workspace", RepositoryPath: "/repo", RepositoryPlace: "backend",
+		OwnerName: "Alice", Branch: branch, BaseBranch: baseBranch,
+	}
+}
+
 func TestWorktreeUseCase_Create(t *testing.T) {
-	addExpected := func(proxy *MockWorktreeProxy, base string) {
-		proxy.On("AddWorktree", mock.Anything, mock.MatchedBy(func(dto AddWorktreeDto) bool {
-			return dto.RepositoryPath == "/repo" && dto.Branch == "cajex/alice" && dto.BaseBranch == base
+	type expectation struct {
+		branch       string
+		origin       string
+		base         string
+		checkoutPath string
+		add          AddWorktreeDto
+	}
+	// upToBranch expects a create of /repo on main that reaches the branch decision.
+	upToBranch := func(proxy *MockWorktreeProxy) {
+		proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
+		proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
+	}
+	stored := func(repository *MockWorktreeRepository, origin string) {
+		repository.On("Create", mock.Anything, mock.MatchedBy(func(record *Worktree) bool {
+			return record.ProjectID == "id-workspace" && record.RepositoryPlace == "backend" && record.BranchOrigin == origin
 		})).Return(nil)
 	}
 	tests := []struct {
 		name          string
 		input         CreateWorktreeDto
 		setup         func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy)
-		expectedBase  string
+		expected      expectation
 		expectedError error
 	}{
 		{
-			name:  "Success: base is the current branch",
-			input: CreateWorktreeDto{RepositoryPath: "/repo/sub", OwnerName: "Alice"},
+			name:  "Success: with no branch named, a branch is made up under cajex/ and started from the current branch",
+			input: backendRequest("", ""),
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				proxy.On("RepositoryRoot", mock.Anything, "/repo/sub").Return("/repo", nil)
-				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
+				upToBranch(proxy)
 				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
-				proxy.On("ReadExcludeList", mock.Anything, "/repo").Return("*.log\n", nil)
-				proxy.On("WriteExcludeList", mock.Anything, "/repo", "*.log\n.worktrees/\n").Return(nil)
-				addExpected(proxy, "main")
-				repository.On("Create", mock.Anything, mock.AnythingOfType("*worktree.Worktree")).Return(nil)
+				proxy.On("PathExists", mock.Anything, "/trees/workspace/backend/cajex/alice").Return(false)
+				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
+				stored(repository, "started")
 			},
-			expectedBase: "main",
+			expected: expectation{branch: "cajex/alice", origin: "started", base: "main", checkoutPath: "/trees/workspace/backend/cajex/alice",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/cajex/alice", Branch: "cajex/alice", Mode: AddWorktreeModeStart, BaseBranch: "main"}},
 		},
 		{
-			name:  "Success: named base and the ignore line is already there",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice", BaseBranch: "develop"},
+			name:  "Success: a branch that does not exist is started from the named base",
+			input: backendRequest("feature/login", "develop"),
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
 				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "develop").Return(true, nil)
-				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
-				proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
-				addExpected(proxy, "develop")
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(false, nil)
+				proxy.On("RemoteBranch", mock.Anything, "/repo", "feature/login").Return("", false, nil)
+				proxy.On("PathExists", mock.Anything, "/trees/workspace/backend/feature/login").Return(false)
+				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
+				stored(repository, "started")
+			},
+			expected: expectation{branch: "feature/login", origin: "started", base: "develop", checkoutPath: "/trees/workspace/backend/feature/login",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeStart, BaseBranch: "develop"}},
+		},
+		{
+			name:  "Success: a branch that exists on this machine is taken over as it is, recording a base",
+			input: backendRequest("feature/login", ""),
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(true, nil)
+				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "feature/login").Return("", false, nil)
+				proxy.On("PathExists", mock.Anything, "/trees/workspace/backend/feature/login").Return(false)
+				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
+				stored(repository, "taken_over")
+			},
+			expected: expectation{branch: "feature/login", origin: "taken_over", base: "main", checkoutPath: "/trees/workspace/backend/feature/login",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeCheckout, BaseBranch: "main"}},
+		},
+		{
+			name:  "Success: a branch only on the shared remote becomes a local branch following it",
+			input: backendRequest("feature/login", ""),
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(false, nil)
+				proxy.On("RemoteBranch", mock.Anything, "/repo", "feature/login").Return("origin/feature/login", true, nil)
+				proxy.On("PathExists", mock.Anything, "/trees/workspace/backend/feature/login").Return(false)
+				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
+				stored(repository, "taken_over")
+			},
+			expected: expectation{branch: "feature/login", origin: "taken_over", base: "main", checkoutPath: "/trees/workspace/backend/feature/login",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeTrack, BaseBranch: "main", RemoteRef: "origin/feature/login"}},
+		},
+		{
+			name:  "Success: the repository at the Project Folder adds nothing to the path",
+			input: CreateWorktreeDto{ProjectID: "id-workspace", ProjectName: "shop", RepositoryPath: "/repo", RepositoryPlace: ".", OwnerName: "Alice", Branch: "fix-2"},
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "fix-2").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "fix-2").Return(false, nil)
+				proxy.On("RemoteBranch", mock.Anything, "/repo", "fix-2").Return("", false, nil)
+				proxy.On("PathExists", mock.Anything, "/trees/shop/fix-2").Return(false)
+				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				repository.On("Create", mock.Anything, mock.Anything).Return(nil)
 			},
-			expectedBase: "develop",
+			expected: expectation{branch: "fix-2", origin: "started", base: "main", checkoutPath: "/trees/shop/fix-2",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/shop/fix-2", Branch: "fix-2", Mode: AddWorktreeModeStart, BaseBranch: "main"}},
 		},
-		{name: "Fail: relative repository path", input: CreateWorktreeDto{RepositoryPath: "repo", OwnerName: "Alice"}, setup: func(*MockWorktreeRepository, *MockWorktreeProxy) {}, expectedError: ErrRepositoryPathNotAbsolute},
-		{name: "Fail: unusable owner name before any git call", input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "!!"}, setup: func(*MockWorktreeRepository, *MockWorktreeProxy) {}, expectedError: ErrOwnerNameNotUsable},
+		{name: "Fail: relative repository path", input: CreateWorktreeDto{ProjectID: "p", ProjectName: "w", RepositoryPath: "repo", OwnerName: "Alice"}, setup: func(*MockWorktreeRepository, *MockWorktreeProxy) {}, expectedError: ErrRepositoryPathNotAbsolute},
+		{name: "Fail: no Project", input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"}, setup: func(*MockWorktreeRepository, *MockWorktreeProxy) {}, expectedError: ErrNotInProject},
+		{name: "Fail: unusable owner name before any git call", input: CreateWorktreeDto{ProjectID: "p", ProjectName: "w", RepositoryPath: "/repo", OwnerName: "!!"}, setup: func(*MockWorktreeRepository, *MockWorktreeProxy) {}, expectedError: ErrOwnerNameNotUsable},
 		{
-			name:  "Fail: not a repository",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: a branch name git refuses, before anything is created", input: backendRequest("feature..login", ""),
+			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "feature..login").Return(false, nil)
+			},
+			expectedError: ErrBranchNameInvalid,
+		},
+		{
+			name: "Fail: the branch name check breaks", input: backendRequest("feature/login", ""),
+			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(false, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: a branch that would climb out of the Worktree Home", input: CreateWorktreeDto{ProjectID: "p", ProjectName: "workspace", RepositoryPath: "/repo", RepositoryPlace: "..", OwnerName: "Alice", Branch: "x"},
+			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "x").Return(true, nil)
+			},
+			expectedError: ErrBranchNameInvalid,
+		},
+		{
+			name: "Fail: not a repository", input: backendRequest("", ""),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("", ErrNotARepository)
 			},
 			expectedError: ErrNotARepository,
 		},
 		{
-			name:  "Fail: no current branch",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: no current branch", input: backendRequest("", ""),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
 				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("", ErrNoCurrentBranch)
@@ -91,8 +181,7 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 			expectedError: ErrNoCurrentBranch,
 		},
 		{
-			name:  "Fail: unknown base branch",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice", BaseBranch: "nope"},
+			name: "Fail: unknown base branch", input: backendRequest("", "nope"),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "nope").Return(false, nil)
@@ -100,8 +189,7 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 			expectedError: ErrBaseBranchNotFound,
 		},
 		{
-			name:  "Fail: base branch lookup breaks",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice", BaseBranch: "develop"},
+			name: "Fail: base branch lookup breaks", input: backendRequest("", "develop"),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "develop").Return(false, errBoom)
@@ -109,72 +197,103 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 			expectedError: errBoom,
 		},
 		{
-			name:  "Fail: worktree branch already exists",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: the made-up branch already exists", input: backendRequest("", ""),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
-				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
+				upToBranch(proxy)
 				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(true, nil)
 			},
 			expectedError: ErrWorktreeBranchExists,
 		},
 		{
-			name:  "Fail: branch lookup breaks",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: made-up branch lookup breaks", input: backendRequest("", ""),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
-				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
+				upToBranch(proxy)
 				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, errBoom)
 			},
 			expectedError: errBoom,
 		},
 		{
-			name:  "Fail: exclude list cannot be read",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: a branch in use elsewhere is refused, naming where", input: backendRequest("feature/login", ""),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
-				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
-				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
-				proxy.On("ReadExcludeList", mock.Anything, "/repo").Return("", errBoom)
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(true, nil)
+				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "feature/login").Return("/home/workspace/backend", true, nil)
+			},
+			expectedError: ErrBranchInUse,
+		},
+		{
+			name: "Fail: the named branch lookup breaks", input: backendRequest("feature/login", ""),
+			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(false, errBoom)
 			},
 			expectedError: errBoom,
 		},
 		{
-			name:  "Fail: exclude list cannot be written",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: where the branch is checked out cannot be read", input: backendRequest("feature/login", ""),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
-				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
-				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
-				proxy.On("ReadExcludeList", mock.Anything, "/repo").Return("", nil)
-				proxy.On("WriteExcludeList", mock.Anything, "/repo", ".worktrees/\n").Return(errBoom)
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(true, nil)
+				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "feature/login").Return("", false, errBoom)
 			},
 			expectedError: errBoom,
 		},
 		{
-			name:  "Fail: git cannot add the worktree",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: the remote branch lookup breaks", input: backendRequest("feature/login", ""),
 			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
-				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(false, nil)
+				proxy.On("RemoteBranch", mock.Anything, "/repo", "feature/login").Return("", false, errBoom)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: the worktree's folder already exists", input: backendRequest("", ""),
+			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				upToBranch(proxy)
 				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
-				proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
+				proxy.On("PathExists", mock.Anything, "/trees/workspace/backend/cajex/alice").Return(true)
+			},
+			expectedError: ErrWorktreeFolderExists,
+		},
+		{
+			name: "Fail: git cannot add the worktree", input: backendRequest("", ""),
+			setup: func(_ *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
+				proxy.On("PathExists", mock.Anything, mock.Anything).Return(false)
 				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(errBoom)
 			},
 			expectedError: errBoom,
 		},
 		{
-			name:  "Fail: record cannot be stored, worktree and branch are rolled back",
-			input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"},
+			name: "Fail: record cannot be stored, a started branch is rolled back with its worktree", input: backendRequest("", ""),
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
-				proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
+				upToBranch(proxy)
 				proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
-				proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
-				addExpected(proxy, "main")
+				proxy.On("PathExists", mock.Anything, mock.Anything).Return(false)
+				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				repository.On("Create", mock.Anything, mock.Anything).Return(errBoom)
-				proxy.On("RemoveWorktree", mock.Anything, "/repo", mock.Anything).Return(nil)
+				proxy.On("RemoveWorktree", mock.Anything, "/repo", "/trees/workspace/backend/cajex/alice").Return(nil)
 				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
+			},
+			expectedError: errBoom,
+		},
+		{
+			name: "Fail: record cannot be stored, a taken-over branch is kept", input: backendRequest("feature/login", ""),
+			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
+				proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+				upToBranch(proxy)
+				proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(true, nil)
+				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "feature/login").Return("", false, nil)
+				proxy.On("PathExists", mock.Anything, mock.Anything).Return(false)
+				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
+				repository.On("Create", mock.Anything, mock.Anything).Return(errBoom)
+				proxy.On("RemoveWorktree", mock.Anything, "/repo", "/trees/workspace/backend/feature/login").Return(nil)
 			},
 			expectedError: errBoom,
 		},
@@ -183,22 +302,125 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.setup(repository, proxy)
-			useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects())
+			useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome)
 
 			dto, err := useCase.Create(context.Background(), tt.input)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
+				proxy.AssertNotCalled(t, "DeleteBranch", mock.Anything, mock.Anything, "feature/login")
 			} else {
 				require.NoError(t, err)
 				assert.Regexp(t, `^wt-[0-9a-f]{8}$`, dto.WorktreeID)
 				assert.Equal(t, "/repo", dto.RepositoryPath)
-				assert.Equal(t, "cajex/alice", dto.Branch)
-				assert.Equal(t, tt.expectedBase, dto.BaseBranch)
-				assert.Equal(t, "/repo/.worktrees/"+dto.WorktreeID, dto.CheckoutPath)
+				assert.Equal(t, tt.input.RepositoryPlace, dto.RepositoryPlace)
+				assert.Equal(t, "id-workspace", dto.ProjectID)
+				assert.Equal(t, tt.expected.branch, dto.Branch)
+				assert.Equal(t, tt.expected.origin, dto.BranchOrigin)
+				assert.Equal(t, tt.expected.base, dto.BaseBranch)
+				assert.Equal(t, tt.expected.checkoutPath, dto.CheckoutPath)
+				proxy.AssertCalled(t, "AddWorktree", mock.Anything, tt.expected.add)
 			}
 			repository.AssertExpectations(t)
 			proxy.AssertExpectations(t)
+		})
+	}
+
+	t.Run("a branch in use names where it is in use", func(t *testing.T) {
+		repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+		proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+		upToBranch(proxy)
+		proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(true, nil)
+		proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "feature/login").Return("/home/workspace/backend", true, nil)
+
+		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).Create(context.Background(), backendRequest("feature/login", ""))
+
+		assert.ErrorContains(t, err, "feature/login is in use in /home/workspace/backend")
+	})
+}
+
+func TestWorktreeUseCase_ListByProject(t *testing.T) {
+	t.Run("lists the Project's worktrees with their repository", func(t *testing.T) {
+		repository := new(MockWorktreeRepository)
+		repository.On("ListByProject", mock.Anything, "id-workspace").Return([]Worktree{
+			{ID: "wt-1", ProjectID: "id-workspace", RepositoryPath: "/w/backend", RepositoryPlace: "backend", Branch: "feature/login", BranchOrigin: "taken_over"},
+			{ID: "wt-2", ProjectID: "id-workspace", RepositoryPath: "/w/frontend", RepositoryPlace: "frontend", Branch: "cajex/ui"},
+		}, nil)
+
+		dtos, err := NewWorktreeUseCase(repository, new(MockWorktreeProxy), nobodyWorking(), noProjects(), testHome).ListByProject(context.Background(), "id-workspace")
+
+		require.NoError(t, err)
+		require.Len(t, dtos, 2)
+		assert.Equal(t, "backend", dtos[0].RepositoryPlace)
+		assert.Equal(t, "taken_over", dtos[0].BranchOrigin)
+		assert.Equal(t, "frontend", dtos[1].RepositoryPlace)
+		assert.Equal(t, "started", dtos[1].BranchOrigin, "a record made before origins were kept reads as started")
+	})
+	t.Run("a failing store passes through", func(t *testing.T) {
+		repository := new(MockWorktreeRepository)
+		repository.On("ListByProject", mock.Anything, "id-workspace").Return(nil, errBoom)
+
+		_, err := NewWorktreeUseCase(repository, new(MockWorktreeProxy), nobodyWorking(), noProjects(), testHome).ListByProject(context.Background(), "id-workspace")
+
+		assert.ErrorIs(t, err, errBoom)
+	})
+}
+
+func TestWorktreeUseCase_AdoptLegacy(t *testing.T) {
+	shop := project.ProjectDto{ProjectID: "id-shop", Name: "shop", RootPath: "/w/shop"}
+	tests := []struct {
+		name    string
+		records []Worktree
+		setup   func(repository *MockWorktreeRepository, projects *MockProjectLister)
+	}{
+		{
+			name: "a record with no Project gets the Project whose folder is its repository, at place .",
+			records: []Worktree{
+				{ID: "wt-old", RepositoryPath: "/w/shop"},
+				{ID: "wt-new", ProjectID: "id-workspace", RepositoryPath: "/w/backend"},
+				{ID: "wt-orphan", RepositoryPath: "/elsewhere"},
+			},
+			setup: func(repository *MockWorktreeRepository, projects *MockProjectLister) {
+				projects.On("List", mock.Anything).Return([]project.ProjectDto{shop}, nil)
+				repository.On("UpdateProject", mock.Anything, "wt-old", "id-shop", ".").Return(nil).Once()
+			},
+		},
+		{
+			name: "nothing to adopt asks for no Project", records: []Worktree{{ID: "wt-new", ProjectID: "id-workspace"}},
+			setup: func(*MockWorktreeRepository, *MockProjectLister) {},
+		},
+		{
+			name: "a failing listing of records adopts nothing",
+			setup: func(repository *MockWorktreeRepository, _ *MockProjectLister) {
+				repository.ExpectedCalls = nil
+				repository.On("ListAll", mock.Anything).Return(nil, errBoom)
+			},
+		},
+		{
+			name: "a failing listing of Projects adopts nothing", records: []Worktree{{ID: "wt-old", RepositoryPath: "/w/shop"}},
+			setup: func(_ *MockWorktreeRepository, projects *MockProjectLister) {
+				projects.On("List", mock.Anything).Return(nil, errBoom)
+			},
+		},
+		{
+			name: "a failing update does not stop the next record", records: []Worktree{{ID: "wt-old", RepositoryPath: "/w/shop"}, {ID: "wt-older", RepositoryPath: "/w/shop"}},
+			setup: func(repository *MockWorktreeRepository, projects *MockProjectLister) {
+				projects.On("List", mock.Anything).Return([]project.ProjectDto{shop}, nil)
+				repository.On("UpdateProject", mock.Anything, "wt-old", "id-shop", ".").Return(errBoom)
+				repository.On("UpdateProject", mock.Anything, "wt-older", "id-shop", ".").Return(nil).Once()
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository, projects := new(MockWorktreeRepository), new(MockProjectLister)
+			repository.On("ListAll", mock.Anything).Return(tt.records, nil)
+			tt.setup(repository, projects)
+
+			NewWorktreeUseCase(repository, new(MockWorktreeProxy), nobodyWorking(), projects, testHome).AdoptLegacy(context.Background())
+
+			repository.AssertExpectations(t)
+			projects.AssertExpectations(t)
 		})
 	}
 }
@@ -217,7 +439,7 @@ func TestWorktreeUseCase_Get(t *testing.T) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 				proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil)
 			},
-			expected: WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"},
+			expected: WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BranchOrigin: "started", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"},
 		},
 		{
 			name: "Success: a deleted base branch is replaced by the default branch",
@@ -228,7 +450,7 @@ func TestWorktreeUseCase_Get(t *testing.T) {
 				proxy.On("DefaultBranch", mock.Anything, "/repo").Return("trunk", nil)
 				repository.On("UpdateBaseBranch", mock.Anything, "wt-1", "trunk").Return(nil)
 			},
-			expected: WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BaseBranch: "trunk", CheckoutPath: "/repo/.worktrees/wt-1"},
+			expected: WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", OwnerName: "alice", Branch: "cajex/alice", BranchOrigin: "started", BaseBranch: "trunk", CheckoutPath: "/repo/.worktrees/wt-1"},
 		},
 		{
 			name: "Fail: unknown identifier",
@@ -250,7 +472,7 @@ func TestWorktreeUseCase_Get(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.setup(repository, proxy)
-			useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects())
+			useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome)
 
 			dto, err := useCase.Get(context.Background(), "wt-1")
 
@@ -312,7 +534,7 @@ func TestWorktreeUseCase_List(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.setup(repository, proxy)
 
-			dtos, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).List(context.Background(), tt.input)
+			dtos, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).List(context.Background(), tt.input)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -483,7 +705,7 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 			if tt.expectedError == nil {
 				listener.On("WorktreeRemoved", mock.Anything, "wt-1").Once()
 			}
-			useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects())
+			useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome)
 			useCase.AddRemovalListener(listener)
 
 			err := useCase.Remove(context.Background(), RemoveWorktreeDto{WorktreeID: "wt-1", Force: tt.force})
@@ -557,7 +779,7 @@ func TestWorktreeUseCase_RefusesAWorktreeInUse(t *testing.T) {
 			repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 			agents.On("NamesWorkingIn", mock.Anything, record.CheckoutPath).Return(tt.names, tt.namesError)
 
-			err := tt.act(NewWorktreeUseCase(repository, proxy, agents, noProjects()))
+			err := tt.act(NewWorktreeUseCase(repository, proxy, agents, noProjects(), testHome))
 
 			assert.ErrorIs(t, err, tt.expectedError)
 			assert.EqualError(t, err, tt.expectedMessage)
@@ -587,7 +809,7 @@ func TestWorktreeUseCase_RefusesAWorktreeInUse(t *testing.T) {
 		proxy.On("CommitTree", mock.Anything, mock.Anything).Return("new", nil)
 		proxy.On("UpdateBranch", mock.Anything, "/repo", "main", "new", "tip").Return(nil)
 
-		result, err := NewWorktreeUseCase(repository, proxy, agents, noProjects()).Merge(context.Background(), MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"})
+		result, err := NewWorktreeUseCase(repository, proxy, agents, noProjects(), testHome).Merge(context.Background(), MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"})
 
 		require.NoError(t, err)
 		assert.Equal(t, MergeOutcomeMerged, result.Outcome)
@@ -601,7 +823,7 @@ func expectCreateUpToAdd(proxy *MockWorktreeProxy) {
 	proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
 	proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
 	proxy.On("BranchExists", mock.Anything, "/repo", mock.Anything).Return(false, nil)
-	proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
+	proxy.On("PathExists", mock.Anything, mock.Anything).Return(false)
 }
 
 func TestWorktreeUseCase_Create_ClientCancellationAfterAdd(t *testing.T) {
@@ -627,7 +849,7 @@ func TestWorktreeUseCase_Create_ClientCancellationAfterAdd(t *testing.T) {
 				proxy.On("DeleteBranch", stillLive, "/repo", "cajex/alice").Return(nil)
 			}
 
-			_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).Create(ctx, CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"})
+			_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).Create(ctx, backendRequest("", ""))
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -647,23 +869,25 @@ func TestWorktreeUseCase_Create_SerializesPerRepository(t *testing.T) {
 	proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
 	proxy.On("CurrentBranch", mock.Anything, "/repo").Run(func(mock.Arguments) { reachedBranchLookups.Add(1) }).Return("main", nil)
 	proxy.On("BranchExists", mock.Anything, "/repo", mock.Anything).Return(false, nil)
-	proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
+	proxy.On("PathExists", mock.Anything, mock.Anything).Return(false)
 	proxy.On("AddWorktree", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
 		close(addStarted)
 		<-releaseAdd
 	}).Return(nil).Once()
 	proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil).Once()
 	repository.On("Create", mock.Anything, mock.Anything).Return(nil)
-	useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects())
+	useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome)
 	results := make(chan error, 2)
 
 	go func() {
-		_, err := useCase.Create(context.Background(), CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"})
+		_, err := useCase.Create(context.Background(), backendRequest("", ""))
 		results <- err
 	}()
 	<-addStarted
 	go func() {
-		_, err := useCase.Create(context.Background(), CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Bob"})
+		_, err := useCase.Create(context.Background(), CreateWorktreeDto{
+			ProjectID: "id-workspace", ProjectName: "workspace", RepositoryPath: "/repo", RepositoryPlace: "backend", OwnerName: "Bob",
+		})
 		results <- err
 	}()
 
@@ -691,11 +915,31 @@ func TestWorktreeUseCase_Remove_ListenersOutliveTheCaller(t *testing.T) {
 		cancel() // the caller goes away while the listener works
 		assert.NoError(t, args.Get(0).(context.Context).Err(), "the listener's context is not the caller's")
 	}).Once()
-	useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects())
+	useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome)
 	useCase.AddRemovalListener(listener)
 
 	err := useCase.Remove(ctx, RemoveWorktreeDto{WorktreeID: "wt-1", Force: true})
 
 	require.NoError(t, err)
 	listener.AssertExpectations(t)
+}
+
+func TestWorktreeUseCase_Remove_KeepsATakenOverBranch(t *testing.T) {
+	record := &Worktree{
+		ID: "wt-1", ProjectID: "p1", RepositoryPath: "/repo", RepositoryPlace: "backend", Branch: "feature/login", BranchOrigin: "taken_over",
+		BaseBranch: "develop", CheckoutPath: "/trees/workspace/backend/feature/login",
+	}
+	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+	proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
+	proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
+	proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
+	repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)
+	repository.On("Delete", mock.Anything, "wt-1").Return(nil)
+
+	err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).Remove(context.Background(), RemoveWorktreeDto{WorktreeID: "wt-1"})
+
+	require.NoError(t, err)
+	proxy.AssertNotCalled(t, "DeleteBranch", mock.Anything, mock.Anything, mock.Anything)
+	repository.AssertExpectations(t)
 }

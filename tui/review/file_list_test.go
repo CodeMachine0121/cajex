@@ -227,6 +227,37 @@ func TestWorktreePickerDomain(t *testing.T) {
 		selected, _ := picker.Selected()
 		assert.Equal(t, "w3", selected.WorktreeID)
 	})
+	t.Run("The Worktree Picker groups worktrees by repository", func(t *testing.T) {
+		picker := NewWorktreePickerDomain()
+
+		picker.Apply([]window.WorktreeDto{
+			{WorktreeID: "w-ui", OwnerName: "ui-dev", Branch: "feature/login", RepositoryPlace: "frontend"},
+			{WorktreeID: "w-api", OwnerName: "api-dev", Branch: "feature/login", RepositoryPlace: "backend"},
+			{WorktreeID: "w-db", OwnerName: "db-dev", Branch: "fix-1", RepositoryPlace: "backend"},
+		}, nil)
+
+		owners, headings := []string{}, []string{}
+		for index, row := range picker.Rows() {
+			owners = append(owners, row.Owner)
+			if heading, shown := picker.HeadingBefore(index); shown {
+				headings = append(headings, heading)
+			}
+		}
+		assert.Equal(t, []string{"api-dev", "db-dev", "ui-dev"}, owners)
+		assert.Equal(t, []string{"backend", "frontend"}, headings)
+		selected, _ := picker.Selected()
+		assert.Equal(t, "w-api", selected.WorktreeID, "the selection follows the grouped order")
+	})
+	t.Run("Worktrees of the repository at the Project Folder itself need no heading", func(t *testing.T) {
+		picker := NewWorktreePickerDomain()
+
+		picker.Apply([]window.WorktreeDto{{WorktreeID: "w1", RepositoryPlace: "."}, {WorktreeID: "w2", RepositoryPlace: "."}}, nil)
+
+		_, shown := picker.HeadingBefore(0)
+		assert.False(t, shown)
+		_, outside := picker.HeadingBefore(5)
+		assert.False(t, outside)
+	})
 	t.Run("A picker without Worktrees selects nothing", func(t *testing.T) {
 		picker := NewWorktreePickerDomain()
 		picker.Apply(nil, nil)

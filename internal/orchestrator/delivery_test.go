@@ -130,15 +130,22 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
-		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{Branch: "cajex/h1"}, nil)
-		fixture.worktrees.On("Create", mock.Anything, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Tester", BaseBranch: "cajex/h1"}).
+		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{WorktreeID: "wt-h", Branch: "cajex/h1"}, nil)
+		fixture.worktrees.On("Get", mock.Anything, "wt-h").Return(worktree.WorktreeDto{WorktreeID: "wt-h", RepositoryPath: "/repo", RepositoryPlace: ".", Branch: "cajex/h1"}, nil)
+		fixture.projects.On("Locate", mock.Anything, project.LocatePlaceDto{ProjectID: "p1", Place: "src"}).
+			Return(project.ProjectPlaceDto{ProjectID: "p1", ProjectName: "shop", RepositoryFolder: "/repo", RepositoryPlace: ".", SubFolder: "src"}, nil)
+		fixture.worktrees.On("Create", mock.Anything, worktree.CreateWorktreeDto{
+			ProjectID: "p1", ProjectName: "shop", RepositoryPath: "/repo", RepositoryPlace: ".", OwnerName: "Tester", Branch: "feature/tests", BaseBranch: "cajex/h1",
+		}).
 			Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/tester", BaseBranch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
 		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
-			return dto.ProjectID == "p1" && dto.ParentAgentID == "h1" && dto.SpawnDepth == 2 && dto.Command == "claude"
+			return dto.ProjectID == "p1" && dto.ParentAgentID == "h1" && dto.SpawnDepth == 2 && dto.Command == "claude" && dto.WorkingDirectory == "/repo/.worktrees/wt-2/src"
 		})).Return(agent.AgentDto{ID: "a2", Name: "Tester", Role: "tester", Status: agent.AgentStatusRunning, ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2", CreatedAt: created}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 
-		response, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{Name: "Tester", Role: "tester", TaskPrompt: "write tests"}))
+		response, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{
+			Name: "Tester", Role: "tester", TaskPrompt: "write tests", Place: "src", Branch: "feature/tests",
+		}))
 
 		require.NoError(t, err)
 		spawned := response.Msg.GetAgent()
@@ -166,6 +173,8 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1"}, {ID: "h1", Name: "H1", ParentAgentID: "r1", SpawnDepth: 1}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+		fixture.projects.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{RepositoryPlace: "backend"}, nil)
 
 		response, err := fixture.client.ListAgents(ctx, authorized(fixture, &orchestratorv1.ListAgentsRequest{}))
 
@@ -173,6 +182,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		require.Len(t, response.Msg.GetAgents(), 2)
 		assert.Equal(t, "r1", response.Msg.GetAgents()[0].GetAgentId())
 		assert.Equal(t, "r1", response.Msg.GetAgents()[1].GetParentAgentId())
+		assert.Equal(t, "backend", response.Msg.GetAgents()[0].GetRepository())
 	})
 	t.Run("send", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

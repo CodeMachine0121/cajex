@@ -76,11 +76,18 @@ type Worktree struct {
 	// Repository top folder as git reports it (symlinks resolved).
 	RepositoryPath string `protobuf:"bytes,2,opt,name=repository_path,json=repositoryPath,proto3" json:"repository_path,omitempty"`
 	OwnerName      string `protobuf:"bytes,3,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
-	// "cajex/<slug>"
+	// The branch the worktree works on: one Cajex made up ("cajex/<slug>"), one it started, or one it took over.
 	Branch     string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
 	BaseBranch string `protobuf:"bytes,5,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
-	// "<repository_path>/.worktrees/<worktree_id>"
-	CheckoutPath  string `protobuf:"bytes,6,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
+	// "<worktree home>/<project>/<repository place>/<branch>"; worktrees cut before the Worktree Home existed keep
+	// "<repository_path>/.worktrees/<worktree_id>".
+	CheckoutPath string `protobuf:"bytes,6,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
+	// The Project the worktree belongs to.
+	ProjectId string `protobuf:"bytes,7,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The repository's place inside the Project Folder ("." for the Project Folder itself).
+	RepositoryPlace string `protobuf:"bytes,8,opt,name=repository_place,json=repositoryPlace,proto3" json:"repository_place,omitempty"`
+	// "started" (Cajex started the branch and may delete it) or "taken_over" (never deleted by Cajex).
+	BranchOrigin  string `protobuf:"bytes,9,opt,name=branch_origin,json=branchOrigin,proto3" json:"branch_origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,13 +164,37 @@ func (x *Worktree) GetCheckoutPath() string {
 	return ""
 }
 
+func (x *Worktree) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *Worktree) GetRepositoryPlace() string {
+	if x != nil {
+		return x.RepositoryPlace
+	}
+	return ""
+}
+
+func (x *Worktree) GetBranchOrigin() string {
+	if x != nil {
+		return x.BranchOrigin
+	}
+	return ""
+}
+
 type CreateWorktreeRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	RepositoryPath string                 `protobuf:"bytes,1,opt,name=repository_path,json=repositoryPath,proto3" json:"repository_path,omitempty"`
-	OwnerName      string                 `protobuf:"bytes,2,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
-	BaseBranch     string                 `protobuf:"bytes,3,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Any folder inside a Project: the worktree is of the repository that holds it.
+	RepositoryPath string `protobuf:"bytes,1,opt,name=repository_path,json=repositoryPath,proto3" json:"repository_path,omitempty"`
+	OwnerName      string `protobuf:"bytes,2,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
+	BaseBranch     string `protobuf:"bytes,3,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	// The branch to work on: started when it does not exist, taken over when it does; empty makes up "cajex/<slug>".
+	Branch        string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateWorktreeRequest) Reset() {
@@ -217,6 +248,13 @@ func (x *CreateWorktreeRequest) GetBaseBranch() string {
 	return ""
 }
 
+func (x *CreateWorktreeRequest) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
 type CreateWorktreeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Worktree      *Worktree              `protobuf:"bytes,1,opt,name=worktree,proto3" json:"worktree,omitempty"`
@@ -262,10 +300,13 @@ func (x *CreateWorktreeResponse) GetWorktree() *Worktree {
 }
 
 type ListWorktreesRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	RepositoryPath string                 `protobuf:"bytes,1,opt,name=repository_path,json=repositoryPath,proto3" json:"repository_path,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The worktrees of the repository that holds this folder (when project is empty).
+	RepositoryPath string `protobuf:"bytes,1,opt,name=repository_path,json=repositoryPath,proto3" json:"repository_path,omitempty"`
+	// The worktrees of every repository of the Project (identifier or name); preferred over repository_path.
+	Project       string `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListWorktreesRequest) Reset() {
@@ -301,6 +342,13 @@ func (*ListWorktreesRequest) Descriptor() ([]byte, []int) {
 func (x *ListWorktreesRequest) GetRepositoryPath() string {
 	if x != nil {
 		return x.RepositoryPath
+	}
+	return ""
+}
+
+func (x *ListWorktreesRequest) GetProject() string {
+	if x != nil {
+		return x.Project
 	}
 	return ""
 }
@@ -738,7 +786,7 @@ var File_cajex_worktree_v1_worktree_proto protoreflect.FileDescriptor
 
 const file_cajex_worktree_v1_worktree_proto_rawDesc = "" +
 	"\n" +
-	" cajex/worktree/v1/worktree.proto\x12\x11cajex.worktree.v1\"\xd1\x01\n" +
+	" cajex/worktree/v1/worktree.proto\x12\x11cajex.worktree.v1\"\xc0\x02\n" +
 	"\bWorktree\x12\x1f\n" +
 	"\vworktree_id\x18\x01 \x01(\tR\n" +
 	"worktreeId\x12'\n" +
@@ -748,17 +796,23 @@ const file_cajex_worktree_v1_worktree_proto_rawDesc = "" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12\x1f\n" +
 	"\vbase_branch\x18\x05 \x01(\tR\n" +
 	"baseBranch\x12#\n" +
-	"\rcheckout_path\x18\x06 \x01(\tR\fcheckoutPath\"\x80\x01\n" +
+	"\rcheckout_path\x18\x06 \x01(\tR\fcheckoutPath\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\a \x01(\tR\tprojectId\x12)\n" +
+	"\x10repository_place\x18\b \x01(\tR\x0frepositoryPlace\x12#\n" +
+	"\rbranch_origin\x18\t \x01(\tR\fbranchOrigin\"\x98\x01\n" +
 	"\x15CreateWorktreeRequest\x12'\n" +
 	"\x0frepository_path\x18\x01 \x01(\tR\x0erepositoryPath\x12\x1d\n" +
 	"\n" +
 	"owner_name\x18\x02 \x01(\tR\townerName\x12\x1f\n" +
 	"\vbase_branch\x18\x03 \x01(\tR\n" +
-	"baseBranch\"Q\n" +
+	"baseBranch\x12\x16\n" +
+	"\x06branch\x18\x04 \x01(\tR\x06branch\"Q\n" +
 	"\x16CreateWorktreeResponse\x127\n" +
-	"\bworktree\x18\x01 \x01(\v2\x1b.cajex.worktree.v1.WorktreeR\bworktree\"?\n" +
+	"\bworktree\x18\x01 \x01(\v2\x1b.cajex.worktree.v1.WorktreeR\bworktree\"Y\n" +
 	"\x14ListWorktreesRequest\x12'\n" +
-	"\x0frepository_path\x18\x01 \x01(\tR\x0erepositoryPath\"R\n" +
+	"\x0frepository_path\x18\x01 \x01(\tR\x0erepositoryPath\x12\x18\n" +
+	"\aproject\x18\x02 \x01(\tR\aproject\"R\n" +
 	"\x15ListWorktreesResponse\x129\n" +
 	"\tworktrees\x18\x01 \x03(\v2\x1b.cajex.worktree.v1.WorktreeR\tworktrees\"N\n" +
 	"\x15RemoveWorktreeRequest\x12\x1f\n" +

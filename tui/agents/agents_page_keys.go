@@ -161,6 +161,9 @@ func (p *AgentsPage) review() tea.Cmd {
 	}
 	worktree, hasWorktree := p.window.WorktreeOf(agent)
 	if !hasWorktree {
+		if _, inRepository := p.window.RepositoryOf(agent.WorkingDirectory); !inRepository {
+			return page.StatusCmd(window.ErrNoRepository.Error(), page.LevelWarning)
+		}
 		return page.StatusCmd(agent.DisplayName()+" has no worktree to review", page.LevelWarning)
 	}
 	target := page.TargetVo{WorktreeID: worktree.WorktreeID, AgentID: agent.AgentID}

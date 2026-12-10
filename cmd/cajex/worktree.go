@@ -21,7 +21,9 @@ import (
 
 const worktreeUsage = `usage: cajex worktree <create|list|remove|merge|diff> [flags]
 
-  create <repository> <owner-name> [--base <branch>]   cut a new worktree
+  create <folder> <owner-name> [--branch <branch>] [--base <branch>]
+                                                       cut a worktree of the repository holding <folder> (inside a
+                                                       project): --branch starts or takes over that branch
   list <repository>                                    list the repository's worktrees
   remove <worktree-id> [--force]                       remove a worktree
   merge <worktree-id> [--message <text>] [--remove]    merge a worktree into its base branch as one change
@@ -95,13 +97,14 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 	}
 	flags := flag.NewFlagSet("cajex worktree "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
-	var baseBranch *string
+	var baseBranch, branch *string
 	var force, removeAfterMerge *bool
 	var mergeMessage *string
 	var wantedPositionals int
 	switch subCommand {
 	case "create":
 		baseBranch = flags.String("base", "", "base branch (default: the repository's current branch)")
+		branch = flags.String("branch", "", "branch to work on: started when missing, taken over when it exists (default: cajex/<owner>)")
 		wantedPositionals = 2
 	case "list":
 		wantedPositionals = 1
@@ -138,7 +141,7 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		response, err := client.CreateWorktree(ctx, connect.NewRequest(&worktreev1.CreateWorktreeRequest{
-			RepositoryPath: repositoryPath, OwnerName: positionals[1], BaseBranch: *baseBranch,
+			RepositoryPath: repositoryPath, OwnerName: positionals[1], BaseBranch: *baseBranch, Branch: *branch,
 		}))
 		callErr = err
 		if err == nil {

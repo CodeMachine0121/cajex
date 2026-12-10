@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"errors"
+	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -38,6 +40,22 @@ type DaemonProxy struct {
 	messages  orchestratorv1connect.MessageServiceClient
 	changes   changev1connect.ChangeServiceClient
 	shells    shellv1connect.ShellServiceClient
+
+	// repositories is the last search for one project's repositories; it is repeated only after repositoriesLifetime
+	// or for another project, so a refresh never waits on a search it did a moment ago.
+	repositoriesMutex sync.Mutex
+	repositories      repositoriesMemoVo
+	clock             func() time.Time
+}
+
+// repositoriesLifetime is how long a project's repositories are shown before they are searched for again.
+const repositoriesLifetime = 30 * time.Second
+
+// repositoriesMemoVo is one project's repositories and when they were found.
+type repositoriesMemoVo struct {
+	projectID    string
+	foundAt      time.Time
+	repositories []window.RepositoryDto
 }
 
 // NewDaemonProxy builds the proxy over one HTTP client (h2c over the Daemon's socket).
@@ -49,10 +67,11 @@ func NewDaemonProxy(httpClient connect.HTTPClient, baseURL string) *DaemonProxy 
 		messages:  orchestratorv1connect.NewMessageServiceClient(httpClient, baseURL),
 		changes:   changev1connect.NewChangeServiceClient(httpClient, baseURL),
 		shells:    shellv1connect.NewShellServiceClient(httpClient, baseURL),
+		clock:     time.Now,
 	}
 }
 
-func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (window.WindowSnapshotDto, error) {
+func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.WindowSnapshotDto, error) {
 	listedProjects, err := p.projects.ListProjects(ctx, connect.NewRequest(&projectv1.ListProjectsRequest{}))
 	if err != nil {
 		return window.WindowSnapshotDto{}, rpcerror.FromClient(err)
@@ -67,7 +86,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (wind
 		return window.WindowSnapshotDto{}, rpcerror.FromClient(err)
 	}
 
-	snapshot := window.WindowSnapshotDto{RepositoryPath: repositoryPath, FrozenProjectIDs: listedAgents.Msg.GetFrozenProjectIds()}
+	snapshot := window.WindowSnapshotDto{ProjectID: projectID, FrozenProjectIDs: listedAgents.Msg.GetFrozenProjectIds()}
 	for _, warning := range listedWarnings.Msg.GetWarnings() {
 		snapshot.Warnings = append(snapshot.Warnings, window.RateLimitWarningDto{ProjectID: warning.GetProjectId(), RefusedCount: int(warning.GetRefusedCount())})
 	}
@@ -90,21 +109,56 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, repositoryPath string) (wind
 		}
 		snapshot.Agents = append(snapshot.Agents, agent)
 	}
-	if repositoryPath == "" {
+	if projectID == "" {
 		return snapshot, nil
 	}
-	listedWorktrees, err := p.worktrees.ListWorktrees(ctx, connect.NewRequest(&worktreev1.ListWorktreesRequest{RepositoryPath: repositoryPath}))
+	listedWorktrees, err := p.worktrees.ListWorktrees(ctx, connect.NewRequest(&worktreev1.ListWorktreesRequest{Project: projectID}))
 	if err != nil {
-		// A project whose folder stopped being a repository has no worktrees to show; only a lost Daemon fails the refresh.
+		// A project that cannot be read has no worktrees to show; only a lost Daemon fails the refresh.
 		if translated := rpcerror.FromClient(err); errors.Is(translated, rpcerror.ErrUnreachable) {
 			return window.WindowSnapshotDto{}, translated
 		}
 		return snapshot, nil
 	}
 	for _, listed := range listedWorktrees.Msg.GetWorktrees() {
-		snapshot.Worktrees = append(snapshot.Worktrees, window.WorktreeDto{WorktreeID: listed.GetWorktreeId(), Branch: listed.GetBranch(), CheckoutPath: listed.GetCheckoutPath(), OwnerName: listed.GetOwnerName(), BaseBranch: listed.GetBaseBranch()})
+		snapshot.Worktrees = append(snapshot.Worktrees, window.WorktreeDto{
+			WorktreeID: listed.GetWorktreeId(), Branch: listed.GetBranch(), CheckoutPath: listed.GetCheckoutPath(),
+			OwnerName: listed.GetOwnerName(), BaseBranch: listed.GetBaseBranch(), RepositoryPlace: listed.GetRepositoryPlace(),
+		})
 	}
+	repositories, err := p.projectRepositories(ctx, projectID)
+	if errors.Is(err, rpcerror.ErrUnreachable) {
+		return window.WindowSnapshotDto{}, err
+	}
+	snapshot.Repositories = repositories
 	return snapshot, nil
+}
+
+// projectRepositories is the project's repositories: the last ones found while they are fresh, else a new search. A
+// search that fails keeps showing the last ones found for the project.
+func (p *DaemonProxy) projectRepositories(ctx context.Context, projectID string) ([]window.RepositoryDto, error) {
+	p.repositoriesMutex.Lock()
+	memo := p.repositories
+	p.repositoriesMutex.Unlock()
+	now := p.clock()
+	if memo.projectID == projectID && now.Sub(memo.foundAt) < repositoriesLifetime {
+		return memo.repositories, nil
+	}
+	listed, err := p.projects.ListProjectRepositories(ctx, connect.NewRequest(&projectv1.ListProjectRepositoriesRequest{Project: projectID}))
+	if err != nil {
+		if memo.projectID == projectID {
+			return memo.repositories, rpcerror.FromClient(err)
+		}
+		return nil, rpcerror.FromClient(err)
+	}
+	repositories := make([]window.RepositoryDto, 0, len(listed.Msg.GetRepositories()))
+	for _, repository := range listed.Msg.GetRepositories() {
+		repositories = append(repositories, window.RepositoryDto{Place: repository.GetPlace(), Folder: repository.GetFolder()})
+	}
+	p.repositoriesMutex.Lock()
+	p.repositories = repositoriesMemoVo{projectID: projectID, foundAt: now, repositories: repositories}
+	p.repositoriesMutex.Unlock()
+	return repositories, nil
 }
 
 func (p *DaemonProxy) RegisterProject(ctx context.Context, request window.RegisterProjectDto) error {

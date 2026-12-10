@@ -96,6 +96,8 @@ type featureSettings struct {
 	// ClaudeConfigDirectory ($CLAUDE_CONFIG_DIR) and UserHome locate Claude Code's settings.
 	ClaudeConfigDirectory string
 	UserHome              string
+	// WorktreeHome is the folder new worktrees are kept in, links resolved.
+	WorktreeHome string
 }
 
 // servedFeatures is what the wired features hand back to the daemon.
@@ -108,6 +110,9 @@ type servedFeatures struct {
 	// StopBegins run, one after the other and at once, the moment the daemon begins to stop, before any stage: a
 	// feature marks itself stopping there, so what ends during the stop is seen as part of it.
 	StopBegins []func()
+	// AdoptLegacyWorktrees gives worktree records made before worktrees knew their Project their Project; it runs once
+	// before the background jobs start.
+	AdoptLegacyWorktrees func(context.Context)
 	// StopStages run when the daemon is asked to stop, before serving ends and the store closes: stage after stage,
 	// the hooks of one stage side by side.
 	StopStages stopStages
@@ -139,7 +144,9 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
-	projectUseCase := project.Register(mux, project.Deps{ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy()})
+	projectUseCase := project.Register(mux, project.Deps{
+		ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy(), WorktreeHome: settings.WorktreeHome,
+	})
 
 	privateFiles := filesystem.NewPrivateFileProxy()
 	tokenSecret, err := privateFiles.ReadOrCreateSecret(settings.Home.AgentTokenSecretPath())
@@ -179,7 +186,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	worktreeProxy := git.NewWorktreeProxy(settings.Home.SnapshotsDirectory())
 	worktreeUseCase := worktree.Register(mux, worktree.Deps{
 		WorktreeRepository: worktreeRepository, WorktreeProxy: worktreeProxy, AgentPresenceReader: agentUseCase,
-		ProjectLister: projectUseCase,
+		ProjectLister: projectUseCase, ProjectReader: projectUseCase, WorktreeHome: settings.WorktreeHome,
 	})
 
 	viewedMarkRepository, err := sqlite.NewViewedMarkRepository(store)
@@ -234,6 +241,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	return servedFeatures{
 		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop},
+		AdoptLegacyWorktrees: worktreeUseCase.AdoptLegacy,
 		StopStages: stopStages{
 			{{stop: agentUseCase.StopAll, budget: agentsStopBudget}, {stop: shellUseCase.StopAll, budget: terminalsStopBudget}},
 			{{stop: closeSnapshots, budget: snapshotsStopBudget}},
@@ -256,6 +264,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")
 	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 6)")
 	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
+	chosenWorktreeHome := flags.String("worktree-home", "", "folder new worktrees are kept in, sorted by project, repository and branch (default $CAJEX_WORKTREE_HOME, else <home>/worktrees)")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -323,6 +332,12 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 
+	worktreeHome, err := prepareWorktreeHome(home, *chosenWorktreeHome, os.Getenv("CAJEX_WORKTREE_HOME"))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
+		return 1
+	}
+
 	// The daemon stops on interrupt or terminate, and when the supervisor that started it is gone.
 	supervised, supervisorGone := context.WithCancel(context.Background())
 	defer supervisorGone()
@@ -365,11 +380,14 @@ func runDaemon(args []string, stderr io.Writer) int {
 	served, err := registerFeatures(store, featureSettings{
 		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails, ShellProgram: shellProgram,
 		Spawn: spawnSettings, FolderTrust: folderTrust, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
+		WorktreeHome: worktreeHome,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
+	// Worktrees made before they knew their Project are adopted before Clean-up first looks at them.
+	served.AdoptLegacyWorktrees(ctx)
 	jobContext, stopJobs := context.WithCancel(ctx)
 	scheduler := job.NewJobScheduler(served.Jobs, jobSettings, logger)
 	scheduler.Start(jobContext)
@@ -406,4 +424,26 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// prepareWorktreeHome creates the Worktree Home (owner-only when it is the default one inside the Cajex Home) and
+// returns it with links resolved.
+func prepareWorktreeHome(home daemon.HomeDomain, chosen, environment string) (string, error) {
+	folder, isDefault := home.WorktreeHome(chosen, environment)
+	if !filepath.IsAbs(folder) {
+		return "", fmt.Errorf("worktree home %s must be an absolute path", folder)
+	}
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return "", fmt.Errorf("cannot create worktree home %s: %w", folder, err)
+	}
+	if isDefault {
+		if err := os.Chmod(folder, 0o700); err != nil { // #nosec G302 -- a directory needs the execute bit; 0700 is owner-only
+			return "", fmt.Errorf("cannot restrict worktree home %s: %w", folder, err)
+		}
+	}
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve worktree home %s: %w", folder, err)
+	}
+	return resolved, nil
 }

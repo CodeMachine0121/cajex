@@ -17,6 +17,7 @@ const (
 	tokenSecretFileName = "agent-token.key"
 	agentFilesFolder    = "agents"
 	snapshotsFolder     = "snapshots"
+	worktreesFolder     = "worktrees"
 )
 
 // HomeDomain is the Cajex home folder and every path derived from it.
@@ -74,6 +75,15 @@ func (h HomeDomain) AgentFilesDirectory() string {
 // SnapshotsDirectory is the folder holding the change snapshots of the Worktrees the Daemon looks at.
 func (h HomeDomain) SnapshotsDirectory() string {
 	return filepath.Join(h.directory, snapshotsFolder)
+}
+
+// WorktreeHome resolves the folder new worktrees are kept in: chosen at start-up, else from the environment, else
+// <home>/worktrees. isDefault tells the caller it lies in the Cajex Home and is owner-only like it.
+func (h HomeDomain) WorktreeHome(chosen, environment string) (folder string, isDefault bool) {
+	if chosen := cmp.Or(chosen, environment); chosen != "" {
+		return filepath.Clean(chosen), false
+	}
+	return filepath.Join(h.directory, worktreesFolder), true
 }
 
 const (

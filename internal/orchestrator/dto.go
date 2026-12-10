@@ -13,9 +13,14 @@ type SpawnAgentDto struct {
 	TaskPrompt string
 	// Workspace is new_worktree (also when empty), shared_worktree or project_folder.
 	Workspace string
-	// BaseBranch is only for a new worktree and may be empty: the caller's branch, else the repository's current branch
-	// is used.
+	// BaseBranch is only for a new worktree and may be empty: the caller's branch when the caller works in a worktree of
+	// the same repository, else the branch the repository is on.
 	BaseBranch string
+	// Place is only for a new worktree and may be empty (where the caller works): a folder inside the Project, absolute
+	// or relative to the Project Folder, whose repository the worktree is cut from.
+	Place string
+	// Branch is only for a new worktree and may be empty (a branch made up under "cajex/").
+	Branch string
 	// ShareWithAgentID is only for a shared worktree: the agent of the same project whose worktree the Sub-agent joins.
 	ShareWithAgentID string
 	// Model is optional: one of the Developer's Allowed Models for the Sub-agent; empty keeps the Spawn Settings.
@@ -53,6 +58,8 @@ type TeamAgentDto struct {
 	QueuePosition int
 	// Model is the model the spawning agent chose; empty when it chose none.
 	Model string
+	// Repository is the Repository Place of the repository the agent works in; empty when it works in none.
+	Repository string
 }
 
 // InboxMessageDto is one message handed to its recipient.

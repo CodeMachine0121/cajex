@@ -355,7 +355,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.setup(repository, proxy)
 
-			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).Merge(context.Background(), tt.input)
+			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).Merge(context.Background(), tt.input)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -433,7 +433,7 @@ func TestWorktreeUseCase_Diff(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.setup(repository, proxy)
 
-			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).Diff(context.Background(), "wt-1")
+			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).Diff(context.Background(), "wt-1")
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -486,7 +486,7 @@ func TestWorktreeUseCase_DiffStats(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.setup(repository, proxy)
 
-			stats, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).DiffStats(context.Background(), "wt-1")
+			stats, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).DiffStats(context.Background(), "wt-1")
 
 			assert.ErrorIs(t, err, tt.expectedError)
 			assert.Equal(t, tt.expected, stats)
@@ -599,7 +599,7 @@ func TestWorktreeUseCase_DiffStats_DeletedBaseBranch(t *testing.T) {
 			repository.On("FindByID", mock.Anything, "wt-b").Return(&record, nil)
 			tt.setup(repository, proxy)
 
-			stats, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).DiffStats(context.Background(), "wt-b")
+			stats, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).DiffStats(context.Background(), "wt-b")
 
 			assert.ErrorIs(t, err, tt.expectedError)
 			assert.Equal(t, tt.expected, stats)
@@ -619,7 +619,7 @@ func TestWorktreeUseCase_DiffStats_NoRecordedBaseBranch(t *testing.T) {
 	repository.On("UpdateBaseBranch", mock.Anything, "wt-1", "main").Return(nil)
 	proxy.On("DiffStats", mock.Anything, "/repo/.worktrees/wt-1", "main").Return(DiffStatsDto{}, nil)
 
-	stats, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).DiffStats(context.Background(), "wt-1")
+	stats, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).DiffStats(context.Background(), "wt-1")
 
 	require.NoError(t, err)
 	assert.Equal(t, DiffStatsDto{BaseBranch: "main"}, stats)
@@ -696,7 +696,7 @@ func TestWorktreeUseCase_MergeTargetOf(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.mockSetup(repository, proxy)
 
-			target, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).MergeTargetOf(context.Background(), tt.worktreeID)
+			target, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).MergeTargetOf(context.Background(), tt.worktreeID)
 
 			assert.ErrorIs(t, err, tt.expectedError)
 			assert.Equal(t, tt.expectedTarget, target)

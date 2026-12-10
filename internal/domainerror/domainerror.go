@@ -43,6 +43,12 @@ func (e *Error) WithDetail(detail string) *Error {
 	return &Error{Kind: e.Kind, message: e.message + ": " + detail, cause: e}
 }
 
+// WithSubject returns a refusal of the same kind whose message ends with what it is about ("folder lies inside the
+// Project" + "workspace"); errors.Is still matches the original.
+func (e *Error) WithSubject(subject string) *Error {
+	return &Error{Kind: e.Kind, message: e.message + " " + subject, cause: e}
+}
+
 // Unwrap returns the sentinel this error was derived from, nil for a sentinel itself.
 func (e *Error) Unwrap() error {
 	if e.cause == nil {

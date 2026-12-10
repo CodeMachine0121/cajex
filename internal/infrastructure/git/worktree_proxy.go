@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -154,45 +153,56 @@ func (p *WorktreeProxy) DefaultBranch(ctx context.Context, repositoryPath string
 	return current, err
 }
 
-// ReadExcludeList returns the private ignore list, "" when the file does not exist.
-func (p *WorktreeProxy) ReadExcludeList(ctx context.Context, repositoryPath string) (string, error) {
-	excludePath, err := p.excludePath(ctx, repositoryPath)
-	if err != nil {
-		return "", err
+// IsValidBranchName asks git whether the name is a valid branch name; a name starting with "-" never is.
+func (p *WorktreeProxy) IsValidBranchName(ctx context.Context, branch string) (bool, error) {
+	if branch == "" || strings.HasPrefix(branch, "-") {
+		return false, nil
 	}
-	content, err := os.ReadFile(excludePath) // #nosec G304 -- the exclude path comes from git rev-parse for a registered repository
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+	command := exec.CommandContext(ctx, "git", "check-ref-format", "refs/heads/"+branch) // #nosec G204 -- fixed git binary, arguments passed without a shell
+	err := command.Run()
+	if exitedWith(err, 1) {
+		return false, nil
 	}
-	return string(content), err
+	return err == nil, err
 }
 
-// WriteExcludeList replaces the private ignore list, creating its folder when needed.
-func (p *WorktreeProxy) WriteExcludeList(ctx context.Context, repositoryPath, content string) error {
-	excludePath, err := p.excludePath(ctx, repositoryPath)
+// RemoteBranch finds refs/remotes/<remote>/<branch> for each remote; origin wins when several have it.
+func (p *WorktreeProxy) RemoteBranch(ctx context.Context, repositoryPath, branch string) (string, bool, error) {
+	remotes, err := p.run(ctx, repositoryPath, "remote")
 	if err != nil {
-		return err
+		return "", false, err
 	}
-	if err := os.MkdirAll(filepath.Dir(excludePath), 0o755); err != nil { // #nosec G301 -- .git/info inside the repository keeps the permissions git itself gives it
-		return err
+	references, err := p.run(ctx, repositoryPath, "for-each-ref", "--format=%(refname)", "refs/remotes/")
+	if err != nil {
+		return "", false, err
 	}
-	return os.WriteFile(excludePath, []byte(content), 0o644) // #nosec G306 -- .git/info/exclude keeps the permissions git itself gives it; it holds no secret
+	known := strings.Split(references, "\n")
+	found := []string{}
+	for _, remote := range strings.Fields(remotes) {
+		if reference := "refs/remotes/" + remote + "/" + branch; slices.Contains(known, reference) {
+			if remote == "origin" {
+				return remote + "/" + branch, true, nil
+			}
+			found = append(found, remote+"/"+branch)
+		}
+	}
+	if len(found) == 0 {
+		return "", false, nil
+	}
+	return found[0], true, nil
 }
 
-func (p *WorktreeProxy) excludePath(ctx context.Context, repositoryPath string) (string, error) {
-	excludePath, err := p.run(ctx, repositoryPath, "rev-parse", "--git-path", "info/exclude")
-	if err != nil {
-		return "", err
-	}
-	if filepath.IsAbs(excludePath) {
-		return excludePath, nil
-	}
-	return filepath.Join(repositoryPath, excludePath), nil
-}
-
-// AddWorktree cuts the new branch from the base branch and checks it out in the new folder.
+// AddWorktree checks the branch out in the new folder (git makes the folder and its parents): started from the base
+// branch, the existing branch as it is, or a new local branch following the remote one.
 func (p *WorktreeProxy) AddWorktree(ctx context.Context, dto worktree.AddWorktreeDto) error {
-	_, failure, err := p.capture(ctx, dto.RepositoryPath, "", "worktree", "add", "-b", dto.Branch, "--", dto.CheckoutPath, dto.BaseBranch)
+	arguments := []string{"worktree", "add", "-b", dto.Branch, "--", dto.CheckoutPath, dto.BaseBranch}
+	switch dto.Mode {
+	case worktree.AddWorktreeModeCheckout:
+		arguments = []string{"worktree", "add", "--", dto.CheckoutPath, dto.Branch}
+	case worktree.AddWorktreeModeTrack:
+		arguments = []string{"worktree", "add", "--track", "-b", dto.Branch, "--", dto.CheckoutPath, dto.RemoteRef}
+	}
+	_, failure, err := p.capture(ctx, dto.RepositoryPath, "", arguments...)
 	// A branch whose name differs only in letter case is the same file on a disk that ignores case: git refuses it.
 	if err != nil && strings.Contains(failure, "already exists") {
 		return worktree.ErrWorktreeBranchExists

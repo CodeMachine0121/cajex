@@ -19,9 +19,9 @@ func (m *Model) refresh() tea.Cmd {
 	}
 	m.refreshing = true
 	project, found := m.window.CurrentProject()
-	repositoryPath, messagesOf := "", ""
+	projectID, messagesOf := "", ""
 	if found {
-		repositoryPath = project.RootPath
+		projectID = project.ProjectID
 		if m.overlay == overlayMessages {
 			messagesOf = project.ProjectID
 		}
@@ -30,7 +30,7 @@ func (m *Model) refresh() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 		defer cancel()
-		snapshot, err := daemon.Snapshot(ctx, repositoryPath)
+		snapshot, err := daemon.Snapshot(ctx, projectID)
 		if err != nil {
 			return refreshFailedMsg{err: err}
 		}

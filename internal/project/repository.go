@@ -7,15 +7,20 @@ type IProjectRepository interface {
 	Create(ctx context.Context, record Project) error
 	FindByID(ctx context.Context, projectID string) (*Project, error)
 	FindByName(ctx context.Context, name string) (*Project, error)
-	FindByRootPath(ctx context.Context, rootPath string) (*Project, error)
 	List(ctx context.Context) ([]Project, error)
 	Delete(ctx context.Context, projectID string) error
 }
 
-// IRepositoryProxy finds the repository a folder belongs to.
+// IRepositoryProxy finds folders and the repositories they belong to.
 type IRepositoryProxy interface {
+	// ResolveFolder returns the absolute folder with links resolved, or ErrFolderMissing when nothing is there or it is
+	// not a folder.
+	ResolveFolder(ctx context.Context, path string) (string, error)
 	// TopLevel returns the repository's top folder with links resolved, or ErrNotARepository.
 	TopLevel(ctx context.Context, path string) (string, error)
+	// FindRepositories returns the top folders (absolute, links resolved) of the repositories found under the search's
+	// start folder by its rules; the start folder itself is not one of them.
+	FindRepositories(ctx context.Context, search RepositorySearchVo) ([]string, error)
 	// CurrentBranch returns the branch checked out in the repository at path; empty when HEAD is detached.
 	CurrentBranch(ctx context.Context, path string) (string, error)
 }

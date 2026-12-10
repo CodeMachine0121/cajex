@@ -31,7 +31,7 @@ func (u *ChangeUseCase) resolve(ctx context.Context, projectReference, worktreeI
 	if err != nil {
 		return worktree.WorktreeDto{}, err
 	}
-	if found.RepositoryPath != owner.RootPath || !u.proxy.PathExists(ctx, found.CheckoutPath) {
+	if found.ProjectID != owner.ProjectID || !u.proxy.PathExists(ctx, found.CheckoutPath) {
 		return worktree.WorktreeDto{}, worktree.ErrWorktreeNotFound
 	}
 	return found, nil

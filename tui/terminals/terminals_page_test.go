@@ -26,7 +26,7 @@ func openPage(t *testing.T, shells ...ShellDto) (*TerminalsPage, *MockShellProxy
 		<-args.Get(0).(context.Context).Done()
 	}).Return(nil).Maybe()
 	current := window.NewWindowDomain()
-	current.Apply(window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true}}})
+	current.Apply(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true}}})
 	terminals := NewTerminalsPage(proxy, current, "/home/dev")
 	t.Cleanup(terminals.Close)
 	settle(terminals, terminals.Update(tea.WindowSizeMsg{Width: 100, Height: 20}))

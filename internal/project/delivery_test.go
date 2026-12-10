@@ -23,6 +23,7 @@ func TestHandler_MapsRequestsAndRefusals(t *testing.T) {
 	repository.On("FindByID", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
 	repository.On("FindByName", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
 	repository.On("List", mock.Anything).Return([]Project{*shopRecord}, nil)
+	proxy.On("ResolveFolder", mock.Anything, "/w/shop").Return("/w/shop", nil)
 	proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
 	proxy.On("CurrentBranch", mock.Anything, "/w/shop").Return("main", nil)
 	mux := http.NewServeMux()
@@ -42,6 +43,14 @@ func TestHandler_MapsRequestsAndRefusals(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "shop", got.Msg.GetProject().GetName())
 	assert.Equal(t, "main", got.Msg.GetProject().GetCurrentBranch())
+
+	repositories, err := client.ListProjectRepositories(ctx, connect.NewRequest(&projectv1.ListProjectRepositoriesRequest{Project: "id-shop"}))
+	require.NoError(t, err)
+	require.Len(t, repositories.Msg.GetRepositories(), 1)
+	assert.Equal(t, ".", repositories.Msg.GetRepositories()[0].GetPlace())
+	assert.Equal(t, "/w/shop", repositories.Msg.GetRepositories()[0].GetFolder())
+	_, err = client.ListProjectRepositories(ctx, connect.NewRequest(&projectv1.ListProjectRepositoriesRequest{Project: "ghost"}))
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 
 	listed, err := client.ListProjects(ctx, connect.NewRequest(&projectv1.ListProjectsRequest{}))
 	require.NoError(t, err)

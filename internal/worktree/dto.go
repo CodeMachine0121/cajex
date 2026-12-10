@@ -1,10 +1,15 @@
 package worktree
 
-// CreateWorktreeDto is what a caller gives to create a worktree. BaseBranch may be empty: the current branch is used.
+// CreateWorktreeDto is what a caller gives to create a worktree of a Project Repository. Branch may be empty: Cajex
+// makes one up for the owner. BaseBranch may be empty: the branch the repository is on is used.
 type CreateWorktreeDto struct {
-	RepositoryPath string
-	OwnerName      string
-	BaseBranch     string
+	ProjectID       string
+	ProjectName     string
+	RepositoryPath  string
+	RepositoryPlace string
+	OwnerName       string
+	Branch          string
+	BaseBranch      string
 }
 
 // RemoveWorktreeDto is what a caller gives to remove a worktree. Force discards unsaved edits.
@@ -15,20 +20,27 @@ type RemoveWorktreeDto struct {
 
 // WorktreeDto is a worktree as callers see it.
 type WorktreeDto struct {
-	WorktreeID     string
-	RepositoryPath string
-	OwnerName      string
-	Branch         string
-	BaseBranch     string
-	CheckoutPath   string
+	WorktreeID      string
+	ProjectID       string
+	RepositoryPath  string
+	RepositoryPlace string
+	OwnerName       string
+	Branch          string
+	// BranchOrigin is "started" or "taken_over".
+	BranchOrigin string
+	BaseBranch   string
+	CheckoutPath string
 }
 
-// AddWorktreeDto is what the proxy needs to cut a new worktree and branch.
+// AddWorktreeDto is what the proxy needs to cut a new worktree: start Branch from BaseBranch, check out the existing
+// Branch, or make Branch follow RemoteRef, as Mode says.
 type AddWorktreeDto struct {
 	RepositoryPath string
 	CheckoutPath   string
 	Branch         string
+	Mode           AddWorktreeMode
 	BaseBranch     string
+	RemoteRef      string
 }
 
 // GarbageCollectionDto reports one clean-up pass: the worktrees forgotten and the branches no worktree owned that were

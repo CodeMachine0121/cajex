@@ -38,11 +38,6 @@ func (r *ProjectRepository) FindByName(ctx context.Context, name string) (*proje
 	return r.findOne(ctx, "name = ?", name)
 }
 
-// FindByRootPath returns the Project standing for the top folder.
-func (r *ProjectRepository) FindByRootPath(ctx context.Context, rootPath string) (*project.Project, error) {
-	return r.findOne(ctx, "root_path = ?", rootPath)
-}
-
 // List returns every Project ordered by name.
 func (r *ProjectRepository) List(ctx context.Context) ([]project.Project, error) {
 	var records []project.Project

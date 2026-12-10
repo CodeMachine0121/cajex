@@ -10,15 +10,19 @@ service ProjectService {
   rpc OpenProject(OpenProjectRequest) returns (OpenProjectResponse);
   rpc CloseProject(CloseProjectRequest) returns (CloseProjectResponse);
   rpc UnregisterProject(UnregisterProjectRequest) returns (UnregisterProjectResponse);
+  // ListProjectRepositories finds the Project Repositories of one Project, ordered by Repository Place.
+  rpc ListProjectRepositories(ListProjectRepositoriesRequest) returns (ListProjectRepositoriesResponse);
 }
 
 message Project {
   string project_id = 1;
   string name = 2;
+  // root_path is the Project Folder: any folder the Developer registered, kept as chosen (links resolved).
   string root_path = 3;
   bool open = 4;
   google.protobuf.Timestamp opened_at = 5;
-  // current_branch is the branch checked out in the project folder; empty when HEAD is detached or unknown.
+  // current_branch is the branch checked out in the project folder; empty when HEAD is detached, the folder is in no
+  // repository, or it is unknown.
   string current_branch = 6;
 }
 
@@ -37,3 +41,13 @@ message CloseProjectRequest { string project = 1; }
 message CloseProjectResponse { Project project = 1; }
 message UnregisterProjectRequest { string project = 1; }
 message UnregisterProjectResponse {}
+message ListProjectRepositoriesRequest { string project = 1; }
+message ListProjectRepositoriesResponse { repeated ProjectRepository repositories = 1; }
+
+// ProjectRepository is one repository of a Project.
+message ProjectRepository {
+  // place is the repository's top folder relative to the Project Folder ("." when the Project Folder is in it).
+  string place = 1;
+  // folder is the repository's top folder, absolute, links resolved.
+  string folder = 2;
+}

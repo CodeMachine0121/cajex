@@ -114,8 +114,8 @@ func (m *MockWorktreeProvisioner) Get(ctx context.Context, worktreeID string) (w
 	return found, args.Error(1)
 }
 
-func (m *MockWorktreeProvisioner) List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error) {
-	args := m.Called(ctx, repositoryPath)
+func (m *MockWorktreeProvisioner) ListByProject(ctx context.Context, projectID string) ([]worktree.WorktreeDto, error) {
+	args := m.Called(ctx, projectID)
 	worktrees, _ := args.Get(0).([]worktree.WorktreeDto)
 	return worktrees, args.Error(1)
 }
@@ -175,4 +175,9 @@ type MockFolderTrustProxy struct {
 
 func (m *MockFolderTrustProxy) Trust(folder string, environment map[string]string) error {
 	return m.Called(folder, environment).Error(0)
+}
+
+func (m *MockProjectReader) Locate(ctx context.Context, dto project.LocatePlaceDto) (project.ProjectPlaceDto, error) {
+	args := m.Called(ctx, dto)
+	return args.Get(0).(project.ProjectPlaceDto), args.Error(1)
 }

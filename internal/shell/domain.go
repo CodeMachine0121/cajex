@@ -20,6 +20,10 @@ var (
 	ErrProjectNotOpen = domainerror.New(domainerror.FailedPrecondition, "project is not open")
 	// ErrWorktreeNotInProject means the worktree is not one of the Project's worktrees.
 	ErrWorktreeNotInProject = domainerror.New(domainerror.NotFound, "worktree not found in this project")
+	// ErrRepositoryNotInProject means no Project Repository has that Repository Place.
+	ErrRepositoryNotInProject = domainerror.New(domainerror.NotFound, "repository not found in this project")
+	// ErrPlaceAmbiguous means a worktree and a repository folder were both asked for.
+	ErrPlaceAmbiguous = domainerror.New(domainerror.InvalidArgument, "choose a worktree or a repository folder, not both")
 	// ErrDaemonStopping means the Daemon is stopping and opens no new shell.
 	ErrDaemonStopping = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
 )
@@ -41,16 +45,23 @@ const (
 	ShellStatusExited ShellStatus = "exited"
 )
 
-// ShellPlaceVo is where a shell starts: the project folder or one worktree of the Project.
+// ShellPlaceVo is where a shell starts: the project folder, a Project Repository's folder or one worktree of the
+// Project.
 type ShellPlaceVo struct {
-	WorktreeID string
-	Directory  string
-	PlaceName  string
+	WorktreeID      string
+	RepositoryPlace string
+	Directory       string
+	PlaceName       string
 }
 
 // NewProjectFolderPlaceVo is the place of a shell in the project folder.
 func NewProjectFolderPlaceVo(rootPath string) ShellPlaceVo {
 	return ShellPlaceVo{Directory: rootPath, PlaceName: mainPlaceName}
+}
+
+// NewRepositoryPlaceVo is the place of a shell in a Project Repository's folder, named after its Repository Place.
+func NewRepositoryPlaceVo(repositoryPlace, folder string) ShellPlaceVo {
+	return ShellPlaceVo{RepositoryPlace: repositoryPlace, Directory: folder, PlaceName: repositoryPlace}
 }
 
 // NewWorktreePlaceVo is the place of a shell in a worktree, named after the Worktree Owner.
@@ -139,14 +150,15 @@ func (d *ShellDomain) MarkExited(code int) {
 func (d *ShellDomain) ToDto() ShellDto {
 	return ShellDto{
 		ShellID: d.id, ProjectID: d.projectID, Name: d.name, PlaceName: d.place.PlaceName, Number: d.number,
-		WorktreeID: d.place.WorktreeID, WorkingDirectory: d.place.Directory, Status: d.status, ExitCode: d.exitCode, CreatedAt: d.createdAt,
+		WorktreeID: d.place.WorktreeID, RepositoryPlace: d.place.RepositoryPlace, WorkingDirectory: d.place.Directory, Status: d.status, ExitCode: d.exitCode, CreatedAt: d.createdAt,
 	}
 }
 
 // ToEntity is the record that remembers the shell while it stays open.
 func (d *ShellDomain) ToEntity() Shell {
 	return Shell{
-		ID: d.id, ProjectID: d.projectID, WorktreeID: d.place.WorktreeID, PlaceName: d.place.PlaceName, Name: d.name,
+		ID: d.id, ProjectID: d.projectID, WorktreeID: d.place.WorktreeID, RepositoryPlace: d.place.RepositoryPlace,
+		PlaceName: d.place.PlaceName, Name: d.name,
 		Number: d.number, CreatedAt: d.createdAt,
 	}
 }

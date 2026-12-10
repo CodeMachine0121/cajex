@@ -11,24 +11,29 @@ import (
 	"github.com/google/uuid"
 )
 
-// ProjectUseCase registers, finds, opens, closes and removes Projects.
+// ProjectUseCase registers, finds, opens, closes and removes Projects, and is the only code that maps a folder to a
+// Project Repository.
 type ProjectUseCase struct {
 	mutex      sync.Mutex
 	repository IProjectRepository
 	proxy      IRepositoryProxy
 	registry   *ProjectContextRegistry
-	listeners  []IProjectCloseListener
+	// worktreeHome is never searched for repositories and is no place to cut a worktree from.
+	worktreeHome string
+	listeners    []IProjectCloseListener
 	// openListeners and unregisterListeners are told, like listeners, after the lock is released.
 	openListeners       []IProjectOpenListener
 	unregisterListeners []IProjectUnregisterListener
 }
 
-// NewProjectUseCase creates the use case; the registry is owned by it alone.
-func NewProjectUseCase(repository IProjectRepository, proxy IRepositoryProxy, registry *ProjectContextRegistry) *ProjectUseCase {
-	return &ProjectUseCase{repository: repository, proxy: proxy, registry: registry}
+// NewProjectUseCase creates the use case; the registry is owned by it alone. worktreeHome is the folder worktrees are
+// kept in (resolved), which is never taken for part of a Project.
+func NewProjectUseCase(repository IProjectRepository, proxy IRepositoryProxy, registry *ProjectContextRegistry, worktreeHome string) *ProjectUseCase {
+	return &ProjectUseCase{repository: repository, proxy: proxy, registry: registry, worktreeHome: worktreeHome}
 }
 
-// Register makes the repository containing the given folder a closed Project.
+// Register makes the folder, as chosen (links resolved, never widened to a repository), a closed Project. No Project
+// Folder may be, hold or lie inside another one.
 func (u *ProjectUseCase) Register(ctx context.Context, dto RegisterProjectDto) (ProjectDto, error) {
 	if strings.TrimSpace(dto.Path) == "" {
 		return ProjectDto{}, ErrFolderRequired
@@ -39,14 +44,24 @@ func (u *ProjectUseCase) Register(ctx context.Context, dto RegisterProjectDto) (
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 
-	rootPath, err := u.proxy.TopLevel(ctx, dto.Path)
+	rootPath, err := u.proxy.ResolveFolder(ctx, dto.Path)
 	if err != nil {
 		return ProjectDto{}, err
 	}
-	if _, err := u.repository.FindByRootPath(ctx, rootPath); err == nil {
-		return ProjectDto{}, ErrProjectAlreadyRegistered
-	} else if !errors.Is(err, ErrProjectNotFound) {
+	registered, err := u.repository.List(ctx)
+	if err != nil {
 		return ProjectDto{}, err
+	}
+	folder := NewProjectFolderDomain(rootPath)
+	for _, other := range registered {
+		switch folder.RelationTo(other.RootPath) {
+		case FolderRelationSame:
+			return ProjectDto{}, ErrProjectAlreadyRegistered
+		case FolderRelationInside:
+			return ProjectDto{}, ErrFolderInsideProject.WithSubject(other.Name)
+		case FolderRelationHolds:
+			return ProjectDto{}, ErrFolderHoldsProject.WithSubject(other.Name)
+		}
 	}
 	domain, err := NewProjectDomain(uuid.NewString(), rootPath, dto.Name)
 	if err != nil {
@@ -110,9 +125,8 @@ func (u *ProjectUseCase) openContext(ctx context.Context, reference string) (Pro
 	if existing, ok := u.registry.Get(domain.ProjectID); ok {
 		return u.withBranch(ctx, domain.ToDto(&existing)), nil, nil
 	}
-	rootPath, err := u.proxy.TopLevel(ctx, domain.RootPath)
-	if err != nil || rootPath != domain.RootPath {
-		return ProjectDto{}, nil, ErrRepositoryMissing
+	if _, err := u.proxy.ResolveFolder(ctx, domain.RootPath); err != nil {
+		return ProjectDto{}, nil, ErrProjectFolderMissing
 	}
 	opened := u.registry.Open(domain.ProjectID, time.Now())
 	return u.withBranch(ctx, domain.ToDto(&opened)), append([]IProjectOpenListener(nil), u.openListeners...), nil
@@ -166,7 +180,8 @@ func (u *ProjectUseCase) closeContext(ctx context.Context, reference string) (Pr
 	return u.withBranch(ctx, domain.ToDto(nil)), append([]IProjectCloseListener(nil), u.listeners...), wasOpen, nil
 }
 
-// Unregister forgets a closed Project and tells the unregister listeners; the repository on disk is never touched.
+// Unregister forgets a closed Project and tells the unregister listeners; the folder on disk and the Project's worktrees
+// are never touched.
 func (u *ProjectUseCase) Unregister(ctx context.Context, reference string) error {
 	projectID, listeners, err := u.unregisterRecord(ctx, reference)
 	if err != nil {

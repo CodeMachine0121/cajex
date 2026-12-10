@@ -20,7 +20,9 @@ type SpawnAgentInput struct {
 	Role       string `json:"role" jsonschema:"one of architect, coder, reviewer, tester, researcher"`
 	TaskPrompt string `json:"task_prompt" jsonschema:"the task the new agent starts with, as its first message"`
 	Workspace  string `json:"workspace,omitempty" jsonschema:"where the new agent works: new_worktree (default) = a worktree and branch of its own; shared_worktree = the worktree of share_with_agent_id; project_folder = the project folder itself"`
-	BaseBranch string `json:"base_branch,omitempty" jsonschema:"only with workspace new_worktree: branch to start from; defaults to your own branch"`
+	BaseBranch string `json:"base_branch,omitempty" jsonschema:"only with workspace new_worktree: branch to start a new branch from; defaults to your own branch when you work in the same repository, else the branch that repository is on"`
+	Place      string `json:"place,omitempty" jsonschema:"only with workspace new_worktree: a folder inside your project (relative to the project folder, or absolute) whose repository the worktree is cut from, e.g. frontend or backend/src; defaults to where you work. A folder inside a repository starts the new agent in that folder of the worktree"`
+	Branch     string `json:"branch,omitempty" jsonschema:"only with workspace new_worktree: the branch the worktree works on. A branch that does not exist is started from base_branch; one that exists is taken over as it is (one only on the remote becomes a local branch following it); one in use elsewhere is refused. Omit to get a new branch under cajex/"`
 	// ShareWithAgentID names the agent whose worktree a shared_worktree agent joins.
 	ShareWithAgentID string `json:"share_with_agent_id,omitempty" jsonschema:"only with workspace shared_worktree: agent id (from cajex_list_agents, or your own) whose worktree the new agent joins"`
 	Model            string `json:"model,omitempty" jsonschema:"optional: model for the new agent, one of the models the Developer allows; omit to use the Daemon's spawn options"`
@@ -54,6 +56,7 @@ type ListedAgent struct {
 	ParentAgentID    string `json:"parent_agent_id"`
 	SpawnDepth       uint32 `json:"spawn_depth"`
 	Branch           string `json:"branch"`
+	Repository       string `json:"repository" jsonschema:"the repository the agent works in, as its place inside the project folder; empty when it works in no repository"`
 	WorkingDirectory string `json:"working_directory"`
 	WorktreeID       string `json:"worktree_id" jsonschema:"the worktree the agent works in; empty for the project folder"`
 	QueuePosition    uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
@@ -139,8 +142,10 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		Name: "cajex_spawn_agent",
 		Description: "Spawn a Sub-agent with a task. It becomes your child agent. When your project is full the agent is queued and " +
 			"starts by itself when a place frees up. Choose where it works with workspace. " +
-			"new_worktree (default): a worktree and branch of its own, cut from base_branch; isolated, so agents never overwrite " +
-			"each other's files and its work can be reviewed and merged on its own, at the cost of a fresh checkout. " +
+			"new_worktree (default): a worktree of its own on a branch, cut from the repository at place (default: where you " +
+			"work; name another repository of your project, e.g. frontend, to work there) on branch (new, existing or made up); " +
+			"isolated, so agents never overwrite each other's files and its work can be reviewed and merged on its own, at the " +
+			"cost of a fresh checkout. " +
 			"shared_worktree: joins the worktree of share_with_agent_id (yours or another agent's of your project); both see each " +
 			"other's edits at once and share one branch and one set of change counts, so give them separate files or take turns. " +
 			"project_folder: works directly in the project folder on whatever branch is checked out there, where the Developer " +
@@ -151,6 +156,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		response, err := callDaemon(ctx, token, &orchestratorv1.SpawnAgentRequest{
 			Name: input.Name, Role: input.Role, TaskPrompt: input.TaskPrompt, Workspace: input.Workspace,
 			BaseBranch: input.BaseBranch, ShareWithAgentId: input.ShareWithAgentID, Model: input.Model,
+			Place: input.Place, Branch: input.Branch,
 		}, client.SpawnAgent)
 		if err != nil {
 			return nil, SpawnAgentOutput{}, err
@@ -166,7 +172,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_list_agents",
-		Description: "List the agents of your project: who they are, their role and state, whom they report to, and the model chosen for them.",
+		Description: "List the agents of your project: who they are, their role and state, whom they report to, the repository they work in, and the model chosen for them.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ NoInput) (*mcp.CallToolResult, ListAgentsOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.ListAgentsRequest{}, client.ListAgents)
 		if err != nil {
@@ -176,7 +182,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 		for _, listed := range response.GetAgents() {
 			output.Agents = append(output.Agents, ListedAgent{
 				AgentID: listed.GetAgentId(), Name: listed.GetName(), Role: listed.GetRole(), Status: listed.GetStatus(),
-				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(),
+				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(), Repository: listed.GetRepository(),
 				WorkingDirectory: listed.GetWorkingDirectory(), WorktreeID: listed.GetWorktreeId(), QueuePosition: listed.GetQueuePosition(),
 				Model: listed.GetModel(),
 			})

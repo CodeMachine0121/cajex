@@ -58,7 +58,7 @@ func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 			return page.StatusCmd(err.Error(), page.LevelWarning)
 		}
 		project, _ := p.window.CurrentProject()
-		p.chooser = NewPlaceChooserDomain(project, p.window.WorktreesOfCurrent())
+		p.chooser = NewPlaceChooserDomain(project, p.window.Repositories(), p.window.WorktreesOfCurrent())
 	case "ctrl+w":
 		if current, found := p.tabs.Current(); found {
 			return p.closeShell(current.ShellID)
@@ -92,7 +92,9 @@ func (p *TerminalsPage) handleChooserKey(key tea.KeyPressMsg) tea.Cmd {
 
 func (p *TerminalsPage) openShell(row PlaceRowVo) tea.Cmd {
 	columns, rows := p.shellSize()
-	proxy, request := p.shells, OpenShellDto{ProjectID: p.projectID, WorktreeID: row.WorktreeID, Columns: columns, Rows: rows}
+	proxy, request := p.shells, OpenShellDto{
+		ProjectID: p.projectID, WorktreeID: row.WorktreeID, RepositoryPlace: row.RepositoryPlace, Columns: columns, Rows: rows,
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), openShellTimeout)
 		defer cancel()

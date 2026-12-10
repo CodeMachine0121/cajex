@@ -15,8 +15,8 @@ type MockWindowProxy struct {
 	mock.Mock
 }
 
-func (m *MockWindowProxy) Snapshot(ctx context.Context, repositoryPath string) (window.WindowSnapshotDto, error) {
-	args := m.Called(ctx, repositoryPath)
+func (m *MockWindowProxy) Snapshot(ctx context.Context, projectID string) (window.WindowSnapshotDto, error) {
+	args := m.Called(ctx, projectID)
 	return args.Get(0).(window.WindowSnapshotDto), args.Error(1)
 }
 

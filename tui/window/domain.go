@@ -2,8 +2,10 @@ package window
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
@@ -14,10 +16,15 @@ var (
 	ErrOpenProject    = errors.New("open the project first")
 	ErrSelectAgent    = errors.New("select an agent first")
 	ErrSelectWorktree = errors.New("select a worktree first")
+	// ErrNoRepository is the notice for reviewing an agent that works in no repository.
+	ErrNoRepository = errors.New("this agent works in no repository")
 )
 
 // TileTitleVo is what an agent's tile title says besides its name and status.
 type TileTitleVo struct {
+	// Repository is the Repository Place of the repository the agent works in; empty for none, and for the repository
+	// at the Project Folder itself (the only one there is then).
+	Repository string
 	// Branch is the branch the agent works on; empty when the agent works in some other folder.
 	Branch string
 	// Counts are the lines the agent's worktree added and removed; nil for an agent without a worktree or before the
@@ -25,6 +32,12 @@ type TileTitleVo struct {
 	Counts *ChangeCountsVo
 	// Root is true for an agent nobody started.
 	Root bool
+}
+
+// DisplayRepository is the Repository Place made safe to draw.
+func (t TileTitleVo) DisplayRepository() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(t.Repository)
 }
 
 // DisplayBranch is the branch made safe to draw: git allows characters in a branch name (C1 controls) that a terminal
@@ -47,14 +60,15 @@ func NewWindowDomain() *WindowDomain {
 
 // Apply replaces the data and keeps the current project by id. With no current project the first open project (else the
 // first registered one) becomes current; when the current project is gone the first project does. Worktrees listed for
-// another project's repository (a refresh that was already in flight) are dropped.
+// another project (a refresh that was already in flight) are dropped, and so are its repositories.
 func (w *WindowDomain) Apply(snapshot WindowSnapshotDto) {
 	w.snapshot = snapshot
 	if _, found := w.CurrentProject(); !found {
 		w.currentProjectID = w.defaultProjectID(w.currentProjectID == "")
 	}
-	if project, _ := w.CurrentProject(); snapshot.RepositoryPath != project.RootPath {
+	if project, _ := w.CurrentProject(); snapshot.ProjectID != project.ProjectID {
 		w.snapshot.Worktrees = nil
+		w.snapshot.Repositories = nil
 	}
 }
 
@@ -93,6 +107,7 @@ func (w *WindowDomain) SetCurrentProject(projectID string) {
 		if project.ProjectID == projectID {
 			w.currentProjectID = projectID
 			w.snapshot.Worktrees = nil
+			w.snapshot.Repositories = nil
 			return
 		}
 	}
@@ -152,6 +167,20 @@ func (w *WindowDomain) Ancestors() map[string]string {
 // Worktrees lists the current project's worktrees, in the Daemon's order.
 func (w *WindowDomain) Worktrees() []WorktreeDto { return w.snapshot.Worktrees }
 
+// Repositories lists the current project's repositories, ordered by place.
+func (w *WindowDomain) Repositories() []RepositoryDto { return w.snapshot.Repositories }
+
+// RepositoryOf is the place of the repository holding the folder: the repository whose folder is the folder or holds
+// it. found is false for a folder in no repository of the current project.
+func (w *WindowDomain) RepositoryOf(folder string) (string, bool) {
+	for _, repository := range w.snapshot.Repositories {
+		if folder == repository.Folder || strings.HasPrefix(folder, filepath.Clean(repository.Folder)+string(filepath.Separator)) {
+			return repository.Place, true
+		}
+	}
+	return "", false
+}
+
 // WorktreeByID finds one of the current project's worktrees.
 func (w *WindowDomain) WorktreeByID(worktreeID string) (WorktreeDto, bool) {
 	index := slices.IndexFunc(w.snapshot.Worktrees, func(worktree WorktreeDto) bool { return worktree.WorktreeID == worktreeID })
@@ -171,12 +200,16 @@ func (w *WindowDomain) WorktreeOf(agent AgentDto) (WorktreeDto, bool) {
 	return WorktreeDto{}, false
 }
 
-// TileTitle says which branch and which counts the agent's tile title shows: a worktree's branch and counts, the project
-// folder's current branch, or nothing for any other folder.
+// TileTitle says which repository, branch and counts the agent's tile title shows: a worktree's repository, branch and
+// counts; the project folder's current branch; the repository holding the agent's folder; or nothing for a folder in no
+// repository. The repository at the Project Folder itself is not named.
 func (w *WindowDomain) TileTitle(agent AgentDto, counts map[string]ChangeCountsVo) TileTitleVo {
 	title := TileTitleVo{Root: agent.ParentAgentID == ""}
 	if worktree, found := w.WorktreeOf(agent); found {
 		title.Branch = worktree.Branch
+		if worktree.RepositoryPlace != "." {
+			title.Repository = worktree.RepositoryPlace
+		}
 		if total, fetched := counts[worktree.WorktreeID]; fetched {
 			title.Counts = &total
 		}
@@ -184,6 +217,9 @@ func (w *WindowDomain) TileTitle(agent AgentDto, counts map[string]ChangeCountsV
 	}
 	if project, found := w.CurrentProject(); found && agent.WorkingDirectory == project.RootPath {
 		title.Branch = project.CurrentBranch
+	}
+	if place, found := w.RepositoryOf(agent.WorkingDirectory); found && place != "." {
+		title.Repository = place
 	}
 	return title
 }

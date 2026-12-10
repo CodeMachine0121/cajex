@@ -16,6 +16,7 @@ func (p *ReviewPage) placePicker(page []string, width, height int) []string {
 	rows := p.picker.Rows()
 	var content []string
 	boxWidth := min(width-4, pickerMinimumWidth)
+	selectedRow := -1
 	if len(rows) == 0 {
 		content = []string{"", " " + paint(sanitizer.SanitizeLine("No worktrees in "+project.DisplayName()+" yet."), canvas.ColourTextMuted, nil)}
 	} else {
@@ -27,6 +28,12 @@ func (p *ReviewPage) placePicker(page []string, width, height int) []string {
 		content = []string{""}
 		widest := 0
 		for index, row := range rows {
+			if heading, shown := p.picker.HeadingBefore(index); shown {
+				content = append(content, " "+paintBold(sanitizer.SanitizeLine(heading), canvas.ColourTextMuted, nil))
+			}
+			if index == p.picker.SelectedIndex() {
+				selectedRow = len(content)
+			}
 			line := p.pickerLine(row, index == p.picker.SelectedIndex(), ownerWidth, branchWidth)
 			widest = max(widest, ansi.StringWidth(line))
 			content = append(content, line, "")
@@ -34,7 +41,6 @@ func (p *ReviewPage) placePicker(page []string, width, height int) []string {
 		boxWidth = min(width-4, max(pickerMinimumWidth, widest+6))
 		content = append(content, "", " "+paint(sanitizer.SanitizeLine("Only worktrees of "+project.DisplayName()+" are listed."), canvas.ColourTextMuted, nil))
 	}
-	selectedRow := p.picker.SelectedIndex()*2 + 1
 	for index := range content {
 		if index == selectedRow && len(rows) > 0 {
 			content[index] = padOn(content[index], boxWidth-2, canvas.ColourBar)

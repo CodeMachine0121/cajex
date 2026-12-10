@@ -32,13 +32,16 @@ message TeamAgent {
   string worktree_id = 12;
   // The model the spawning agent chose for this agent; empty when it chose none (the Daemon's spawn options apply).
   string model = 13;
+  // The Repository Place (inside the Project Folder) of the repository the agent works in; empty for none.
+  string repository = 14;
 }
 
 message SpawnAgentRequest {
   string name = 1;
   string role = 2;
   string task_prompt = 3;
-  // Only for workspace "new_worktree"; empty means the caller's branch, else the project folder's current branch.
+  // Only for workspace "new_worktree"; empty means the caller's branch when the caller works in a worktree of the same
+  // repository, else the branch the target repository is on.
   string base_branch = 4;
   // Where the new agent works: "new_worktree" (default when empty) cuts a worktree and branch of its own,
   // "shared_worktree" joins the worktree of share_with_agent_id, "project_folder" runs in the project folder itself.
@@ -48,6 +51,14 @@ message SpawnAgentRequest {
   // Optional: one of the models the Developer allows (cajex daemon --spawn-models); it replaces the model the
   // Daemon's spawn options name, for this agent only. Empty keeps the spawn options unchanged.
   string model = 7;
+  // Only for workspace "new_worktree": a place inside the Project (absolute, or relative to the Project Folder) whose
+  // repository the worktree is cut from; empty means where the caller works. A folder inside a repository starts the
+  // new agent in the matching folder of the worktree.
+  string place = 8;
+  // Only for workspace "new_worktree": the branch the worktree works on. A branch that does not exist is started from
+  // the base, one that exists is taken over (a remote-only one becomes a local branch following it), one in use
+  // elsewhere is refused. Empty makes up a new branch under "cajex/".
+  string branch = 9;
 }
 
 message SpawnAgentResponse {

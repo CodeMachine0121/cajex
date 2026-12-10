@@ -34,6 +34,8 @@ message Shell {
   // Set once the shell has exited.
   optional int32 exit_code = 7;
   int64 created_at_unix_milli = 8;
+  // The Repository Place when the shell runs in a Project Repository's own folder; empty otherwise.
+  string repository_place = 9;
 }
 
 message OpenShellRequest {
@@ -42,6 +44,8 @@ message OpenShellRequest {
   string worktree_id = 2;
   // Absent means 80 columns by 24 rows.
   ShellSize size = 3;
+  // A Project Repository's folder, by its Repository Place; not together with worktree_id.
+  string repository_place = 4;
 }
 
 message OpenShellResponse {

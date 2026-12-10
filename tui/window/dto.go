@@ -45,7 +45,7 @@ type AgentDto struct {
 	CreatedAtUnixMilli int64
 	// QueuePosition is the 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
 	QueuePosition int
-	// WorkingDirectory is the folder the agent works in: the project folder or one of its worktrees.
+	// WorkingDirectory is the folder the agent works in: the project folder, a folder inside it, or a worktree.
 	WorkingDirectory string
 	// ExitedAtUnixMilli is 0 while the agent has not exited.
 	ExitedAtUnixMilli int64
@@ -102,6 +102,14 @@ type WorktreeDto struct {
 	// OwnerName is the agent the worktree was made for; BaseBranch the branch it was made from.
 	OwnerName  string
 	BaseBranch string
+	// RepositoryPlace is the place of the worktree's repository inside the Project Folder ("." for the folder itself).
+	RepositoryPlace string
+}
+
+// RepositoryDto is one repository of the current project: its place inside the Project Folder and its top folder.
+type RepositoryDto struct {
+	Place  string
+	Folder string
 }
 
 // ChangeCountsVo is how many lines a worktree's Changes added and removed: committed, uncommitted and new files.
@@ -112,11 +120,13 @@ type ChangeCountsVo struct {
 
 // WindowSnapshotDto is everything one refresh learns from the Daemon.
 type WindowSnapshotDto struct {
-	// RepositoryPath is the repository the worktrees were listed for ("" when none were asked for).
-	RepositoryPath string
-	Projects       []ProjectDto
-	Agents         []AgentDto
-	Worktrees      []WorktreeDto
+	// ProjectID is the project the worktrees and repositories were listed for ("" when none were asked for).
+	ProjectID string
+	Projects  []ProjectDto
+	Agents    []AgentDto
+	Worktrees []WorktreeDto
+	// Repositories are the project's repositories, ordered by place; the Daemon searches for them on a slow cadence.
+	Repositories []RepositoryDto
 	// FrozenProjectIDs are the projects that are frozen right now.
 	FrozenProjectIDs []string
 	// Warnings are the projects whose agents hit the message rate limit.

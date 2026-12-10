@@ -34,9 +34,6 @@ func TestProjectRepository(t *testing.T) {
 	byName, err := repository.FindByName(ctx, "blog")
 	require.NoError(t, err)
 	assert.Equal(t, "id-blog", byName.ProjectID)
-	byRoot, err := repository.FindByRootPath(ctx, "/w/shop")
-	require.NoError(t, err)
-	assert.Equal(t, "shop", byRoot.Name)
 
 	_, err = repository.FindByID(ctx, "nope")
 	assert.ErrorIs(t, err, project.ErrProjectNotFound)

@@ -91,7 +91,9 @@ type TeamAgent struct {
 	// An agent merges, removes or reviews the worktrees of its own Agent Subtree with this identifier.
 	WorktreeId string `protobuf:"bytes,12,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
 	// The model the spawning agent chose for this agent; empty when it chose none (the Daemon's spawn options apply).
-	Model         string `protobuf:"bytes,13,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,13,opt,name=model,proto3" json:"model,omitempty"`
+	// The Repository Place (inside the Project Folder) of the repository the agent works in; empty for none.
+	Repository    string `protobuf:"bytes,14,opt,name=repository,proto3" json:"repository,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -217,12 +219,20 @@ func (x *TeamAgent) GetModel() string {
 	return ""
 }
 
+func (x *TeamAgent) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
 type SpawnAgentRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Role       string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
 	TaskPrompt string                 `protobuf:"bytes,3,opt,name=task_prompt,json=taskPrompt,proto3" json:"task_prompt,omitempty"`
-	// Only for workspace "new_worktree"; empty means the caller's branch, else the project folder's current branch.
+	// Only for workspace "new_worktree"; empty means the caller's branch when the caller works in a worktree of the same
+	// repository, else the branch the target repository is on.
 	BaseBranch string `protobuf:"bytes,4,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
 	// Where the new agent works: "new_worktree" (default when empty) cuts a worktree and branch of its own,
 	// "shared_worktree" joins the worktree of share_with_agent_id, "project_folder" runs in the project folder itself.
@@ -231,7 +241,15 @@ type SpawnAgentRequest struct {
 	ShareWithAgentId string `protobuf:"bytes,6,opt,name=share_with_agent_id,json=shareWithAgentId,proto3" json:"share_with_agent_id,omitempty"`
 	// Optional: one of the models the Developer allows (cajex daemon --spawn-models); it replaces the model the
 	// Daemon's spawn options name, for this agent only. Empty keeps the spawn options unchanged.
-	Model         string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
+	// Only for workspace "new_worktree": a place inside the Project (absolute, or relative to the Project Folder) whose
+	// repository the worktree is cut from; empty means where the caller works. A folder inside a repository starts the
+	// new agent in the matching folder of the worktree.
+	Place string `protobuf:"bytes,8,opt,name=place,proto3" json:"place,omitempty"`
+	// Only for workspace "new_worktree": the branch the worktree works on. A branch that does not exist is started from
+	// the base, one that exists is taken over (a remote-only one becomes a local branch following it), one in use
+	// elsewhere is refused. Empty makes up a new branch under "cajex/".
+	Branch        string `protobuf:"bytes,9,opt,name=branch,proto3" json:"branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -311,6 +329,20 @@ func (x *SpawnAgentRequest) GetShareWithAgentId() string {
 func (x *SpawnAgentRequest) GetModel() string {
 	if x != nil {
 		return x.Model
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetBranch() string {
+	if x != nil {
+		return x.Branch
 	}
 	return ""
 }
@@ -1311,7 +1343,7 @@ var File_cajex_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
 
 const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
-	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xa6\x03\n" +
+	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xc6\x03\n" +
 	"\tTeamAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1329,7 +1361,10 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x0equeue_position\x18\v \x01(\rR\rqueuePosition\x12\x1f\n" +
 	"\vworktree_id\x18\f \x01(\tR\n" +
 	"worktreeId\x12\x14\n" +
-	"\x05model\x18\r \x01(\tR\x05model\"\xe0\x01\n" +
+	"\x05model\x18\r \x01(\tR\x05model\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x0e \x01(\tR\n" +
+	"repository\"\x8e\x02\n" +
 	"\x11SpawnAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1f\n" +
@@ -1339,7 +1374,9 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"baseBranch\x12\x1c\n" +
 	"\tworkspace\x18\x05 \x01(\tR\tworkspace\x12-\n" +
 	"\x13share_with_agent_id\x18\x06 \x01(\tR\x10shareWithAgentId\x12\x14\n" +
-	"\x05model\x18\a \x01(\tR\x05model\"L\n" +
+	"\x05model\x18\a \x01(\tR\x05model\x12\x14\n" +
+	"\x05place\x18\b \x01(\tR\x05place\x12\x16\n" +
+	"\x06branch\x18\t \x01(\tR\x06branch\"L\n" +
 	"\x12SpawnAgentResponse\x126\n" +
 	"\x05agent\x18\x01 \x01(\v2 .cajex.orchestrator.v1.TeamAgentR\x05agent\"\x13\n" +
 	"\x11ListAgentsRequest\"N\n" +

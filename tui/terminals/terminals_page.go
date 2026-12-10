@@ -173,7 +173,7 @@ func (p *TerminalsPage) followProject() tea.Cmd {
 		p.projectID = project.ProjectID
 	}
 	if p.chooser != nil {
-		p.chooser.Refresh(project, p.window.WorktreesOfCurrent())
+		p.chooser.Refresh(project, p.window.Repositories(), p.window.WorktreesOfCurrent())
 	}
 	return p.requestList()
 }

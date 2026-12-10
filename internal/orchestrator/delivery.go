@@ -55,6 +55,7 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 		QueuePosition:      uint32(d.QueuePosition),
 		WorktreeId:         d.WorktreeID,
 		Model:              d.Model,
+		Repository:         d.Repository,
 	}
 }
 
@@ -95,6 +96,7 @@ func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orche
 	spawned, err := h.useCase.SpawnAgent(ctx, claims, SpawnAgentDto{
 		Name: message.GetName(), Role: message.GetRole(), TaskPrompt: message.GetTaskPrompt(), Workspace: message.GetWorkspace(),
 		BaseBranch: message.GetBaseBranch(), ShareWithAgentID: message.GetShareWithAgentId(), Model: message.GetModel(),
+		Place: message.GetPlace(), Branch: message.GetBranch(),
 	})
 	if err != nil {
 		return nil, err

@@ -40,7 +40,7 @@ func newUseCaseFixture() *useCaseFixture {
 func (f *useCaseFixture) resolves() {
 	f.projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "p-1", Name: "alpha", RootPath: "/repo"}, nil)
 	f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{
-		WorktreeID: "wt-1", RepositoryPath: "/repo", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1",
+		WorktreeID: "wt-1", ProjectID: "p-1", RepositoryPath: "/repo", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1",
 	}, nil)
 	f.proxy.On("PathExists", mock.Anything, "/repo/.worktrees/wt-1").Return(true)
 }
@@ -72,7 +72,7 @@ func TestChangeUseCase_Resolve(t *testing.T) {
 		{
 			name: "Fail: unknown worktree",
 			setup: func(f *useCaseFixture) {
-				f.projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{RootPath: "/repo"}, nil)
+				f.projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "p-1", RootPath: "/repo"}, nil)
 				f.worktrees.On("Get", mock.Anything, "wt-1").Return(nil, worktree.ErrWorktreeNotFound)
 			},
 			expectedError: worktree.ErrWorktreeNotFound,
@@ -80,16 +80,16 @@ func TestChangeUseCase_Resolve(t *testing.T) {
 		{
 			name: "Fail: worktree of another project is reported as unknown",
 			setup: func(f *useCaseFixture) {
-				f.projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{RootPath: "/repo"}, nil)
-				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{RepositoryPath: "/other", CheckoutPath: "/other/.worktrees/wt-1"}, nil)
+				f.projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "p-1", RootPath: "/repo"}, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{ProjectID: "p-2", RepositoryPath: "/other", CheckoutPath: "/other/.worktrees/wt-1"}, nil)
 			},
 			expectedError: worktree.ErrWorktreeNotFound,
 		},
 		{
 			name: "Fail: folder deleted by hand",
 			setup: func(f *useCaseFixture) {
-				f.projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{RootPath: "/repo"}, nil)
-				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
+				f.projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "p-1", RootPath: "/repo"}, nil)
+				f.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{ProjectID: "p-1", RepositoryPath: "/repo", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
 				f.proxy.On("PathExists", mock.Anything, "/repo/.worktrees/wt-1").Return(false)
 			},
 			expectedError: worktree.ErrWorktreeNotFound,

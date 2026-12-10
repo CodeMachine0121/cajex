@@ -25,13 +25,14 @@ type IShellProcessProxy interface {
 	Start(spec agent.ProcessSpecDto) (agent.IRunningProcess, error)
 }
 
-// IProjectReader finds a project by identifier or name and says whether it is open.
+// IProjectReader finds a project by identifier or name, says whether it is open, and finds its repositories.
 type IProjectReader interface {
 	// Get returns project.ErrProjectNotFound for an unknown reference.
 	Get(ctx context.Context, reference string) (project.ProjectDto, error)
+	Repositories(ctx context.Context, reference string) ([]project.ProjectRepositoryDto, error)
 }
 
-// IWorktreeLister lists the worktrees of a repository.
+// IWorktreeLister lists the worktrees of a Project.
 type IWorktreeLister interface {
-	List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error)
+	ListByProject(ctx context.Context, projectID string) ([]worktree.WorktreeDto, error)
 }

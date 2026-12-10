@@ -57,12 +57,19 @@ func TestNewToolServer(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
-		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/worker", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
+		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+		fixture.projects.On("Locate", mock.Anything, project.LocatePlaceDto{ProjectID: "p1", Place: "frontend"}).
+			Return(project.ProjectPlaceDto{ProjectID: "p1", ProjectName: "workspace", RepositoryFolder: "/w/frontend", RepositoryPlace: "frontend", SubFolder: "."}, nil)
+		fixture.worktrees.On("Create", mock.Anything, mock.MatchedBy(func(dto worktree.CreateWorktreeDto) bool {
+			return dto.RepositoryPlace == "frontend" && dto.Branch == "feature/login"
+		})).Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/worker", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
 		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{ID: "a2", Name: "Worker", Role: "coder", ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2"}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
-		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{"name": "Worker", "role": "coder", "task_prompt": "add login"}})
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
+			"name": "Worker", "role": "coder", "task_prompt": "add login", "place": "frontend", "branch": "feature/login",
+		}})
 
 		require.NoError(t, err)
 		require.False(t, result.IsError)
@@ -109,6 +116,8 @@ func TestNewToolServer(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "v", Name: "Reviewer", Model: "opus"}, {ID: "c", Name: "Coder"}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+		fixture.projects.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{RepositoryPlace: "backend"}, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
@@ -141,7 +150,7 @@ func TestNewToolServer(t *testing.T) {
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", Branch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
-		fixture.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1"}, nil)
+		fixture.worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1", Branch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
 		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{ID: "a2", WorkingDirectory: "/repo/.worktrees/wt-1"}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
@@ -172,6 +181,8 @@ func TestNewToolServer(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
+		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+		fixture.projects.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{ProjectID: "p1", RepositoryFolder: "/repo", RepositoryPlace: ".", SubFolder: "."}, nil)
 		fixture.worktrees.On("Create", mock.Anything, mock.Anything).Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/worker", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
 		fixture.agents.On("Start", mock.Anything, mock.Anything).Return(agent.AgentDto{ID: "a2", Name: "Worker", Status: agent.AgentStatusQueued, QueuePosition: 1, ParentAgentID: "h1", SpawnDepth: 2}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
@@ -190,6 +201,8 @@ func TestNewToolServer(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "q", Name: "Q", Status: agent.AgentStatusQueued, QueuePosition: 3}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+		fixture.projects.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{RepositoryPlace: "backend"}, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
@@ -203,6 +216,8 @@ func TestNewToolServer(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1", Status: agent.AgentStatusRunning}}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+		fixture.projects.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{RepositoryPlace: "backend"}, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
@@ -219,6 +234,8 @@ func TestNewToolServer(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return(nil, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
+		fixture.projects.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{RepositoryPlace: "backend"}, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})

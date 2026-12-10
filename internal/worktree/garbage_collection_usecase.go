@@ -9,9 +9,10 @@ import (
 // CollectGarbage cleans up after worktrees whose folder is gone, repository by repository under its lock, from the
 // worktrees as they are recorded once the lock is held (a removal or a cut just before is never missed). A failing
 // worktree or branch stays for the next round and does not stop the others; the failures come back joined. Every
-// repository with a worktree and every project's repository is visited; one that cannot be reached is skipped.
+// repository with a worktree and every Project Repository is visited; one that cannot be reached is skipped.
 //
-//  1. A worktree whose folder is gone is forgotten, with its branch, unless the branch holds work its base branch does
+//  1. A worktree whose folder is gone and whose branch was taken over is forgotten; the branch is kept.
+//     A worktree whose folder is gone is forgotten, with its branch, unless the branch holds work its base branch does
 //     not contain. Work counts as merged exactly as Merge judges "nothing to merge" (Cajex lands work as one new
 //     change, so the branch's own changes never become ancestors of the base): merging the branch into the base's tip
 //     would change nothing. A conflict is unmerged work; a branch that is already gone holds none. The base falls back
@@ -33,7 +34,14 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 		repositoryOrder = append(repositoryOrder, record.RepositoryPath)
 	}
 	for _, registered := range projects {
-		repositoryOrder = append(repositoryOrder, registered.RootPath)
+		repositories, err := u.projects.Repositories(ctx, registered.ProjectID)
+		if err != nil {
+			// A Project whose folder cannot be read has no repository to visit this round.
+			continue
+		}
+		for _, repository := range repositories {
+			repositoryOrder = append(repositoryOrder, repository.Folder)
+		}
 	}
 	// Each repository once, in the order first named.
 	seen := map[string]bool{}
@@ -60,6 +68,10 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 
 		// 1. Forget the worktrees whose folder is gone.
 		forget := func(domain WorktreeDomain) (bool, error) {
+			if !domain.OwnsBranch() {
+				// The branch is kept whatever it holds, so forgetting the worktree loses nothing.
+				return true, u.removeLocked(ctx, domain)
+			}
 			domain, err := u.liveBaseLocked(ctx, domain)
 			if err != nil {
 				return false, err
@@ -85,10 +97,12 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 			if u.proxy.PathExists(ctx, record.CheckoutPath) {
 				continue
 			}
-			removed, err := forget(record.ToDomain())
+			domain := record.ToDomain()
+			removed, err := forget(domain)
 			failures = errors.Join(failures, err)
 			if removed && err == nil {
-				forgotten[record.Branch] = true
+				// Only a branch Cajex started may be reclaimed below.
+				forgotten[record.Branch] = domain.OwnsBranch()
 				result.ForgottenCount++
 			}
 		}

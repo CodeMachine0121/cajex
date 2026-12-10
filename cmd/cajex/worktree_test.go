@@ -14,6 +14,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// registerShop registers the repository as the Project "shop" with the daemon at home and returns the folder its
+// worktrees are kept in.
+func registerShop(t *testing.T, home, repository string) string {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	require.Equal(t, 0, runProject([]string{"add", repository, "--name", "shop", "--home", home}, &stdout, &stderr), stderr.String())
+	resolvedHome, err := filepath.EvalSymlinks(home)
+	require.NoError(t, err)
+	return filepath.Join(resolvedHome, "worktrees", "shop")
+}
+
 func gitIn(t *testing.T, dir string, arguments ...string) {
 	t.Helper()
 	output, err := exec.Command("git", append([]string{"-C", dir}, arguments...)...).CombinedOutput()
@@ -86,13 +97,15 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 	require.NoError(t, err)
 	gitIn(t, repository, "init", "-b", "main")
 	gitIn(t, repository, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-m", "initial")
+	kept := registerShop(t, home, repository)
 
 	var stdout, stderr bytes.Buffer
 	require.Equal(t, 0, runWorktree([]string{"create", repository, "Alice", "--home", home}, &stdout, &stderr), stderr.String())
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
 	require.Len(t, lines, 4)
 	identifier := strings.TrimPrefix(lines[0], "worktree ")
-	assert.Equal(t, "folder "+filepath.Join(repository, ".worktrees", identifier), lines[1])
+	aliceFolder := filepath.Join(kept, "cajex", "alice")
+	assert.Equal(t, "folder "+aliceFolder, lines[1])
 	assert.Equal(t, "branch cajex/alice", lines[2])
 	assert.Equal(t, "base main", lines[3])
 
@@ -106,7 +119,7 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 		code, out, _ := run("list", repository)
 
 		assert.Equal(t, 0, code)
-		assert.Equal(t, strings.Join([]string{identifier, "Alice", "cajex/alice", "main", filepath.Join(repository, ".worktrees", identifier)}, "\t")+"\n", out)
+		assert.Equal(t, strings.Join([]string{identifier, "Alice", "cajex/alice", "main", aliceFolder}, "\t")+"\n", out)
 	})
 	t.Run("create accepts the base branch before the positionals", func(t *testing.T) {
 		gitIn(t, repository, "branch", "develop")
@@ -116,6 +129,21 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 		assert.Equal(t, 0, code)
 		assert.Contains(t, out, "base develop\n")
 	})
+	t.Run("create takes over a branch that exists", func(t *testing.T) {
+		gitIn(t, repository, "branch", "feature/login")
+
+		code, out, errOut := run("create", repository, "Carol", "--branch", "feature/login")
+
+		assert.Equal(t, 0, code, errOut)
+		assert.Contains(t, out, "folder "+filepath.Join(kept, "feature", "login")+"\n")
+		assert.Contains(t, out, "branch feature/login\n")
+	})
+	t.Run("create refuses a folder outside every Project", func(t *testing.T) {
+		code, _, errOut := run("create", t.TempDir(), "Dave")
+
+		assert.Equal(t, 1, code)
+		assert.Equal(t, "cajex worktree: folder is not inside a Project\n", errOut)
+	})
 	t.Run("create shows a refusal", func(t *testing.T) {
 		code, out, errOut := run("create", repository, "Alice")
 
@@ -124,7 +152,7 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 		assert.Equal(t, "cajex worktree: worktree branch already exists\n", errOut)
 	})
 	t.Run("remove is blocked by an unsaved file, then forced", func(t *testing.T) {
-		require.NoError(t, os.WriteFile(filepath.Join(repository, ".worktrees", identifier, "notes.txt"), []byte("x"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(aliceFolder, "notes.txt"), []byte("x"), 0o644))
 
 		code, _, errOut := run("remove", identifier)
 		assert.Equal(t, 1, code)
@@ -174,6 +202,7 @@ func TestRunWorktree_MergeAndDiffAgainstDaemon(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(repository, "shared.txt"), []byte("base\n"), 0o644))
 	gitIn(t, repository, "add", "shared.txt")
 	gitIn(t, repository, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "initial")
+	registerShop(t, home, repository)
 
 	run := func(args ...string) (int, string, string) {
 		var out, errOut bytes.Buffer

@@ -215,7 +215,7 @@ func TestWorktreeUseCase_CollectGarbage(t *testing.T) {
 			// No branch is left behind unless a case says so.
 			proxy.On("BranchesWithPrefix", mock.Anything, mock.Anything, "cajex/").Return([]string{}, nil).Maybe()
 
-			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects()).CollectGarbage(context.Background())
+			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).CollectGarbage(context.Background())
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -316,8 +316,8 @@ func TestWorktreeUseCase_CollectGarbage_ReclaimsLeftBranches(t *testing.T) {
 			},
 		},
 		{
-			name:     "Success: a project's repository without worktrees is visited too",
-			projects: []project.ProjectDto{{ProjectID: "p1", RootPath: "/b"}},
+			name:     "Success: a Project Repository without worktrees is visited too",
+			projects: []project.ProjectDto{{ProjectID: "p1", RootPath: "/w"}},
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				repository.On("ListAll", mock.Anything).Return([]Worktree{}, nil)
 				proxy.On("PathExists", mock.Anything, "/b").Return(true)
@@ -369,9 +369,11 @@ func TestWorktreeUseCase_CollectGarbage_ReclaimsLeftBranches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectLister)
 			projects.On("List", mock.Anything).Return(tt.projects, nil)
+			// The Project at /w holds the repository /b.
+			projects.On("Repositories", mock.Anything, "p1").Return([]project.ProjectRepositoryDto{{Place: "b", Folder: "/b"}}, nil).Maybe()
 			tt.setup(repository, proxy)
 
-			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects).CollectGarbage(context.Background())
+			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -392,9 +394,66 @@ func TestWorktreeUseCase_CollectGarbage_ReclaimsLeftBranches(t *testing.T) {
 		repository.On("ListAll", mock.Anything).Return([]Worktree{}, nil)
 		projects.On("List", mock.Anything).Return(nil, errBoom)
 
-		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects).CollectGarbage(context.Background())
+		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
 
 		assert.ErrorIs(t, err, errBoom)
 		proxy.AssertNotCalled(t, "DeleteBranch", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
+	takenOver := Worktree{
+		ID: "wt-1", ProjectID: "p1", RepositoryPath: "/w/backend", RepositoryPlace: "backend", OwnerName: "api", Branch: "feature/login",
+		BranchOrigin: "taken_over", BaseBranch: "develop", CheckoutPath: "/trees/workspace/backend/feature/login",
+	}
+	t.Run("a vanished worktree on a taken-over branch is forgotten and its branch kept", func(t *testing.T) {
+		repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectLister)
+		repository.On("ListAll", mock.Anything).Return([]Worktree{takenOver}, nil)
+		repository.On("ListByRepository", mock.Anything, "/w/backend").Return([]Worktree{takenOver}, nil)
+		projects.On("List", mock.Anything).Return([]project.ProjectDto{{ProjectID: "p1", RootPath: "/w"}}, nil)
+		projects.On("Repositories", mock.Anything, "p1").Return([]project.ProjectRepositoryDto{{Place: "backend", Folder: "/w/backend"}}, nil)
+		proxy.On("PathExists", mock.Anything, "/w/backend").Return(true)
+		proxy.On("PathExists", mock.Anything, takenOver.CheckoutPath).Return(false)
+		proxy.On("RemoveWorktree", mock.Anything, "/w/backend", takenOver.CheckoutPath).Return(nil)
+		repository.On("Delete", mock.Anything, "wt-1").Return(nil)
+		proxy.On("BranchesWithPrefix", mock.Anything, "/w/backend", "cajex/").Return([]string{}, nil)
+
+		result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 1, result.ForgottenCount)
+		proxy.AssertNotCalled(t, "DeleteBranch", mock.Anything, mock.Anything, mock.Anything)
+		proxy.AssertNotCalled(t, "MergeTree", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		repository.AssertExpectations(t)
+	})
+	t.Run("a forgotten taken-over branch under cajex/ is not reclaimed in the same round", func(t *testing.T) {
+		mine := takenOver
+		mine.Branch = "cajex/mine"
+		repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectLister)
+		repository.On("ListAll", mock.Anything).Return([]Worktree{mine}, nil)
+		repository.On("ListByRepository", mock.Anything, "/w/backend").Return([]Worktree{mine}, nil)
+		projects.On("List", mock.Anything).Return([]project.ProjectDto{}, nil)
+		proxy.On("PathExists", mock.Anything, "/w/backend").Return(true)
+		proxy.On("PathExists", mock.Anything, mine.CheckoutPath).Return(false)
+		proxy.On("RemoveWorktree", mock.Anything, "/w/backend", mine.CheckoutPath).Return(nil)
+		repository.On("Delete", mock.Anything, "wt-1").Return(nil)
+		proxy.On("BranchesWithPrefix", mock.Anything, "/w/backend", "cajex/").Return([]string{"cajex/mine"}, nil)
+
+		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+
+		assert.NoError(t, err)
+		proxy.AssertNotCalled(t, "DeleteBranch", mock.Anything, mock.Anything, mock.Anything)
+	})
+	t.Run("a Project whose repositories cannot be found is passed over", func(t *testing.T) {
+		repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectLister)
+		repository.On("ListAll", mock.Anything).Return([]Worktree{}, nil)
+		projects.On("List", mock.Anything).Return([]project.ProjectDto{{ProjectID: "p1", RootPath: "/gone"}}, nil)
+		projects.On("Repositories", mock.Anything, "p1").Return(nil, errBoom)
+
+		result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+
+		assert.NoError(t, err)
+		assert.Zero(t, result.ForgottenCount)
+		proxy.AssertNotCalled(t, "PathExists", mock.Anything, mock.Anything)
 	})
 }

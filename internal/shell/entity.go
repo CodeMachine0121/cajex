@@ -8,10 +8,12 @@ type Shell struct {
 	ID         string `gorm:"primaryKey"`
 	ProjectID  string `gorm:"index"`
 	WorktreeID string
-	PlaceName  string
-	Name       string
-	Number     int
-	CreatedAt  time.Time
+	// RepositoryPlace is set when the Terminal runs in a Project Repository's own folder.
+	RepositoryPlace string
+	PlaceName       string
+	Name            string
+	Number          int
+	CreatedAt       time.Time
 }
 
 // ToDomain is the remembered Terminal started again in its place: same identity, name, number and opening time.

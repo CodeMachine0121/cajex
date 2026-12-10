@@ -37,13 +37,17 @@ func TestRunProject_AgainstADaemon(t *testing.T) {
 	repository := new(project.MockProjectRepository)
 	proxy := new(project.MockRepositoryProxy)
 	shop := &project.Project{ProjectID: "id-shop", Name: "shop", RootPath: "/w/shop"}
-	proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
-	proxy.On("CurrentBranch", mock.Anything, "/w/shop").Return("main", nil)
-	repository.On("FindByRootPath", mock.Anything, "/w/shop").Return(nil, project.ErrProjectNotFound)
+	proxy.On("ResolveFolder", mock.Anything, "/w/storefront").Return("/w/storefront", nil)
+	proxy.On("ResolveFolder", mock.Anything, "/w/shop").Return("/w/shop", nil)
+	proxy.On("TopLevel", mock.Anything, "/w/shop").Return("", project.ErrNotARepository)
+	proxy.On("FindRepositories", mock.Anything, mock.Anything).Return([]string{"/w/shop/api", "/w/shop/web"}, nil)
+	proxy.On("CurrentBranch", mock.Anything, mock.Anything).Return("main", nil)
 	repository.On("FindByName", mock.Anything, "storefront").Return(nil, project.ErrProjectNotFound)
 	repository.On("Create", mock.Anything, mock.Anything).Return(nil)
 	repository.On("FindByID", mock.Anything, "id-shop").Return(shop, nil)
 	repository.On("FindByID", mock.Anything, "shop").Return(nil, project.ErrProjectNotFound)
+	repository.On("FindByID", mock.Anything, "ghost").Return(nil, project.ErrProjectNotFound)
+	repository.On("FindByName", mock.Anything, "ghost").Return(nil, project.ErrProjectNotFound)
 	repository.On("FindByName", mock.Anything, "shop").Return(shop, nil)
 	repository.On("List", mock.Anything).Return([]project.Project{*shop}, nil)
 	repository.On("Delete", mock.Anything, "id-shop").Return(nil)
@@ -55,10 +59,22 @@ func TestRunProject_AgainstADaemon(t *testing.T) {
 		return code, stdout.String(), stderr.String()
 	}
 
-	code, out, _ := run("add", "/w/shop", "--name", "storefront")
+	code, out, _ := run("add", "/w/storefront", "--name", "storefront")
 	assert.Equal(t, 0, code)
 	assert.Contains(t, out, "registered storefront ")
-	assert.Contains(t, out, "/w/shop")
+	assert.Contains(t, out, "/w/storefront")
+
+	code, out, _ = run("repos", "shop")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "api\t/w/shop/api\nweb\t/w/shop/web\n", out)
+
+	code, _, errOut := run("repos")
+	assert.Equal(t, 2, code)
+	assert.Contains(t, errOut, "usage: cajex project")
+
+	code, _, errOut = run("repos", "ghost")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "cajex project: project not found\n", errOut)
 
 	code, out, _ = run("open", "shop")
 	assert.Equal(t, 0, code)
@@ -68,7 +84,7 @@ func TestRunProject_AgainstADaemon(t *testing.T) {
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "id-shop\tshop\topen\t/w/shop\n", out)
 
-	code, _, errOut := run("remove", "shop")
+	code, _, errOut = run("remove", "shop")
 	assert.Equal(t, 1, code)
 	assert.Contains(t, errOut, "close the project first")
 
@@ -102,13 +118,13 @@ func TestRunProject_RelativeFolderResolvesFromWorkingDirectory(t *testing.T) {
 	require.NoError(t, err)
 	repository := new(project.MockProjectRepository)
 	proxy := new(project.MockRepositoryProxy)
-	proxy.On("TopLevel", mock.Anything, workingDirectory).Return("", project.ErrNotARepository)
+	proxy.On("ResolveFolder", mock.Anything, workingDirectory).Return("", project.ErrFolderMissing)
 	home := serveProjects(t, repository, proxy)
 	var stdout, stderr bytes.Buffer
 
 	code := runProject([]string{"add", ".", "--home", home}, &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr.String(), "is not a repository")
+	assert.Contains(t, stderr.String(), "folder does not exist")
 	proxy.AssertExpectations(t)
 }

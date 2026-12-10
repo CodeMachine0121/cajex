@@ -1,12 +1,14 @@
 package orchestrator
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/utilities/shellwords"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -95,6 +97,11 @@ func TestNewSpawnPlanDomain(t *testing.T) {
 		{name: "Fail: an agent to share with and no workspace", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", ShareWithAgentID: "h1"}, expectedError: ErrShareTargetUnexpected},
 		{name: "Fail: a base branch for the project folder", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "project_folder", BaseBranch: "develop"}, expectedError: ErrBaseBranchUnexpected},
 		{name: "Fail: a base branch for a shared worktree", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "shared_worktree", ShareWithAgentID: "h1", BaseBranch: "develop"}, expectedError: ErrBaseBranchUnexpected},
+		{name: "Success: a new worktree at a place on a branch", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Place: " frontend ", Branch: " feature/login "}, expectedWorkspace: AgentWorkspaceNewWorktree},
+		{name: "Fail: a place for the project folder", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "project_folder", Place: "frontend"}, expectedError: ErrPlaceUnexpected},
+		{name: "Fail: a place for a shared worktree", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "shared_worktree", ShareWithAgentID: "h1", Place: "frontend"}, expectedError: ErrPlaceUnexpected},
+		{name: "Fail: a branch for the project folder", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "project_folder", Branch: "feature/login"}, expectedError: ErrBranchUnexpected},
+		{name: "Fail: a branch for a shared worktree", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Workspace: "shared_worktree", ShareWithAgentID: "h1", Branch: "feature/login"}, expectedError: ErrBranchUnexpected},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,7 +133,41 @@ func TestSpawnPlanDomain_BaseBranch(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.expected, plan.BaseBranch(tt.callerBranch))
-			assert.Equal(t, worktree.CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "W", BaseBranch: tt.expected}, plan.WorktreeRequest("/repo", tt.callerBranch))
+		})
+	}
+}
+
+func TestSpawnPlanDomain_WorktreeRequest(t *testing.T) {
+	located := project.ProjectPlaceDto{ProjectID: "p1", ProjectName: "workspace", RepositoryFolder: "/w/frontend", RepositoryPlace: "frontend", SubFolder: "src"}
+	tests := []struct {
+		name         string
+		dto          SpawnAgentDto
+		callerBranch string
+		expected     worktree.CreateWorktreeDto
+	}{
+		{
+			name: "the worktree of the located repository on the named branch", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", Place: "frontend/src", Branch: "feature/login"},
+			callerBranch: "develop",
+			expected: worktree.CreateWorktreeDto{
+				ProjectID: "p1", ProjectName: "workspace", RepositoryPath: "/w/frontend", RepositoryPlace: "frontend", OwnerName: "W",
+				Branch: "feature/login", BaseBranch: "develop",
+			},
+		},
+		{
+			name: "no branch named leaves it to be made up, a named base wins", dto: SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", BaseBranch: "main"},
+			callerBranch: "develop",
+			expected: worktree.CreateWorktreeDto{
+				ProjectID: "p1", ProjectName: "workspace", RepositoryPath: "/w/frontend", RepositoryPlace: "frontend", OwnerName: "W", BaseBranch: "main",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := NewSpawnPlanDomain(tt.dto, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}, mustSpawnSettings(t, SpawnSettingsSourcesDto{}))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.expected, plan.WorktreeRequest(located, tt.callerBranch))
+			assert.Equal(t, strings.TrimSpace(tt.dto.Place), plan.Place())
 		})
 	}
 }

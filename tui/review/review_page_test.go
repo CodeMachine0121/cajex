@@ -38,7 +38,7 @@ type reviewRig struct {
 
 func projectSnapshot(projectID, name string, worktrees ...window.WorktreeDto) window.WindowSnapshotDto {
 	return window.WindowSnapshotDto{
-		RepositoryPath: "/" + name, Projects: []window.ProjectDto{{ProjectID: projectID, Name: name, RootPath: "/" + name, Open: true}}, Worktrees: worktrees,
+		ProjectID: projectID, Projects: []window.ProjectDto{{ProjectID: projectID, Name: name, RootPath: "/" + name, Open: true}}, Worktrees: worktrees,
 	}
 }
 

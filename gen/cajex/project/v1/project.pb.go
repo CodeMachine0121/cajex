@@ -26,10 +26,12 @@ type Project struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	RootPath  string                 `protobuf:"bytes,3,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
-	Open      bool                   `protobuf:"varint,4,opt,name=open,proto3" json:"open,omitempty"`
-	OpenedAt  *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
-	// current_branch is the branch checked out in the project folder; empty when HEAD is detached or unknown.
+	// root_path is the Project Folder: any folder the Developer registered, kept as chosen (links resolved).
+	RootPath string                 `protobuf:"bytes,3,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	Open     bool                   `protobuf:"varint,4,opt,name=open,proto3" json:"open,omitempty"`
+	OpenedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
+	// current_branch is the branch checked out in the project folder; empty when HEAD is detached, the folder is in no
+	// repository, or it is unknown.
 	CurrentBranch string `protobuf:"bytes,6,opt,name=current_branch,json=currentBranch,proto3" json:"current_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -627,6 +629,149 @@ func (*UnregisterProjectResponse) Descriptor() ([]byte, []int) {
 	return file_cajex_project_v1_project_proto_rawDescGZIP(), []int{12}
 }
 
+type ListProjectRepositoriesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProjectRepositoriesRequest) Reset() {
+	*x = ListProjectRepositoriesRequest{}
+	mi := &file_cajex_project_v1_project_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProjectRepositoriesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProjectRepositoriesRequest) ProtoMessage() {}
+
+func (x *ListProjectRepositoriesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_project_v1_project_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProjectRepositoriesRequest.ProtoReflect.Descriptor instead.
+func (*ListProjectRepositoriesRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_project_v1_project_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListProjectRepositoriesRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+type ListProjectRepositoriesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repositories  []*ProjectRepository   `protobuf:"bytes,1,rep,name=repositories,proto3" json:"repositories,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProjectRepositoriesResponse) Reset() {
+	*x = ListProjectRepositoriesResponse{}
+	mi := &file_cajex_project_v1_project_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProjectRepositoriesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProjectRepositoriesResponse) ProtoMessage() {}
+
+func (x *ListProjectRepositoriesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_project_v1_project_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProjectRepositoriesResponse.ProtoReflect.Descriptor instead.
+func (*ListProjectRepositoriesResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_project_v1_project_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ListProjectRepositoriesResponse) GetRepositories() []*ProjectRepository {
+	if x != nil {
+		return x.Repositories
+	}
+	return nil
+}
+
+// ProjectRepository is one repository of a Project.
+type ProjectRepository struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// place is the repository's top folder relative to the Project Folder ("." when the Project Folder is in it).
+	Place string `protobuf:"bytes,1,opt,name=place,proto3" json:"place,omitempty"`
+	// folder is the repository's top folder, absolute, links resolved.
+	Folder        string `protobuf:"bytes,2,opt,name=folder,proto3" json:"folder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectRepository) Reset() {
+	*x = ProjectRepository{}
+	mi := &file_cajex_project_v1_project_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectRepository) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectRepository) ProtoMessage() {}
+
+func (x *ProjectRepository) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_project_v1_project_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectRepository.ProtoReflect.Descriptor instead.
+func (*ProjectRepository) Descriptor() ([]byte, []int) {
+	return file_cajex_project_v1_project_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ProjectRepository) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
+}
+
+func (x *ProjectRepository) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
 var File_cajex_project_v1_project_proto protoreflect.FileDescriptor
 
 const file_cajex_project_v1_project_proto_rawDesc = "" +
@@ -663,7 +808,14 @@ const file_cajex_project_v1_project_proto_rawDesc = "" +
 	"\aproject\x18\x01 \x01(\v2\x19.cajex.project.v1.ProjectR\aproject\"4\n" +
 	"\x18UnregisterProjectRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\"\x1b\n" +
-	"\x19UnregisterProjectResponse2\xd9\x04\n" +
+	"\x19UnregisterProjectResponse\":\n" +
+	"\x1eListProjectRepositoriesRequest\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\"j\n" +
+	"\x1fListProjectRepositoriesResponse\x12G\n" +
+	"\frepositories\x18\x01 \x03(\v2#.cajex.project.v1.ProjectRepositoryR\frepositories\"A\n" +
+	"\x11ProjectRepository\x12\x14\n" +
+	"\x05place\x18\x01 \x01(\tR\x05place\x12\x16\n" +
+	"\x06folder\x18\x02 \x01(\tR\x06folder2\xd9\x05\n" +
 	"\x0eProjectService\x12f\n" +
 	"\x0fRegisterProject\x12(.cajex.project.v1.RegisterProjectRequest\x1a).cajex.project.v1.RegisterProjectResponse\x12]\n" +
 	"\fListProjects\x12%.cajex.project.v1.ListProjectsRequest\x1a&.cajex.project.v1.ListProjectsResponse\x12W\n" +
@@ -671,7 +823,8 @@ const file_cajex_project_v1_project_proto_rawDesc = "" +
 	"GetProject\x12#.cajex.project.v1.GetProjectRequest\x1a$.cajex.project.v1.GetProjectResponse\x12Z\n" +
 	"\vOpenProject\x12$.cajex.project.v1.OpenProjectRequest\x1a%.cajex.project.v1.OpenProjectResponse\x12]\n" +
 	"\fCloseProject\x12%.cajex.project.v1.CloseProjectRequest\x1a&.cajex.project.v1.CloseProjectResponse\x12l\n" +
-	"\x11UnregisterProject\x12*.cajex.project.v1.UnregisterProjectRequest\x1a+.cajex.project.v1.UnregisterProjectResponseB\xc7\x01\n" +
+	"\x11UnregisterProject\x12*.cajex.project.v1.UnregisterProjectRequest\x1a+.cajex.project.v1.UnregisterProjectResponse\x12~\n" +
+	"\x17ListProjectRepositories\x120.cajex.project.v1.ListProjectRepositoriesRequest\x1a1.cajex.project.v1.ListProjectRepositoriesResponseB\xc7\x01\n" +
 	"\x14com.cajex.project.v1B\fProjectProtoP\x01Z?github.com/CodeMachine0121/cajex/gen/cajex/project/v1;projectv1\xa2\x02\x03CPX\xaa\x02\x10Cajex.Project.V1\xca\x02\x10Cajex\\Project\\V1\xe2\x02\x1cCajex\\Project\\V1\\GPBMetadata\xea\x02\x12Cajex::Project::V1b\x06proto3"
 
 var (
@@ -686,47 +839,53 @@ func file_cajex_project_v1_project_proto_rawDescGZIP() []byte {
 	return file_cajex_project_v1_project_proto_rawDescData
 }
 
-var file_cajex_project_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_cajex_project_v1_project_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_cajex_project_v1_project_proto_goTypes = []any{
-	(*Project)(nil),                   // 0: cajex.project.v1.Project
-	(*RegisterProjectRequest)(nil),    // 1: cajex.project.v1.RegisterProjectRequest
-	(*RegisterProjectResponse)(nil),   // 2: cajex.project.v1.RegisterProjectResponse
-	(*ListProjectsRequest)(nil),       // 3: cajex.project.v1.ListProjectsRequest
-	(*ListProjectsResponse)(nil),      // 4: cajex.project.v1.ListProjectsResponse
-	(*GetProjectRequest)(nil),         // 5: cajex.project.v1.GetProjectRequest
-	(*GetProjectResponse)(nil),        // 6: cajex.project.v1.GetProjectResponse
-	(*OpenProjectRequest)(nil),        // 7: cajex.project.v1.OpenProjectRequest
-	(*OpenProjectResponse)(nil),       // 8: cajex.project.v1.OpenProjectResponse
-	(*CloseProjectRequest)(nil),       // 9: cajex.project.v1.CloseProjectRequest
-	(*CloseProjectResponse)(nil),      // 10: cajex.project.v1.CloseProjectResponse
-	(*UnregisterProjectRequest)(nil),  // 11: cajex.project.v1.UnregisterProjectRequest
-	(*UnregisterProjectResponse)(nil), // 12: cajex.project.v1.UnregisterProjectResponse
-	(*timestamppb.Timestamp)(nil),     // 13: google.protobuf.Timestamp
+	(*Project)(nil),                         // 0: cajex.project.v1.Project
+	(*RegisterProjectRequest)(nil),          // 1: cajex.project.v1.RegisterProjectRequest
+	(*RegisterProjectResponse)(nil),         // 2: cajex.project.v1.RegisterProjectResponse
+	(*ListProjectsRequest)(nil),             // 3: cajex.project.v1.ListProjectsRequest
+	(*ListProjectsResponse)(nil),            // 4: cajex.project.v1.ListProjectsResponse
+	(*GetProjectRequest)(nil),               // 5: cajex.project.v1.GetProjectRequest
+	(*GetProjectResponse)(nil),              // 6: cajex.project.v1.GetProjectResponse
+	(*OpenProjectRequest)(nil),              // 7: cajex.project.v1.OpenProjectRequest
+	(*OpenProjectResponse)(nil),             // 8: cajex.project.v1.OpenProjectResponse
+	(*CloseProjectRequest)(nil),             // 9: cajex.project.v1.CloseProjectRequest
+	(*CloseProjectResponse)(nil),            // 10: cajex.project.v1.CloseProjectResponse
+	(*UnregisterProjectRequest)(nil),        // 11: cajex.project.v1.UnregisterProjectRequest
+	(*UnregisterProjectResponse)(nil),       // 12: cajex.project.v1.UnregisterProjectResponse
+	(*ListProjectRepositoriesRequest)(nil),  // 13: cajex.project.v1.ListProjectRepositoriesRequest
+	(*ListProjectRepositoriesResponse)(nil), // 14: cajex.project.v1.ListProjectRepositoriesResponse
+	(*ProjectRepository)(nil),               // 15: cajex.project.v1.ProjectRepository
+	(*timestamppb.Timestamp)(nil),           // 16: google.protobuf.Timestamp
 }
 var file_cajex_project_v1_project_proto_depIdxs = []int32{
-	13, // 0: cajex.project.v1.Project.opened_at:type_name -> google.protobuf.Timestamp
+	16, // 0: cajex.project.v1.Project.opened_at:type_name -> google.protobuf.Timestamp
 	0,  // 1: cajex.project.v1.RegisterProjectResponse.project:type_name -> cajex.project.v1.Project
 	0,  // 2: cajex.project.v1.ListProjectsResponse.projects:type_name -> cajex.project.v1.Project
 	0,  // 3: cajex.project.v1.GetProjectResponse.project:type_name -> cajex.project.v1.Project
 	0,  // 4: cajex.project.v1.OpenProjectResponse.project:type_name -> cajex.project.v1.Project
 	0,  // 5: cajex.project.v1.CloseProjectResponse.project:type_name -> cajex.project.v1.Project
-	1,  // 6: cajex.project.v1.ProjectService.RegisterProject:input_type -> cajex.project.v1.RegisterProjectRequest
-	3,  // 7: cajex.project.v1.ProjectService.ListProjects:input_type -> cajex.project.v1.ListProjectsRequest
-	5,  // 8: cajex.project.v1.ProjectService.GetProject:input_type -> cajex.project.v1.GetProjectRequest
-	7,  // 9: cajex.project.v1.ProjectService.OpenProject:input_type -> cajex.project.v1.OpenProjectRequest
-	9,  // 10: cajex.project.v1.ProjectService.CloseProject:input_type -> cajex.project.v1.CloseProjectRequest
-	11, // 11: cajex.project.v1.ProjectService.UnregisterProject:input_type -> cajex.project.v1.UnregisterProjectRequest
-	2,  // 12: cajex.project.v1.ProjectService.RegisterProject:output_type -> cajex.project.v1.RegisterProjectResponse
-	4,  // 13: cajex.project.v1.ProjectService.ListProjects:output_type -> cajex.project.v1.ListProjectsResponse
-	6,  // 14: cajex.project.v1.ProjectService.GetProject:output_type -> cajex.project.v1.GetProjectResponse
-	8,  // 15: cajex.project.v1.ProjectService.OpenProject:output_type -> cajex.project.v1.OpenProjectResponse
-	10, // 16: cajex.project.v1.ProjectService.CloseProject:output_type -> cajex.project.v1.CloseProjectResponse
-	12, // 17: cajex.project.v1.ProjectService.UnregisterProject:output_type -> cajex.project.v1.UnregisterProjectResponse
-	12, // [12:18] is the sub-list for method output_type
-	6,  // [6:12] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	15, // 6: cajex.project.v1.ListProjectRepositoriesResponse.repositories:type_name -> cajex.project.v1.ProjectRepository
+	1,  // 7: cajex.project.v1.ProjectService.RegisterProject:input_type -> cajex.project.v1.RegisterProjectRequest
+	3,  // 8: cajex.project.v1.ProjectService.ListProjects:input_type -> cajex.project.v1.ListProjectsRequest
+	5,  // 9: cajex.project.v1.ProjectService.GetProject:input_type -> cajex.project.v1.GetProjectRequest
+	7,  // 10: cajex.project.v1.ProjectService.OpenProject:input_type -> cajex.project.v1.OpenProjectRequest
+	9,  // 11: cajex.project.v1.ProjectService.CloseProject:input_type -> cajex.project.v1.CloseProjectRequest
+	11, // 12: cajex.project.v1.ProjectService.UnregisterProject:input_type -> cajex.project.v1.UnregisterProjectRequest
+	13, // 13: cajex.project.v1.ProjectService.ListProjectRepositories:input_type -> cajex.project.v1.ListProjectRepositoriesRequest
+	2,  // 14: cajex.project.v1.ProjectService.RegisterProject:output_type -> cajex.project.v1.RegisterProjectResponse
+	4,  // 15: cajex.project.v1.ProjectService.ListProjects:output_type -> cajex.project.v1.ListProjectsResponse
+	6,  // 16: cajex.project.v1.ProjectService.GetProject:output_type -> cajex.project.v1.GetProjectResponse
+	8,  // 17: cajex.project.v1.ProjectService.OpenProject:output_type -> cajex.project.v1.OpenProjectResponse
+	10, // 18: cajex.project.v1.ProjectService.CloseProject:output_type -> cajex.project.v1.CloseProjectResponse
+	12, // 19: cajex.project.v1.ProjectService.UnregisterProject:output_type -> cajex.project.v1.UnregisterProjectResponse
+	14, // 20: cajex.project.v1.ProjectService.ListProjectRepositories:output_type -> cajex.project.v1.ListProjectRepositoriesResponse
+	14, // [14:21] is the sub-list for method output_type
+	7,  // [7:14] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_cajex_project_v1_project_proto_init() }
@@ -741,7 +900,7 @@ func file_cajex_project_v1_project_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cajex_project_v1_project_proto_rawDesc), len(file_cajex_project_v1_project_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

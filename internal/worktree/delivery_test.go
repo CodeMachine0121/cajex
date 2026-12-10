@@ -14,16 +14,31 @@ import (
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
+	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
 func TestRegister_ServesWorktreeService(t *testing.T) {
-	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectReader)
+	workspace := project.ProjectDto{ProjectID: "id-workspace", Name: "workspace", RootPath: "/w"}
+	projects.On("ContainingProject", mock.Anything, "/w/frontend").Return(workspace, nil)
+	projects.On("ContainingProject", mock.Anything, "/elsewhere").Return(project.ProjectDto{}, project.ErrProjectNotFound)
+	projects.On("ContainingProject", mock.Anything, "/broken").Return(project.ProjectDto{}, errBoom)
+	projects.On("ContainingProject", mock.Anything, "/w/notes").Return(workspace, nil)
+	projects.On("Locate", mock.Anything, project.LocatePlaceDto{ProjectID: "id-workspace", Place: "/w/frontend"}).Return(project.ProjectPlaceDto{
+		ProjectID: "id-workspace", ProjectName: "workspace", RepositoryFolder: "/repo", RepositoryPlace: "frontend", SubFolder: ".",
+	}, nil)
+	projects.On("Locate", mock.Anything, project.LocatePlaceDto{ProjectID: "id-workspace", Place: "/w/notes"}).Return(project.ProjectPlaceDto{}, project.ErrPlaceNotInRepository)
+	projects.On("Get", mock.Anything, "workspace").Return(workspace, nil)
+	projects.On("Get", mock.Anything, "ghost").Return(project.ProjectDto{}, project.ErrProjectNotFound)
 	proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil)
 	proxy.On("CurrentBranch", mock.Anything, "/repo").Return("main", nil)
-	proxy.On("BranchExists", mock.Anything, "/repo", "cajex/alice").Return(false, nil)
-	proxy.On("ReadExcludeList", mock.Anything, "/repo").Return(".worktrees/\n", nil)
+	proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil)
+	proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(false, nil)
+	proxy.On("RemoteBranch", mock.Anything, "/repo", "feature/login").Return("", false, nil)
+	proxy.On("PathExists", mock.Anything, "/trees/workspace/frontend/feature/login").Return(false)
 	proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 	repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	repository.On("ListByProject", mock.Anything, "id-workspace").Return([]Worktree{{ID: "wt-7", ProjectID: "id-workspace", RepositoryPlace: "frontend"}}, nil)
 	repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{{ID: "wt-1", OwnerName: "Alice", Branch: "cajex/alice"}}, nil)
 	repository.On("FindByID", mock.Anything, "wt-missing").Return(nil, ErrWorktreeNotFound)
 	repository.On("FindByID", mock.Anything, "wt-1").Return(&Worktree{ID: "wt-1", RepositoryPath: "/repo", CheckoutPath: "/repo/.worktrees/wt-1", Branch: "cajex/alice"}, nil)
@@ -32,7 +47,9 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 	repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 
 	mux := http.NewServeMux()
-	useCase := Register(mux, Deps{WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking()})
+	useCase := Register(mux, Deps{
+		WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking(), ProjectReader: projects, WorktreeHome: "/trees",
+	})
 	server := httptest.NewServer(asDeveloper(mux))
 	defer server.Close()
 	client := worktreev1connect.NewWorktreeServiceClient(server.Client(), server.URL)
@@ -40,18 +57,54 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 
 	assert.NotNil(t, useCase)
 
-	t.Run("create answers the new worktree", func(t *testing.T) {
-		response, err := client.CreateWorktree(ctx, connect.NewRequest(&worktreev1.CreateWorktreeRequest{RepositoryPath: "/repo", OwnerName: "Alice"}))
+	t.Run("create cuts a worktree of the Project Repository at the place, on the branch", func(t *testing.T) {
+		response, err := client.CreateWorktree(ctx, connect.NewRequest(&worktreev1.CreateWorktreeRequest{
+			RepositoryPath: "/w/frontend", OwnerName: "Alice", Branch: "feature/login",
+		}))
 
 		require.NoError(t, err)
-		assert.Equal(t, "cajex/alice", response.Msg.GetWorktree().GetBranch())
-		assert.Equal(t, "main", response.Msg.GetWorktree().GetBaseBranch())
+		created := response.Msg.GetWorktree()
+		assert.Equal(t, "feature/login", created.GetBranch())
+		assert.Equal(t, "main", created.GetBaseBranch())
+		assert.Equal(t, "frontend", created.GetRepositoryPlace())
+		assert.Equal(t, "id-workspace", created.GetProjectId())
+		assert.Equal(t, "started", created.GetBranchOrigin())
+		assert.Equal(t, "/trees/workspace/frontend/feature/login", created.GetCheckoutPath())
 	})
-	t.Run("create maps a refusal to its Connect code and message", func(t *testing.T) {
-		_, err := client.CreateWorktree(ctx, connect.NewRequest(&worktreev1.CreateWorktreeRequest{RepositoryPath: "/repo", OwnerName: "!!"}))
+	refusals := []struct {
+		name            string
+		request         *worktreev1.CreateWorktreeRequest
+		expectedCode    connect.Code
+		expectedMessage string
+	}{
+		{name: "a relative folder", request: &worktreev1.CreateWorktreeRequest{RepositoryPath: "relative", OwnerName: "Alice"}, expectedCode: connect.CodeInvalidArgument, expectedMessage: "repository path must be absolute"},
+		{name: "a folder in no Project", request: &worktreev1.CreateWorktreeRequest{RepositoryPath: "/elsewhere", OwnerName: "Alice"}, expectedCode: connect.CodeFailedPrecondition, expectedMessage: "folder is not inside a Project"},
+		{name: "a failing Project lookup", request: &worktreev1.CreateWorktreeRequest{RepositoryPath: "/broken", OwnerName: "Alice"}, expectedCode: connect.CodeInternal},
+		{name: "a place in no repository", request: &worktreev1.CreateWorktreeRequest{RepositoryPath: "/w/notes", OwnerName: "Alice"}, expectedCode: connect.CodeFailedPrecondition, expectedMessage: "this place is not in a repository; name one"},
+		{name: "an unusable owner name", request: &worktreev1.CreateWorktreeRequest{RepositoryPath: "/w/frontend", OwnerName: "!!"}, expectedCode: connect.CodeInvalidArgument, expectedMessage: "owner name is not usable"},
+	}
+	for _, tt := range refusals {
+		t.Run("create refuses "+tt.name, func(t *testing.T) {
+			_, err := client.CreateWorktree(ctx, connect.NewRequest(tt.request))
 
-		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-		assert.Equal(t, "owner name is not usable", connectMessage(t, err))
+			assert.Equal(t, tt.expectedCode, connect.CodeOf(err))
+			if tt.expectedMessage != "" {
+				assert.Equal(t, tt.expectedMessage, connectMessage(t, err))
+			}
+		})
+	}
+	t.Run("list answers a Project's worktrees", func(t *testing.T) {
+		response, err := client.ListWorktrees(ctx, connect.NewRequest(&worktreev1.ListWorktreesRequest{Project: "workspace"}))
+
+		require.NoError(t, err)
+		require.Len(t, response.Msg.GetWorktrees(), 1)
+		assert.Equal(t, "wt-7", response.Msg.GetWorktrees()[0].GetWorktreeId())
+		assert.Equal(t, "frontend", response.Msg.GetWorktrees()[0].GetRepositoryPlace())
+	})
+	t.Run("list refuses an unknown Project", func(t *testing.T) {
+		_, err := client.ListWorktrees(ctx, connect.NewRequest(&worktreev1.ListWorktreesRequest{Project: "ghost"}))
+
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	})
 	t.Run("list answers the repository's worktrees", func(t *testing.T) {
 		response, err := client.ListWorktrees(ctx, connect.NewRequest(&worktreev1.ListWorktreesRequest{RepositoryPath: "/repo"}))

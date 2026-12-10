@@ -6,11 +6,13 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/agent"
 )
 
-// OpenShellDto asks for a new shell in a Project. An empty WorktreeID means the project folder; a nil Size means 80 by 24.
+// OpenShellDto asks for a new shell in a Project: in a worktree (WorktreeID), in a Project Repository's folder
+// (RepositoryPlace), or, with neither, in the Project Folder. A nil Size means 80 by 24.
 type OpenShellDto struct {
-	ProjectID  string
-	WorktreeID string
-	Size       *agent.TerminalSizeVo
+	ProjectID       string
+	WorktreeID      string
+	RepositoryPlace string
+	Size            *agent.TerminalSizeVo
 }
 
 // ShellDto is a shell as callers see it.
@@ -21,6 +23,7 @@ type ShellDto struct {
 	PlaceName        string
 	Number           int
 	WorktreeID       string
+	RepositoryPlace  string
 	WorkingDirectory string
 	Status           ShellStatus
 	ExitCode         *int

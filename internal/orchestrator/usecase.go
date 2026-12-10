@@ -11,6 +11,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
+	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -93,33 +94,50 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	if err != nil {
 		return TeamAgentDto{}, err
 	}
-	project, err := u.projects.Get(ctx, claims.ProjectID)
+	owner, err := u.projects.Get(ctx, claims.ProjectID)
 	if err != nil {
 		return TeamAgentDto{}, err
 	}
-	if !project.IsOpen {
+	if !owner.IsOpen {
 		return TeamAgentDto{}, ErrProjectNotOpen
 	}
-	if u.agents.IsProjectFrozen(project.ProjectID) {
+	if u.agents.IsProjectFrozen(owner.ProjectID) {
 		return TeamAgentDto{}, agent.ErrProjectFrozen
 	}
 
 	// place stays empty for the project folder; cut is true only for a worktree made by this spawn.
 	place, cut := worktree.WorktreeDto{}, false
+	directory := owner.RootPath
 	switch plan.Workspace() {
 	case AgentWorkspaceNewWorktree:
-		callerBranch := ""
-		callerLink, err := u.links.FindByAgentID(ctx, claims.AgentID)
-		switch {
-		case err == nil:
-			callerBranch = callerLink.Branch
-		case !errors.Is(err, ErrAgentWorktreeNotFound):
+		caller, err := u.agents.Get(ctx, claims.AgentID)
+		if err != nil {
 			return TeamAgentDto{}, err
 		}
-		if place, err = u.worktrees.Create(ctx, plan.WorktreeRequest(project.RootPath, callerBranch)); err != nil {
+		callerWorktree, inWorktree, err := u.worktreeOf(ctx, caller)
+		// A caller whose own worktree is gone works in no worktree: it names a place or is refused by Locate.
+		if err != nil && !errors.Is(err, ErrSharedWorktreeGone) {
+			return TeamAgentDto{}, err
+		}
+		requested := plan.Place()
+		if requested == "" && inWorktree {
+			// A worktree lies outside the Project Folder: the caller works in its repository.
+			requested = callerWorktree.RepositoryPlace
+		}
+		located, err := u.projects.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: requested, From: caller.WorkingDirectory})
+		if err != nil {
+			return TeamAgentDto{}, err
+		}
+		// The caller's branch is a base only in its own repository.
+		callerBranch := ""
+		if inWorktree && filepath.Clean(callerWorktree.RepositoryPath) == filepath.Clean(located.RepositoryFolder) {
+			callerBranch = callerWorktree.Branch
+		}
+		if place, err = u.worktrees.Create(ctx, plan.WorktreeRequest(located, callerBranch)); err != nil {
 			return TeamAgentDto{}, err
 		}
 		cut = true
+		directory = filepath.Join(place.CheckoutPath, located.SubFolder)
 	case AgentWorkspaceSharedWorktree:
 		target, err := u.agents.Get(ctx, plan.ShareWithAgentID())
 		if err != nil {
@@ -128,40 +146,19 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		if target.ProjectID != claims.ProjectID {
 			return TeamAgentDto{}, ErrAgentNotFound
 		}
-		targetLink, err := u.links.FindByAgentID(ctx, target.ID)
-		switch {
-		case err == nil:
-			// The link outlives the worktree: a removed one must not be handed out as a place to start in.
-			if _, err := u.worktrees.Get(ctx, targetLink.WorktreeID); errors.Is(err, worktree.ErrWorktreeNotFound) {
-				return TeamAgentDto{}, ErrSharedWorktreeGone
-			} else if err != nil {
-				return TeamAgentDto{}, err
-			}
-			place = targetLink.ToWorktreeDto()
-		case errors.Is(err, ErrAgentWorktreeNotFound):
-			// An agent the Developer started in a worktree folder has no link: find the worktree by its folder.
-			worktrees, err := u.worktrees.List(ctx, project.RootPath)
-			if err != nil {
-				return TeamAgentDto{}, err
-			}
-			index := slices.IndexFunc(worktrees, func(candidate worktree.WorktreeDto) bool {
-				return candidate.CheckoutPath != "" && filepath.Clean(candidate.CheckoutPath) == filepath.Clean(target.WorkingDirectory)
-			})
-			if index < 0 {
-				// A spawned agent works in the project folder or in a worktree; elsewhere, its worktree was removed
-				// (and its link with it). An agent the Developer started may work in any folder.
-				if target.ParentAgentID != "" && filepath.Clean(target.WorkingDirectory) != filepath.Clean(project.RootPath) {
-					return TeamAgentDto{}, ErrSharedWorktreeGone
-				}
-				return TeamAgentDto{}, ErrNoWorktreeToShare
-			}
-			place = worktrees[index]
-		default:
+		shared, found, err := u.worktreeOf(ctx, target)
+		if err != nil {
 			return TeamAgentDto{}, err
 		}
-	}
-	directory := project.RootPath
-	if place.WorktreeID != "" {
+		if !found {
+			// A spawned agent works in the project folder or in a worktree; elsewhere, its worktree was removed
+			// (and its link with it). An agent the Developer started may work in any folder.
+			if target.ParentAgentID != "" && filepath.Clean(target.WorkingDirectory) != filepath.Clean(owner.RootPath) {
+				return TeamAgentDto{}, ErrSharedWorktreeGone
+			}
+			return TeamAgentDto{}, ErrNoWorktreeToShare
+		}
+		place = shared
 		directory = place.CheckoutPath
 	}
 
@@ -188,7 +185,37 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		_, stopErr := u.agents.Stop(cleanup, started.ID)
 		return TeamAgentDto{}, errors.Join(err, stopErr, removeCut())
 	}
-	return NewTeamMemberDomain(started, link).ToDto(), nil
+	spawned := NewTeamMemberDomain(started, link).ToDto()
+	spawned.Repository = place.RepositoryPlace
+	return spawned, nil
+}
+
+// worktreeOf finds the worktree an agent of the Project works in: the one it was spawned into (or given to share),
+// else, for an agent the Developer started, the one whose folder it starts in. found is false when it works in none.
+// A linked worktree that is gone is ErrSharedWorktreeGone: it must not be handed out as a place to start in.
+func (u *OrchestratorUseCase) worktreeOf(ctx context.Context, member agent.AgentDto) (worktree.WorktreeDto, bool, error) {
+	link, err := u.links.FindByAgentID(ctx, member.ID)
+	switch {
+	case err == nil:
+		linked, err := u.worktrees.Get(ctx, link.WorktreeID)
+		if errors.Is(err, worktree.ErrWorktreeNotFound) {
+			return worktree.WorktreeDto{}, false, ErrSharedWorktreeGone
+		}
+		return linked, err == nil, err
+	case !errors.Is(err, ErrAgentWorktreeNotFound):
+		return worktree.WorktreeDto{}, false, err
+	}
+	worktrees, err := u.worktrees.ListByProject(ctx, member.ProjectID)
+	if err != nil {
+		return worktree.WorktreeDto{}, false, err
+	}
+	index := slices.IndexFunc(worktrees, func(candidate worktree.WorktreeDto) bool {
+		return candidate.CheckoutPath != "" && filepath.Clean(candidate.CheckoutPath) == filepath.Clean(member.WorkingDirectory)
+	})
+	if index < 0 {
+		return worktree.WorktreeDto{}, false, nil
+	}
+	return worktrees[index], true, nil
 }
 
 // WorktreeRemoved forgets which agents worked in a worktree that is gone (worktree.IWorktreeRemovalListener). The
@@ -199,7 +226,8 @@ func (u *OrchestratorUseCase) WorktreeRemoved(ctx context.Context, worktreeID st
 	}
 }
 
-// ListAgents shows the agents of the caller's project, oldest first.
+// ListAgents shows the agents of the caller's project, oldest first, each with the Project Repository it works in: its
+// worktree's, else the one holding its folder, else none.
 func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenClaimsVo) ([]TeamAgentDto, error) {
 	members, err := u.agents.List(ctx, claims.ProjectID)
 	if err != nil {
@@ -209,13 +237,27 @@ func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenC
 	if err != nil {
 		return nil, err
 	}
+	worktrees, err := u.worktrees.ListByProject(ctx, claims.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	linksByAgent := make(map[string]*AgentWorktree, len(links))
 	for index := range links {
 		linksByAgent[links[index].AgentID] = &links[index]
 	}
 	team := make([]TeamAgentDto, 0, len(members))
 	for _, member := range members {
-		team = append(team, NewTeamMemberDomain(member, linksByAgent[member.ID]).ToDto())
+		dto := NewTeamMemberDomain(member, linksByAgent[member.ID]).ToDto()
+		index := slices.IndexFunc(worktrees, func(candidate worktree.WorktreeDto) bool {
+			return candidate.WorktreeID == dto.WorktreeID ||
+				(dto.WorktreeID == "" && filepath.Clean(candidate.CheckoutPath) == filepath.Clean(member.WorkingDirectory))
+		})
+		if index >= 0 {
+			dto.Repository = worktrees[index].RepositoryPlace
+		} else if located, err := u.projects.Locate(ctx, project.LocatePlaceDto{ProjectID: claims.ProjectID, From: member.WorkingDirectory}); err == nil {
+			dto.Repository = located.RepositoryPlace
+		}
+		team = append(team, dto)
 	}
 	return team, nil
 }

@@ -12,23 +12,32 @@ import (
 var (
 	ErrFolderRequired           = domainerror.New(domainerror.InvalidArgument, "folder is required")
 	ErrFolderNotAbsolute        = domainerror.New(domainerror.InvalidArgument, "folder must be an absolute path")
+	ErrFolderMissing            = domainerror.New(domainerror.InvalidArgument, "folder does not exist")
 	ErrNotARepository           = domainerror.New(domainerror.InvalidArgument, "folder is not a repository")
 	ErrProjectNameBlank         = domainerror.New(domainerror.InvalidArgument, "project name must not be blank")
-	ErrProjectAlreadyRegistered = domainerror.New(domainerror.AlreadyExists, "repository already registered")
-	ErrProjectNameTaken         = domainerror.New(domainerror.AlreadyExists, "project name already taken")
-	ErrProjectNotFound          = domainerror.New(domainerror.NotFound, "project not found")
-	ErrRepositoryMissing        = domainerror.New(domainerror.FailedPrecondition, "repository is missing")
-	ErrProjectOpen              = domainerror.New(domainerror.FailedPrecondition, "project is open: close the project first")
+	ErrProjectAlreadyRegistered = domainerror.New(domainerror.AlreadyExists, "folder already registered")
+	// ErrFolderInsideProject and ErrFolderHoldsProject are refused with the other Project's name as their subject.
+	ErrFolderInsideProject  = domainerror.New(domainerror.AlreadyExists, "folder lies inside the Project")
+	ErrFolderHoldsProject   = domainerror.New(domainerror.AlreadyExists, "folder holds the Project")
+	ErrProjectNameTaken     = domainerror.New(domainerror.AlreadyExists, "project name already taken")
+	ErrProjectNotFound      = domainerror.New(domainerror.NotFound, "project not found")
+	ErrProjectFolderMissing = domainerror.New(domainerror.FailedPrecondition, "the Project's folder is missing")
+	ErrProjectOpen          = domainerror.New(domainerror.FailedPrecondition, "project is open: close the project first")
+
+	ErrPlaceNotInRepository   = domainerror.New(domainerror.FailedPrecondition, "this place is not in a repository; name one")
+	ErrProjectHasNoRepository = domainerror.New(domainerror.FailedPrecondition, "this Project has no repository")
+	ErrPlaceOutsideProject    = domainerror.New(domainerror.InvalidArgument, "place is outside the Project")
+	ErrPlaceInWorktreeHome    = domainerror.New(domainerror.InvalidArgument, "place is inside a worktree; name the repository")
 )
 
-// ProjectDomain is a registered repository and the rules about its identity.
+// ProjectDomain is a registered Project Folder and the rules about its identity.
 type ProjectDomain struct {
 	ProjectID string
 	Name      string
 	RootPath  string
 }
 
-// NewProjectDomain names a Project: the chosen name trimmed (blank is refused), else the top folder's own name.
+// NewProjectDomain names a Project: the chosen name trimmed (blank is refused), else the folder's own name.
 func NewProjectDomain(projectID, rootPath string, chosenName *string) (ProjectDomain, error) {
 	if chosenName == nil {
 		return ProjectDomain{ProjectID: projectID, Name: filepath.Base(rootPath), RootPath: rootPath}, nil

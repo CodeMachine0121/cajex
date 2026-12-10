@@ -14,12 +14,14 @@ type ShellDto struct {
 	Exited           bool
 }
 
-// OpenShellDto is the input of opening a terminal; an empty WorktreeID opens it in the project folder.
+// OpenShellDto is the input of opening a terminal in a worktree, in a repository's folder (RepositoryPlace), or, with
+// neither, in the project folder.
 type OpenShellDto struct {
-	ProjectID  string
-	WorktreeID string
-	Columns    int
-	Rows       int
+	ProjectID       string
+	WorktreeID      string
+	RepositoryPlace string
+	Columns         int
+	Rows            int
 }
 
 // DisplayName is the terminal's name made safe to draw: escape and control sequences are dropped so a name can never

@@ -20,9 +20,9 @@ import (
 
 func TestRegister_ServesChangeService(t *testing.T) {
 	projects, worktrees, proxy, marks := new(MockProjectReader), new(MockWorktreeReader), new(MockWorktreeProxy), new(MockViewedMarkRepository)
-	projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{RootPath: "/repo"}, nil)
+	projects.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "p-1", RootPath: "/repo"}, nil)
 	projects.On("Get", mock.Anything, "nobody").Return(nil, project.ErrProjectNotFound)
-	worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1", RepositoryPath: "/repo", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
+	worktrees.On("Get", mock.Anything, "wt-1").Return(worktree.WorktreeDto{WorktreeID: "wt-1", ProjectID: "p-1", RepositoryPath: "/repo", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1"}, nil)
 	proxy.On("PathExists", mock.Anything, "/repo/.worktrees/wt-1").Return(true)
 	oldSize, newSize := int64(12400), int64(13100)
 	proxy.On("ListChangedFiles", mock.Anything, GitChangeQueryDto{CheckoutPath: "/repo/.worktrees/wt-1", BaseBranch: "main", Range: ChangeRangeUncommitted}).Return([]ChangedFileDto{

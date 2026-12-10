@@ -51,6 +51,9 @@ const (
 	// ProjectServiceUnregisterProjectProcedure is the fully-qualified name of the ProjectService's
 	// UnregisterProject RPC.
 	ProjectServiceUnregisterProjectProcedure = "/cajex.project.v1.ProjectService/UnregisterProject"
+	// ProjectServiceListProjectRepositoriesProcedure is the fully-qualified name of the
+	// ProjectService's ListProjectRepositories RPC.
+	ProjectServiceListProjectRepositoriesProcedure = "/cajex.project.v1.ProjectService/ListProjectRepositories"
 )
 
 // ProjectServiceClient is a client for the cajex.project.v1.ProjectService service.
@@ -61,6 +64,8 @@ type ProjectServiceClient interface {
 	OpenProject(context.Context, *connect.Request[v1.OpenProjectRequest]) (*connect.Response[v1.OpenProjectResponse], error)
 	CloseProject(context.Context, *connect.Request[v1.CloseProjectRequest]) (*connect.Response[v1.CloseProjectResponse], error)
 	UnregisterProject(context.Context, *connect.Request[v1.UnregisterProjectRequest]) (*connect.Response[v1.UnregisterProjectResponse], error)
+	// ListProjectRepositories finds the Project Repositories of one Project, ordered by Repository Place.
+	ListProjectRepositories(context.Context, *connect.Request[v1.ListProjectRepositoriesRequest]) (*connect.Response[v1.ListProjectRepositoriesResponse], error)
 }
 
 // NewProjectServiceClient constructs a client for the cajex.project.v1.ProjectService service. By
@@ -110,17 +115,24 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("UnregisterProject")),
 			connect.WithClientOptions(opts...),
 		),
+		listProjectRepositories: connect.NewClient[v1.ListProjectRepositoriesRequest, v1.ListProjectRepositoriesResponse](
+			httpClient,
+			baseURL+ProjectServiceListProjectRepositoriesProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ListProjectRepositories")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // projectServiceClient implements ProjectServiceClient.
 type projectServiceClient struct {
-	registerProject   *connect.Client[v1.RegisterProjectRequest, v1.RegisterProjectResponse]
-	listProjects      *connect.Client[v1.ListProjectsRequest, v1.ListProjectsResponse]
-	getProject        *connect.Client[v1.GetProjectRequest, v1.GetProjectResponse]
-	openProject       *connect.Client[v1.OpenProjectRequest, v1.OpenProjectResponse]
-	closeProject      *connect.Client[v1.CloseProjectRequest, v1.CloseProjectResponse]
-	unregisterProject *connect.Client[v1.UnregisterProjectRequest, v1.UnregisterProjectResponse]
+	registerProject         *connect.Client[v1.RegisterProjectRequest, v1.RegisterProjectResponse]
+	listProjects            *connect.Client[v1.ListProjectsRequest, v1.ListProjectsResponse]
+	getProject              *connect.Client[v1.GetProjectRequest, v1.GetProjectResponse]
+	openProject             *connect.Client[v1.OpenProjectRequest, v1.OpenProjectResponse]
+	closeProject            *connect.Client[v1.CloseProjectRequest, v1.CloseProjectResponse]
+	unregisterProject       *connect.Client[v1.UnregisterProjectRequest, v1.UnregisterProjectResponse]
+	listProjectRepositories *connect.Client[v1.ListProjectRepositoriesRequest, v1.ListProjectRepositoriesResponse]
 }
 
 // RegisterProject calls cajex.project.v1.ProjectService.RegisterProject.
@@ -153,6 +165,11 @@ func (c *projectServiceClient) UnregisterProject(ctx context.Context, req *conne
 	return c.unregisterProject.CallUnary(ctx, req)
 }
 
+// ListProjectRepositories calls cajex.project.v1.ProjectService.ListProjectRepositories.
+func (c *projectServiceClient) ListProjectRepositories(ctx context.Context, req *connect.Request[v1.ListProjectRepositoriesRequest]) (*connect.Response[v1.ListProjectRepositoriesResponse], error) {
+	return c.listProjectRepositories.CallUnary(ctx, req)
+}
+
 // ProjectServiceHandler is an implementation of the cajex.project.v1.ProjectService service.
 type ProjectServiceHandler interface {
 	RegisterProject(context.Context, *connect.Request[v1.RegisterProjectRequest]) (*connect.Response[v1.RegisterProjectResponse], error)
@@ -161,6 +178,8 @@ type ProjectServiceHandler interface {
 	OpenProject(context.Context, *connect.Request[v1.OpenProjectRequest]) (*connect.Response[v1.OpenProjectResponse], error)
 	CloseProject(context.Context, *connect.Request[v1.CloseProjectRequest]) (*connect.Response[v1.CloseProjectResponse], error)
 	UnregisterProject(context.Context, *connect.Request[v1.UnregisterProjectRequest]) (*connect.Response[v1.UnregisterProjectResponse], error)
+	// ListProjectRepositories finds the Project Repositories of one Project, ordered by Repository Place.
+	ListProjectRepositories(context.Context, *connect.Request[v1.ListProjectRepositoriesRequest]) (*connect.Response[v1.ListProjectRepositoriesResponse], error)
 }
 
 // NewProjectServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -206,6 +225,12 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("UnregisterProject")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServiceListProjectRepositoriesHandler := connect.NewUnaryHandler(
+		ProjectServiceListProjectRepositoriesProcedure,
+		svc.ListProjectRepositories,
+		connect.WithSchema(projectServiceMethods.ByName("ListProjectRepositories")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/cajex.project.v1.ProjectService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProjectServiceRegisterProjectProcedure:
@@ -220,6 +245,8 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServiceCloseProjectHandler.ServeHTTP(w, r)
 		case ProjectServiceUnregisterProjectProcedure:
 			projectServiceUnregisterProjectHandler.ServeHTTP(w, r)
+		case ProjectServiceListProjectRepositoriesProcedure:
+			projectServiceListProjectRepositoriesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -251,4 +278,8 @@ func (UnimplementedProjectServiceHandler) CloseProject(context.Context, *connect
 
 func (UnimplementedProjectServiceHandler) UnregisterProject(context.Context, *connect.Request[v1.UnregisterProjectRequest]) (*connect.Response[v1.UnregisterProjectResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.project.v1.ProjectService.UnregisterProject is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ListProjectRepositories(context.Context, *connect.Request[v1.ListProjectRepositoriesRequest]) (*connect.Response[v1.ListProjectRepositoriesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.project.v1.ProjectService.ListProjectRepositories is not implemented"))
 }

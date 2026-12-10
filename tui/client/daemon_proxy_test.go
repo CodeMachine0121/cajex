@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -34,6 +35,12 @@ type mockProjectClient struct {
 func (m *mockProjectClient) ListProjects(ctx context.Context, request *connect.Request[projectv1.ListProjectsRequest]) (*connect.Response[projectv1.ListProjectsResponse], error) {
 	args := m.Called(ctx)
 	response, _ := args.Get(0).(*connect.Response[projectv1.ListProjectsResponse])
+	return response, args.Error(1)
+}
+
+func (m *mockProjectClient) ListProjectRepositories(ctx context.Context, request *connect.Request[projectv1.ListProjectRepositoriesRequest]) (*connect.Response[projectv1.ListProjectRepositoriesResponse], error) {
+	args := m.Called(ctx, request.Msg.GetProject())
+	response, _ := args.Get(0).(*connect.Response[projectv1.ListProjectRepositoriesResponse])
 	return response, args.Error(1)
 }
 
@@ -84,7 +91,7 @@ type mockWorktreeClient struct {
 }
 
 func (m *mockWorktreeClient) ListWorktrees(ctx context.Context, request *connect.Request[worktreev1.ListWorktreesRequest]) (*connect.Response[worktreev1.ListWorktreesResponse], error) {
-	args := m.Called(ctx, request.Msg.GetRepositoryPath())
+	args := m.Called(ctx, request.Msg.GetProject())
 	response, _ := args.Get(0).(*connect.Response[worktreev1.ListWorktreesResponse])
 	return response, args.Error(1)
 }
@@ -135,7 +142,7 @@ func (m *mockAgentClient) ResizeAgent(ctx context.Context, request *connect.Requ
 func newProxyWithMocks() (*DaemonProxy, *mockProjectClient, *mockAgentClient, *mockWorktreeClient) {
 	projects, agents, worktrees, messages := new(mockProjectClient), new(mockAgentClient), new(mockWorktreeClient), new(mockMessageClient)
 	messages.On("ListRateLimitWarnings", mock.Anything).Return(connect.NewResponse(&orchestratorv1.ListRateLimitWarningsResponse{}), nil).Maybe()
-	return &DaemonProxy{projects: projects, agents: agents, worktrees: worktrees, messages: messages}, projects, agents, worktrees
+	return &DaemonProxy{projects: projects, agents: agents, worktrees: worktrees, messages: messages, clock: time.Now}, projects, agents, worktrees
 }
 
 func TestDaemonProxy_Snapshot(t *testing.T) {
@@ -146,7 +153,10 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10},
 		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
 	}})
-	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{WorktreeId: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}}})
+	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{
+		WorktreeId: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1", RepositoryPlace: "api",
+	}}})
+	repositoriesResponse := connect.NewResponse(&projectv1.ListProjectRepositoriesResponse{Repositories: []*projectv1.ProjectRepository{{Place: "api", Folder: "/alpha/api"}}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
 
 	tests := []struct {
@@ -155,37 +165,58 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 		setup         func(*mockProjectClient, *mockAgentClient, *mockWorktreeClient)
 		expectedError error
 		expectedWts   []window.WorktreeDto
+		expectedRepos []window.RepositoryDto
 	}{
 		{
-			name: "Projects, agents ordered by creation, and worktrees are mapped", repository: "/alpha",
+			name: "Projects, agents ordered by creation, worktrees and repositories are mapped", repository: "p1",
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
-				w.On("ListWorktrees", mock.Anything, "/alpha").Return(worktreesResponse, nil)
+				w.On("ListWorktrees", mock.Anything, "p1").Return(worktreesResponse, nil)
+				p.On("ListProjectRepositories", mock.Anything, "p1").Return(repositoriesResponse, nil)
 			},
-			expectedWts: []window.WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1"}},
+			expectedWts:   []window.WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1", RepositoryPlace: "api"}},
+			expectedRepos: []window.RepositoryDto{{Place: "api", Folder: "/alpha/api"}},
 		},
 		{
-			name: "Without a repository no worktrees are asked for",
+			name: "Repositories the Daemon cannot find leave the repositories empty", repository: "p1",
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
-			},
-		},
-		{
-			name: "A worktree listing the Daemon refuses leaves the worktrees empty", repository: "/gone",
-			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
-				w.On("ListWorktrees", mock.Anything, "/gone").Return(nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("not a repository")))
+				w.On("ListWorktrees", mock.Anything, "p1").Return(connect.NewResponse(&worktreev1.ListWorktreesResponse{}), nil)
+				p.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
 			},
 		},
 		{
-			name: "A lost Daemon while listing worktrees fails the snapshot", repository: "/alpha", expectedError: rpcerror.ErrUnreachable,
+			name: "A lost Daemon while finding repositories fails the snapshot", repository: "p1", expectedError: rpcerror.ErrUnreachable,
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
-				w.On("ListWorktrees", mock.Anything, "/alpha").Return(nil, unavailable)
+				w.On("ListWorktrees", mock.Anything, "p1").Return(worktreesResponse, nil)
+				p.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, unavailable)
+			},
+		},
+		{
+			name: "Without a project no worktrees are asked for",
+			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
+				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
+				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+			},
+		},
+		{
+			name: "A worktree listing the Daemon refuses leaves the worktrees empty", repository: "gone",
+			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
+				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
+				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+				w.On("ListWorktrees", mock.Anything, "gone").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
+			},
+		},
+		{
+			name: "A lost Daemon while listing worktrees fails the snapshot", repository: "p1", expectedError: rpcerror.ErrUnreachable,
+			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
+				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
+				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+				w.On("ListWorktrees", mock.Anything, "p1").Return(nil, unavailable)
 			},
 		},
 		{
@@ -222,7 +253,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 				agentIDs[index] = agent.AgentID
 			}
 			assert.Equal(t, []string{"b", "a", "c"}, agentIDs, "the Daemon's order is kept")
-			assert.Equal(t, tt.repository, snapshot.RepositoryPath)
+			assert.Equal(t, tt.repository, snapshot.ProjectID)
 			assert.Equal(t, window.AgentStatusExited, snapshot.Agents[0].Status)
 			assert.Equal(t, window.AgentStatusRunning, snapshot.Agents[1].Status)
 			assert.Equal(t, window.AgentStatusStarting, snapshot.Agents[2].Status)
@@ -231,8 +262,45 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			assert.Nil(t, snapshot.Agents[1].ExitCode)
 			assert.Equal(t, []string{"", "", "b"}, []string{snapshot.Agents[0].ParentAgentID, snapshot.Agents[1].ParentAgentID, snapshot.Agents[2].ParentAgentID})
 			assert.Equal(t, tt.expectedWts, snapshot.Worktrees)
+			assert.Equal(t, tt.expectedRepos, snapshot.Repositories)
 		})
 	}
+}
+
+func TestDaemonProxy_Snapshot_RepositoriesAreSearchedOnASlowCadence(t *testing.T) {
+	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{})
+	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{})
+	found := func(place string) *connect.Response[projectv1.ListProjectRepositoriesResponse] {
+		return connect.NewResponse(&projectv1.ListProjectRepositoriesResponse{Repositories: []*projectv1.ProjectRepository{{Place: place, Folder: "/w/" + place}}})
+	}
+	proxy, projects, agents, worktrees := newProxyWithMocks()
+	clock := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	proxy.clock = func() time.Time { return clock }
+	projects.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
+	agents.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+	worktrees.On("ListWorktrees", mock.Anything, mock.Anything).Return(connect.NewResponse(&worktreev1.ListWorktreesResponse{}), nil)
+	projects.On("ListProjectRepositories", mock.Anything, "p1").Return(found("backend"), nil).Once()
+	projects.On("ListProjectRepositories", mock.Anything, "p2").Return(found("other"), nil).Once()
+	projects.On("ListProjectRepositories", mock.Anything, "p1").Return(found("frontend"), nil).Once()
+	projects.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, connect.NewError(connect.CodeInternal, errors.New("walk failed"))).Once()
+	places := func(projectID string) []string {
+		snapshot, err := proxy.Snapshot(context.Background(), projectID)
+		require.NoError(t, err)
+		listed := []string{}
+		for _, repository := range snapshot.Repositories {
+			listed = append(listed, repository.Place)
+		}
+		return listed
+	}
+
+	assert.Equal(t, []string{"backend"}, places("p1"), "the first look searches")
+	clock = clock.Add(29 * time.Second)
+	assert.Equal(t, []string{"backend"}, places("p1"), "within 30 s the last search is shown")
+	assert.Equal(t, []string{"other"}, places("p2"), "another project searches at once")
+	assert.Equal(t, []string{"frontend"}, places("p1"), "coming back to a project searches again")
+	clock = clock.Add(31 * time.Second)
+	assert.Equal(t, []string{"frontend"}, places("p1"), "a failing search keeps the last one found")
+	projects.AssertExpectations(t)
 }
 
 func TestDaemonProxy_Actions(t *testing.T) {

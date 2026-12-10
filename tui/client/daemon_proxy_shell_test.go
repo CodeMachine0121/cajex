@@ -36,7 +36,7 @@ func (m *mockShellClient) ListShells(ctx context.Context, request *connect.Reque
 }
 
 func (m *mockShellClient) OpenShell(ctx context.Context, request *connect.Request[shellv1.OpenShellRequest]) (*connect.Response[shellv1.OpenShellResponse], error) {
-	args := m.Called(request.Msg.GetProjectId(), request.Msg.GetWorktreeId(), request.Msg.GetSize().GetColumns(), request.Msg.GetSize().GetRows())
+	args := m.Called(request.Msg.GetProjectId(), request.Msg.GetWorktreeId()+request.Msg.GetRepositoryPlace(), request.Msg.GetSize().GetColumns(), request.Msg.GetSize().GetRows())
 	response, _ := args.Get(0).(*connect.Response[shellv1.OpenShellResponse])
 	return response, args.Error(1)
 }
@@ -111,6 +111,17 @@ func TestShellProxy_Commands(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, terminals.ShellDto{ShellID: "sh-2", Name: "auth-worker", WorktreeID: "w1"}, shell)
+	})
+	t.Run("Success: opening in a repository's folder sends its place", func(t *testing.T) {
+		client := new(mockShellClient)
+		client.On("OpenShell", "p1", "backend", uint32(80), uint32(24)).Return(connect.NewResponse(&shellv1.OpenShellResponse{
+			Shell: &shellv1.Shell{ShellId: "sh-3", Name: "backend", WorkingDirectory: "/w/backend"},
+		}), nil)
+
+		shell, err := (&DaemonProxy{shells: client}).OpenShell(ctx, terminals.OpenShellDto{ProjectID: "p1", RepositoryPlace: "backend", Columns: 80, Rows: 24})
+
+		require.NoError(t, err)
+		assert.Equal(t, "backend", shell.Name)
 	})
 	t.Run("Fail: opening is refused with the Daemon's reason", func(t *testing.T) {
 		client := new(mockShellClient)

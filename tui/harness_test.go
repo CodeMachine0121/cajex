@@ -140,9 +140,9 @@ func (h harness) show(snapshot window.WindowSnapshotDto) {
 	}
 	// The Daemon from now on answers refreshes of this repository with this snapshot.
 	h.daemon.ExpectedCalls = slices.DeleteFunc(h.daemon.ExpectedCalls, func(call *mock.Call) bool {
-		return call.Method == "Snapshot" && len(call.Arguments) == 2 && call.Arguments[1] == snapshot.RepositoryPath
+		return call.Method == "Snapshot" && len(call.Arguments) == 2 && call.Arguments[1] == snapshot.ProjectID
 	})
-	h.daemon.On("Snapshot", mock.Anything, snapshot.RepositoryPath).Return(snapshot, nil).Maybe()
+	h.daemon.On("Snapshot", mock.Anything, snapshot.ProjectID).Return(snapshot, nil).Maybe()
 	_, cmd := h.model.Update(snapshotMsg{snapshot: snapshot})
 	settle(h.model, cmd)
 }
@@ -199,5 +199,8 @@ func exitedAgent(id string, code int, exitedAt int64) window.AgentDto {
 }
 
 func alphaWith(agents ...window.AgentDto) window.WindowSnapshotDto {
-	return window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{alphaProject}, Agents: agents}
+	return window.WindowSnapshotDto{
+		ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: agents,
+		Repositories: []window.RepositoryDto{{Place: ".", Folder: "/alpha"}},
+	}
 }

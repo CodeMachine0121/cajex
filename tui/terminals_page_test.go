@@ -193,7 +193,7 @@ func TestTerminalsPage_ClosedProjectHasNoTerminalsToOpen(t *testing.T) {
 	}{
 		{
 			name:     "Fail: closed project",
-			snapshot: window.WindowSnapshotDto{RepositoryPath: "/gamma", Projects: []window.ProjectDto{{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}}},
+			snapshot: window.WindowSnapshotDto{ProjectID: "p3", Projects: []window.ProjectDto{{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}}},
 			expected: "open the project first",
 		},
 		{name: "Fail: no project at all", snapshot: window.WindowSnapshotDto{}, expected: "select a project first"},
@@ -438,12 +438,12 @@ func TestTerminalsPage_ProjectScope(t *testing.T) {
 	h.runningStream("sh-9", "")
 	h.listShells("p1", mainShell(), workerShell())
 	h.listShells("p2", betaShell)
-	h.show(window.WindowSnapshotDto{RepositoryPath: "/alpha", Projects: []window.ProjectDto{alphaProject, betaProject}})
+	h.show(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, betaProject}})
 	h.press("alt+2")
 	assert.Contains(t, h.tabRow(), " auth-worker  × ")
 
 	h.press("ctrl+g")
-	h.show(window.WindowSnapshotDto{RepositoryPath: "/beta", Projects: []window.ProjectDto{alphaProject, betaProject}})
+	h.show(window.WindowSnapshotDto{ProjectID: "p2", Projects: []window.ProjectDto{alphaProject, betaProject}})
 	h.model.window.SetCurrentProject("p2")
 	h.refreshShells()
 

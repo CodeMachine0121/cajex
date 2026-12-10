@@ -1,6 +1,7 @@
 package window
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,7 @@ func TestWindowDomain_CurrentProject(t *testing.T) {
 	}{
 		{"Nothing registered means no current project", func(w *WindowDomain) { w.Apply(WindowSnapshotDto{}) }, ""},
 		{"The first open project is current at the start", func(w *WindowDomain) {
-			w.Apply(WindowSnapshotDto{Projects: []ProjectDto{alpha, beta}, RepositoryPath: "/beta"})
+			w.Apply(WindowSnapshotDto{Projects: []ProjectDto{alpha, beta}, ProjectID: "p2"})
 		}, "p2"},
 		{"With nothing open the first registered project is current", func(w *WindowDomain) {
 			w.Apply(WindowSnapshotDto{Projects: []ProjectDto{alpha, {ProjectID: "p3", Name: "gamma"}}})
@@ -65,16 +66,16 @@ func TestWindowDomain_StaleWorktreesAreDropped(t *testing.T) {
 	projects := []ProjectDto{{ProjectID: "p1", RootPath: "/alpha", Open: true}, {ProjectID: "p2", RootPath: "/beta", Open: true}}
 	worktrees := []WorktreeDto{{WorktreeID: "wt-1", CheckoutPath: "/alpha/.worktrees/wt-1"}}
 
-	window.Apply(WindowSnapshotDto{Projects: projects, RepositoryPath: "/alpha", Worktrees: worktrees})
+	window.Apply(WindowSnapshotDto{Projects: projects, ProjectID: "p1", Worktrees: worktrees})
 	_, shownForCurrent := window.WorktreeOf(AgentDto{WorkingDirectory: "/alpha/.worktrees/wt-1"})
 	window.SetCurrentProject("p2")
 	_, shownAfterSwitch := window.WorktreeOf(AgentDto{WorkingDirectory: "/alpha/.worktrees/wt-1"})
-	window.Apply(WindowSnapshotDto{Projects: projects, RepositoryPath: "/alpha", Worktrees: worktrees})
+	window.Apply(WindowSnapshotDto{Projects: projects, ProjectID: "p1", Worktrees: worktrees})
 	_, shownForStaleRefresh := window.WorktreeOf(AgentDto{WorkingDirectory: "/alpha/.worktrees/wt-1"})
 
 	assert.True(t, shownForCurrent)
 	assert.False(t, shownAfterSwitch, "switching forgets the old project's worktrees")
-	assert.False(t, shownForStaleRefresh, "a refresh listed for another repository is not shown")
+	assert.False(t, shownForStaleRefresh, "a refresh listed for another project is not shown")
 }
 
 func TestWindowDomain_AgentsOfCurrent(t *testing.T) {
@@ -143,11 +144,66 @@ func TestWindowDomain_TileTitle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			window := NewWindowDomain()
-			window.Apply(WindowSnapshotDto{Projects: []ProjectDto{project}, RepositoryPath: "/alpha", Worktrees: worktrees})
+			window.Apply(WindowSnapshotDto{Projects: []ProjectDto{project}, ProjectID: "p1", Worktrees: worktrees})
 
 			assert.Equal(t, tt.expected, window.TileTitle(tt.agent, tt.counts))
 		})
 	}
+}
+
+func TestWindowDomain_TileTitle_Repositories(t *testing.T) {
+	workspace := ProjectDto{ProjectID: "p1", Name: "workspace", RootPath: "/home/workspace", Open: true}
+	snapshot := WindowSnapshotDto{
+		Projects: []ProjectDto{workspace}, ProjectID: "p1",
+		Repositories: []RepositoryDto{{Place: "backend", Folder: "/home/workspace/backend"}, {Place: "frontend", Folder: "/home/workspace/frontend"}},
+		Worktrees: []WorktreeDto{
+			{WorktreeID: "wt-ui", Branch: "feature/login", CheckoutPath: "/trees/workspace/frontend/feature/login", RepositoryPlace: "frontend"},
+			{WorktreeID: "wt-shop", Branch: "fix-2", CheckoutPath: "/trees/shop/fix-2", RepositoryPlace: "."},
+		},
+	}
+	tests := []struct {
+		name     string
+		agent    AgentDto
+		expected TileTitleVo
+	}{
+		{"An Agent Tile names its Project Repository before the branch", AgentDto{AgentID: "ui", ParentAgentID: "r", WorkingDirectory: "/trees/workspace/frontend/feature/login"}, TileTitleVo{Repository: "frontend", Branch: "feature/login"}},
+		{"An agent in no repository shows no repository and no branch", AgentDto{AgentID: "r", WorkingDirectory: "/home/workspace"}, TileTitleVo{Root: true}},
+		{"An agent in a repository's own folder names that repository", AgentDto{AgentID: "x", ParentAgentID: "r", WorkingDirectory: "/home/workspace/backend/src"}, TileTitleVo{Repository: "backend"}},
+		{"A folder sharing the start of a repository's name is not in it", AgentDto{AgentID: "y", ParentAgentID: "r", WorkingDirectory: "/home/workspace/backend-old"}, TileTitleVo{}},
+		{"The repository at the Project Folder itself is not named", AgentDto{AgentID: "s", ParentAgentID: "r", WorkingDirectory: "/trees/shop/fix-2"}, TileTitleVo{Branch: "fix-2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			window := NewWindowDomain()
+			window.Apply(snapshot)
+
+			assert.Equal(t, tt.expected, window.TileTitle(tt.agent, nil))
+		})
+	}
+	t.Run("the repositories of another project are dropped", func(t *testing.T) {
+		window := NewWindowDomain()
+		window.Apply(snapshot)
+		assert.Len(t, window.Repositories(), 2)
+
+		window.Apply(WindowSnapshotDto{Projects: snapshot.Projects, ProjectID: "p9", Repositories: snapshot.Repositories})
+
+		assert.Empty(t, window.Repositories())
+	})
+	t.Run("switching projects forgets the repositories", func(t *testing.T) {
+		window := NewWindowDomain()
+		window.Apply(WindowSnapshotDto{Projects: append(snapshot.Projects, ProjectDto{ProjectID: "p2"}), ProjectID: "p1", Repositories: snapshot.Repositories})
+
+		window.SetCurrentProject("p2")
+
+		assert.Empty(t, window.Repositories())
+	})
+}
+
+func TestTileTitleVo_DisplayRepository(t *testing.T) {
+	shown := TileTitleVo{Repository: "front\x1b[2Jend"}.DisplayRepository()
+
+	assert.NotContains(t, shown, "\x1b", "a repository's place is made inert before drawing")
+	assert.True(t, strings.HasPrefix(shown, "front"))
 }
 
 func TestWindowDomain_Guardrails(t *testing.T) {
@@ -200,7 +256,7 @@ func TestWindowDomain_WorktreesOfCurrent(t *testing.T) {
 	projects := []ProjectDto{{ProjectID: "p1", RootPath: "/alpha", Open: true}, {ProjectID: "p2", RootPath: "/beta", Open: true}}
 	worktrees := []WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker"}, {WorktreeID: "wt-2", OwnerName: "docs"}}
 
-	window.Apply(WindowSnapshotDto{Projects: projects, RepositoryPath: "/alpha", Worktrees: worktrees})
+	window.Apply(WindowSnapshotDto{Projects: projects, ProjectID: "p1", Worktrees: worktrees})
 	listed := window.WorktreesOfCurrent()
 	window.SetCurrentProject("p2")
 

@@ -39,6 +39,16 @@ func (m *MockWorktreeRepository) Delete(ctx context.Context, worktreeID string) 
 	return m.Called(ctx, worktreeID).Error(0)
 }
 
+func (m *MockWorktreeRepository) ListByProject(ctx context.Context, projectID string) ([]Worktree, error) {
+	args := m.Called(ctx, projectID)
+	records, _ := args.Get(0).([]Worktree)
+	return records, args.Error(1)
+}
+
+func (m *MockWorktreeRepository) UpdateProject(ctx context.Context, worktreeID, projectID, repositoryPlace string) error {
+	return m.Called(ctx, worktreeID, projectID, repositoryPlace).Error(0)
+}
+
 func (m *MockWorktreeRepository) UpdateBaseBranch(ctx context.Context, worktreeID, baseBranch string) error {
 	return m.Called(ctx, worktreeID, baseBranch).Error(0)
 }
@@ -68,13 +78,14 @@ func (m *MockWorktreeProxy) DefaultBranch(ctx context.Context, repositoryPath st
 	return args.String(0), args.Error(1)
 }
 
-func (m *MockWorktreeProxy) ReadExcludeList(ctx context.Context, repositoryPath string) (string, error) {
-	args := m.Called(ctx, repositoryPath)
-	return args.String(0), args.Error(1)
+func (m *MockWorktreeProxy) IsValidBranchName(ctx context.Context, branch string) (bool, error) {
+	args := m.Called(ctx, branch)
+	return args.Bool(0), args.Error(1)
 }
 
-func (m *MockWorktreeProxy) WriteExcludeList(ctx context.Context, repositoryPath, content string) error {
-	return m.Called(ctx, repositoryPath, content).Error(0)
+func (m *MockWorktreeProxy) RemoteBranch(ctx context.Context, repositoryPath, branch string) (string, bool, error) {
+	args := m.Called(ctx, repositoryPath, branch)
+	return args.String(0), args.Bool(1), args.Error(2)
 }
 
 func (m *MockWorktreeProxy) AddWorktree(ctx context.Context, dto AddWorktreeDto) error {
@@ -177,4 +188,30 @@ func (m *MockProjectLister) List(ctx context.Context) ([]project.ProjectDto, err
 	args := m.Called(ctx)
 	projects, _ := args.Get(0).([]project.ProjectDto)
 	return projects, args.Error(1)
+}
+
+func (m *MockProjectLister) Repositories(ctx context.Context, reference string) ([]project.ProjectRepositoryDto, error) {
+	args := m.Called(ctx, reference)
+	repositories, _ := args.Get(0).([]project.ProjectRepositoryDto)
+	return repositories, args.Error(1)
+}
+
+// MockProjectReader is a testify mock of IProjectReader.
+type MockProjectReader struct {
+	mock.Mock
+}
+
+func (m *MockProjectReader) Get(ctx context.Context, reference string) (project.ProjectDto, error) {
+	args := m.Called(ctx, reference)
+	return args.Get(0).(project.ProjectDto), args.Error(1)
+}
+
+func (m *MockProjectReader) ContainingProject(ctx context.Context, folder string) (project.ProjectDto, error) {
+	args := m.Called(ctx, folder)
+	return args.Get(0).(project.ProjectDto), args.Error(1)
+}
+
+func (m *MockProjectReader) Locate(ctx context.Context, dto project.LocatePlaceDto) (project.ProjectPlaceDto, error) {
+	args := m.Called(ctx, dto)
+	return args.Get(0).(project.ProjectPlaceDto), args.Error(1)
 }

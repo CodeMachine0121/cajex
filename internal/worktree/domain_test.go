@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewWorktreeDomain(t *testing.T) {
+func TestOwnerNameDomain_MadeUpBranch(t *testing.T) {
 	tests := []struct {
 		name           string
 		ownerName      string
@@ -23,65 +23,136 @@ func TestNewWorktreeDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			domain, err := NewWorktreeDomain("wt-1234abcd", "/repo", tt.ownerName, "main")
+			branch, err := NewOwnerNameDomain(tt.ownerName).MadeUpBranch()
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.expectedBranch, domain.Branch())
-			assert.Equal(t, "/repo/.worktrees/wt-1234abcd", domain.CheckoutPath())
+			assert.Equal(t, tt.expectedBranch, branch)
 		})
 	}
 }
 
 func TestWorktreeDomain_ConvertsBetweenShapes(t *testing.T) {
-	domain, err := NewWorktreeDomain("wt-1234abcd", "/repo", "Alice", "main")
-	require.NoError(t, err)
+	request := CreateWorktreeDto{ProjectID: "id-workspace", ProjectName: "workspace", RepositoryPlace: "backend", OwnerName: "Alice"}
+	domain := NewWorktreeDomain("wt-1234abcd", request, "/repo", "feature/login", BranchOriginTakenOver, "main", "/trees/workspace/backend/feature/login")
 
 	entity := domain.ToEntity()
 	dto := domain.ToDto()
 
 	assert.Equal(t, "wt-1234abcd", entity.ID)
 	assert.Equal(t, WorktreeDto{
-		WorktreeID: "wt-1234abcd", RepositoryPath: "/repo", OwnerName: "Alice",
-		Branch: "cajex/alice", BaseBranch: "main", CheckoutPath: "/repo/.worktrees/wt-1234abcd",
+		WorktreeID: "wt-1234abcd", ProjectID: "id-workspace", RepositoryPath: "/repo", RepositoryPlace: "backend", OwnerName: "Alice",
+		Branch: "feature/login", BranchOrigin: "taken_over", BaseBranch: "main", CheckoutPath: "/trees/workspace/backend/feature/login",
 	}, dto)
 	assert.Equal(t, dto, entity.ToDto())
 	assert.Equal(t, domain, entity.ToDomain())
 	assert.Equal(t, "wt-1234abcd", domain.WorktreeID())
 	assert.Equal(t, "/repo", domain.RepositoryPath())
+	assert.Equal(t, "id-workspace", domain.ProjectID())
+	assert.Equal(t, "backend", domain.RepositoryPlace())
 	assert.Equal(t, "Alice", domain.OwnerName())
 	assert.Equal(t, "main", domain.BaseBranch())
 }
 
-func TestExcludeListDomain_WithLine(t *testing.T) {
+func TestWorktreeDomain_OwnsBranch(t *testing.T) {
 	tests := []struct {
-		name            string
-		content         string
-		expectedContent string
-		expectedChanged bool
+		name     string
+		origin   string
+		expected bool
 	}{
-		{name: "adds the line to an empty list", content: "", expectedContent: ".worktrees/\n", expectedChanged: true},
-		{name: "keeps the other lines", content: "*.log\n", expectedContent: "*.log\n.worktrees/\n", expectedChanged: true},
-		{name: "adds the missing newline first", content: "*.log", expectedContent: "*.log\n.worktrees/\n", expectedChanged: true},
-		{name: "never adds the line twice", content: "*.log\n.worktrees/\n", expectedContent: "*.log\n.worktrees/\n", expectedChanged: false},
-		{name: "matches the line ignoring surrounding spaces", content: "  .worktrees/  \n", expectedContent: "  .worktrees/  \n", expectedChanged: false},
+		{name: "a branch Cajex started is its own", origin: "started", expected: true},
+		{name: "a record made before origins were kept only held branches Cajex started", origin: "", expected: true},
+		{name: "a taken-over branch is never Cajex's", origin: "taken_over", expected: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			content, changed := NewExcludeListDomain(tt.content).WithLine(".worktrees/")
+			record := Worktree{ID: "wt-1", BranchOrigin: tt.origin}
 
-			assert.Equal(t, tt.expectedContent, content)
-			assert.Equal(t, tt.expectedChanged, changed)
+			assert.Equal(t, tt.expected, record.ToDomain().OwnsBranch())
+		})
+	}
+}
+
+func TestWorktreeHomeDomain_CheckoutPath(t *testing.T) {
+	tests := []struct {
+		name          string
+		project       string
+		place         string
+		branch        string
+		expected      string
+		expectedError error
+	}{
+		{name: "sorted by Project, repository and branch", project: "workspace", place: "backend", branch: "feature/login", expected: "/trees/workspace/backend/feature/login"},
+		{name: "a deeper repository keeps its place", project: "workspace", place: "services/api", branch: "fix-1", expected: "/trees/workspace/services/api/fix-1"},
+		{name: "the repository at the Project Folder adds nothing", project: "shop", place: ".", branch: "fix-2", expected: "/trees/shop/fix-2"},
+		{name: "a branch that climbs out of the repository's folder is refused", project: "workspace", place: "backend", branch: "../../../etc", expectedError: ErrBranchNameInvalid},
+		{name: "a branch that lands on the repository's folder itself is refused", project: "workspace", place: "backend", branch: ".", expectedError: ErrBranchNameInvalid},
+		{name: "a place that climbs out of the home is refused", project: "workspace", place: "../..", branch: "x", expectedError: ErrBranchNameInvalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := NewWorktreeHomeDomain("/trees/")
+
+			path, err := home.CheckoutPath(tt.project, tt.place, tt.branch)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, path)
+			assert.Equal(t, "/trees", home.Folder())
+		})
+	}
+}
+
+func TestBranchPlanDomain(t *testing.T) {
+	tests := []struct {
+		name           string
+		state          BranchStateVo
+		expectedMode   AddWorktreeMode
+		expectedOrigin BranchOrigin
+		expectedRemote string
+		expectedError  error
+		expectedText   string
+	}{
+		{name: "a branch that does not exist is started", state: BranchStateVo{}, expectedMode: AddWorktreeModeStart, expectedOrigin: BranchOriginStarted},
+		{name: "a branch on this machine is taken over", state: BranchStateVo{LocalExists: true}, expectedMode: AddWorktreeModeCheckout, expectedOrigin: BranchOriginTakenOver},
+		{
+			name: "a branch only on the remote is tracked", state: BranchStateVo{RemoteRef: "origin/feature/login"},
+			expectedMode: AddWorktreeModeTrack, expectedOrigin: BranchOriginTakenOver, expectedRemote: "origin/feature/login",
+		},
+		{
+			name: "a local branch wins over the remote one", state: BranchStateVo{LocalExists: true, RemoteRef: "origin/feature/login"},
+			expectedMode: AddWorktreeModeCheckout, expectedOrigin: BranchOriginTakenOver,
+		},
+		{
+			name: "a branch in use elsewhere is refused naming where", state: BranchStateVo{LocalExists: true, InUseAt: "/home/workspace/backend"},
+			expectedError: ErrBranchInUse, expectedText: "branch is in use elsewhere: feature/login is in use in /home/workspace/backend",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := NewBranchPlanDomain("feature/login", tt.state)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				assert.EqualError(t, err, tt.expectedText)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedMode, plan.Mode())
+			assert.Equal(t, tt.expectedOrigin, plan.Origin())
+			assert.Equal(t, tt.expectedRemote, plan.RemoteRef())
 		})
 	}
 }
 
 func TestWorktreeDomain_MergeMessage(t *testing.T) {
-	domain, err := NewWorktreeDomain("wt-1", "/repo", "Coder 1", "main")
-	require.NoError(t, err)
+	domain := Worktree{ID: "wt-1", RepositoryPath: "/repo", OwnerName: "Coder 1", Branch: "cajex/coder-1", BaseBranch: "main"}.ToDomain()
 	tests := []struct {
 		name     string
 		given    string

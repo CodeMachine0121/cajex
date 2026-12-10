@@ -31,13 +31,36 @@ func newTeamRig(t *testing.T) *teamRig {
 	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\nexec sleep 300\n"), 0o755))
 	home := startTestDaemon(t, "--spawn-program", program, "--spawn-models", "opus")
 	projectID := openProject(t, home, "shop")
-	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", t.TempDir(), "--", "sleep", "300")
+	// The root agent works in the Project Folder, where its Sub-agents' worktrees are cut from.
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", projectFolderOf(t, home, "shop"), "--", "sleep", "300")
 	require.Equal(t, 0, code, stderr)
 	secret, err := os.ReadFile(filepath.Join(home, "agent-token.key"))
 	require.NoError(t, err)
 	key, err := orchestrator.NewAgentTokenKeyDomain(secret)
 	require.NoError(t, err)
 	return &teamRig{home: home, projectID: projectID, rootAgentID: strings.TrimSpace(stdout), key: key}
+}
+
+// mustResolve is the folder with links resolved.
+func mustResolve(t *testing.T, folder string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(folder)
+	require.NoError(t, err)
+	return resolved
+}
+
+// projectFolderOf is the Project Folder of the named Project, as the Daemon lists it.
+func projectFolderOf(t *testing.T, home, name string) string {
+	t.Helper()
+	var listed, stderr lockedBuffer
+	require.Equal(t, 0, runProject([]string{"list", "--home", home}, &listed, &stderr), stderr.String())
+	for _, line := range strings.Split(listed.String(), "\n") {
+		if fields := strings.Split(line, "\t"); len(fields) > 3 && fields[1] == name {
+			return fields[3]
+		}
+	}
+	t.Fatalf("project %s is not listed", name)
+	return ""
 }
 
 // tokenOf is the Agent Token of an agent of the rig's project.
@@ -117,7 +140,8 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 	workerID, branch, folder, worktreeID := fields[0], fields[1], fields[2], fields[3]
 	assert.Equal(t, "cajex/worker", branch)
 	assert.DirExists(t, folder)
-	assert.Equal(t, filepath.Base(folder), worktreeID)
+	assert.Equal(t, filepath.Join("worktrees", "shop", "cajex", "worker"), strings.TrimPrefix(folder, mustResolve(t, rig.home)+string(filepath.Separator)))
+	assert.NotEmpty(t, worktreeID)
 	worker := rig.tokenOf(workerID, 1)
 
 	t.Run("the list shows the whole team with a dash for what is empty", func(t *testing.T) {

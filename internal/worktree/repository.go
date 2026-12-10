@@ -13,10 +13,14 @@ type IWorktreeRepository interface {
 	FindByID(ctx context.Context, worktreeID string) (*Worktree, error)
 	// ListByRepository returns the repository's records oldest first.
 	ListByRepository(ctx context.Context, repositoryPath string) ([]Worktree, error)
+	// ListByProject returns the Project's records oldest first.
+	ListByProject(ctx context.Context, projectID string) ([]Worktree, error)
 	ListAll(ctx context.Context) ([]Worktree, error)
 	Delete(ctx context.Context, worktreeID string) error
 	// UpdateBaseBranch records the branch the worktree now counts its changes from.
 	UpdateBaseBranch(ctx context.Context, worktreeID, baseBranch string) error
+	// UpdateProject records the Project and Repository Place of a record made before worktrees knew them.
+	UpdateProject(ctx context.Context, worktreeID, projectID, repositoryPlace string) error
 }
 
 // IWorktreeProxy is every touch of git and of the repository's files.
@@ -29,9 +33,12 @@ type IWorktreeProxy interface {
 	// DefaultBranch returns the repository's main line of work (the branch origin/HEAD names, else main or master,
 	// else the branch checked out in the repository folder), or ErrBaseBranchNotFound when none of them exists.
 	DefaultBranch(ctx context.Context, repositoryPath string) (string, error)
-	// ReadExcludeList returns the private ignore list, "" when it does not exist.
-	ReadExcludeList(ctx context.Context, repositoryPath string) (string, error)
-	WriteExcludeList(ctx context.Context, repositoryPath, content string) error
+	// IsValidBranchName reports whether git accepts the name as a branch name.
+	IsValidBranchName(ctx context.Context, branch string) (bool, error)
+	// RemoteBranch returns the one remote-tracking branch of that name (refs/remotes/<remote>/<branch>), preferring
+	// origin when several remotes have it; found is false when none has.
+	RemoteBranch(ctx context.Context, repositoryPath, branch string) (string, bool, error)
+	// AddWorktree creates the folder (and its parents) and checks the branch out in it as the mode says.
 	AddWorktree(ctx context.Context, dto AddWorktreeDto) error
 	PathExists(ctx context.Context, path string) bool
 	// HasUncommittedChanges includes untracked files.
@@ -79,7 +86,18 @@ type IWorktreeRemovalListener interface {
 	WorktreeRemoved(ctx context.Context, worktreeID string)
 }
 
-// IProjectLister lists the registered projects, so clean-up also visits a repository that has no worktree left.
+// IProjectLister lists the registered projects and their repositories, so clean-up also visits a repository that has
+// no worktree left.
 type IProjectLister interface {
 	List(ctx context.Context) ([]project.ProjectDto, error)
+	Repositories(ctx context.Context, reference string) ([]project.ProjectRepositoryDto, error)
+}
+
+// IProjectReader finds a Project and the Project Repository a place belongs to, for the Developer's own requests.
+type IProjectReader interface {
+	// Get returns project.ErrProjectNotFound for an unknown identifier or name.
+	Get(ctx context.Context, reference string) (project.ProjectDto, error)
+	// ContainingProject returns project.ErrProjectNotFound when no Project Folder is or holds the folder.
+	ContainingProject(ctx context.Context, folder string) (project.ProjectDto, error)
+	Locate(ctx context.Context, dto project.LocatePlaceDto) (project.ProjectPlaceDto, error)
 }

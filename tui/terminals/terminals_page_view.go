@@ -120,16 +120,17 @@ func (p *TerminalsPage) areaLines(width, height int) []string {
 	return lines
 }
 
-// renderChooser draws the place chooser: the project folder first, then each worktree, the highlighted row amber.
+// renderChooser draws the place chooser: the project folder first, then each repository's folder with its worktrees
+// under it, the highlighted row amber.
 func (p *TerminalsPage) renderChooser(width int) []string {
 	boxWidth := min(chooserWidth, width-2)
 	labelWidth := 0
 	for _, row := range p.chooser.Rows() {
-		labelWidth = max(labelWidth, ansi.StringWidth(row.Label))
+		labelWidth = max(labelWidth, ansi.StringWidth(row.DisplayLabel()))
 	}
 	lines := []string{""}
 	for index, row := range p.chooser.Rows() {
-		label := row.Label + strings.Repeat(" ", labelWidth-ansi.StringWidth(row.Label))
+		label := row.DisplayLabel() + strings.Repeat(" ", labelWidth-ansi.StringWidth(row.DisplayLabel()))
 		if index == p.chooser.Index() {
 			lines = append(lines, canvas.Gutter(true, true)+canvas.StyleAmberBold.Render(label+"  "+row.Folder))
 			continue

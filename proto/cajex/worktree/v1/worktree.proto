@@ -15,17 +15,27 @@ message Worktree {
   // Repository top folder as git reports it (symlinks resolved).
   string repository_path = 2;
   string owner_name = 3;
-  // "cajex/<slug>"
+  // The branch the worktree works on: one Cajex made up ("cajex/<slug>"), one it started, or one it took over.
   string branch = 4;
   string base_branch = 5;
-  // "<repository_path>/.worktrees/<worktree_id>"
+  // "<worktree home>/<project>/<repository place>/<branch>"; worktrees cut before the Worktree Home existed keep
+  // "<repository_path>/.worktrees/<worktree_id>".
   string checkout_path = 6;
+  // The Project the worktree belongs to.
+  string project_id = 7;
+  // The repository's place inside the Project Folder ("." for the Project Folder itself).
+  string repository_place = 8;
+  // "started" (Cajex started the branch and may delete it) or "taken_over" (never deleted by Cajex).
+  string branch_origin = 9;
 }
 
 message CreateWorktreeRequest {
+  // Any folder inside a Project: the worktree is of the repository that holds it.
   string repository_path = 1;
   string owner_name = 2;
   string base_branch = 3;
+  // The branch to work on: started when it does not exist, taken over when it does; empty makes up "cajex/<slug>".
+  string branch = 4;
 }
 
 message CreateWorktreeResponse {
@@ -33,7 +43,10 @@ message CreateWorktreeResponse {
 }
 
 message ListWorktreesRequest {
+  // The worktrees of the repository that holds this folder (when project is empty).
   string repository_path = 1;
+  // The worktrees of every repository of the Project (identifier or name); preferred over repository_path.
+  string project = 2;
 }
 
 message ListWorktreesResponse {

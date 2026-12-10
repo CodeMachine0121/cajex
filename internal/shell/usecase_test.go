@@ -85,7 +85,10 @@ func newShellFixture() shellFixture {
 	projectReader.On("Get", mock.Anything, "beta").Return(project.ProjectDto{ProjectID: "beta", RootPath: "/w/beta", IsOpen: true}, nil).Maybe()
 	projectReader.On("Get", mock.Anything, "gamma").Return(project.ProjectDto{ProjectID: "gamma", RootPath: "/w/gamma"}, nil).Maybe()
 	projectReader.On("Get", mock.Anything, "ghost").Return(nil, project.ErrProjectNotFound).Maybe()
-	worktreeLister.On("List", mock.Anything, "/w/alpha").Return([]worktree.WorktreeDto{
+	projectReader.On("Repositories", mock.Anything, "alpha").Return([]project.ProjectRepositoryDto{
+		{Place: ".", Folder: "/w/alpha"}, {Place: "api", Folder: "/w/alpha/api"},
+	}, nil).Maybe()
+	worktreeLister.On("ListByProject", mock.Anything, "alpha").Return([]worktree.WorktreeDto{
 		{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/wt/auth"},
 	}, nil).Maybe()
 	useCase := NewShellUseCase(processProxy, repository, projectReader, worktreeLister, "/bin/zsh", 1024, 50*time.Millisecond, time.Now)
@@ -126,10 +129,28 @@ func TestShellUseCase_Open(t *testing.T) {
 		{
 			name: "Fail: the worktrees cannot be listed", dto: OpenShellDto{ProjectID: "beta", WorktreeID: "w1"}, expectedErr: errWorktreesDown,
 			setup: func(f shellFixture) {
-				f.worktreeLister.On("List", mock.Anything, "/w/beta").Return(nil, errWorktreesDown).Once()
+				f.worktreeLister.On("ListByProject", mock.Anything, "beta").Return(nil, errWorktreesDown).Once()
 			},
 		},
 		{name: "Fail: worktree of another project", dto: OpenShellDto{ProjectID: "alpha", WorktreeID: "w9"}, setup: func(shellFixture) {}, expectedErr: ErrWorktreeNotInProject},
+		{
+			name: "Success: a Project Repository's folder is named after its place", dto: OpenShellDto{ProjectID: "alpha", RepositoryPlace: "api"},
+			setup:        func(f shellFixture) { f.startsShell("/w/alpha/api", newScriptedShell(true)) },
+			expectedName: "api", expectedFolder: "/w/alpha/api", expectedSize: agent.DefaultTerminalSize,
+		},
+		{
+			name: "Success: the repository at the Project Folder's own place is the project folder", dto: OpenShellDto{ProjectID: "alpha", RepositoryPlace: "."},
+			setup:        func(f shellFixture) { f.startsShell("/w/alpha", newScriptedShell(true)) },
+			expectedName: "main", expectedFolder: "/w/alpha", expectedSize: agent.DefaultTerminalSize,
+		},
+		{name: "Fail: a repository the Project does not have", dto: OpenShellDto{ProjectID: "alpha", RepositoryPlace: "web"}, setup: func(shellFixture) {}, expectedErr: ErrRepositoryNotInProject},
+		{
+			name: "Fail: the repositories cannot be found", dto: OpenShellDto{ProjectID: "beta", RepositoryPlace: "api"}, expectedErr: errWorktreesDown,
+			setup: func(f shellFixture) {
+				f.projectReader.On("Repositories", mock.Anything, "beta").Return(nil, errWorktreesDown).Once()
+			},
+		},
+		{name: "Fail: a worktree and a repository folder at once", dto: OpenShellDto{ProjectID: "alpha", WorktreeID: "w1", RepositoryPlace: "api"}, setup: func(shellFixture) {}, expectedErr: ErrPlaceAmbiguous},
 		{
 			name: "Fail: the shell cannot start", dto: OpenShellDto{ProjectID: "alpha"}, expectedErr: agent.ErrCannotStart,
 			setup: func(f shellFixture) {
@@ -782,6 +803,8 @@ func TestShellUseCase_ProjectOpened(t *testing.T) {
 	secondMain := Shell{ID: "sh-0000000b", ProjectID: "alpha", PlaceName: "main", Name: "main (2)", Number: 2, CreatedAt: opened.Add(time.Second)}
 	worker := Shell{ID: "sh-0000000c", ProjectID: "alpha", WorktreeID: "w1", PlaceName: "auth-worker", Name: "auth-worker", Number: 1, CreatedAt: opened.Add(2 * time.Second)}
 	gone := Shell{ID: "sh-0000000d", ProjectID: "alpha", WorktreeID: "w9", PlaceName: "old-worker", Name: "old-worker", Number: 1, CreatedAt: opened.Add(3 * time.Second)}
+	inRepository := Shell{ID: "sh-0000000e", ProjectID: "alpha", RepositoryPlace: "api", PlaceName: "api", Name: "api", Number: 1, CreatedAt: opened.Add(4 * time.Second)}
+	goneRepository := Shell{ID: "sh-0000000f", ProjectID: "alpha", RepositoryPlace: "web", PlaceName: "web", Name: "web", Number: 1, CreatedAt: opened.Add(5 * time.Second)}
 	type shown struct {
 		ShellID, Name, WorkingDirectory string
 		Status                          ShellStatus
@@ -836,6 +859,26 @@ func TestShellUseCase_ProjectOpened(t *testing.T) {
 			expectedDeleted: []string{gone.ID},
 		},
 		{
+			name: "Success: a Terminal in a Project Repository's folder comes back there; one whose repository is gone is forgotten", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{inRepository, goneRepository}, nil)
+				f.startsShell("/w/alpha/api", newScriptedShell(true))
+			},
+			expected:        []shown{{ShellID: inRepository.ID, Name: "api", WorkingDirectory: "/w/alpha/api", Status: ShellStatusRunning}},
+			expectedDeleted: []string{goneRepository.ID},
+		},
+		{
+			name: "Success: repository Terminals are kept when the repositories cannot be found", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.projectReader.ExpectedCalls = nil
+				f.projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha", IsOpen: true}, nil)
+				f.projectReader.On("Repositories", mock.Anything, "alpha").Return(nil, errWorktreesDown)
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, inRepository}, nil)
+				f.startsShell("/w/alpha", newScriptedShell(true))
+			},
+			expected: []shown{{ShellID: main.ID, Name: "main", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning}},
+		},
+		{
 			name: "Success: a Terminal that cannot start is forgotten, the others come back", projectID: "alpha",
 			setup: func(f shellFixture) {
 				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, worker}, nil)
@@ -850,7 +893,7 @@ func TestShellUseCase_ProjectOpened(t *testing.T) {
 			name: "Success: worktree Terminals are kept when the worktrees cannot be listed", projectID: "alpha",
 			setup: func(f shellFixture) {
 				f.worktreeLister.ExpectedCalls = nil
-				f.worktreeLister.On("List", mock.Anything, "/w/alpha").Return(nil, errWorktreesDown)
+				f.worktreeLister.On("ListByProject", mock.Anything, "alpha").Return(nil, errWorktreesDown)
 				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, worker}, nil)
 				f.startsShell("/w/alpha", newScriptedShell(true))
 			},
@@ -908,7 +951,8 @@ func TestShellUseCase_ProjectOpened(t *testing.T) {
 
 		f.useCase.ProjectOpened(ctx, "alpha")
 
-		f.worktreeLister.AssertNotCalled(t, "List", mock.Anything, mock.Anything)
+		f.worktreeLister.AssertNotCalled(t, "ListByProject", mock.Anything, mock.Anything)
+		f.projectReader.AssertNotCalled(t, "Repositories", mock.Anything, mock.Anything)
 		assert.Len(t, f.useCase.List("alpha"), 1)
 	})
 	t.Run("Success: a restored Terminal is remembered again as it is", func(t *testing.T) {

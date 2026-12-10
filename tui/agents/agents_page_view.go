@@ -68,7 +68,7 @@ func (p *AgentsPage) renderEmpty(width, height int) []string {
 	return lines
 }
 
-// tileTitle is " ● name STATUS · branch +a −r ".
+// tileTitle is " ● name STATUS · repository · branch +a −r ".
 func (p *AgentsPage) tileTitle(agent window.AgentDto) string {
 	nameStyle := canvas.StyleTextBold
 	if agent.Status == window.AgentStatusExited {
@@ -76,6 +76,9 @@ func (p *AgentsPage) tileTitle(agent window.AgentDto) string {
 	}
 	title := " " + agent.StatusDot() + " " + nameStyle.Render(agent.DisplayName()) + " " + agent.StatusStyle().Render(agent.StatusWord())
 	detail := p.window.TileTitle(agent, p.counts)
+	if detail.Repository != "" {
+		title += canvas.StyleMuted.Render(" · " + detail.DisplayRepository())
+	}
 	if detail.Branch != "" {
 		title += canvas.StyleMuted.Render(" · " + detail.DisplayBranch())
 	}

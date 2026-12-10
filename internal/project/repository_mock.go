@@ -27,12 +27,6 @@ func (m *MockProjectRepository) FindByName(ctx context.Context, name string) (*P
 	return record, args.Error(1)
 }
 
-func (m *MockProjectRepository) FindByRootPath(ctx context.Context, rootPath string) (*Project, error) {
-	args := m.Called(ctx, rootPath)
-	record, _ := args.Get(0).(*Project)
-	return record, args.Error(1)
-}
-
 func (m *MockProjectRepository) List(ctx context.Context) ([]Project, error) {
 	args := m.Called(ctx)
 	records, _ := args.Get(0).([]Project)
@@ -56,6 +50,17 @@ func (m *MockRepositoryProxy) TopLevel(ctx context.Context, path string) (string
 func (m *MockRepositoryProxy) CurrentBranch(ctx context.Context, path string) (string, error) {
 	args := m.Called(ctx, path)
 	return args.String(0), args.Error(1)
+}
+
+func (m *MockRepositoryProxy) ResolveFolder(ctx context.Context, path string) (string, error) {
+	args := m.Called(ctx, path)
+	return args.String(0), args.Error(1)
+}
+
+func (m *MockRepositoryProxy) FindRepositories(ctx context.Context, search RepositorySearchVo) ([]string, error) {
+	args := m.Called(ctx, search)
+	folders, _ := args.Get(0).([]string)
+	return folders, args.Error(1)
 }
 
 // MockProjectCloseListener is a testify mock of IProjectCloseListener.

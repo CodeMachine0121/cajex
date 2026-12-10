@@ -38,6 +38,7 @@ func TestShellRepository(t *testing.T) {
 			{ID: "sh-c", ProjectID: "alpha", WorktreeID: "w1", PlaceName: "auth-worker", Name: "auth-worker", Number: 1, CreatedAt: openedAt},
 			{ID: "sh-b", ProjectID: "alpha", PlaceName: "main", Name: "main", Number: 1, CreatedAt: openedAt},
 			{ID: "sh-z", ProjectID: "beta", PlaceName: "main", Name: "main", Number: 1, CreatedAt: openedAt},
+			{ID: "sh-d", ProjectID: "alpha", RepositoryPlace: "api", PlaceName: "api", Name: "api", Number: 1, CreatedAt: openedAt.Add(time.Hour)},
 		} {
 			require.NoError(t, repository.Save(ctx, record))
 		}
@@ -45,7 +46,8 @@ func TestShellRepository(t *testing.T) {
 		listed, err := repository.ListByProject(ctx, "alpha")
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"sh-b", "sh-c", "sh-a"}, ids(listed))
+		assert.Equal(t, []string{"sh-b", "sh-c", "sh-a", "sh-d"}, ids(listed))
+		assert.Equal(t, "api", listed[3].RepositoryPlace)
 		assert.Equal(t, "w1", listed[1].WorktreeID)
 		assert.Equal(t, "auth-worker", listed[1].PlaceName)
 		assert.Equal(t, "main (2)", listed[2].Name)

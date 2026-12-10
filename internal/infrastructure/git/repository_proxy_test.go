@@ -102,3 +102,114 @@ func TestRepositoryProxy_CurrentBranch(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryProxy_ResolveFolder(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	folder := filepath.Join(base, "notes")
+	require.NoError(t, os.Mkdir(folder, 0o755))
+	link := filepath.Join(base, "link")
+	require.NoError(t, os.Symlink(folder, link))
+	file := filepath.Join(base, "file.txt")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o644))
+
+	tests := []struct {
+		name        string
+		path        string
+		expected    string
+		expectedErr error
+	}{
+		{name: "a folder is itself", path: folder, expected: folder},
+		{name: "a link leads to its folder", path: link, expected: folder},
+		{name: "an unclean path is cleaned", path: folder + "/../notes/", expected: folder},
+		{name: "a missing folder is refused", path: filepath.Join(base, "missing"), expectedErr: project.ErrFolderMissing},
+		{name: "a file is not a folder", path: file, expectedErr: project.ErrFolderMissing},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resolved, err := NewRepositoryProxy().ResolveFolder(context.Background(), tt.path)
+
+			if tt.expectedErr != nil {
+				assert.ErrorIs(t, err, tt.expectedErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, resolved)
+		})
+	}
+}
+
+func TestRepositoryProxy_FindRepositories(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	workspace := filepath.Join(base, "workspace")
+	initialise := func(relative string) string {
+		folder := filepath.Join(workspace, relative)
+		require.NoError(t, os.MkdirAll(folder, 0o755))
+		require.NoError(t, exec.Command("git", "init", "-q", "-b", "main", folder).Run())
+		require.NoError(t, exec.Command("git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "initial").Run())
+		return folder
+	}
+	backend := initialise("backend")
+	frontend := initialise("frontend")
+	api := initialise(filepath.Join("services", "api"))
+	initialise(filepath.Join("backend", "vendor", "lib"))
+	initialise(filepath.Join("frontend", "node_modules", "some-package"))
+	initialise(filepath.Join("tools", "node_modules", "dependency"))
+	initialise(filepath.Join(".cache", "tool"))
+	trees := filepath.Join(workspace, "trees")
+	require.NoError(t, os.MkdirAll(trees, 0o755))
+	require.NoError(t, exec.Command("git", "-C", backend, "worktree", "add", "-q", "-b", "feature/login", filepath.Join(trees, "backend", "feature", "login")).Run())
+	initialise(filepath.Join("trees", "standalone"))
+	linked := filepath.Join(workspace, "linked")
+	require.NoError(t, exec.Command("git", "-C", frontend, "worktree", "add", "-q", "-b", "elsewhere", linked).Run())
+	outside := filepath.Join(base, "outside")
+	require.NoError(t, os.MkdirAll(outside, 0o755))
+	require.NoError(t, exec.Command("git", "init", "-q", outside).Run())
+	require.NoError(t, os.Symlink(outside, filepath.Join(workspace, "ext")))
+	submoduleLike := filepath.Join(workspace, "pointer")
+	require.NoError(t, os.MkdirAll(submoduleLike, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(submoduleLike, ".git"), []byte("gitdir: "+filepath.Join(outside, ".git")+"\n"), 0o644))
+
+	found, err := NewRepositoryProxy().FindRepositories(context.Background(), project.NewRepositorySearchVo(workspace, trees))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{backend, frontend, submoduleLike, api}, found,
+		"skipped: dependency and hidden folders, repositories inside one found, the excluded folder, linked worktrees and links")
+
+	t.Run("a .git file that cannot be read is no repository", func(t *testing.T) {
+		unreadable := filepath.Join(workspace, "unreadable")
+		require.NoError(t, os.MkdirAll(unreadable, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(unreadable, ".git"), []byte("gitdir: /x\n"), 0o000))
+		t.Cleanup(func() { _ = os.Remove(filepath.Join(unreadable, ".git")) })
+
+		again, err := NewRepositoryProxy().FindRepositories(context.Background(), project.NewRepositorySearchVo(workspace, trees))
+
+		require.NoError(t, err)
+		assert.NotContains(t, again, unreadable)
+	})
+	t.Run("a missing start folder is refused", func(t *testing.T) {
+		_, err := NewRepositoryProxy().FindRepositories(context.Background(), project.NewRepositorySearchVo(filepath.Join(base, "missing"), ""))
+
+		assert.ErrorIs(t, err, project.ErrFolderMissing)
+	})
+	t.Run("a cancelled search stops", func(t *testing.T) {
+		cancelled, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, err := NewRepositoryProxy().FindRepositories(cancelled, project.NewRepositorySearchVo(workspace, ""))
+
+		assert.ErrorIs(t, err, context.Canceled)
+	})
+	t.Run("a folder that cannot be read is passed over", func(t *testing.T) {
+		locked := filepath.Join(workspace, "locked")
+		require.NoError(t, os.MkdirAll(filepath.Join(locked, "inside"), 0o755))
+		require.NoError(t, os.Chmod(locked, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+		again, err := NewRepositoryProxy().FindRepositories(context.Background(), project.NewRepositorySearchVo(workspace, trees))
+
+		require.NoError(t, err)
+		assert.Equal(t, found, again)
+	})
+}

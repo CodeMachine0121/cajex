@@ -20,15 +20,16 @@ import (
 const projectUsage = `usage: cajex project <action> [--home <dir>]
 
 actions:
-  add <folder> [--name <name>]   register the repository containing <folder>
+  add <folder> [--name <name>]   register <folder>, any folder, as a project
   list                           list projects
+  repos <project>                list the project's repositories (place, folder)
   open <project>                 open a project (identifier or name)
   close <project>                close a project (its agents keep running)
   remove <project>               unregister a closed project
 `
 
 // projectActionArguments is how many positional arguments each action takes.
-var projectActionArguments = map[string]int{"add": 1, "list": 0, "open": 1, "close": 1, "remove": 1}
+var projectActionArguments = map[string]int{"add": 1, "list": 0, "repos": 1, "open": 1, "close": 1, "remove": 1}
 
 // runProject runs one `cajex project` action against the daemon and returns the exit code.
 func runProject(args []string, stdout, stderr io.Writer) int {
@@ -118,6 +119,16 @@ func runProjectAction(ctx context.Context, client projectv1connect.ProjectServic
 				state = "open"
 			}
 			lines += fmt.Sprintf("%s\t%s\t%s\t%s\n", listed.GetProjectId(), listed.GetName(), state, listed.GetRootPath())
+		}
+		return lines, nil
+	case "repos":
+		response, err := client.ListProjectRepositories(ctx, connect.NewRequest(&projectv1.ListProjectRepositoriesRequest{Project: positional[0]}))
+		if err != nil {
+			return "", err
+		}
+		lines := ""
+		for _, repository := range response.Msg.GetRepositories() {
+			lines += fmt.Sprintf("%s\t%s\n", repository.GetPlace(), repository.GetFolder())
 		}
 		return lines, nil
 	case "open":

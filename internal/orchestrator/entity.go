@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/authorization"
-	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
 // Message is the stored record of one message between two agents of a project.
@@ -68,9 +67,4 @@ type AgentWorktree struct {
 // ToCutWorktree is the link as the authorization guard knows a worktree cut for an agent.
 func (a AgentWorktree) ToCutWorktree() authorization.CutWorktreeVo {
 	return authorization.CutWorktreeVo{AgentID: a.AgentID, CheckoutPath: a.CheckoutPath}
-}
-
-// ToWorktreeDto is the linked worktree as the worktree feature describes it.
-func (a AgentWorktree) ToWorktreeDto() worktree.WorktreeDto {
-	return worktree.WorktreeDto{WorktreeID: a.WorktreeID, Branch: a.Branch, BaseBranch: a.BaseBranch, CheckoutPath: a.CheckoutPath}
 }

@@ -50,9 +50,10 @@ type IFolderTrustProxy interface {
 	Trust(folder string, environment map[string]string) error
 }
 
-// IProjectReader finds a project by identifier or name.
+// IProjectReader finds a project by identifier or name, and the Project Repository a place belongs to.
 type IProjectReader interface {
 	Get(ctx context.Context, reference string) (project.ProjectDto, error)
+	Locate(ctx context.Context, dto project.LocatePlaceDto) (project.ProjectPlaceDto, error)
 }
 
 // IWorktreeProvisioner cuts, finds, lists and removes the worktrees spawned agents work in.
@@ -61,8 +62,8 @@ type IWorktreeProvisioner interface {
 	Remove(ctx context.Context, dto worktree.RemoveWorktreeDto) error
 	// Get returns worktree.ErrWorktreeNotFound for a worktree that was removed or forgotten.
 	Get(ctx context.Context, worktreeID string) (worktree.WorktreeDto, error)
-	// List returns the worktrees made for the repository.
-	List(ctx context.Context, repositoryPath string) ([]worktree.WorktreeDto, error)
+	// ListByProject returns the worktrees of every repository of the Project.
+	ListByProject(ctx context.Context, projectID string) ([]worktree.WorktreeDto, error)
 }
 
 // IWorktreeChangeCounter counts what a worktree changed, for a Result Report.

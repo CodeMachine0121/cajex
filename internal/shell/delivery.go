@@ -42,8 +42,9 @@ func NewHandler(useCase *ShellUseCase) *Handler {
 // ToProto turns the client-facing shape into the wire message.
 func (d ShellDto) ToProto() *shellv1.Shell {
 	message := &shellv1.Shell{
-		ShellId: d.ShellID, ProjectId: d.ProjectID, Name: d.Name, WorktreeId: d.WorktreeID, WorkingDirectory: d.WorkingDirectory,
-		Status: shellv1.ShellStatus_SHELL_STATUS_RUNNING, CreatedAtUnixMilli: d.CreatedAt.UnixMilli(),
+		ShellId: d.ShellID, ProjectId: d.ProjectID, Name: d.Name, WorktreeId: d.WorktreeID, RepositoryPlace: d.RepositoryPlace,
+		WorkingDirectory: d.WorkingDirectory,
+		Status:           shellv1.ShellStatus_SHELL_STATUS_RUNNING, CreatedAtUnixMilli: d.CreatedAt.UnixMilli(),
 	}
 	if d.Status == ShellStatusExited {
 		message.Status = shellv1.ShellStatus_SHELL_STATUS_EXITED
@@ -55,10 +56,10 @@ func (d ShellDto) ToProto() *shellv1.Shell {
 	return message
 }
 
-// OpenShell opens a shell in the project folder or a worktree.
+// OpenShell opens a shell in the project folder, a Project Repository's folder or a worktree.
 func (h *Handler) OpenShell(ctx context.Context, request *connect.Request[shellv1.OpenShellRequest]) (*connect.Response[shellv1.OpenShellResponse], error) {
 	message := request.Msg
-	dto := OpenShellDto{ProjectID: message.GetProjectId(), WorktreeID: message.GetWorktreeId()}
+	dto := OpenShellDto{ProjectID: message.GetProjectId(), WorktreeID: message.GetWorktreeId(), RepositoryPlace: message.GetRepositoryPlace()}
 	if message.GetSize() != nil {
 		size, err := agent.NewTerminalSizeVo(message.GetSize().GetColumns(), message.GetSize().GetRows())
 		if err != nil {

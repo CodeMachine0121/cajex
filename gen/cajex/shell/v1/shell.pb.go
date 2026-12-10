@@ -135,8 +135,10 @@ type Shell struct {
 	// Set once the shell has exited.
 	ExitCode           *int32 `protobuf:"varint,7,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
 	CreatedAtUnixMilli int64  `protobuf:"varint,8,opt,name=created_at_unix_milli,json=createdAtUnixMilli,proto3" json:"created_at_unix_milli,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The Repository Place when the shell runs in a Project Repository's own folder; empty otherwise.
+	RepositoryPlace string `protobuf:"bytes,9,opt,name=repository_place,json=repositoryPlace,proto3" json:"repository_place,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Shell) Reset() {
@@ -225,15 +227,24 @@ func (x *Shell) GetCreatedAtUnixMilli() int64 {
 	return 0
 }
 
+func (x *Shell) GetRepositoryPlace() string {
+	if x != nil {
+		return x.RepositoryPlace
+	}
+	return ""
+}
+
 type OpenShellRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// Empty opens the shell in the project folder.
 	WorktreeId string `protobuf:"bytes,2,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
 	// Absent means 80 columns by 24 rows.
-	Size          *ShellSize `protobuf:"bytes,3,opt,name=size,proto3" json:"size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Size *ShellSize `protobuf:"bytes,3,opt,name=size,proto3" json:"size,omitempty"`
+	// A Project Repository's folder, by its Repository Place; not together with worktree_id.
+	RepositoryPlace string `protobuf:"bytes,4,opt,name=repository_place,json=repositoryPlace,proto3" json:"repository_place,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *OpenShellRequest) Reset() {
@@ -285,6 +296,13 @@ func (x *OpenShellRequest) GetSize() *ShellSize {
 		return x.Size
 	}
 	return nil
+}
+
+func (x *OpenShellRequest) GetRepositoryPlace() string {
+	if x != nil {
+		return x.RepositoryPlace
+	}
+	return ""
 }
 
 type OpenShellResponse struct {
@@ -772,7 +790,7 @@ const file_cajex_shell_v1_shell_proto_rawDesc = "" +
 	"\x1acajex/shell/v1/shell.proto\x12\x0ecajex.shell.v1\"9\n" +
 	"\tShellSize\x12\x18\n" +
 	"\acolumns\x18\x01 \x01(\rR\acolumns\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xbb\x02\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xe6\x02\n" +
 	"\x05Shell\x12\x19\n" +
 	"\bshell_id\x18\x01 \x01(\tR\ashellId\x12\x1d\n" +
 	"\n" +
@@ -783,15 +801,17 @@ const file_cajex_shell_v1_shell_proto_rawDesc = "" +
 	"\x11working_directory\x18\x05 \x01(\tR\x10workingDirectory\x123\n" +
 	"\x06status\x18\x06 \x01(\x0e2\x1b.cajex.shell.v1.ShellStatusR\x06status\x12 \n" +
 	"\texit_code\x18\a \x01(\x05H\x00R\bexitCode\x88\x01\x01\x121\n" +
-	"\x15created_at_unix_milli\x18\b \x01(\x03R\x12createdAtUnixMilliB\f\n" +
+	"\x15created_at_unix_milli\x18\b \x01(\x03R\x12createdAtUnixMilli\x12)\n" +
+	"\x10repository_place\x18\t \x01(\tR\x0frepositoryPlaceB\f\n" +
 	"\n" +
-	"_exit_code\"\x81\x01\n" +
+	"_exit_code\"\xac\x01\n" +
 	"\x10OpenShellRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
 	"\vworktree_id\x18\x02 \x01(\tR\n" +
 	"worktreeId\x12-\n" +
-	"\x04size\x18\x03 \x01(\v2\x19.cajex.shell.v1.ShellSizeR\x04size\"@\n" +
+	"\x04size\x18\x03 \x01(\v2\x19.cajex.shell.v1.ShellSizeR\x04size\x12)\n" +
+	"\x10repository_place\x18\x04 \x01(\tR\x0frepositoryPlace\"@\n" +
 	"\x11OpenShellResponse\x12+\n" +
 	"\x05shell\x18\x01 \x01(\v2\x15.cajex.shell.v1.ShellR\x05shell\"2\n" +
 	"\x11ListShellsRequest\x12\x1d\n" +

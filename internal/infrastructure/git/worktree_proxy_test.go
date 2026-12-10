@@ -111,29 +111,136 @@ func TestWorktreeProxy_Repository(t *testing.T) {
 	})
 }
 
-func TestWorktreeProxy_ExcludeList(t *testing.T) {
+func TestWorktreeProxy_IsValidBranchName(t *testing.T) {
+	proxy := NewWorktreeProxy(t.TempDir())
+	tests := []struct {
+		branch   string
+		expected bool
+	}{
+		{branch: "feature/login", expected: true},
+		{branch: "fix-1", expected: true},
+		{branch: "feature..login", expected: false},
+		{branch: "../escape", expected: false},
+		{branch: "-rf", expected: false},
+		{branch: "", expected: false},
+		{branch: "has space", expected: false},
+		{branch: "ends.lock", expected: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.branch, func(t *testing.T) {
+			valid, err := proxy.IsValidBranchName(context.Background(), tt.branch)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, valid)
+		})
+	}
+	t.Run("git that cannot run fails the check", func(t *testing.T) {
+		t.Setenv("PATH", "")
+
+		_, err := proxy.IsValidBranchName(context.Background(), "feature/login")
+
+		assert.Error(t, err)
+	})
+}
+
+func TestWorktreeProxy_RemoteBranch(t *testing.T) {
 	proxy := NewWorktreeProxy(t.TempDir())
 	ctx := context.Background()
+	shared := newRepository(t)
+	runGit(t, shared, "branch", "feature/login")
+	runGit(t, shared, "branch", "only-upstream")
+	repository := newRepository(t)
+	runGit(t, repository, "remote", "add", "upstream", shared)
+	runGit(t, repository, "fetch", "-q", "upstream")
+	runGit(t, repository, "remote", "add", "origin", shared)
+	runGit(t, repository, "fetch", "-q", "origin", "feature/login:refs/remotes/origin/feature/login")
 
-	t.Run("a missing list reads as empty and is created on write", func(t *testing.T) {
-		repository := newRepository(t)
-		require.NoError(t, os.RemoveAll(filepath.Join(repository, ".git", "info")))
+	tests := []struct {
+		name          string
+		branch        string
+		expectedRef   string
+		expectedFound bool
+	}{
+		{name: "origin wins when several remotes have the branch", branch: "feature/login", expectedRef: "origin/feature/login", expectedFound: true},
+		{name: "another remote's branch is found", branch: "only-upstream", expectedRef: "upstream/only-upstream", expectedFound: true},
+		{name: "a branch on no remote is not found", branch: "missing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reference, found, err := proxy.RemoteBranch(ctx, repository, tt.branch)
 
-		content, err := proxy.ReadExcludeList(ctx, repository)
-		require.NoError(t, err)
-		assert.Equal(t, "", content)
-
-		require.NoError(t, proxy.WriteExcludeList(ctx, repository, ".worktrees/\n"))
-		content, err = proxy.ReadExcludeList(ctx, repository)
-		require.NoError(t, err)
-		assert.Equal(t, ".worktrees/\n", content)
-	})
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedFound, found)
+			assert.Equal(t, tt.expectedRef, reference)
+		})
+	}
 	t.Run("a folder that is not a repository fails", func(t *testing.T) {
-		_, readErr := proxy.ReadExcludeList(ctx, t.TempDir())
-		writeErr := proxy.WriteExcludeList(ctx, t.TempDir(), "x")
+		_, _, err := proxy.RemoteBranch(ctx, t.TempDir(), "main")
 
-		assert.Error(t, readErr)
-		assert.Error(t, writeErr)
+		assert.Error(t, err)
+	})
+	t.Run("remote branches that cannot be read fail", func(t *testing.T) {
+		broken := newRepository(t)
+		runGit(t, broken, "remote", "add", "origin", shared)
+		require.NoError(t, os.WriteFile(filepath.Join(broken, ".git", "packed-refs"), []byte("not a ref line\n"), 0o644))
+
+		_, _, err := proxy.RemoteBranch(ctx, broken, "feature/login")
+
+		assert.Error(t, err)
+	})
+}
+
+func TestWorktreeProxy_AddWorktreeModes(t *testing.T) {
+	proxy := NewWorktreeProxy(t.TempDir())
+	ctx := context.Background()
+	shared := newRepository(t)
+	runGit(t, shared, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-m", "remote work")
+	runGit(t, shared, "branch", "feature/remote")
+	repository := newRepository(t)
+	runGit(t, repository, "remote", "add", "origin", shared)
+	runGit(t, repository, "fetch", "-q", "origin")
+	runGit(t, repository, "branch", "feature/local")
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	t.Run("start makes a new branch from the base in a new nested folder", func(t *testing.T) {
+		checkout := filepath.Join(home, "workspace", "backend", "feature", "start")
+
+		require.NoError(t, proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
+			RepositoryPath: repository, CheckoutPath: checkout, Branch: "feature/start", Mode: worktree.AddWorktreeModeStart, BaseBranch: "main",
+		}))
+
+		assert.Equal(t, "feature/start", strings.TrimSpace(runGit(t, checkout, "branch", "--show-current")))
+	})
+	t.Run("checkout takes the existing branch over as it is", func(t *testing.T) {
+		checkout := filepath.Join(home, "local")
+		tip := strings.TrimSpace(runGit(t, repository, "rev-parse", "feature/local"))
+
+		require.NoError(t, proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
+			RepositoryPath: repository, CheckoutPath: checkout, Branch: "feature/local", Mode: worktree.AddWorktreeModeCheckout,
+		}))
+
+		assert.Equal(t, "feature/local", strings.TrimSpace(runGit(t, checkout, "branch", "--show-current")))
+		assert.Equal(t, tip, strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")))
+	})
+	t.Run("track makes a local branch following the remote one", func(t *testing.T) {
+		checkout := filepath.Join(home, "remote")
+		remoteTip := strings.TrimSpace(runGit(t, repository, "rev-parse", "origin/feature/remote"))
+
+		require.NoError(t, proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
+			RepositoryPath: repository, CheckoutPath: checkout, Branch: "feature/remote", Mode: worktree.AddWorktreeModeTrack,
+			RemoteRef: "origin/feature/remote",
+		}))
+
+		assert.Equal(t, remoteTip, strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")))
+		assert.Equal(t, "origin/feature/remote", strings.TrimSpace(runGit(t, repository, "rev-parse", "--abbrev-ref", "feature/remote@{upstream}")))
+	})
+	t.Run("checking out a branch in use elsewhere fails", func(t *testing.T) {
+		err := proxy.AddWorktree(ctx, worktree.AddWorktreeDto{
+			RepositoryPath: repository, CheckoutPath: filepath.Join(home, "again"), Branch: "main", Mode: worktree.AddWorktreeModeCheckout,
+		})
+
+		assert.Error(t, err)
 	})
 }
 

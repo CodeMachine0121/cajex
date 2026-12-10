@@ -49,6 +49,8 @@ var (
 	ErrShareTargetRequired   = domainerror.New(domainerror.InvalidArgument, "share_with_agent_id is required for workspace shared_worktree")
 	ErrShareTargetUnexpected = domainerror.New(domainerror.InvalidArgument, "share_with_agent_id is only for workspace shared_worktree")
 	ErrBaseBranchUnexpected  = domainerror.New(domainerror.InvalidArgument, "base_branch is only for workspace new_worktree")
+	ErrPlaceUnexpected       = domainerror.New(domainerror.InvalidArgument, "place is only for workspace new_worktree")
+	ErrBranchUnexpected      = domainerror.New(domainerror.InvalidArgument, "branch is only for workspace new_worktree")
 	ErrNoWorktreeToShare     = domainerror.New(domainerror.FailedPrecondition, "that agent works in no worktree; use workspace new_worktree or project_folder")
 	ErrSharedWorktreeGone    = domainerror.New(domainerror.FailedPrecondition, "that agent's worktree no longer exists; use workspace new_worktree or project_folder")
 	ErrModelNotAllowed       = domainerror.New(domainerror.InvalidArgument, "model not allowed")

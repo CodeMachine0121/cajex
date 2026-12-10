@@ -46,3 +46,14 @@ func TestError_WithDetail(t *testing.T) {
 	assert.NotErrorIs(t, sentinel, detailed)
 	assert.Nil(t, errors.Unwrap(sentinel))
 }
+
+func TestError_WithSubject(t *testing.T) {
+	sentinel := New(AlreadyExists, "folder lies inside the Project")
+
+	named := sentinel.WithSubject("workspace")
+
+	assert.Equal(t, "folder lies inside the Project workspace", named.Error())
+	assert.Equal(t, AlreadyExists, named.Kind)
+	assert.ErrorIs(t, named, sentinel)
+	assert.NotErrorIs(t, sentinel, named)
+}

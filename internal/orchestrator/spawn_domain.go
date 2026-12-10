@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/utilities/shellwords"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -141,6 +142,8 @@ type SpawnPlanDomain struct {
 	task             string
 	workspace        AgentWorkspace
 	baseBranch       string
+	place            string
+	branch           string
 	shareWithAgentID string
 	caller           AgentTokenClaimsVo
 	program          string
@@ -149,7 +152,8 @@ type SpawnPlanDomain struct {
 }
 
 // NewSpawnPlanDomain trims and validates the request: name, then role, then task, then the workspace and the options
-// that belong to it (a base branch only for a new worktree, an agent to share with only for a shared worktree), then the
+// that belong to it (a base branch, a place and a branch only for a new worktree, an agent to share with only for a
+// shared worktree), then the
 // model against the settings' Allowed Models, which also fixes the program and its options.
 func NewSpawnPlanDomain(dto SpawnAgentDto, caller AgentTokenClaimsVo, settings SpawnSettingsDomain) (SpawnPlanDomain, error) {
 	name := strings.TrimSpace(dto.Name)
@@ -172,6 +176,13 @@ func NewSpawnPlanDomain(dto SpawnAgentDto, caller AgentTokenClaimsVo, settings S
 	if baseBranch != "" && workspace != AgentWorkspaceNewWorktree {
 		return SpawnPlanDomain{}, ErrBaseBranchUnexpected
 	}
+	place, branch := strings.TrimSpace(dto.Place), strings.TrimSpace(dto.Branch)
+	if place != "" && workspace != AgentWorkspaceNewWorktree {
+		return SpawnPlanDomain{}, ErrPlaceUnexpected
+	}
+	if branch != "" && workspace != AgentWorkspaceNewWorktree {
+		return SpawnPlanDomain{}, ErrBranchUnexpected
+	}
 	if shareWithAgentID == "" && workspace == AgentWorkspaceSharedWorktree {
 		return SpawnPlanDomain{}, ErrShareTargetRequired
 	}
@@ -184,7 +195,8 @@ func NewSpawnPlanDomain(dto SpawnAgentDto, caller AgentTokenClaimsVo, settings S
 		return SpawnPlanDomain{}, err
 	}
 	return SpawnPlanDomain{
-		name: name, role: role, task: task, workspace: workspace, baseBranch: baseBranch, shareWithAgentID: shareWithAgentID, caller: caller,
+		name: name, role: role, task: task, workspace: workspace, baseBranch: baseBranch, place: place, branch: branch,
+		shareWithAgentID: shareWithAgentID, caller: caller,
 		program: settings.Program(), arguments: arguments, model: model,
 	}, nil
 }
@@ -195,6 +207,9 @@ func (p SpawnPlanDomain) Workspace() AgentWorkspace { return p.workspace }
 // ShareWithAgentID is the agent whose worktree a shared-worktree Sub-agent joins; empty for the other workspaces.
 func (p SpawnPlanDomain) ShareWithAgentID() string { return p.shareWithAgentID }
 
+// Place is where in the Project the new worktree is cut; empty means where the caller works.
+func (p SpawnPlanDomain) Place() string { return p.place }
+
 // BaseBranch is the branch to cut from: the requested one, else the caller's own, else empty (the repository's
 // current branch).
 func (p SpawnPlanDomain) BaseBranch(callerBranch string) string {
@@ -204,9 +219,12 @@ func (p SpawnPlanDomain) BaseBranch(callerBranch string) string {
 	return callerBranch
 }
 
-// WorktreeRequest is the worktree to cut for a new-worktree Sub-agent.
-func (p SpawnPlanDomain) WorktreeRequest(repositoryPath, callerBranch string) worktree.CreateWorktreeDto {
-	return worktree.CreateWorktreeDto{RepositoryPath: repositoryPath, OwnerName: p.name, BaseBranch: p.BaseBranch(callerBranch)}
+// WorktreeRequest is the worktree to cut for a new-worktree Sub-agent, of the located Project Repository.
+func (p SpawnPlanDomain) WorktreeRequest(place project.ProjectPlaceDto, callerBranch string) worktree.CreateWorktreeDto {
+	return worktree.CreateWorktreeDto{
+		ProjectID: place.ProjectID, ProjectName: place.ProjectName, RepositoryPath: place.RepositoryFolder,
+		RepositoryPlace: place.RepositoryPlace, OwnerName: p.name, Branch: p.branch, BaseBranch: p.BaseBranch(callerBranch),
+	}
 }
 
 // AgentRequest is the Sub-agent to start in its folder: the spawn program with the Developer's options (its model
