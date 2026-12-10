@@ -263,3 +263,10 @@ None. Important: 0. Nit: 0. Pre-existing open: 0.
 - Gate by review-agent on `6cf4889`: build, vet, lint 0, `go test ./...` ok; `GOMAXPROCS=2 go test -race -count=50` of the pty hang-up/session tests and of `internal/shell` ok; `go test -count=1 -tags acceptance ./test/acceptance/...` ok (259 s, not cached); no stray process left.
 
 **Verdict: PASS** (no Important, no Nit, no Pre-existing open; contract 73/73 conform).
+
+## Round 11 — PASS
+
+- Reviewed: `git diff 2a1d6ed..f3b919a` (`PR.md` only), checked by review-agent directly.
+- `PR.md` matches the reports: 10 rounds, I1 (round 9) fixed in round 10, N1–N18 and P1/P2 fixed, the three CI flakes with their commits, the macOS session lookup. Its run head `2a1d6ed` holds the code and tests of `6cf4889`, and the commits after it touch `.sdd/` only. Every "Where to look first" line range matches the code (`internal/shell/usecase.go:341-344`, `pty/process_proxy.go:143-155`, `worktree/home_domain.go:34-42`, `worktree/usecase.go:212` and `:358`).
+
+**Verdict: PASS** (nothing open; contract 73/73 conform).
