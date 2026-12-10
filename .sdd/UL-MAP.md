@@ -25,6 +25,9 @@ next agent that verifies it.
 | Project Context | `ProjectContextDomain` in `ProjectContextRegistry` | — | The isolated runtime space of one open Project. Everything the Daemon holds for a Project (agents, worktrees, Terminals, Inbox) is scoped by its `project_id`; nothing crosses from one Project Context to another. | Confirmed |
 | Open / Closed Project | `ProjectContextRegistry` | open / closed | A Project is open while it has a Project Context. Open state lives only in the running Daemon: every Project is closed after a restart. Closing a Project ends its Terminals. | Confirmed |
 | Current Project | `window.WindowDomain` current project (`tui/window`) | `<name> ▾` | The one Project every Page shows; nothing of another Project appears. Chosen in the Project Switcher. | Confirmed |
+| Project Folder | — (planned: `.sdd/2026-12-10-folder-project`) | Folder | Any folder the Developer registers as a Project, kept exactly as chosen (never widened to a repository's top folder). No Project Folder contains another. Replaces **Top Folder** when the feature ships. | Archeology |
+| Project Repository | — (planned: `.sdd/2026-12-10-folder-project`) | repo | A repository found by itself inside a Project Folder: the folder itself or any folder below it, at any depth, including one created after registration. Hidden folders and installed-dependency folders are skipped, and no search goes inside a repository already found. A Project may have none, one or many. | Archeology |
+| Repository Place | — (planned: `.sdd/2026-12-10-folder-project`) | repo name (`backend`, `services/api`) | A Project Repository's folder relative to the Project Folder; how the Developer and agents name it. A repository that holds the Project Folder (registered from inside it) has the place of the Project Folder itself. | Archeology |
 
 ### Agents
 
@@ -67,6 +70,9 @@ next agent that verifies it.
 | Open Folder (of a branch) | `IWorktreeProxy.CheckoutOfBranch` | — | A folder (Top Folder or a worktree) whose current branch is the Base Branch. A merge keeps it in step and refuses if it has unsaved edits to tracked files. | Confirmed |
 | Diff Summary | `worktree.FileChangeDto` (`DiffWorktree`) | `cajex worktree diff` | Per-file lines added / removed by a worktree's committed work since it left its Base Branch. Not what the Agent Tile counts. | Confirmed |
 | Change Counts | `worktree.DiffStatsDto` | — (in the Result Report) | Files changed, lines added, lines removed in a worktree against its Split-off Point (committed, uncommitted and new files). A shared worktree's counts include every sharer's work; an agent in the project folder, or whose worktree was removed, reports zero; counts that cannot be taken are reported as unavailable. | Confirmed |
+| Worktree Home | — (planned: `.sdd/2026-12-10-folder-project`) | — | The one place new worktrees are kept: under the Cajex Home by default, or a place the Developer chooses when starting the Daemon. Sorted as `<Project>/<Repository Place>/<branch>`; nothing is added inside the user's repositories. Worktrees made elsewhere earlier stay where they are. | Archeology |
+| Started Branch | — (planned: `.sdd/2026-12-10-folder-project`) | — | A branch Cajex itself started for a worktree (named by the caller or made up under `cajex/`). Only a Started Branch is ever deleted, by removing its worktree or by Worktree Clean-up. | Archeology |
+| Taken-over Branch | — (planned: `.sdd/2026-12-10-folder-project`) | — | A branch that already existed (locally, or only on the shared remote) when a worktree was asked for on it. Removing the worktree or Worktree Clean-up never deletes it. | Archeology |
 
 ### Agent tools, tokens and messages
 
@@ -194,6 +200,8 @@ next agent that verifies it.
 | Business Action | Technical Method | Trigger | Business Impact | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | Register a project | `ProjectService.RegisterProject` / `cajex project add` | Developer | New closed Project | Folder must be inside a git work tree; Top Folder and name unique |
+| Register a folder project | — (planned: `.sdd/2026-12-10-folder-project`) | Developer | New closed Project on any folder | Archeology. Replaces the row above when shipped: no repository needed; Project Folders never contain one another |
+| Take over a branch | — (planned: `.sdd/2026-12-10-folder-project`) | Developer, or a `new_worktree` spawn naming an existing branch | Worktree on the existing branch; nothing new started | Archeology. Refused while the branch is in use elsewhere; a branch only on the shared remote becomes a local branch following it |
 | Open / close a project | `OpenProject` / `CloseProject` / `cajex project open\|close` | Developer (Project Switcher, CLI) | Project Context created / dropped; Terminals end on close | |
 | Unregister a project | `UnregisterProject` / `cajex project remove` | Developer | Cajex forgets the Project; the repository is untouched | Refused while the Project is open |
 | Start an agent | `AgentService.StartAgent` / `cajex agent start` / `s` | Developer | Root Agent in a PTY with its Agent Token and Launch Files | Any folder (`--dir`); never queued |
