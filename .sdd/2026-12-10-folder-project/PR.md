@@ -6,8 +6,9 @@ feat: make any folder a project and cut worktrees by place and branch
 
 - Touches Sensitive paths — `internal/worktree/**`, `internal/orchestrator/**`, `internal/infrastructure/git/**`,
   `cmd/cajex/daemon.go`
-- More than 800 changed lines — about 6,600 changed lines outside `gen/`, `go.sum` and `.sdd/`
-  (+5,518 / −1,101 in 112 files)
+- More than 800 changed lines — about 6,870 changed lines outside `gen/`, `go.sum` and `.sdd/`
+  (+5,756 / −1,112 in 121 files)
+- Also touches the Terminal hang-up in `internal/shell` and `internal/infrastructure/pty` (session lookup on macOS)
 - Changes a data schema (new `worktrees` columns `project_id`, `repository_place`, `branch_origin`; new `shells`
   column `repository_place`) and public interfaces (`project.v1`, `worktree.v1`, `orchestrator.v1`, `shell.v1`,
   the `cajex_spawn_agent` tool schema)
@@ -24,7 +25,9 @@ A worktree is asked for at a place in the Project and on a branch: a missing bra
 taken over, a remote-only one is tracked, one in use elsewhere is refused. Worktrees are kept together in the Worktree
 Home (`<Cajex Home>/worktrees` by default, `--worktree-home` / `CAJEX_WORKTREE_HOME`), sorted by Project, repository
 and branch, and nothing is written inside the user's repositories. Cajex deletes only branches it started; Clean-up
-no longer reclaims unowned `cajex/` branches. Existing Projects and worktrees keep working. Shipping now keeps every
+no longer reclaims unowned `cajex/` branches. Existing Projects and worktrees keep working. Closing a Terminal now
+reliably ends the jobs its shell started (a pre-existing gap CI surfaced: on macOS the session lookup listed nothing),
+while jobs that ignore the hang-up on purpose (`nohup`) keep running. Shipping now keeps every
 commit (no squash), and `CLAUDE.md` / `.sdd/PLAYBOOK.md` say so.
 
 ## Changes
@@ -34,38 +37,39 @@ commit (no squash), and `CLAUDE.md` / `.sdd/PLAYBOOK.md` say so.
 | Projects (`internal/project`) | Register any existing folder; containment refused; name must be one folder name; repositories found on demand; Locate a place → repository; Open needs only the folder | +1,072 / −124 |
 | Worktrees (`internal/worktree`) | Cut at a place on a branch (start / take over / track / refuse); Worktree Home layout; Project, Repository Place and branch origin recorded; only started branches deleted; legacy adoption; Clean-up without branch reclaim; empty folders swept | +1,239 / −509 |
 | Agent tools (`internal/orchestrator`) | `place` and `branch` on spawn; base default only within the caller's repository; team list shows the repository | +487 / −110 |
-| Terminals, Changes (`internal/shell`, `internal/change`) | Terminal in a repository's folder; worktrees belong to a Project by its id | +161 / −42 |
+| Terminals, Changes (`internal/shell`, `internal/change`) | Terminal in a repository's folder; the session is hung up the moment a Terminal's shell ends; worktrees belong to a Project by its id | +186 / −43 |
 | Daemon (`internal/daemon`, `internal/domainerror`, `cmd/cajex`) | Worktree Home setting; `cajex project repos`; `cajex worktree create --branch`; adoption at start | +255 / −20 |
-| git and records (`internal/infrastructure`) | Repository search, branch-name check, remote branch lookup, three worktree-add modes; new columns | +489 / −99 |
+| git, terminals and records (`internal/infrastructure`) | Repository search, branch-name check, remote branch lookup, three worktree-add modes; macOS session lookup by `getsid`, session hang-up; new columns | +677 / −104 |
 | Protocol (`proto/cajex`) | Additive fields and `ListProjectRepositories` | +46 / −4 |
 | Terminal UI (`tui`) | Repository in tile titles; Worktree Picker and Terminal places grouped by repository | +565 / −112 |
 | Acceptance tests (`test/acceptance`) | Every PRD scenario end to end | +1,157 / −65 |
-| Docs (`docs`, `README.md`, `CLAUDE.md`) | Tech-stack amendments, progress, README, MVP plan; ship without squash | +47 / −16 |
+| Agents (`internal/agent`) | Test only: a race-mode flake fixed | +18 / −0 |
+| Docs (`docs`, `README.md`, `CLAUDE.md`) | Tech-stack amendments (incl. Terminal hang-up), progress, README, MVP plan; ship without squash | +53 / −21 |
 
 ## Testing
 
-Run now on `5be7da2`, whose code and tests are those of `6617788`, the last commit that changed them (only `.sdd/`
-documents follow it):
+Run now on `2a1d6ed`, whose code and tests are those of `6cf4889` (the commits after it touch `.sdd/` only):
 
 - `go build ./... && go vet ./...`: ok
 - `golangci-lint run`: 0 issues
 - `go test -count=1 ./...`: 34 packages ok, 0 failed
 - `go test -race -count=1 ./...`: 34 packages ok, 0 failed
 - `go test -tags acceptance -count=1 ./test/acceptance/...`: 119 tests and 665 subtests passed, 0 failed, 0 skipped
-  (255.2 s)
+  (255.8 s)
 - Spec conformance: 73/73 clauses conform (61 scenarios including the name Outline, 7 business rules, 2
   non-functional, 3 edge cases); 55/55 acceptance scenarios pass, US-09's six screen scenarios by `tui/window` unit
   tests
 - Repository search benchmark: about 0.17–0.20 s per search of 10,000 folders (target ≤ 1 s, not gating)
-- Two pre-existing race-mode timing flakes surfaced by CI on this pull request are fixed in the tests only:
-  `internal/agent` `TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs` (the exit record is written before the
-  ended output is kept; the test now waits for both) in `5a422ed`, and `internal/shell` `TestShellUseCase_Close`
-  (a 50 ms grace period raced a slow runner, so a kill was sent) in `6617788`. Checked with
-  `GOMAXPROCS=2 go test -race -count=20 ./...` and `-count=200` on both tests: ok.
-- Independent review: 7 rounds by a Sonnet sub-session (author on Opus); Important 0; every Nit (N1–N15) and the
-  pre-existing P1 fixed. Round 3 passed the feature on `215effc`; rounds 4–7 reviewed the two flake fixes, the shipping
-  rule without squash (`CLAUDE.md`, `.sdd/PLAYBOOK.md`, `.sdd/PROJECT.md`, `docs/progress.md`, `docs/mvp-plan.md`) and
-  this description; round 7 passed on `7e7eb31`.
+- CI on earlier heads of this pull request failed on three pre-existing timing problems, each fixed here:
+  `internal/agent` `TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs` (test waited for the exit record
+  only; `5a422ed`), `internal/shell` `TestShellUseCase_Close` (a 50 ms grace raced a slow runner; `6617788`), and
+  `internal/infrastructure/pty` `TestRunningProcess_HangUpEndsBackgroundJobs//bin/zsh`, whose root cause was a real
+  gap: on macOS `kern.proc.session` listed no process, so a Terminal's hang-up never reached its jobs
+  (`7997f99`, `a4010b2`, `22332ee`). Checked with `GOMAXPROCS=2 go test -race -count=200` on `internal/shell`,
+  `internal/infrastructure/pty` and `internal/agent`, `-race -count=20 ./...`, and under hogged CPUs: ok.
+- Independent review: 10 rounds by a Sonnet sub-session (author on Opus). Important found 1 (I1, round 9: the first
+  session-hang-up fix could signal a reused session id when a long-dead tab was closed), fixed in round 10; every Nit
+  (N1–N18) and the pre-existing P1 and P2 fixed. Round 3 passed the feature on `215effc`; round 10 passed `6cf4889`.
 
 ## How to revert
 
@@ -77,12 +81,13 @@ folder or inside a repository would fail to open under the older code and should
 
 ## Where to look first
 
-1. `internal/worktree/home_domain.go:34-50` (~17 lines) — the only path computation for a worktree folder: check that
+1. `internal/shell/usecase.go:341-344` and `internal/infrastructure/pty/process_proxy.go:143-155` (~15 lines) — the
+   fix of the one Important finding (I1): the session is hung up once, right after the shell is reaped, and skipped
+   while a process leads the session; check no path can signal a session id another Terminal or agent now owns.
+2. `internal/worktree/home_domain.go:34-42` (~9 lines) — the only path computation for a worktree folder: check that
    no project name, repository place or branch name can leave the Worktree Home.
-2. `internal/worktree/usecase.go:205-215` and `:350-365` (~25 lines) — branch deletion on rollback and removal:
+3. `internal/worktree/usecase.go:205-215` and `:350-365` (~25 lines) — branch deletion on rollback and removal:
    check it is gated by `OwnsBranch()` so a taken-over branch is never deleted.
-3. `internal/project/place_usecase.go:47-94` (~48 lines) — `Locate`: check links are resolved before the Project
-   bound, places inside the Worktree Home are refused, and only listed repositories are accepted.
 
 ## Known issues (not introduced here)
 
