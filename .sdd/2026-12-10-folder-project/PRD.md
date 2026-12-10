@@ -344,6 +344,13 @@ Scenario: Removing a worktree on a taken-over branch keeps the branch
   Then the worktree's folder is gone
   And "feature/login" still exists with all its changes
 
+Scenario: Clean-up never reclaims a taken-over branch, even under the Cajex branch prefix
+  Given the user's own branch "cajex/spike" was taken over in a worktree of "backend"
+  And the Developer removed that worktree
+  And the work of "cajex/spike" is already on the Default Branch
+  When Worktree Clean-up runs
+  Then "cajex/spike" still exists
+
 Scenario: Removing a worktree on a started branch deletes the branch as before
   Given a worktree on a branch Cajex started, with no agent working in it
   When the Developer removes the worktree
