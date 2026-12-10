@@ -222,3 +222,17 @@ None. Important: 0. Nit: 0. Pre-existing open: 0.
 - Race checks by review-agent on `6617788`: `GOMAXPROCS=2 go test -race -count=200 -run TestShellUseCase_Close ./internal/shell/` ok, `GOMAXPROCS=2 go test -race -count=20 ./internal/shell/` ok.
 
 **Verdict: PASS** (no Important, no Nit, no Pre-existing open; contract 73/73 conform).
+
+## Round 8 — FAIL (one Pre-existing product gap behind the CI flake)
+
+- Reviewed: `git diff 763c950..7997f99` (test commit `7997f99`, docs commit `7d3acbe`) by a Sonnet sub-session, verified by review-agent. Gate on `7997f99`: build, vet, lint 0, `go test ./...` ok; `GOMAXPROCS=2 go test -race -count=50 -run TestRunningProcess_HangUpEndsBackgroundJobs ./internal/infrastructure/pty/` ok.
+- Test change sound: waiting for `READY_42` (the `$((40+2))` echo cannot match the typed command line) and for the job to have exec'd `sleep` only moves the hang-up to a settled shell; the scenario (hang up → shell ends → job ends) is still asserted. PR.md change accurate.
+- **P2 (Pre-existing; predates this branch, last changed in #22 `eefddd0`)** `internal/infrastructure/pty/process_proxy.go:128-136` with `internal/shell/usecase.go:420-428`.
+  - `Signal(HangUp)` sends SIGHUP to a snapshot of the session's members, then to the shell's process group. `Signal(Kill)` reaches only the shell's process group (`-pid`), never the session members or the jobs' own process groups.
+  - `Close` returns as soon as the shell has ended (`live.done`), so a job whose hang-up was lost is never killed.
+  - Scenario (what the macOS CI run showed): a Developer starts `sleep 1000 &` in a Terminal and closes it at once. The SIGHUP lands while the job is between fork and exec, so the shell's inherited handler takes it and it is lost; or the job is forked after the member snapshot. zsh exits on its own hang-up, `Close` returns, and `sleep` keeps running with no Terminal.
+  - The test now waits past that window, so the suite no longer shows the gap.
+  - Not counted as a gap: a job that ignores the hang-up on purpose (`nohup`, `trap '' HUP`) outliving its Terminal is the usual terminal behaviour.
+  - Suggested fix (product side, plus a test): after the shell ends, or on Kill, signal the remaining session members as HangUp already does. A unit or pty test would pin it: a job forked after the hang-up, or one that missed it, is gone once `Close` returns.
+
+**Verdict: FAIL** (Important 0, Nit 0, Pre-existing 1 open: P2; the owner's rule is zero debt, so the lead decides whether it is fixed in this pull request or in an immediate follow-up).
