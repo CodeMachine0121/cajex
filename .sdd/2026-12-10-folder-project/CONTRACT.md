@@ -178,3 +178,24 @@ No orphan matches an Out of Scope item.
 - Measured, not asserted: 10,100 folders under a Project Folder with 3 repositories, `cajex project repos` through a real Daemon, 0.15 to 0.21 s end to end (scratch copy, removed).
 
 Acceptance scenarios alone: 60/60 conform (AC-09.x through unit tests, as ARCH §7 states).
+
+# Round 3
+
+Implementation: branch `cajex/folder-imple`, HEAD `215effc`. `git diff 963fafe..HEAD --stat` shows no production code changed (docs, one acceptance file, one benchmark in a unit-test file). Reviewed by a different model from the author. Scope: the new Scenario Outline, the name rule, NFR-1, the N10 docs, and the Round 2 orphan.
+Oracle: PRD now has 61 Acceptance scenarios (the new one is an Outline with 4 examples), 7 Business Rules (Display Name added), 2 NFR, 3 Edge Cases = **73 clauses**.
+Corroboration run: `go build ./...`, `go vet ./...` (also with the acceptance tag), `golangci-lint run` (0 issues), `go test -tags acceptance ./test/acceptance/ -run TestFolderProject_RegisterAnyFolder -v` (all four example subtests pass), `go test -run '^$' -bench TenThousand ./internal/infrastructure/git/` (0.204 s/op). No verdict rests on pass/fail.
+
+| ID | Clause | Spec-expected (oracle) | Impl | Test | Status |
+|----|--------|------------------------|------|------|--------|
+| AC-01.6 (new Outline) | Register "~/workspace" with name `api/web`, `api\web`, `.`, `..` | refused with "project name must be usable as a folder name"; no Project exists | `project/domain.go:44-56` (`.`/`..`/`ContainsAny(name, "/\\")` as a Go raw string, one backslash) | `folder_project_test.go:250-261`: one subtest per example; `newWorkspace` gives a real folder named `workspace`; `requireRefusal` asserts code InvalidArgument AND `Contains` the refusal text; then `assert.Empty(listProjects)`. The backslash example is a Go raw string, one backslash. Fresh rig per example, so "no Project exists" is meaningful. Unit twin `domain_test.go:23-27` covers the same four. | ✅ conforms |
+| BR Display Name | name may not hold `/` or `\`, nor be `.`/`..`; chosen or taken from the folder | refused | PRD §4 text matches the code exactly | as above (folder-derived names are covered only by the domain rule, the same line) | ✅ conforms |
+| NFR-1 | <= 1 s for 10,000 searched folders | holds; no gating wall-clock test (lead's decision) | `git/repository_proxy.go` walk | `BenchmarkProjectRepositories_TenThousandFolders` exists in `repository_proxy_test.go`, runs only with `-bench` (0 benchmark lines in `go test -v`), asserts only the result (2 repositories); AC-REPORT "Performance" records ~0.17 s and the PRD records 0.15-0.21 s; reviewer re-measured 0.204 s | ✅ conforms (measured, non-gating by decision) |
+| N10 docs | UL-MAP row shows one backslash; PRD carries the rule | | `.sdd/UL-MAP.md:24` reads `\` | PRD §4 + Outline | ✅ closed |
+
+Orphans (Round 3): the Round 2 orphan (name rule not in the PRD) is **closed**. None open.
+
+## Summary (Round 3, final)
+
+- Conforms: 73/73 clauses (100%)
+- Violations: none. Mis-asserted: none. Partial: none (NFR-1 closed by measurement plus benchmark). Gaps: none. Unclear: none.
+- Orphans: 0 open.

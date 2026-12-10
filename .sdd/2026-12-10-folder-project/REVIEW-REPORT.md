@@ -150,3 +150,28 @@ None by a human. The sibling-repository race above was dropped by the reviewer a
 Nothing. The BR-5 decision (no reclaim) is implemented and pinned.
 
 Next: fix N10 (two doc lines) and decide whether a regression test for the 1 s target is wanted (NFR-1 stays partial without one; if the owner accepts the measured result as evidence, record that in the PRD's NFR), then a short round 3 over the doc diff only.
+
+## Round 3 — PASS
+
+- Reviewed: `git diff f760f85..HEAD` at HEAD `215effc` (a different model from the author). `git diff 963fafe..HEAD --stat` confirms no production code changed since Round 2: the diff is docs (PRD, UL-MAP, AC-REPORT), `test/acceptance/folder_project_test.go` and one benchmark added to `internal/infrastructure/git/repository_proxy_test.go`.
+- Process note: PRD.md, AC-REPORT.md and CONTRACT.md were read first; findings were re-derived from the code.
+- Run: build, vet (also with the acceptance tag), `golangci-lint run` (0 issues), the `RegisterAnyFolder` acceptance test (new Outline, 4 example subtests pass), the benchmark (0.204 s/op). Working tree clean; no `*.orig` / `*.rej` files.
+
+### Round 2 items
+
+| ID | Status |
+|----|--------|
+| N10 (UL-MAP backslash, name rule missing from PRD) | Closed. UL-MAP row now reads `\`; PRD §4 has the Display Name rule and a Scenario Outline; both match `project/domain.go:44-56`. |
+| NFR-1 (partial, no test) | Closed by the lead's decision: no wall-clock assertion in a gating suite; the benchmark is not run by `go test ./...` and its result is recorded in AC-REPORT (~0.17 s) and the PRD (0.15-0.21 s). Re-measured 0.204 s. |
+
+### Checks on the new tests
+
+- Acceptance: one `t.Run` per example inside the scenario; each asserts the Connect code, the refusal text (`requireRefusal`) and that no Project exists (`listProjects` empty, fresh rig per example); the backslash is a raw string; daemon and temp folders are cleaned by the rig and `t.TempDir`. The old guard "A Project name must be usable as a folder name" was removed from ReviewFollowUps and is now covered by the Outline (AC-REPORT drops it too).
+- Benchmark: `b.TempDir()`, `b.Loop()`, `require` on setup, mock is the existing `MockProjectRepository` (embeds `mock.Mock`, only `m.Called`), the real proxy over real folders; nothing leaks, nothing global. Go 1.27 supports `range 100` and `b.Loop`.
+- AC-REPORT: 784 subtests on `55afc4f`, the only commit after it is docs; scenario rows and subtest names match the test file; the four example rows match the subtests.
+
+### Findings
+
+None. Important: 0. Nit: 0. Pre-existing open: 0.
+
+**Verdict: PASS** (no Important, no Nit, no Pre-existing open; every contract clause conforms, 73/73).
