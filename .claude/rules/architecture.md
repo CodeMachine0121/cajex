@@ -69,6 +69,8 @@
 | **2 個以上** | 有共用價值，可以留成 private helper |
 | **只有 1 個** | **直接 inline 回原本的 method** |
 
+例外：只為了框住一段鎖（`defer Unlock()`）的 private method 可以留，讓 public method 在鎖放開後才呼叫外部（listener、callback），避免持鎖回呼造成死結。例：`ProjectUseCase` 的 `closeContext` / `openContext`。
+
 抽 method 的理由只有「消除重複」與「行為屬於別人」，不是「這段太長」。太長是拆物件的訊號。
 
 ### `utilities/`

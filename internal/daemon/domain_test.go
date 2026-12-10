@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHomeDomain_Directory(t *testing.T) {
@@ -80,6 +81,33 @@ func TestGuardrailSettingsDomain(t *testing.T) {
 			assert.Equal(t, tt.expectedDepth, settings.MaxSpawnDepth())
 			assert.Equal(t, tt.expectedConcurrency, settings.ProjectConcurrency())
 			assert.Equal(t, tt.expectedRate, settings.MessageRatePerMinute())
+		})
+	}
+}
+
+func TestNewFolderTrustSettingsDomain(t *testing.T) {
+	tests := []struct {
+		name                string
+		chosen, environment string
+		expectedEnabled     bool
+		expectedErrorText   string
+	}{
+		{name: "on by default", expectedEnabled: true},
+		{name: "the environment turns it off", environment: "off", expectedEnabled: false},
+		{name: "chosen wins over the environment", chosen: "on", environment: "off", expectedEnabled: true},
+		{name: "the switch ignores case", chosen: "OFF", expectedEnabled: false},
+		{name: "anything else is refused", chosen: "maybe", expectedErrorText: `invalid claude folder trust switch "maybe" (use on or off)`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, err := NewFolderTrustSettingsDomain(tt.chosen, tt.environment)
+
+			if tt.expectedErrorText != "" {
+				assert.EqualError(t, err, tt.expectedErrorText)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedEnabled, settings.Enabled())
 		})
 	}
 }

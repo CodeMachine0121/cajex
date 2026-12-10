@@ -20,7 +20,7 @@ import (
 func newDeliveryClient(t *testing.T, f shellFixture) shellv1connect.ShellServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
-	useCase := Register(mux, Deps{ProcessProxy: f.processProxy, ProjectReader: f.projectReader, WorktreeLister: f.worktreeLister, Program: "/bin/zsh"})
+	useCase := Register(mux, Deps{ProcessProxy: f.processProxy, ShellRepository: f.repository, ProjectReader: f.projectReader, WorktreeLister: f.worktreeLister, Program: "/bin/zsh"})
 	t.Cleanup(func() { useCase.StopAll(context.Background()) })
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)

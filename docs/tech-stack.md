@@ -70,6 +70,16 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    wind its own team down; projects, freeze / thaw, Terminals, starting agents through the Developer CLI and anything
    in another project stay Developer-only, and a program the Daemon runs still gets only the agent tools. Accepted limit: a program written on purpose to leave its agent's process tree and call without a
    token passes as the Developer (closing it needs OS-level separation).
+7. **A spawner may choose a model, within the Developer's list (2026-12-10).** `cajex_spawn_agent` (and
+   `cajex orchestrator spawn --model`) takes an optional `model`; it must be one of the Daemon's Allowed Models
+   (`--spawn-models`, default none), else the spawn is refused and nothing is started. The model replaces any
+   `--model` in `--spawn-args` for that Sub-agent and is shown in the team list. Program choice stays one per Daemon.
+8. **Claude Code's folder trust is answered by the Daemon (2026-12-10).** Claude Code asks "do you trust this folder?"
+   in every interactive session started in an untrusted folder and has no per-launch option to skip it without also
+   skipping every permission check. Before starting Claude Code, the Daemon marks exactly the agent's folder trusted in
+   Claude Code's user config (only when neither it nor a folder above it is trusted, and only when the file exists and
+   parses), keeping the previous file as `<config>.cajex-backup`. `--claude-folder-trust off` turns it off. A mark is
+   permanent, like the Developer's own answer: a later `claude` in the same folder is not asked either.
 
 ## Milestones
 

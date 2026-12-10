@@ -17,6 +17,7 @@ const (
 
 	defaultSpawnProgram     = "claude"
 	endOfOptions            = "--" // everything after it reaches the program as a positional argument
+	modelOption             = "--model"
 	tokenVersion            = "v1"
 	tokenParts              = 3
 	minimumSecretBytes      = 32
@@ -50,6 +51,10 @@ var (
 	ErrBaseBranchUnexpected  = domainerror.New(domainerror.InvalidArgument, "base_branch is only for workspace new_worktree")
 	ErrNoWorktreeToShare     = domainerror.New(domainerror.FailedPrecondition, "that agent works in no worktree; use workspace new_worktree or project_folder")
 	ErrSharedWorktreeGone    = domainerror.New(domainerror.FailedPrecondition, "that agent's worktree no longer exists; use workspace new_worktree or project_folder")
+	ErrModelNotAllowed       = domainerror.New(domainerror.InvalidArgument, "model not allowed")
+	// ErrFolderTrustUnavailable means the program's own settings could not be used to trust a folder; they are left
+	// alone and the program asks its trust question as before.
+	ErrFolderTrustUnavailable = domainerror.New(domainerror.FailedPrecondition, "folder trust unavailable")
 )
 
 // TeamMemberDomain is an agent together with the worktree it was spawned into (none for a root agent or an agent
@@ -76,6 +81,7 @@ func (t TeamMemberDomain) ToDto() TeamAgentDto {
 		SpawnDepth:       t.member.SpawnDepth,
 		WorkingDirectory: t.member.WorkingDirectory,
 		CreatedAt:        t.member.CreatedAt,
+		Model:            t.member.Model,
 	}
 	if t.link != nil {
 		dto.Branch = t.link.Branch

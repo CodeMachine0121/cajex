@@ -46,7 +46,7 @@ func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCas
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
 	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.counter, fixture.agents,
-		fixture.messages, fixture.links, mustSpawnSettings(t, "/tmp/fake-agent", "", "--permission-mode acceptEdits", ""),
+		fixture.messages, fixture.links, mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenProgram: "/tmp/fake-agent", ChosenArguments: "--permission-mode acceptEdits", ChosenModels: "opus,sonnet"}),
 		limits, func() time.Time { return now })
 	return fixture
 }

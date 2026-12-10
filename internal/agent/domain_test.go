@@ -190,7 +190,8 @@ func TestAgentDomain_ProcessSpecWith(t *testing.T) {
 
 func TestAgentDomain_LineageAndProject(t *testing.T) {
 	domain, err := NewAgentDomain(StartAgentDto{
-		ProjectID: "shop", Command: "claude", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder",
+		ProjectID: "shop", Command: "claude", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder", Model: "opus",
+		WorkingDirectory: "/work/shop", Environment: map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"},
 	}, time.Now())
 	require.NoError(t, err)
 
@@ -199,11 +200,14 @@ func TestAgentDomain_LineageAndProject(t *testing.T) {
 	record := domain.ToEntity()
 	restored := record.ToDomain().ToDto()
 
-	assert.Equal(t, LaunchDto{AgentID: record.ID, ProjectID: "p-shop", SpawnDepth: 1, Command: "claude"}, launch)
+	assert.Equal(t, LaunchDto{AgentID: record.ID, ProjectID: "p-shop", SpawnDepth: 1, Command: "claude", WorkingDirectory: "/work/shop",
+		Environment: map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"},
+	}, launch)
 	assert.Equal(t, "p-shop", record.ProjectID)
 	assert.Equal(t, "r1", restored.ParentAgentID)
 	assert.Equal(t, 1, restored.SpawnDepth)
 	assert.Equal(t, "coder", restored.Role)
+	assert.Equal(t, "opus", restored.Model)
 }
 
 func TestAgentDomain_GuardrailStates(t *testing.T) {

@@ -138,7 +138,7 @@ func runCLIIn(t *testing.T, dir string, env []string, args ...string) CLIResult 
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(BinaryPath, args...)
 	cmd.Dir = dir
-	cmd.Env = cleanEnv(env)
+	cmd.Env = cleanEnv(isolateClaudeConfig(t, env))
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()

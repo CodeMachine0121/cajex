@@ -89,7 +89,9 @@ type TeamAgent struct {
 	QueuePosition uint32 `protobuf:"varint,11,opt,name=queue_position,json=queuePosition,proto3" json:"queue_position,omitempty"`
 	// The worktree the agent works in (its own or one it shares); empty for a root agent or the project folder.
 	// An agent merges, removes or reviews the worktrees of its own Agent Subtree with this identifier.
-	WorktreeId    string `protobuf:"bytes,12,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
+	WorktreeId string `protobuf:"bytes,12,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
+	// The model the spawning agent chose for this agent; empty when it chose none (the Daemon's spawn options apply).
+	Model         string `protobuf:"bytes,13,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -208,6 +210,13 @@ func (x *TeamAgent) GetWorktreeId() string {
 	return ""
 }
 
+func (x *TeamAgent) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
 type SpawnAgentRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -220,8 +229,11 @@ type SpawnAgentRequest struct {
 	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
 	ShareWithAgentId string `protobuf:"bytes,6,opt,name=share_with_agent_id,json=shareWithAgentId,proto3" json:"share_with_agent_id,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Optional: one of the models the Developer allows (cajex daemon --spawn-models); it replaces the model the
+	// Daemon's spawn options name, for this agent only. Empty keeps the spawn options unchanged.
+	Model         string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SpawnAgentRequest) Reset() {
@@ -292,6 +304,13 @@ func (x *SpawnAgentRequest) GetWorkspace() string {
 func (x *SpawnAgentRequest) GetShareWithAgentId() string {
 	if x != nil {
 		return x.ShareWithAgentId
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetModel() string {
+	if x != nil {
+		return x.Model
 	}
 	return ""
 }
@@ -1292,7 +1311,7 @@ var File_cajex_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
 
 const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
-	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\x90\x03\n" +
+	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xa6\x03\n" +
 	"\tTeamAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1309,7 +1328,8 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	" \x01(\x03R\x12createdAtUnixMilli\x12%\n" +
 	"\x0equeue_position\x18\v \x01(\rR\rqueuePosition\x12\x1f\n" +
 	"\vworktree_id\x18\f \x01(\tR\n" +
-	"worktreeId\"\xca\x01\n" +
+	"worktreeId\x12\x14\n" +
+	"\x05model\x18\r \x01(\tR\x05model\"\xe0\x01\n" +
 	"\x11SpawnAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1f\n" +
@@ -1318,7 +1338,8 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\vbase_branch\x18\x04 \x01(\tR\n" +
 	"baseBranch\x12\x1c\n" +
 	"\tworkspace\x18\x05 \x01(\tR\tworkspace\x12-\n" +
-	"\x13share_with_agent_id\x18\x06 \x01(\tR\x10shareWithAgentId\"L\n" +
+	"\x13share_with_agent_id\x18\x06 \x01(\tR\x10shareWithAgentId\x12\x14\n" +
+	"\x05model\x18\a \x01(\tR\x05model\"L\n" +
 	"\x12SpawnAgentResponse\x126\n" +
 	"\x05agent\x18\x01 \x01(\v2 .cajex.orchestrator.v1.TeamAgentR\x05agent\"\x13\n" +
 	"\x11ListAgentsRequest\"N\n" +

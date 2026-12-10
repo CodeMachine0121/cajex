@@ -30,6 +30,8 @@ message TeamAgent {
   // The worktree the agent works in (its own or one it shares); empty for a root agent or the project folder.
   // An agent merges, removes or reviews the worktrees of its own Agent Subtree with this identifier.
   string worktree_id = 12;
+  // The model the spawning agent chose for this agent; empty when it chose none (the Daemon's spawn options apply).
+  string model = 13;
 }
 
 message SpawnAgentRequest {
@@ -43,6 +45,9 @@ message SpawnAgentRequest {
   string workspace = 5;
   // Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
   string share_with_agent_id = 6;
+  // Optional: one of the models the Developer allows (cajex daemon --spawn-models); it replaces the model the
+  // Daemon's spawn options name, for this agent only. Empty keeps the spawn options unchanged.
+  string model = 7;
 }
 
 message SpawnAgentResponse {

@@ -37,7 +37,7 @@ cajex/
 │   ├── shell/                 # Developer 的 Terminal
 │   ├── worktree/              # Worktree 建立 / 合併 / 移除 / GC
 │   ├── domainerror/           # 跨 feature 的領域錯誤種類（對映 Connect code）
-│   ├── utilities/             # 不得已的純技術工具：rpcerror（錯誤攔截）、terminaltext（終端控制字元過濾）
+│   ├── utilities/             # 不得已的純技術工具：rpcerror（錯誤攔截）、terminaltext（終端控制字元過濾）、shellwords（像 shell 一樣切字）、orderedjson（保留成員順序與原文的 JSON 物件編輯）
 │   └── infrastructure/        # 基礎設施實作
 │       ├── sqlite/            # GORM + 純 Go SQLite 的 Repository 實作
 │       ├── git/               # 呼叫 git CLI 的 Proxy 實作
@@ -46,6 +46,7 @@ cajex/
 │       ├── uds/               # 只給擁有者的 Unix Domain Socket、單一實例鎖
 │       ├── filesystem/        # 只給擁有者讀寫的檔案
 │       ├── terminal/          # 使用者自己的終端（raw mode、視窗大小）
+│       ├── claudecode/        # Claude Code 自己的設定檔（資料夾信任）的 Proxy
 │       └── daemonclient/      # CLI / attach 連 daemon 的 Proxy
 ├── tui/                       # Bubble Tea 前端，是 daemon 的 client：根套件是外框，頁面各一個子套件，client/ 是唯一的 Daemon Proxy
 ├── test/

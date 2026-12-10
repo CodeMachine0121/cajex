@@ -52,8 +52,22 @@ var scriptedShellIDs atomic.Int32
 
 func (s *scriptedShell) exit() { s.once.Do(func() { close(s.finished) }) }
 
+// released is closed when the shell's terminal is released, which happens after the program ended and before the
+// shell's end is decided.
+func (s *scriptedShell) released() <-chan struct{} {
+	released := make(chan struct{})
+	var once sync.Once
+	for _, call := range s.ExpectedCalls {
+		if call.Method == "Close" {
+			call.Run(func(mock.Arguments) { once.Do(func() { close(released) }) })
+		}
+	}
+	return released
+}
+
 type shellFixture struct {
 	processProxy   *MockShellProcessProxy
+	repository     *MockShellRepository
 	projectReader  *MockProjectReader
 	worktreeLister *MockWorktreeLister
 	useCase        *ShellUseCase
@@ -61,6 +75,10 @@ type shellFixture struct {
 
 func newShellFixture() shellFixture {
 	processProxy := new(MockShellProcessProxy)
+	repository := new(MockShellRepository)
+	repository.On("Save", mock.Anything, mock.Anything).Return(nil).Maybe()
+	repository.On("Delete", mock.Anything, mock.Anything).Return(nil).Maybe()
+	repository.On("DeleteByProject", mock.Anything, mock.Anything).Return(nil).Maybe()
 	projectReader := new(MockProjectReader)
 	worktreeLister := new(MockWorktreeLister)
 	projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha", IsOpen: true}, nil).Maybe()
@@ -70,8 +88,9 @@ func newShellFixture() shellFixture {
 	worktreeLister.On("List", mock.Anything, "/w/alpha").Return([]worktree.WorktreeDto{
 		{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/wt/auth"},
 	}, nil).Maybe()
-	useCase := NewShellUseCase(processProxy, projectReader, worktreeLister, "/bin/zsh", 1024, 50*time.Millisecond, time.Now)
-	return shellFixture{processProxy, projectReader, worktreeLister, useCase}
+	useCase := NewShellUseCase(processProxy, repository, projectReader, worktreeLister, "/bin/zsh", 1024, 50*time.Millisecond, time.Now)
+	useCase.exitForgetDelay = 10 * time.Millisecond
+	return shellFixture{processProxy, repository, projectReader, worktreeLister, useCase}
 }
 
 func (f shellFixture) startsShell(directory string, process agent.IRunningProcess) {
@@ -539,5 +558,477 @@ func TestShellUseCase_StopAllWhileShellsOpen(t *testing.T) {
 		require.NoError(t, <-opened)
 		starting.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
 		assert.Empty(t, f.useCase.List("alpha"), "no shell outlives the Daemon's stop")
+	})
+}
+
+// strictRepository drops the fixture's permissive repository so a test sets exactly the calls it expects.
+func (f shellFixture) strictRepository() {
+	f.repository.ExpectedCalls = nil
+}
+
+func TestShellUseCase_RemembersOpenTerminals(t *testing.T) {
+	ctx := context.Background()
+	t.Run("Success: a Terminal is remembered before anyone can see it", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		visibleWhenSaved := make(chan int, 2)
+		f.repository.On("Save", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
+			visibleWhenSaved <- len(f.useCase.List("alpha"))
+		}).Return(nil)
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{{ID: "sh-0000000a", ProjectID: "alpha", PlaceName: "main", Name: "main", Number: 1}}, nil)
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		defer f.useCase.StopAll(ctx)
+
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		assert.Equal(t, 0, <-visibleWhenSaved, "the opened Terminal is not listed while it is saved")
+		assert.Equal(t, 1, <-visibleWhenSaved, "the restored Terminal is not listed while it is saved")
+		assert.Len(t, f.useCase.List("alpha"), 2)
+	})
+	t.Run("Success: a Terminal is remembered with its project, place, name and number", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		f.repository.On("Save", mock.Anything, mock.Anything).Return(nil).Twice()
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		f.startsShell("/wt/auth", newScriptedShell(true))
+
+		main, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+		worker, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha", WorktreeID: "w1"})
+		require.NoError(t, err)
+		defer f.useCase.StopAll(ctx)
+
+		f.repository.AssertCalled(t, "Save", mock.Anything, Shell{
+			ID: main.ShellID, ProjectID: "alpha", PlaceName: "main", Name: "main", Number: 1, CreatedAt: main.CreatedAt,
+		})
+		f.repository.AssertCalled(t, "Save", mock.Anything, Shell{
+			ID: worker.ShellID, ProjectID: "alpha", WorktreeID: "w1", PlaceName: "auth-worker", Name: "auth-worker", Number: 1,
+			CreatedAt: worker.CreatedAt,
+		})
+	})
+	t.Run("Fail: a Terminal that cannot be remembered is closed again", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		f.repository.On("Save", mock.Anything, mock.Anything).Return(errBoom).Once()
+		f.repository.On("Delete", mock.Anything, mock.Anything).Return(nil).Maybe()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		assert.ErrorIs(t, err, errBoom)
+		shellProcess.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+		assert.Empty(t, f.useCase.List("alpha"))
+	})
+}
+
+var errBoom = errors.New("record store down")
+
+func TestShellUseCase_ForgetsTerminals(t *testing.T) {
+	ctx := context.Background()
+	t.Run("Success: closing the tab forgets the Terminal", func(t *testing.T) {
+		f := newShellFixture()
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		require.NoError(t, f.useCase.Close(ctx, opened.ShellID))
+
+		f.repository.AssertCalled(t, "Delete", mock.Anything, opened.ShellID)
+	})
+	t.Run("Success: a shell that ends by itself is forgotten", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		f.repository.On("Save", mock.Anything, mock.Anything).Return(nil).Once()
+		forgotten := make(chan string, 1)
+		f.repository.On("Delete", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { forgotten <- args.String(1) }).Return(nil).Once()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		shellProcess.exit()
+
+		select {
+		case shellID := <-forgotten:
+			assert.Equal(t, opened.ShellID, shellID)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the shell that ended was not forgotten")
+		}
+	})
+	t.Run("Success: a forget that fails is only logged", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		f.repository.On("Save", mock.Anything, mock.Anything).Return(nil).Once()
+		f.repository.On("Delete", mock.Anything, mock.Anything).Return(errBoom).Once()
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		err := f.useCase.Close(ctx, opened.ShellID)
+
+		assert.NoError(t, err)
+		assert.Empty(t, f.useCase.List("alpha"))
+	})
+	t.Run("Success: closing the Project forgets all of its Terminals", func(t *testing.T) {
+		f := newShellFixture()
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		_, _ = f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		f.useCase.ProjectClosed(ctx, "alpha")
+
+		f.repository.AssertCalled(t, "DeleteByProject", mock.Anything, "alpha")
+		assert.Empty(t, f.useCase.List("alpha"))
+	})
+	t.Run("Success: forgetting the Project forgets its Terminals", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		f.repository.On("DeleteByProject", mock.Anything, "alpha").Return(errBoom).Once()
+
+		f.useCase.ProjectUnregistered(ctx, "alpha")
+
+		f.repository.AssertExpectations(t)
+	})
+	t.Run("Success: a shell that ends once the Daemon began to stop is not forgotten, and no shell opens", func(t *testing.T) {
+		f := newShellFixture()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+
+		f.useCase.BeginStop()
+		shellProcess.exit()
+		require.Eventually(t, func() bool { return exitedShell(f, "alpha") }, 5*time.Second, 5*time.Millisecond)
+		_, openErr := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+
+		assert.ErrorIs(t, openErr, ErrDaemonStopping)
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+		f.useCase.StopAll(ctx)
+	})
+	t.Run("Success: a shell that ended by itself shows as exited only once it is forgotten", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		f.repository.On("Save", mock.Anything, mock.Anything).Return(nil).Once()
+		var forgotten atomic.Bool
+		f.repository.On("Delete", mock.Anything, mock.Anything).Run(func(mock.Arguments) { forgotten.Store(true) }).Return(nil).Once()
+		shellProcess := newScriptedShell(true)
+		f.startsShell("/w/alpha", shellProcess)
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+
+		shellProcess.exit()
+
+		require.Eventually(t, func() bool {
+			if !exitedShell(f, "alpha") {
+				return false
+			}
+			assert.True(t, forgotten.Load(), "the shell showed as exited before its record was gone")
+			return true
+		}, 5*time.Second, time.Millisecond)
+	})
+	t.Run("Success: a shell that ended just before the Daemon began to stop is kept, without waiting out the delay", func(t *testing.T) {
+		f := newShellFixture()
+		f.useCase.exitForgetDelay = time.Hour
+		shellProcess := newScriptedShell(true)
+		released := shellProcess.released()
+		f.startsShell("/w/alpha", shellProcess)
+		_, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+
+		shellProcess.exit()
+		<-released
+		f.useCase.BeginStop()
+
+		require.Eventually(t, func() bool { return exitedShell(f, "alpha") }, 5*time.Second, 5*time.Millisecond)
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+		f.useCase.StopAll(ctx)
+	})
+	t.Run("Success: closing the tab during the wait is quick and forgets the shell once", func(t *testing.T) {
+		f := newShellFixture()
+		f.useCase.exitForgetDelay = time.Hour
+		shellProcess := newScriptedShell(true)
+		released := shellProcess.released()
+		f.startsShell("/w/alpha", shellProcess)
+		opened, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+
+		shellProcess.exit()
+		<-released
+		require.NoError(t, f.useCase.Close(ctx, opened.ShellID))
+
+		shellProcess.AssertNotCalled(t, "Signal", agent.ProcessSignalKill)
+		f.repository.AssertNumberOfCalls(t, "Delete", 1)
+		assert.Empty(t, f.useCase.List("alpha"))
+	})
+	t.Run("Success: stopping the Daemon forgets nothing", func(t *testing.T) {
+		f := newShellFixture()
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		f.startsShell("/wt/auth", newScriptedShell(true))
+		_, _ = f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		_, _ = f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha", WorktreeID: "w1"})
+
+		f.useCase.StopAll(ctx)
+		f.useCase.ProjectClosed(ctx, "alpha")
+
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+		f.repository.AssertNotCalled(t, "DeleteByProject", mock.Anything, mock.Anything)
+	})
+}
+
+func TestShellUseCase_ProjectOpened(t *testing.T) {
+	ctx := context.Background()
+	opened := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	main := Shell{ID: "sh-0000000a", ProjectID: "alpha", PlaceName: "main", Name: "main", Number: 1, CreatedAt: opened}
+	secondMain := Shell{ID: "sh-0000000b", ProjectID: "alpha", PlaceName: "main", Name: "main (2)", Number: 2, CreatedAt: opened.Add(time.Second)}
+	worker := Shell{ID: "sh-0000000c", ProjectID: "alpha", WorktreeID: "w1", PlaceName: "auth-worker", Name: "auth-worker", Number: 1, CreatedAt: opened.Add(2 * time.Second)}
+	gone := Shell{ID: "sh-0000000d", ProjectID: "alpha", WorktreeID: "w9", PlaceName: "old-worker", Name: "old-worker", Number: 1, CreatedAt: opened.Add(3 * time.Second)}
+	type shown struct {
+		ShellID, Name, WorkingDirectory string
+		Status                          ShellStatus
+	}
+
+	tests := []struct {
+		name            string
+		projectID       string
+		setup           func(f shellFixture)
+		expected        []shown
+		expectedDeleted []string
+	}{
+		{
+			name: "Success: the Terminals left open come back in their order, in their places", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, worker}, nil)
+				f.startsShell("/w/alpha", newScriptedShell(true))
+				f.startsShell("/wt/auth", newScriptedShell(true))
+			},
+			expected: []shown{
+				{ShellID: main.ID, Name: "main", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning},
+				{ShellID: worker.ID, Name: "auth-worker", WorkingDirectory: "/wt/auth", Status: ShellStatusRunning},
+			},
+		},
+		{
+			name: "Success: numbered Terminals keep their names", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, secondMain}, nil)
+				f.startsShell("/w/alpha", newScriptedShell(true))
+				f.startsShell("/w/alpha", newScriptedShell(true))
+			},
+			expected: []shown{
+				{ShellID: main.ID, Name: "main", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning},
+				{ShellID: secondMain.ID, Name: "main (2)", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning},
+			},
+		},
+		{
+			name: "Success: a numbered Terminal left alone keeps its number and name", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{secondMain}, nil)
+				f.startsShell("/w/alpha", newScriptedShell(true))
+			},
+			expected: []shown{{ShellID: secondMain.ID, Name: "main (2)", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning}},
+		},
+		{
+			name: "Success: a Terminal whose worktree is gone is forgotten, the others come back", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, gone}, nil)
+				f.startsShell("/w/alpha", newScriptedShell(true))
+			},
+			expected:        []shown{{ShellID: main.ID, Name: "main", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning}},
+			expectedDeleted: []string{gone.ID},
+		},
+		{
+			name: "Success: a Terminal that cannot start is forgotten, the others come back", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, worker}, nil)
+				f.startsShell("/w/alpha", newScriptedShell(true))
+				f.processProxy.On("Start", mock.MatchedBy(func(spec agent.ProcessSpecDto) bool { return spec.WorkingDirectory == "/wt/auth" })).
+					Return(nil, agent.ErrWorkingDirectoryMissing).Once()
+			},
+			expected:        []shown{{ShellID: main.ID, Name: "main", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning}},
+			expectedDeleted: []string{worker.ID},
+		},
+		{
+			name: "Success: worktree Terminals are kept when the worktrees cannot be listed", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.worktreeLister.ExpectedCalls = nil
+				f.worktreeLister.On("List", mock.Anything, "/w/alpha").Return(nil, errWorktreesDown)
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, worker}, nil)
+				f.startsShell("/w/alpha", newScriptedShell(true))
+			},
+			expected: []shown{{ShellID: main.ID, Name: "main", WorkingDirectory: "/w/alpha", Status: ShellStatusRunning}},
+		},
+		{
+			name: "Fail: nothing comes back in a Project that is not open", projectID: "gamma",
+			setup: func(shellFixture) {},
+		},
+		{
+			name: "Fail: nothing comes back in an unknown Project", projectID: "ghost",
+			setup: func(shellFixture) {},
+		},
+		{
+			name: "Fail: nothing comes back when the remembered Terminals cannot be read", projectID: "alpha",
+			setup: func(f shellFixture) {
+				f.repository.On("ListByProject", mock.Anything, "alpha").Return(nil, errBoom)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newShellFixture()
+			f.strictRepository()
+			f.repository.On("Delete", mock.Anything, mock.Anything).Return(nil).Maybe()
+			f.repository.On("Save", mock.Anything, mock.Anything).Return(nil).Maybe()
+			tt.setup(f)
+			defer f.useCase.StopAll(ctx)
+
+			f.useCase.ProjectOpened(ctx, tt.projectID)
+
+			listed := []shown{}
+			for _, dto := range f.useCase.List(tt.projectID) {
+				listed = append(listed, shown{ShellID: dto.ShellID, Name: dto.Name, WorkingDirectory: dto.WorkingDirectory, Status: dto.Status})
+			}
+			assert.Equal(t, append([]shown{}, tt.expected...), listed)
+			for _, deleted := range tt.expectedDeleted {
+				f.repository.AssertCalled(t, "Delete", mock.Anything, deleted)
+			}
+			if len(tt.expectedDeleted) == 0 {
+				f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+			}
+			f.repository.AssertNumberOfCalls(t, "Save", len(tt.expected))
+			for _, restored := range tt.expected {
+				f.repository.AssertCalled(t, "Save", mock.Anything, mock.MatchedBy(func(record Shell) bool { return record.ID == restored.ShellID }))
+			}
+		})
+	}
+
+	t.Run("Success: the worktrees are not looked up when no Terminal worked in one", func(t *testing.T) {
+		f := newShellFixture()
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main}, nil)
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		defer f.useCase.StopAll(ctx)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		f.worktreeLister.AssertNotCalled(t, "List", mock.Anything, mock.Anything)
+		assert.Len(t, f.useCase.List("alpha"), 1)
+	})
+	t.Run("Success: a restored Terminal is remembered again as it is", func(t *testing.T) {
+		f := newShellFixture()
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{worker}, nil)
+		f.startsShell("/wt/auth", newScriptedShell(true))
+		defer f.useCase.StopAll(ctx)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		f.repository.AssertCalled(t, "Save", mock.Anything, worker)
+	})
+	t.Run("Success: an overlapping bringing back of the same Project waits and never starts a Terminal twice", func(t *testing.T) {
+		f := newShellFixture()
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main}, nil)
+		reached, proceed := make(chan struct{}), make(chan struct{})
+		f.processProxy.On("Start", mock.Anything).Run(func(mock.Arguments) {
+			close(reached)
+			<-proceed
+		}).Return(newScriptedShell(true), nil).Once()
+		defer f.useCase.StopAll(ctx)
+		first := make(chan struct{})
+		go func() {
+			f.useCase.ProjectOpened(ctx, "alpha")
+			close(first)
+		}()
+		<-reached
+		second := make(chan struct{})
+		go func() {
+			f.useCase.ProjectOpened(ctx, "alpha")
+			close(second)
+		}()
+
+		select {
+		case <-second:
+			t.Fatal("the second bringing back did not wait for the first")
+		case <-time.After(50 * time.Millisecond):
+		}
+		close(proceed)
+		<-first
+		<-second
+
+		f.processProxy.AssertNumberOfCalls(t, "Start", 1)
+		listed := f.useCase.List("alpha")
+		require.Len(t, listed, 1)
+		assert.Equal(t, main.ID, listed[0].ShellID)
+	})
+
+	t.Run("Success: a restored Terminal starts fresh at the default size and keeps its opening time", func(t *testing.T) {
+		f := newShellFixture()
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main}, nil)
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		defer f.useCase.StopAll(ctx)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		started := f.processProxy.Calls[0].Arguments.Get(0).(agent.ProcessSpecDto)
+		assert.Equal(t, agent.DefaultTerminalSize, started.Size)
+		listed := f.useCase.List("alpha")
+		require.Len(t, listed, 1)
+		assert.True(t, opened.Equal(listed[0].CreatedAt))
+		replay, watcher, err := f.useCase.Watch(ctx, main.ID)
+		require.NoError(t, err)
+		watcher.Stop()
+		assert.Empty(t, replay)
+	})
+	t.Run("Success: a Terminal already held is not started again", func(t *testing.T) {
+		f := newShellFixture()
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main}, nil)
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		defer f.useCase.StopAll(ctx)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		f.processProxy.AssertNumberOfCalls(t, "Start", 1)
+		assert.Len(t, f.useCase.List("alpha"), 1)
+	})
+	t.Run("Success: a Terminal whose number was taken meanwhile comes back with the next one and is remembered so", func(t *testing.T) {
+		f := newShellFixture()
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		newer, err := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
+		require.NoError(t, err)
+		defer f.useCase.StopAll(ctx)
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main}, nil)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		listed := f.useCase.List("alpha")
+		require.Len(t, listed, 2)
+		assert.Equal(t, []string{newer.ShellID, main.ID}, []string{listed[0].ShellID, listed[1].ShellID})
+		assert.Equal(t, "main (2)", listed[1].Name)
+		f.repository.AssertCalled(t, "Save", mock.Anything, Shell{
+			ID: main.ID, ProjectID: "alpha", PlaceName: "main", Name: "main (2)", Number: 2, CreatedAt: opened,
+		})
+	})
+	t.Run("Fail: a restored Terminal that cannot be remembered again is closed and forgotten", func(t *testing.T) {
+		f := newShellFixture()
+		f.strictRepository()
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main}, nil)
+		f.repository.On("Save", mock.Anything, mock.Anything).Return(errBoom)
+		f.repository.On("Delete", mock.Anything, main.ID).Return(nil)
+		restored := newScriptedShell(true)
+		f.startsShell("/w/alpha", restored)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		restored.AssertCalled(t, "Signal", agent.ProcessSignalHangUp)
+		assert.Empty(t, f.useCase.List("alpha"))
+		f.repository.AssertCalled(t, "Delete", mock.Anything, main.ID)
+	})
+	t.Run("Fail: nothing comes back while the Daemon stops", func(t *testing.T) {
+		f := newShellFixture()
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, worker}, nil)
+		f.useCase.StopAll(ctx)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		f.processProxy.AssertNotCalled(t, "Start", mock.Anything)
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 	})
 }

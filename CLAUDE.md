@@ -79,11 +79,12 @@ When in doubt, it is Tier 2.
 | main-agent | `new_worktree` from `main` | `/clarify` → `/prd` → `/architecture`, later `/pr-prep` and the merge | `BRIEF.md`, `PRD.md`, `ARCH.md`, `PR.md` | source code |
 | imple-agent | `role: coder`, `shared_worktree` with main-agent | `/implement` (code-first) → `/improve-codebase`, `/commit` | production code, `*_test.go` and mocks inside `internal/`, `tui/`, `cmd/` | `test/acceptance/`, SDD docs |
 | ac-agent | `role: tester`, `shared_worktree` with main-agent | — | `test/acceptance/`, `AC-REPORT.md` | production code, unit tests |
-| review-agent | `role: reviewer`, shared worktree or a model-override sub-session | `/contract` → `/review` | `CONTRACT.md`, `REVIEW-REPORT.md` | any code (read-only) |
+| review-agent | `role: reviewer`, shared worktree, `model` ≠ the author's (fallback: a model-override sub-session) | `/contract` → `/review` | `CONTRACT.md`, `REVIEW-REPORT.md` | any code (read-only) |
 
-Spawned agents all run the Daemon's `--spawn-args` model. The review must still run on a **different model from the
-author** so it is not anchored on the author's reasoning: the reviewer runs `/contract` and `/review` in a fresh
-sub-session with an explicit model override (see PLAYBOOK).
+The review must run on a **different model from the author** so it is not anchored on the author's reasoning: the
+lead spawns review-agent with `cajex_spawn_agent`'s `model` set to an Allowed Model (`cajex daemon --spawn-models`)
+other than the author's. When the Daemon allows no model, the reviewer runs `/contract` and `/review` in a fresh
+sub-session with an explicit model override instead (see PLAYBOOK).
 
 ### Flow (Tier 2)
 

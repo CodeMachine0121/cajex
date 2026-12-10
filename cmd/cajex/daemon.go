@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/change"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/health"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/claudecode"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
@@ -90,6 +92,10 @@ type featureSettings struct {
 	Guardrails  daemon.GuardrailSettingsDomain
 	// ShellProgram is the program every Terminal runs.
 	ShellProgram string
+	FolderTrust  daemon.FolderTrustSettingsDomain
+	// ClaudeConfigDirectory ($CLAUDE_CONFIG_DIR) and UserHome locate Claude Code's settings.
+	ClaudeConfigDirectory string
+	UserHome              string
 }
 
 // servedFeatures is what the wired features hand back to the daemon.
@@ -99,6 +105,9 @@ type servedFeatures struct {
 	// ConnContext identifies the caller of each connection for the guard.
 	ConnContext func(context.Context, net.Conn) context.Context
 	Jobs        []job.IBackgroundJob
+	// StopBegins run, one after the other and at once, the moment the daemon begins to stop, before any stage: a
+	// feature marks itself stopping there, so what ends during the stop is seen as part of it.
+	StopBegins []func()
 	// StopStages run when the daemon is asked to stop, before serving ends and the store closes: stage after stage,
 	// the hooks of one stage side by side.
 	StopStages stopStages
@@ -141,10 +150,12 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
-	launchPreparer := orchestrator.NewAgentLaunchPreparer(tokenKey, privateFiles, orchestrator.LaunchSettingsVo{
+	folderTrust := claudecode.NewFolderTrustProxy(settings.ClaudeConfigDirectory, settings.UserHome)
+	launchPreparer := orchestrator.NewAgentLaunchPreparer(tokenKey, privateFiles, folderTrust, orchestrator.LaunchSettingsVo{
 		ProgramPath:         settings.ProgramPath,
 		HomeDirectory:       settings.Home.Directory(),
 		AgentFilesDirectory: settings.Home.AgentFilesDirectory(),
+		TrustFolders:        settings.FolderTrust.Enabled(),
 	}, time.Now)
 
 	agentRepository, err := sqlite.NewAgentRepository(store)
@@ -197,11 +208,17 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 
 	worktreeUseCase.AddRemovalListener(orchestratorUseCase)
 
+	shellRepository, err := sqlite.NewShellRepository(store)
+	if err != nil {
+		return servedFeatures{}, err
+	}
 	shellUseCase := shell.Register(mux, shell.Deps{
-		ProcessProxy: pty.NewProcessProxy(), ProjectReader: projectUseCase, WorktreeLister: worktreeUseCase,
-		Program: settings.ShellProgram,
+		ProcessProxy: pty.NewProcessProxy(), ShellRepository: shellRepository, ProjectReader: projectUseCase,
+		WorktreeLister: worktreeUseCase, Program: settings.ShellProgram,
 	})
 	projectUseCase.AddCloseListener(shellUseCase)
+	projectUseCase.AddOpenListener(shellUseCase)
+	projectUseCase.AddUnregisterListener(shellUseCase)
 
 	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
@@ -216,7 +233,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		}
 	}
 	return servedFeatures{
-		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs,
+		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop},
 		StopStages: stopStages{
 			{{stop: agentUseCase.StopAll, budget: agentsStopBudget}, {stop: shellUseCase.StopAll, budget: terminalsStopBudget}},
 			{{stop: closeSnapshots, budget: snapshotsStopBudget}},
@@ -234,6 +251,8 @@ func runDaemon(args []string, stderr io.Writer) int {
 	chosenWorktreeInterval := flags.String("worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
 	chosenSpawnProgram := flags.String("spawn-program", "", "program spawned agents run (default $CAJEX_SPAWN_PROGRAM, else claude)")
 	chosenSpawnArguments := flags.String("spawn-args", "", "extra options spawned agents receive, split like a shell splits words (default $CAJEX_SPAWN_ARGS, else none)")
+	chosenSpawnModels := flags.String("spawn-models", "", "comma-separated models a spawning agent may choose for its Sub-agent (default $CAJEX_SPAWN_MODELS, else none)")
+	chosenFolderTrust := flags.String("claude-folder-trust", "", "trust each Claude Code agent's starting folder in Claude Code's settings first: on or off (default $CAJEX_CLAUDE_FOLDER_TRUST, else on)")
 	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")
 	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 6)")
 	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
@@ -246,8 +265,16 @@ func runDaemon(args []string, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 2
 	}
-	spawnSettings, err := orchestrator.NewSpawnSettingsDomain(*chosenSpawnProgram, os.Getenv("CAJEX_SPAWN_PROGRAM"),
-		*chosenSpawnArguments, os.Getenv("CAJEX_SPAWN_ARGS"))
+	spawnSettings, err := orchestrator.NewSpawnSettingsDomain(orchestrator.SpawnSettingsSourcesDto{
+		ChosenProgram: *chosenSpawnProgram, EnvironmentProgram: os.Getenv("CAJEX_SPAWN_PROGRAM"),
+		ChosenArguments: *chosenSpawnArguments, EnvironmentArguments: os.Getenv("CAJEX_SPAWN_ARGS"),
+		ChosenModels: *chosenSpawnModels, EnvironmentModels: os.Getenv("CAJEX_SPAWN_MODELS"),
+	})
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
+		return 2
+	}
+	folderTrust, err := daemon.NewFolderTrustSettingsDomain(*chosenFolderTrust, os.Getenv("CAJEX_CLAUDE_FOLDER_TRUST"))
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 2
@@ -337,7 +364,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 
 	served, err := registerFeatures(store, featureSettings{
 		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails, ShellProgram: shellProgram,
-		Spawn: spawnSettings,
+		Spawn: spawnSettings, FolderTrust: folderTrust, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
@@ -355,6 +382,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 	logger.Info("cajex daemon listening on " + home.SocketPath())
 	logger.Info("guardrails", "max_spawn_depth", guardrails.MaxSpawnDepth(), "project_concurrency", guardrails.ProjectConcurrency(),
 		"message_rate_per_minute", guardrails.MessageRatePerMinute())
+	logger.Info("spawn", "allowed_models", strings.Join(spawnSettings.AllowedModels(), ","), "claude_folder_trust", folderTrust.Enabled())
 	serveContext, cancelServe := context.WithCancel(context.Background())
 	defer cancelServe()
 	serving := make(chan error, 1)
@@ -364,6 +392,9 @@ func runDaemon(args []string, stderr io.Writer) int {
 	select {
 	case <-ctx.Done():
 	case err = <-serving:
+	}
+	for _, begin := range served.StopBegins {
+		begin()
 	}
 	served.StopStages.run()
 	cancelServe()

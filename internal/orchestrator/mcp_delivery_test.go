@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -68,8 +69,54 @@ func TestNewToolServer(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
 			"working_directory": "/repo/.worktrees/wt-2", "worktree_id": "wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
-			"status": "", "queue_position": float64(0),
+			"status": "", "queue_position": float64(0), "model": "",
 		}, result.StructuredContent)
+	})
+	t.Run("spawn passes the chosen model and answers with it", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
+		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
+			return dto.Model == "opus" && slices.Equal(dto.Arguments, []string{"--model", "opus", "--", "review"})
+		})).Return(agent.AgentDto{ID: "a2", Name: "Reviewer", Role: "reviewer", WorkingDirectory: "/repo", Model: "opus"}, nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
+			"name": "Reviewer", "role": "reviewer", "task_prompt": "review", "workspace": "project_folder", "model": "opus",
+		}})
+
+		require.NoError(t, err)
+		require.False(t, result.IsError, "%v", result.Content)
+		assert.Equal(t, "opus", result.StructuredContent.(map[string]any)["model"])
+	})
+	t.Run("spawn reports a model that is not allowed as a tool error naming the allowed ones", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
+			"name": "Reviewer", "role": "reviewer", "task_prompt": "review", "model": "haiku",
+		}})
+
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		assert.Equal(t, "model not allowed: allowed: opus", result.Content[0].(*mcp.TextContent).Text)
+		fixture.agents.AssertNotCalled(t, "Start", mock.Anything, mock.Anything)
+		fixture.worktrees.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+	t.Run("list shows the model chosen for an agent", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
+		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "v", Name: "Reviewer", Model: "opus"}, {ID: "c", Name: "Coder"}}, nil)
+		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
+		session := connectBridge(t, fixture, fixture.client, fixture.token)
+
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_list_agents"})
+
+		require.NoError(t, err)
+		listed := result.StructuredContent.(map[string]any)["agents"].([]any)
+		assert.Equal(t, "opus", listed[0].(map[string]any)["model"])
+		assert.Equal(t, "", listed[1].(map[string]any)["model"])
 	})
 	t.Run("spawn passes the workspace choice: a project-folder agent has no branch", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

@@ -73,7 +73,7 @@ func TestAgentLaunchPreparer_Prepare(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			files := new(MockPrivateFileProxy)
 			tt.setup(files)
-			preparer := NewAgentLaunchPreparer(key, files, settings, func() time.Time { return now })
+			preparer := NewAgentLaunchPreparer(key, files, new(MockFolderTrustProxy), settings, func() time.Time { return now })
 
 			additions, err := preparer.Prepare(context.Background(), tt.launch)
 
@@ -101,13 +101,53 @@ func TestAgentLaunchPreparer_Prepare(t *testing.T) {
 		files.On("WriteFile", mock.MatchedBy(func(path string) bool { return path == "/home/.cajex/agents/a1/mcp.json" }), mock.Anything).
 			Run(func(args mock.Arguments) { written = args.Get(1).([]byte) }).Return(nil)
 		files.On("WriteFile", mock.Anything, mock.Anything).Return(nil)
-		preparer := NewAgentLaunchPreparer(key, files, settings, func() time.Time { return now })
+		preparer := NewAgentLaunchPreparer(key, files, new(MockFolderTrustProxy), settings, func() time.Time { return now })
 
 		additions, err := preparer.Prepare(context.Background(), launch)
 
 		require.NoError(t, err)
 		assert.Contains(t, string(written), additions.Environment["CAJEX_AGENT_TOKEN"])
 	})
+}
+
+func TestAgentLaunchPreparer_PrepareTrustsTheFolder(t *testing.T) {
+	trusting := LaunchSettingsVo{ProgramPath: "/opt/cajex", HomeDirectory: "/home/.cajex", AgentFilesDirectory: "/home/.cajex/agents", TrustFolders: true}
+	notTrusting := trusting
+	notTrusting.TrustFolders = false
+	tests := []struct {
+		name          string
+		settings      LaunchSettingsVo
+		command       string
+		trustError    error
+		expectTrusted bool
+	}{
+		{name: "Success: Claude Code's starting folder is trusted first", settings: trusting, command: "claude", expectTrusted: true},
+		{name: "Success: a folder that cannot be trusted still starts the agent", settings: trusting, command: "/usr/local/bin/claude", trustError: ErrFolderTrustUnavailable, expectTrusted: true},
+		{name: "Success: nothing is trusted when the Developer turned it off", settings: notTrusting, command: "claude"},
+		{name: "Success: another program is never affected", settings: trusting, command: "codex"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := new(MockPrivateFileProxy)
+			files.On("WriteFile", mock.Anything, mock.Anything).Return(nil)
+			folderTrust := new(MockFolderTrustProxy)
+			folderTrust.On("Trust", "/work/blog", map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"}).Return(tt.trustError).Maybe()
+			preparer := NewAgentLaunchPreparer(newTestKey(t), files, folderTrust, tt.settings, func() time.Time { return now })
+
+			additions, err := preparer.Prepare(context.Background(), agent.LaunchDto{
+				AgentID: "a1", ProjectID: "p1", Command: tt.command, WorkingDirectory: "/work/blog",
+				Environment: map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"},
+			})
+
+			require.NoError(t, err)
+			assert.NotEmpty(t, additions.Environment["CAJEX_AGENT_TOKEN"])
+			if tt.expectTrusted {
+				folderTrust.AssertCalled(t, "Trust", "/work/blog", map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"})
+			} else {
+				folderTrust.AssertNotCalled(t, "Trust", mock.Anything, mock.Anything)
+			}
+		})
+	}
 }
 
 func TestAgentLaunchPreparer_Release(t *testing.T) {
@@ -133,7 +173,7 @@ func TestAgentLaunchPreparer_Release(t *testing.T) {
 			if tt.expectedPath != "" {
 				files.On("RemoveDirectory", tt.expectedPath).Return(tt.removeError)
 			}
-			preparer := NewAgentLaunchPreparer(newTestKey(t), files, settings, func() time.Time { return now })
+			preparer := NewAgentLaunchPreparer(newTestKey(t), files, new(MockFolderTrustProxy), settings, func() time.Time { return now })
 
 			err := preparer.Release(context.Background(), tt.agentID)
 

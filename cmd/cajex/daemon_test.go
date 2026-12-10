@@ -121,7 +121,7 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		assert.ErrorIs(t, err, os.ErrNotExist)
 	})
 
-	t.Run("an unusable background jobs setting is a usage error", func(t *testing.T) {
+	t.Run("an unusable start-up setting is a usage error", func(t *testing.T) {
 		tests := []struct {
 			name     string
 			args     []string
@@ -129,6 +129,8 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		}{
 			{name: "switch", args: []string{"--background-jobs", "maybe"}, fragment: "invalid background jobs switch"},
 			{name: "interval", args: []string{"--worktree-gc-interval", "soon"}, fragment: "invalid worktree gc interval"},
+			{name: "allowed model", args: []string{"--spawn-models", "opus,--dangerous"}, fragment: `allowed model "--dangerous" is not a model name`},
+			{name: "folder trust switch", args: []string{"--claude-folder-trust", "maybe"}, fragment: "invalid claude folder trust switch"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

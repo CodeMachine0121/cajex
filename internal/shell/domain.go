@@ -63,7 +63,7 @@ type ShellNamingDomain struct{}
 
 // Choose gives the next shell of a place its number and Terminal Name: the lowest free number among the shells of the
 // same place (exited shells keep theirs until closed), named "main", "main (2)", "main (3)".
-func (ShellNamingDomain) Choose(place string, existing []ShellDto) (int, string) {
+func (n ShellNamingDomain) Choose(place string, existing []ShellDto) (int, string) {
 	taken := map[int]bool{}
 	for _, other := range existing {
 		if other.PlaceName == place {
@@ -74,10 +74,26 @@ func (ShellNamingDomain) Choose(place string, existing []ShellDto) (int, string)
 	for taken[number] {
 		number++
 	}
-	if number == 1 {
-		return number, place
+	return number, n.nameOf(place, number)
+}
+
+// Keep gives a remembered shell its own number back when no other shell of its place holds it, and the next free
+// number otherwise.
+func (n ShellNamingDomain) Keep(place string, number int, existing []ShellDto) (int, string) {
+	for _, other := range existing {
+		if other.PlaceName == place && other.Number == number {
+			return n.Choose(place, existing)
+		}
 	}
-	return number, fmt.Sprintf("%s (%d)", place, number)
+	return number, n.nameOf(place, number)
+}
+
+// nameOf is the Terminal Name of a place's shell with that number: "main", "main (2)", "main (3)".
+func (ShellNamingDomain) nameOf(place string, number int) string {
+	if number == 1 {
+		return place
+	}
+	return fmt.Sprintf("%s (%d)", place, number)
 }
 
 // ShellDomain is one shell and the rules of its life.
@@ -124,5 +140,13 @@ func (d *ShellDomain) ToDto() ShellDto {
 	return ShellDto{
 		ShellID: d.id, ProjectID: d.projectID, Name: d.name, PlaceName: d.place.PlaceName, Number: d.number,
 		WorktreeID: d.place.WorktreeID, WorkingDirectory: d.place.Directory, Status: d.status, ExitCode: d.exitCode, CreatedAt: d.createdAt,
+	}
+}
+
+// ToEntity is the record that remembers the shell while it stays open.
+func (d *ShellDomain) ToEntity() Shell {
+	return Shell{
+		ID: d.id, ProjectID: d.projectID, WorktreeID: d.place.WorktreeID, PlaceName: d.place.PlaceName, Name: d.name,
+		Number: d.number, CreatedAt: d.createdAt,
 	}
 }

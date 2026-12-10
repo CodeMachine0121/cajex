@@ -44,7 +44,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	mux := http.NewServeMux()
 	Register(mux, Deps{
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeProvisioner: fixture.worktrees, WorktreeChangeCounter: fixture.counter, AgentRunner: fixture.agents,
-		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, SpawnSettings: mustSpawnSettings(t, "", "", "", ""),
+		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, SpawnSettings: mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenModels: "opus"}),
 		Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
 	server := httptest.NewServer(mux)

@@ -8,6 +8,17 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
+// IShellRepository remembers the Terminals the Developer left open.
+type IShellRepository interface {
+	// Save remembers the Terminal, replacing what was remembered under its identifier.
+	Save(ctx context.Context, record Shell) error
+	// Delete forgets the Terminal; forgetting one that is not remembered is not an error.
+	Delete(ctx context.Context, shellID string) error
+	// ListByProject returns the Project's remembered Terminals, oldest opening first, then by identifier.
+	ListByProject(ctx context.Context, projectID string) ([]Shell, error)
+	DeleteByProject(ctx context.Context, projectID string) error
+}
+
 // IShellProcessProxy starts a shell program in its own terminal and session.
 type IShellProcessProxy interface {
 	// Start returns agent.ErrWorkingDirectoryMissing when the folder is missing and a wrapped agent.ErrCannotStart otherwise.

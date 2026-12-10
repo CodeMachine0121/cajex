@@ -89,7 +89,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	if err := u.depth.Check(claims.SpawnDepth); err != nil {
 		return TeamAgentDto{}, err
 	}
-	plan, err := NewSpawnPlanDomain(dto, claims)
+	plan, err := NewSpawnPlanDomain(dto, claims, u.settings)
 	if err != nil {
 		return TeamAgentDto{}, err
 	}
@@ -173,7 +173,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		}
 		return u.worktrees.Remove(cleanup, worktree.RemoveWorktreeDto{WorktreeID: place.WorktreeID, Force: true})
 	}
-	started, err := u.agents.Start(ctx, plan.AgentRequest(u.settings, directory))
+	started, err := u.agents.Start(ctx, plan.AgentRequest(directory))
 	if err != nil {
 		return TeamAgentDto{}, errors.Join(err, removeCut())
 	}

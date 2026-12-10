@@ -24,3 +24,13 @@ type IRepositoryProxy interface {
 type IProjectCloseListener interface {
 	ProjectClosed(ctx context.Context, projectID string)
 }
+
+// IProjectOpenListener is told when a closed Project has been opened, after its context exists.
+type IProjectOpenListener interface {
+	ProjectOpened(ctx context.Context, projectID string)
+}
+
+// IProjectUnregisterListener is told when a Project has been forgotten, after its record is gone.
+type IProjectUnregisterListener interface {
+	ProjectUnregistered(ctx context.Context, projectID string)
+}

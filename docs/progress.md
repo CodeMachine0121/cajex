@@ -50,7 +50,10 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Technical-debt sweep: CI on macOS and Linux (build, vet, `golangci-lint` at zero, tests with and without `-race`, acceptance, govulncheck); flaky queue and race-prone tests fixed; a short program's last output no longer lost on macOS; a shell's background jobs end with it on Linux (dash); terminal emulator moved to `charm.land/cvt`; root README; empty scan files and merged branches removed | [#22](https://github.com/CodeMachine0121/cajex/pull/22) |
 | A long-running Daemon stays bounded: ended-agent output capped at 20, no worktree removed under a working agent, clean-up keeps unmerged work and frees merged branches, cheap repeated change looks | [#23](https://github.com/CodeMachine0121/cajex/pull/23) |
 | The window split into packages (`tui/agents`, `terminals`, `review`, `workspace`, `screen`, `canvas`, `page`, `client`); merging from the window goes over Connect; typed and pasted input is never dropped silently | [#24](https://github.com/CodeMachine0121/cajex/pull/24) |
-| Docs match the code: progress, PROJECT, UL-MAP confirmed, REVIEW sensitive paths, rules without other domains' examples, playbook for Cajex agent teams with process tiers | this change |
+| Docs match the code: progress, PROJECT, UL-MAP confirmed, REVIEW sensitive paths, rules without other domains' examples, playbook for Cajex agent teams with process tiers | [#26](https://github.com/CodeMachine0121/cajex/pull/26) |
+| Backend debt sweep: worktree interfaces split, stale agent links and branches reclaimed, git revisions after `--end-of-options`, per-hook stop budgets | [#27](https://github.com/CodeMachine0121/cajex/pull/27) |
+| TUI follow-ups: `tui/window` rename, "N live", tile counts from the worktree's Changes, search inside folds, Terminal tabs switch in every key encoding, gap between tiles | [#28](https://github.com/CodeMachine0121/cajex/pull/28) |
+| Terminals come back when their Project is next opened after a Daemon restart; a Sub-agent may run on a model the Developer allows (`--spawn-models`), so reviews run on another model; Claude Code no longer stops at the folder trust question (`--claude-folder-trust`) | this change |
 
 ## Try it
 
@@ -77,6 +80,12 @@ Useful daemon options (each also has a `CAJEX_*` environment variable):
 - `--spawn-program claude --spawn-args "--model sonnet --permission-mode acceptEdits"`: program and options of every
   spawned agent. Add `--strict-mcp-config` to keep spawned agents from loading the MCP servers of your global config.
 - `--max-spawn-depth 2 --project-concurrency 6 --message-rate 20` (0 = no limit).
+- `--spawn-models opus,sonnet`: models an agent may name for one Sub-agent (`model` on `cajex_spawn_agent`,
+  `cajex orchestrator spawn --model`); default none, so every model choice is refused. A chosen model replaces the
+  `--model` of `--spawn-args` for that Sub-agent; `cajex_list_agents` shows it.
+- `--claude-folder-trust on|off` (default on): before Claude Code starts in a folder it has never trusted, the Daemon
+  marks exactly that folder trusted in Claude Code's user config (`$CLAUDE_CONFIG_DIR/.claude.json`, else
+  `~/.claude.json`), keeping the previous file as `.claude.json.cajex-backup`. Nothing else in the file changes.
 - `--background-jobs on|off`, `--worktree-gc-interval 10m` (0 = off).
 
 Developer commands (refused from inside an agent): `cajex agent start|list|stop|logs`, `cajex attach <id>`,
@@ -101,6 +110,12 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   carry GitHub's committer; every merge since #20 is squashed locally (`.sdd/PLAYBOOK.md` step 7), and from
   this change on the squashed commit also carries a body (what and why). The local
   `identity-rewrite` branch was deleted (#22).
+- Terminals come back only when their Project is next opened (Projects stay closed after a restart), and only those
+  still open when the Daemon stopped or crashed; a closed tab, a shell that exited by itself or a closed Project is
+  not restored (`.sdd/2026-12-10-followup-core/`).
+- Claude Code has no per-launch way to skip its folder trust question in an interactive session, so the Daemon edits
+  Claude Code's user config for the exact launch folder only (backup kept, on by default, `--claude-folder-trust off`
+  to stop it).
 - Vocabulary and review policy are owned by the agents (`.sdd/UL-MAP.md`, `.sdd/REVIEW.md`).
 
 ## Plan changes
@@ -121,11 +136,7 @@ Scheduled for agents; none is parked as debt. Product features not yet started (
 checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode support, desktop app) are roadmap, see
 [mvp-plan.md](mvp-plan.md).
 
-| Follow-up | Where | Kind |
-|---|---|---|
-| Terminals are not restored after a Daemon restart | `internal/shell` | behaviour gap |
-| Spawned agents cannot choose a model; the "review by a different model" rule needs a sub-session. Consider a per-spawn model option bounded by the Spawn Settings | `internal/orchestrator` (spawn tool schema) | workflow gap (Tier 2) |
-| Claude Code's first "trust this folder?" prompt in a new repository must be answered by typing into the Root Agent | `internal/orchestrator/launch.go` | usability |
+None: every follow-up found so far has shipped (TUI rows in #28, the rest in this change).
 
 ## Isolation from work
 

@@ -16,6 +16,8 @@ type StartAgentDto struct {
 	ParentAgentID string
 	SpawnDepth    int
 	Role          string
+	// Model is set only by the orchestrator: the model the spawning agent chose, already in Arguments; recorded only.
+	Model string
 	// QueueWhenFull is set only by the orchestrator: a full project makes the agent wait instead of refusing it.
 	QueueWhenFull bool
 }
@@ -50,6 +52,8 @@ type AgentDto struct {
 	Role             string
 	// QueuePosition is the 1-based place in the Spawn Queue; 0 unless the agent is queued.
 	QueuePosition int
+	// Model is the model the spawning agent chose; empty when it chose none.
+	Model string
 }
 
 // ProcessSpecDto is what the process proxy needs to start a program.
@@ -68,6 +72,10 @@ type LaunchDto struct {
 	ProjectID  string
 	SpawnDepth int
 	Command    string
+	// WorkingDirectory is the folder the agent starts in.
+	WorkingDirectory string
+	// Environment is the agent's own extra settings, which its program sees on top of the Daemon's environment.
+	Environment map[string]string
 }
 
 // LaunchAdditionsDto is what the launch preparer adds to a start: settings overlaid on the agent's environment and

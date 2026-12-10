@@ -159,8 +159,14 @@ func TestShellProxy_StreamShellOutput(t *testing.T) {
 	processProxy, projects, worktrees := new(shell.MockShellProcessProxy), new(shell.MockProjectReader), new(shell.MockWorktreeLister)
 	processProxy.On("Start", mock.Anything).Return(process, nil)
 	projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/alpha", IsOpen: true}, nil)
+	shellRepository := new(shell.MockShellRepository)
+	shellRepository.On("Save", mock.Anything, mock.Anything).Return(nil).Maybe()
+	shellRepository.On("Delete", mock.Anything, mock.Anything).Return(nil).Maybe()
+	shellRepository.On("DeleteByProject", mock.Anything, mock.Anything).Return(nil).Maybe()
 	mux := http.NewServeMux()
-	useCase := shell.Register(mux, shell.Deps{ProcessProxy: processProxy, ProjectReader: projects, WorktreeLister: worktrees, Program: "/bin/sh"})
+	useCase := shell.Register(mux, shell.Deps{
+		ProcessProxy: processProxy, ShellRepository: shellRepository, ProjectReader: projects, WorktreeLister: worktrees, Program: "/bin/sh",
+	})
 	t.Cleanup(func() { useCase.StopAll(context.Background()) })
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)

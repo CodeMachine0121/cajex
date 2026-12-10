@@ -23,6 +23,8 @@ type Agent struct {
 	ParentAgentID    string
 	SpawnDepth       int
 	Role             string
+	// Model is the model the spawning agent chose for this Sub-agent; empty when it chose none.
+	Model string
 }
 
 // ToDomain turns the record into the agent's business model.
@@ -42,6 +44,7 @@ func (a *Agent) ToDomain() *AgentDomain {
 		parentAgentID:    a.ParentAgentID,
 		spawnDepth:       a.SpawnDepth,
 		role:             a.Role,
+		model:            a.Model,
 	}
 }
 

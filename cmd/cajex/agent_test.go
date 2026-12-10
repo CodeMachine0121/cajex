@@ -22,7 +22,8 @@ func startTestDaemon(t *testing.T, extraArguments ...string) string {
 	var stderr lockedBuffer
 	exit := make(chan int, 1)
 	go func() {
-		exit <- runDaemon(append([]string{"--home", home, "--database", "file::memory:"}, extraArguments...), &stderr)
+		// Folder trust stays off: a test never changes the Developer's own Claude Code settings.
+		exit <- runDaemon(append([]string{"--home", home, "--database", "file::memory:", "--claude-folder-trust", "off"}, extraArguments...), &stderr)
 	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {

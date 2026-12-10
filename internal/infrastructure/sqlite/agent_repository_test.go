@@ -27,11 +27,13 @@ func record(id, project string, createdAt time.Time, status string) *agent.Agent
 func TestAgentRepository_CreateAndFindByID(t *testing.T) {
 	repository := newAgentRepository(t)
 	created := record("a1", "p1", time.Now().Truncate(time.Millisecond), "running")
+	created.Model = "opus"
 	require.NoError(t, repository.Create(context.Background(), created))
 
 	found, err := repository.FindByID(context.Background(), "a1")
 	require.NoError(t, err)
 	assert.Equal(t, "p1", found.ProjectID)
+	assert.Equal(t, "opus", found.Model)
 	assert.Equal(t, []string{"30"}, found.Arguments)
 	assert.Equal(t, "running", found.Status)
 

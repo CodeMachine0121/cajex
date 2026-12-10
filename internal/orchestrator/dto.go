@@ -18,6 +18,20 @@ type SpawnAgentDto struct {
 	BaseBranch string
 	// ShareWithAgentID is only for a shared worktree: the agent of the same project whose worktree the Sub-agent joins.
 	ShareWithAgentID string
+	// Model is optional: one of the Developer's Allowed Models for the Sub-agent; empty keeps the Spawn Settings.
+	Model string
+}
+
+// SpawnSettingsSourcesDto is where each Spawn Setting may come from when the Daemon starts: its start-up choice and
+// its environment variable.
+type SpawnSettingsSourcesDto struct {
+	ChosenProgram        string
+	EnvironmentProgram   string
+	ChosenArguments      string
+	EnvironmentArguments string
+	// ChosenModels and EnvironmentModels are comma-separated Allowed Models.
+	ChosenModels      string
+	EnvironmentModels string
 }
 
 // TeamAgentDto is an agent of the caller's project as the team sees it.
@@ -37,6 +51,8 @@ type TeamAgentDto struct {
 	CreatedAt  time.Time
 	// QueuePosition is the 1-based place in the Spawn Queue; 0 unless the agent is queued.
 	QueuePosition int
+	// Model is the model the spawning agent chose; empty when it chose none.
+	Model string
 }
 
 // InboxMessageDto is one message handed to its recipient.
@@ -61,6 +77,8 @@ type LaunchSettingsVo struct {
 	ProgramPath         string
 	HomeDirectory       string
 	AgentFilesDirectory string
+	// TrustFolders marks each Claude Code agent's starting folder trusted in Claude Code's settings before it starts.
+	TrustFolders bool
 }
 
 // GuardrailLimitsVo are the two limits the orchestrator enforces; 0 means no limit.

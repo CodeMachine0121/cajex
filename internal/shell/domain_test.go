@@ -82,3 +82,38 @@ func TestShellDomain(t *testing.T) {
 		assert.Equal(t, 3, *domain.ToDto().ExitCode)
 	})
 }
+
+func TestShellNamingDomain_Keep(t *testing.T) {
+	existing := []ShellDto{{PlaceName: "main", Number: 1}, {PlaceName: "auth-worker", Number: 2}}
+	tests := []struct {
+		name           string
+		place          string
+		number         int
+		expectedNumber int
+		expectedName   string
+	}{
+		{name: "a free number is kept", place: "main", number: 2, expectedNumber: 2, expectedName: "main (2)"},
+		{name: "number one keeps the plain name", place: "auth-worker", number: 1, expectedNumber: 1, expectedName: "auth-worker"},
+		{name: "a taken number gives way to the next free one", place: "main", number: 1, expectedNumber: 2, expectedName: "main (2)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			number, name := ShellNamingDomain{}.Keep(tt.place, tt.number, existing)
+
+			assert.Equal(t, tt.expectedNumber, number)
+			assert.Equal(t, tt.expectedName, name)
+		})
+	}
+}
+
+func TestShell_RoundTrip(t *testing.T) {
+	openedAt := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	place := NewWorktreePlaceVo("w1", "/wt/auth", "auth-worker")
+	domain := NewShellDomain("alpha", place, "auth-worker (2)", 2, openedAt)
+
+	record := domain.ToEntity()
+	restored := record.ToDomain(place).ToDto()
+
+	assert.Equal(t, Shell{ID: domain.ID(), ProjectID: "alpha", WorktreeID: "w1", PlaceName: "auth-worker", Name: "auth-worker (2)", Number: 2, CreatedAt: openedAt}, record)
+	assert.Equal(t, domain.ToDto(), restored)
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -144,6 +145,17 @@ func cleanEnv(extra []string) []string {
 	return append(env, extra...)
 }
 
+// isolateClaudeConfig gives a cajex process an empty Claude Code config folder of its own unless the test chose one:
+// the Daemon marks folders trusted in Claude Code's user config, and a test run must never touch the Developer's real
+// Claude Code settings.
+func isolateClaudeConfig(t *testing.T, env []string) []string {
+	t.Helper()
+	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") }) {
+		return env
+	}
+	return append(append([]string{}, env...), "CLAUDE_CONFIG_DIR="+NewTempHome(t))
+}
+
 func StartDaemon(t *testing.T, opts ...DaemonOption) *Daemon {
 	t.Helper()
 	config := &daemonConfig{}
@@ -153,6 +165,7 @@ func StartDaemon(t *testing.T, opts ...DaemonOption) *Daemon {
 	if !config.homeChosen {
 		config.home = NewTempHome(t)
 	}
+	config.env = isolateClaudeConfig(t, config.env)
 	args := config.args
 	if !config.argsChosen {
 		args = []string{"daemon", "--home", config.home}
@@ -265,7 +278,7 @@ func RunCLI(t *testing.T, env []string, args ...string) CLIResult {
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, BinaryPath, args...)
-	cmd.Env = cleanEnv(env)
+	cmd.Env = cleanEnv(isolateClaudeConfig(t, env))
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
@@ -278,7 +291,7 @@ func RunCLI(t *testing.T, env []string, args ...string) CLIResult {
 func StartCLI(t *testing.T, env []string, args ...string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(BinaryPath, args...)
-	cmd.Env = cleanEnv(env)
+	cmd.Env = cleanEnv(isolateClaudeConfig(t, env))
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start cli: %v", err)
 	}
@@ -348,7 +361,7 @@ func StartCLIInPTY(t *testing.T, env []string, columns, rows uint16, args ...str
 	}
 
 	cmd := exec.Command(BinaryPath, args...)
-	cmd.Env = cleanEnv(env)
+	cmd.Env = cleanEnv(isolateClaudeConfig(t, env))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

@@ -41,6 +41,15 @@ type IPrivateFileProxy interface {
 	RemoveDirectory(path string) error
 }
 
+// IFolderTrustProxy makes the agent program not ask whether it trusts a folder before it starts there.
+type IFolderTrustProxy interface {
+	// Trust marks exactly that folder trusted, changing nothing else, in the settings the agent will read (environment is
+	// the agent's own, which may move them); a folder already trusted (itself or a folder above it) is left alone.
+	// Settings that are missing, unreadable or not understood are left alone too, and a wrapped
+	// ErrFolderTrustUnavailable is returned.
+	Trust(folder string, environment map[string]string) error
+}
+
 // IProjectReader finds a project by identifier or name.
 type IProjectReader interface {
 	Get(ctx context.Context, reference string) (project.ProjectDto, error)

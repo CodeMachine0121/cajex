@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -124,3 +125,25 @@ func (g GuardrailSettingsDomain) ProjectConcurrency() int { return g.projectConc
 
 // MessageRatePerMinute is the most messages a project's agents may send in a minute.
 func (g GuardrailSettingsDomain) MessageRatePerMinute() int { return g.messageRatePerMinute }
+
+// FolderTrustSettingsDomain says whether the Daemon marks each Claude Code agent's starting folder trusted in Claude
+// Code's settings before it starts there.
+type FolderTrustSettingsDomain struct {
+	enabled bool
+}
+
+// NewFolderTrustSettingsDomain resolves the switch: chosen at start-up, else from the environment, else on. Anything
+// but on or off is refused.
+func NewFolderTrustSettingsDomain(chosen, environment string) (FolderTrustSettingsDomain, error) {
+	switch text := cmp.Or(chosen, environment, "on"); strings.ToLower(text) {
+	case "on":
+		return FolderTrustSettingsDomain{enabled: true}, nil
+	case "off":
+		return FolderTrustSettingsDomain{enabled: false}, nil
+	default:
+		return FolderTrustSettingsDomain{}, fmt.Errorf("invalid claude folder trust switch %q (use on or off)", text)
+	}
+}
+
+// Enabled says whether folders are trusted.
+func (f FolderTrustSettingsDomain) Enabled() bool { return f.enabled }

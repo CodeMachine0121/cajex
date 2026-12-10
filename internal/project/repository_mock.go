@@ -66,3 +66,21 @@ type MockProjectCloseListener struct {
 func (m *MockProjectCloseListener) ProjectClosed(ctx context.Context, projectID string) {
 	m.Called(ctx, projectID)
 }
+
+// MockProjectOpenListener is a testify mock of IProjectOpenListener.
+type MockProjectOpenListener struct {
+	mock.Mock
+}
+
+func (m *MockProjectOpenListener) ProjectOpened(ctx context.Context, projectID string) {
+	m.Called(ctx, projectID)
+}
+
+// MockProjectUnregisterListener is a testify mock of IProjectUnregisterListener.
+type MockProjectUnregisterListener struct {
+	mock.Mock
+}
+
+func (m *MockProjectUnregisterListener) ProjectUnregistered(ctx context.Context, projectID string) {
+	m.Called(ctx, projectID)
+}

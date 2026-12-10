@@ -167,3 +167,12 @@ func (m *MockAgentRunner) HasProgramEnded(agentID string) bool {
 func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
 	return m.Called(projectID).Bool(0)
 }
+
+// MockFolderTrustProxy is a testify mock of IFolderTrustProxy.
+type MockFolderTrustProxy struct {
+	mock.Mock
+}
+
+func (m *MockFolderTrustProxy) Trust(folder string, environment map[string]string) error {
+	return m.Called(folder, environment).Error(0)
+}

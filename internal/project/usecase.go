@@ -18,6 +18,9 @@ type ProjectUseCase struct {
 	proxy      IRepositoryProxy
 	registry   *ProjectContextRegistry
 	listeners  []IProjectCloseListener
+	// openListeners and unregisterListeners are told, like listeners, after the lock is released.
+	openListeners       []IProjectOpenListener
+	unregisterListeners []IProjectUnregisterListener
 }
 
 // NewProjectUseCase creates the use case; the registry is owned by it alone.
@@ -82,23 +85,51 @@ func (u *ProjectUseCase) Get(ctx context.Context, reference string) (ProjectDto,
 	return u.show(ctx, domain), nil
 }
 
-// Open gives the Project a Project Context; opening an open Project changes nothing.
+// Open gives the Project a Project Context and tells the open listeners; opening an open Project changes nothing and
+// tells nobody.
 func (u *ProjectUseCase) Open(ctx context.Context, reference string) (ProjectDto, error) {
+	dto, listeners, err := u.openContext(ctx, reference)
+	if err != nil {
+		return ProjectDto{}, err
+	}
+	// Listeners run after the lock is released: they may take a while and may call back into the use case.
+	for _, listener := range listeners {
+		listener.ProjectOpened(ctx, dto.ProjectID)
+	}
+	return dto, nil
+}
+
+// openContext opens the Project and returns the listeners to tell, none when it was open already.
+func (u *ProjectUseCase) openContext(ctx context.Context, reference string) (ProjectDto, []IProjectOpenListener, error) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	domain, err := u.resolve(ctx, reference)
 	if err != nil {
-		return ProjectDto{}, err
+		return ProjectDto{}, nil, err
 	}
 	if existing, ok := u.registry.Get(domain.ProjectID); ok {
-		return u.withBranch(ctx, domain.ToDto(&existing)), nil
+		return u.withBranch(ctx, domain.ToDto(&existing)), nil, nil
 	}
 	rootPath, err := u.proxy.TopLevel(ctx, domain.RootPath)
 	if err != nil || rootPath != domain.RootPath {
-		return ProjectDto{}, ErrRepositoryMissing
+		return ProjectDto{}, nil, ErrRepositoryMissing
 	}
 	opened := u.registry.Open(domain.ProjectID, time.Now())
-	return u.withBranch(ctx, domain.ToDto(&opened)), nil
+	return u.withBranch(ctx, domain.ToDto(&opened)), append([]IProjectOpenListener(nil), u.openListeners...), nil
+}
+
+// AddOpenListener tells the listener whenever a closed Project is opened; only the composition root calls it.
+func (u *ProjectUseCase) AddOpenListener(listener IProjectOpenListener) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.openListeners = append(u.openListeners, listener)
+}
+
+// AddUnregisterListener tells the listener whenever a Project is forgotten; only the composition root calls it.
+func (u *ProjectUseCase) AddUnregisterListener(listener IProjectUnregisterListener) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.unregisterListeners = append(u.unregisterListeners, listener)
 }
 
 // AddCloseListener tells the listener whenever an open Project is closed; only the composition root calls it.
@@ -135,18 +166,33 @@ func (u *ProjectUseCase) closeContext(ctx context.Context, reference string) (Pr
 	return u.withBranch(ctx, domain.ToDto(nil)), append([]IProjectCloseListener(nil), u.listeners...), wasOpen, nil
 }
 
-// Unregister forgets a closed Project; the repository on disk is never touched.
+// Unregister forgets a closed Project and tells the unregister listeners; the repository on disk is never touched.
 func (u *ProjectUseCase) Unregister(ctx context.Context, reference string) error {
+	projectID, listeners, err := u.unregisterRecord(ctx, reference)
+	if err != nil {
+		return err
+	}
+	for _, listener := range listeners {
+		listener.ProjectUnregistered(ctx, projectID)
+	}
+	return nil
+}
+
+// unregisterRecord deletes the Project's record and returns its identifier and the listeners to tell.
+func (u *ProjectUseCase) unregisterRecord(ctx context.Context, reference string) (string, []IProjectUnregisterListener, error) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	domain, err := u.resolve(ctx, reference)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if _, ok := u.registry.Get(domain.ProjectID); ok {
-		return ErrProjectOpen
+		return "", nil, ErrProjectOpen
 	}
-	return u.repository.Delete(ctx, domain.ProjectID)
+	if err := u.repository.Delete(ctx, domain.ProjectID); err != nil {
+		return "", nil, err
+	}
+	return domain.ProjectID, append([]IProjectUnregisterListener(nil), u.unregisterListeners...), nil
 }
 
 func (u *ProjectUseCase) show(ctx context.Context, domain ProjectDomain) ProjectDto {

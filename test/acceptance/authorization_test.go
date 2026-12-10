@@ -860,7 +860,7 @@ func startScriptedDaemon(t *testing.T, script string) *scriptedDaemon {
 	t.Helper()
 	scripted := &scriptedDaemon{home: NewTempHome(t), out: NewTempHome(t)}
 	scripted.script = exec.Command("/bin/sh", "-c", script, "sh", scripted.out, BinaryPath, scripted.home)
-	scripted.script.Env = cleanEnv(nil)
+	scripted.script.Env = cleanEnv(isolateClaudeConfig(t, nil))
 	scripted.script.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	require.NoError(t, scripted.script.Start())
 	t.Cleanup(func() {

@@ -103,6 +103,7 @@ type AgentDomain struct {
 	parentAgentID    string
 	spawnDepth       int
 	role             string
+	model            string
 }
 
 // NewAgentDomain validates the request, fills in the defaults and gives the agent a new identity; it starts as starting.
@@ -140,6 +141,7 @@ func NewAgentDomain(dto StartAgentDto, now time.Time) (*AgentDomain, error) {
 		parentAgentID:    dto.ParentAgentID,
 		spawnDepth:       dto.SpawnDepth,
 		role:             dto.Role,
+		model:            dto.Model,
 	}, nil
 }
 
@@ -150,7 +152,10 @@ func (a *AgentDomain) AssignProject(projectID string) {
 
 // LaunchRequest is what the launch preparer needs to know about this agent.
 func (a *AgentDomain) LaunchRequest() LaunchDto {
-	return LaunchDto{AgentID: a.id, ProjectID: a.projectID, SpawnDepth: a.spawnDepth, Command: a.command}
+	return LaunchDto{
+		AgentID: a.id, ProjectID: a.projectID, SpawnDepth: a.spawnDepth, Command: a.command, WorkingDirectory: a.workingDirectory,
+		Environment: maps.Clone(a.environment),
+	}
 }
 
 // ProcessSpecWith is what the process proxy needs to start this agent: the additions' arguments come before the
@@ -268,6 +273,7 @@ func (a *AgentDomain) ToEntity() Agent {
 		ParentAgentID:    a.parentAgentID,
 		SpawnDepth:       a.spawnDepth,
 		Role:             a.role,
+		Model:            a.model,
 	}
 }
 
@@ -288,5 +294,6 @@ func (a *AgentDomain) ToDto() AgentDto {
 		ParentAgentID:    a.parentAgentID,
 		SpawnDepth:       a.spawnDepth,
 		Role:             a.role,
+		Model:            a.model,
 	}
 }

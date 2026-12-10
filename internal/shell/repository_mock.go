@@ -42,3 +42,26 @@ func (m *MockWorktreeLister) List(ctx context.Context, repositoryPath string) ([
 	dtos, _ := args.Get(0).([]worktree.WorktreeDto)
 	return dtos, args.Error(1)
 }
+
+// MockShellRepository is a testify mock of IShellRepository.
+type MockShellRepository struct {
+	mock.Mock
+}
+
+func (m *MockShellRepository) Save(ctx context.Context, record Shell) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockShellRepository) Delete(ctx context.Context, shellID string) error {
+	return m.Called(ctx, shellID).Error(0)
+}
+
+func (m *MockShellRepository) ListByProject(ctx context.Context, projectID string) ([]Shell, error) {
+	args := m.Called(ctx, projectID)
+	records, _ := args.Get(0).([]Shell)
+	return records, args.Error(1)
+}
+
+func (m *MockShellRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
+}

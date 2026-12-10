@@ -29,7 +29,7 @@ func newTeamRig(t *testing.T) *teamRig {
 	t.Helper()
 	program := filepath.Join(t.TempDir(), "fake-agent")
 	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\nexec sleep 300\n"), 0o755))
-	home := startTestDaemon(t, "--spawn-program", program)
+	home := startTestDaemon(t, "--spawn-program", program, "--spawn-models", "opus")
 	projectID := openProject(t, home, "shop")
 	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", t.TempDir(), "--", "sleep", "300")
 	require.Equal(t, 0, code, stderr)
@@ -126,9 +126,33 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		require.Equal(t, 0, listed.code, listed.stderr)
 		lines := strings.Split(strings.TrimSpace(listed.stdout), "\n")
 		require.Len(t, lines, 3)
-		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE"}, strings.Fields(lines[0]))
-		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-", "-"}, strings.Fields(lines[1]))
-		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID}, strings.Fields(lines[2]))
+		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE", "MODEL"}, strings.Fields(lines[0]))
+		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-", "-", "-"}, strings.Fields(lines[1]))
+		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID, "-"}, strings.Fields(lines[2]))
+	})
+	t.Run("a Sub-agent spawned on an allowed model shows it in the list", func(t *testing.T) {
+		reviewer := rig.orchestrate(t, root, "spawn", "--name", "Reviewer", "--role", "reviewer", "--task", "review", "--workspace", "project_folder", "--model", "opus")
+		require.Equal(t, 0, reviewer.code, reviewer.stderr)
+		reviewerID := strings.Split(strings.TrimSpace(reviewer.stdout), "\t")[0]
+
+		listed := rig.orchestrate(t, root, "list")
+
+		require.Equal(t, 0, listed.code, listed.stderr)
+		row := ""
+		for _, line := range strings.Split(listed.stdout, "\n") {
+			if strings.HasPrefix(line, reviewerID) {
+				row = line
+			}
+		}
+		fields := strings.Fields(row)
+		require.NotEmpty(t, fields)
+		assert.Equal(t, "opus", fields[len(fields)-1])
+	})
+	t.Run("a model the Developer does not allow is refused", func(t *testing.T) {
+		refused := rig.orchestrate(t, root, "spawn", "--name", "Other", "--role", "reviewer", "--task", "review", "--model", "haiku")
+
+		assert.Equal(t, 1, refused.code)
+		assert.Equal(t, "cajex orchestrator: model not allowed: allowed: opus\n", refused.stderr)
 	})
 	t.Run("a message is read once, as text, and then there is none", func(t *testing.T) {
 		sent := rig.orchestrate(t, root, "send", workerID, "use JWT")
@@ -347,6 +371,21 @@ func TestRunOrchestrator_SpawnChoosesTheWorkspace(t *testing.T) {
 			if tt.expectedFolder != "" {
 				assert.Equal(t, tt.expectedFolder, fields[2])
 			}
+		})
+	}
+}
+
+func TestDash(t *testing.T) {
+	tests := []struct {
+		name, value, expected string
+	}{
+		{name: "an empty value is a dash", value: "", expected: "-"},
+		{name: "a plain value is kept", value: "cajex/worker", expected: "cajex/worker"},
+		{name: "terminal sequences and line breaks never reach the terminal", value: "evil\x1b]0;title\x07\nname", expected: "evil name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, dash(tt.value))
 		})
 	}
 }

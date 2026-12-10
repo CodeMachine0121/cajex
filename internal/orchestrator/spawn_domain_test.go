@@ -42,22 +42,26 @@ func TestNewSpawnSettingsDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings, err := NewSpawnSettingsDomain(tt.chosenProgram, tt.environmentProgram, tt.chosenArguments, tt.environmentArguments)
+			settings, err := NewSpawnSettingsDomain(SpawnSettingsSourcesDto{
+				ChosenProgram: tt.chosenProgram, EnvironmentProgram: tt.environmentProgram,
+				ChosenArguments: tt.chosenArguments, EnvironmentArguments: tt.environmentArguments,
+			})
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedProgram, settings.Program())
 			assert.Equal(t, tt.expectedArguments, settings.Arguments())
+			assert.Empty(t, settings.AllowedModels(), "no model may be chosen by default")
 		})
 	}
 
 	t.Run("options a shell could not split are refused", func(t *testing.T) {
-		_, err := NewSpawnSettingsDomain("", "", `--model "opus`, "")
+		_, err := NewSpawnSettingsDomain(SpawnSettingsSourcesDto{ChosenArguments: `--model "opus`})
 
 		assert.ErrorIs(t, err, shellwords.ErrUnclosedQuote)
 	})
 
 	t.Run("a caller cannot change the settings through the options it was given", func(t *testing.T) {
-		settings := mustSpawnSettings(t, "", "", "--a", "")
+		settings := mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenArguments: "--a"})
 		settings.Arguments()[0] = "--changed"
 
 		assert.Equal(t, []string{"--a"}, settings.Arguments())
@@ -94,7 +98,7 @@ func TestNewSpawnPlanDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			plan, err := NewSpawnPlanDomain(tt.dto, root)
+			plan, err := NewSpawnPlanDomain(tt.dto, root, mustSpawnSettings(t, SpawnSettingsSourcesDto{}))
 
 			assert.ErrorIs(t, err, tt.expectedError)
 			if tt.expectedWorkspace != "" {
@@ -118,7 +122,7 @@ func TestSpawnPlanDomain_BaseBranch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", BaseBranch: tt.requested}, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"})
+			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "W", Role: "coder", TaskPrompt: "t", BaseBranch: tt.requested}, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}, mustSpawnSettings(t, SpawnSettingsSourcesDto{}))
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.expected, plan.BaseBranch(tt.callerBranch))
@@ -128,7 +132,7 @@ func TestSpawnPlanDomain_BaseBranch(t *testing.T) {
 }
 
 func TestSpawnPlanDomain_AgentRequest(t *testing.T) {
-	settings := mustSpawnSettings(t, "/tmp/fake-agent", "", "--permission-mode acceptEdits", "")
+	settings := mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenProgram: "/tmp/fake-agent", ChosenArguments: "--permission-mode acceptEdits", ChosenModels: "opus,sonnet"})
 	tests := []struct {
 		name          string
 		caller        AgentTokenClaimsVo
@@ -139,10 +143,10 @@ func TestSpawnPlanDomain_AgentRequest(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login"}, tt.caller)
+			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "Worker Auth", Role: "coder", TaskPrompt: "add login"}, tt.caller, settings)
 			require.NoError(t, err)
 
-			request := plan.AgentRequest(settings, "/repo/.worktrees/wt-1")
+			request := plan.AgentRequest("/repo/.worktrees/wt-1")
 
 			assert.Equal(t, agent.StartAgentDto{
 				ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
@@ -168,13 +172,139 @@ func TestSpawnPlanDomain_AgentRequest_TaskIsNeverAnOption(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings := mustSpawnSettings(t, "", "", tt.spawnArguments, "")
-			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "Worker", Role: "coder", TaskPrompt: tt.task}, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"})
+			settings := mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenArguments: tt.spawnArguments})
+			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "Worker", Role: "coder", TaskPrompt: tt.task}, AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}, settings)
 			require.NoError(t, err)
 
-			request := plan.AgentRequest(settings, "/w")
+			request := plan.AgentRequest("/w")
 
 			assert.Equal(t, tt.expectedArguments, request.Arguments)
+		})
+	}
+}
+
+func TestNewSpawnSettingsDomain_AllowedModels(t *testing.T) {
+	tests := []struct {
+		name              string
+		sources           SpawnSettingsSourcesDto
+		expectedModels    []string
+		expectedErrorText string
+	}{
+		{name: "Success: a comma-separated list, trimmed, empty entries dropped", sources: SpawnSettingsSourcesDto{ChosenModels: " opus , ,sonnet "}, expectedModels: []string{"opus", "sonnet"}},
+		{name: "Success: the environment is used when nothing is chosen", sources: SpawnSettingsSourcesDto{EnvironmentModels: "haiku"}, expectedModels: []string{"haiku"}},
+		{name: "Success: chosen wins over the environment", sources: SpawnSettingsSourcesDto{ChosenModels: "opus", EnvironmentModels: "haiku"}, expectedModels: []string{"opus"}},
+		{name: "Success: none by default", sources: SpawnSettingsSourcesDto{}, expectedModels: []string{}},
+		{name: "Fail: a model starting with a dash", sources: SpawnSettingsSourcesDto{ChosenModels: "opus,--dangerous"}, expectedErrorText: `allowed model "--dangerous" is not a model name`},
+		{name: "Fail: a model with a blank inside", sources: SpawnSettingsSourcesDto{ChosenModels: "opus 4"}, expectedErrorText: `allowed model "opus 4" is not a model name`},
+		{name: "Fail: a model holding an equals sign", sources: SpawnSettingsSourcesDto{EnvironmentModels: "a=b"}, expectedErrorText: `allowed model "a=b" is not a model name`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, err := NewSpawnSettingsDomain(tt.sources)
+
+			if tt.expectedErrorText != "" {
+				assert.EqualError(t, err, tt.expectedErrorText)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedModels, settings.AllowedModels())
+		})
+	}
+}
+
+func TestSpawnSettingsDomain_ArgumentsFor(t *testing.T) {
+	tests := []struct {
+		name              string
+		sources           SpawnSettingsSourcesDto
+		model             string
+		expectedArguments []string
+		expectedErrorText string
+	}{
+		{
+			name: "Success: an allowed model is added after the Developer's options", sources: SpawnSettingsSourcesDto{ChosenArguments: "--permission-mode acceptEdits", ChosenModels: "opus,sonnet"},
+			model: "sonnet", expectedArguments: []string{"--permission-mode", "acceptEdits", "--model", "sonnet"},
+		},
+		{
+			name: "Success: the chosen model replaces the model the options name", sources: SpawnSettingsSourcesDto{ChosenArguments: "--model sonnet --permission-mode acceptEdits", ChosenModels: "opus"},
+			model: "opus", expectedArguments: []string{"--permission-mode", "acceptEdits", "--model", "opus"},
+		},
+		{
+			name: "Success: a model named with an equals sign is replaced too", sources: SpawnSettingsSourcesDto{ChosenArguments: "--model=sonnet --verbose", ChosenModels: "opus"},
+			model: "opus", expectedArguments: []string{"--verbose", "--model", "opus"},
+		},
+		{
+			name: "Success: no model leaves the options unchanged, none allowed", sources: SpawnSettingsSourcesDto{ChosenArguments: "--model sonnet"},
+			expectedArguments: []string{"--model", "sonnet"},
+		},
+		{
+			name: "Success: no model leaves the options unchanged, some allowed", sources: SpawnSettingsSourcesDto{ChosenArguments: "--model sonnet", ChosenModels: "opus"},
+			expectedArguments: []string{"--model", "sonnet"},
+		},
+		{
+			name: "Fail: a model not on the list names the allowed ones", sources: SpawnSettingsSourcesDto{ChosenModels: "opus,sonnet"},
+			model: "haiku", expectedErrorText: "model not allowed: allowed: opus, sonnet",
+		},
+		{
+			name: "Fail: no model may be chosen when none is allowed", sources: SpawnSettingsSourcesDto{},
+			model: "sonnet", expectedErrorText: "model not allowed: no model may be chosen",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := mustSpawnSettings(t, tt.sources)
+
+			arguments, err := settings.ArgumentsFor(tt.model)
+
+			if tt.expectedErrorText != "" {
+				assert.ErrorIs(t, err, ErrModelNotAllowed)
+				assert.EqualError(t, err, tt.expectedErrorText)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedArguments, arguments)
+		})
+	}
+
+	t.Run("a chosen model never changes the options of the next spawn", func(t *testing.T) {
+		settings := mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenArguments: "--model sonnet", ChosenModels: "opus"})
+		_, err := settings.ArgumentsFor("opus")
+		require.NoError(t, err)
+
+		next, err := settings.ArgumentsFor("")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"--model", "sonnet"}, next)
+	})
+}
+
+func TestSpawnPlanDomain_Model(t *testing.T) {
+	settings := mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenProgram: "claude", ChosenArguments: "--model sonnet --permission-mode acceptEdits", ChosenModels: "opus"})
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	tests := []struct {
+		name              string
+		model             string
+		expectedArguments []string
+		expectedModel     string
+		expectedError     error
+	}{
+		{name: "Success: blanks around the model are ignored, the model is named once, the task comes last", model: " opus ",
+			expectedArguments: []string{"--permission-mode", "acceptEdits", "--model", "opus", "--", "review it"}, expectedModel: "opus"},
+		{name: "Success: no model keeps the spawn options", expectedArguments: []string{"--model", "sonnet", "--permission-mode", "acceptEdits", "--", "review it"}},
+		{name: "Fail: a model not allowed is refused", model: "haiku", expectedError: ErrModelNotAllowed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := NewSpawnPlanDomain(SpawnAgentDto{Name: "Reviewer", Role: "reviewer", TaskPrompt: "review it", Model: tt.model}, caller, settings)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			request := plan.AgentRequest("/w")
+			assert.Equal(t, "claude", request.Command)
+			assert.Equal(t, tt.expectedArguments, request.Arguments)
+			assert.Equal(t, tt.expectedModel, request.Model)
 		})
 	}
 }
@@ -208,10 +338,10 @@ func TestSpawnDepthLimitDomain_Check(t *testing.T) {
 	}
 }
 
-// mustSpawnSettings is NewSpawnSettingsDomain for options known to split.
-func mustSpawnSettings(t *testing.T, chosenProgram, environmentProgram, chosenArguments, environmentArguments string) SpawnSettingsDomain {
+// mustSpawnSettings is NewSpawnSettingsDomain for settings known to be valid.
+func mustSpawnSettings(t *testing.T, sources SpawnSettingsSourcesDto) SpawnSettingsDomain {
 	t.Helper()
-	settings, err := NewSpawnSettingsDomain(chosenProgram, environmentProgram, chosenArguments, environmentArguments)
+	settings, err := NewSpawnSettingsDomain(sources)
 	require.NoError(t, err)
 	return settings
 }

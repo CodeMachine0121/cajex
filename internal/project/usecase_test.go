@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type useCaseFixture struct {
@@ -355,4 +356,112 @@ func TestProjectUseCase_CloseTellsListeners(t *testing.T) {
 		assert.ErrorIs(t, err, ErrProjectNotFound)
 		listener.AssertNotCalled(t, "ProjectClosed", mock.Anything, mock.Anything)
 	})
+}
+
+func TestProjectUseCase_OpenTellsListeners(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name          string
+		reference     string
+		setup         func(f useCaseFixture)
+		openTwice     bool
+		expectedCalls int
+	}{
+		{
+			name: "Success: opening a closed project tells the listener once with its identifier", reference: "shop", expectedCalls: 1,
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "shop").Return(shopRecord, nil)
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+			},
+		},
+		{
+			name: "Success: opening an open project again tells nobody", reference: "shop", openTwice: true, expectedCalls: 1,
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "shop").Return(shopRecord, nil)
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+			},
+		},
+		{
+			name: "Fail: an unknown project tells nobody", reference: "ghost",
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+				f.repository.On("FindByName", mock.Anything, "ghost").Return(nil, ErrProjectNotFound)
+			},
+		},
+		{
+			name: "Fail: a project whose repository is gone tells nobody", reference: "id-shop",
+			setup: func(f useCaseFixture) {
+				f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("", ErrNotARepository)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture()
+			tt.setup(f)
+			listener := new(MockProjectOpenListener)
+			listener.On("ProjectOpened", mock.Anything, "id-shop").Return().Maybe()
+			f.useCase.AddOpenListener(listener)
+
+			_, _ = f.useCase.Open(ctx, tt.reference)
+			if tt.openTwice {
+				_, _ = f.useCase.Open(ctx, tt.reference)
+			}
+
+			listener.AssertNumberOfCalls(t, "ProjectOpened", tt.expectedCalls)
+		})
+	}
+}
+
+func TestProjectUseCase_UnregisterTellsListeners(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name          string
+		setup         func(f useCaseFixture)
+		expectedErr   error
+		expectedCalls int
+	}{
+		{
+			name: "Success: forgetting a closed project tells the listener with its identifier", expectedCalls: 1,
+			setup: func(f useCaseFixture) {
+				f.repository.On("Delete", mock.Anything, "id-shop").Return(nil)
+			},
+		},
+		{
+			name: "Fail: an open project is not forgotten and tells nobody", expectedErr: ErrProjectOpen,
+			setup: func(f useCaseFixture) {
+				f.proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
+				_, err := f.useCase.Open(ctx, "id-shop")
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "Fail: a record that cannot be deleted tells nobody", expectedErr: errBoom,
+			setup: func(f useCaseFixture) {
+				f.repository.On("Delete", mock.Anything, "id-shop").Return(errBoom)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture()
+			f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+			listener := new(MockProjectUnregisterListener)
+			listener.On("ProjectUnregistered", mock.Anything, "id-shop").Return().Maybe()
+			f.useCase.AddUnregisterListener(listener)
+			tt.setup(f)
+
+			err := f.useCase.Unregister(ctx, "id-shop")
+
+			if tt.expectedErr != nil {
+				assert.ErrorIs(t, err, tt.expectedErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			listener.AssertNumberOfCalls(t, "ProjectUnregistered", tt.expectedCalls)
+		})
+	}
 }

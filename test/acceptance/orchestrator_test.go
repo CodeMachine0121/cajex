@@ -276,7 +276,7 @@ func runCLIStdin(t *testing.T, env []string, stdin string, args ...string) CLIRe
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, BinaryPath, args...)
-	cmd.Env = cleanEnv(env)
+	cmd.Env = cleanEnv(isolateClaudeConfig(t, env))
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -875,7 +875,7 @@ func TestOrchestrator_US07_ClaudeCodeWiring(t *testing.T) {
 func connectToBridge(t *testing.T, d *Daemon, token string) *mcp.ClientSession {
 	t.Helper()
 	cmd := exec.Command(BinaryPath, "mcp")
-	cmd.Env = cleanEnv(agentEnv(d, token))
+	cmd.Env = cleanEnv(isolateClaudeConfig(t, agentEnv(d, token)))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	client := mcp.NewClient(&mcp.Implementation{Name: "acceptance", Version: "1"}, nil)

@@ -38,10 +38,13 @@ Pick the tier before doing anything else and say which one in your first commit 
 
 When in doubt, it is Tier 2. A Tier 1 change that turns out to cross a Sensitive path is restarted as Tier 2.
 
-**Different model for review.** Every agent spawned through `cajex_spawn_agent` runs the Daemon's `--spawn-args`, so
-a team cannot pick a model per agent. The reviewer gets a different model by running `/contract` and `/review` in a
-fresh sub-session with an explicit model override (for example Claude Code's Agent tool with `model` set to the one
-the author did not use), given only the paths it needs (branch diff, `PRD.md`, `ARCH.md`, `.sdd/REVIEW.md`).
+**Different model for review.** Spawned agents run the Daemon's Spawn Settings, but a spawner may name a `model` for
+one Sub-agent, chosen from the Developer's Allowed Models (`cajex daemon --spawn-models opus,sonnet`, or
+`CAJEX_SPAWN_MODELS`; default none, then every model choice is refused). Spawn the reviewer with a `model` other than
+the author's; `cajex_list_agents` shows each agent's model, so check it. When the Daemon allows no model, the reviewer
+runs `/contract` and `/review` in a fresh sub-session with an explicit model override instead (for example Claude
+Code's Agent tool with `model` set to the one the author did not use), given only the paths it needs (branch diff,
+`PRD.md`, `ARCH.md`, `.sdd/REVIEW.md`).
 
 ## Waiting for teammates
 
@@ -73,7 +76,8 @@ the foreground, and do not end your turn without either a running loop or `cajex
    `new_worktree` of your own, cut from `main`. Teammates join your worktree, so the whole feature lands on one branch:
    - `<slug>-imple` — `role: coder`, `workspace: shared_worktree`, `share_with_agent_id: <your own agent id>`.
    - `<slug>-ac` — `role: tester`, same shared worktree.
-   - `<slug>-review` — `role: reviewer`, same shared worktree, spawned in step 5 (or a model-override sub-session).
+   - `<slug>-review` — `role: reviewer`, same shared worktree, `model` other than the author's, spawned in step 4
+     (or a model-override sub-session when the Daemon allows no model).
    Task prompts pass **paths, never pasted documents**, and tell each agent how to wait (section above) and to end with
    `cajex_report_result`. Spawned agents read the same `CLAUDE.md`; their prompts are:
    - imple: "You are imple-agent for <feature>. Read CLAUDE.md, `.sdd/<folder>/PRD.md` and `ARCH.md`. Run `/implement`

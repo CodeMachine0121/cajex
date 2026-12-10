@@ -18,13 +18,14 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const orchestratorUsage = `usage: cajex orchestrator <spawn|list|send|report> [flags]
 
   spawn --name <name> --role <role> --task <task>                    spawn a Sub-agent
         [--workspace new_worktree|shared_worktree|project_folder]
-        [--base <branch>] [--share-with <agent-id>]
+        [--base <branch>] [--share-with <agent-id>] [--model <model>]
   list                                                                list the agents of your project
   send <agent-id> <body>                                              send a message to an agent
   report <summary>                                                    report your finished task to your parent
@@ -70,12 +71,13 @@ func (s orchestratorSession) describeFailure(commandName string, err error) stri
 	}
 }
 
-// dash shows an empty value as "-".
+// dash shows an empty value as "-" and any other value on one line without terminal sequences: names and branches
+// come from agents and repositories.
 func dash(value string) string {
 	if value == "" {
 		return "-"
 	}
-	return value
+	return terminaltext.TerminalTextSanitizer{}.SanitizeLine(value)
 }
 
 // runOrchestrator lets a person act as an agent by hand and returns the exit code.
@@ -87,7 +89,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	subCommand := args[0]
 	flags := flag.NewFlagSet("cajex orchestrator "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
-	var name, role, task, base, workspace, shareWith *string
+	var name, role, task, base, workspace, shareWith, model *string
 	wantedPositionals := 0
 	switch subCommand {
 	case "spawn":
@@ -97,6 +99,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		workspace = flags.String("workspace", "", "new_worktree (default), shared_worktree or project_folder")
 		base = flags.String("base", "", "base branch of a new worktree (default: your own branch)")
 		shareWith = flags.String("share-with", "", "agent whose worktree a shared_worktree agent joins")
+		model = flags.String("model", "", "model for the new agent, one the Developer allows (default: the Daemon's spawn options)")
 	case "list":
 	case "send":
 		wantedPositionals = 2
@@ -124,21 +127,22 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	case "spawn":
 		var response *connect.Response[orchestratorv1.SpawnAgentResponse]
 		response, callErr = session.client.SpawnAgent(ctx, authorize(session, &orchestratorv1.SpawnAgentRequest{
-			Name: *name, Role: *role, TaskPrompt: *task, Workspace: *workspace, BaseBranch: *base, ShareWithAgentId: *shareWith,
+			Name: *name, Role: *role, TaskPrompt: *task, Workspace: *workspace, BaseBranch: *base, ShareWithAgentId: *shareWith, Model: *model,
 		}))
 		if callErr == nil {
 			spawned := response.Msg.GetAgent()
-			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", spawned.GetAgentId(), dash(spawned.GetBranch()), spawned.GetWorkingDirectory(), dash(spawned.GetWorktreeId()))
+			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", spawned.GetAgentId(), dash(spawned.GetBranch()), dash(spawned.GetWorkingDirectory()), dash(spawned.GetWorktreeId()))
 		}
 	case "list":
 		var response *connect.Response[orchestratorv1.ListAgentsResponse]
 		response, callErr = session.client.ListAgents(ctx, authorize(session, &orchestratorv1.ListAgentsRequest{}))
 		if callErr == nil {
 			table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-			_, _ = fmt.Fprintln(table, "ID\tNAME\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH\tWORKTREE")
+			_, _ = fmt.Fprintln(table, "ID\tNAME\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH\tWORKTREE\tMODEL")
 			for _, listed := range response.Msg.GetAgents() {
-				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetRole()),
-					dash(listed.GetStatus()), dash(listed.GetParentAgentId()), listed.GetSpawnDepth(), dash(listed.GetBranch()), dash(listed.GetWorktreeId()))
+				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetRole()),
+					dash(listed.GetStatus()), dash(listed.GetParentAgentId()), listed.GetSpawnDepth(), dash(listed.GetBranch()), dash(listed.GetWorktreeId()),
+					dash(listed.GetModel()))
 			}
 			_ = table.Flush()
 		}
