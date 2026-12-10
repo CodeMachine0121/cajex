@@ -2,12 +2,15 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/project"
@@ -212,4 +215,38 @@ func TestRepositoryProxy_FindRepositories(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, found, again)
 	})
+}
+
+// TestRepositoryProxy_FindRepositories_TenThousandFolders pins the PRD's performance target: a Project's repositories
+// are found within 1 s in a Project Folder of 10,000 searched folders. The best of three searches is measured, so a
+// busy machine's one slow moment does not fail it.
+func TestRepositoryProxy_FindRepositories_TenThousandFolders(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	workspace := filepath.Join(base, "workspace")
+	for group := range 100 {
+		for folder := range 100 {
+			require.NoError(t, os.MkdirAll(filepath.Join(workspace, fmt.Sprintf("area-%03d", group), fmt.Sprintf("folder-%03d", folder)), 0o755))
+		}
+	}
+	for _, place := range []string{"area-010/folder-005", "area-099/folder-099"} {
+		require.NoError(t, os.Mkdir(filepath.Join(workspace, place, ".git"), 0o755))
+	}
+	repository := new(project.MockProjectRepository)
+	repository.On("FindByID", mock.Anything, "id-workspace").Return(&project.Project{ProjectID: "id-workspace", Name: "workspace", RootPath: workspace}, nil)
+	useCase := project.NewProjectUseCase(repository, NewRepositoryProxy(), project.NewProjectContextRegistry(), filepath.Join(base, "trees"))
+
+	fastest := time.Hour
+	for range 3 {
+		started := time.Now()
+		repositories, err := useCase.Repositories(context.Background(), "id-workspace")
+		fastest = min(fastest, time.Since(started))
+
+		require.NoError(t, err)
+		require.Len(t, repositories, 2)
+		assert.Equal(t, "area-010/folder-005", repositories[0].Place)
+	}
+
+	t.Logf("fastest search of 10,000 folders: %s", fastest)
+	assert.Less(t, fastest, time.Second, "10,000 folders must be searched within 1 s")
 }
