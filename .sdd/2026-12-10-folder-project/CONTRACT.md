@@ -121,3 +121,60 @@ No orphan matches an Out of Scope item (no cross-repository merge, no moving of 
 - Needs James: BR-5 (accept the documented `cajex/` namespace exception and amend the PRD, or stop reclaiming taken-over branches)
 
 Acceptance scenarios alone: 59/59 conform (AC-09.x through unit tests, as ARCH §7 states).
+
+---
+
+# Round 2
+
+Implementation: branch `cajex/folder-imple`, HEAD `963fafe` (code identical to `af86869`; docs-only after `dd44036` / `9f12633`). Reviewed by a different model from the author, over `git diff ed44e1a..HEAD`.
+Oracle: PRD now has 60 Acceptance scenarios (one new: "Clean-up never reclaims a taken-over branch, even under the Cajex branch prefix"), 6 Business Rules, 2 NFR, 3 Edge Cases = **71 clauses**.
+
+Method and ceiling as in Round 1 (static audit, oracle written from the PRD text before reading code or tests; Jev not run for the same privacy reason). Corroboration run: `go build ./...`, `go vet ./...`, `go test ./internal/... ./cmd/...` (all ok), `golangci-lint run` (0 issues), and the two acceptance tests mapped to the clauses below (`TestFolderProject_OnlyStartedBranchesAreDeleted`, `TestFolderProject_ReviewFollowUps`: ok). No verdict rests on pass/fail.
+
+## Re-verified clauses
+
+| ID | Clause | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Jev | Status | Route |
+|----|--------|------------------------|------|------|------------|------------|-----|--------|-------|
+| AC-07.5 (new) | Clean-up never reclaims a taken-over branch, even under the Cajex branch prefix: user's own `cajex/spike` taken over, worktree removed by the Developer, work already on the Default Branch; Clean-up runs; `cajex/spike` still exists | the branch survives a later Clean-up round after its record is gone | `worktree/garbage_collection_usecase.go` (no `DeleteBranch`, no prefix listing; it only visits repositories of recorded worktrees); `worktree/usecase.go:359` delete gated by `OwnsBranch()`; `BranchesWithPrefix` removed from proxy, interface and mock | `folder_project_test.go:822-838`: branch made with `git branch cajex/spike`, worktree cut on it (asserts `taken_over`), removed through `RemoveWorktree` (record gone), asserts `main` and `cajex/spike` tips are equal (so the Given "work already on the Default Branch" holds), Clean-up interval 200 ms via `CAJEX_WORKTREE_GC_INTERVAL` (the same variable the other Clean-up tests rely on), sleeps 1.5 s (about 7 rounds), asserts the branch exists. It would fail on the Round 1 code (the old second step deleted exactly this branch). Unit twin: `garbage_collection_usecase_test.go:257-290` (no `DeleteBranch` call, no `List` of Projects) | asserts-oracle | produces-oracle | not run | ✅ conforms | accept |
+| BR-5 | Deletion: only a Started Branch is ever deleted (worktree removal, Worktree Clean-up). A Taken-over Branch is never deleted | taken-over branch survives every removal path, now and later | every `DeleteBranch` call site: `usecase.go:213` (rollback, gated by `OwnsBranch`), `usecase.go:359` (gated); Clean-up has none | AC-07.2/.3/.5 | asserts-oracle (the "later round" is now pinned by AC-07.5) | produces-oracle | not run | ✅ conforms | accept |
+| BR-1 | Project Folder: any existing folder, kept as chosen; unique; none contains another (after following links) | as US-01/02; a Project made before the rule that nests another is flagged and resolves to the inner | `project/usecase.go:47-95` (Register refuses same / inside / holds); `place_usecase.go:124-148` (innermost wins), `:150-165` (`ReportNestedProjects` logs each outer/inner pair; called once at start, `cmd/cajex/daemon.go:246`) | `usecase_test.go` `TestProjectUseCase_ReportNestedProjects` (one warning for the nested pair, none for `shop-v2`), `place_usecase_test.go:356-374` (innermost whatever the listing order) | asserts-oracle | produces-oracle | not run | ✅ conforms (legacy nesting is tolerated by design, logged, and resolved to the inner Project) | accept |
+| NFR-1 | Performance: repositories of a folder with 10,000 folders in <= 1 s; screens show the last known list while a search runs | search <= 1 s | `git/repository_proxy.go` WalkDir; `ListAgents` now does one search for the whole team (`orchestrator/usecase.go:249-274`, `RepositoryPlaces` `place_usecase.go:98-120`); `Locate` searches once per call (spawn path and CLI create only) | none: no test or benchmark pins the target | no-test | produces-oracle | not run | 🟡 partial | accept (note) |
+| BR-3 | Place: inside the Project Folder after links; must belong to a repository to cut a worktree | a place the Project does not list (hidden, dependency, nested repository, linked worktree) is refused | `place_usecase.go:73-93` (`Locate` accepts only a top folder `Repositories` lists) | `folder_project_test.go` ReviewFollowUps "A repository the Project does not list cannot be a place to cut from" (asserts the refusal text and that the nested repository got no worktree); `place_usecase_test.go` | asserts-oracle | produces-oracle | not run | ✅ conforms (Round 1 note about a broader `Locate` is closed) | accept |
+
+## Other clauses the Round 2 diff touches (re-read, unchanged verdict)
+
+| ID | What changed | Result |
+|----|--------------|--------|
+| AC-04.1, AC-04.3, AC-04.5, AC-04.6, AC-04.10 | `Locate` now always runs the search (`place_usecase.go:73-93`); the order of refusals is kept: no repository in the Project, then place not in a repository | ✅ conforms; the oracle texts still come out (`ErrProjectHasNoRepository`, `ErrPlaceNotInRepository`) |
+| AC-05.7 | Made-up branch computed only when no branch is named (`worktree/usecase.go:124-131`) | ✅ conforms; ReviewFollowUps "An owner name that makes no branch is fine when the branch is named" covers the other side |
+| AC-06.x, AC-07.4 | Empty folders above a removed worktree go up to the Worktree Home (`home_domain.go` `FoldersAbove`, `git/worktree_proxy.go:217-224`); an empty folder is free for a new worktree (`:204-215`) | ✅ conforms; acceptance "A worktree can be cut where a removed worktree left an empty folder" asserts both |
+| AC-08.2 | Team list gets each outside agent's repository from one `RepositoryPlaces` call (`orchestrator/usecase.go:249-274`) | ✅ conforms; `usecase_test.go:854-876` (success, empty, failing search) |
+| AC-10.2, AC-10.5 | Adoption is by containment, also at every Project registration (`worktree/usecase.go:258-290`, `cmd/cajex/daemon.go:217`) | ✅ conforms; acceptance "A Project registered again adopts the worktrees it holds" |
+| AC-01.x / AC-02.x | Project name must be a usable folder name (`project/domain.go:44-56`) | ✅ conforms; no scenario is against it (see REVIEW-REPORT N10 for the missing PRD line) |
+| AC-07.1, AC-07.2, AC-10.3 | Clean-up visits only repositories with a recorded worktree | ✅ conforms |
+
+## Orphans (Round 2)
+
+| Code | Description | Verdict |
+|------|-------------|---------|
+| `worktree/home_domain.go` `Folder()` | removed in this round | closed |
+| `project/domain.go:44-56` project name rule (no `/`, `\`, `.`, `..`) | refusal "project name must be usable as a folder name" | not in a PRD scenario or business rule (UL-MAP and ARCH describe it); matches no Out of Scope item; add a PRD line (REVIEW-REPORT N10) |
+| `ProjectUseCase.ReportNestedProjects`, `IProjectRegisterListener`, `RepositoryPlaces` | support BR-1 legacy handling, AC-10.2, AC-08.2 | ARCH-mapped; fine |
+| Round 1 orphans (`repos` action, `ContainingProject`, shell refusals) | unchanged | as Round 1 |
+
+No orphan matches an Out of Scope item.
+
+## Summary (Round 2, final)
+
+- Conforms: 70/71 clauses ✅ (99%)
+- Violations: none (BR-5 closed)
+- Mis-asserted: none
+- Partial: NFR-1 🟡 (the target holds when measured, no test pins it)
+- Gaps: none
+- Unclear: none
+- Orphans: 1 open (project name rule missing from the PRD), none against Out of Scope
+- Jev: not run (external service; project code is private)
+- Needs James: none (the BR-5 decision was taken: no reclaim)
+- Measured, not asserted: 10,100 folders under a Project Folder with 3 repositories, `cajex project repos` through a real Daemon, 0.15 to 0.21 s end to end (scratch copy, removed).
+
+Acceptance scenarios alone: 60/60 conform (AC-09.x through unit tests, as ARCH §7 states).

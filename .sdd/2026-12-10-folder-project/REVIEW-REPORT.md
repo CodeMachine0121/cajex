@@ -84,3 +84,69 @@ None.
 N1: accept the `cajex/` namespace exception (amend PRD §4) or stop the unowned-branch reclaim for taken-over names.
 
 Next: fix the Nits in the author's session (owner wants zero tech debt), commit, then a round 2 over the new diff only; or `/pr-prep` once N1 is decided.
+
+---
+
+## Round 2 — FAIL
+
+- Reviewed: `ed44e1a..963fafe` (code identical to `af86869`; code commits `dd44036`, `9f12633`), working tree clean
+- Reviewer: independent session, model Sonnet 5.5 (not the author's model)
+- Rules: `.sdd/REVIEW.md`. Sensitive paths touched again: `internal/worktree/**`, `internal/orchestrator/**`, `internal/infrastructure/git/**`, `cmd/cajex/daemon.go`.
+- Process note: as in Round 1, the caller asked for `/contract` and `/review` in one session, so PRD.md, AC-REPORT.md and CONTRACT.md were read first. Findings were re-derived from the code.
+
+### Verdict
+
+**FAIL.** No Important finding. One Nit (N10) is open, and the contract is not all conform: NFR-1 is still partial (no test pins the 1 s target; measured 0.15 to 0.21 s for about 10,100 folders through a real Daemon, so the target holds). All of N1 to N9 and P1 are fixed.
+
+### Ceiling
+
+Ran: `go build ./...`, `go vet ./...`, `go test ./internal/... ./cmd/...` (ok), `golangci-lint run` (0 issues), the acceptance tests `TestFolderProject_OnlyStartedBranchesAreDeleted` and `TestFolderProject_ReviewFollowUps` (ok), and a one-off timing of `cajex project repos` against a scratch Project (removed). Not run: `sec_scan.py` (it writes `SECURITY-SCAN.json`), `gosec`, `govulncheck` (CI runs it); no dependency manifest changed, so no dependency candidates exist. No outside-diff candidates were looked at.
+
+### Round 1 findings, one by one
+
+| # | Result | Evidence |
+|---|---|---|
+| N1 | Fixed | Clean-up has no `DeleteBranch` and no prefix listing (`worktree/garbage_collection_usecase.go`, whole file); `BranchesWithPrefix` is gone from the proxy, interface and mock; the two remaining delete sites are gated by `OwnsBranch()` (`worktree/usecase.go:213`, `:359`). Acceptance `folder_project_test.go:822-838` asserts the branch survives about seven rounds after its record is gone. No stale text: `grep` finds no `reclaim` / `ReclaimedBranchCount` / "namespace" claim left outside history notes (`docs/progress.md:54,141` describe #27 as it was; `:115-116` records the removal). |
+| N2 | Fixed | `FolderIsTaken` treats an empty folder as free (`git/worktree_proxy.go:204-215`, used at `worktree/usecase.go:193`); `removeLocked` sweeps the empty folders above the checkout (`usecase.go:357`) with `FoldersAbove` (`home_domain.go`, only folders strictly between the checkout and the home) and `RemoveEmptyFolders` (`worktree_proxy.go:217-224`, `os.Remove`, stops at the first failure). Acceptance "A worktree can be cut where a removed worktree left an empty folder" asserts both halves. |
+| N3 | Fixed | `worktree/usecase.go:124-131` computes the made-up branch only when none is named; acceptance with owner `小明` and branch `fix-1`. |
+| N4 | Fixed | `place_usecase.go:73-93`: a place must be in a repository `Repositories` lists; acceptance refuses `backend/vendor/lib` and checks no worktree was cut. |
+| N5 | Fixed | `orchestrator/usecase.go:249-274` collects the outside agents and makes one `RepositoryPlaces` call (`place_usecase.go:98-120`, one search); a failing search is logged and shows no repository. |
+| N6 | Fixed | `project/domain.go:44-56` refuses `/`, `\`, `.`, `..` with `ErrProjectNameNotAFolderName`; acceptance "../x". Applies to the default name too (a folder named `/` is refused). |
+| N7 | Fixed | `worktree/usecase.go:258-290`: records whose Project is not registered are adopted through `ContainingProject` + `Locate`, at start (`cmd/cajex/daemon.go:246-247`) and on every Register (`project/usecase.go:44-92` tells `IProjectRegisterListener` after the lock is released; wired at `daemon.go:217`). Records are read before the Projects, so a record made for a Project registered meanwhile is never taken as unowned. Acceptance "A Project registered again adopts the worktrees it holds". |
+| N8 | Fixed | Innermost wins (`place_usecase.go:124-148`, tested in both listing orders); `ReportNestedProjects` logs each outer/inner pair at start (`:150-165`, `daemon.go:246`). |
+| N9 | Fixed | `Folder()` is gone (`grep "Folder()" internal/worktree` finds nothing). |
+| P1 | Closed (claim verified) | Every git call, `AddWorktree` included, goes through `captureWithEnvironment`, which sets `LC_ALL=C` after the inherited environment (`git/worktree_proxy.go:51`, comment on `:50`); `AddWorktree` calls `p.capture` (`:192`). `LC_ALL=C` makes gettext ignore `LANGUAGE`, so the English match holds. |
+
+### Pass A and Pass B over the round-2 diff
+
+Checked and found sound:
+
+- **Empty-folder sweep.** `FoldersAbove` returns nothing for a path not under `home + separator` (legacy `.worktrees/`, a record from an older home, `/trees-old`), and stops at the home; `os.Remove` refuses a non-empty folder, so nothing with content is ever deleted and nothing above the home is touched. Each sweep runs under the repository lock, the same one `Create` takes (keyed by git's top folder), so same-repository Create/Remove are serialised. A symlink inside the owner-only Worktree Home would be unlinked, not followed: it needs the owner to plant it, so no finding.
+- **Sibling-repository race (dismissed, not a finding).** Two repositories under one non-repository folder (`services/api`, `services/web`) share `<home>/<project>/services`. A Remove in `api` could unlink that folder in the microseconds between git creating `services` and `services/web` during a Create in `web` (different locks). The result would be a failed spawn that works on retry, with nothing lost; I could not build a realistic failing scenario, so it is not reported.
+- **AdoptLegacy at Register.** It only updates `project_id` and `repository_place` of records whose Project is not registered; a record of a registered Project is never moved (`usecase.go:267-269`), so one Project cannot take another's record. The new owner is the innermost Project holding the repository, and `Locate` is bounded by that Project. Listeners run after the lock is released, so the call back into the use case cannot deadlock. Cost: each orphan record whose repository some Project holds costs one search per Register; records no Project holds stop at `ContainingProject`.
+- **Locate restriction.** Only a top folder the Project lists is accepted; refusal order unchanged (no repository, then not in a repository). A linked legacy worktree or a vendor repository is refused, as N4 asked.
+- **Removal of the reclaim.** No stale reference in code, UL-MAP (`Worktree Clean-up`, `Taken-over Branch`, `Branch` rows), ARCH §4/§8, `docs/tech-stack.md:94`, `docs/progress.md:115-116`, DTO (`GarbageCollectionDto` has only `ForgottenCount`; its one consumer, the job, uses nothing else), proto, CLI usage. The job's mock and `IWorktreeGarbageCollector` still compile.
+- **Rules.** Listener `IProjectRegisterListener` / `ProjectRegistered` follows naming.md ("被通知一件已發生的事" gets `Listener`) and matches the open and unregister listeners; its mock embeds `mock.Mock` and only calls `m.Called`; the new proxy mocks do the same. No static function or `FromXxx`; `ReportNestedProjects` and `RepositoryPlaces` are methods of the use case; no SQL (`UpdateProject` unchanged). `registerRecord` is a private method with one caller, kept to scope the lock (the architecture file's lock exception).
+- **Security.** Owner-only home untouched; no new input path to git (all argv); Agent reach unchanged (`RepositoryPlaces` takes the token's Project id); no secret or new dependency.
+
+### Findings
+
+| # | Grade | Site | Scenario |
+|---|---|---|---|
+| N10 | Nit | `.sdd/UL-MAP.md:24`; `.sdd/2026-12-10-folder-project/PRD.md` (no line) | UL-MAP's **Display Name** row says a name "may not hold `/` or `\\`". In a Markdown table cell a code span shows both backslashes, so the reader sees a two-character `\\` while the code (`project/domain.go:53`, `strings.ContainsAny(name, "/\\")`) refuses a single `\`. Round 1 also asked for the name rule (and the place rule) to be added to the PRD; the place rule is covered by the existing scenario "this place is not in a repository; name one", but the PRD still has no scenario or business rule for the name, so a behaviour that refuses input is documented only in UL-MAP and ARCH. Fix: write the row as "`/`, a backslash, `.` or `..`", and add a PRD scenario ("A Project name must be usable as a folder name") or a line in §4. |
+
+Pre-existing: none open (P1 closed above).
+
+### Spec gaps to add to PRD
+
+- A Project name must be usable as one folder name (N10).
+
+### Dismissals
+
+None by a human. The sibling-repository race above was dropped by the reviewer as unbacked, not dismissed.
+
+### Needs James
+
+Nothing. The BR-5 decision (no reclaim) is implemented and pinned.
+
+Next: fix N10 (two doc lines) and decide whether a regression test for the 1 s target is wanted (NFR-1 stays partial without one; if the owner accepts the measured result as evidence, record that in the PRD's NFR), then a short round 3 over the doc diff only.
