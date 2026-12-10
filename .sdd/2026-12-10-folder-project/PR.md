@@ -40,24 +40,28 @@ commit (no squash), and `CLAUDE.md` / `.sdd/PLAYBOOK.md` say so.
 | Protocol (`proto/cajex`) | Additive fields and `ListProjectRepositories` | +46 / −4 |
 | Terminal UI (`tui`) | Repository in tile titles; Worktree Picker and Terminal places grouped by repository | +565 / −112 |
 | Acceptance tests (`test/acceptance`) | Every PRD scenario end to end | +1,157 / −65 |
-| Docs (`docs`, `README.md`, `CLAUDE.md`) | Tech-stack amendments, progress, README; ship without squash | +47 / −16 |
+| Docs (`docs`, `README.md`, `CLAUDE.md`) | Tech-stack amendments, progress, README, MVP plan; ship without squash | +47 / −16 |
 
 ## Testing
 
-Run now on `b38165a`:
+Run now on `98caf9b` (the last code change; only this file follows it):
 
 - `go build ./... && go vet ./...`: ok
 - `golangci-lint run`: 0 issues
-- `go test ./...`: 34 packages ok, 0 failed
-- `go test -race ./...`: ok
-- `go test -tags acceptance -count=1 ./test/acceptance/...`: 119 tests passed, 0 failed, 0 skipped (257.8 s)
+- `go test -count=1 ./...`: 34 packages ok, 0 failed
+- `go test -race -count=1 ./...`: 34 packages ok, 0 failed
+- `go test -tags acceptance -count=1 ./test/acceptance/...`: 119 tests and 665 subtests passed, 0 failed, 0 skipped
+  (255.9 s)
 - Spec conformance: 73/73 clauses conform (61 scenarios including the name Outline, 7 business rules, 2
   non-functional, 3 edge cases); 55/55 acceptance scenarios pass, US-09's six screen scenarios by `tui/window` unit
   tests
 - Repository search benchmark: about 0.17–0.20 s per search of 10,000 folders (target ≤ 1 s, not gating)
-- Independent review: 3 rounds by a Sonnet sub-session (author on Opus); Important 0; Nits N1–N10 and pre-existing P1
-  all fixed; round 3 PASS on `215effc`. Commits after it touch `.sdd/` (reports) and `CLAUDE.md` /
-  `.sdd/PLAYBOOK.md` (shipping rule) only.
+- Independent review: 4 rounds by a Sonnet sub-session (author on Opus); Important 0; Nits N1–N14 and pre-existing P1
+  fixed. Round 3 passed the feature on `215effc`; round 4 reviewed the commits after it: a pre-existing race-mode
+  flake in `internal/agent` that CI found on the first push (`TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs`:
+  the exit record is written before the ended output is kept; the test now waits for both, `-race -count=200` ok),
+  the shipping rule without squash in `CLAUDE.md`, `.sdd/PLAYBOOK.md`, `.sdd/PROJECT.md`, `docs/progress.md` and
+  `docs/mvp-plan.md`, and this description.
 
 ## How to revert
 
