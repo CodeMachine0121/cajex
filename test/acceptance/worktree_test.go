@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 )
@@ -111,34 +113,42 @@ func wtCLIEnv(d *Daemon) []string { return []string{"CAJEX_HOME=" + d.Home} }
 
 func wtExcludePath(repo string) string { return filepath.Join(repo, ".git", "info", "exclude") }
 
-func wtCountLine(content, line string) int {
-	count := 0
-	for _, l := range strings.Split(content, "\n") {
-		if strings.TrimSpace(l) == line {
-			count++
-		}
-	}
-	return count
+// wtRegister registers the folder as a Project of the daemon.
+func wtRegister(t *testing.T, d *Daemon, folder string) {
+	t.Helper()
+	_, err := NewClient(d, projectv1connect.NewProjectServiceClient).RegisterProject(context.Background(),
+		connect.NewRequest(&projectv1.RegisterProjectRequest{Path: folder}))
+	require.NoError(t, err)
 }
 
-// wtStart starts an in-memory daemon with a fresh repository.
+// wtKeptAt is where the daemon keeps a worktree of the repository registered as its own Project, on the branch: the
+// Worktree Home under the Cajex Home, then the Project (named after the repository's folder), then the branch.
+func wtKeptAt(t *testing.T, d *Daemon, repo, branch string) string {
+	t.Helper()
+	return filepath.Join(wtResolve(t, d.Home), "worktrees", filepath.Base(repo), branch)
+}
+
+// wtStart starts an in-memory daemon with a fresh repository registered as a Project: worktrees are cut from the
+// repositories of a Project.
 func wtStart(t *testing.T, opts ...DaemonOption) (*Daemon, worktreev1connect.WorktreeServiceClient, string) {
 	t.Helper()
 	d := StartDaemon(t, opts...)
-	return d, wtClient(d), NewGitRepo(t)
+	repo := NewGitRepo(t)
+	wtRegister(t, d, repo)
+	return d, wtClient(d), repo
 }
 
 // ---- US-01 ----
 
 func TestWorktree_US01_Create(t *testing.T) {
 	t.Run("A Worktree is created from the current branch", func(t *testing.T) {
-		_, c, repo := wtStart(t)
+		d, c, repo := wtStart(t)
 		started := time.Now()
 		w := wtCreate(t, c, repo, "Coder 1", "")
 		elapsed := time.Since(started)
 
 		assert.Regexp(t, worktreeIDPattern, w.WorktreeId)
-		assert.Equal(t, filepath.Join(wtResolve(t, repo), ".worktrees", w.WorktreeId), w.CheckoutPath)
+		assert.Equal(t, wtKeptAt(t, d, repo, "cajex/coder-1"), w.CheckoutPath)
 		assert.Equal(t, "cajex/coder-1", w.Branch)
 		assert.Equal(t, "main", w.BaseBranch)
 		assert.Less(t, elapsed, time.Second)
@@ -185,8 +195,15 @@ func TestWorktree_US01_Create(t *testing.T) {
 		d := StartDaemon(t)
 		c := wtClient(d)
 		plain := NewTempHome(t)
+		wtRegister(t, d, plain)
 		err := wtTryCreate(c, plain, "api", "")
-		wtRequireRefusal(t, err, connect.CodeInvalidArgument, "not a git repository")
+		wtRequireRefusal(t, err, connect.CodeFailedPrecondition, "this Project has no repository")
+	})
+
+	t.Run("A folder in no Project is refused", func(t *testing.T) {
+		d := StartDaemon(t)
+		err := wtTryCreate(wtClient(d), NewGitRepo(t), "api", "")
+		wtRequireRefusal(t, err, connect.CodeFailedPrecondition, "folder is not inside a Project")
 	})
 
 	t.Run("An unknown Base Branch is refused", func(t *testing.T) {
@@ -220,11 +237,12 @@ func TestWorktree_US01_Create(t *testing.T) {
 	})
 
 	t.Run("A folder inside the repository stands for the repository", func(t *testing.T) {
-		_, c, repo := wtStart(t)
+		d, c, repo := wtStart(t)
 		sub := filepath.Join(repo, "src")
 		require.NoError(t, os.MkdirAll(sub, 0o755))
 		w := wtCreate(t, c, sub, "api", "")
-		assert.Equal(t, filepath.Join(wtResolve(t, repo), ".worktrees", w.WorktreeId), w.CheckoutPath)
+		assert.Equal(t, wtKeptAt(t, d, repo, "cajex/api"), w.CheckoutPath)
+		assert.Equal(t, wtResolve(t, repo), w.RepositoryPath)
 	})
 }
 
@@ -238,55 +256,28 @@ func dirHasEntries(t *testing.T, dir string) bool {
 // ---- US-02 ----
 
 func TestWorktree_US02_IgnoreLine(t *testing.T) {
-	t.Run("The ignore line is added on create", func(t *testing.T) {
-		_, c, repo := wtStart(t)
-		before, _ := os.ReadFile(wtExcludePath(repo))
-		require.Zero(t, wtCountLine(string(before), ".worktrees/"))
-
-		wtCreate(t, c, repo, "api", "")
-
-		content, err := os.ReadFile(wtExcludePath(repo))
-		require.NoError(t, err)
-		assert.Equal(t, 1, wtCountLine(string(content), ".worktrees/"))
-		assert.Empty(t, wtGit(t, repo, "status", "--porcelain"))
-	})
-
-	t.Run("The ignore line is never duplicated", func(t *testing.T) {
+	// Worktrees are kept under the Worktree Home now: nothing is ever written to the repository's private ignore list.
+	t.Run("The private ignore list is left untouched on create", func(t *testing.T) {
 		_, c, repo := wtStart(t)
 		require.NoError(t, os.MkdirAll(filepath.Dir(wtExcludePath(repo)), 0o755))
-		require.NoError(t, os.WriteFile(wtExcludePath(repo), []byte(".worktrees/\n"), 0o644))
+		require.NoError(t, os.WriteFile(wtExcludePath(repo), []byte("*.log"), 0o644))
 
 		wtCreate(t, c, repo, "a", "")
 		wtCreate(t, c, repo, "b", "")
 
 		content, err := os.ReadFile(wtExcludePath(repo))
 		require.NoError(t, err)
-		assert.Equal(t, 1, wtCountLine(string(content), ".worktrees/"))
+		assert.Equal(t, "*.log", string(content))
+		assert.Empty(t, wtGit(t, repo, "status", "--porcelain"))
 	})
 
-	t.Run("Other ignore lines are kept", func(t *testing.T) {
-		_, c, repo := wtStart(t)
-		require.NoError(t, os.MkdirAll(filepath.Dir(wtExcludePath(repo)), 0o755))
-		require.NoError(t, os.WriteFile(wtExcludePath(repo), []byte("*.log"), 0o644))
-
-		wtCreate(t, c, repo, "api", "")
-
-		content, err := os.ReadFile(wtExcludePath(repo))
-		require.NoError(t, err)
-		assert.Equal(t, 1, wtCountLine(string(content), "*.log"))
-		assert.Equal(t, 1, wtCountLine(string(content), ".worktrees/"))
-		assert.NotContains(t, string(content), "*.log.worktrees/")
-	})
-
-	t.Run("A missing private ignore list is created", func(t *testing.T) {
+	t.Run("A missing private ignore list stays missing", func(t *testing.T) {
 		_, c, repo := wtStart(t)
 		require.NoError(t, os.RemoveAll(wtExcludePath(repo)))
 
 		wtCreate(t, c, repo, "api", "")
 
-		content, err := os.ReadFile(wtExcludePath(repo))
-		require.NoError(t, err)
-		assert.Equal(t, 1, wtCountLine(string(content), ".worktrees/"))
+		assert.False(t, wtExists(wtExcludePath(repo)))
 	})
 }
 
@@ -320,8 +311,8 @@ func TestWorktree_US03_List(t *testing.T) {
 
 	t.Run("Only the named repository's Worktrees are listed", func(t *testing.T) {
 		d, c, r1 := wtStart(t)
-		_ = d
 		r2 := NewGitRepo(t)
+		wtRegister(t, d, r2)
 		wtCreate(t, c, r1, "a", "")
 		wtCreate(t, c, r2, "b", "")
 
@@ -456,6 +447,7 @@ func TestWorktree_US06_Remembered(t *testing.T) {
 		home := NewTempHome(t)
 		repo := NewGitRepo(t)
 		first := StartDaemon(t, WithHome(home), WithFileDatabase())
+		wtRegister(t, first, repo)
 		w := wtCreate(t, wtClient(first), repo, "api", "")
 		require.Equal(t, 0, first.Stop(t))
 
@@ -470,6 +462,7 @@ func TestWorktree_US06_Remembered(t *testing.T) {
 		home := NewTempHome(t)
 		repo := NewGitRepo(t)
 		first := StartDaemon(t, WithHome(home))
+		wtRegister(t, first, repo)
 		wtCreate(t, wtClient(first), repo, "api", "")
 		require.Equal(t, 0, first.Stop(t))
 

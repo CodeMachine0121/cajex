@@ -161,7 +161,7 @@ func TestProject_Register(t *testing.T) {
 		assert.Len(t, listProjects(t, c), 1)
 	})
 
-	t.Run("Registering a folder inside a repository registers the repository's top folder", func(t *testing.T) {
+	t.Run("Registering a folder inside a repository keeps the folder as chosen", func(t *testing.T) {
 		_, c := startProjectDaemon(t)
 		repo := newNamedRepo(t, "shop")
 		inner := filepath.Join(repo, "src", "api")
@@ -169,18 +169,19 @@ func TestProject_Register(t *testing.T) {
 
 		p := mustRegister(t, c, inner, nil)
 
-		assert.Equal(t, "shop", p.GetName())
-		assert.Equal(t, repo, p.GetRootPath())
+		assert.Equal(t, "api", p.GetName())
+		assert.Equal(t, inner, p.GetRootPath())
 	})
 
-	t.Run("A plain folder cannot be registered", func(t *testing.T) {
+	t.Run("A plain folder can be registered", func(t *testing.T) {
 		_, c := startProjectDaemon(t)
-		plain := NewTempHome(t)
+		plain := realPath(t, NewTempHome(t))
 
-		_, err := registerProject(t, c, plain, nil)
+		p, err := registerProject(t, c, plain, nil)
 
-		requireRefusal(t, err, connect.CodeInvalidArgument, "is not a repository")
-		assert.Empty(t, listProjects(t, c))
+		require.NoError(t, err)
+		assert.Equal(t, plain, p.GetRootPath())
+		assert.Empty(t, p.GetCurrentBranch(), "a folder in no repository shows no branch")
 	})
 
 	t.Run("A folder that does not exist cannot be registered", func(t *testing.T) {
@@ -189,7 +190,7 @@ func TestProject_Register(t *testing.T) {
 
 		_, err := registerProject(t, c, missing, nil)
 
-		requireRefusal(t, err, connect.CodeInvalidArgument, "is not a repository")
+		requireRefusal(t, err, connect.CodeInvalidArgument, "folder does not exist")
 	})
 
 	t.Run("A folder is required to register", func(t *testing.T) {
@@ -204,7 +205,7 @@ func TestProject_Register(t *testing.T) {
 // ---- US-02 ----
 
 func TestProject_Uniqueness(t *testing.T) {
-	t.Run("A repository already registered is refused from a folder inside it", func(t *testing.T) {
+	t.Run("A folder inside a registered Project is refused", func(t *testing.T) {
 		_, c := startProjectDaemon(t)
 		repo := newNamedRepo(t, "shop")
 		inner := filepath.Join(repo, "src")
@@ -213,7 +214,7 @@ func TestProject_Uniqueness(t *testing.T) {
 
 		_, err := registerProject(t, c, inner, nil)
 
-		requireRefusal(t, err, connect.CodeAlreadyExists, "already registered")
+		requireRefusal(t, err, connect.CodeAlreadyExists, "folder lies inside the Project shop")
 		assert.Len(t, listProjects(t, c), 1)
 	})
 
@@ -393,7 +394,7 @@ func TestProject_OpenClose(t *testing.T) {
 		requireRefusal(t, err, connect.CodeNotFound, "project not found")
 	})
 
-	t.Run("A Project whose repository is gone cannot be opened", func(t *testing.T) {
+	t.Run("A Project whose folder is gone cannot be opened", func(t *testing.T) {
 		_, c := startProjectDaemon(t)
 		repo := newNamedRepo(t, "shop")
 		registered := mustRegister(t, c, repo, nil)
@@ -401,7 +402,7 @@ func TestProject_OpenClose(t *testing.T) {
 
 		_, err := openProject(c, "shop")
 
-		requireRefusal(t, err, connect.CodeFailedPrecondition, "repository is missing")
+		requireRefusal(t, err, connect.CodeFailedPrecondition, "the Project's folder is missing")
 		assert.False(t, getProject(t, c, registered.GetProjectId()).GetOpen())
 	})
 
@@ -547,9 +548,9 @@ func TestProject_CommandLine(t *testing.T) {
 		res := runCLIIn(t, inner, cliEnv(d), "project", "add", ".")
 
 		assert.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
-		p := findByName(listProjects(t, c), "shop")
+		p := findByName(listProjects(t, c), "src")
 		require.NotNil(t, p)
-		assert.Equal(t, repo, p.GetRootPath())
+		assert.Equal(t, inner, p.GetRootPath())
 	})
 
 	t.Run("The command line lists Projects with their open state", func(t *testing.T) {
