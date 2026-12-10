@@ -218,6 +218,8 @@ func TestShellUseCase_Close(t *testing.T) {
 	ctx := context.Background()
 	t.Run("Success: a running shell is hung up without a kill", func(t *testing.T) {
 		f := newShellFixture()
+		// A shell that ends on the hang-up is never killed however slowly it is noticed: the grace period must not race.
+		f.useCase.closeGracePeriod = 30 * time.Second
 		shellProcess := newScriptedShell(true)
 		f.startsShell("/w/alpha", shellProcess)
 		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
