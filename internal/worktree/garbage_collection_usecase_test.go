@@ -215,7 +215,7 @@ func TestWorktreeUseCase_CollectGarbage(t *testing.T) {
 			// No branch is left behind unless a case says so.
 			proxy.On("BranchesWithPrefix", mock.Anything, mock.Anything, "cajex/").Return([]string{}, nil).Maybe()
 
-			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), testHome).CollectGarbage(context.Background())
+			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), new(MockProjectReader), testHome).CollectGarbage(context.Background())
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -373,7 +373,7 @@ func TestWorktreeUseCase_CollectGarbage_ReclaimsLeftBranches(t *testing.T) {
 			projects.On("Repositories", mock.Anything, "p1").Return([]project.ProjectRepositoryDto{{Place: "b", Folder: "/b"}}, nil).Maybe()
 			tt.setup(repository, proxy)
 
-			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, new(MockProjectReader), testHome).CollectGarbage(context.Background())
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -394,7 +394,7 @@ func TestWorktreeUseCase_CollectGarbage_ReclaimsLeftBranches(t *testing.T) {
 		repository.On("ListAll", mock.Anything).Return([]Worktree{}, nil)
 		projects.On("List", mock.Anything).Return(nil, errBoom)
 
-		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, new(MockProjectReader), testHome).CollectGarbage(context.Background())
 
 		assert.ErrorIs(t, err, errBoom)
 		proxy.AssertNotCalled(t, "DeleteBranch", mock.Anything, mock.Anything, mock.Anything)
@@ -418,7 +418,7 @@ func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
 		repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 		proxy.On("BranchesWithPrefix", mock.Anything, "/w/backend", "cajex/").Return([]string{}, nil)
 
-		result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+		result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, new(MockProjectReader), testHome).CollectGarbage(context.Background())
 
 		assert.NoError(t, err)
 		assert.Equal(t, 1, result.ForgottenCount)
@@ -439,7 +439,7 @@ func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
 		repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 		proxy.On("BranchesWithPrefix", mock.Anything, "/w/backend", "cajex/").Return([]string{"cajex/mine"}, nil)
 
-		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+		_, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, new(MockProjectReader), testHome).CollectGarbage(context.Background())
 
 		assert.NoError(t, err)
 		proxy.AssertNotCalled(t, "DeleteBranch", mock.Anything, mock.Anything, mock.Anything)
@@ -450,7 +450,7 @@ func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
 		projects.On("List", mock.Anything).Return([]project.ProjectDto{{ProjectID: "p1", RootPath: "/gone"}}, nil)
 		projects.On("Repositories", mock.Anything, "p1").Return(nil, errBoom)
 
-		result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, testHome).CollectGarbage(context.Background())
+		result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, new(MockProjectReader), testHome).CollectGarbage(context.Background())
 
 		assert.NoError(t, err)
 		assert.Zero(t, result.ForgottenCount)

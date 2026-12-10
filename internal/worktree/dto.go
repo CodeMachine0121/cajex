@@ -12,6 +12,15 @@ type CreateWorktreeDto struct {
 	BaseBranch      string
 }
 
+// CreateAtPlaceDto is what the Developer gives to cut a worktree at a folder inside a Project. Branch and BaseBranch
+// may be empty, as for CreateWorktreeDto.
+type CreateAtPlaceDto struct {
+	Folder     string
+	OwnerName  string
+	Branch     string
+	BaseBranch string
+}
+
 // RemoveWorktreeDto is what a caller gives to remove a worktree. Force discards unsaved edits.
 type RemoveWorktreeDto struct {
 	WorktreeID string

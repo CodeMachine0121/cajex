@@ -2,16 +2,13 @@ package worktree
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"path/filepath"
 
 	"connectrpc.com/connect"
 
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
-	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
 
@@ -69,40 +66,19 @@ type Deps struct {
 
 // Handler serves the Connect-RPC worktree service.
 type Handler struct {
-	useCase  *WorktreeUseCase
-	projects IProjectReader
+	useCase *WorktreeUseCase
 }
 
-// NewHandler creates the handler around its use case and the Projects it finds places in.
-func NewHandler(useCase *WorktreeUseCase, projects IProjectReader) *Handler {
-	return &Handler{useCase: useCase, projects: projects}
+// NewHandler creates the handler around its use case.
+func NewHandler(useCase *WorktreeUseCase) *Handler {
+	return &Handler{useCase: useCase}
 }
 
 // CreateWorktree cuts a new worktree of the Project Repository that holds the folder asked for.
 func (h *Handler) CreateWorktree(ctx context.Context, request *connect.Request[worktreev1.CreateWorktreeRequest]) (*connect.Response[worktreev1.CreateWorktreeResponse], error) {
-	folder := request.Msg.GetRepositoryPath()
-	if !filepath.IsAbs(folder) {
-		return nil, ErrRepositoryPathNotAbsolute
-	}
-	owner, err := h.projects.ContainingProject(ctx, folder)
-	if errors.Is(err, project.ErrProjectNotFound) {
-		return nil, ErrNotInProject
-	}
-	if err != nil {
-		return nil, err
-	}
-	place, err := h.projects.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: folder})
-	if err != nil {
-		return nil, err
-	}
-	dto, err := h.useCase.Create(ctx, CreateWorktreeDto{
-		ProjectID:       place.ProjectID,
-		ProjectName:     place.ProjectName,
-		RepositoryPath:  place.RepositoryFolder,
-		RepositoryPlace: place.RepositoryPlace,
-		OwnerName:       request.Msg.GetOwnerName(),
-		Branch:          request.Msg.GetBranch(),
-		BaseBranch:      request.Msg.GetBaseBranch(),
+	dto, err := h.useCase.CreateAtPlace(ctx, CreateAtPlaceDto{
+		Folder: request.Msg.GetRepositoryPath(), OwnerName: request.Msg.GetOwnerName(),
+		Branch: request.Msg.GetBranch(), BaseBranch: request.Msg.GetBaseBranch(),
 	})
 	if err != nil {
 		return nil, err
@@ -112,16 +88,11 @@ func (h *Handler) CreateWorktree(ctx context.Context, request *connect.Request[w
 
 // ListWorktrees lists the worktrees of one Project (preferred) or of one repository.
 func (h *Handler) ListWorktrees(ctx context.Context, request *connect.Request[worktreev1.ListWorktreesRequest]) (*connect.Response[worktreev1.ListWorktreesResponse], error) {
-	dtos, err := []WorktreeDto(nil), error(nil)
+	list := func() ([]WorktreeDto, error) { return h.useCase.List(ctx, request.Msg.GetRepositoryPath()) }
 	if reference := request.Msg.GetProject(); reference != "" {
-		owner, getErr := h.projects.Get(ctx, reference)
-		if getErr != nil {
-			return nil, getErr
-		}
-		dtos, err = h.useCase.ListByProject(ctx, owner.ProjectID)
-	} else {
-		dtos, err = h.useCase.List(ctx, request.Msg.GetRepositoryPath())
+		list = func() ([]WorktreeDto, error) { return h.useCase.ListOfProject(ctx, reference) }
 	}
+	dtos, err := list()
 	if err != nil {
 		return nil, err
 	}
@@ -185,8 +156,8 @@ func (h *Handler) DiffWorktree(ctx context.Context, request *connect.Request[wor
 // clean-up job.
 func Register(mux *http.ServeMux, deps Deps) *WorktreeUseCase {
 	useCase := NewWorktreeUseCase(deps.WorktreeRepository, deps.WorktreeProxy, deps.AgentPresenceReader, deps.ProjectLister,
-		NewWorktreeHomeDomain(deps.WorktreeHome))
-	path, handler := worktreev1connect.NewWorktreeServiceHandler(NewHandler(useCase, deps.ProjectReader),
+		deps.ProjectReader, NewWorktreeHomeDomain(deps.WorktreeHome))
+	path, handler := worktreev1connect.NewWorktreeServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)
 	return useCase

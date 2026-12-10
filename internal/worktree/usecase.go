@@ -27,6 +27,7 @@ type WorktreeUseCase struct {
 	proxy      IWorktreeProxy
 	agents     IAgentPresenceReader
 	projects   IProjectLister
+	places     IProjectReader
 	home       WorktreeHomeDomain
 
 	locksMutex sync.Mutex
@@ -36,9 +37,45 @@ type WorktreeUseCase struct {
 	listeners      []IWorktreeRemovalListener
 }
 
-// NewWorktreeUseCase creates the use case around its outside dependencies; new worktrees are kept under home.
-func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader, projects IProjectLister, home WorktreeHomeDomain) *WorktreeUseCase {
-	return &WorktreeUseCase{repository: repository, proxy: proxy, agents: agents, projects: projects, home: home, locks: map[string]*sync.Mutex{}}
+// NewWorktreeUseCase creates the use case around its outside dependencies; places finds the Project Repository a
+// folder belongs to, and new worktrees are kept under home.
+func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader, projects IProjectLister,
+	places IProjectReader, home WorktreeHomeDomain) *WorktreeUseCase {
+	return &WorktreeUseCase{
+		repository: repository, proxy: proxy, agents: agents, projects: projects, places: places, home: home, locks: map[string]*sync.Mutex{},
+	}
+}
+
+// CreateAtPlace cuts a worktree, for the Developer, of the Project Repository holding the folder: the folder must lie
+// inside a Project (ErrNotInProject) and in a repository of it. See Create for the branch and the folder.
+func (u *WorktreeUseCase) CreateAtPlace(ctx context.Context, dto CreateAtPlaceDto) (WorktreeDto, error) {
+	if !filepath.IsAbs(dto.Folder) {
+		return WorktreeDto{}, ErrRepositoryPathNotAbsolute
+	}
+	owner, err := u.places.ContainingProject(ctx, dto.Folder)
+	if errors.Is(err, project.ErrProjectNotFound) {
+		return WorktreeDto{}, ErrNotInProject
+	}
+	if err != nil {
+		return WorktreeDto{}, err
+	}
+	place, err := u.places.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: dto.Folder})
+	if err != nil {
+		return WorktreeDto{}, err
+	}
+	return u.Create(ctx, CreateWorktreeDto{
+		ProjectID: place.ProjectID, ProjectName: place.ProjectName, RepositoryPath: place.RepositoryFolder,
+		RepositoryPlace: place.RepositoryPlace, OwnerName: dto.OwnerName, Branch: dto.Branch, BaseBranch: dto.BaseBranch,
+	})
+}
+
+// ListOfProject returns the worktrees of every repository of the Project named by identifier or name, oldest first.
+func (u *WorktreeUseCase) ListOfProject(ctx context.Context, reference string) ([]WorktreeDto, error) {
+	owner, err := u.places.Get(ctx, reference)
+	if err != nil {
+		return nil, err
+	}
+	return u.ListByProject(ctx, owner.ProjectID)
 }
 
 // AddRemovalListener tells the listener whenever a worktree is gone; only the composition root calls it.
