@@ -127,6 +127,14 @@ func (f *useCaseFixture) nextUpdate(t *testing.T) Agent {
 	}
 }
 
+// awaitEndKept waits, after the agent's exit record arrived, until the Daemon has let go of the ended agent: it is
+// forgotten among the running agents in the same step that keeps its output, a moment after the record is written.
+func (f *useCaseFixture) awaitEndKept(t *testing.T, agentID string) {
+	t.Helper()
+	require.Eventually(t, func() bool { return !f.useCase.HasProgramEnded(agentID) }, 5*time.Second, time.Millisecond,
+		"the ended agent %s is let go and its output kept", agentID)
+}
+
 // startScripted starts an agent whose program is the given script and returns its dto.
 func (f *useCaseFixture) startScripted(t *testing.T, process IRunningProcess) AgentDto {
 	t.Helper()
@@ -919,6 +927,7 @@ func TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs(t *testing.T) {
 				fixture.watchUntilReplayed(t, dto.ID, output).Stop()
 				process.end()
 				fixture.nextUpdate(t)
+				fixture.awaitEndKept(t, dto.ID)
 				return dto
 			}
 			first := endAgent("hello")
@@ -946,6 +955,7 @@ func TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs(t *testing.T) {
 			fixture.watchUntilReplayed(t, dto.ID, "other").Stop()
 			process.end()
 			fixture.nextUpdate(t)
+			fixture.awaitEndKept(t, dto.ID)
 		}
 
 		watcher := fixture.watchUntilReplayed(t, runningDto.ID, "first")
