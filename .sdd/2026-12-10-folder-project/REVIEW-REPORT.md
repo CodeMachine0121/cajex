@@ -214,3 +214,11 @@ None. Important: 0. Nit: 0. Pre-existing open: 0.
 - **N15 (Nit)** `.sdd/2026-12-10-folder-project/PR.md:47` — "Run now on `98caf9b` (the last code change; only this file follows it)" is false since `6617788` changed `internal/shell/usecase_test.go`. Scenario: a human reviewer trusts the line and skips the shell test change. Fix: state the test-only commits after `98caf9b` (`5a422ed`, `6617788`) and the run they were checked on.
 
 **Verdict: FAIL** (Important 0, Nit 1 open: N15, in the lead's PR.md; no code re-review needed).
+
+## Round 7 — PASS
+
+- Reviewed: `git diff 5be7da2..7e7eb31` (`PR.md` only), checked by review-agent directly.
+- N15 fixed: `PR.md` Testing now names the run head, both test-only flake fixes (`5a422ed`, `6617788`), the `GOMAXPROCS=2` race checks and six review rounds. Its run head `5be7da2` holds the same code and tests as `6617788` (the commit between them changes `REVIEW-REPORT.md` only), so the run covers what ships.
+- Race checks by review-agent on `6617788`: `GOMAXPROCS=2 go test -race -count=200 -run TestShellUseCase_Close ./internal/shell/` ok, `GOMAXPROCS=2 go test -race -count=20 ./internal/shell/` ok.
+
+**Verdict: PASS** (no Important, no Nit, no Pre-existing open; contract 73/73 conform).
