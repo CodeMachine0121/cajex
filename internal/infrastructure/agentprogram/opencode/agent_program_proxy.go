@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
@@ -63,7 +64,12 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if err := p.files.WriteFile(configPath, content); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, err
 	}
-	arguments := append([]string{}, dto.Options...)
+	// The level is Cajex's to set: --auto in the options gives way to it, and a chosen model to any model they name.
+	options := launch.Options(dto.Options).WithoutSwitches("--auto")
+	if dto.Model != "" {
+		options = options.Without("-m", "--model")
+	}
+	arguments := append([]string{}, options...)
 	if dto.PermissionLevel == agentprogram.PermissionLevelApproveEverything {
 		arguments = append(arguments, "--auto")
 	}
@@ -72,4 +78,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		arguments = append(arguments, "--prompt="+dto.Task)
 	}
 	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, Environment: map[string]string{configVariable: configPath}}, nil
+}
+
+// Release has nothing to undo: everything the program was given lives in the agent's own files folder or its
+// arguments.
+func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {
+	return nil
 }

@@ -19,6 +19,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 	tests := []struct {
 		name           string
 		level          agentprogram.PermissionLevel
+		options        []string
 		model          string
 		task           string
 		expectedConfig string
@@ -29,15 +30,22 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		{name: "Success: approve edits allows edits and asks for the rest", level: agentprogram.PermissionLevelApproveEdits, model: "opencode/big", task: "review",
 			expectedConfig: `{` + bridge + `,"permission":{"*":"ask","edit":"allow"},"model":"opencode/big"}`,
 			expected:       []string{"--keep", "--standalone", "--prompt=review"}},
+		{name: "Success: --auto or a model in the options never overrides the level or the chosen model", level: agentprogram.PermissionLevelAskEveryTime,
+			options: []string{"--auto", "--keep", "-m", "other/model", "--model=x"}, model: "opencode/big",
+			expectedConfig: `{` + bridge + `,"permission":{"*":"ask"},"model":"opencode/big"}`, expected: []string{"--keep", "--standalone"}},
 		{name: "Success: approve everything is --auto; a task that looks like an option stays the prompt", level: agentprogram.PermissionLevelApproveEverything, task: "--auto",
 			expectedConfig: `{` + bridge + `}`, expected: []string{"--keep", "--auto", "--standalone", "--prompt=--auto"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			folder := filepath.Join(t.TempDir(), "a1")
+			options := tt.options
+			if options == nil {
+				options = []string{"--keep"}
+			}
 
 			additions, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
-				AgentID: "a1", Token: "token-1", CajexProgram: "/opt/cajex", AgentFilesFolder: folder, Options: []string{"--keep"},
+				AgentID: "a1", Token: "token-1", CajexProgram: "/opt/cajex", AgentFilesFolder: folder, Options: options,
 				Model: tt.model, PermissionLevel: tt.level, Task: tt.task, TrustFolders: true,
 			})
 

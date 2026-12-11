@@ -72,8 +72,9 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		}
 		arguments = append(arguments, configOption, "projects={"+toml(folder)+"={trust_level=\"trusted\"}}")
 	}
-	// The level is Cajex's to set: a sandbox or approval policy the options name gives way to it.
-	options := launch.Options(dto.Options).Without("-s", "--sandbox", "-a", "--ask-for-approval")
+	// The level is Cajex's to set: a sandbox, an approval policy or an approval bypass the options name gives way to it.
+	options := launch.Options(dto.Options).Without("-s", "--sandbox", "-a", "--ask-for-approval").WithoutSwitches(
+		"--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto")
 	if dto.Model != "" {
 		options = options.Without("-m", "--model")
 	}
@@ -85,4 +86,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		arguments = append(arguments, "--", dto.Task)
 	}
 	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
+}
+
+// Release has nothing to undo: everything the program was given lives in the agent's own files folder or its
+// arguments.
+func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {
+	return nil
 }

@@ -58,7 +58,8 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if dto.TrustFolders {
 		arguments = append(arguments, "--trust-project")
 	}
-	options := launch.Options(dto.Options)
+	// The level is Cajex's to set: Brave Mode in the options gives way to it.
+	options := launch.Options(dto.Options).WithoutSwitches(braveModeOption)
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}
@@ -73,4 +74,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		arguments = append(arguments, "--prompt="+dto.Task)
 	}
 	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
+}
+
+// Release has nothing to undo: everything the program was given lives in the agent's own files folder or its
+// arguments.
+func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {
+	return nil
 }

@@ -109,8 +109,9 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 
 	arguments := []string{"--mcp-config", mcpConfigPath, "--settings", settingsPath}
-	// The level is Cajex's to set: a mode the options name gives way to it.
-	options := launch.Options(dto.Options).Without(permissionModeOption)
+	// The level is Cajex's to set: a mode or a permission bypass the options name gives way to it.
+	options := launch.Options(dto.Options).Without(permissionModeOption).
+		WithoutSwitches("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions")
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}
@@ -184,5 +185,11 @@ func (p *AgentProgramProxy) trust(folder string, environment map[string]string) 
 	if err != nil {
 		return fmt.Errorf("%w: %w", orchestrator.ErrFolderTrustUnavailable, err)
 	}
+	return nil
+}
+
+// Release has nothing to undo: everything the program was given lives in the agent's own files folder or its
+// arguments.
+func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {
 	return nil
 }

@@ -85,6 +85,9 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		{name: "Success: approve edits accepts edits; a mode the options name gives way", level: agentprogram.PermissionLevelApproveEdits,
 			options: []string{"--verbose", "--permission-mode", "plan"}, expectedArguments: []string{"--verbose", "--permission-mode", "acceptEdits"}},
 		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expectedArguments: []string{"--permission-mode", "auto"}},
+		{name: "Success: a permission bypass in the options never loosens the level", level: agentprogram.PermissionLevelAskEveryTime,
+			options:           []string{"--dangerously-skip-permissions", "--verbose", "--allow-dangerously-skip-permissions"},
+			expectedArguments: []string{"--verbose", "--permission-mode", "default"}},
 		{name: "Success: approve everything bypasses permissions", level: agentprogram.PermissionLevelApproveEverything, expectedArguments: []string{"--permission-mode", "bypassPermissions"}},
 		{
 			name: "Success: a chosen model replaces the options' model, the task is a message", level: agentprogram.PermissionLevelAuto,
