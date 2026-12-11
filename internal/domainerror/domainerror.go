@@ -49,6 +49,12 @@ func (e *Error) WithSubject(subject string) *Error {
 	return &Error{Kind: e.Kind, message: e.message + " " + subject, cause: e}
 }
 
+// Reworded returns a refusal of the same kind told in its own words ("OpenCode is not installed"); errors.Is still
+// matches the original.
+func (e *Error) Reworded(message string) *Error {
+	return &Error{Kind: e.Kind, message: message, cause: e}
+}
+
 // Unwrap returns the sentinel this error was derived from, nil for a sentinel itself.
 func (e *Error) Unwrap() error {
 	if e.cause == nil {

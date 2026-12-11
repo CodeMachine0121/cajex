@@ -57,3 +57,14 @@ func TestError_WithSubject(t *testing.T) {
 	assert.ErrorIs(t, named, sentinel)
 	assert.NotErrorIs(t, sentinel, named)
 }
+
+func TestError_Reworded(t *testing.T) {
+	sentinel := New(FailedPrecondition, "agent program is not installed")
+
+	reworded := sentinel.Reworded("OpenCode is not installed")
+
+	assert.Equal(t, "OpenCode is not installed", reworded.Error())
+	assert.Equal(t, FailedPrecondition, reworded.Kind)
+	assert.ErrorIs(t, reworded, sentinel)
+	assert.NotErrorIs(t, sentinel, reworded)
+}
