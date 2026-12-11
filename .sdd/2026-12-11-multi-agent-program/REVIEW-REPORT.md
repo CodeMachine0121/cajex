@@ -1,7 +1,7 @@
-# Review Report — Multi Agent Program (round 5)
+# Review Report — Multi Agent Program (round 6)
 
-Reviewed sha: `c2d4263e86ee3dba95b87c7103f6d4c8838477f3` (branch `cajex/multi-agent-program`)
-Previous reviewed shas: round 4 `d3d2111b079324264e28d83bb4f3f90e375bea0f` (PASS; `4828a82` recorded it), round 3 `284ed1830e53039535ed214d92251058d7efb093`, round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`, round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`
+Reviewed sha: `bc60a650d23eb2361a1a9eb4fefc5d1d4a8a41ee` (branch `cajex/multi-agent-program`)
+Previous reviewed shas: round 5 `c2d4263e86ee3dba95b87c7103f6d4c8838477f3` (PASS; `4d0633e` recorded it), round 4 `d3d2111b079324264e28d83bb4f3f90e375bea0f` (PASS; `4828a82` recorded it), round 3 `284ed1830e53039535ed214d92251058d7efb093`, round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`, round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`
 Scope: `git diff origin/main...HEAD` against `ARCH.md` and `.sdd/REVIEW.md`; round 4 focus is `git diff 284ed18..d3d2111`
 (`antigravity/agent_program_proxy.go`, `launch/options.go` and their tests). No acceptance test, PRD or ARCH change in this range.
 Reviewer: review-agent, a fresh context that did not write the code. The implementer also wrote the acceptance tests, so the
@@ -182,23 +182,74 @@ No Important and no security finding.
 
 Open Nits for the owner: N8 (for PR.md), N22, N23, N24 (N19, N20, N21 are resolved by this round).
 
+## Round 6 (narrow re-review of `git diff 4d0633e..bc60a65`)
+
+Scope: `bc60a65` only: `antigravity/agent_program_proxy.go` (Release, `marksAddedFor`, Prepare's call), plus new rows in
+`antigravity/agent_program_proxy_test.go` and `launch/options_test.go`. No PRD, ARCH or acceptance change. Bug and security pass
+over the diff and the surrounding Prepare/Release code. No source left this machine. I ran only the unit tests of
+`internal/infrastructure/agentprogram/...` (pass); the acceptance suite is the lead's.
+
+### N22 (take-back failure deletes others' kept marks): resolved
+
+`Release` now `break`s out of the switch when `editTrusted` fails (:227-229), before the loop that removes the not-released marks.
+A failed take-back therefore leaves every other agent's kept mark, and the own mark is renamed to not-released as before. The
+loop's `removeErr` log is no longer gated on `err`. Test "a take-back that fails leaves the other agents' kept marks" makes the
+settings file unparsable and asserts the first agent's kept mark still exists.
+
+### N23 (marks matched by folder only): resolved
+
+`marksAddedFor(own, wanted trustMarkVo)` skips a mark unless `Folder` and `Settings` both equal the wanted ones (:280). Release
+passes its own mark (whose `Settings` was just checked equal to the home-derived path), Prepare passes `Join(home, cliSettingsFile)`.
+Path consistency, checked on both sides: every `Settings` value ever written comes from `filepath.Join(home, cliSettingsFile)`
+(Prepare :158), and Join cleans, so trailing slashes, `//` and `.`/`..` spellings of the same home collapse to one string; Release
+refuses a mark whose `Settings` differs from the same Join (:218-221). Both sides therefore compare cleaned strings from the same
+function. The only equivalent-but-different spelling left is a symlinked home against its target, which neither side resolves, so
+the settings file is treated as two files, the safe direction (a mark of the other spelling is neither counted nor deleted). The
+adoption regression asked about (Prepare adopting an entry now missing a mark recorded under a differently spelled equivalent path)
+cannot arise from spelling; with a genuinely different home the entry is in a different file, so not adopting it is correct.
+Test "a kept mark of another home's settings is not settled by this one" asserts the second home's entry is gone, the first home's
+entry stays and the first mark file stays.
+
+### N24 (options test rows): resolved
+
+`TestOptions_WithoutConfigOverrides_UnusualKeys` adds four rows (dot inside a quoted part keeps `model.x`; quoted part split on a dot
+still matches `sandbox_workspace_write.network_access`; unclosed quote still removes `approval_policy`; stray mixed quotes still
+remove `sandbox_mode`). I traced each against `options.go:119-141`; the expected values hold and the rows assert the exact remaining
+options.
+
+### Security
+
+No new reach: removal paths are still built from `os.ReadDir` entry names, a constant file name and a mark that parsed with
+`Added` and matching folder; the added `Settings` condition only narrows what is counted or removed.
+
+### New findings
+
+None. No Important, no security finding, no new Nit.
+
+### Optional (does not block)
+
+- The not-released mark of a different home stays until that home's entry is taken back by some agent using that home, or the
+  folder is cleaned up by hand; by design after N23, no change asked.
+- Release's trailing "own mark remove failed" case from N22b is unchanged and still only logged.
+
+Open Nits for the owner: N8 (for PR.md), N22b (residual, noted). N19 to N24 are resolved.
+
 ## Local verification (run by review-agent)
 
-Run by review-agent on c2d4263e86ee3dba95b87c7103f6d4c8838477f3 (macOS):
+Run by review-agent on bc60a650d23eb2361a1a9eb4fefc5d1d4a8a41ee (macOS):
 
 | Command | Result |
 |---|---|
 | `go build ./... && go vet ./...` | pass |
 | `go test ./...` | pass (every package ok) |
 | `go test -race -count=1 ./internal/infrastructure/agentprogram/... ./internal/orchestrator/...` | pass |
-| `go test -count=1 -tags acceptance ./test/acceptance/...` | pass (`ok test/acceptance 372.5s`) |
+| `go test -count=1 -tags acceptance ./test/acceptance/...` | pass (`ok test/acceptance 386.3s`) |
 
 `golangci-lint run` and full `go test -race ./...` were reported green by imple-agent on the same sha and not re-run here.
 
 ## Verdict
 
-All 40 PRD scenarios and BR-1 to BR-5, NFR-2 to NFR-4 still conform: the two commits touch only an infrastructure proxy's
-cleanup of its own marks and the Codex override-key matcher, and no PRD clause changes. N19, N20 and N21 are resolved. No
-Important or security finding; Nits N8, N22, N23, N24 are left for the owner's judgement.
+Round 6 resolves N22, N23 and N24 and introduces no defect. All 40 PRD scenarios and BR-1 to BR-5, NFR-2 to NFR-4 still conform
+(no PRD clause touched). No Important or security finding.
 
 Verdict: PASS
