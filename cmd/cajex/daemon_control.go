@@ -27,6 +27,10 @@ var daemonControlTiming = daemon.ControlTimingVo{
 	StartLimit: 15 * time.Second, StopLimit: 30 * time.Second, KillGrace: 5 * time.Second, PollInterval: 50 * time.Millisecond,
 }
 
+// daemonControl is the one way the CLI and the TUI start and stop the Daemon; the use case and its proxies are
+// stateless, so one instance serves every command.
+var daemonControl = daemon.NewDaemonControlUseCase(daemonclient.NewDaemonControlProxy(), process.NewDetachedProcessProxy(), daemonControlTiming)
+
 // runDaemon dispatches `cajex daemon start|stop` (and the hidden serve the started Daemon runs) and returns the exit
 // code.
 func runDaemon(args []string, stdout, stderr io.Writer) int {
@@ -78,8 +82,7 @@ func startBackgroundDaemon(home daemon.HomeDomain, settings []string, prefix str
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", prefix, err)
 		return daemon.DaemonStartDto{}, false
 	}
-	useCase := daemon.NewDaemonControlUseCase(daemonclient.NewDaemonControlProxy(), process.NewDetachedProcessProxy(), daemonControlTiming)
-	started, err := useCase.Start(context.Background(), daemon.StartDaemonDto{
+	started, err := daemonControl.Start(context.Background(), daemon.StartDaemonDto{
 		Home: home, ProgramPath: programPath, Arguments: append([]string{"daemon", "serve"}, settings...), Environment: os.Environ(),
 	})
 	var exitedEarly *daemon.DaemonExitedEarlyError
@@ -109,8 +112,7 @@ func stopDaemon(args []string, stdout, stderr io.Writer) int {
 	}
 	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so nothing answers
 	home := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome)
-	useCase := daemon.NewDaemonControlUseCase(daemonclient.NewDaemonControlProxy(), process.NewDetachedProcessProxy(), daemonControlTiming)
-	stopped, err := useCase.Stop(context.Background(), home)
+	stopped, err := daemonControl.Stop(context.Background(), home)
 	switch {
 	case errors.Is(err, daemon.ErrDaemonStopTimedOut):
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: the daemon did not end within %s (pid %d)\n", daemonControlTiming.StopLimit, stopped.ProcessID)
