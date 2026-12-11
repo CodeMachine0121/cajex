@@ -11,7 +11,7 @@ Read first: `CLAUDE.md`, `.sdd/PROJECT.md`, `.sdd/UL-MAP.md`, `.sdd/REVIEW.md`, 
 
 ## Facts
 
-- Go module: `github.com/CodeMachine0121/cajex`. Go 1.27.
+- Go module: `github.com/CodeMachine0121/cajex`. Go 1.27 (toolchain pinned in `go.mod`, currently go1.27.5).
 - Remote: `origin` (GitHub `CodeMachine0121/cajex`). `gh` is authenticated. Git identity is configured in the
   repository (`CodeMachine0121`). **Never change git config.** English Conventional Commits.
 - Stay inside your own workspace (the folder `cajex_spawn_agent` answered as `working_directory`). Never commit on
