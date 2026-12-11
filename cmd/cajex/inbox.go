@@ -106,21 +106,28 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	hooked := hook.protocol != ""
+	antigravity := hook.protocol == hookProtocolAntigravity
 	failureCode := 1
 	if hooked {
 		failureCode = 0
 	}
+	// fail reports a problem; Antigravity reads its hooks' output strictly, so it is still told "nothing to say".
+	fail := func(problem string) int {
+		_, _ = fmt.Fprintln(stderr, problem)
+		if antigravity {
+			_, _ = fmt.Fprintln(stdout, "{}")
+		}
+		return failureCode
+	}
 	session := newOrchestratorSession(*chosenHome)
 	if session.token == "" {
-		_, _ = fmt.Fprintf(stderr, "cajex inbox: %s is not set\n", agent.EnvironmentToken)
-		return failureCode
+		return fail(fmt.Sprintf("cajex inbox: %s is not set", agent.EnvironmentToken))
 	}
 	input := hookInput{}
 	if hooked {
 		// Best effort: a hook with no readable input is treated like a turn that begins.
 		_ = json.NewDecoder(stdin).Decode(&input)
 	}
-	antigravity := hook.protocol == hookProtocolAntigravity
 	stopping := input.EventName == "Stop" || input.EventNameCamel == "Stop"
 	if antigravity && ((stopping && input.ContinuationActive) || (!stopping && input.InvocationNumber > 0)) {
 		_, _ = fmt.Fprintln(stdout, "{}")
@@ -128,8 +135,7 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	response, err := session.client.ReadInbox(context.Background(), authorize(session, &orchestratorv1.ReadInboxRequest{}))
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, session.describeFailure("inbox", err))
-		return failureCode
+		return fail(session.describeFailure("inbox", err))
 	}
 	messages := response.Msg.GetMessages()
 	// Structs of strings always encode, so there is no failure to report.

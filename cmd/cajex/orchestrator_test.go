@@ -331,6 +331,16 @@ func TestRunInbox(t *testing.T) {
 			}
 		})
 	}
+	t.Run("hook protocol: Antigravity is told nothing to say when the hook fails, even without a token", func(t *testing.T) {
+		missing := rig.inbox(t, "", `{"hookEventName":"Stop"}`, "--hook", "antigravity")
+		refused := rig.inbox(t, "not-a-token", `{"hookEventName":"PreInvocation","invocationNum":0}`, "--hook", "antigravity")
+
+		assert.Equal(t, 0, missing.code)
+		assert.Equal(t, "{}\n", missing.stdout)
+		assert.Contains(t, missing.stderr, "CAJEX_AGENT_TOKEN is not set")
+		assert.Equal(t, 0, refused.code)
+		assert.Equal(t, "{}\n", refused.stdout)
+	})
 	t.Run("hook: an unknown protocol is a usage error", func(t *testing.T) {
 		assert.Equal(t, 2, rig.inbox(t, worker, "", "--hook", "aider").code)
 		assert.Equal(t, 2, rig.inbox(t, worker, "", "--hook=aider").code)
