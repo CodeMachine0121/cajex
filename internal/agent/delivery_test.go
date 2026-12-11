@@ -31,7 +31,14 @@ type deliveryFixture struct {
 
 func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
 	projects := new(MockProjectReader)
-	projects.On("Get", mock.Anything, mock.Anything).Return(project.ProjectDto{ProjectID: "p1", IsOpen: true}, nil).Maybe()
+	// Project p1 is named shop, p2 is named docs; ghost is no project.
+	for _, reference := range []string{"p1", "shop"} {
+		projects.On("Get", mock.Anything, reference).Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil).Maybe()
+	}
+	for _, reference := range []string{"p2", "docs"} {
+		projects.On("Get", mock.Anything, reference).Return(project.ProjectDto{ProjectID: "p2", Name: "docs", IsOpen: true}, nil).Maybe()
+	}
+	projects.On("Get", mock.Anything, "ghost").Return(project.ProjectDto{}, project.ErrProjectNotFound).Maybe()
 	preparer := new(MockAgentLaunchPreparer)
 	preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
 	preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -184,6 +191,42 @@ func TestHandler_ListFailsWhenRecordsCannotBeRead(t *testing.T) {
 	_, err := fixture.client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{}))
 
 	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+}
+
+func TestHandler_ListAgentsOfOneProject(t *testing.T) {
+	records := []Agent{{ID: "a", ProjectID: "p1", Status: "running"}}
+	tests := []struct {
+		name          string
+		project       string
+		expectedIDs   []string
+		expectedCode  connect.Code
+		expectedError string
+	}{
+		{name: "Success: by project id", project: "p1", expectedIDs: []string{"a"}},
+		{name: "Success: by project name", project: "shop", expectedIDs: []string{"a"}},
+		{name: "Fail: an unknown project is refused, not listed empty", project: "ghost", expectedCode: connect.CodeNotFound, expectedError: "project not found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newDeliveryFixture(t)
+			fixture.repository.On("FindAll", mock.Anything, "p1").Return(records, nil).Maybe()
+
+			listed, err := fixture.client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: tt.project}))
+
+			if tt.expectedError != "" {
+				assert.Equal(t, tt.expectedCode, connect.CodeOf(err))
+				assert.ErrorContains(t, err, tt.expectedError)
+				fixture.repository.AssertNotCalled(t, "FindAll", mock.Anything, mock.Anything)
+				return
+			}
+			require.NoError(t, err)
+			ids := []string{}
+			for _, listedAgent := range listed.Msg.GetAgents() {
+				ids = append(ids, listedAgent.GetAgentId())
+			}
+			assert.Equal(t, tt.expectedIDs, ids)
+		})
+	}
 }
 
 func TestHandler_StartListGetAndStop(t *testing.T) {
@@ -454,6 +497,14 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 			_, err := c.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: "p2"}))
 			return err
 		}},
+		{name: "list another project by its name", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: "docs"}))
+			return err
+		}},
+		{name: "list an unknown project", call: func(c agentv1connect.AgentServiceClient) error {
+			_, err := c.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: "ghost"}))
+			return err
+		}},
 	}
 	for _, tt := range refusals {
 		t.Run("Fail: "+tt.name+" is refused before anything is read", func(t *testing.T) {
@@ -474,12 +525,12 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "h", got.Msg.GetAgent().GetAgentId())
 	})
-	for _, projectID := range []string{"", "p1"} {
-		t.Run("Success: a list of project "+strconv.Quote(projectID)+" shows only the Agent Subtree", func(t *testing.T) {
+	for reference, projectID := range map[string]string{"": "", "p1": "p1", "shop": "p1"} {
+		t.Run("Success: a list of project "+strconv.Quote(reference)+" shows only the Agent Subtree", func(t *testing.T) {
 			client, repository, _ := newAgentClient(t, "r")
 			repository.On("FindAll", mock.Anything, projectID).Return(records, nil)
 
-			listed, err := client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: projectID}))
+			listed, err := client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: reference}))
 
 			require.NoError(t, err)
 			ids := []string{}

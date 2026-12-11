@@ -682,6 +682,31 @@ func TestAgentUseCase_ListAndGet(t *testing.T) {
 	assert.ErrorIs(t, err, ErrAgentNotFound)
 }
 
+func TestAgentUseCase_ProjectIDOf(t *testing.T) {
+	tests := []struct {
+		name          string
+		reference     string
+		expectedID    string
+		expectedError error
+	}{
+		{name: "Success: a project id", reference: "p1", expectedID: "p1"},
+		{name: "Success: a project name", reference: "shop", expectedID: "p1"},
+		{name: "Fail: an unknown project", reference: "ghost", expectedError: project.ErrProjectNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			fixture.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1", Name: "shop"}, nil).Maybe()
+			fixture.projects.On("Get", mock.Anything, "ghost").Return(project.ProjectDto{}, project.ErrProjectNotFound).Maybe()
+
+			projectID, err := fixture.useCase.ProjectIDOf(context.Background(), tt.reference)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			assert.Equal(t, tt.expectedID, projectID)
+		})
+	}
+}
+
 func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 	tests := []struct {
 		name          string

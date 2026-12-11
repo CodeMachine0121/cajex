@@ -117,14 +117,25 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: started.ToProto()}), nil
 }
 
-// ListAgents lists agents, all or one project's; an agent sees only its Agent Subtree and may not look into another
-// project.
+// ListAgents lists agents, all or one project's (named by identifier or name; an unknown one is refused as not
+// found); an agent sees only its Agent Subtree and may not look into another project.
 func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agentv1.ListAgentsRequest]) (*connect.Response[agentv1.ListAgentsResponse], error) {
 	reach, err := authorization.AgentReachFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	projectID := request.Msg.GetProjectId()
+	if projectID != "" {
+		resolved, err := h.useCase.ProjectIDOf(ctx, projectID)
+		if err != nil {
+			// An agent is told a project it may not see is out of reach, whether it exists or not.
+			if !reach.IncludesProject(projectID) {
+				return nil, authorization.ErrOutsideReach
+			}
+			return nil, err
+		}
+		projectID = resolved
+	}
 	if projectID != "" && !reach.IncludesProject(projectID) {
 		return nil, authorization.ErrOutsideReach
 	}

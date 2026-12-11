@@ -25,11 +25,12 @@ import (
 const agentUsage = `usage: cajex agent <command>
 
 commands:
-  start --project <id> --dir <path> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+  start --project <project> --dir <path> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
         <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
         approve_everything
-  list  [--project <id>] [--home <dir>]
+  list  [--project <project>] [--home <dir>]
+        <project>: a project id or name; an unknown project is refused
   stop  [--home <dir>] <id>
   logs  [--home <dir>] <id>
 `
@@ -67,7 +68,7 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex agent "+name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
-	project := flags.String("project", "", "project id")
+	project := flags.String("project", "", "project id or name")
 	directory := flags.String("dir", "", "working directory of the agent")
 	agentName := flags.String("name", "", "agent name (default: the program name)")
 	permissionLevel := flags.String("permission-level", "", "Permission Level of the agent (default auto)")

@@ -81,9 +81,9 @@ func (u *AgentUseCase) targetProjects(ctx context.Context, dto FreezeDto, allPro
 		defer u.mutex.Unlock()
 		return allProjects(), nil
 	}
-	project, err := u.projects.Get(ctx, dto.ProjectReference)
+	projectID, err := u.ProjectIDOf(ctx, dto.ProjectReference)
 	if err != nil {
 		return nil, err
 	}
-	return []string{project.ProjectID}, nil
+	return []string{projectID}, nil
 }

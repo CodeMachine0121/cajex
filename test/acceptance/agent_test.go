@@ -662,7 +662,7 @@ func TestAgent_US06_ListAndGet(t *testing.T) {
 		rig := newAgentRig(t)
 		rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p1")))
 
-		assert.Empty(t, rig.list(t, "p9"))
+		assert.Empty(t, rig.list(t, rig.pid(t, "p9")))
 	})
 
 	t.Run("Looking at one agent", func(t *testing.T) {
@@ -821,6 +821,22 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 		require.NotEmpty(t, line, "output: %s", res.Stdout)
 		assert.Contains(t, line, "running")
 		assert.NotContains(t, res.Stdout, b.AgentId)
+	})
+
+	t.Run("Listing agents by project name, and refusing an unknown project", func(t *testing.T) {
+		rig := newAgentRig(t)
+		a := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p1")))
+		b := rig.start(t, sleepRequest(NewTempHome(t), rig.pid(t, "p2")))
+
+		res := RunCLI(t, cliEnv(rig.daemon), "agent", "list", "--project", "p1")
+		require.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
+		assert.Contains(t, res.Stdout, a.AgentId)
+		assert.NotContains(t, res.Stdout, b.AgentId)
+
+		unknown := RunCLI(t, cliEnv(rig.daemon), "agent", "list", "--project", "ghost")
+		assert.Equal(t, 1, unknown.ExitCode)
+		assert.Contains(t, unknown.Stderr, "cajex agent: project not found")
+		assert.Empty(t, unknown.Stdout, "an unknown project is refused, never listed empty")
 	})
 
 	t.Run("Following an agent's output from the command line", func(t *testing.T) {

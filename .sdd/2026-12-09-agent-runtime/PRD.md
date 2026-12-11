@@ -240,9 +240,14 @@ Scenario: Listing one project's agents
   Then the list contains only A
 
 Scenario: Listing a project with no agents
-  Given agent A of project "p1"
+  Given agent A of project "p1" and a registered project "p9" without agents
   When the Developer lists the agents of project "p9"
   Then the list is empty
+
+Scenario: Listing an unknown project is refused
+  Given no project is registered as "ghost"
+  When the Developer lists the agents of project "ghost"
+  Then the listing is refused with "project not found"
 
 Scenario: Looking at one agent
   Given agent A of project "p1" named "greeter" running "sleep 30" in a folder
@@ -350,8 +355,9 @@ Scenario: Starting without a project or folder is a usage error
 
 ## 5. UI/UX Design & Interaction
 
-- Command line: `cajex agent start --project <id> --dir <path> [--name <name>] [--home <dir>] -- <program> [args]`,
-  `cajex agent list [--project <id>]`, `cajex agent stop <id>`, `cajex agent logs <id>`.
+- Command line: `cajex agent start --project <project> --dir <path> [--name <name>] [--home <dir>] -- <program> [args]`,
+  `cajex agent list [--project <project>]`, `cajex agent stop <id>`, `cajex agent logs <id>`. `<project>` is a project
+  id or name; an unknown project is refused with "project not found", never listed empty.
 - `start` prints the agent identity alone on one line; `list` prints one agent per line (identity, project, name, status,
   exit code); `logs` writes the raw output as it arrives; errors are one line on the error output prefixed `cajex agent`.
 

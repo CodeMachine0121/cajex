@@ -72,8 +72,8 @@ cajex worktree list ~/code/shop
 
 # 4. Start an agent in it; after -- comes the Agent Program (claude-code, codex, opencode, junie, antigravity, a usual
 #    name such as agy, or the program's exact place) and its extra options. Nothing after -- is the default program.
-cajex agent start --project <project-id> --dir <worktree-path> --name login --permission-level approve_edits -- codex
-cajex agent list --project <project-id>
+cajex agent start --project <project> --dir <worktree-path> --name login --permission-level approve_edits -- codex
+cajex agent list --project <project>      # <project>: its id or name
 cajex agent logs <agent-id>
 
 # 5. Watch and drive everything from the terminal UI ...

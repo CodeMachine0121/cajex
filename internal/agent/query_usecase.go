@@ -9,6 +9,16 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
+// ProjectIDOf resolves a project reference (identifier or name) through the project reader; an unknown one is
+// project.ErrProjectNotFound.
+func (u *AgentUseCase) ProjectIDOf(ctx context.Context, projectReference string) (string, error) {
+	project, err := u.projects.Get(ctx, projectReference)
+	if err != nil {
+		return "", err
+	}
+	return project.ProjectID, nil
+}
+
 // List returns the agents oldest first, queued ones with their place in line; an empty projectID lists every project.
 func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, error) {
 	records, err := u.repository.FindAll(ctx, projectID)
