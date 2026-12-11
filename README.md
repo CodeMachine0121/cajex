@@ -127,8 +127,12 @@ Permission Levels, lowest first: `ask_every_time`, `approve_edits`, `auto`, `app
 Sub-agent's program, model and level (`cajex_spawn_agent`); the level never exceeds the Highest Permission Level or the
 spawner's own. A Root Agent's level is yours to pick (`cajex agent start --permission-level`, or the TUI picker) and
 defaults to `auto`. Antigravity reads its agent tools and hooks only from `~/.gemini/config/`, so the Daemon keeps one
-entry named for Cajex there (a backup `*.cajex-backup` is kept before each change); in your own `agy` sessions it does
-nothing.
+entry named for Cajex there (your file as it was before Cajex's first change is kept as `*.cajex-backup`); in your own
+`agy` sessions it does nothing. A folder Cajex adds to Antigravity's trusted folders is taken out again when its agent
+ends. The level is Cajex's to set: a permission mode or an approve-everything switch in a program's extra options
+(`--permission-mode`, `--dangerously-skip-permissions`, Codex `-s`/`-a`/`--yolo`/`--full-auto`, OpenCode `--auto`,
+Junie `--brave`, Antigravity `--mode`) is dropped. Only you may start a program by its exact place; a spawner names
+programs by name.
 
 ## Key bindings (TUI)
 

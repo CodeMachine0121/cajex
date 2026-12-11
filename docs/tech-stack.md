@@ -123,7 +123,11 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    also keep it off its shared server); OpenCode and Junie get owner-only launch files and join degraded, without
    Turn Reminders; Antigravity reads MCP servers and hooks only from `~/.gemini/config/`, so one idempotent entry
    named for Cajex lives there (harmless without an Agent Token: `cajex mcp` then serves no tool, `cajex inbox --hook`
-   says nothing). The old `--spawn-program`, `--spawn-args`, `--spawn-models` and `--claude-folder-trust` are gone.
+   says nothing); the folder it adds to `trustedWorkspaces` is taken out when the agent ends, and every edited global file
+   keeps the Developer's content from before Cajex's first change as `*.cajex-backup`. Only the Developer may start a
+   program by its exact place; a spawner names programs by name. The level wins over the Developer's extra options:
+   each proxy drops the options that set a mode or approve everything. The old `--spawn-program`, `--spawn-args`,
+   `--spawn-models` and `--claude-folder-trust` are gone.
 
 ## Milestones
 

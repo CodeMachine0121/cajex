@@ -140,6 +140,10 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   so one entry named for Cajex is kept there; without an Agent Token it does nothing.
 - Codex is supported from its documentation and source only (not installed on the owner's machine); Antigravity's
   trust suppression and hook firing were not observed without signing in (`.sdd/2026-12-11-multi-agent-program/SPIKES.md`).
+- Codex agents are started with `--dangerously-bypass-hook-trust` so that the Turn Reminder hooks given with `-c` run
+  without Codex's hook review; it also lets hooks from your own Codex configuration run unreviewed in agent sessions.
+- Global settings files Cajex edits (Claude Code, Antigravity) keep your content from before Cajex's first change as
+  `*.cajex-backup`; later changes never replace that backup.
 - Junie and OpenCode get no Turn Reminders yet (Junie's hooks are Early Access; OpenCode would need a plugin): their
   agents are marked `no turn reminder` and see messages when they read their Inbox.
 - Vocabulary and review policy are owned by the agents (`.sdd/UL-MAP.md`, `.sdd/REVIEW.md`).
