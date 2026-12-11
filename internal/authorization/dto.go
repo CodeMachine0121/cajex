@@ -29,6 +29,8 @@ const (
 	CallerSourceToken CallerSource = "token"
 	// CallerSourceDeveloper is any other call.
 	CallerSourceDeveloper CallerSource = "developer"
+	// CallerSourceRemoteDevice is an authenticated call from a paired remote device over Tailscale.
+	CallerSourceRemoteDevice CallerSource = "remoteDevice"
 )
 
 // CallerVo is what the gate decided about one request.

@@ -19,6 +19,7 @@ const (
 	agentFilesFolder    = "agents"
 	snapshotsFolder     = "snapshots"
 	worktreesFolder     = "worktrees"
+	tailscaleFolder     = "tailscale"
 	logFileName         = "daemon.log"
 	rotatedLogFileName  = "daemon.log.1"
 )
@@ -97,6 +98,15 @@ func (h HomeDomain) WorktreeHome(chosen, environment string) (folder string, isD
 		return filepath.Clean(chosen), false
 	}
 	return filepath.Join(h.directory, worktreesFolder), true
+}
+
+// TailscaleStateDirectory resolves where the embedded Tailscale node keeps its persistent identity state: chosen at
+// start-up, else from the environment, else <home>/tailscale. isDefault tells the caller it lies in the Cajex Home.
+func (h HomeDomain) TailscaleStateDirectory(chosen, environment string) (folder string, isDefault bool) {
+	if chosen := cmp.Or(chosen, environment); chosen != "" {
+		return filepath.Clean(chosen), false
+	}
+	return filepath.Join(h.directory, tailscaleFolder), true
 }
 
 const (

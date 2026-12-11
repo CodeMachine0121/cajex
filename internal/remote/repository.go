@@ -1,0 +1,39 @@
+package remote
+
+import (
+	"context"
+	"net"
+)
+
+// IPairedDeviceRepository persists paired remote devices and looks up active token hashes.
+type IPairedDeviceRepository interface {
+	Create(ctx context.Context, record PairedDevice) error
+	FindByID(ctx context.Context, deviceID string) (*PairedDevice, error)
+	FindByAccessTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error)
+	FindByRefreshTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error)
+	List(ctx context.Context, includeRevoked bool) ([]PairedDevice, error)
+	Update(ctx context.Context, record PairedDevice) error
+	RevokeAll(ctx context.Context, revokedAtUnixMilli int64) (int64, error)
+}
+
+// IRemoteEndpointReader reports the live Tailscale node address and login status.
+type IRemoteEndpointReader interface {
+	EndpointStatus() RemoteEndpointVo
+}
+
+// IRemoteListener is a running remote Tailscale network listener that can report its live endpoint and shut down cleanly.
+type IRemoteListener interface {
+	NetListener() net.Listener
+	EndpointStatus() RemoteEndpointVo
+	Close() error
+}
+
+// IRemoteListenerProxy starts an embedded Tailscale node listener for the Daemon.
+type IRemoteListenerProxy interface {
+	Listen(ctx context.Context, settings RemoteSettingsDomain) (IRemoteListener, error)
+}
+
+// IDeviceTokenAuthenticator validates a remote bearer access token and returns the active paired device.
+type IDeviceTokenAuthenticator interface {
+	AuthenticateAccessToken(ctx context.Context, rawToken string) (PairedDeviceDto, error)
+}

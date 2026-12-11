@@ -1,0 +1,79 @@
+package remote
+
+import (
+	"context"
+
+	"github.com/stretchr/testify/mock"
+)
+
+// MockPairedDeviceRepository mocks IPairedDeviceRepository for unit tests.
+type MockPairedDeviceRepository struct {
+	mock.Mock
+}
+
+func (m *MockPairedDeviceRepository) Create(ctx context.Context, record PairedDevice) error {
+	args := m.Called(ctx, record)
+	return args.Error(0)
+}
+
+func (m *MockPairedDeviceRepository) FindByID(ctx context.Context, deviceID string) (*PairedDevice, error) {
+	args := m.Called(ctx, deviceID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*PairedDevice), args.Error(1)
+}
+
+func (m *MockPairedDeviceRepository) FindByAccessTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error) {
+	args := m.Called(ctx, tokenHash)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*PairedDevice), args.Error(1)
+}
+
+func (m *MockPairedDeviceRepository) FindByRefreshTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error) {
+	args := m.Called(ctx, tokenHash)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*PairedDevice), args.Error(1)
+}
+
+func (m *MockPairedDeviceRepository) List(ctx context.Context, includeRevoked bool) ([]PairedDevice, error) {
+	args := m.Called(ctx, includeRevoked)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]PairedDevice), args.Error(1)
+}
+
+func (m *MockPairedDeviceRepository) Update(ctx context.Context, record PairedDevice) error {
+	args := m.Called(ctx, record)
+	return args.Error(0)
+}
+
+func (m *MockPairedDeviceRepository) RevokeAll(ctx context.Context, revokedAtUnixMilli int64) (int64, error) {
+	args := m.Called(ctx, revokedAtUnixMilli)
+	return args.Get(0).(int64), args.Error(1)
+}
+
+// MockRemoteEndpointReader mocks IRemoteEndpointReader for unit tests.
+type MockRemoteEndpointReader struct {
+	mock.Mock
+}
+
+func (m *MockRemoteEndpointReader) EndpointStatus() RemoteEndpointVo {
+	args := m.Called()
+	return args.Get(0).(RemoteEndpointVo)
+}
+
+// MockDeviceTokenAuthenticator mocks IDeviceTokenAuthenticator for guard tests.
+type MockDeviceTokenAuthenticator struct {
+	mock.Mock
+}
+
+func (m *MockDeviceTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, rawToken string) (PairedDeviceDto, error) {
+	args := m.Called(ctx, rawToken)
+	return args.Get(0).(PairedDeviceDto), args.Error(1)
+}

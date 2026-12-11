@@ -20,6 +20,7 @@ commands:
   inbox     show the calling agent's unread messages
   orchestrator  act as an agent: spawn, list, send, report
   project   manage registered projects
+  remote    manage Tailscale remote access and paired mobile devices
   freeze    freeze agents (kill switch)
   thaw      resume frozen agents
   messages  list a project's agent messages
@@ -41,6 +42,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runDaemon(args[1:], stdout, stderr)
 	case "project":
 		return runProject(args[1:], stdout, stderr)
+	case "remote":
+		return runRemote(args[1:], stdout, stderr)
 	case "worktree":
 		return runWorktree(args[1:], stdout, stderr)
 	case "agent":

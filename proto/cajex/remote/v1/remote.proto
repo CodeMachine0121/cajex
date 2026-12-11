@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package cajex.remote.v1;
+
+// RemoteService manages Tailscale remote connectivity, one-time device pairing, and paired device tokens.
+service RemoteService {
+  // CreatePairingCode generates a short-lived, single-use pairing code and QR pairing URI. Local Developer only.
+  rpc CreatePairingCode(CreatePairingCodeRequest) returns (CreatePairingCodeResponse);
+  // PairDevice redeems a one-time pairing code and issues a device-scoped access token and refresh token.
+  rpc PairDevice(PairDeviceRequest) returns (PairDeviceResponse);
+  // RefreshDeviceToken rotates a valid, non-revoked refresh token for a fresh access token and refresh token.
+  rpc RefreshDeviceToken(RefreshDeviceTokenRequest) returns (RefreshDeviceTokenResponse);
+  // GetRemoteStatus returns the Tailscale receiver status and, when called remotely, the authenticated device.
+  rpc GetRemoteStatus(GetRemoteStatusRequest) returns (GetRemoteStatusResponse);
+  // ListPairedDevices lists paired devices.
+  rpc ListPairedDevices(ListPairedDevicesRequest) returns (ListPairedDevicesResponse);
+  // RevokePairedDevice revokes a single paired device immediately.
+  rpc RevokePairedDevice(RevokePairedDeviceRequest) returns (RevokePairedDeviceResponse);
+  // RevokeAllPairedDevices revokes every active paired device immediately.
+  rpc RevokeAllPairedDevices(RevokeAllPairedDevicesRequest) returns (RevokeAllPairedDevicesResponse);
+}
+
+message PairedDevice {
+  string device_id = 1;
+  string name = 2;
+  string platform = 3;
+  int64 paired_at_unix_milli = 4;
+  int64 last_seen_at_unix_milli = 5;
+  bool revoked = 6;
+  int64 revoked_at_unix_milli = 7;
+}
+
+message CreatePairingCodeRequest {
+  // Optional lifetime in seconds (clamped to 30..900; 0 defaults to 300).
+  uint32 ttl_seconds = 1;
+}
+
+message CreatePairingCodeResponse {
+  string code = 1;
+  int64 expires_at_unix_milli = 2;
+  // Pairing URI suitable for QR encoding, e.g. cajex://pair?endpoint=<url>&code=<code>.
+  string pairing_uri = 3;
+  // Advertised remote endpoint (Tailscale MagicDNS or IP + port), empty when remote listener is off.
+  string endpoint = 4;
+}
+
+message PairDeviceRequest {
+  string code = 1;
+  string device_name = 2;
+  string device_platform = 3;
+}
+
+message PairDeviceResponse {
+  PairedDevice device = 1;
+  string access_token = 2;
+  int64 access_token_expires_at_unix_milli = 3;
+  string refresh_token = 4;
+  int64 refresh_token_expires_at_unix_milli = 5;
+}
+
+message RefreshDeviceTokenRequest {
+  string refresh_token = 1;
+}
+
+message RefreshDeviceTokenResponse {
+  PairedDevice device = 1;
+  string access_token = 2;
+  int64 access_token_expires_at_unix_milli = 3;
+  string refresh_token = 4;
+  int64 refresh_token_expires_at_unix_milli = 5;
+}
+
+message GetRemoteStatusRequest {}
+
+message GetRemoteStatusResponse {
+  bool enabled = 1;
+  string hostname = 2;
+  string state_directory = 3;
+  string listen_address = 4;
+  repeated string tailscale_ips = 5;
+  string magic_dns_name = 6;
+  string endpoint = 7;
+  string auth_url = 8;
+  PairedDevice current_device = 9;
+}
+
+message ListPairedDevicesRequest {
+  bool include_revoked = 1;
+}
+
+message ListPairedDevicesResponse {
+  repeated PairedDevice devices = 1;
+}
+
+message RevokePairedDeviceRequest {
+  string device_id = 1;
+}
+
+message RevokePairedDeviceResponse {
+  PairedDevice device = 1;
+}
+
+message RevokeAllPairedDevicesRequest {}
+
+message RevokeAllPairedDevicesResponse {
+  uint32 revoked_count = 1;
+}

@@ -23,6 +23,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
@@ -40,10 +41,12 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/pty"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/tailscale"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/job"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/remote"
 	"github.com/CodeMachine0121/cajex/internal/shell"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -106,12 +109,18 @@ type featureSettings struct {
 	WorktreeHome string
 	// StopRequester begins the Daemon's stop when the Developer asks for it over the socket.
 	StopRequester daemon.IStopRequester
+	// RemoteEndpointReader reports the embedded Tailscale listener status when remote access is enabled.
+	RemoteEndpointReader remote.IRemoteEndpointReader
 }
 
 // servedFeatures is what the wired features hand back to the daemon.
 type servedFeatures struct {
-	// Handler serves every feature behind the authorization guard.
+	// Handler serves every feature behind the local UDS authorization guard.
 	Handler http.Handler
+	// RemoteHandler serves every feature behind the Tailscale Device Token guard.
+	RemoteHandler http.Handler
+	// RemoteUseCase manages device pairing, tokens, and remote endpoint status.
+	RemoteUseCase *remote.RemoteUseCase
 	// ConnContext identifies the caller of each connection for the guard.
 	ConnContext func(context.Context, net.Conn) context.Context
 	Jobs        []job.IBackgroundJob
@@ -128,6 +137,24 @@ type servedFeatures struct {
 
 // agentServices are the services agents may use whole: the Health Check and the agent tools.
 var agentServices = []string{healthv1connect.HealthServiceName, orchestratorv1connect.OrchestratorServiceName}
+
+// remotePublicProcedures may be called over the Tailscale remote listener without a Device Token: reachability check,
+// one-time code pairing, and refresh-token rotation.
+var remotePublicProcedures = []string{
+	healthv1connect.HealthServiceCheckProcedure,
+	remotev1connect.RemoteServicePairDeviceProcedure,
+	remotev1connect.RemoteServiceRefreshDeviceTokenProcedure,
+}
+
+// remoteForbiddenProcedures are local Developer-only administration actions refused on the remote listener.
+var remoteForbiddenProcedures = []string{
+	remotev1connect.RemoteServiceCreatePairingCodeProcedure,
+}
+
+// remoteForbiddenServices are local agent-only services refused on the remote listener.
+var remoteForbiddenServices = []string{
+	orchestratorv1connect.OrchestratorServiceName,
+}
 
 // subtreeProcedures are the Subtree Actions: Developer actions an agent may do on its own Agent Subtree. Their handlers
 // check the target; every procedure not listed here or in agentServices stays for the Developer only.
@@ -245,6 +272,20 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	projectUseCase.AddOpenListener(shellUseCase)
 	projectUseCase.AddUnregisterListener(shellUseCase)
 
+	pairedDeviceRepository, err := sqlite.NewPairedDeviceRepository(store)
+	if err != nil {
+		return servedFeatures{}, err
+	}
+	remoteUseCase := remote.Register(mux, remote.Deps{
+		PairedDeviceRepository: pairedDeviceRepository,
+		EndpointReader:         settings.RemoteEndpointReader,
+		Now:                    time.Now,
+	})
+	remoteGuard := remote.NewRemoteCallerGuard(
+		remoteUseCase,
+		remote.NewRemoteAccessPolicyDomain(remotePublicProcedures, remoteForbiddenProcedures, remoteForbiddenServices),
+	)
+
 	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
 	}
@@ -258,7 +299,8 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		}
 	}
 	return servedFeatures{
-		Handler: guard.Wrap(mux), ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop},
+		Handler: guard.Wrap(mux), RemoteHandler: remoteGuard.Wrap(mux), RemoteUseCase: remoteUseCase,
+		ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop},
 		AdoptLegacyWorktrees: func(ctx context.Context) {
 			projectUseCase.ReportNestedProjects(ctx)
 			worktreeUseCase.AdoptLegacy(ctx)
@@ -279,6 +321,7 @@ type daemonSettings struct {
 	programs           agentprogram.AgentProgramSettingsDomain
 	folderTrust        daemon.FolderTrustSettingsDomain
 	jobs               job.BackgroundJobSettingsDomain
+	remote             remote.RemoteSettingsDomain
 }
 
 // parseDaemonSettings reads the Daemon's flags, each falling back to its environment variable, and validates them. A
@@ -301,6 +344,12 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 6)")
 	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
 	chosenWorktreeHome := flags.String("worktree-home", "", "folder new worktrees are kept in, sorted by project, repository and branch (default $CAJEX_WORKTREE_HOME, else <home>/worktrees)")
+	chosenTailscale := flags.String("tailscale", "", "embedded Tailscale remote listener switch: on or off (default $CAJEX_TAILSCALE, else off)")
+	chosenTailscaleHostname := flags.String("tailscale-hostname", "", "Tailscale node hostname (default $CAJEX_TAILSCALE_HOSTNAME, else cajex)")
+	chosenTailscaleStateDir := flags.String("tailscale-state-dir", "", "persistent Tailscale node state directory (default $CAJEX_TAILSCALE_STATE_DIR, else <home>/tailscale)")
+	chosenTailscaleAuthKey := flags.String("tailscale-auth-key", "", "optional Tailscale auth key for non-interactive node registration (default $CAJEX_TAILSCALE_AUTH_KEY)")
+	chosenTailscaleAddr := flags.String("tailscale-addr", "", "Tailscale listener address (default $CAJEX_TAILSCALE_ADDR, else :41643 or :443 with TLS)")
+	chosenTailscaleTLS := flags.String("tailscale-tls", "", "serve HTTPS with Tailscale automatic certificates: on or off (default $CAJEX_TAILSCALE_TLS, else off)")
 	if err := flags.Parse(args); err != nil {
 		return daemonSettings{}, false
 	}
@@ -335,9 +384,26 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	if err != nil {
 		return refuse(err)
 	}
+	remoteSettings, err := remote.NewRemoteSettingsDomain(remote.RemoteSettingsSourcesDto{
+		ChosenEnabled:    *chosenTailscale,
+		EnvEnabled:       os.Getenv("CAJEX_TAILSCALE"),
+		ChosenHostname:   *chosenTailscaleHostname,
+		EnvHostname:      os.Getenv("CAJEX_TAILSCALE_HOSTNAME"),
+		ChosenStateDir:   *chosenTailscaleStateDir,
+		EnvStateDir:      os.Getenv("CAJEX_TAILSCALE_STATE_DIR"),
+		ChosenAuthKey:    *chosenTailscaleAuthKey,
+		EnvAuthKey:       os.Getenv("CAJEX_TAILSCALE_AUTH_KEY"),
+		ChosenListenAddr: *chosenTailscaleAddr,
+		EnvListenAddr:    os.Getenv("CAJEX_TAILSCALE_ADDR"),
+		ChosenTLS:        *chosenTailscaleTLS,
+		EnvTLS:           os.Getenv("CAJEX_TAILSCALE_TLS"),
+	})
+	if err != nil {
+		return refuse(err)
+	}
 	return daemonSettings{
 		chosenHome: *chosenHome, chosenDatabase: *chosenDatabase, chosenWorktreeHome: *chosenWorktreeHome,
-		guardrails: guardrails, programs: programs, folderTrust: folderTrust, jobs: jobSettings,
+		guardrails: guardrails, programs: programs, folderTrust: folderTrust, jobs: jobSettings, remote: remoteSettings,
 	}, true
 }
 
@@ -442,11 +508,38 @@ func serveDaemon(args []string, stderr io.Writer) int {
 	jobContext, stopJobs := context.WithCancel(ctx)
 	scheduler := job.NewJobScheduler(served.Jobs, settings.jobs, logger)
 	scheduler.Start(jobContext)
-	// Runs before the store closes (deferred later than it), so no job touches a closed store.
-	defer func() {
+	jobsStopped := false
+	stopBackgroundJobs := func() {
+		if jobsStopped {
+			return
+		}
+		jobsStopped = true
 		stopJobs()
 		scheduler.Wait()
-	}()
+	}
+	// Runs before the store closes (deferred later than it), so no job touches a closed store.
+	defer stopBackgroundJobs()
+
+	var (
+		remoteListener remote.IRemoteListener
+		remoteServing  chan error
+	)
+	if settings.remote.Enabled() {
+		stateDir, err := prepareTailscaleStateDirectory(home, settings.remote.StateDirectory())
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
+			return 1
+		}
+		resolvedRemote := settings.remote.WithResolvedStateDirectory(stateDir)
+		remoteListener, err = tailscale.NewListenerProxy(logger).Listen(ctx, resolvedRemote)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
+			return 1
+		}
+		served.RemoteUseCase.SetEndpointReader(remoteListener)
+		logger.Info("cajex daemon remote tailscale listening",
+			"hostname", resolvedRemote.Hostname(), "address", resolvedRemote.ListenAddress(), "state_dir", stateDir)
+	}
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
 	logger.Info("guardrails", "max_spawn_depth", settings.guardrails.MaxSpawnDepth(), "project_concurrency", settings.guardrails.ProjectConcurrency(),
@@ -457,12 +550,22 @@ func serveDaemon(args []string, stderr io.Writer) int {
 	defer cancelServe()
 	serving := make(chan error, 1)
 	go func() { serving <- uds.Serve(serveContext, listener.NetListener(), served.Handler, served.ConnContext) }()
+	if remoteListener != nil {
+		remoteServing = make(chan error, 1)
+		go func() {
+			remoteServing <- uds.Serve(serveContext, remoteListener.NetListener(), served.RemoteHandler, nil)
+		}()
+	}
 
-	// Features stop first (running agents end and their exits are recorded), then serving ends, then the store closes.
+	// Graceful shutdown order: stop background jobs first, stop features, drain local & remote listeners, release the
+	// embedded Tailscale node, and finally close the record store via defer.
+	var remoteErr error
 	select {
 	case <-ctx.Done():
 	case err = <-serving:
+	case remoteErr = <-remoteServing:
 	}
+	stopBackgroundJobs()
 	for _, begin := range served.StopBegins {
 		begin()
 	}
@@ -470,6 +573,15 @@ func serveDaemon(args []string, stderr io.Writer) int {
 	cancelServe()
 	if err == nil {
 		err = <-serving
+	}
+	if remoteListener != nil {
+		if remoteErr == nil {
+			remoteErr = <-remoteServing
+		}
+		if closeErr := remoteListener.Close(); closeErr != nil {
+			remoteErr = errors.Join(remoteErr, closeErr)
+		}
+		err = errors.Join(err, remoteErr)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
@@ -525,6 +637,26 @@ func prepareWorktreeHome(home daemon.HomeDomain, chosen, environment string) (st
 	resolved, err := filepath.EvalSymlinks(folder)
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve worktree home %s: %w", folder, err)
+	}
+	return resolved, nil
+}
+
+// prepareTailscaleStateDirectory resolves and creates the owner-only Tailscale state folder so node identity persists
+// across daemon restarts.
+func prepareTailscaleStateDirectory(home daemon.HomeDomain, chosen string) (string, error) {
+	folder, _ := home.TailscaleStateDirectory(chosen, "")
+	if !filepath.IsAbs(folder) {
+		return "", fmt.Errorf("tailscale state directory %s must be an absolute path", folder)
+	}
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return "", fmt.Errorf("cannot create tailscale state directory %s: %w", folder, err)
+	}
+	if err := os.Chmod(folder, 0o700); err != nil { // #nosec G302 -- directory needs execute bit; 0700 is owner-only
+		return "", fmt.Errorf("cannot restrict tailscale state directory %s: %w", folder, err)
+	}
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve tailscale state directory %s: %w", folder, err)
 	}
 	return resolved, nil
 }
