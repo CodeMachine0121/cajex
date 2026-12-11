@@ -1,8 +1,11 @@
 # Contract Traceability Matrix — Multi Agent Program
 
-Reviewed sha: `8986c44fadb00b7c3143b311dfe881673dd43c3e` (branch `cajex/multi-agent-program`) — review ROUND 2
-Previous reviewed sha (round 1): `480bb576596ffffc2e92ba711b86273e8b44f1a6`. Code changed since then in commits
-`9669686`, `b17a5c0`, `122383e`, `beb8fea`, `0e6d878`, `beb9f33`; `fc24d7d` and `8986c44` are docs only.
+Reviewed sha: `284ed1830e53039535ed214d92251058d7efb093` (branch `cajex/multi-agent-program`) — review ROUND 3
+Previous reviewed shas: round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`, round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`.
+Code changed since round 2 (`8986c44..284ed18`): `launch/options.go` (`WithoutGoFlags`, `WithoutConfigOverrides`,
+`BeforeEndOfOptions`, `WithoutLists`), the five proxies, Antigravity's trust mark (`Added`, cross-agent scan, mutex in
+`Release`), `orchestrator/launch.go` (folder kept when the proxy's `Release` fails). No PRD, test/acceptance or
+AC-REPORT change since round 2; round 3 re-read the clause rows below against the new code and found no clause affected.
 Reviewer: review-agent (independent of the author; the implementer also wrote the acceptance tests, so the tests are
 NOT treated as an independent oracle)
 Contract: `PRD.md` (2026-12-11, v1.0)
@@ -83,7 +86,7 @@ verified at runtime — owner-accepted, `SPIKES.md` says so plainly).
 | BR-4 | Installed-ness is decided at Daemon start | Resolved once | `usecase.go:19-40` | `usecase_test.go:193` | asserts-oracle | produces-oracle | ✅ conforms |
 | BR-5 | Spawn flow order: program → model → level → existing checks; all choice checks before anything is created | Refusals create nothing; Spawn Depth first (guardrails) | `orchestrator/usecase.go:90-107` | `usecase_test.go:1478-1500` | asserts-oracle | produces-oracle | ✅ conforms |
 | NFR-1 | Spawn not slower; install state not re-checked per spawn | No per-spawn PATH lookup | `usecase.go:19` once; `Choose` calls `Check` only for an exact place | none (not testable cheaply) | no-test | produces-oracle | 🟡 partial (accepted, structural) |
-| NFR-2 | A spawner can never raise a Sub-agent above its own or the Highest level; everything holding the Agent Token is owner-only and removed when the agent ends | Ceiling holds; token files 0600/0700, removed on Release | `catalog_domain.go`, `filesystem` proxy, `launch.go` Release | AC-4.x, spawner-place row, `filesystem` tests, `launch_test.go` Release rows | asserts-oracle | produces-oracle for the spawner half (V1 closed) and the token half. Review finding I4 (Antigravity single-dash flags in the Developer's options survive) loosens a level through the Developer's own options, not through a spawner; graded in REVIEW-REPORT, not as a PRD violation | ✅ conforms (see I4) |
+| NFR-2 | A spawner can never raise a Sub-agent above its own or the Highest level; everything holding the Agent Token is owner-only and removed when the agent ends | Ceiling holds; token files 0600/0700, removed on Release | `catalog_domain.go`, `filesystem` proxy, `launch.go` Release | AC-4.x, spawner-place row, `filesystem` tests, `launch_test.go` Release rows | asserts-oracle | produces-oracle for the spawner half (V1 closed) and the token half. Round 2's I4 (Antigravity single-dash flags in the Developer's options) is resolved in round 3 (`launch/options.go` `WithoutGoFlags`, Antigravity table row for every spelling); the level is Cajex's to set for the Developer's options of all five programs for the flags SPIKES names. Not a PRD violation either way | ✅ conforms |
 | NFR-3 | macOS first, Linux best-effort; existing Claude Code set-up keeps working with no new settings | Defaults reach Claude Code | `settings_domain.go:36`, `claudecode` proxy moved unchanged | AC-2.2, `claudecode/…_test.go` | asserts-oracle | produces-oracle | ✅ conforms |
 | NFR-4 | Daemon log names each agent's program and level at start, and every not-installed program at start | Log lines present | `agent/usecase.go` "agent started"; `agentprogram/usecase.go:36` "agent program not installed" | `agent/usecase_test.go` `TestAgentUseCase_Start_LogsTheAgentProgramAndLevel` (asserts `program=junie permission_level=approve_edits`); `agentprogram/usecase_test.go:233-234` | asserts-oracle (unit level; N6 resolved) | produces-oracle | ✅ conforms |
 
@@ -99,7 +102,7 @@ not a plan level.)
 |------|-------------|---------|
 | O1 `internal/agentprogram/usecase.go:48`, `catalog_domain.go:37` | Exact place for a spawner. | **resolved** (round 2): only a Root Agent may name a place; a spawner is refused with the supported-program list |
 | O2 `cmd/cajex/inbox.go` bare `--hook` stays Claude Code's | Compatibility for launch files written before the upgrade; ARCH §4 names it. | undocumented in PRD, documented in ARCH; benign |
-| O4 `antigravity/agent_program_proxy.go` `Release`, `orchestrator/launch.go` Release, `IAgentProgramProxy.Release` | On agent end the Antigravity folder Cajex added to `trustedWorkspaces` is taken out again. Not in the PRD; ARCH still says "`Release` unchanged" although the interface gained a method. Not out of scope; it answers round-1 N1. | benign for the contract; ARCH.md is stale (Nit N11) and the behaviour has a concurrency flaw (Important I5) |
+| O4 `antigravity/agent_program_proxy.go` `Release`, `orchestrator/launch.go` Release, `IAgentProgramProxy.Release` | On agent end the Antigravity folder Cajex added to `trustedWorkspaces` is taken out again. Not in the PRD; ARCH still says "`Release` unchanged" although the interface gained a method. Not out of scope; it answers round-1 N1. | benign for the contract. Round 3: ARCH.md updated (N11 resolved); the lock flaw (I5) is fixed, one new Important remains in the same code (I6: two agents ending at once in one folder can leave the entry behind) |
 | O3 `internal/agentprogram/domain.go:75-90` display name and usual names recognised everywhere (`agy`, `opencode-cli`, "Claude Code") | Wider than "an id"; consistent with US-06 and the Aider refusal text. | benign |
 
 ## Summary
@@ -111,9 +114,28 @@ not a plan level.)
 - Unclear: AC-4.1 (Codex "asks before a command" cannot be verified by reading; owner-accepted, SPIKES §2).
 - Orphans: 4 (O1 resolved; O4 new, benign for the contract).
 - Jev: not run (would send private source to an outside service; not authorised).
-- Needs James: AC-4.1 wording for Codex (unchanged, ARCH §9). Review findings I4 and I5 (REVIEW-REPORT.md) are not PRD clauses; they decide the review verdict, not conformance.
+- Needs James: AC-4.1 wording for Codex (unchanged, ARCH §9). Review finding I6 (REVIEW-REPORT.md) is not a PRD clause; it decides the review verdict, not conformance.
 
-## Round 1 history
+### Round 3 (284ed18)
+
+- All 40 scenarios, BR-1 to BR-5 and NFR-2 to NFR-4 still conform; no violation, no mis-asserted test. The code changed
+  only inside the proxies' option stripping and Antigravity's trust handling, which no acceptance scenario asserts
+  beyond AC-8.x (trust marked / not marked) — those rows are unaffected (AC-8.2 still checks no Antigravity settings file
+  for OpenCode; the Antigravity trust rows are unit rows).
+- AC-1.6 / AC-3.3 (the Developer's options reach Codex, model counted once): re-read against the new Codex strip list
+  (`-p/--profile`, `-c` of four keys added): `--search on` and `-m gpt-5.5-mini` are not touched.
+- Consolidation (ARCH §7): round 3 only added rows (`WithoutGoFlags`, `WithoutConfigOverrides`, `BeforeEndOfOptions`,
+  `WithoutLists`, shared-folder and concurrent Release, unwritable mark); the Release row that expected the folder to go
+  when the proxy fails was changed on purpose to expect it kept (`launch_test.go`). No security-boundary test dropped.
+
+## Round history
+
+| Item | Round 2 | Round 3 |
+|---|---|---|
+| O4 / N11 ARCH said Release unchanged | open (Nit) | resolved (`ARCH.md` rows for `IAgentProgramProxy.Release` and the preparer) |
+| NFR-2 note on I4 | open | resolved |
+
+### Round 1 items
 
 | Round-1 item | Round 2 |
 |---|---|

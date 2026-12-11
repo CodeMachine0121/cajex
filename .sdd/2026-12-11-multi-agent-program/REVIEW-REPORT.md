@@ -1,103 +1,72 @@
-# Review Report — Multi Agent Program (round 2)
+# Review Report — Multi Agent Program (round 3)
 
-Reviewed sha: `8986c44fadb00b7c3143b311dfe881673dd43c3e` (branch `cajex/multi-agent-program`)
-Previous reviewed sha (round 1): `480bb576596ffffc2e92ba711b86273e8b44f1a6`
-Scope: `git diff origin/main...HEAD` read against `ARCH.md` and `.sdd/REVIEW.md`; round 2 focus is
-`git diff 480bb57..8986c44` (code commits `9669686`, `b17a5c0`, `122383e`, `beb8fea`, `0e6d878`, `beb9f33`; `fc24d7d` and
-`8986c44` are docs only).
+Reviewed sha: `284ed1830e53039535ed214d92251058d7efb093` (branch `cajex/multi-agent-program`)
+Previous reviewed shas: round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`, round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`
+Scope: `git diff origin/main...HEAD` against `ARCH.md` and `.sdd/REVIEW.md`; round 3 focus is `git diff 8986c44..284ed18`
+(code in `launch/options.go`, the five proxies, `antigravity/agent_program_proxy.go`, `orchestrator/launch.go` and their tests;
+`ARCH.md` and `docs/progress.md` updated). No acceptance test and no PRD change in this range.
 Reviewer: review-agent, a fresh context that did not write the code. The implementer also wrote the acceptance tests, so the
 tests were judged against the PRD, not against the code (see `CONTRACT.md`).
-Companion: `CONTRACT.md` (clause matrix, orphans, test-consolidation check).
+Companion: `CONTRACT.md`.
 
-Method: integration/bug pass, then security pass. Sensitive paths are touched (`internal/orchestrator/**`,
-`internal/agent/**`, `cmd/cajex/daemon.go`), so the pull request stays High risk under `.sdd/REVIEW.md`. I did not run the
-unit or acceptance suites (placeholder below). One probe of my own: the installed `agy` was started with a throwaway `HOME`
-and three bad flags to see how it parses its arguments (no sign-in, no network, no file of the owner touched); the result is
-the evidence for I4. No source code left this machine (Jev not used).
+Method: integration/bug pass, then security pass. Sensitive paths are touched, so the pull request stays High risk under
+`.sdd/REVIEW.md`. No source code left this machine (Jev not used). I ran the unit tests of the changed packages with `-race`
+(pass) and the gates listed under "Local verification".
 
-## Round 1 history
+## History (rounds 1 and 2)
 
-| Round-1 finding | Round 2 |
+Round 1 findings: I1 (spawner could name an executable place) resolved in round 2; I2 (Developer options loosen the level)
+partly resolved in round 2, resolved in round 3 (see I4); I3 (Antigravity backup lost) resolved in round 2; N1 to N10 resolved
+or addressed in round 2 (N7 test at `internal/agentprogram/usecase_test.go:303`; N8 documented in `docs/progress.md:143`, PR.md
+must repeat it).
+
+| Round-2 finding | Round 3 |
 |---|---|
-| I1 spawner can run any executable it can write (named a place) | **Resolved.** `internal/agentprogram/catalog_domain.go:37` refuses any program text with a `/` unless `dto.Root`; `usecase.go:48` only calls the place check for `dto.Root`. `Root` is set in one production site, `internal/agent/usecase.go:109` (Developer `StartAgent`, not agent-reachable). Evidence: unit row "a spawner may not name a program's place, even an executable one", AC row `A spawner naming a program's place is refused` (asserts the exact refusal and that the written program never ran). |
-| I2 Developer options can loosen the level | **Partly resolved, see I4 (still Important).** Per-program bypass switches are now stripped (`launch.Options.WithoutSwitches`); one program, Antigravity, can still be loosened through its single-dash forms. |
-| I3 Antigravity backup lost after the second edit | **Resolved.** `settingsfile/json_file.go:86-98` creates the backup with `O_EXCL`; a backup already there is kept. Unit row "the first backup is kept through later changes" asserts the original content after two edits. |
-| N1 trusted folders never removed | **Addressed** by the new Release path, which has its own findings (I5, N12, N13). |
-| N2 Antigravity hook with no token printed nothing | Resolved (`cmd/cajex/inbox.go` `fail` answers `{}`; test asserts stdout `{}` and exit 0 for no token and bad token). |
-| N3 `Without` boolean flags and attached short form | Resolved (`Without` handles `-nVALUE`; boolean flags moved to `WithoutSwitches`; rows exist). The Go single-dash long form is not covered, see I4. |
-| N4 AC-4.5/4.8 weak "nothing created" | Resolved (`requireRefusedSpawn`). |
-| N5 AC-5.1 shallow | Resolved (stand-in reads the bridge from each program's own configuration; asserts the bridge command is this cajex). |
-| N6 log lines not asserted | Resolved (`TestAgentUseCase_Start_LogsTheAgentProgramAndLevel`; `agentprogram/usecase_test.go:233-234`). |
-| N7 no test that a caller cannot change settings through returned options | **Resolved** — `internal/agentprogram/usecase_test.go:303` `TestAgentProgramSettingsDomain_CannotBeChangedThroughWhatItGives` (corrected by review-agent). |
-| N8 Codex `--dangerously-bypass-hook-trust` trade-off | **Resolved in docs** — `docs/progress.md:143`; the lead carries it into PR.md (corrected by review-agent). |
-| N9 empty spawner level treated as auto | Resolved (`catalog_domain.go:72` now lowest level). |
-| N10 OpenCode model in options not stripped | Resolved (`opencode/agent_program_proxy.go` strips `-m`/`--model` when a model is chosen; table row exists). |
+| **I4** Antigravity single-dash / `=value` flags in Developer options loosen the level | **Resolved.** `antigravity/agent_program_proxy.go:~190` now uses `BeforeEndOfOptions().WithoutGoFlags(values{mode,settings}, switches{dangerously-skip-permissions, approve-for-me})`, and model too when chosen. `launch/options.go:97-118` `WithoutGoFlags` strips one or two dashes, `name=value`, value options consume the next word (even one starting with `-`, as Go's `flag` does), switches do not; exact-name match so `--modes` stays; a lone `-` and `--` pass through; `---x` is kept (the program rejects it). Unit rows cover `-mode auto`, `--mode=plan`, `-yolo`, `--yolo=true`, `--modes`, `-`; the Antigravity table row covers every spelling. |
+| **I5** `Release` edits the shared settings file without the lock | **Resolved.** `Release` takes `p.mutex` (`:196-198`); `addedForAnotherAgent` and `editTrusted` take no lock themselves, so there is no re-entry or deadlock. Test "agents starting and ending at once lose no entry" passes under `-race`. A related race remains, see I6. |
+| N8 Codex `--dangerously-bypass-hook-trust` | PR text only (lead); documented in `docs/progress.md:143`. |
+| N11 ARCH says `Release` unchanged | **Resolved** (`ARCH.md` rows for the interface method and the preparer). |
+| N12 two agents on one folder / folder trusted by hand | **Mostly resolved**: `Added` flag + cross-agent mark scan keeps the entry for the other live agent, and a folder already listed that no mark owns is left alone. A hand-trusted folder after Cajex added it is still removed (indistinguishable), accepted. New race: I6. |
+| N13 mark/Release failure paths | **Partly resolved.** Mark is written before the entry, and only a folder whose mark was written is trusted (test "a folder whose mark cannot be written is not trusted"). `launch.go:72-76` now keeps the folder when the proxy's `Release` fails. But nothing ever retries, see N16. |
+| N14 denylist coverage | **Mostly resolved.** Added: Claude Code `--allowedTools`/`--allowed-tools` (list), `--settings`, `--permission-prompt-tool`; Codex `-p/--profile` and `-c`/`--config` overrides of `approval_policy`, `sandbox_mode`, `sandbox_workspace_write.*`, `profile`, `profiles.*` in all four spellings. Still open, owner's smoke test: other programs' own config-file permission settings (`docs/progress.md` says so), Claude `--add-dir`, quoted TOML keys in Codex `-c`. |
+| N15 bare `--` in Developer options | **Resolved.** `BeforeEndOfOptions` in all five proxies drops `--` and everything after it (tighter, never looser). |
 
 ## Findings
 
 ### Important
 
-**I4. Antigravity: the Developer's options can still loosen the level through Go's single-dash flag forms.**
-(security check: "Developer options with bypass flags for each of the five programs")
-- `internal/infrastructure/agentprogram/antigravity/agent_program_proxy.go:172` strips `--mode`,
-  `--dangerously-skip-permissions`, `--approve-for-me` (and, at ask every time, `--settings`) but only in the double-dash
-  spelling. `SPIKES.md` §1 records that `agy` parses with Go's `flag` package, which accepts one or two dashes for every flag.
-  I confirmed it on the installed build with a throwaway `HOME`: `agy -dangerously-skip-permissions=maybe` fails with
-  `invalid boolean value "maybe" for -dangerously-skip-permissions` (the flag is known), `agy -mode=bogus` reaches
-  `unrecognized --mode value "bogus"` (known), `agy -nosuchflag` fails with `flags provided but not defined`.
-- Failing scenario: `cajex daemon start --program-args 'antigravity=-dangerously-skip-permissions'`, then a lead spawns an
-  Antigravity Sub-agent at ask every time (or approve edits). `Without("--mode")` and
-  `WithoutSwitches("--dangerously-skip-permissions", …)` do not match `-dangerously-skip-permissions`, so the argument list is
-  `… -dangerously-skip-permissions --settings {"agentMode":"default"} -i=task`. A boolean flag has no later argument that
-  overrides it, so the agent runs with every permission check off while the team list says ask every time. The same hole
-  exists for `-mode=auto` at ask every time (the level is given as `--settings`, and no later `--mode` overrides the earlier
-  one) and for `-settings=…`. The other four programs are not documented to accept single-dash long flags (SPIKES lists only double-dash
-  spellings for them; Codex's are clap-style), so I did not grade them; the owner's smoke test should try one.
-- Fix direction: for Antigravity, strip each name in both spellings (`-name`, `--name`, with `=value`), or normalise the
-  option's leading dashes before comparing; add one table row per spelling (`-dangerously-skip-permissions`, `-mode`,
-  `-mode=auto`, `-settings`).
-- The Developer is trusted, so this is graded on the promise the code makes ("the level is Cajex's to set").
-
-**I5. Antigravity `Release` edits the shared settings file without the mutex, so a concurrent Prepare or Release loses an
-update.** (security check: "Release being called on every exit path", "concurrent agents")
-- `internal/infrastructure/agentprogram/antigravity/agent_program_proxy.go:191-205` (`Release`) and `:210` (`editTrusted`):
-  `Prepare` holds `p.mutex` for the whole call (`:103-104`, "serialises the edits of the global files"); `Release` takes no
-  lock. `settingsfile.JSONFile.Edit` reads, then writes a temporary file and renames it, with no file lock.
-  `Release` runs from each agent's waiter goroutine (`internal/agent/usecase.go:289`), concurrently with new spawns and with
-  other agents' ends.
-- Failing scenario 1 (leak): `StopAll` with agents A and B, both on Antigravity, both marked. Both waiters call `Release`;
-  both read `["/x","A","B"]`; one writes `["/x","B"]`, the other (last rename) writes `["/x","A"]`. B's folder stays trusted
-  in the Developer's global file for good, which is what the Release path exists to prevent.
-- Failing scenario 2 (live agent loses trust): agent A ends while agent C is being prepared; `Release` reads `["/x","A"]`,
-  `Prepare` reads the same, adds C, renames `["/x","A","C"]`; `Release` then renames `["/x"]`. C is running in a folder that
-  is no longer trusted (Antigravity may ask at its next start in that folder).
-- Fix direction: take `p.mutex` in `Release` (and keep `editTrusted` the only writer), and add a test that runs Prepare and
-  Release for many agents concurrently under `-race` and ends with only the Developer's entries.
+**I6. Two agents ending at the same time in one folder leave the folder trusted for good.**
+(security check: "stale marks", "Release under mutex", "concurrent agents")
+- `internal/infrastructure/agentprogram/antigravity/agent_program_proxy.go:210` (`Release` keeps the entry while
+  `addedForAnotherAgent` finds another agent's mark) with `internal/orchestrator/launch.go:77` (the folder, and so the
+  mark, is removed only after the proxy's `Release` has returned and the mutex is free).
+- Failing scenario: two Root Agents on Antigravity in one project folder `F` (agent A added the entry, B was marked by A's
+  mark). `StopAll` (or both programs exiting together): waiter A takes the mutex, sees B's mark, keeps the entry, unlocks;
+  waiter B, already blocked on the mutex, takes it before A's `RemoveDirectory` has run, still sees A's mark on disk, keeps
+  the entry too. Both folders are then removed. `F` stays in the Developer's `trustedWorkspaces` with no mark naming it, so
+  no later `Release` ever takes it back. The unit test only passes because it calls `os.RemoveAll(first.AgentFilesFolder)`
+  between the two `Release` calls (`agent_program_proxy_test.go`, "two agents in one folder keep it trusted until the last
+  one ends"), which is not what the production code does; the concurrent test uses a different folder per agent.
+- Fix direction: have `Release` remove its own `antigravity-trusted.json` before unlocking (the mark is then gone when the next
+  `Release` scans, whatever the order of the folder removals), and add a test with two agents in one folder released
+  concurrently (or without the explicit `RemoveAll`) ending with only the Developer's entries.
 
 ### Nit
 
-- **N8 (PR text only).** Already named in `docs/progress.md:143`; PR.md must repeat it (lead).
-- **N11.** `ARCH.md` still says `Release` is unchanged (the preparer row of the component table, line 123) although
-  `IAgentProgramProxy` gained `Release` and `IAgentLaunchPreparer.Release` now takes a `LaunchDto`. The rules say docs follow
-  the code. ARCH is owned by main-agent.
-- **N12.** Two agents on the same folder (two Root Agents started in one project folder): the first to add the folder holds
-  the only mark (`antigravity/agent_program_proxy.go:149-163`); the second finds it already listed and writes none. When the
-  first agent ends, `Release` removes the folder while the second still runs (trust checked again only at its next start).
-  A count of marks per folder, or removing only when no live agent remains in the folder, would avoid it. A folder the
-  Developer trusts by hand after Cajex added it is also removed (same string, cannot be told apart).
-- **N13.** The mark is written only after the trust edit succeeded and only logged on failure (`:163`); if the mark cannot be
-  written the trust is never taken back. If `Release` itself fails, `launch.go:72-74` still removes the folder, so the mark is
-  gone and the entry stays for good (logged once). Both are error paths of a best-effort step; leaving the folder in place when
-  the proxy's `Release` failed would let the next daemon start retry (`RecoverInterrupted` does not, since the record is
-  already final). Low value, listed for completeness.
-- **N14.** Denylist coverage is limited to flags the specs document. Not stripped and able to loosen at lower levels:
-  Codex `-c approval_policy=…` / `-c sandbox_mode=…` / `--profile`, Claude Code `--allowedTools` and a Developer `--settings`
-  (the Developer's comes after Cajex's own `--settings`, so it can also replace the hooks and bridge settings), OpenCode and
-  Junie flags that SPIKES does not cover. Owner's smoke test of the real programs should look at these.
-- **N15.** A `--` in a program's Developer options makes everything after it positional: Cajex's level, model and task
-  flags are then read as prompt text, so the agent runs at the program's default level (tighter, not looser, for the five
-  programs here) while the list records the chosen level. Developer-only and not a loosening; refusing a bare `--` in
-  `NewAgentProgramSettingsDomain` would make it a start-up error.
+- **N8 (PR text only).** `--dangerously-bypass-hook-trust` trade-off for Codex: lead carries it into PR.md.
+- **N16 (was part of N13).** Nothing retries a failed Release. `launch.go` now keeps the folder, but `RecoverInterrupted`
+  (`agent/query_usecase.go:149`) only releases agents still active, so a finished agent's kept folder, with its `Added`
+  mark, stays. Every later agent in the same folder then finds that stale mark in `addedForAnotherAgent`, is marked `Added`
+  itself, and its own `Release` always sees the stale mark and keeps the entry: the folder is trusted permanently. Needs a
+  failed Release (malformed settings file, permissions) to start; error path only. Either retry kept folders at Daemon
+  start or let the mark carry the agent id and ignore marks of agents that have ended.
+- **N17.** `Release` edits the file named inside the mark (`mark.Settings`), read from the agent's files folder. Anything that
+  can write that folder (same user, e.g. a prompt-injected agent) can make the Daemon edit another JSON file's
+  `trustedWorkspaces` key at its next Release. Same-user, so no new capability (the agent could edit the file itself);
+  deriving the path from `dto.Environment` / home instead of the mark would remove the indirection.
+- **N18.** Claude Code `--allowedTools`/`--allowed-tools` is stripped with every word up to the next option; a Developer
+  value that itself starts with `-` is not part of the list and stays as a stray option (harmless). Codex `-c` with quoted
+  TOML keys (`-c '"sandbox_mode"=...'`) would not match; Codex is unverified at runtime anyway.
 
 ### Pre-existing
 
@@ -110,49 +79,45 @@ update.** (security check: "Release being called on every exit path", "concurren
 
 | Check | Result |
 |---|---|
-| Agent Token never on argv | **Pass.** Unchanged since round 1: Claude and Junie keep it inside an owner-only `mcp.json`; Codex passes variable names (`env_vars`); OpenCode and Antigravity inherit it. The new trust mark (`antigravity-trusted.json`) holds a settings path and a folder, no token, and goes through `IPrivateFileProxy` (0600). |
-| Token only in owner-only files | **Pass.** Every launch file goes through `IPrivateFileProxy`; the folder is removed after the proxy's `Release` (path-traversal rows kept). |
-| Global edits backed up before the first change | **Pass** (I3 resolved). The backup is created with `O_EXCL` before the temporary file is written; the content kept is the one before Cajex's first change. Edge: a file Cajex had to create has no original, so the first backup of a later edit holds Cajex's own content (harmless). |
-| Global edits idempotent | **Pass.** `putEntry` compares decoded values, `editTrusted` compares the lists with `slices.Equal`; a second Prepare writes nothing, and `Release` of an unmarked agent writes nothing. A missing settings file is not created by `Release` (nothing changed, nothing written). |
-| No test writes to the owner's real config | **Pass.** New tests use `t.TempDir()` homes (`newHome`, `filesystem.NewPrivateFileProxy()` over temp folders); the acceptance harness keeps `HOME`, `CODEX_HOME`, `JUNIE_HOME`, `XDG_CONFIG_HOME` redirected; the Antigravity stand-in reads `$HOME/.gemini/...` of the throwaway home. My own `agy` probe used a throwaway `HOME`. |
-| Permission Level ceiling cannot be bypassed | **Fail (I4).** By level arguments and by naming a place it now holds (I1 closed; unknown spawner level is the lowest, `catalog_domain.go:72`). Stripped lists against SPIKES: Claude Code `--permission-mode`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`; Codex `-s/--sandbox`, `-a/--ask-for-approval`, `--approve-for-me`, `--dangerously-bypass-approvals-and-sandbox` (plus `--yolo`, `--full-auto`, `--not-so-yolo`); Junie `--brave`; OpenCode `--auto`; Antigravity `--mode`, `--dangerously-skip-permissions`, `--approve-for-me`, `--settings` (ask level only) — complete for the spellings SPIKES names, except Antigravity's single-dash spellings. `launch.Options.Without` / `WithoutSwitches`: no off-by-one (a value-taking option at the end is dropped alone; a switch never swallows the next word); `--name=value` and `-nVALUE` handled; `--models`/`--braver` stay; a name that is a prefix of a longer option is not matched. `--` terminator: see N15. |
-| Task can never be read as an option | **Pass.** Unchanged: `-- <task>` (Claude Code, Codex), one-word `--prompt=<task>` (OpenCode, Junie), `-i=<task>` (Antigravity). The new stripping runs on the Developer's options only, never on the task. |
-| Release path | **Called on every exit path:** failed `Start` and failed record write (`agent/usecase.go:191`, named `err` result so the shadowed `err` of the record write still reaches the defer), normal end and Stop (`:289`, before `done` closes), and interrupted agents at Daemon start (`query_usecase.go:149`). A failed `Prepare` has no Release, correct since Antigravity fails before it trusts anything. Concerns: I5 (no lock), N12, N13. An agent of an unsupported program only has its folder removed. |
-| No agent-facing procedure was added | **Pass.** `AgentProgramService` is still Developer-only; `StartAgent` (exact place, Root level) still Developer-only; `Release` is internal. |
+| Agent Token never on argv | **Pass.** Unchanged: Claude and Junie keep it in an owner-only `mcp.json`; Codex passes variable names; OpenCode and Antigravity inherit it. The trust mark holds a settings path, a folder and `Added`, no token, written through `IPrivateFileProxy` (0600). |
+| Token only in owner-only files | **Pass.** Every launch file goes through `IPrivateFileProxy`. A folder is now kept (not removed) when a proxy's `Release` fails, so launch files with a token (Antigravity has none; its folder holds only the mark) may stay: only Antigravity's `Release` can fail, and its folder holds no token. The token is no longer accepted once the agent ends. |
+| Global edits backed up before the first change, idempotent | **Pass.** Unchanged since round 2 (`O_EXCL` backup; `slices.Equal` / decoded comparison; second Prepare and an unmarked Release write nothing). |
+| No test writes to the owner's real config | **Pass.** New tests use `newHome`/`t.TempDir()`; the concurrent test and the unwritable-mark test run in temp homes; acceptance harness keeps HOME and friends redirected. |
+| Permission Level ceiling cannot be bypassed | **Pass for the flags SPIKES names** (I4 resolved). Checked `WithoutGoFlags`: one/two dashes, `=value`, `-mode` consuming the next word including `--x`-looking words, switches never consuming, `--modes` and `--braver`-style prefixes kept, `--` terminator cut before stripping, a value that starts with `-`, empty option (`""` kept, harmless), `-mode=` (stripped), `-` kept, `---mode` kept (program rejects it). `WithoutConfigOverrides`: `-c k=v`, `--config k=v`, `-c=k=v`, `--config=k=v`, `-ck=v`, spaces around the key, dotted keys under a wanted key; a `-c` whose value is another key stays together with its value. Claude `--settings` stripped (Developer's would replace Cajex's hooks). OpenCode strips `-auto`, `--auto`, `-model`, `--model`, `-m` (attached `-mgpt` too). Junie keeps double-dash only (SPIKES). Open items are N14's remainder, not new holes. |
+| Task can never be read as an option | **Pass.** Task stays `-- <task>` (Claude Code, Codex), `--prompt=<task>`, `-i=<task>`; `BeforeEndOfOptions` stops a Developer `--` from turning Cajex's flags into the task. |
+| Antigravity trust mark | Ordering (mark before entry): **Pass**, a failed mark means no entry; `Added` is true only when Cajex adds it or another mark already owns it; Release under the mutex: **Pass** (I5); a hand-trusted folder that Cajex did not add is left alone: **Pass**; trusted by hand after Cajex added: removed (accepted). Cross-agent scan reads only `antigravity-trusted.json` in sibling folders (no other file, no token), errors count as "no other mark". Races: **I6**. Stale marks: **N16**. Preparer keeps the folder when Release fails: **Pass** (unit row asserts `RemoveDirectory` not called). |
+| Release path | Called on every exit path as in round 2 (failed start, failed record write, normal end and Stop, interrupted agents at Daemon start). Unchanged. |
+| No agent-facing procedure was added | **Pass.** |
 
 ## Integration / bug pass
 
-- `IAgentLaunchPreparer.Release` now takes the whole `LaunchDto`; every caller and the mock were updated, and
-  `AgentLaunchPreparer.Release` still validates the id before touching the file system and runs the proxy's `Release`
-  before removing the folder (unit row asserts the order). The proxy error and the removal error are joined, the folder
-  goes either way.
-- `launch.Options.Without` rewrite: `attached` only applies to a two-character `-x` name, so `-s`/`-a`/`-m` strip `-sread-only`,
-  `-mgpt`; no double-dash name can match as a prefix of another (`--model` vs `--models`, tested).
-- Dependency direction and rules (`.claude/rules`) hold for the new code: `trustMarkVo` is a data struct, `editTrusted` is
-  shared by two public methods (`Prepare`, `Release`), proxies import `orchestrator` interfaces and not the reverse, the
-  mock embeds `mock.Mock`. No `Helper`/`Manager` names, no static factories.
-- Docs of the round-2 change are updated (`README.md`, `docs/progress.md`, `docs/tech-stack.md`, `AC-REPORT.md`), except
-  `ARCH.md` (N11).
-- Codex is not verified at runtime; `SPIKES.md` §2 and its closing note say so plainly. Accepted by the owner and not held
-  against the verdict, as are the owner's later checks of Antigravity, OpenCode and Junie.
+- `IAgentLaunchPreparer.Release` and `IAgentProgramProxy.Release` signatures consistent across callers and mocks; the
+  proxy's `Release` now runs before the folder removal and its failure keeps the folder (test updated deliberately).
+- `launch.Options` helpers return fresh slices (`BeforeEndOfOptions` copies; `Without*` build `kept`), so the Developer's
+  settings slice is not aliased into the proxy's arguments.
+- Rules (`.claude/rules`): no static helper or factory added, `launch.Options` methods are behaviour on the data;
+  `addedForAnotherAgent` and `editTrusted` are each shared by two public methods; mock embeds `mock.Mock`.
+- Docs follow the code (`ARCH.md`, `docs/progress.md`). Codex is not verified at runtime (SPIKES §2); accepted by the owner.
 
 ## Local verification (run by review-agent)
 
-Run by review-agent on 8986c44fadb00b7c3143b311dfe881673dd43c3e (macOS):
+Run by review-agent on 284ed1830e53039535ed214d92251058d7efb093 (macOS):
 
 | Command | Result |
 |---|---|
 | `go build ./... && go vet ./...` | pass |
+| `go test -race ./internal/infrastructure/agentprogram/... ./internal/orchestrator/...` | pass |
 | `go test ./...` | pass (every package ok) |
-| `go test -tags acceptance ./test/acceptance/...` | pass (`ok test/acceptance 367.3s`) |
+| `go test -tags acceptance ./test/acceptance/...` | pass (ok test/acceptance 358.9s; re-run by review-agent with `-count=1`: ok 374.7s) |
 
-`golangci-lint run` and `go test -race ./...` were reported green by imple-agent on the same sha and not re-run here.
-Once I5 is fixed, `go test -race` should cover a concurrent Prepare/Release case.
+`golangci-lint run` and full `go test -race ./...` were reported green by imple-agent on the same sha and not re-run here.
+The green suite does not cover I6: no test ends two agents of one folder concurrently.
 
 ## Verdict
 
-All 40 PRD scenarios and BR-1 to BR-5, NFR-2 to NFR-4 conform; no acceptance row fails according to `AC-REPORT.md`; of the three round-1 Important findings, I1 and I3 are resolved and I2 only in part. Two Important findings remain: I4 (Antigravity's
-single-dash flags in the Developer's options bypass the level) and I5 (Antigravity `Release` edits the shared settings file
-without the lock, so concurrent ends leak or drop trusted folders). A second round of fixes should also pick up N11.
+All 40 PRD scenarios and BR-1 to BR-5, NFR-2 to NFR-4 conform; no acceptance row fails. Round 2's two Important findings
+(I4, I5) are resolved. One Important finding remains (I6: concurrent Release of two agents in one folder leaves the folder
+trusted permanently; the shared-folder unit test hides it by removing the first folder between the calls). Fix is small: remove
+the agent's own mark inside `Release`, and test the concurrent case.
 
 Verdict: FAIL
