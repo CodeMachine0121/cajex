@@ -72,3 +72,7 @@ Decision: Codex ships as supported with Turn Reminders, **unverified at runtime*
 No spike forces a PRD/ARCH change. Implementation details recorded above (Codex projects override form, OpenCode
 `mcp` shape, Antigravity Stop guard, `JUNIE_HOME` in the harness) are applied in code. Unobserved items are listed in
 the PR: Codex as a whole (not installed), Antigravity trust suppression and hook firing, Junie's trust question screen.
+
+Owner decision (2026-12-11): the final check with the real programs covers Antigravity, OpenCode and Junie (a manual
+smoke test by the lead before the pull request). Codex is not checked: it ships with its mapping marked **not verified
+at runtime**, here and in the pull-request notes. The acceptance suite stays stand-in based (ARCH §7).

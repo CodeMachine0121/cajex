@@ -121,7 +121,7 @@ Cajex program path changed. Entries left in the Developer's own agy sessions are
 | `agent.AgentUseCase.Start` | Starts any command | First calls `IAgentProgramChooser.Choose` (consumer interface in `agent/repository.go`, implemented by `AgentProgramUseCase`). Root start: `Program` = the Developer's command (id, name or place), not capped. Sub-agent start: the orchestrator already chose; it passes the chosen `ProgramLaunchVo` through (`StartAgentDto.Launch`), so Choose runs once per spawn. The process starts `Executable` with `Options` and the proxy's additions. |
 | `agent.LaunchDto` / `LaunchAdditionsDto` | Command + env | Carries `ProgramLaunchVo`, `Task`; additions gain `TrailingArguments` (after the Developer's options). |
 | `orchestrator.AgentLaunchPreparer` | Token + Claude files when basename is `claude` | Issues the token, then `proxies[kind].Prepare(...)`. Holds `map[AgentProgramKind]IAgentProgramProxy` built in `daemon.go`. `Release` unchanged. |
-| `orchestrator.SpawnPlanDomain` | Validates spawn + model via `SpawnSettingsDomain` | Validates name/role/task/workspace as now; program/model/level are validated by `IAgentProgramChooser.Choose` in `OrchestratorUseCase.SpawnAgent`, with `SpawnerLevel` read from the caller's agent (`IAgentRunner.Get`). The choice runs **before** depth, frozen, queue and worktree checks, so a refusal creates nothing. |
+| `orchestrator.SpawnPlanDomain` | Validates spawn + model via `SpawnSettingsDomain` | Validates name/role/task/workspace as now; program/model/level are validated by `IAgentProgramChooser.Choose` in `OrchestratorUseCase.SpawnAgent`, with `SpawnerLevel` read from the caller's agent (`IAgentRunner.Get`). Order: Spawn Depth (the guardrails scenario "The depth check comes before the spawn details are checked") → name/role/task/workspace → caller level + program/model/level choice → project open, frozen, worktree, queue. Every check before the worktree and the start creates nothing, so any refusal creates nothing. |
 | `orchestrator` `SpawnSettingsDomain`, `ClaudeLaunchFilesDomain`, `IFolderTrustProxy` | Claude-only | **Removed** (behaviour moves into §3). |
 | `cmd/cajex/inbox.go` | `--hook` speaks Claude's protocol | `--hook <protocol>`: `claude-code` and `codex` (same shape: plain text on `UserPromptSubmit`, `{"decision":"block","reason"}` on `Stop`), `antigravity` (`PreInvocation` with `invocationNum==0` → `{"injectSteps":[{"systemMessage":{"systemMessage":…}}]}`; `Stop` → `{"decision":"continue","reason":…}`; camelCase). Bare `--hook` stays `claude-code` for launch files written before the upgrade. |
 | `cmd/cajex/mcp.go` | Bridge | With no `CAJEX_AGENT_TOKEN`, start and list no tools (a Developer's own Antigravity session shows an empty server, not an error). |
@@ -153,10 +153,11 @@ above the highest allowed: <h>` / `… is above your own: <own>`. `ErrPermission
 
 ```
 spawn:  MCP/RPC → OrchestratorUseCase.SpawnAgent
+          → SpawnDepthLimitDomain.Check (first, as the guardrails require)
           → SpawnPlanDomain (name/role/task/workspace)
           → IAgentRunner.Get(caller) → spawner level
           → IAgentProgramChooser.Choose(program, model, level, spawner level)   ← all program checks, nothing created yet
-          → depth / frozen / worktree / queue (unchanged)
+          → project open / frozen / worktree / queue (unchanged)
           → IAgentRunner.Start(StartAgentDto{Launch: ProgramLaunchVo, Task})
           → AgentLaunchPreparer.Prepare → token → proxies[kind].Prepare → files, args, env
           → process: Executable  [leading] Options [trailing incl. model, level, task]
