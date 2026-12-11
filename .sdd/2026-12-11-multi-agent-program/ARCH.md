@@ -75,6 +75,9 @@ type IAgentProgramProxy interface {
     // Developer's options, the arguments after them (the model, the level, the task in the program's own form) and
     // the environment overlay. Folder trust is applied here when asked; a trust failure is only logged.
     Prepare(ctx context.Context, dto ProgramLaunchDto) (ProgramLaunchAdditionsDto, error)
+    // Release undoes, once the agent has ended, what Prepare left outside the agent's own files folder (Antigravity:
+    // the trusted folder it added); it runs before that folder is removed.
+    Release(ctx context.Context, dto ProgramLaunchDto) error
 }
 ```
 
@@ -120,7 +123,7 @@ Cajex program path changed. Entries left in the Developer's own agy sessions are
 | `agent.StartAgentDto` / `AgentDto` | — | Add `Program`, `PermissionLevel`, `Task`, `SpawnerLevel` (orchestrator only). `AgentDto` adds `Program`, `PermissionLevel`, `TurnReminder`, `UnsupportedProgram`. `DefaultCommand` removed. |
 | `agent.AgentUseCase.Start` | Starts any command | First calls `IAgentProgramChooser.Choose` (consumer interface in `agent/repository.go`, implemented by `AgentProgramUseCase`). Root start: `Program` = the Developer's command (id, name or place), not capped. Sub-agent start: the orchestrator already chose; it passes the chosen `ProgramLaunchVo` through (`StartAgentDto.Launch`), so Choose runs once per spawn. The process starts `Executable` with `Options` and the proxy's additions. |
 | `agent.LaunchDto` / `LaunchAdditionsDto` | Command + env | Carries `ProgramLaunchVo`, `Task`; additions gain `TrailingArguments` (after the Developer's options). |
-| `orchestrator.AgentLaunchPreparer` | Token + Claude files when basename is `claude` | Issues the token, then `proxies[kind].Prepare(...)`. Holds `map[AgentProgramKind]IAgentProgramProxy` built in `daemon.go`. `Release` unchanged. |
+| `orchestrator.AgentLaunchPreparer` | Token + Claude files when basename is `claude` | Issues the token, then `proxies[kind].Prepare(...)`. Holds `map[AgentProgramKind]IAgentProgramProxy` built in `daemon.go`. `Release(ctx, LaunchDto)` (was: agent id) first calls `proxies[kind].Release`, then removes `<home>/agents/<id>/`; when the proxy cannot undo its part, the folder that records it is kept and the error logged. |
 | `orchestrator.SpawnPlanDomain` | Validates spawn + model via `SpawnSettingsDomain` | Validates name/role/task/workspace as now; program/model/level are validated by `IAgentProgramChooser.Choose` in `OrchestratorUseCase.SpawnAgent`, with `SpawnerLevel` read from the caller's agent (`IAgentRunner.Get`). Order: Spawn Depth (the guardrails scenario "The depth check comes before the spawn details are checked") → name/role/task/workspace → caller level + program/model/level choice → project open, frozen, worktree, queue. Every check before the worktree and the start creates nothing, so any refusal creates nothing. |
 | `orchestrator` `SpawnSettingsDomain`, `ClaudeLaunchFilesDomain`, `IFolderTrustProxy` | Claude-only | **Removed** (behaviour moves into §3). |
 | `cmd/cajex/inbox.go` | `--hook` speaks Claude's protocol | `--hook <protocol>`: `claude-code` and `codex` (same shape: plain text on `UserPromptSubmit`, `{"decision":"block","reason"}` on `Stop`), `antigravity` (`PreInvocation` with `invocationNum==0` → `{"injectSteps":[{"systemMessage":{"systemMessage":…}}]}`; `Stop` → `{"decision":"continue","reason":…}`; camelCase). Bare `--hook` stays `claude-code` for launch files written before the upgrade. |

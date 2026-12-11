@@ -142,6 +142,13 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   trust suppression and hook firing were not observed without signing in (`.sdd/2026-12-11-multi-agent-program/SPIKES.md`).
 - Codex agents are started with `--dangerously-bypass-hook-trust` so that the Turn Reminder hooks given with `-c` run
   without Codex's hook review; it also lets hooks from your own Codex configuration run unreviewed in agent sessions.
+- The Developer's extra options cannot loosen an agent's level for the flags Cajex knows: Claude Code
+  `--permission-mode`, `--dangerously-skip-permissions`, `--allowedTools`, `--settings`; Codex `-s`, `-a`, `--yolo`,
+  `--full-auto`, `--approve-for-me`, `--profile` and `-c approval_policy|sandbox_mode|sandbox_workspace_write|profile…`;
+  OpenCode `--auto` (one dash or two); Junie `--brave`; Antigravity `--mode`, `--settings`,
+  `--dangerously-skip-permissions` (one dash or two); a bare `--` ends the options. Settings a program reads from its
+  own files (a Developer's `~/.codex/config.toml` default policy, OpenCode or Junie permission settings) are not
+  overridden beyond what the level's own flags set.
 - Global settings files Cajex edits (Claude Code, Antigravity) keep your content from before Cajex's first change as
   `*.cajex-backup`; later changes never replace that backup.
 - Junie and OpenCode get no Turn Reminders yet (Junie's hooks are Early Access; OpenCode would need a plugin): their
