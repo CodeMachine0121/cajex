@@ -64,6 +64,8 @@
 | `internal/agent` | Agent lifecycle in a PTY, scrollback and watchers (bounded for ended agents), Spawn Queue / Concurrency Cap, freeze and thaw, input and resize, who works in a folder |
 | `internal/orchestrator` | Agent tools (spawn, list, send, read inbox, report), Agent Token, Agent Workspace, Max Spawn Depth, Message Rate Limit, launch files and hooks, Messages View data |
 | `internal/authorization` | Caller (Developer / Agent) per request, the Caller Guard in front of every service, and the Agent Subtree an agent may act on |
+| `internal/remote` | Opt-in Tailscale remote settings, one-time pairing codes, paired device credential lifecycle (hashed Device Token / Refresh Token), revocation, and the Remote Caller Guard |
+| `internal/infrastructure/tailscale` | Embedded Tailscale (`tsnet`) private tailnet listener with persistent owner-only state directory |
 | `internal/shell` | The Developer's Terminals: open, list, close, input, resize, watch; end with their Project |
 | `internal/attach` | `cajex attach`: raw terminal, Detach Key, window size |
 | `internal/health` | Health Check |
@@ -118,7 +120,7 @@
 - **Security Requirements:**
   - Project isolation is enforced by the Daemon, never by client cooperation: every agent request is routed by the
     project inside its signed Agent Token; no agent API accepts a target project from the caller.
-  - The Daemon listens only on a Unix Domain Socket with owner-only permissions; no TCP listener.
+  - The Daemon listens on a Unix Domain Socket with owner-only permissions by default; optional remote access is opt-in (`--tailscale on`) via an embedded Tailscale (`tsnet`) node strictly inside the private tailnet, never on a public TCP port, and requires a paired Device Token for every protected RPC.
   - **Agents are not the Developer:** a request from inside an Agent's Work (or carrying an Agent Token) may use the
     agent tools, the Health Check and the Subtree Actions on its own Agent Subtree (stop / watch / type into its
     Sub-agents; merge, remove, diff, review the worktrees cut for them); every other action is refused "for the

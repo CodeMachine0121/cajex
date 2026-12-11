@@ -1,0 +1,36 @@
+# Architecture — Tailscale Remote Connection MVP
+
+**Feature Folder:** `.sdd/2026-12-12-tailscale-remote-mvp/`
+**Companion PRD:** `PRD.md`
+
+## 1. Change Scope
+
+| Path | Responsibility |
+| :--- | :--- |
+| `proto/cajex/remote/v1/remote.proto` + `gen/cajex/remote/v1/` | Connect-RPC contract for pairing, token refresh, remote status, and device revocation |
+| `internal/remote/` | Feature package (Go Package-by-Feature): `PairedDevice` entity, `RemoteSettingsDomain`, `PairingCodeDomain`, `PairedDeviceDomain`, `RemoteAccessPolicyDomain`, `RemoteUseCase`, Connect `Handler`, and `RemoteCallerGuard` |
+| `internal/infrastructure/sqlite/paired_device_repository.go` | GORM `AutoMigrate` persistence for `remote.PairedDevice` (Code First, hashed tokens only) |
+| `internal/infrastructure/tailscale/listener_proxy.go` | Embedded `tailscale.com/tsnet` node implementing `remote.IRemoteListenerProxy` and `remote.IRemoteListener` with owner-only `0700` state directory |
+| `internal/authorization/dto.go` | Adds `CallerSourceRemoteDevice` for distinguishing remote paired devices from local UDS Developer calls |
+| `internal/daemon/domain.go` | Adds `HomeDomain.TailscaleStateDirectory` (default `<home>/tailscale`) |
+| `cmd/cajex/daemon.go` | Wires `remote.Register`, `RemoteCallerGuard`, `--tailscale*` / `CAJEX_TAILSCALE*` flags, dual HTTP serving (UDS + opt-in Tailscale), and ordered graceful shutdown |
+| `cmd/cajex/remote.go` + `cmd/cajex/main.go` | Local Developer CLI: `cajex remote status|pair|devices|revoke` |
+| `.sdd/PROJECT.md`, `.sdd/REVIEW.md`, `.sdd/UL-MAP.md` | Keep project architecture, security review policy, and ubiquitous language in sync |
+
+## 2. Public Entry Points (for Acceptance Testing)
+
+1. **Connect-RPC `cajex.remote.v1.RemoteService`** (mounted on both UDS and the remote listener):
+   - `CreatePairingCode` (UDS local Developer only; refused over remote and for agents)
+   - `PairDevice` (public on remote listener; single-use code redemption)
+   - `RefreshDeviceToken` (public on remote listener; full token rotation)
+   - `GetRemoteStatus`, `ListPairedDevices`, `RevokePairedDevice`, `RevokeAllPairedDevices`
+2. **CLI sub-commands:** `cajex remote status`, `cajex remote pair [--ttl <sec>]`, `cajex remote devices [--all]`, `cajex remote revoke <id>|--all`
+3. **Daemon flags:** `--tailscale on|off`, `--tailscale-hostname`, `--tailscale-state-dir`, `--tailscale-auth-key`, `--tailscale-addr`, `--tailscale-tls on|off`
+4. **Remote HTTP Handler (`servedFeatures.RemoteHandler`)**: Wraps the shared Connect-RPC `mux` with `RemoteCallerGuard` without using UDS Peer PIDs.
+
+## 3. Dependency Direction & Security Boundaries
+
+- `internal/remote` never imports `tailscale.com/tsnet`, GORM, or `internal/infrastructure/...`; it defines consumer interfaces `IPairedDeviceRepository`, `IRemoteEndpointReader`, `IRemoteListener`, `IRemoteListenerProxy`, and `IDeviceTokenAuthenticator`.
+- Raw access/refresh tokens and pairing codes are never written to SQLite or logs; only SHA-256 hex digests are stored and compared in constant time (`crypto/subtle`).
+- Local UDS listener keeps `authorization.CallerGuard` completely unchanged; agents on UDS are refused `RemoteService` as Developer-only.
+- Graceful shutdown order: `stopBackgroundJobs()` -> `StopBegins` / `StopStages` -> `cancelServe()` (draining UDS & Tailscale HTTP servers) -> `remoteListener.Close()` (releasing `tsnet.Server`) -> `sqlDB.Close()`.

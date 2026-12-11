@@ -16,7 +16,7 @@ false alarm.
 
 A hit on any of these is always `Important`, even if the code otherwise works.
 
-- The daemon listens on anything other than the owner-only Unix Domain Socket (any TCP / network listener).
+- The daemon listens on a public TCP / network interface without Tailscale isolation, or turns on the embedded Tailscale remote listener by default without explicit opt-in (`--tailscale on`), or lets an unauthenticated remote request reach any protected business RPC.
 - The Cajex home folder or the socket is created or left readable/usable by anyone other than the owner.
 - An agent-facing request takes its target project from the caller instead of the signed Agent Token, or reads/writes another project's data.
 - An Agent's Call reaches anything other than the agent tools (`OrchestratorService`), the Health Check and the listed
@@ -63,6 +63,8 @@ Excluded from the reviewed diff and from the size count in `/pr-prep`.
 Any change under these paths makes the pull request `High` risk in `/pr-prep`.
 
 - `internal/authorization/**` (Caller decision, Developer-only gate, Agent Subtree reach)
+- `internal/remote/**` (remote Device Token guard, one-time pairing code redemption, device revocation, Tailscale settings)
+- `internal/infrastructure/tailscale/**` (embedded `tsnet` node, owner-only state directory, remote listener lifecycle)
 - `internal/orchestrator/**` (Agent Token, spawn, messages, guardrails on the agent tools, launch files)
 - `internal/agent/**` (agent processes, Spawn Queue, freeze, live-agent lookup used by the Caller decision)
 - `internal/worktree/**` (where agents may write, merge into the Base Branch, removal)

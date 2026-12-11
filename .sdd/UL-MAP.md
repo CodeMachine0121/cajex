@@ -194,6 +194,16 @@ next agent that verifies it.
 | Terminal Name | `ShellNamingDomain` | `main`, `auth-worker`, `main (2)` | `main` for the project folder, the Worktree Owner otherwise; the lowest free number from 2 among the Project's Terminals in the same place. | Confirmed |
 | Exited Terminal | `ShellStatus` `exited` | `<name> · exited` | A Terminal whose shell ended by itself; keeps its tab and last screen until closed. | Confirmed |
 
+### Remote access
+
+| Domain Term | Technical Name | User-Facing Label | Definition & Business Rules | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| Remote Listener | `tailscale.ListenerProxy` / `remote.RemoteSettingsDomain` (`--tailscale on\|off`) | tailscale remote receiver | Opt-in embedded Tailscale (`tsnet`) listener serving Connect-RPC only inside the private tailnet; disabled by default. Persists node state in an owner-only folder (`<home>/tailscale`) so restarts keep the same node identity. | Confirmed |
+| Pairing Code | `remote.PairingCodeDomain` / `RemoteService.CreatePairingCode` / `cajex remote pair` | pairing_code / pairing_uri | Short-lived (default 300 s, clamped 30–900 s), single-use one-time code and `cajex://pair?...` QR URI minted only by the local Developer over UDS; locks out after 5 wrong attempts. | Confirmed |
+| Paired Device | `remote.PairedDevice` / `PairedDeviceDomain` / `PairedDeviceDto` (`cajex remote devices`) | paired device | A remote client (such as the Swift iPhone App) authorized to act over the Remote Listener. Persisted via GORM `AutoMigrate` storing only SHA-256 digests of its credentials. | Confirmed |
+| Device Token | `AccessToken` / `RefreshToken` (`cjx_at_*`, `cjx_rt_*`) | access_token / refresh_token | Device-scoped bearer credential issued by `PairDevice` and rotated atomically by `RefreshDeviceToken`. Stored in iOS Keychain on the client and as SHA-256 hashes on the Daemon; immediately invalidated on revocation (`cajex remote revoke`). | Confirmed |
+| Remote Caller Guard | `remote.RemoteCallerGuard` + `RemoteAccessPolicyDomain` | — | Authentication gate wrapping the Connect-RPC mux on the Remote Listener: never trusts OS peer PIDs, allows only `HealthService.Check`, `PairDevice` and `RefreshDeviceToken` unauthenticated, forbids `CreatePairingCode` and `OrchestratorService` remotely, and requires a valid non-revoked Device Token for every protected RPC. | Confirmed |
+
 ### Retired terms
 
 | Domain Term | Technical Name | User-Facing Label | Definition & Business Rules | Status |
