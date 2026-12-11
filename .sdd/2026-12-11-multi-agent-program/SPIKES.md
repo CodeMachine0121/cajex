@@ -21,7 +21,7 @@ Legend: **verified** = observed at runtime; **source** = read in the program's o
 | Global hooks file `~/.gemini/config/hooks.json`, named entry → events | **source** | Bundled `agy-customizations/docs/hooks.md`: hooks live in `hooks.json` in a customization root; `~/.gemini/config/` is the global root. |
 | `PreInvocation` (stdin `invocationNum`, stdout `{"injectSteps":[{"systemMessage":{"systemMessage":…}}]}`), `Stop` (stdin `continuationActive`, stdout `{"decision":"continue","reason":…}`), camelCase, unknown keys make the output invalid | **source** | Same doc, "PreInvocation Contract" and "Stop Contract". Gate on `invocationNum == 0`; never continue when `continuationActive` is true (decided: yes, guard it, like Claude's `stop_hook_active`). |
 | Hooks fire in an interactive session | **unobserved** | Needs sign-in. |
-| Flags `--mode accept-edits|auto`, `--dangerously-skip-permissions`, `--settings <json>`, `--model`, `-i <prompt>` | **verified** | `agy --help`. |
+| Flags `--mode accept-edits|auto`, `--dangerously-skip-permissions`, `--settings <json>`, `--model`, `-i <prompt>` | **verified** | `agy --help`. `agy` parses with Go's `flag` package, so `-i=<task>` keeps a task that starts with `-` one value (`-i=-x hello` accepted; an unknown flag is refused). |
 
 Decision: Antigravity ships as **fully supported** (Turn Reminders on): the parts that matter for joining a team
 (Agent Tools via the token in the environment) are verified; trust suppression and hook firing rest on the vendor's
@@ -59,7 +59,7 @@ Decision: Codex ships as supported with Turn Reminders, **unverified at runtime*
 
 | Claim (ARCH §3.2 / §9.4) | Result | Evidence |
 |---|---|---|
-| `--prompt <task>` submits the task in the TUI | **verified** | `opencode --standalone --prompt 'say hello'` started a session that answered "Hello! … ready to help" on the built-in free model (no account). |
+| `--prompt <task>` submits the task in the TUI (Cajex sends `--prompt=<task>`) | **verified** | `opencode --standalone --prompt 'say hello'` started a session that answered "Hello! … ready to help" on the built-in free model (no account); `--prompt=-x reply with the word pong` shows the whole text as the prompt. |
 | `--standalone` runs a private server, so env/config are per process | **verified** | `--help`: "Run with a private server instead of the background service"; the run read `OPENCODE_CONFIG` from its own environment. |
 | `OPENCODE_CONFIG=<file>` with an MCP server, environment inherited | **verified** | Stand-in server started with `CAJEX_AGENT_TOKEN` from OpenCode's environment. **Shape correction (no spec change):** the key is `mcp.<name>` = `{"type":"local","command":[…],"environment":{…}}`, not `mcp.servers.<name>`. |
 | `model` key in the same file | **verified** | `"model":"opencode/hy4-flash-free"` → footer "Hy4". |
