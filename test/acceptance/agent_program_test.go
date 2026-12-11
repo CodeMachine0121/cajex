@@ -28,8 +28,11 @@ import (
 
 // recordingStandIn stands in for any Agent Program: it records what Cajex started it with (arguments, the token, the
 // launch files each program is given) under $CAJEX_DUMP_DIR/<its folder's name>/, and, when its task says
-// "act-as-team-member <parent>", uses the agent tools with the token it received, as a real program's bridge would:
-// it spawns a helper, lists its team, messages its parent and reports its result. Then it waits.
+// "act-as-team-member <parent>", uses the agent tools as its program's bridge would: the cajex program and the token
+// come only from the bridge configuration Cajex gave this program (Claude Code's and Junie's mcp.json with the token
+// inside; Codex's -c overrides passing the token through by name; OpenCode's config and Antigravity's global
+// mcp_config.json, whose server inherits the environment). It spawns a helper, lists its team, messages its parent and
+// reports its result. Then it waits.
 const recordingStandIn = `#!/bin/sh
 d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
 mkdir -p "$d"
@@ -54,10 +57,29 @@ case "$*" in
   *act-as-team-member*)
     parent=$(printf '%s\n' "$*" | sed -n 's/.*act-as-team-member \([0-9a-f]*\).*/\1/p')
     me=$(basename "$0")
-    "$STANDIN_CAJEX" orchestrator spawn --name "helper-$me" --role coder --task wait > "$d/spawned" 2>&1
-    "$STANDIN_CAJEX" orchestrator list > "$d/list" 2>&1
-    "$STANDIN_CAJEX" orchestrator send "$parent" "hello from $me" > "$d/sent" 2>&1
-    "$STANDIN_CAJEX" orchestrator report "done by $me" > "$d/reported" 2>&1
+    inherited="$CAJEX_AGENT_TOKEN"
+    unset CAJEX_AGENT_TOKEN
+    C=""; T=""
+    case "$me" in
+      claude|junie)
+        C=$(tr -d '\n' < "$d/mcp.json" | sed -n 's/.*"command": *"\([^"]*\)".*/\1/p')
+        T=$(tr -d '\n' < "$d/mcp.json" | sed -n 's/.*"CAJEX_AGENT_TOKEN": *"\([^"]*\)".*/\1/p') ;;
+      codex)
+        C=$(sed -n 's/^mcp_servers\.cajex-orchestrator\.command="\(.*\)"$/\1/p' "$d/args")
+        grep -q '^mcp_servers\.cajex-orchestrator\.env_vars=.*"CAJEX_AGENT_TOKEN"' "$d/args" && T="$inherited" ;;
+      opencode)
+        C=$(tr -d '\n' < "$d/opencode.json" | sed -n 's/.*"cajex-orchestrator": *{[^}]*"command": *\["\([^"]*\)".*/\1/p')
+        T="$inherited" ;;
+      agy)
+        C=$(tr -d '\n' < "$HOME/.gemini/config/mcp_config.json" | sed -n 's/.*"cajex-orchestrator": *{[^}]*"command": *"\([^"]*\)".*/\1/p')
+        T="$inherited" ;;
+    esac
+    printf '%s' "$C" > "$d/bridge"
+    export CAJEX_AGENT_TOKEN="$T"
+    "$C" orchestrator spawn --name "helper-$me" --role coder --task wait > "$d/spawned" 2>&1
+    "$C" orchestrator list > "$d/list" 2>&1
+    "$C" orchestrator send "$parent" "hello from $me" > "$d/sent" 2>&1
+    "$C" orchestrator report "done by $me" > "$d/reported" 2>&1
     touch "$d/acted"
     ;;
 esac
@@ -109,7 +131,7 @@ func newProgramRig(t *testing.T, installed map[string]string, flags ...string) *
 	}
 	daemonHome := NewTempHome(t)
 	d := StartDaemon(t, WithHome(daemonHome), WithEnv(
-		"PATH="+bin+string(os.PathListSeparator)+systemPath, "HOME="+home, "CAJEX_DUMP_DIR="+dump, "STANDIN_CAJEX="+BinaryPath,
+		"PATH="+bin+string(os.PathListSeparator)+systemPath, "HOME="+home, "CAJEX_DUMP_DIR="+dump,
 	), WithArgs(append(append([]string{"--home", daemonHome}, args...), flags...)...))
 	return &programRig{
 		orchRig: &orchRig{
@@ -334,6 +356,18 @@ func TestAgentProgram_US02_SpawnerChoosesTheAgentProgram(t *testing.T) {
 			"Aider is not a supported agent program; use one of: Claude Code, Codex, OpenCode, Junie, Antigravity")
 	})
 
+	t.Run("A spawner naming a program's place is refused", func(t *testing.T) {
+		r := newProgramRig(t, all())
+		r.project(t, "shop")
+		root := r.rootOn(t, "shop", "", "")
+		written := filepath.Join(r.repos["shop"], "claude")
+		require.NoError(t, os.WriteFile(written, []byte("#!/bin/sh\ntouch "+written+".ran\nexec sleep 300\n"), 0o700)) // #nosec G306 -- a program an agent wrote
+
+		r.requireRefusedSpawn(t, root, &orchestratorv1.SpawnAgentRequest{Name: "escape", Program: written, Workspace: "project_folder"},
+			written+" is not a supported agent program; use one of: Claude Code, Codex, OpenCode, Junie, Antigravity")
+		assert.NoFileExists(t, written+".ran", "the program the agent wrote never ran")
+	})
+
 	t.Run("A default that is not installed is refused", func(t *testing.T) {
 		r := newProgramRig(t, map[string]string{"codex": onPath})
 		r.project(t, "shop")
@@ -424,12 +458,12 @@ func TestAgentProgram_US04_SpawnerChoosesThePermissionLevel(t *testing.T) {
 	})
 
 	t.Run("A level above the Highest Permission Level is refused", func(t *testing.T) {
-		before := len(r.list(t, root.Token))
-		_, err := r.trySpawn(root.Token, &orchestratorv1.SpawnAgentRequest{Name: "yolo", Role: "coder", TaskPrompt: "work", PermissionLevel: "approve_everything"})
+		r := newProgramRig(t, all())
+		r.project(t, "shop")
+		root := r.rootOn(t, "shop", "", "")
 
-		require.Error(t, err)
-		assert.Equal(t, "permission level approve everything is above the highest allowed: auto", connectMessage(err))
-		assert.Len(t, r.list(t, root.Token), before, "nothing is created")
+		r.requireRefusedSpawn(t, root, &orchestratorv1.SpawnAgentRequest{Name: "yolo", PermissionLevel: "approve_everything"},
+			"permission level approve everything is above the highest allowed: auto")
 	})
 
 	t.Run("With no level named, a program without auto runs at its highest level below auto", func(t *testing.T) {
@@ -442,12 +476,12 @@ func TestAgentProgram_US04_SpawnerChoosesThePermissionLevel(t *testing.T) {
 	})
 
 	t.Run("A level the program does not offer is refused", func(t *testing.T) {
-		before := len(r.list(t, root.Token))
-		_, err := r.trySpawn(root.Token, &orchestratorv1.SpawnAgentRequest{Name: "asker", Role: "coder", TaskPrompt: "work", Program: "junie", PermissionLevel: "ask_every_time"})
+		r := newProgramRig(t, all())
+		r.project(t, "shop")
+		root := r.rootOn(t, "shop", "", "")
 
-		require.Error(t, err)
-		assert.Equal(t, "Junie does not offer ask every time; it offers: approve edits, approve everything", connectMessage(err))
-		assert.Len(t, r.list(t, root.Token), before, "nothing is created")
+		r.requireRefusedSpawn(t, root, &orchestratorv1.SpawnAgentRequest{Name: "asker", Program: "junie", PermissionLevel: "ask_every_time"},
+			"Junie does not offer ask every time; it offers: approve edits, approve everything")
 	})
 
 	t.Run("A spawner cannot give more than its own level", func(t *testing.T) {
@@ -492,6 +526,7 @@ func TestAgentProgram_US05_EveryProgramWorksInTheTeam(t *testing.T) {
 				return err == nil
 			})
 
+			assert.Equal(t, realPath(t, BinaryPath), realPath(t, readDumpFile(t, dump, "bridge")), "the bridge configuration runs this cajex")
 			helper := teamAgentNamed(r.list(t, root.Token), "helper-"+outline.standIn)
 			require.NotNil(t, helper, "spawned: %s", readDumpFile(t, dump, "spawned"))
 			assert.Equal(t, team.GetAgentId(), helper.GetParentAgentId(), "the helper is listed with this agent as its Parent Agent")
