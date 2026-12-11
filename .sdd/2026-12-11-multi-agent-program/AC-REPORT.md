@@ -1,12 +1,13 @@
 # AC Report — Multi Agent Program
 
-**Run:** 2026-12-11, `go test -tags acceptance -count=1 -v ./test/acceptance/...` on macOS (arm64), tested HEAD `d928878`
-plus the acceptance tests committed with this report.
-**Result:** whole suite PASS (exit 0, 843 passing tests and subtests, 0 failing, 364 s).
+**Run:** 2026-12-11 (fix round 1), `go test -tags acceptance -count=1 -v ./test/acceptance/...` on macOS (arm64), on the
+fix-round commits ending at `fc24d7d`.
+**Result:** whole suite PASS (exit 0, 844 passing tests and subtests, 0 failing, 367 s).
 
 Programs are stand-ins (ARCH §7): every Daemon of the suite runs with a throwaway `HOME`, `CODEX_HOME`, `JUNIE_HOME` and
 `XDG_CONFIG_HOME`; the stand-ins record the arguments, environment and launch files Cajex gives them and, for US-05,
-use the agent tools with the token they received. What a real program does with those settings is covered by
+use the agent tools with the cajex program and token taken only from the bridge configuration Cajex gave their
+program (so a missing or wrong bridge fails the US-05 rows; checked by removing the token from Junie's file). What a real program does with those settings is covered by
 `SPIKES.md` (Codex not verified at runtime).
 
 | Story | Scenario | Result | Test |
@@ -51,6 +52,14 @@ use the agent tools with the token they received. What a real program does with 
 | US-08 | A program that asks about folder trust has its folder trusted first | pass | `TestAgentProgram_US08_FolderTrustCoversEveryProgramThatAsks/A_program_that_asks_about_folder_trust_has_its_folder_trusted_first` |
 | US-08 | A program that never asks is left alone | pass | `TestAgentProgram_US08_FolderTrustCoversEveryProgramThatAsks/A_program_that_never_asks_is_left_alone` |
 | US-08 | Folder Trust off marks nothing | pass | `TestAgentProgram_US08_FolderTrustCoversEveryProgramThatAsks/Folder_Trust_off_marks_nothing` |
+
+## Rows added in fix round 1 (review findings)
+
+| Finding | Scenario | Result | Test |
+|---|---|---|---|
+| I1 | A spawner naming a program's place is refused (nothing created, the written program never runs) | pass | `TestAgentProgram_US02_SpawnerChoosesTheAgentProgram/A_spawner_naming_a_program's_place_is_refused` |
+| N4 | US-04 "above the highest" and "not offered" now check worktrees and agents with `requireNothingCreated` | pass | `TestAgentProgram_US04_SpawnerChoosesThePermissionLevel/...` |
+| N5 | US-05 rows take the bridge from each program's configuration | pass | `TestAgentProgram_US05_EveryProgramWorksInTheTeam/An_agent_on_any_supported_program_uses_the_Agent_Tools/*` |
 
 ## Existing suites touched by this change
 
