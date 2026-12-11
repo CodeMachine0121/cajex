@@ -3,7 +3,7 @@
 **Project:** Cajex
 **Bounded Context:** Local multi-project agent orchestration (control plane Daemon + clients)
 **Maintainer:** the Cajex agents (the owner delegated all wording and terminology decisions to them on 2026-12-10)
-**Last Updated:** 2026-12-10
+**Last Updated:** 2026-12-11
 
 **Status values** (from the ubiquitous-language-mapping skill): `Archeology` = found in code, meaning not yet verified;
 `Confirmed` = verified; `To Be Deleted` = retired, kept as history. Because the owner delegated the vocabulary to the
@@ -48,6 +48,13 @@ next agent that verifies it.
 | Watcher | `agent.WatchDomain` | — | A client following an agent's or Terminal's output: the Scrollback first, then live output, until it ends or leaves. Many per agent; watchers never keep an agent alive; one that falls behind is disconnected. | Confirmed |
 | Spawn Settings | `SpawnSettingsDomain` (`--spawn-program`, `--spawn-args`) | — | The program (default `claude`) and extra options every spawned agent runs with; the task always follows `--`. One program for all spawns; a spawner may pick a model only from the Allowed Models. | Confirmed |
 | Allowed Models | `SpawnSettingsDomain` (`--spawn-models`, `CAJEX_SPAWN_MODELS`) | model | Models a spawner may name for a Sub-agent (`model` on `cajex_spawn_agent`). Default none: every model choice is refused. A chosen model replaces the Spawn Settings' `--model` for that Sub-agent only; it is recorded and shown in the team list. | Archeology |
+| Agent Program | (to be named in ARCH) | Claude Code · Codex · OpenCode · Junie · Antigravity | One of the five supported coding-agent programs an agent runs. Each has its own settings (where it is, extra options, Allowed Models). Any other program is refused as an agent. | Confirmed |
+| Default Agent Program | (to be named in ARCH) | default | The Agent Program a Sub-agent runs when its spawner names none, chosen by the Developer at Daemon start; Claude Code when not chosen. | Confirmed |
+| Installed (Agent Program) | (to be named in ARCH) | installed · not installed | An Agent Program is installed when found under its usual name or at the place the Developer pointed to for it. Only installed ones can run. | Confirmed |
+| Permission Level | (to be named in ARCH) | ask every time · approve edits · auto · approve everything | How freely an agent acts without asking, ordered lowest to highest. Default Auto. Cajex turns it into what each Agent Program needs. | Confirmed |
+| Highest Permission Level | (to be named in ARCH) | — | The highest Permission Level a spawner may give a Sub-agent, chosen by the Developer at Daemon start; Auto when not chosen. A spawner can also never give more than its own level. Root Agents are not limited by it. | Confirmed |
+| Degraded Agent | (to be named in ARCH) | no turn reminder | An agent whose Agent Program cannot receive Turn Reminders: still in the team, marked in the team list and on its tile; it sees messages only by reading its Inbox. | Confirmed |
+| Unsupported Program (history) | — | unsupported program | An ended agent recorded before this change that ran a program now refused: still listed with its program name and this mark; cannot be started again. | Confirmed |
 | Folder Trust | `IFolderTrustProxy` / `claudecode.FolderTrustProxy` (`--claude-folder-trust on\|off`) | — | Before starting Claude Code in a folder, the Daemon marks exactly that folder trusted in Claude Code's user config (`.claude.json`), unless it or a folder above it already is, keeping the previous file as `.claude.json.cajex-backup`. Nothing else is changed; a missing or unreadable config is left alone. On by default. | Archeology |
 | Launch Files | `ClaudeLaunchFilesDomain` → `<home>/agents/<agent_id>/` | — | Owner-only per-agent Bridge settings and hooks written at start (they hold the Agent Token); removed when the agent ends or is found interrupted. | Confirmed |
 
