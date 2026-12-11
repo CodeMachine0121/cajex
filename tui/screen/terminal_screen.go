@@ -168,14 +168,16 @@ func (s *TerminalScreenDomain) Resize(width, height int) {
 // Size is the emulator's size.
 func (s *TerminalScreenDomain) Size() (int, int) { return s.emulator.Width(), s.emulator.Height() }
 
-// Cursor is where the agent left its text cursor on its screen, and whether the agent shows it there. The window puts
-// its own cursor on that cell while the Developer types, so an input method draws its composition where the agent
-// expects the text.
-func (s *TerminalScreenDomain) Cursor() (canvas.CursorPositionVo, bool) {
+// Cursor is where the agent left its text cursor on its screen and whether it hid it, and false when there is no cell
+// to put a cursor on: the cursor lies outside the screen, or the screen shows earlier output. The window puts its own
+// cursor on that cell while the Developer types, so an input method draws its composition where the agent expects the
+// text; an agent that hid its cursor to draw one of its own (Junie) gets the cell but no second visible cursor.
+func (s *TerminalScreenDomain) Cursor() (canvas.TextCursorVo, bool) {
 	position := s.emulator.CursorPosition()
 	width, height := s.Size()
 	inside := position.X >= 0 && position.X < width && position.Y >= 0 && position.Y < height
-	return canvas.CursorPositionVo{Column: position.X, Row: position.Y}, inside && !s.emulator.CursorHidden() && s.scrolledBack == 0
+	cursor := canvas.TextCursorVo{Position: canvas.CursorPositionVo{Column: position.X, Row: position.Y}, Hidden: s.emulator.CursorHidden()}
+	return cursor, inside && s.scrolledBack == 0
 }
 
 // lockModifiers are the modifiers a key carries from the keyboard's lock state, not from what the Developer pressed.

@@ -168,15 +168,19 @@ func TestAgentScreenDomain_ScrolledBackScreen(t *testing.T) {
 		lines := screen.Lines(true)
 		assert.Equal(t, canvas.StyleMuted.Render("line 5")+strings.Repeat(" ", 14), lines[0])
 	})
-	t.Run("The text cursor is not shown while the screen shows earlier output", func(t *testing.T) {
+	t.Run("The text cursor is not active while the screen shows earlier output, hidden or not", func(t *testing.T) {
 		screen := screenWithHistory(t)
-		_, shown := screen.Cursor()
-		assert.True(t, shown)
+		_, active := screen.Cursor()
+		assert.True(t, active)
 
 		screen.Wheel(wheelUp)
 
-		_, shown = screen.Cursor()
-		assert.False(t, shown)
+		_, active = screen.Cursor()
+		assert.False(t, active)
+		screen.Write([]byte("\x1b[?25l"))
+		cursor, active := screen.Cursor()
+		assert.False(t, active)
+		assert.True(t, cursor.Hidden)
 	})
 	t.Run("The note says how far back the screen is and how to return", func(t *testing.T) {
 		screen := screenWithHistory(t)

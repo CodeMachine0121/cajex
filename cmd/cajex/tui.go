@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"runtime"
 
 	tea "charm.land/bubbletea/v2"
@@ -46,7 +47,10 @@ func runTui(args []string, stderr io.Writer) int {
 		SocketPath:    home.SocketPath(),
 		MacOptionKeys: runtime.GOOS == "darwin",
 	})
-	if _, err := tea.NewProgram(model).Run(); err != nil {
+	// The output keeps the cursor hidden over a program that draws its own (Junie) while still moving it to the cell
+	// where an input method composes.
+	output := tui.NewTerminalCursorVisibilityOutput(os.Stdout, model)
+	if _, err := tea.NewProgram(model, tea.WithOutput(output)).Run(); err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex tui: %v\n", err)
 		return 1
 	}

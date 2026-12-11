@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/textinput"
@@ -79,6 +80,8 @@ type Model struct {
 	tickPending   bool
 	status        statusVo
 	statusSeq     int
+	// cursorHidden is what the last view said of the cursor; the output writes frames on another goroutine.
+	cursorHidden atomic.Bool
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -154,13 +157,23 @@ func (m *Model) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion
+	hidden := false
 	if page, typesIntoTerminal := m.page().(ITextCursor); typesIntoTerminal && m.overlay == overlayNone && !m.away {
-		if position, shown := page.TextCursor(); shown {
-			view.Cursor = tea.NewCursor(position.Column, position.Row+topBarHeight)
+		if cursor, active := page.TextCursor(); active {
+			// The cursor is placed even when the terminal hid its own: the host terminal draws an input method's
+			// composition at its cursor, wherever it is. CursorHidden keeps it hidden then.
+			view.Cursor = tea.NewCursor(cursor.Position.Column, cursor.Position.Row+topBarHeight)
+			hidden = cursor.Hidden
 		}
 	}
+	m.cursorHidden.Store(hidden)
 	return view
 }
+
+// CursorHidden is true when the last view placed the cursor on a terminal that hid its own: the cursor marks where an
+// input method composes, but the program draws the cursor the Developer sees. It is safe to call while the program
+// renders, from the goroutine that writes the frames.
+func (m *Model) CursorHidden() bool { return m.cursorHidden.Load() }
 
 // broadcast hands a message to every page: the one on screen and the ones that keep their state while hidden.
 func (m *Model) broadcast(msg tea.Msg) tea.Cmd {

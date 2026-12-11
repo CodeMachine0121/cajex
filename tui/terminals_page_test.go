@@ -650,14 +650,15 @@ func TestTerminalsPage_ChooserLearnsWorktreesThatArriveAfterItOpened(t *testing.
 
 func TestTerminalsPage_TextCursor(t *testing.T) {
 	tests := []struct {
-		name      string
-		output    string
-		keys      []string
-		wantShown bool
+		name       string
+		output     string
+		keys       []string
+		wantShown  bool
+		wantHidden bool
 	}{
 		{name: "Typing into the shell puts the cursor after its prompt", output: "\x1b[2;3H$ ok", wantShown: true},
 		{name: "No cursor after leaving typing", output: "\x1b[2;3H$ ok", keys: []string{"ctrl+g"}, wantShown: false},
-		{name: "No cursor when the shell hides its own", output: "$ ok\x1b[?25l", wantShown: false},
+		{name: "A shell that hides its cursor gets the cell, kept hidden, for the input method", output: "$ ok\x1b[?25l", wantShown: true, wantHidden: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -675,6 +676,7 @@ func TestTerminalsPage_TextCursor(t *testing.T) {
 			position, shown := textCursor(h)
 
 			require.Equal(t, tt.wantShown, shown)
+			assert.Equal(t, tt.wantHidden, h.model.CursorHidden())
 			if tt.wantShown {
 				assert.Equal(t, cellAfter(h, "$ ok"), position)
 			}

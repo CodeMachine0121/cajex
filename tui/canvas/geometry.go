@@ -6,6 +6,13 @@ type RectVo struct{ X, Y, Width, Height int }
 // CursorPositionVo is a cell, counted from the top left corner of whatever it lies in.
 type CursorPositionVo struct{ Column, Row int }
 
+// TextCursorVo is where a program left its text cursor, and whether it hid it (DECTCEM off) to draw a cursor of its own
+// there. A hidden cursor still marks the cell an input method composes at.
+type TextCursorVo struct {
+	Position CursorPositionVo
+	Hidden   bool
+}
+
 // Contains is true when the cell lies inside the rectangle.
 func (r RectVo) Contains(column, row int) bool {
 	return column >= r.X && column < r.X+r.Width && row >= r.Y && row < r.Y+r.Height

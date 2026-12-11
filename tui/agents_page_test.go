@@ -1196,7 +1196,9 @@ func TestAgentsPage_TextCursor(t *testing.T) {
 		output    string
 		keys      []string
 		wantShown bool
-		wantAfter string
+		// wantHidden is whether the window keeps its cursor hidden on the cell: the agent draws a cursor of its own.
+		wantHidden bool
+		wantAfter  string
 	}{
 		{
 			name:     "Typing puts the cursor where the agent left it, so an input method composes in place",
@@ -1224,8 +1226,18 @@ func TestAgentsPage_TextCursor(t *testing.T) {
 			wantShown: false,
 		},
 		{
-			name:     "No cursor when the agent hides its own",
-			snapshot: team(), agentID: "r", output: "ab\x1b[?25l", keys: []string{"enter"},
+			name:     "An agent that hides its cursor and draws its own (Junie) gets the cell, kept hidden, for the input method",
+			snapshot: team(), agentID: "r", output: "\x1b[?25l\x1b[3;5H\x1b[48;2;95;215;135m \x1b[0m\x1b[3;5Hab", keys: []string{"enter"},
+			wantShown: true, wantHidden: true, wantAfter: "ab",
+		},
+		{
+			name:     "An agent that shows its cursor again gets a visible cursor",
+			snapshot: team(), agentID: "r", output: "\x1b[?25l\x1b[?25h\x1b[2;1Hcd", keys: []string{"enter"},
+			wantShown: true, wantAfter: "cd",
+		},
+		{
+			name:     "No cursor while the command palette is open",
+			snapshot: team(), agentID: "r", output: "ab\x1b[?25l", keys: []string{"enter", "ctrl+g", "ctrl+k"},
 			wantShown: false,
 		},
 	}
@@ -1239,6 +1251,7 @@ func TestAgentsPage_TextCursor(t *testing.T) {
 			position, shown := textCursor(h)
 
 			require.Equal(t, tt.wantShown, shown)
+			assert.Equal(t, tt.wantHidden, h.model.CursorHidden())
 			if tt.wantShown {
 				assert.Equal(t, cellAfter(h, tt.wantAfter), position)
 			}

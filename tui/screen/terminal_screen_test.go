@@ -237,3 +237,40 @@ func TestAgentScreenDomain_Sink(t *testing.T) {
 		assert.NotContains(t, later.received(), "a")
 	})
 }
+
+func TestTerminalScreenDomain_Cursor(t *testing.T) {
+	tests := []struct {
+		name         string
+		output       string
+		expected     canvas.TextCursorVo
+		expectActive bool
+	}{
+		{
+			name:     "A shown cursor is where the program left it",
+			output:   "\x1b[2;4Hab",
+			expected: canvas.TextCursorVo{Position: canvas.CursorPositionVo{Column: 5, Row: 1}}, expectActive: true,
+		},
+		{
+			name:     "A hidden cursor (Junie draws its own) still marks its cell",
+			output:   "\x1b[?25l\x1b[3;2H",
+			expected: canvas.TextCursorVo{Position: canvas.CursorPositionVo{Column: 1, Row: 2}, Hidden: true}, expectActive: true,
+		},
+		{
+			name:     "A cursor shown again is no longer hidden",
+			output:   "\x1b[?25l\x1b[?25h\x1b[1;1H",
+			expected: canvas.TextCursorVo{Position: canvas.CursorPositionVo{Column: 0, Row: 0}}, expectActive: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			screen := NewTerminalScreenDomain(20, 3)
+			t.Cleanup(screen.Close)
+
+			screen.Write([]byte(tt.output))
+
+			cursor, active := screen.Cursor()
+			assert.Equal(t, tt.expected, cursor)
+			assert.Equal(t, tt.expectActive, active)
+		})
+	}
+}

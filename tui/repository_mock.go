@@ -107,3 +107,12 @@ func cmdOf(args mock.Arguments) tea.Cmd {
 	}
 	return nil
 }
+
+// MockCursorVisibility is a testify mock of ICursorVisibility.
+type MockCursorVisibility struct {
+	mock.Mock
+}
+
+func (m *MockCursorVisibility) CursorHidden() bool {
+	return m.Called().Bool(0)
+}

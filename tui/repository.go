@@ -77,8 +77,15 @@ type IInputCapture interface {
 // ITextCursor is implemented by a page that types into a terminal; while it does, the window's cursor sits where that
 // terminal's cursor is, so an input method composes text in place.
 type ITextCursor interface {
-	// TextCursor is the cell within the page, and false when no cursor should be shown.
-	TextCursor() (canvas.CursorPositionVo, bool)
+	// TextCursor is the cell within the page and whether the terminal hid its cursor there, and false when there is no
+	// cell to put the window's cursor on.
+	TextCursor() (canvas.TextCursorVo, bool)
+}
+
+// ICursorVisibility says whether the window's cursor, placed on the cell a terminal's input method composes at, has
+// to stay hidden because the program in that terminal draws a cursor of its own.
+type ICursorVisibility interface {
+	CursorHidden() bool
 }
 
 // IMouseWheel is implemented by a page that scrolls with the mouse wheel.

@@ -9,13 +9,14 @@ import (
 )
 
 // TextCursor is the cursor of the shell being typed into, placed where its screen is drawn below the tab row.
-func (p *TerminalsPage) TextCursor() (canvas.CursorPositionVo, bool) {
+func (p *TerminalsPage) TextCursor() (canvas.TextCursorVo, bool) {
 	stream := p.streams[p.typingID]
 	if stream == nil || p.chooser != nil {
-		return canvas.CursorPositionVo{}, false
+		return canvas.TextCursorVo{}, false
 	}
-	position, shown := stream.Screen().Cursor()
-	return canvas.CursorPositionVo{Column: shellAreaLeftMargin + position.Column, Row: ShellAreaTopRows + position.Row}, shown
+	cursor, active := stream.Screen().Cursor()
+	position := canvas.CursorPositionVo{Column: shellAreaLeftMargin + cursor.Position.Column, Row: ShellAreaTopRows + cursor.Position.Row}
+	return canvas.TextCursorVo{Position: position, Hidden: cursor.Hidden}, active
 }
 
 // currentPane is the current terminal's screen where it is drawn below the tab row; false with no terminal or while the
