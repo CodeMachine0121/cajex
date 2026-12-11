@@ -265,7 +265,6 @@ func TestAgentProgramProxy_Release_SharedAndConcurrent(t *testing.T) {
 
 		require.NoError(t, proxy.Release(context.Background(), first))
 		assert.Equal(t, []any{h.work}, h.read(t, settingsFile)["trustedWorkspaces"], "the second agent still runs there")
-		require.NoError(t, os.RemoveAll(first.AgentFilesFolder))
 		require.NoError(t, proxy.Release(context.Background(), second))
 
 		assert.Equal(t, []any{}, h.read(t, settingsFile)["trustedWorkspaces"])
@@ -288,6 +287,50 @@ func TestAgentProgramProxy_Release_SharedAndConcurrent(t *testing.T) {
 		group.Wait()
 
 		assert.Equal(t, []any{"/mine"}, h.read(t, settingsFile)["trustedWorkspaces"])
+	})
+	t.Run("Success: agents in one folder ending together take its trust back", func(t *testing.T) {
+		h := newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launches := []orchestrator.ProgramLaunchDto{}
+		for index := range 6 {
+			launch := launchOf(h, fmt.Sprintf("a%d", index), h.work)
+			_, err := proxy.Prepare(context.Background(), launch)
+			require.NoError(t, err)
+			launches = append(launches, launch)
+		}
+		var group sync.WaitGroup
+		for _, launch := range launches {
+			group.Go(func() { assert.NoError(t, proxy.Release(context.Background(), launch)) })
+		}
+		group.Wait()
+
+		assert.Equal(t, []any{}, h.read(t, settingsFile)["trustedWorkspaces"])
+	})
+	t.Run("Success: the mark of an agent whose trust could not be taken back no longer holds a folder", func(t *testing.T) {
+		h := newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		failed, later := launchOf(h, "a1", h.work), launchOf(h, "a2", h.work)
+		_, err := proxy.Prepare(context.Background(), failed)
+		require.NoError(t, err)
+		failed.Environment = map[string]string{"HOME": filepath.Join(h.folder, "elsewhere")}
+		require.Error(t, proxy.Release(context.Background(), failed), "its settings are not found from the home it has now")
+		assert.FileExists(t, filepath.Join(failed.AgentFilesFolder, "antigravity-trusted.not-released.json"), "kept for the Developer")
+		_, err = proxy.Prepare(context.Background(), later)
+		require.NoError(t, err)
+
+		require.NoError(t, proxy.Release(context.Background(), later))
+
+		assert.Equal(t, []any{}, h.read(t, settingsFile)["trustedWorkspaces"])
+	})
+	t.Run("Untouched: a mark naming another settings file is never followed", func(t *testing.T) {
+		h := newHome(t)
+		other := filepath.Join(h.folder, "other.json")
+		require.NoError(t, os.WriteFile(other, []byte(`{"trustedWorkspaces": ["`+h.work+`"]}`), 0o600))
+		launch := h.launch()
+		h.write(t, filepath.Join("agents", "a1", "antigravity-trusted.json"), `{"settings": "`+other+`", "folder": "`+h.work+`", "added": true}`)
+
+		assert.Error(t, NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Release(context.Background(), launch))
+		assert.Equal(t, `{"trustedWorkspaces": ["`+h.work+`"]}`, string(must(os.ReadFile(other))))
 	})
 	t.Run("Untouched: a folder whose mark cannot be written is not trusted; the agent still starts", func(t *testing.T) {
 		h := newHome(t)

@@ -121,7 +121,8 @@ func (o Options) WithoutGoFlags(values []string, switches []string) Options {
 func (o Options) WithoutConfigOverrides(keys ...string) Options {
 	overridden := func(value string) bool {
 		key, _, _ := strings.Cut(strings.TrimSpace(value), "=")
-		key = strings.TrimSpace(key)
+		// A key may be quoted, whole or by part ("approval_policy", 'sandbox_mode'.x).
+		key = strings.NewReplacer(`"`, "", "'", "").Replace(strings.TrimSpace(key))
 		for _, wanted := range keys {
 			if key == wanted || strings.HasPrefix(key, wanted+".") {
 				return true
