@@ -1,6 +1,8 @@
 package remote
 
 import (
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,16 +96,28 @@ func TestNewRemoteSettingsDomain(t *testing.T) {
 func TestPairingCodeDomain_Redeem(t *testing.T) {
 	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
 
-	t.Run("redeems once with flexible spacing and case, then rejects replay", func(t *testing.T) {
+	t.Run("generates 6-digit NNN-NNN code, redeems once with flexible spacing/hyphens, then rejects replay", func(t *testing.T) {
 		code, err := NewPairingCodeDomain(300, now)
 		require.NoError(t, err)
 		dto := code.ToDto("http://cajex.tailnet.ts.net:41643")
+		assert.Regexp(t, regexp.MustCompile(`^\d{3}-\d{3}$`), dto.Code)
 		assert.Contains(t, dto.PairingURI, "cajex://pair?")
-		assert.Contains(t, dto.PairingURI, "code=")
+		assert.Contains(t, dto.PairingURI, "code="+dto.Code)
 		assert.Contains(t, dto.PairingURI, "endpoint=")
 
-		require.NoError(t, code.Redeem("  "+dto.Code+" ", now.Add(time.Minute)))
+		withSpaces := "  " + strings.ReplaceAll(dto.Code, "-", " ") + " "
+		require.NoError(t, code.Redeem(withSpaces, now.Add(time.Minute)))
 		assert.ErrorIs(t, code.Redeem(dto.Code, now.Add(time.Minute)), ErrPairingCodeInvalid)
+	})
+
+	t.Run("redeems without hyphen", func(t *testing.T) {
+		code, err := NewPairingCodeDomain(0, now)
+		require.NoError(t, err)
+		dto := code.ToDto("")
+		assert.Equal(t, now.Add(300*time.Second).UnixMilli(), dto.ExpiresAtUnixMilli)
+
+		plain := strings.ReplaceAll(dto.Code, "-", "")
+		require.NoError(t, code.Redeem(plain, now.Add(10*time.Second)))
 	})
 
 	t.Run("rejects expired code", func(t *testing.T) {
@@ -120,7 +134,7 @@ func TestPairingCodeDomain_Redeem(t *testing.T) {
 		dto := code.ToDto("")
 
 		for range maxPairingAttempts {
-			assert.ErrorIs(t, code.Redeem("AAAA-BBBB", now.Add(time.Second)), ErrPairingCodeInvalid)
+			assert.ErrorIs(t, code.Redeem("000-000-wrong", now.Add(time.Second)), ErrPairingCodeInvalid)
 		}
 		assert.ErrorIs(t, code.Redeem(dto.Code, now.Add(2*time.Second)), ErrPairingCodeInvalid)
 	})

@@ -18,7 +18,11 @@ import (
 func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 	policy := NewRemoteAccessPolicyDomain(
 		[]string{"/cajex.health.v1.HealthService/Check", "/cajex.remote.v1.RemoteService/PairDevice"},
-		[]string{"/cajex.remote.v1.RemoteService/CreatePairingCode"},
+		[]string{
+			"/cajex.remote.v1.RemoteService/CreatePairingCode",
+			"/cajex.remote.v1.RemoteService/EnableRemote",
+			"/cajex.remote.v1.RemoteService/DisableRemote",
+		},
 		[]string{"cajex.orchestrator.v1.OrchestratorService"},
 	)
 
@@ -98,6 +102,8 @@ func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 
 		for _, path := range []string{
 			"/cajex.remote.v1.RemoteService/CreatePairingCode",
+			"/cajex.remote.v1.RemoteService/EnableRemote",
+			"/cajex.remote.v1.RemoteService/DisableRemote",
 			"/cajex.orchestrator.v1.OrchestratorService/SpawnAgent",
 		} {
 			req := httptest.NewRequest(http.MethodPost, path, nil)
@@ -112,7 +118,7 @@ func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 		auth.AssertExpectations(t)
 	})
 
-	t.Run("CreatePairingCode handler refuses remote caller as defense in depth", func(t *testing.T) {
+	t.Run("CreatePairingCode, EnableRemote, and DisableRemote handlers refuse remote caller as defense in depth", func(t *testing.T) {
 		handler := &Handler{useCase: NewRemoteUseCase(new(MockPairedDeviceRepository), nil, nil)}
 		ctx := authorization.ContextWithCaller(context.Background(), authorization.CallerVo{
 			Kind:   authorization.CallerKindDeveloper,
@@ -120,5 +126,43 @@ func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 		})
 		_, err := handler.CreatePairingCode(ctx, connect.NewRequest(&remotev1.CreatePairingCodeRequest{}))
 		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
+
+		_, err = handler.EnableRemote(ctx, connect.NewRequest(&remotev1.EnableRemoteRequest{}))
+		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
+
+		_, err = handler.DisableRemote(ctx, connect.NewRequest(&remotev1.DisableRemoteRequest{}))
+		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
+	})
+
+	t.Run("EnableRemote and DisableRemote succeed for local Developer", func(t *testing.T) {
+		controller := new(MockRemoteRuntimeController)
+		reader := new(MockRemoteEndpointReader)
+		reader.On("EndpointStatus").Return(RemoteEndpointVo{
+			Enabled:  true,
+			Hostname: "cajex",
+			Endpoint: "http://cajex.tailnet.ts.net:41643",
+			AuthURL:  "https://login.tailscale.com/a/xyz",
+		})
+		controller.On("Enable", mock.Anything).Return(reader, nil).Once()
+		controller.On("Disable", mock.Anything).Return(nil).Once()
+
+		useCase := NewRemoteUseCase(new(MockPairedDeviceRepository), nil, nil)
+		useCase.SetRuntimeController(controller)
+		handler := &Handler{useCase: useCase}
+		localCtx := authorization.ContextWithCaller(context.Background(), authorization.CallerVo{
+			Kind: authorization.CallerKindDeveloper,
+		})
+
+		enabledResp, err := handler.EnableRemote(localCtx, connect.NewRequest(&remotev1.EnableRemoteRequest{}))
+		require.NoError(t, err)
+		assert.True(t, enabledResp.Msg.GetStatus().GetEnabled())
+		assert.Equal(t, "http://cajex.tailnet.ts.net:41643", enabledResp.Msg.GetStatus().GetEndpoint())
+		assert.Equal(t, "https://login.tailscale.com/a/xyz", enabledResp.Msg.GetStatus().GetAuthUrl())
+
+		disabledResp, err := handler.DisableRemote(localCtx, connect.NewRequest(&remotev1.DisableRemoteRequest{}))
+		require.NoError(t, err)
+		assert.False(t, disabledResp.Msg.GetStatus().GetEnabled())
+
+		controller.AssertExpectations(t)
 	})
 }

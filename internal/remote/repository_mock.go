@@ -77,3 +77,21 @@ func (m *MockDeviceTokenAuthenticator) AuthenticateAccessToken(ctx context.Conte
 	args := m.Called(ctx, rawToken)
 	return args.Get(0).(PairedDeviceDto), args.Error(1)
 }
+
+// MockRemoteRuntimeController mocks IRemoteRuntimeController for unit tests.
+type MockRemoteRuntimeController struct {
+	mock.Mock
+}
+
+func (m *MockRemoteRuntimeController) Enable(ctx context.Context) (IRemoteEndpointReader, error) {
+	args := m.Called(ctx)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(IRemoteEndpointReader), args.Error(1)
+}
+
+func (m *MockRemoteRuntimeController) Disable(ctx context.Context) error {
+	args := m.Called(ctx)
+	return args.Error(0)
+}

@@ -33,6 +33,12 @@ type IRemoteListenerProxy interface {
 	Listen(ctx context.Context, settings RemoteSettingsDomain) (IRemoteListener, error)
 }
 
+// IRemoteRuntimeController dynamically starts and stops the embedded Tailscale remote listener while the Daemon runs.
+type IRemoteRuntimeController interface {
+	Enable(ctx context.Context) (IRemoteEndpointReader, error)
+	Disable(ctx context.Context) error
+}
+
 // IDeviceTokenAuthenticator validates a remote bearer access token and returns the active paired device.
 type IDeviceTokenAuthenticator interface {
 	AuthenticateAccessToken(ctx context.Context, rawToken string) (PairedDeviceDto, error)

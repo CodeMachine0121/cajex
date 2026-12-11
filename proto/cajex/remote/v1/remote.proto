@@ -12,6 +12,10 @@ service RemoteService {
   rpc RefreshDeviceToken(RefreshDeviceTokenRequest) returns (RefreshDeviceTokenResponse);
   // GetRemoteStatus returns the Tailscale receiver status and, when called remotely, the authenticated device.
   rpc GetRemoteStatus(GetRemoteStatusRequest) returns (GetRemoteStatusResponse);
+  // EnableRemote starts the embedded Tailscale remote listener at runtime. Local Developer only.
+  rpc EnableRemote(EnableRemoteRequest) returns (EnableRemoteResponse);
+  // DisableRemote stops the embedded Tailscale remote listener at runtime without affecting local UDS. Local Developer only.
+  rpc DisableRemote(DisableRemoteRequest) returns (DisableRemoteResponse);
   // ListPairedDevices lists paired devices.
   rpc ListPairedDevices(ListPairedDevicesRequest) returns (ListPairedDevicesResponse);
   // RevokePairedDevice revokes a single paired device immediately.
@@ -82,6 +86,18 @@ message GetRemoteStatusResponse {
   string endpoint = 7;
   string auth_url = 8;
   PairedDevice current_device = 9;
+}
+
+message EnableRemoteRequest {}
+
+message EnableRemoteResponse {
+  GetRemoteStatusResponse status = 1;
+}
+
+message DisableRemoteRequest {}
+
+message DisableRemoteResponse {
+  GetRemoteStatusResponse status = 1;
 }
 
 message ListPairedDevicesRequest {

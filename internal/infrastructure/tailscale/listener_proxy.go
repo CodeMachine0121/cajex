@@ -106,15 +106,21 @@ func (l *tailscaleListener) NetListener() net.Listener {
 
 // EndpointStatus inspects the live tsnet node for Tailscale IPs, MagicDNS name, and any pending interactive login URL.
 func (l *tailscaleListener) EndpointStatus() remote.RemoteEndpointVo {
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return remote.RemoteEndpointVo{}
+	}
+	authURL := l.authURL
+	l.mu.Unlock()
+
 	status := remote.RemoteEndpointVo{
 		Enabled:        true,
 		Hostname:       l.settings.Hostname(),
 		StateDirectory: l.settings.StateDirectory(),
 		ListenAddress:  l.settings.ListenAddress(),
+		AuthURL:        authURL,
 	}
-	l.mu.Lock()
-	status.AuthURL = l.authURL
-	l.mu.Unlock()
 
 	if ip4, ip6 := l.server.TailscaleIPs(); ip4.IsValid() || ip6.IsValid() {
 		if ip4.IsValid() {

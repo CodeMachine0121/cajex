@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	"math/big"
 	"net"
 	"net/url"
 	"slices"
@@ -23,8 +24,8 @@ const (
 	defaultPairingCodeTTLSeconds = 300
 	minPairingCodeTTLSeconds     = 30
 	maxPairingCodeTTLSeconds     = 900
-	pairingCodeAlphabet          = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
-	pairingCodeLength            = 8
+	pairingCodeDigits            = 6
+	pairingCodeUpperBound        = 1_000_000
 	maxPairingAttempts           = 5
 
 	deviceTokenBytes       = 32
@@ -50,6 +51,8 @@ var (
 	ErrRemoteProcedureForbidden = domainerror.New(domainerror.PermissionDenied, "this action is not permitted over remote connection")
 	// ErrLocalDeveloperRequired refuses remote callers attempting a local-only pairing administration action.
 	ErrLocalDeveloperRequired = domainerror.New(domainerror.PermissionDenied, "this action requires the local Developer")
+	// ErrRemoteRuntimeUnavailable marks a daemon without a configured runtime remote listener controller.
+	ErrRemoteRuntimeUnavailable = domainerror.New(domainerror.FailedPrecondition, "remote listener runtime control is unavailable")
 )
 
 // RemoteSettingsDomain holds validated start-up settings for the embedded Tailscale remote listener.
@@ -179,17 +182,12 @@ func NewPairingCodeDomain(ttlSeconds uint32, now time.Time) (PairingCodeDomain, 
 		effectiveTTL = maxPairingCodeTTLSeconds
 	}
 
-	rawBytes := make([]byte, pairingCodeLength)
-	if _, err := rand.Read(rawBytes); err != nil {
+	number, err := rand.Int(rand.Reader, big.NewInt(pairingCodeUpperBound))
+	if err != nil {
 		return PairingCodeDomain{}, fmt.Errorf("generate pairing code: %w", err)
 	}
-	var rawBuilder strings.Builder
-	rawBuilder.Grow(pairingCodeLength)
-	for _, value := range rawBytes {
-		rawBuilder.WriteByte(pairingCodeAlphabet[int(value)%len(pairingCodeAlphabet)])
-	}
-	normalized := rawBuilder.String()
-	formatted := normalized[:4] + "-" + normalized[4:]
+	normalized := fmt.Sprintf("%0*d", pairingCodeDigits, number.Int64())
+	formatted := normalized[:3] + "-" + normalized[3:]
 	hash := RawSecretVo{Value: normalized}.SHA256Hex()
 	return PairingCodeDomain{
 		codeHash:      hash,

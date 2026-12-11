@@ -20,8 +20,10 @@ const (
 type RemoteUseCase struct {
 	devices        IPairedDeviceRepository
 	endpointReader IRemoteEndpointReader
+	runtime        IRemoteRuntimeController
 	now            func() time.Time
 
+	runtimeMu    sync.Mutex
 	mu           sync.Mutex
 	pendingCodes []*PairingCodeDomain
 }
@@ -38,11 +40,57 @@ func NewRemoteUseCase(devices IPairedDeviceRepository, endpointReader IRemoteEnd
 	}
 }
 
+// SetRuntimeController attaches the runtime controller that starts and stops the remote listener on demand.
+func (u *RemoteUseCase) SetRuntimeController(controller IRemoteRuntimeController) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.runtime = controller
+}
+
 // SetEndpointReader attaches a live Tailscale endpoint reader once the remote listener starts.
 func (u *RemoteUseCase) SetEndpointReader(reader IRemoteEndpointReader) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.endpointReader = reader
+}
+
+// EnableRemote dynamically starts the embedded Tailscale remote listener, attaches its live endpoint reader, and returns status.
+func (u *RemoteUseCase) EnableRemote(ctx context.Context) (RemoteStatusDto, error) {
+	u.runtimeMu.Lock()
+	defer u.runtimeMu.Unlock()
+
+	u.mu.Lock()
+	controller := u.runtime
+	u.mu.Unlock()
+	if controller == nil {
+		return RemoteStatusDto{}, ErrRemoteRuntimeUnavailable
+	}
+
+	reader, err := controller.Enable(ctx)
+	if err != nil {
+		return RemoteStatusDto{}, err
+	}
+	u.SetEndpointReader(reader)
+	return u.GetRemoteStatus(ctx, nil), nil
+}
+
+// DisableRemote dynamically stops the embedded Tailscale remote listener without affecting local UDS or running agents.
+func (u *RemoteUseCase) DisableRemote(ctx context.Context) (RemoteStatusDto, error) {
+	u.runtimeMu.Lock()
+	defer u.runtimeMu.Unlock()
+
+	u.mu.Lock()
+	controller := u.runtime
+	u.mu.Unlock()
+	if controller == nil {
+		return RemoteStatusDto{}, ErrRemoteRuntimeUnavailable
+	}
+
+	u.SetEndpointReader(nil)
+	if err := controller.Disable(ctx); err != nil {
+		return RemoteStatusDto{}, err
+	}
+	return u.GetRemoteStatus(ctx, nil), nil
 }
 
 // CreatePairingCode generates a short-lived, single-use pairing code and QR pairing URI for a new mobile client.

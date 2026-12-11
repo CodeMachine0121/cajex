@@ -36,12 +36,16 @@ func RemoteDeviceFromContext(ctx context.Context) (PairedDeviceDto, bool) {
 type Deps struct {
 	PairedDeviceRepository IPairedDeviceRepository
 	EndpointReader         IRemoteEndpointReader
+	RuntimeController      IRemoteRuntimeController
 	Now                    func() time.Time
 }
 
 // Register wires RemoteUseCase and mounts RemoteService on mux.
 func Register(mux *http.ServeMux, deps Deps) *RemoteUseCase {
 	useCase := NewRemoteUseCase(deps.PairedDeviceRepository, deps.EndpointReader, deps.Now)
+	if deps.RuntimeController != nil {
+		useCase.SetRuntimeController(deps.RuntimeController)
+	}
 	path, handler := remotev1connect.NewRemoteServiceHandler(
 		&Handler{useCase: useCase},
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()),
@@ -113,20 +117,31 @@ func (h *Handler) GetRemoteStatus(ctx context.Context, _ *connect.Request[remote
 		current = &device
 	}
 	status := h.useCase.GetRemoteStatus(ctx, current)
-	response := &remotev1.GetRemoteStatusResponse{
-		Enabled:        status.Endpoint.Enabled,
-		Hostname:       status.Endpoint.Hostname,
-		StateDirectory: status.Endpoint.StateDirectory,
-		ListenAddress:  status.Endpoint.ListenAddress,
-		TailscaleIps:   status.Endpoint.TailscaleIPs,
-		MagicDnsName:   status.Endpoint.MagicDNSName,
-		Endpoint:       status.Endpoint.Endpoint,
-		AuthUrl:        status.Endpoint.AuthURL,
+	return connect.NewResponse(status.toProto()), nil
+}
+
+// EnableRemote dynamically starts the embedded Tailscale remote listener; refused if invoked remotely.
+func (h *Handler) EnableRemote(ctx context.Context, _ *connect.Request[remotev1.EnableRemoteRequest]) (*connect.Response[remotev1.EnableRemoteResponse], error) {
+	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
+		return nil, ErrLocalDeveloperRequired
 	}
-	if status.CurrentDevice != nil {
-		response.CurrentDevice = status.CurrentDevice.toProto()
+	status, err := h.useCase.EnableRemote(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return connect.NewResponse(response), nil
+	return connect.NewResponse(&remotev1.EnableRemoteResponse{Status: status.toProto()}), nil
+}
+
+// DisableRemote dynamically stops the embedded Tailscale remote listener; refused if invoked remotely.
+func (h *Handler) DisableRemote(ctx context.Context, _ *connect.Request[remotev1.DisableRemoteRequest]) (*connect.Response[remotev1.DisableRemoteResponse], error) {
+	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
+		return nil, ErrLocalDeveloperRequired
+	}
+	status, err := h.useCase.DisableRemote(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&remotev1.DisableRemoteResponse{Status: status.toProto()}), nil
 }
 
 // ListPairedDevices lists paired devices.
@@ -158,6 +173,23 @@ func (h *Handler) RevokeAllPairedDevices(ctx context.Context, _ *connect.Request
 		return nil, err
 	}
 	return connect.NewResponse(&remotev1.RevokeAllPairedDevicesResponse{RevokedCount: count}), nil
+}
+
+func (s RemoteStatusDto) toProto() *remotev1.GetRemoteStatusResponse {
+	response := &remotev1.GetRemoteStatusResponse{
+		Enabled:        s.Endpoint.Enabled,
+		Hostname:       s.Endpoint.Hostname,
+		StateDirectory: s.Endpoint.StateDirectory,
+		ListenAddress:  s.Endpoint.ListenAddress,
+		TailscaleIps:   s.Endpoint.TailscaleIPs,
+		MagicDnsName:   s.Endpoint.MagicDNSName,
+		Endpoint:       s.Endpoint.Endpoint,
+		AuthUrl:        s.Endpoint.AuthURL,
+	}
+	if s.CurrentDevice != nil {
+		response.CurrentDevice = s.CurrentDevice.toProto()
+	}
+	return response
 }
 
 func (d PairedDeviceDto) toProto() *remotev1.PairedDevice {

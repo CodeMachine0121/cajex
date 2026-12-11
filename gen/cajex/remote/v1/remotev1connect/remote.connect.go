@@ -45,6 +45,12 @@ const (
 	// RemoteServiceGetRemoteStatusProcedure is the fully-qualified name of the RemoteService's
 	// GetRemoteStatus RPC.
 	RemoteServiceGetRemoteStatusProcedure = "/cajex.remote.v1.RemoteService/GetRemoteStatus"
+	// RemoteServiceEnableRemoteProcedure is the fully-qualified name of the RemoteService's
+	// EnableRemote RPC.
+	RemoteServiceEnableRemoteProcedure = "/cajex.remote.v1.RemoteService/EnableRemote"
+	// RemoteServiceDisableRemoteProcedure is the fully-qualified name of the RemoteService's
+	// DisableRemote RPC.
+	RemoteServiceDisableRemoteProcedure = "/cajex.remote.v1.RemoteService/DisableRemote"
 	// RemoteServiceListPairedDevicesProcedure is the fully-qualified name of the RemoteService's
 	// ListPairedDevices RPC.
 	RemoteServiceListPairedDevicesProcedure = "/cajex.remote.v1.RemoteService/ListPairedDevices"
@@ -66,6 +72,10 @@ type RemoteServiceClient interface {
 	RefreshDeviceToken(context.Context, *connect.Request[v1.RefreshDeviceTokenRequest]) (*connect.Response[v1.RefreshDeviceTokenResponse], error)
 	// GetRemoteStatus returns the Tailscale receiver status and, when called remotely, the authenticated device.
 	GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error)
+	// EnableRemote starts the embedded Tailscale remote listener at runtime. Local Developer only.
+	EnableRemote(context.Context, *connect.Request[v1.EnableRemoteRequest]) (*connect.Response[v1.EnableRemoteResponse], error)
+	// DisableRemote stops the embedded Tailscale remote listener at runtime without affecting local UDS. Local Developer only.
+	DisableRemote(context.Context, *connect.Request[v1.DisableRemoteRequest]) (*connect.Response[v1.DisableRemoteResponse], error)
 	// ListPairedDevices lists paired devices.
 	ListPairedDevices(context.Context, *connect.Request[v1.ListPairedDevicesRequest]) (*connect.Response[v1.ListPairedDevicesResponse], error)
 	// RevokePairedDevice revokes a single paired device immediately.
@@ -109,6 +119,18 @@ func NewRemoteServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(remoteServiceMethods.ByName("GetRemoteStatus")),
 			connect.WithClientOptions(opts...),
 		),
+		enableRemote: connect.NewClient[v1.EnableRemoteRequest, v1.EnableRemoteResponse](
+			httpClient,
+			baseURL+RemoteServiceEnableRemoteProcedure,
+			connect.WithSchema(remoteServiceMethods.ByName("EnableRemote")),
+			connect.WithClientOptions(opts...),
+		),
+		disableRemote: connect.NewClient[v1.DisableRemoteRequest, v1.DisableRemoteResponse](
+			httpClient,
+			baseURL+RemoteServiceDisableRemoteProcedure,
+			connect.WithSchema(remoteServiceMethods.ByName("DisableRemote")),
+			connect.WithClientOptions(opts...),
+		),
 		listPairedDevices: connect.NewClient[v1.ListPairedDevicesRequest, v1.ListPairedDevicesResponse](
 			httpClient,
 			baseURL+RemoteServiceListPairedDevicesProcedure,
@@ -136,6 +158,8 @@ type remoteServiceClient struct {
 	pairDevice             *connect.Client[v1.PairDeviceRequest, v1.PairDeviceResponse]
 	refreshDeviceToken     *connect.Client[v1.RefreshDeviceTokenRequest, v1.RefreshDeviceTokenResponse]
 	getRemoteStatus        *connect.Client[v1.GetRemoteStatusRequest, v1.GetRemoteStatusResponse]
+	enableRemote           *connect.Client[v1.EnableRemoteRequest, v1.EnableRemoteResponse]
+	disableRemote          *connect.Client[v1.DisableRemoteRequest, v1.DisableRemoteResponse]
 	listPairedDevices      *connect.Client[v1.ListPairedDevicesRequest, v1.ListPairedDevicesResponse]
 	revokePairedDevice     *connect.Client[v1.RevokePairedDeviceRequest, v1.RevokePairedDeviceResponse]
 	revokeAllPairedDevices *connect.Client[v1.RevokeAllPairedDevicesRequest, v1.RevokeAllPairedDevicesResponse]
@@ -159,6 +183,16 @@ func (c *remoteServiceClient) RefreshDeviceToken(ctx context.Context, req *conne
 // GetRemoteStatus calls cajex.remote.v1.RemoteService.GetRemoteStatus.
 func (c *remoteServiceClient) GetRemoteStatus(ctx context.Context, req *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error) {
 	return c.getRemoteStatus.CallUnary(ctx, req)
+}
+
+// EnableRemote calls cajex.remote.v1.RemoteService.EnableRemote.
+func (c *remoteServiceClient) EnableRemote(ctx context.Context, req *connect.Request[v1.EnableRemoteRequest]) (*connect.Response[v1.EnableRemoteResponse], error) {
+	return c.enableRemote.CallUnary(ctx, req)
+}
+
+// DisableRemote calls cajex.remote.v1.RemoteService.DisableRemote.
+func (c *remoteServiceClient) DisableRemote(ctx context.Context, req *connect.Request[v1.DisableRemoteRequest]) (*connect.Response[v1.DisableRemoteResponse], error) {
+	return c.disableRemote.CallUnary(ctx, req)
 }
 
 // ListPairedDevices calls cajex.remote.v1.RemoteService.ListPairedDevices.
@@ -186,6 +220,10 @@ type RemoteServiceHandler interface {
 	RefreshDeviceToken(context.Context, *connect.Request[v1.RefreshDeviceTokenRequest]) (*connect.Response[v1.RefreshDeviceTokenResponse], error)
 	// GetRemoteStatus returns the Tailscale receiver status and, when called remotely, the authenticated device.
 	GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error)
+	// EnableRemote starts the embedded Tailscale remote listener at runtime. Local Developer only.
+	EnableRemote(context.Context, *connect.Request[v1.EnableRemoteRequest]) (*connect.Response[v1.EnableRemoteResponse], error)
+	// DisableRemote stops the embedded Tailscale remote listener at runtime without affecting local UDS. Local Developer only.
+	DisableRemote(context.Context, *connect.Request[v1.DisableRemoteRequest]) (*connect.Response[v1.DisableRemoteResponse], error)
 	// ListPairedDevices lists paired devices.
 	ListPairedDevices(context.Context, *connect.Request[v1.ListPairedDevicesRequest]) (*connect.Response[v1.ListPairedDevicesResponse], error)
 	// RevokePairedDevice revokes a single paired device immediately.
@@ -225,6 +263,18 @@ func NewRemoteServiceHandler(svc RemoteServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(remoteServiceMethods.ByName("GetRemoteStatus")),
 		connect.WithHandlerOptions(opts...),
 	)
+	remoteServiceEnableRemoteHandler := connect.NewUnaryHandler(
+		RemoteServiceEnableRemoteProcedure,
+		svc.EnableRemote,
+		connect.WithSchema(remoteServiceMethods.ByName("EnableRemote")),
+		connect.WithHandlerOptions(opts...),
+	)
+	remoteServiceDisableRemoteHandler := connect.NewUnaryHandler(
+		RemoteServiceDisableRemoteProcedure,
+		svc.DisableRemote,
+		connect.WithSchema(remoteServiceMethods.ByName("DisableRemote")),
+		connect.WithHandlerOptions(opts...),
+	)
 	remoteServiceListPairedDevicesHandler := connect.NewUnaryHandler(
 		RemoteServiceListPairedDevicesProcedure,
 		svc.ListPairedDevices,
@@ -253,6 +303,10 @@ func NewRemoteServiceHandler(svc RemoteServiceHandler, opts ...connect.HandlerOp
 			remoteServiceRefreshDeviceTokenHandler.ServeHTTP(w, r)
 		case RemoteServiceGetRemoteStatusProcedure:
 			remoteServiceGetRemoteStatusHandler.ServeHTTP(w, r)
+		case RemoteServiceEnableRemoteProcedure:
+			remoteServiceEnableRemoteHandler.ServeHTTP(w, r)
+		case RemoteServiceDisableRemoteProcedure:
+			remoteServiceDisableRemoteHandler.ServeHTTP(w, r)
 		case RemoteServiceListPairedDevicesProcedure:
 			remoteServiceListPairedDevicesHandler.ServeHTTP(w, r)
 		case RemoteServiceRevokePairedDeviceProcedure:
@@ -282,6 +336,14 @@ func (UnimplementedRemoteServiceHandler) RefreshDeviceToken(context.Context, *co
 
 func (UnimplementedRemoteServiceHandler) GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.remote.v1.RemoteService.GetRemoteStatus is not implemented"))
+}
+
+func (UnimplementedRemoteServiceHandler) EnableRemote(context.Context, *connect.Request[v1.EnableRemoteRequest]) (*connect.Response[v1.EnableRemoteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.remote.v1.RemoteService.EnableRemote is not implemented"))
+}
+
+func (UnimplementedRemoteServiceHandler) DisableRemote(context.Context, *connect.Request[v1.DisableRemoteRequest]) (*connect.Response[v1.DisableRemoteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.remote.v1.RemoteService.DisableRemote is not implemented"))
 }
 
 func (UnimplementedRemoteServiceHandler) ListPairedDevices(context.Context, *connect.Request[v1.ListPairedDevicesRequest]) (*connect.Response[v1.ListPairedDevicesResponse], error) {

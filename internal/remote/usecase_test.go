@@ -90,3 +90,64 @@ func TestRemoteUseCase_PairAuthenticateRefreshRevoke(t *testing.T) {
 
 	repo.AssertExpectations(t)
 }
+
+func TestRemoteUseCase_EnableAndDisableRemote(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("fails when no runtime controller is attached", func(t *testing.T) {
+		useCase := NewRemoteUseCase(new(MockPairedDeviceRepository), nil, nil)
+
+		_, err := useCase.EnableRemote(ctx)
+		assert.ErrorIs(t, err, ErrRemoteRuntimeUnavailable)
+
+		_, err = useCase.DisableRemote(ctx)
+		assert.ErrorIs(t, err, ErrRemoteRuntimeUnavailable)
+	})
+
+	t.Run("enables remote listener, attaches live endpoint reader, then disables cleanly", func(t *testing.T) {
+		repo := new(MockPairedDeviceRepository)
+		controller := new(MockRemoteRuntimeController)
+		reader := new(MockRemoteEndpointReader)
+		expectedEndpoint := RemoteEndpointVo{
+			Enabled:        true,
+			Hostname:       "cajex",
+			StateDirectory: "/home/dev/.cajex/tailscale",
+			ListenAddress:  ":41643",
+			TailscaleIPs:   []string{"100.64.0.10"},
+			MagicDNSName:   "cajex.tailnet.ts.net",
+			Endpoint:       "http://cajex.tailnet.ts.net:41643",
+			AuthURL:        "https://login.tailscale.com/a/abc123",
+		}
+		reader.On("EndpointStatus").Return(expectedEndpoint)
+		controller.On("Enable", ctx).Return(reader, nil).Once()
+		controller.On("Disable", ctx).Return(nil).Once()
+
+		useCase := NewRemoteUseCase(repo, nil, nil)
+		useCase.SetRuntimeController(controller)
+
+		// Initially disabled.
+		initial := useCase.GetRemoteStatus(ctx, nil)
+		assert.False(t, initial.Endpoint.Enabled)
+
+		// Enable attaches reader and returns live status.
+		enabled, err := useCase.EnableRemote(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, expectedEndpoint, enabled.Endpoint)
+		assert.True(t, useCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+
+		// Pairing code picks up the live endpoint once enabled.
+		code, err := useCase.CreatePairingCode(ctx, 300)
+		require.NoError(t, err)
+		assert.Equal(t, expectedEndpoint.Endpoint, code.Endpoint)
+
+		// Disable clears endpoint reader and returns disabled status.
+		disabled, err := useCase.DisableRemote(ctx)
+		require.NoError(t, err)
+		assert.False(t, disabled.Endpoint.Enabled)
+		assert.Empty(t, disabled.Endpoint.Endpoint)
+		assert.False(t, useCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+
+		controller.AssertExpectations(t)
+		reader.AssertExpectations(t)
+	})
+}
