@@ -3,7 +3,7 @@
 What has shipped, what was decided along the way, and what is scheduled next. Plan of record: [mvp-plan.md](mvp-plan.md);
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
-**Status (2026-12-10):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
+**Status (2026-12-11):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on macOS and Linux.
 
 ## Shipped
@@ -54,7 +54,8 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Backend debt sweep: worktree interfaces split, stale agent links and branches reclaimed, git revisions after `--end-of-options`, per-hook stop budgets | [#27](https://github.com/CodeMachine0121/cajex/pull/27) |
 | TUI follow-ups: `tui/window` rename, "N live", tile counts from the worktree's Changes, search inside folds, Terminal tabs switch in every key encoding, gap between tiles | [#28](https://github.com/CodeMachine0121/cajex/pull/28) |
 | Terminals come back when their Project is next opened after a Daemon restart; a Sub-agent may run on a model the Developer allows (`--spawn-models`), so reviews run on another model; Claude Code no longer stops at the folder trust question (`--claude-folder-trust`) | [#29](https://github.com/CodeMachine0121/cajex/pull/29) |
-| Folder Projects: any folder is a Project and its repositories are found by themselves; agents of a back end and a front end in one folder work together; a worktree is cut at a place on a branch (started, taken over, or followed from the remote), kept under the Worktree Home outside the repositories; only branches Cajex started are deleted; the window names each agent's repository and groups worktrees and Terminal places by repository (`.sdd/2026-12-10-folder-project/`). Also: when a Terminal's shell ends, whatever its session still holds is hung up, and on macOS the hang-up reaches a session's jobs at all (its session lookup found nothing before) | this change |
+| Folder Projects: any folder is a Project and its repositories are found by themselves; agents of a back end and a front end in one folder work together; a worktree is cut at a place on a branch (started, taken over, or followed from the remote), kept under the Worktree Home outside the repositories; only branches Cajex started are deleted; the window names each agent's repository and groups worktrees and Terminal places by repository (`.sdd/2026-12-10-folder-project/`). Also: when a Terminal's shell ends, whatever its session still holds is hung up, and on macOS the hang-up reaches a session's jobs at all (its session lookup found nothing before) | [#30](https://github.com/CodeMachine0121/cajex/pull/30) |
+| The Daemon runs in the background: `cajex daemon start` / `cajex daemon stop` (Developer only) replace the foreground `cajex daemon`; `cajex tui` starts it when none is running and leaves it running; output goes to the owner-only `<home>/daemon.log` (`.sdd/2026-12-11-daemon-background/`) | this change |
 
 ## Try it
 
@@ -148,7 +149,7 @@ Scheduled for agents; none is parked as debt. Product features not yet started (
 checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode support, desktop app) are roadmap, see
 [mvp-plan.md](mvp-plan.md).
 
-None: every follow-up found so far has shipped (TUI rows in #28, the rest in this change).
+None: every follow-up found so far has shipped (TUI rows in #28, the rest in #29 and #30).
 
 ## Isolation from work
 
