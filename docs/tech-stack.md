@@ -80,14 +80,15 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    (`--spawn-models`, default none), else the spawn is refused and nothing is started. The model replaces any
    `--model` in `--spawn-args` for that Sub-agent and is shown in the team list. Program choice stays one per Daemon.
    **Amended by 11 (2026-12-11):** Allowed Models are per Agent Program (`--program-models <program>=<models>`), and
-   the program is chosen per spawn too.
+   the program is chosen per spawn too; `--spawn-models` and `--spawn-args` are replaced by `--program-models` and
+   `--program-args`.
 8. **Claude Code's folder trust is answered by the Daemon (2026-12-10).** Claude Code asks "do you trust this folder?"
    in every interactive session started in an untrusted folder and has no per-launch option to skip it without also
    skipping every permission check. Before starting Claude Code, the Daemon marks exactly the agent's folder trusted in
    Claude Code's user config (only when neither it nor a folder above it is trusted, and only when the file exists and
    parses), keeping the previous file as `<config>.cajex-backup`. `--claude-folder-trust off` turns it off. A mark is
    permanent, like the Developer's own answer: a later `claude` in the same folder is not asked either.
-   **Generalised by 11 (2026-12-11):** Folder Trust covers every Agent Program that asks — Claude Code as above,
+   **Generalised by 11 (2026-12-11):** `--folder-trust off` replaces `--claude-folder-trust off`. Folder Trust covers every Agent Program that asks — Claude Code as above,
    Antigravity (`trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`, same discipline), Codex
    (`-c projects={"<folder>"={trust_level="trusted"}}` for that run only), Junie (`--trust-project`, that run only); the
    switch is now `--folder-trust` / `CAJEX_FOLDER_TRUST`. OpenCode never asks.

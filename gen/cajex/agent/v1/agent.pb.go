@@ -411,7 +411,7 @@ type StartAgentRequest struct {
 	// Absent means 80 columns by 24 rows; present, both sides must be 1..1000.
 	Size *TerminalSize `protobuf:"bytes,7,opt,name=size,proto3" json:"size,omitempty"`
 	// ask_every_time, approve_edits, auto or approve_everything, one the program offers; empty is the program's highest
-	// offered level that is not above auto. A Root Agent's level is not capped.
+	// offered level that is not above auto (its lowest when it offers none that low). A Root Agent's level is not capped.
 	PermissionLevel string `protobuf:"bytes,8,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache

@@ -87,7 +87,7 @@ message StartAgentRequest {
   // Absent means 80 columns by 24 rows; present, both sides must be 1..1000.
   TerminalSize size = 7;
   // ask_every_time, approve_edits, auto or approve_everything, one the program offers; empty is the program's highest
-  // offered level that is not above auto. A Root Agent's level is not capped.
+  // offered level that is not above auto (its lowest when it offers none that low). A Root Agent's level is not capped.
   string permission_level = 8;
 }
 
