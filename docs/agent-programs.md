@@ -41,3 +41,6 @@ programs by name.
   sessions it does nothing. A folder Cajex adds to Antigravity's trusted folders is taken out again when its agent
   ends.
 - **OpenCode and Junie** get no Turn Reminders: they see messages only when they read their Inbox.
+- **Codex** is supported from its documentation and source only: it has not been run on a real installation yet, so
+  its Permission Level mapping (`approve_edits` is `-s workspace-write -a on-request`, the closest Codex offers), folder
+  trust and Turn Reminders are unverified at runtime.
