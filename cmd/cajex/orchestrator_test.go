@@ -149,12 +149,13 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		require.Equal(t, 0, listed.code, listed.stderr)
 		lines := strings.Split(strings.TrimSpace(listed.stdout), "\n")
 		require.Len(t, lines, 3)
-		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE", "MODEL"}, strings.Fields(lines[0]))
-		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-", "-", "-"}, strings.Fields(lines[1]))
-		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID, "-"}, strings.Fields(lines[2]))
+		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE", "MODEL", "PROGRAM", "LEVEL", "NOTE"}, strings.Fields(lines[0]))
+		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-", "-", "-", "claude-code", "auto", "-"}, strings.Fields(lines[1]))
+		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID, "-", "claude-code", "auto", "-"}, strings.Fields(lines[2]))
 	})
 	t.Run("a Sub-agent spawned on an allowed model shows it in the list", func(t *testing.T) {
-		reviewer := rig.orchestrate(t, root, "spawn", "--name", "Reviewer", "--role", "reviewer", "--task", "review", "--workspace", "project_folder", "--model", "opus")
+		reviewer := rig.orchestrate(t, root, "spawn", "--name", "Reviewer", "--role", "reviewer", "--task", "review", "--workspace", "project_folder",
+			"--program", "claude-code", "--model", "opus", "--permission-level", "approve_edits")
 		require.Equal(t, 0, reviewer.code, reviewer.stderr)
 		reviewerID := strings.Split(strings.TrimSpace(reviewer.stdout), "\t")[0]
 
@@ -169,7 +170,7 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		}
 		fields := strings.Fields(row)
 		require.NotEmpty(t, fields)
-		assert.Equal(t, "opus", fields[len(fields)-1])
+		assert.Equal(t, []string{"opus", "claude-code", "approve_edits", "-"}, fields[len(fields)-4:])
 	})
 	t.Run("a model the Developer does not allow is refused", func(t *testing.T) {
 		refused := rig.orchestrate(t, root, "spawn", "--name", "Other", "--role", "reviewer", "--task", "review", "--model", "haiku")
