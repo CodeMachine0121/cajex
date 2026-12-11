@@ -140,7 +140,7 @@ var subtreeProcedures = []string{
 // that keeps agents to the Health Check, the agent tools and the Subtree Actions on their own Agent Subtree.
 func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures, error) {
 	mux := http.NewServeMux()
-	health.Register(mux, health.Deps{Version: settings.Version})
+	health.Register(mux, health.Deps{Version: settings.Version, ProcessID: os.Getpid()})
 	daemon.Register(mux, daemon.Deps{StopRequester: settings.StopRequester, ProcessID: os.Getpid()})
 
 	projectRepository, err := sqlite.NewProjectRepository(store)

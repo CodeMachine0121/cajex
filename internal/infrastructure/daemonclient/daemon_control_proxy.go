@@ -26,11 +26,14 @@ func NewDaemonControlProxy() *DaemonControlProxy {
 	return &DaemonControlProxy{}
 }
 
-// Check asks the Daemon on the socket for a Health Check.
-func (p *DaemonControlProxy) Check(ctx context.Context, socketPath string) error {
+// Check asks the Daemon on the socket for a Health Check and returns the answering Daemon's process id.
+func (p *DaemonControlProxy) Check(ctx context.Context, socketPath string) (int, error) {
 	client := healthv1connect.NewHealthServiceClient(uds.NewHTTPClient(socketPath), daemonBaseURL)
-	_, err := client.Check(ctx, connect.NewRequest(&healthv1.CheckRequest{}))
-	return controlError(err)
+	response, err := client.Check(ctx, connect.NewRequest(&healthv1.CheckRequest{}))
+	if err != nil {
+		return 0, controlError(err)
+	}
+	return int(response.Msg.GetProcessId()), nil
 }
 
 // StopDaemon asks the Daemon on the socket to stop and returns its process id.

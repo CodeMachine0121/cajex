@@ -24,7 +24,7 @@ func TestRegister_ServesHealthCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mux := http.NewServeMux()
-			Register(mux, Deps{Version: tt.version})
+			Register(mux, Deps{Version: tt.version, ProcessID: 4242})
 			server := httptest.NewServer(mux)
 			defer server.Close()
 			client := healthv1connect.NewHealthServiceClient(server.Client(), server.URL)
@@ -34,6 +34,7 @@ func TestRegister_ServesHealthCheck(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, healthv1.ServingStatus_SERVING_STATUS_SERVING, response.Msg.GetStatus())
 			assert.Equal(t, tt.version, response.Msg.GetVersion())
+			assert.Equal(t, int32(4242), response.Msg.GetProcessId())
 		})
 	}
 }

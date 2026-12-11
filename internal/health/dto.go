@@ -11,4 +11,6 @@ const HealthStatusServing HealthStatus = "serving"
 type HealthDto struct {
 	Status  HealthStatus
 	Version string
+	// ProcessID is the answering Daemon's process.
+	ProcessID int
 }

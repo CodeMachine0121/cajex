@@ -11,6 +11,8 @@ message CheckRequest {}
 message CheckResponse {
   ServingStatus status = 1;
   string version = 2;
+  // process_id is the answering Daemon's process, so a client that started one can tell whether its own answered.
+  int32 process_id = 3;
 }
 
 enum ServingStatus {

@@ -33,7 +33,7 @@ func (s *controlServer) Check(context.Context, *connect.Request[healthv1.CheckRe
 	if s.refusal != nil {
 		return nil, s.refusal
 	}
-	return connect.NewResponse(&healthv1.CheckResponse{}), nil
+	return connect.NewResponse(&healthv1.CheckResponse{ProcessId: 4242}), nil
 }
 
 func (s *controlServer) StopDaemon(context.Context, *connect.Request[daemonv1.StopDaemonRequest]) (*connect.Response[daemonv1.StopDaemonResponse], error) {
@@ -73,7 +73,7 @@ func TestDaemonControlProxy(t *testing.T) {
 		unreachable       bool
 		expectedRefusal   string
 	}{
-		{name: "a Daemon answering is checked and stopped", server: &controlServer{}, expectedProcessID: 4242},
+		{name: "a Daemon answering is checked and stopped, naming its process", server: &controlServer{}, expectedProcessID: 4242},
 		{name: "no one on the socket is an unreachable Daemon", server: nil, unreachable: true},
 		{name: "a refusal keeps its kind and the Daemon's reason", server: &controlServer{refusal: refusal}, expectedRefusal: "this action is for the Developer only"},
 	}
@@ -82,10 +82,11 @@ func TestDaemonControlProxy(t *testing.T) {
 			socketPath := controlSocket(t, tt.server)
 			proxy := NewDaemonControlProxy()
 
-			checkErr := proxy.Check(context.Background(), socketPath)
-			processID, stopErr := proxy.StopDaemon(context.Background(), socketPath)
+			checkedProcessID, checkErr := proxy.Check(context.Background(), socketPath)
+			stoppedProcessID, stopErr := proxy.StopDaemon(context.Background(), socketPath)
 
-			assert.Equal(t, tt.expectedProcessID, processID)
+			assert.Equal(t, tt.expectedProcessID, checkedProcessID)
+			assert.Equal(t, tt.expectedProcessID, stoppedProcessID)
 			for _, err := range []error{checkErr, stopErr} {
 				switch {
 				case tt.unreachable:

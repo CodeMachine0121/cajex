@@ -19,6 +19,8 @@ var protoStatuses = map[HealthStatus]healthv1.ServingStatus{
 // Deps is everything Register needs from the composition root.
 type Deps struct {
 	Version string
+	// ProcessID is the Daemon's own process.
+	ProcessID int
 }
 
 // Handler serves the Connect-RPC health service.
@@ -34,12 +36,13 @@ func NewHandler(useCase *HealthUseCase) *Handler {
 // Check answers whether the daemon is alive.
 func (h *Handler) Check(ctx context.Context, _ *connect.Request[healthv1.CheckRequest]) (*connect.Response[healthv1.CheckResponse], error) {
 	dto := h.useCase.Check(ctx)
-	return connect.NewResponse(&healthv1.CheckResponse{Status: protoStatuses[dto.Status], Version: dto.Version}), nil
+	processID := int32(dto.ProcessID) // #nosec G115 -- a process id fits in 32 bits
+	return connect.NewResponse(&healthv1.CheckResponse{Status: protoStatuses[dto.Status], Version: dto.Version, ProcessId: processID}), nil
 }
 
 // Register mounts the health service on the mux.
 func Register(mux *http.ServeMux, deps Deps) {
-	useCase := NewHealthUseCase(deps.Version)
+	useCase := NewHealthUseCase(deps.Version, deps.ProcessID)
 	path, handler := healthv1connect.NewHealthServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)

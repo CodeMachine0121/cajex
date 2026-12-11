@@ -20,8 +20,9 @@ type MockDaemonControlProxy struct {
 	mock.Mock
 }
 
-func (m *MockDaemonControlProxy) Check(ctx context.Context, socketPath string) error {
-	return m.Called(ctx, socketPath).Error(0)
+func (m *MockDaemonControlProxy) Check(ctx context.Context, socketPath string) (int, error) {
+	args := m.Called(ctx, socketPath)
+	return args.Int(0), args.Error(1)
 }
 
 func (m *MockDaemonControlProxy) StopDaemon(ctx context.Context, socketPath string) (int, error) {

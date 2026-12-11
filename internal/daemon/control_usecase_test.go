@@ -41,15 +41,15 @@ func TestDaemonControlUseCase_Start(t *testing.T) {
 		{
 			name: "Success: a Daemon already answering is not started twice",
 			mockSetup: func(control *MockDaemonControlProxy, _ *MockDetachedProcessProxy, _ *MockDetachedProcess) {
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(nil).Once()
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(4242, nil).Once()
 			},
 			expected: DaemonStartDto{Status: DaemonStartStatusAlreadyRunning, LogPath: "/h/daemon.log"},
 		},
 		{
 			name: "Success: a new Daemon is started detached and returned once it answers",
 			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy, started *MockDetachedProcess) {
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(ErrDaemonUnreachable).Twice()
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(nil).Once()
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonUnreachable).Twice()
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(4242, nil).Once()
 				processes.On("Start", expectedLaunch).Return(started, nil)
 				started.On("Exited").Return(exitedChannel())
 				started.On("ProcessID").Return(4242)
@@ -57,9 +57,33 @@ func TestDaemonControlUseCase_Start(t *testing.T) {
 			expected: DaemonStartDto{Status: DaemonStartStatusStarted, ProcessID: 4242, LogPath: "/h/daemon.log"},
 		},
 		{
+			name: "Success: when another Daemon answers, the started one is waited for until it ends and none is reported started",
+			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy, started *MockDetachedProcess) {
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonUnreachable).Once()
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(7, nil)
+				processes.On("Start", expectedLaunch).Return(started, nil)
+				started.On("ProcessID").Return(4242)
+				started.On("Exited").Return(exitedChannel(1))
+			},
+			expected: DaemonStartDto{Status: DaemonStartStatusAlreadyRunning, LogPath: "/h/daemon.log"},
+		},
+		{
+			name: "Success: when another Daemon answers and the started one lingers, it is ended at the start limit",
+			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy, started *MockDetachedProcess) {
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonUnreachable).Once()
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(7, nil)
+				processes.On("Start", expectedLaunch).Return(started, nil)
+				started.On("ProcessID").Return(4242)
+				exited := make(chan int, 1)
+				started.On("Exited").Return((<-chan int)(exited))
+				started.On("Terminate").Run(func(mock.Arguments) { exited <- 143 }).Once()
+			},
+			expected: DaemonStartDto{Status: DaemonStartStatusAlreadyRunning, LogPath: "/h/daemon.log"},
+		},
+		{
 			name: "Fail: a Daemon that ends before answering reports its exit code and its own output",
 			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy, started *MockDetachedProcess) {
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(ErrDaemonUnreachable)
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonUnreachable)
 				processes.On("Start", expectedLaunch).Return(started, nil)
 				started.On("Exited").Return(exitedChannel(1))
 				started.On("NewOutput").Return("cajex daemon: open record store\n")
@@ -69,7 +93,7 @@ func TestDaemonControlUseCase_Start(t *testing.T) {
 		{
 			name: "Fail: a Daemon that does not answer in time is terminated",
 			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy, started *MockDetachedProcess) {
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(ErrDaemonUnreachable)
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonUnreachable)
 				processes.On("Start", expectedLaunch).Return(started, nil)
 				exited := make(chan int, 1)
 				started.On("Exited").Return((<-chan int)(exited))
@@ -80,7 +104,7 @@ func TestDaemonControlUseCase_Start(t *testing.T) {
 		{
 			name: "Fail: a Daemon that ignores the terminate is killed after the grace",
 			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy, started *MockDetachedProcess) {
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(ErrDaemonUnreachable)
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonUnreachable)
 				processes.On("Start", expectedLaunch).Return(started, nil)
 				exited := make(chan int, 1)
 				started.On("Exited").Return((<-chan int)(exited))
@@ -92,7 +116,7 @@ func TestDaemonControlUseCase_Start(t *testing.T) {
 		{
 			name: "Fail: a program that cannot be started is reported",
 			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy, _ *MockDetachedProcess) {
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(ErrDaemonUnreachable).Once()
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonUnreachable).Once()
 				processes.On("Start", expectedLaunch).Return(nil, errors.New("cannot open the log"))
 			},
 			expectedError: errors.New("cannot open the log"),
@@ -100,7 +124,7 @@ func TestDaemonControlUseCase_Start(t *testing.T) {
 		{
 			name: "Fail: an answer that is not a Health Check is reported, nothing is started",
 			mockSetup: func(control *MockDaemonControlProxy, _ *MockDetachedProcessProxy, _ *MockDetachedProcess) {
-				control.On("Check", mock.Anything, "/h/cajex.sock").Return(refused).Once()
+				control.On("Check", mock.Anything, "/h/cajex.sock").Return(0, refused).Once()
 			},
 			expectedError: refused,
 		},

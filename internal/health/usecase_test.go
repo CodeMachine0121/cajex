@@ -17,12 +17,13 @@ func TestHealthUseCase_Check(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			useCase := NewHealthUseCase(tt.version)
+			useCase := NewHealthUseCase(tt.version, 4242)
 
 			dto := useCase.Check(context.Background())
 
 			assert.Equal(t, HealthStatusServing, dto.Status)
 			assert.Equal(t, tt.version, dto.Version)
+			assert.Equal(t, 4242, dto.ProcessID)
 		})
 	}
 }

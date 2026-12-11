@@ -104,9 +104,11 @@ func (*CheckRequest) Descriptor() ([]byte, []int) {
 }
 
 type CheckResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        ServingStatus          `protobuf:"varint,1,opt,name=status,proto3,enum=cajex.health.v1.ServingStatus" json:"status,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Status  ServingStatus          `protobuf:"varint,1,opt,name=status,proto3,enum=cajex.health.v1.ServingStatus" json:"status,omitempty"`
+	Version string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// process_id is the answering Daemon's process, so a client that started one can tell whether its own answered.
+	ProcessId     int32 `protobuf:"varint,3,opt,name=process_id,json=processId,proto3" json:"process_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -155,15 +157,24 @@ func (x *CheckResponse) GetVersion() string {
 	return ""
 }
 
+func (x *CheckResponse) GetProcessId() int32 {
+	if x != nil {
+		return x.ProcessId
+	}
+	return 0
+}
+
 var File_cajex_health_v1_health_proto protoreflect.FileDescriptor
 
 const file_cajex_health_v1_health_proto_rawDesc = "" +
 	"\n" +
 	"\x1ccajex/health/v1/health.proto\x12\x0fcajex.health.v1\"\x0e\n" +
-	"\fCheckRequest\"a\n" +
+	"\fCheckRequest\"\x80\x01\n" +
 	"\rCheckResponse\x126\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x1e.cajex.health.v1.ServingStatusR\x06status\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion*K\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1d\n" +
+	"\n" +
+	"process_id\x18\x03 \x01(\x05R\tprocessId*K\n" +
 	"\rServingStatus\x12\x1e\n" +
 	"\x1aSERVING_STATUS_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SERVING_STATUS_SERVING\x10\x012W\n" +

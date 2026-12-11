@@ -24,10 +24,12 @@ func NewDaemonControlUseCase(controlProxy IDaemonControlProxy, processProxy IDet
 
 // Start starts a Daemon in the background unless one already answers for the home, and returns once the new one
 // answers a Health Check. A Daemon that ends first is a *DaemonExitedEarlyError; one that does not answer within the
-// start limit is terminated (killed after the kill grace) and ErrDaemonStartTimedOut is returned.
+// start limit is terminated (killed after the kill grace) and ErrDaemonStartTimedOut is returned. When another
+// Daemon answers meanwhile (two starts at once), the started one is waited for until it ends (it lost the home) and
+// the result is DaemonStartStatusAlreadyRunning.
 func (u *DaemonControlUseCase) Start(ctx context.Context, request StartDaemonDto) (DaemonStartDto, error) {
 	socketPath, logPath := request.Home.SocketPath(), request.Home.LogPath()
-	err := u.controlProxy.Check(ctx, socketPath)
+	_, err := u.controlProxy.Check(ctx, socketPath)
 	if err == nil {
 		return DaemonStartDto{Status: DaemonStartStatusAlreadyRunning, LogPath: logPath}, nil
 	}
@@ -45,9 +47,19 @@ func (u *DaemonControlUseCase) Start(ctx context.Context, request StartDaemonDto
 	defer startLimit.Stop()
 	poll := time.NewTicker(u.timing.PollInterval)
 	defer poll.Stop()
-	for u.controlProxy.Check(ctx, socketPath) != nil {
+	alreadyRunning := DaemonStartDto{Status: DaemonStartStatusAlreadyRunning, LogPath: logPath}
+	anotherAnswered := false
+	for {
+		answeringProcessID, err := u.controlProxy.Check(ctx, socketPath)
+		if err == nil && answeringProcessID == started.ProcessID() {
+			return DaemonStartDto{Status: DaemonStartStatusStarted, ProcessID: answeringProcessID, LogPath: logPath}, nil
+		}
+		anotherAnswered = anotherAnswered || err == nil
 		select {
 		case exitCode := <-started.Exited():
+			if anotherAnswered {
+				return alreadyRunning, nil
+			}
 			return DaemonStartDto{}, &DaemonExitedEarlyError{ExitCode: exitCode, Output: started.NewOutput()}
 		case <-startLimit.C:
 			started.Terminate()
@@ -57,11 +69,13 @@ func (u *DaemonControlUseCase) Start(ctx context.Context, request StartDaemonDto
 				started.Kill()
 				<-started.Exited()
 			}
+			if anotherAnswered {
+				return alreadyRunning, nil
+			}
 			return DaemonStartDto{}, ErrDaemonStartTimedOut
 		case <-poll.C:
 		}
 	}
-	return DaemonStartDto{Status: DaemonStartStatusStarted, ProcessID: started.ProcessID(), LogPath: logPath}, nil
 }
 
 // Stop asks the home's Daemon to stop and returns once its process has ended. No Daemon answering is

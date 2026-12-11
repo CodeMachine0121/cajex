@@ -10,8 +10,8 @@ type IStopRequester interface {
 // IDaemonControlProxy reaches a Daemon through its socket. A Daemon that does not answer is ErrDaemonUnreachable; a
 // refusal is a domain error carrying the Daemon's reason.
 type IDaemonControlProxy interface {
-	// Check asks the Daemon for a Health Check; nil means it answered.
-	Check(ctx context.Context, socketPath string) error
+	// Check asks the Daemon for a Health Check; nil means it answered, and processID is the answering Daemon's process.
+	Check(ctx context.Context, socketPath string) (processID int, err error)
 	// StopDaemon asks the Daemon to stop and returns its process id.
 	StopDaemon(ctx context.Context, socketPath string) (processID int, err error)
 }
