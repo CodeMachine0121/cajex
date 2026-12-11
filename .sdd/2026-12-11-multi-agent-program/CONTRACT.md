@@ -1,11 +1,12 @@
 # Contract Traceability Matrix — Multi Agent Program
 
-Reviewed sha: `284ed1830e53039535ed214d92251058d7efb093` (branch `cajex/multi-agent-program`) — review ROUND 3
-Previous reviewed shas: round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`, round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`.
-Code changed since round 2 (`8986c44..284ed18`): `launch/options.go` (`WithoutGoFlags`, `WithoutConfigOverrides`,
-`BeforeEndOfOptions`, `WithoutLists`), the five proxies, Antigravity's trust mark (`Added`, cross-agent scan, mutex in
-`Release`), `orchestrator/launch.go` (folder kept when the proxy's `Release` fails). No PRD, test/acceptance or
-AC-REPORT change since round 2; round 3 re-read the clause rows below against the new code and found no clause affected.
+Reviewed sha: `d3d2111b079324264e28d83bb4f3f90e375bea0f` (branch `cajex/multi-agent-program`) — review ROUND 4
+Previous reviewed shas: round 3 `284ed1830e53039535ed214d92251058d7efb093`, round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`,
+round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`.
+Code changed since round 3 (`284ed18..d3d2111`): `antigravity/agent_program_proxy.go` (`Release` removes its own mark, derives
+the settings path from the agent's home, keeps a failed mark as `antigravity-trusted.not-released.json`), `launch/options.go`
+(`WithoutConfigOverrides` ignores quotes in the key) and their tests. No PRD, test/acceptance or AC-REPORT change since
+round 2; rounds 3 and 4 re-read the clause rows below against the new code and found no clause affected.
 Reviewer: review-agent (independent of the author; the implementer also wrote the acceptance tests, so the tests are
 NOT treated as an independent oracle)
 Contract: `PRD.md` (2026-12-11, v1.0)
@@ -102,7 +103,7 @@ not a plan level.)
 |------|-------------|---------|
 | O1 `internal/agentprogram/usecase.go:48`, `catalog_domain.go:37` | Exact place for a spawner. | **resolved** (round 2): only a Root Agent may name a place; a spawner is refused with the supported-program list |
 | O2 `cmd/cajex/inbox.go` bare `--hook` stays Claude Code's | Compatibility for launch files written before the upgrade; ARCH §4 names it. | undocumented in PRD, documented in ARCH; benign |
-| O4 `antigravity/agent_program_proxy.go` `Release`, `orchestrator/launch.go` Release, `IAgentProgramProxy.Release` | On agent end the Antigravity folder Cajex added to `trustedWorkspaces` is taken out again. Not in the PRD; ARCH still says "`Release` unchanged" although the interface gained a method. Not out of scope; it answers round-1 N1. | benign for the contract. Round 3: ARCH.md updated (N11 resolved); the lock flaw (I5) is fixed, one new Important remains in the same code (I6: two agents ending at once in one folder can leave the entry behind) |
+| O4 `antigravity/agent_program_proxy.go` `Release`, `orchestrator/launch.go` Release, `IAgentProgramProxy.Release` | On agent end the Antigravity folder Cajex added to `trustedWorkspaces` is taken out again. Not in the PRD; ARCH still says "`Release` unchanged" although the interface gained a method. Not out of scope; it answers round-1 N1. | benign for the contract. Round 3: ARCH.md updated (N11 resolved); the lock flaw (I5) is fixed, one new Important remained in the same code (I6: two agents ending at once in one folder can leave the entry behind); resolved in round 4 |
 | O3 `internal/agentprogram/domain.go:75-90` display name and usual names recognised everywhere (`agy`, `opencode-cli`, "Claude Code") | Wider than "an id"; consistent with US-06 and the Aider refusal text. | benign |
 
 ## Summary
@@ -114,7 +115,21 @@ not a plan level.)
 - Unclear: AC-4.1 (Codex "asks before a command" cannot be verified by reading; owner-accepted, SPIKES §2).
 - Orphans: 4 (O1 resolved; O4 new, benign for the contract).
 - Jev: not run (would send private source to an outside service; not authorised).
-- Needs James: AC-4.1 wording for Codex (unchanged, ARCH §9). Review finding I6 (REVIEW-REPORT.md) is not a PRD clause; it decides the review verdict, not conformance.
+- Needs James: AC-4.1 wording for Codex (unchanged, ARCH §9). Round 3's review finding I6 is resolved in round 4; review findings are not PRD clauses and decide the review verdict, not conformance.
+
+### Round 4 (d3d2111)
+
+- All 40 scenarios, BR-1 to BR-5 and NFR-2 to NFR-4 still conform; no violation, no mis-asserted test. The range touches
+  only Antigravity's trust release and the Codex `-c` key matching. No acceptance scenario asserts either beyond AC-8.x
+  (trust marked / not marked; Antigravity rows are unit rows), and AC-8.2 (nothing for OpenCode) is untouched.
+- AC-1.6 / AC-3.3: the key matching now removes quote characters before comparing; `--search on` and `-m gpt-5.5-mini` are not
+  `-c` overrides and stay. Unit row added for `"approval_policy"=never` and `'sandbox_workspace_write'.network_access`.
+- O4 (Antigravity Release): round 3's I6 is resolved (own mark removed under the lock; six concurrent Releases in one folder
+  end with the Developer's entries only, `-race` clean). Two small Nits remain in the same code (REVIEW-REPORT N19, N20-N21),
+  none a PRD clause.
+- Consolidation (ARCH §7): round 4 removed one line from a test on purpose (`os.RemoveAll(first.AgentFilesFolder)` between two
+  Releases, which hid I6) and added three rows (concurrent shared-folder Release, a not-released mark no longer holds a
+  folder, a mark naming another settings file is never followed). No security-boundary test dropped.
 
 ### Round 3 (284ed18)
 
@@ -130,10 +145,11 @@ not a plan level.)
 
 ## Round history
 
-| Item | Round 2 | Round 3 |
-|---|---|---|
-| O4 / N11 ARCH said Release unchanged | open (Nit) | resolved (`ARCH.md` rows for `IAgentProgramProxy.Release` and the preparer) |
-| NFR-2 note on I4 | open | resolved |
+| Item | Round 2 | Round 3 | Round 4 |
+|---|---|---|---|
+| O4 / N11 ARCH said Release unchanged | open (Nit) | resolved (`ARCH.md` rows for `IAgentProgramProxy.Release` and the preparer) | - |
+| NFR-2 note on I4 | open | resolved | - |
+| O4 I6 (two agents ending at once in one folder leave the entry) | n/a | open (Important in REVIEW-REPORT) | resolved in round 4 |
 
 ### Round 1 items
 
