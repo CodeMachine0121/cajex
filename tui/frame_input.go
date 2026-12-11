@@ -120,6 +120,8 @@ func (m *Model) runGlobal(action string) tea.Cmd {
 		return m.runAction(page.ActionSwitchProject)
 	case GlobalKeys:
 		return m.runAction(page.ActionShowKeys)
+	case GlobalRemote:
+		return m.runAction(page.ActionRemoteSettings)
 	case GlobalRefresh:
 		return m.refresh()
 	case GlobalQuit:
@@ -199,6 +201,8 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 		if key == "esc" || key == "v" {
 			m.overlay = overlayNone
 		}
+	case overlayRemoteSettings:
+		return m.handleRemoteSettingsKey(key)
 	}
 	return nil
 }

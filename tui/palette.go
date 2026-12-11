@@ -29,6 +29,7 @@ var actionCatalogue = []ActionVo{
 	{ID: page.ActionMergeWorktree, Title: "Merge worktree", Group: "AGENT", Key: "—"},
 	{ID: page.ActionFreezeAll, Title: "Freeze all projects", Group: "APP", Key: "F"},
 	{ID: page.ActionThawAll, Title: "Thaw all projects", Group: "APP", Key: "—"},
+	{ID: page.ActionRemoteSettings, Title: "Remote access settings", Group: "APP", Key: "R"},
 	{ID: page.ActionShowKeys, Title: "Show keys", Group: "APP", Key: "?"},
 	{ID: page.ActionRefresh, Title: "Refresh", Group: "APP", Key: "—"},
 	{ID: page.ActionQuit, Title: "Quit", Group: "APP", Key: "q"},

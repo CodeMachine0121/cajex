@@ -17,6 +17,8 @@ const (
 	statusLifetime = 5 * time.Second
 	// mergeTimeout is how long a merge may take: git rewrites the base branch, which can take a while in a big repository.
 	mergeTimeout = 25 * time.Second
+	// remoteToggleTimeout bounds starting/stopping the embedded Tailscale node at runtime.
+	remoteToggleTimeout = 15 * time.Second
 	// chromeHeight is the top bar and the bottom line: everything of the window that is not the page.
 	chromeHeight = 2
 	// topBarHeight is the rows above the page.
@@ -48,6 +50,7 @@ const (
 	overlayKeys
 	overlayMessages
 	overlayProgramPicker
+	overlayRemoteSettings
 )
 
 // Model is the window's frame: top bar, the page, the bottom line, overlays and key routing. It only routes: the rules
@@ -60,13 +63,14 @@ type Model struct {
 	pages   []IPage
 	current int
 
-	overlay       overlayKind
-	paletteInput  textinput.Model
-	switcher      *ProjectSwitcherDomain
-	switcherInput textinput.Model
-	form          *FormDomain
-	formAction    string
-	programPicker *ProgramPickerDomain
+	overlay        overlayKind
+	paletteInput   textinput.Model
+	switcher       *ProjectSwitcherDomain
+	switcherInput  textinput.Model
+	form           *FormDomain
+	formAction     string
+	programPicker  *ProgramPickerDomain
+	remoteSettings *RemoteSettingsDomain
 	// startProgram and startLevel are the picker's choice the Start agent form starts.
 	startProgram window.AgentProgramDto
 	startLevel   string
@@ -109,7 +113,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleRelease(msg)
 	case tickMsg:
 		m.tickPending = false
-		return m, m.refresh()
+		cmds := []tea.Cmd{m.refresh()}
+		if m.overlay == overlayRemoteSettings && m.remoteSettings != nil {
+			if !m.remoteSettings.Busy() {
+				cmds = append(cmds, m.loadRemoteSettings())
+			}
+			if m.remoteSettings.NeedsCode(m.cfg.Clock()) {
+				cmds = append(cmds, m.requestPairingCode())
+			}
+		}
+		return m, tea.Batch(cmds...)
 	case snapshotMsg:
 		m.refreshing, m.away, m.loaded = false, false, true
 		m.window.Apply(msg.snapshot)
@@ -126,6 +139,52 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.overlay = overlayProgramPicker
 		m.programPicker = NewProgramPickerDomain(msg.programs)
 		return m, nil
+	case remoteLoadedMsg:
+		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.remoteSettings.Fail(msg.err.Error())
+			return m, m.setStatus(msg.err.Error(), page.LevelError)
+		}
+		m.remoteSettings.ApplySnapshot(msg.status, msg.devices)
+		if m.remoteSettings.NeedsCode(m.cfg.Clock()) {
+			return m, m.requestPairingCode()
+		}
+		return m, nil
+	case remoteToggledMsg:
+		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.remoteSettings.Fail(msg.err.Error())
+			return m, m.setStatus(msg.err.Error(), page.LevelError)
+		}
+		m.remoteSettings.ApplyStatus(msg.status)
+		if msg.status.Enabled {
+			return m, tea.Batch(m.setStatus("remote access enabled", page.LevelSuccess), m.requestPairingCode())
+		}
+		return m, m.setStatus("remote access disabled", page.LevelSuccess)
+	case remotePairingCodeMsg:
+		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.remoteSettings.FailCodeRequest(msg.err.Error())
+			return m, m.setStatus(msg.err.Error(), page.LevelError)
+		}
+		m.remoteSettings.ApplyPairingCode(msg.code)
+		return m, nil
+	case remoteDevicesUpdatedMsg:
+		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.remoteSettings.Fail(msg.err.Error())
+			return m, m.setStatus(msg.err.Error(), page.LevelError)
+		}
+		m.remoteSettings.ApplyDevices(msg.devices)
+		return m, m.setStatus(msg.statusText, page.LevelSuccess)
 	case page.ActionDoneMsg:
 		return m, tea.Batch(m.setStatus(msg.Text, page.LevelSuccess), m.refresh())
 	case page.ActionFailedMsg:
@@ -207,6 +266,8 @@ func (m *Model) focus() FocusVo {
 		return FocusKeyList
 	case m.overlay == overlayMessages:
 		return FocusMessages
+	case m.overlay == overlayRemoteSettings:
+		return FocusRemoteSettings
 	}
 	if _, typing := m.page().Typing(); typing {
 		return FocusTyping

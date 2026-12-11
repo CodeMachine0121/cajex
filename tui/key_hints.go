@@ -14,6 +14,14 @@ var (
 	hintsForm            = []page.KeyHintVo{{Key: "tab", Label: "next field"}, {Key: "enter", Label: "submit"}, {Key: "esc", Label: "cancel"}}
 	hintsClose           = []page.KeyHintVo{{Key: "esc", Label: "close"}}
 	hintsProgramPicker   = []page.KeyHintVo{{Key: "↑↓", Label: "program"}, {Key: "←→", Label: "level"}, {Key: "enter", Label: "choose"}, {Key: "esc", Label: "cancel"}}
+	hintsRemoteSettings  = []page.KeyHintVo{
+		{Key: "space/enter", Label: "toggle"},
+		{Key: "g/r", Label: "code"},
+		{Key: "↑↓/jk", Label: "select"},
+		{Key: "d/x", Label: "revoke"},
+		{Key: "D", Label: "revoke all"},
+		{Key: "esc", Label: "close"},
+	}
 )
 
 // typingHint is the bottom line while every key goes to an agent.

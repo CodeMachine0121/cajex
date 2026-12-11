@@ -27,6 +27,7 @@ type Config struct {
 
 	// The window reaches the Daemon through one Connect proxy over HTTPClient; a test injects its own for any part.
 	WindowProxy IWindowProxy
+	RemoteProxy IRemoteProxy
 	AgentProxy  agents.IAgentProxy
 	ChangeProxy review.IChangeProxy
 	ShellProxy  terminals.IShellProxy
@@ -53,6 +54,9 @@ func New(cfg Config) *Model {
 	daemon := client.NewDaemonProxy(cfg.HTTPClient, cfg.BaseURL)
 	if cfg.WindowProxy == nil {
 		cfg.WindowProxy = daemon
+	}
+	if cfg.RemoteProxy == nil {
+		cfg.RemoteProxy = daemon
 	}
 	if cfg.AgentProxy == nil {
 		cfg.AgentProxy = daemon

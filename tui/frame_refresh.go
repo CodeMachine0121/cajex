@@ -51,6 +51,10 @@ func (m *Model) afterRefresh() tea.Cmd {
 		m.refreshQueued = false
 		return m.refresh()
 	}
+	return m.scheduleTick()
+}
+
+func (m *Model) scheduleTick() tea.Cmd {
 	if m.tickPending {
 		return nil
 	}

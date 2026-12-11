@@ -8,14 +8,16 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
 const (
-	defaultWidth  = 80
-	defaultHeight = 24
-	overlayWidth  = 56
+	defaultWidth       = 80
+	defaultHeight      = 24
+	overlayWidth       = 56
+	remoteOverlayWidth = 82
 )
 
 const (
@@ -98,6 +100,8 @@ func (m *Model) renderBottomLine(width int) string {
 		hints = renderHints(hintsForm, true)
 	case FocusKeyList, FocusMessages:
 		hints = renderHints(hintsClose, true)
+	case FocusRemoteSettings:
+		hints = renderHints(hintsRemoteSettings, true)
 	case FocusTyping:
 		name, _ := m.page().Typing()
 		hints = typingHint(name)
@@ -183,6 +187,8 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceOver(page, m.renderKeyList(width), width, height, canvas.Centred)
 	case overlayMessages:
 		return canvas.PlaceOver(page, m.renderMessages(width, height), width, height, canvas.Inset)
+	case overlayRemoteSettings:
+		return canvas.PlaceOver(page, m.renderRemoteSettings(width), width, height, canvas.Centred)
 	}
 	return page
 }
@@ -299,4 +305,88 @@ func (m *Model) renderMessages(width, height int) []string {
 		}
 	}
 	return canvas.Pane(title, lines[max(len(lines)-(boxHeight-2), 0):], boxWidth, boxHeight, true)
+}
+
+func (m *Model) renderRemoteSettings(width int) []string {
+	boxWidth := min(remoteOverlayWidth, max(width-2, 24))
+	inner := max(boxWidth-2, 1)
+	rs := m.remoteSettings
+	if rs == nil {
+		return canvas.Pane("Remote Access", []string{canvas.StyleMuted.Render(" Loading…")}, boxWidth, 4, true)
+	}
+	now := m.cfg.Clock()
+	status := rs.Status()
+
+	var pill string
+	switch {
+	case rs.Busy():
+		pill = canvas.StyleAmberBold.Render("[ " + rs.BusyLabel() + " ]")
+	case status.Enabled:
+		pill = canvas.StyleEmerald.Bold(true).Render("[ ON ]")
+	default:
+		pill = canvas.StyleMuted.Render("[ OFF ]")
+	}
+
+	lines := []string{
+		canvas.Spread(
+			canvas.Gutter(rs.OnToggle(), true)+canvas.RowText("Tailscale Remote Access", rs.OnToggle(), true),
+			pill+" ",
+			inner,
+		),
+		"",
+	}
+
+	if status.Enabled {
+		endpoint := status.DisplayEndpoint()
+		authURL := status.DisplayAuthURL()
+		switch {
+		case endpoint != "":
+			lines = append(lines, " "+canvas.StyleSecondary.Render("Endpoint  ")+canvas.StyleCyan.Render(endpoint))
+		case authURL != "":
+			lines = append(lines, " "+canvas.StyleSecondary.Render("Login URL ")+canvas.StyleAmber.Render(authURL))
+		default:
+			lines = append(lines, " "+canvas.StyleSecondary.Render("Status    ")+canvas.StyleMuted.Render("connecting to tailnet…"))
+		}
+		if endpoint != "" && authURL != "" {
+			lines = append(lines, " "+canvas.StyleSecondary.Render("Login URL ")+canvas.StyleAmber.Render(authURL))
+		}
+
+		if code, ok := rs.PairingCode(); ok {
+			countdown := rs.CountdownText(now)
+			lines = append(lines, " "+canvas.StyleSecondary.Render("Pair Code ")+
+				canvas.StyleAmberBold.Render(code.DisplayCode())+"  "+
+				canvas.StyleMuted.Render("("+countdown+")"))
+		} else {
+			lines = append(lines, " "+canvas.StyleSecondary.Render("Pair Code ")+canvas.StyleMuted.Render("generating…"))
+		}
+	} else {
+		lines = append(lines, " "+canvas.StyleMuted.Render("Press Space or Enter to turn Tailscale remote access ON."))
+	}
+
+	if notice := rs.Notice(); notice != "" {
+		var sanitizer terminaltext.TerminalTextSanitizer
+		lines = append(lines, "", " "+canvas.StyleRose.Render("✗ "+sanitizer.SanitizeLine(notice)))
+	}
+
+	devices := rs.Devices()
+	lines = append(lines, "", " "+canvas.StyleMuted.Render(fmt.Sprintf("PAIRED DEVICES (%d)", len(devices))))
+	if len(devices) == 0 {
+		lines = append(lines, "  "+canvas.StyleMuted.Render("No paired devices"))
+	} else {
+		for index, device := range devices {
+			isSelected := !rs.OnToggle() && index == rs.DeviceCursor()
+			left := canvas.Gutter(isSelected, true) + canvas.RowText(device.DisplayName(), isSelected, true)
+			if platform := device.DisplayPlatform(); platform != "" {
+				left += " " + canvas.StyleMuted.Render("("+platform+")")
+			}
+			timeLabel := "paired " + rs.FormatDeviceTime(device.PairedAtUnixMilli)
+			if device.LastSeenAtUnixMilli > 0 && device.LastSeenAtUnixMilli != device.PairedAtUnixMilli {
+				timeLabel = "seen " + rs.FormatDeviceTime(device.LastSeenAtUnixMilli)
+			}
+			lines = append(lines, canvas.Spread(left, canvas.StyleMuted.Render(timeLabel)+" ", inner))
+		}
+	}
+
+	lines = append(lines, "", " "+renderHints(hintsRemoteSettings, false))
+	return canvas.Pane("Remote Access (Tailscale)", lines, boxWidth, len(lines)+2, true)
 }

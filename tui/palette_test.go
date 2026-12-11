@@ -22,7 +22,8 @@ func TestPaletteDomain_Filter(t *testing.T) {
 		query    string
 		expected []string
 	}{
-		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Start agent", "Stop agent", "Zoom agent", "Review changes", "Merge worktree", "Freeze all projects", "Thaw all projects", "Show keys", "Refresh", "Quit"}},
+		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Start agent", "Stop agent", "Zoom agent", "Review changes", "Merge worktree", "Freeze all projects", "Thaw all projects", "Remote access settings", "Show keys", "Refresh", "Quit"}},
+		{"Matches remote access and remote settings", "remote settings", []string{"Remote access settings"}},
 		{"A word matches case-insensitively", "STOP", []string{"Stop agent"}},
 		{"Every word must match", "switch project", []string{"Switch project"}},
 		{"Words may match anywhere in the title", "agent st", []string{"Start agent", "Stop agent"}},

@@ -93,6 +93,8 @@ func (m *Model) runAction(id string) tea.Cmd {
 			return nil
 		}
 		m.overlay = overlayKeys
+	case page.ActionRemoteSettings:
+		return m.openRemoteSettings()
 	case page.ActionRefresh:
 		return m.refresh()
 	case page.ActionQuit:

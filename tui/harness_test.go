@@ -87,6 +87,7 @@ type harness struct {
 	t       *testing.T
 	model   *Model
 	daemon  *MockWindowProxy
+	remote  *MockRemoteProxy
 	agents  *agents.MockAgentProxy
 	changes *review.MockChangeProxy
 	shells  *terminals.MockShellProxy
@@ -98,7 +99,7 @@ var openedAt = time.UnixMilli(1_000_000)
 
 func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 	t.Helper()
-	daemon, changes := new(MockWindowProxy), new(review.MockChangeProxy)
+	daemon, remoteProxy, changes := new(MockWindowProxy), new(MockRemoteProxy), new(review.MockChangeProxy)
 	changes.On("ListChanges", mock.Anything, mock.Anything).Return(review.ChangeListDto{}, nil).Maybe()
 	input := &inputLog{typed: map[string]string{}}
 	agentProxy := new(agents.MockAgentProxy)
@@ -111,7 +112,7 @@ func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 	shells.On("ListShells", mock.Anything, mock.Anything).Return([]terminals.ShellDto(nil), nil).Maybe()
 	shells.On("ResizeShell", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	cfg := Config{
-		WindowProxy: daemon, AgentProxy: agentProxy, ChangeProxy: changes, ShellProxy: shells,
+		WindowProxy: daemon, RemoteProxy: remoteProxy, AgentProxy: agentProxy, ChangeProxy: changes, ShellProxy: shells,
 		UserHome: "/home/dev", SocketPath: "/tmp/cajex.sock", Clock: func() time.Time { return openedAt },
 	}
 	for _, change := range adjust {
@@ -121,7 +122,7 @@ func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 	model.Update(tea.WindowSizeMsg{Width: 160, Height: 46})
 	model.page().Show(page.TargetVo{}) // what Init does, without the first refresh
 	t.Cleanup(func() { model.quit() })
-	return harness{t: t, model: model, daemon: daemon, agents: agentProxy, changes: changes, shells: shells, input: input}
+	return harness{t: t, model: model, daemon: daemon, remote: remoteProxy, agents: agentProxy, changes: changes, shells: shells, input: input}
 }
 
 // expectStream makes the Daemon replay output for an agent and then end the stream.

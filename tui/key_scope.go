@@ -20,6 +20,7 @@ const (
 	FocusForm
 	FocusKeyList
 	FocusMessages
+	FocusRemoteSettings
 	FocusAway
 	// FocusPageInput is a page typing into a text input of its own: every key but the page and quit keys goes to it.
 	FocusPageInput
@@ -44,6 +45,7 @@ const (
 	GlobalPalette  = "palette"
 	GlobalProjects = "projects"
 	GlobalKeys     = "keys"
+	GlobalRemote   = "remote"
 	GlobalQuit     = "quit"
 	GlobalRefresh  = "refresh"
 )
@@ -74,7 +76,7 @@ var pageKeys = map[string]int{"alt+1": 1, "alt+2": 2, "alt+3": 3}
 // Option is not set to send Meta.
 var macOptionPageKeys = map[string]int{"¡": 1, "™": 2, "£": 3}
 
-var globalKeys = map[string]string{"ctrl+k": GlobalPalette, "ctrl+p": GlobalProjects, "?": GlobalKeys, "q": GlobalQuit, "ctrl+c": GlobalQuit}
+var globalKeys = map[string]string{"ctrl+k": GlobalPalette, "ctrl+p": GlobalProjects, "R": GlobalRemote, "?": GlobalKeys, "q": GlobalQuit, "ctrl+c": GlobalQuit}
 
 // GlobalHints are the keys that work everywhere, as the bottom line shows them.
 func (s KeyScopeDomain) GlobalHints() []page.KeyHintVo {
@@ -83,7 +85,7 @@ func (s KeyScopeDomain) GlobalHints() []page.KeyHintVo {
 
 // HelpGlobalHints are the keys that work everywhere, as the key list shows them.
 func (s KeyScopeDomain) HelpGlobalHints() []page.KeyHintVo {
-	return []page.KeyHintVo{{Key: "ctrl+k", Label: "commands"}, {Key: "ctrl+p", Label: "projects"}, s.pageKeysHint(), {Key: "?", Label: "keys"}, {Key: "q", Label: "quit"}}
+	return []page.KeyHintVo{{Key: "ctrl+k", Label: "commands"}, {Key: "ctrl+p", Label: "projects"}, {Key: "R", Label: "remote"}, s.pageKeysHint(), {Key: "?", Label: "keys"}, {Key: "q", Label: "quit"}}
 }
 
 // pageKeysHint names the page keys the way the Developer's keyboard labels them: Option on a Mac, Alt elsewhere.
@@ -130,7 +132,7 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
 		}
 		return KeyTargetVo{Kind: TargetPageKey}
-	case FocusPalette, FocusProjectSwitcher, FocusForm:
+	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusRemoteSettings:
 		if text == "ctrl+c" {
 			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/shell/v1/shellv1connect"
 	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
@@ -43,6 +44,7 @@ type DaemonProxy struct {
 	messages  orchestratorv1connect.MessageServiceClient
 	changes   changev1connect.ChangeServiceClient
 	shells    shellv1connect.ShellServiceClient
+	remotes   remotev1connect.RemoteServiceClient
 
 	// repositories is the last search for one project's repositories; it is repeated only after repositoriesLifetime
 	// or for another project, so a refresh never waits on a search it did a moment ago.
@@ -71,6 +73,7 @@ func NewDaemonProxy(httpClient connect.HTTPClient, baseURL string) *DaemonProxy 
 		messages:  orchestratorv1connect.NewMessageServiceClient(httpClient, baseURL),
 		changes:   changev1connect.NewChangeServiceClient(httpClient, baseURL),
 		shells:    shellv1connect.NewShellServiceClient(httpClient, baseURL),
+		remotes:   remotev1connect.NewRemoteServiceClient(httpClient, baseURL),
 		clock:     time.Now,
 	}
 }

@@ -34,6 +34,17 @@ type IWindowProxy interface {
 	MergeWorktree(ctx context.Context, worktreeID string) (window.MergeOutcomeDto, error)
 }
 
+// IRemoteProxy reads and changes Tailscale remote access, one-time pairing codes, and paired devices on the Daemon.
+type IRemoteProxy interface {
+	GetRemoteStatus(ctx context.Context) (window.RemoteStatusDto, error)
+	EnableRemote(ctx context.Context) (window.RemoteStatusDto, error)
+	DisableRemote(ctx context.Context) (window.RemoteStatusDto, error)
+	CreatePairingCode(ctx context.Context, ttlSeconds uint32) (window.PairingCodeDto, error)
+	ListPairedDevices(ctx context.Context) ([]window.PairedDeviceDto, error)
+	RevokePairedDevice(ctx context.Context, deviceID string) error
+	RevokeAllPairedDevices(ctx context.Context) (uint32, error)
+}
+
 // IPage is one page of the window: the frame owns the top bar, the bottom line, the overlays and key routing; a page
 // owns everything between the top bar and the bottom line.
 type IPage interface {

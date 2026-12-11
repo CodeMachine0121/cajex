@@ -65,6 +65,46 @@ func (m *MockWindowProxy) MergeWorktree(ctx context.Context, worktreeID string) 
 	return args.Get(0).(window.MergeOutcomeDto), args.Error(1)
 }
 
+// MockRemoteProxy is a testify mock of IRemoteProxy.
+type MockRemoteProxy struct {
+	mock.Mock
+}
+
+func (m *MockRemoteProxy) GetRemoteStatus(ctx context.Context) (window.RemoteStatusDto, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(window.RemoteStatusDto), args.Error(1)
+}
+
+func (m *MockRemoteProxy) EnableRemote(ctx context.Context) (window.RemoteStatusDto, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(window.RemoteStatusDto), args.Error(1)
+}
+
+func (m *MockRemoteProxy) DisableRemote(ctx context.Context) (window.RemoteStatusDto, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(window.RemoteStatusDto), args.Error(1)
+}
+
+func (m *MockRemoteProxy) CreatePairingCode(ctx context.Context, ttlSeconds uint32) (window.PairingCodeDto, error) {
+	args := m.Called(ctx, ttlSeconds)
+	return args.Get(0).(window.PairingCodeDto), args.Error(1)
+}
+
+func (m *MockRemoteProxy) ListPairedDevices(ctx context.Context) ([]window.PairedDeviceDto, error) {
+	args := m.Called(ctx)
+	devices, _ := args.Get(0).([]window.PairedDeviceDto)
+	return devices, args.Error(1)
+}
+
+func (m *MockRemoteProxy) RevokePairedDevice(ctx context.Context, deviceID string) error {
+	return m.Called(ctx, deviceID).Error(0)
+}
+
+func (m *MockRemoteProxy) RevokeAllPairedDevices(ctx context.Context) (uint32, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(uint32), args.Error(1)
+}
+
 // MockPage is a mock IPage.
 type MockPage struct {
 	mock.Mock
