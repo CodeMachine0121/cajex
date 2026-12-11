@@ -321,6 +321,20 @@ func TestAgentProgramProxy_Release_SharedAndConcurrent(t *testing.T) {
 		require.NoError(t, proxy.Release(context.Background(), later))
 
 		assert.Equal(t, []any{}, h.read(t, settingsFile)["trustedWorkspaces"])
+		assert.NoFileExists(t, filepath.Join(failed.AgentFilesFolder, "antigravity-trusted.not-released.json"), "nothing is left to record once the entry is taken back")
+	})
+	t.Run("Success: a mark that cannot be removed after the entry is taken back is only logged", func(t *testing.T) {
+		h := newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launch := launchOf(h, "a1", h.work)
+		_, err := proxy.Prepare(context.Background(), launch)
+		require.NoError(t, err)
+		require.NoError(t, os.Chmod(launch.AgentFilesFolder, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(launch.AgentFilesFolder, 0o700) })
+
+		assert.NoError(t, proxy.Release(context.Background(), launch))
+
+		assert.Equal(t, []any{}, h.read(t, settingsFile)["trustedWorkspaces"])
 	})
 	t.Run("Untouched: a mark naming another settings file is never followed", func(t *testing.T) {
 		h := newHome(t)
