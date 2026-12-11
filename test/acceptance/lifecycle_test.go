@@ -549,7 +549,7 @@ func TestLifecycle_AgentStartedThroughALinkBlocksRemoval(t *testing.T) {
 		link := filepath.Join(NewTempHome(t), "shortcut")
 		require.NoError(t, os.Symlink(w.CheckoutPath, link))
 
-		started := RunCLI(t, []string{"CAJEX_HOME=" + r.daemon.Home}, "agent", "start", "--project", r.projectID, "--dir", link, "--name", "linked", "--", "sleep", "300")
+		started := RunCLI(t, []string{"CAJEX_HOME=" + r.daemon.Home}, "agent", "start", "--project", r.projectID, "--dir", link, "--name", "linked", "--", "claude", "sleep", "300")
 		require.Equal(t, 0, started.ExitCode, started.Stderr)
 		r.rig.stopOnCleanup(t, strings.TrimSpace(started.Stdout))
 

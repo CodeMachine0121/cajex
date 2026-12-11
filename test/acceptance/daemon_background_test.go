@@ -253,17 +253,18 @@ func TestDaemonBackground_US01_Start(t *testing.T) {
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "daemon.log is for the owner only")
 	})
 
-	t.Run("Start accepts every setting the old daemon command accepted", func(t *testing.T) {
+	t.Run("Start accepts every setting the daemon command accepts", func(t *testing.T) {
 		database := filepath.Join(NewTempHome(t), "records.db")
 		trees := NewTempHome(t)
 		cfg := newGuardConfig(
 			"--database", database,
 			"--background-jobs", "off",
 			"--worktree-gc-interval", "10m",
-			"--spawn-program", "claude",
-			"--spawn-args", "--permission-mode acceptEdits",
-			"--spawn-models", "opus,sonnet",
-			"--claude-folder-trust", "off",
+			"--default-program", "claude-code",
+			"--program-args", "claude-code=--effort high",
+			"--program-models", "claude-code=opus,sonnet",
+			"--highest-permission-level", "auto",
+			"--folder-trust", "off",
 			"--max-spawn-depth", "3",
 			"--project-concurrency", "4",
 			"--message-rate", "7",
@@ -287,7 +288,7 @@ func TestDaemonBackground_US01_Start(t *testing.T) {
 		require.GreaterOrEqual(t, len(fields), 3, "stdout: %q", spawned.Stdout)
 		arguments := dumpedArguments(t, g.waitDump(t, fields[2]))
 		assert.Equal(t, []string{"sonnet"}, fcModelsOf(arguments), "arguments: %v", arguments)
-		assert.Contains(t, arguments, "acceptEdits", "the --spawn-args reach the spawned program")
+		requireOption(t, arguments, "--effort", "high")
 	})
 
 	t.Run("Settings come from the environment as before", func(t *testing.T) {

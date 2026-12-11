@@ -49,11 +49,12 @@ func (r *agentRig) pid(t *testing.T, name string) string {
 	return registered.GetProjectId()
 }
 
-// agentPathEnv returns a PATH whose first entry holds a fake `claude` that just sleeps (never the real one).
+// agentPathEnv returns a PATH whose first entry holds the stand-in `claude` (never the real one): "claude sleep 30" runs
+// "sleep 30", and with nothing to run it sleeps.
 func agentPathEnv(t *testing.T) string {
 	t.Helper()
 	bin := NewTempHome(t)
-	script := "#!/bin/sh\nexec sleep 300\n"
+	script := standInClaudeScript
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755))
 	return "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 }
@@ -104,8 +105,8 @@ func shRequest(dir, project, script string) *agentv1.StartAgentRequest {
 	return &agentv1.StartAgentRequest{
 		ProjectId:        project,
 		WorkingDirectory: dir,
-		Command:          "sh",
-		Args:             []string{"-c", script},
+		Command:          "claude",
+		Args:             []string{"sh", "-c", script},
 	}
 }
 
@@ -310,14 +311,15 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 		rig := newAgentRig(t)
 		dir := NewTempHome(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: rig.pid(t, "p1"), Name: "greeter", WorkingDirectory: dir, Command: "echo", Args: []string{"hello"},
+			ProjectId: rig.pid(t, "p1"), Name: "greeter", WorkingDirectory: dir, Command: "claude", Args: []string{"echo", "hello"},
 		})
 		assert.NotEmpty(t, a.AgentId)
 		assert.Equal(t, rig.pid(t, "p1"), a.ProjectId)
 		assert.Equal(t, "greeter", a.Name)
 		assert.Equal(t, realPath(t, dir), realPath(t, a.WorkingDirectory))
-		assert.Equal(t, "echo", a.Command)
-		assert.Equal(t, []string{"hello"}, a.Args)
+		assert.Equal(t, "claude", filepath.Base(a.Command), "the command is the program's place")
+		assert.Equal(t, "claude-code", a.Program)
+		assert.Equal(t, []string{"echo", "hello"}, a.Args)
 		assert.Contains(t, []agentv1.AgentStatus{
 			agentv1.AgentStatus_AGENT_STATUS_RUNNING, agentv1.AgentStatus_AGENT_STATUS_EXITED,
 		}, a.Status)
@@ -326,15 +328,16 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 	t.Run("Without a name the agent is named after its program", func(t *testing.T) {
 		rig := newAgentRig(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"sleep", "30"},
 		})
-		assert.Equal(t, "sleep", a.Name)
+		assert.Equal(t, "claude", a.Name)
 	})
 
 	t.Run("Without a program the agent runs the Claude Code agent", func(t *testing.T) {
 		rig := newAgentRig(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t)})
-		assert.Equal(t, "claude", a.Command)
+		assert.Equal(t, "claude-code", a.Program)
+		assert.Equal(t, "claude", filepath.Base(a.Command))
 	})
 
 	t.Run("Without a terminal size the agent gets 80 by 24", func(t *testing.T) {
@@ -362,7 +365,7 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 	t.Run("A project is required", func(t *testing.T) {
 		rig := newAgentRig(t)
 		_, err := rig.tryStart(&agentv1.StartAgentRequest{
-			WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"sleep", "30"},
 		})
 		requireRefused(t, err, connect.CodeInvalidArgument, "project is required")
 		assert.Empty(t, rig.list(t, ""))
@@ -372,7 +375,7 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 		rig := newAgentRig(t)
 		missing := filepath.Join(NewTempHome(t), "does-not-exist")
 		_, err := rig.tryStart(&agentv1.StartAgentRequest{
-			ProjectId: rig.pid(t, "p1"), WorkingDirectory: missing, Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: missing, Command: "claude", Args: []string{"sleep", "30"},
 		})
 		requireRefused(t, err, connect.CodeInvalidArgument, "working directory does not exist")
 		assert.Empty(t, rig.list(t, ""))
@@ -381,16 +384,16 @@ func TestAgent_US01_StartAgent(t *testing.T) {
 	t.Run("A program that cannot be found is refused", func(t *testing.T) {
 		rig := newAgentRig(t)
 		_, err := rig.tryStart(&agentv1.StartAgentRequest{
-			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "no-such-program-xyz",
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "/no/such/place/codex",
 		})
-		requireRefused(t, err, connect.CodeFailedPrecondition, "cannot start")
+		requireRefused(t, err, connect.CodeFailedPrecondition, "Codex is not installed at /no/such/place/codex")
 		assert.Empty(t, rig.list(t, ""))
 	})
 
 	t.Run("A zero terminal size is refused", func(t *testing.T) {
 		rig := newAgentRig(t)
 		_, err := rig.tryStart(&agentv1.StartAgentRequest{
-			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"sleep", "30"},
 			Size: &agentv1.TerminalSize{Columns: 0, Rows: 24},
 		})
 		requireRefused(t, err, connect.CodeInvalidArgument, "invalid terminal size")
@@ -420,7 +423,7 @@ func TestAgent_US03_Stop(t *testing.T) {
 	t.Run("Stopping a running agent", func(t *testing.T) {
 		rig := newAgentRig(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"sleep", "30"},
 		})
 		stopped, err := rig.stop(a.AgentId)
 		require.NoError(t, err)
@@ -571,7 +574,7 @@ func TestAgent_US04_Watch(t *testing.T) {
 func TestAgent_US05_InputAndResize(t *testing.T) {
 	t.Run("Keystrokes reach the agent", func(t *testing.T) {
 		rig := newAgentRig(t)
-		a := rig.start(t, &agentv1.StartAgentRequest{ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "cat"})
+		a := rig.start(t, &agentv1.StartAgentRequest{ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"cat"}})
 		w := rig.watch(t, a.AgentId)
 
 		require.NoError(t, rig.sendInput(a.AgentId, "hello\n"))
@@ -607,7 +610,7 @@ func TestAgent_US05_InputAndResize(t *testing.T) {
 	t.Run("A zero terminal size is refused on resize", func(t *testing.T) {
 		rig := newAgentRig(t)
 		a := rig.start(t, &agentv1.StartAgentRequest{
-			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"30"},
+			ProjectId: rig.pid(t, "p1"), WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"sleep", "30"},
 		})
 		requireRefused(t, rig.resize(a.AgentId, 100, 0), connect.CodeInvalidArgument, "invalid terminal size")
 	})
@@ -626,7 +629,7 @@ func TestAgent_US05_InputAndResize(t *testing.T) {
 // ---- US-06 -----------------------------------------------------------------------------------
 
 func sleepRequest(dir, project string) *agentv1.StartAgentRequest {
-	return &agentv1.StartAgentRequest{ProjectId: project, WorkingDirectory: dir, Command: "sleep", Args: []string{"30"}}
+	return &agentv1.StartAgentRequest{ProjectId: project, WorkingDirectory: dir, Command: "claude", Args: []string{"sleep", "30"}}
 }
 
 func agentIDs(agents []*agentv1.Agent) []string {
@@ -674,8 +677,8 @@ func TestAgent_US06_ListAndGet(t *testing.T) {
 		assert.Equal(t, rig.pid(t, "p1"), got.ProjectId)
 		assert.Equal(t, "greeter", got.Name)
 		assert.Equal(t, realPath(t, dir), realPath(t, got.WorkingDirectory))
-		assert.Equal(t, "sleep", got.Command)
-		assert.Equal(t, []string{"30"}, got.Args)
+		assert.Equal(t, "claude-code", got.Program)
+		assert.Equal(t, []string{"sleep", "30"}, got.Args)
 		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, got.Status)
 	})
 
@@ -789,7 +792,7 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 	t.Run("Starting an agent from the command line", func(t *testing.T) {
 		rig := newAgentRig(t)
 		dir := NewTempHome(t)
-		res := RunCLI(t, cliEnv(rig.daemon), "agent", "start", "--project", rig.pid(t, "p1"), "--dir", dir, "--", "sleep", "30")
+		res := RunCLI(t, cliEnv(rig.daemon), "agent", "start", "--project", rig.pid(t, "p1"), "--dir", dir, "--", "claude", "sleep", "30")
 		require.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
 
 		id := strings.TrimSpace(res.Stdout)
@@ -798,7 +801,8 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 		rig.stopOnCleanup(t, id)
 		got := rig.get(t, id)
 		assert.Equal(t, rig.pid(t, "p1"), got.ProjectId)
-		assert.Equal(t, "sleep", got.Command)
+		assert.Equal(t, "claude-code", got.Program)
+		assert.Equal(t, []string{"sleep", "30"}, got.Args)
 	})
 
 	t.Run("Listing agents from the command line", func(t *testing.T) {
@@ -850,7 +854,7 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 
 	t.Run("Starting without a project or folder is a usage error", func(t *testing.T) {
 		home := NewTempHome(t)
-		res := RunCLI(t, []string{"CAJEX_HOME=" + home}, "agent", "start", "--", "sleep", "30")
+		res := RunCLI(t, []string{"CAJEX_HOME=" + home}, "agent", "start", "--", "claude", "sleep", "30")
 		assert.Equal(t, 2, res.ExitCode)
 		assert.Contains(t, res.Stderr, "--project and --dir are required")
 	})

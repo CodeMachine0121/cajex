@@ -29,5 +29,70 @@ func run(m *testing.M) int {
 		fmt.Fprintf(os.Stderr, "build cajex: %v\n%s", err, out)
 		return 1
 	}
+	restore, err := isolateUserFiles(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "isolate the user's files:", err)
+		return 1
+	}
+	defer restore()
 	return m.Run()
 }
+
+// isolateUserFiles points every place an Agent Program keeps its own settings (HOME, CODEX_HOME, JUNIE_HOME,
+// XDG_CONFIG_HOME) at a throwaway folder, so no test can touch the Developer's real ~/.claude*, ~/.codex, ~/.gemini,
+// ~/.junie or ~/.config/opencode, and puts the stand-in Claude Code first on PATH.
+func isolateUserFiles(dir string) (func(), error) {
+	home, bin := filepath.Join(dir, "home"), filepath.Join(dir, "stand-ins")
+	for _, folder := range []string{home, bin} {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(standInClaudeScript), 0o700); err != nil { // #nosec G306 -- a program the tests run
+		return nil, err
+	}
+	previous := map[string]string{}
+	for name, value := range map[string]string{
+		"HOME": home, "CODEX_HOME": filepath.Join(home, ".codex"), "JUNIE_HOME": filepath.Join(home, ".junie"),
+		"XDG_CONFIG_HOME": filepath.Join(home, ".config"), "PATH": bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+	} {
+		previous[name] = os.Getenv(name)
+		if err := os.Setenv(name, value); err != nil {
+			return nil, err
+		}
+	}
+	return func() {
+		for name, value := range previous {
+			_ = os.Setenv(name, value)
+		}
+	}, nil
+}
+
+// standInFramingThen drops what Cajex frames a Claude Code launch with (launch files, level, model and, after "--",
+// the task) and runs what is left, so an agent started as "claude sleep 30" runs "sleep 30"; with nothing left, or only
+// the Developer's extra options, it runs idle instead.
+func standInFramingThen(idle string) string {
+	return `n=$#
+i=0
+while [ "$i" -lt "$n" ]; do
+  a=$1; shift; i=$((i+1))
+  case "$a" in
+    --mcp-config|--settings|--permission-mode|--model) shift; i=$((i+1)) ;;
+    --) while [ "$i" -lt "$n" ]; do shift; i=$((i+1)); done ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+case "$1" in
+  ""|-*)
+` + idle + `
+    ;;
+esac
+exec "$@"
+`
+}
+
+// standInFraming is standInFramingThen waiting idle.
+var standInFraming = standInFramingThen("exec sleep 300")
+
+// standInClaudeScript is the Claude Code every Daemon of the suite finds on PATH.
+var standInClaudeScript = "#!/bin/sh\n" + standInFraming

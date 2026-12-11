@@ -32,7 +32,8 @@ import (
 // fakeClaudeScript stands in for Claude Code. It records its arguments (one per line), its Agent Token, the Cajex
 // Home, its folder and the files named after --mcp-config / --settings under $CAJEX_DUMP_DIR/<folder name>/, writes
 // the "ready" marker last, then sleeps.
-const fakeClaudeScript = `#!/bin/sh
+// fakeClaudeScript records what it was started with in the dump folder, then runs as the stand-in does.
+var fakeClaudeScript = `#!/bin/sh
 d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
 mkdir -p "$d"
 : > "$d/args"
@@ -49,8 +50,7 @@ printf '%s' "$CAJEX_AGENT_TOKEN" > "$d/token"
 printf '%s' "$CAJEX_HOME" > "$d/home"
 printf '%s' "$PWD" > "$d/pwd"
 touch "$d/ready"
-exec sleep 300
-`
+` + standInFraming
 
 // ---- helpers ---------------------------------------------------------------------------------
 
@@ -298,7 +298,7 @@ func TestOrchestrator_US01_AgentToken(t *testing.T) {
 		out := NewTempHome(t)
 		script := `printf '%s' "$CAJEX_HOME" > ` + out + `/home; printf '%s' "$CAJEX_AGENT_TOKEN" > ` + out + `/token; sleep 300`
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "sh", Args: []string{"-c", script},
+			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", "-c", script},
 		}))
 		require.NoError(t, err)
 
@@ -354,7 +354,7 @@ func TestOrchestrator_US02_AgentsBelongToOpenProjects(t *testing.T) {
 		projectID := rig.project(t, "shop")
 
 		res, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "sleep", Args: []string{"300"},
+			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sleep", "300"},
 		}))
 
 		require.NoError(t, err)
@@ -367,7 +367,7 @@ func TestOrchestrator_US02_AgentsBelongToOpenProjects(t *testing.T) {
 		rig := newOrchRig(t)
 
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: "ghost", WorkingDirectory: NewTempHome(t), Command: "sleep", Args: []string{"300"},
+			ProjectId: "ghost", WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"sleep", "300"},
 		}))
 
 		requireRefused(t, err, connect.CodeNotFound, "project not found")
@@ -382,7 +382,7 @@ func TestOrchestrator_US02_AgentsBelongToOpenProjects(t *testing.T) {
 		mustRegister(t, rig.projects, repo, nil)
 
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: "shop", WorkingDirectory: repo, Command: "sleep", Args: []string{"300"},
+			ProjectId: "shop", WorkingDirectory: repo, Command: "claude", Args: []string{"sleep", "300"},
 		}))
 
 		requireRefused(t, err, connect.CodeFailedPrecondition, "project is not open")
@@ -536,19 +536,19 @@ func TestOrchestrator_US03_Spawn(t *testing.T) {
 	})
 
 	t.Run("The Developer's extra start options reach spawned Claude Code agents", func(t *testing.T) {
-		rig := newOrchRig(t, "CAJEX_SPAWN_ARGS=--permission-mode acceptEdits")
+		rig := newOrchRig(t, "CAJEX_PROGRAM_ARGS_CLAUDE_CODE=--effort high")
 		rig.project(t, "shop")
 		r1 := rig.startRoot(t, "shop", "R1")
 
 		_, team := rig.spawn(t, r1, "Worker", "coder", "work", "")
 
 		arguments := dumpedArguments(t, rig.dumpDirOf(team.WorkingDirectory))
-		mode := indexOf(arguments, "--permission-mode")
-		require.GreaterOrEqual(t, mode, 0, "arguments: %v", arguments)
-		require.Less(t, mode+1, len(arguments))
-		assert.Equal(t, "acceptEdits", arguments[mode+1])
+		effort := indexOf(arguments, "--effort")
+		require.GreaterOrEqual(t, effort, 0, "arguments: %v", arguments)
+		require.Less(t, effort+1, len(arguments))
+		assert.Equal(t, "high", arguments[effort+1])
 		assert.Equal(t, "work", arguments[len(arguments)-1])
-		assert.Less(t, mode+1, len(arguments)-1, "the options come before the first message")
+		assert.Less(t, effort+1, len(arguments)-1, "the options come before the first message")
 	})
 
 	t.Run("A task that looks like an option stays the first message", func(t *testing.T) {
@@ -565,10 +565,10 @@ func TestOrchestrator_US03_Spawn(t *testing.T) {
 		assert.Equal(t, len(arguments)-1, indexOf(arguments, "--dangerously-skip-permissions"), "the task appears only as the message")
 	})
 
-	t.Run("The Developer can choose the program for spawned agents", func(t *testing.T) {
+	t.Run("The Developer can point Claude Code to another place", func(t *testing.T) {
 		fakeAgent := filepath.Join(NewTempHome(t), "fake-agent")
 		require.NoError(t, os.WriteFile(fakeAgent, []byte(fakeClaudeScript), 0o755))
-		rig := newOrchRig(t, "CAJEX_SPAWN_PROGRAM="+fakeAgent)
+		rig := newOrchRig(t, "CAJEX_PROGRAM_PATH_CLAUDE_CODE="+fakeAgent)
 		rig.project(t, "shop")
 		r1 := rig.startRoot(t, "shop", "R1")
 
@@ -816,7 +816,7 @@ func TestOrchestrator_US07_ClaudeCodeWiring(t *testing.T) {
 		out := NewTempHome(t)
 		script := `printf '%s\n' "$@" > ` + out + `/args; printf '%s' "$CAJEX_AGENT_TOKEN" > ` + out + `/token; sleep 300`
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "sh", Args: []string{"-c", script, "sh"},
+			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", "-c", script, "sh"},
 		}))
 		require.NoError(t, err)
 
@@ -949,13 +949,14 @@ func TestOrchestrator_US08_ByHand(t *testing.T) {
 		assert.Empty(t, inbox.Messages)
 	})
 
-	t.Run("The bridge command without an Agent Token stops at once", func(t *testing.T) {
-		home := NewTempHome(t)
+	t.Run("The bridge command without an Agent Token serves no tool", func(t *testing.T) {
+		rig := newOrchRig(t)
 
-		res := RunCLI(t, []string{"CAJEX_HOME=" + home}, "mcp")
+		session := connectToBridge(t, rig.daemon, "")
+		listed, err := session.ListTools(context.Background(), nil)
 
-		assert.Equal(t, 1, res.ExitCode)
-		assert.Contains(t, res.Stderr, "CAJEX_AGENT_TOKEN is not set")
+		require.NoError(t, err)
+		assert.Empty(t, listed.Tools, "a program the Developer runs on their own that found the bridge gets no agent tool")
 	})
 
 	t.Run("Commands spawn, list, send and report by hand", func(t *testing.T) {

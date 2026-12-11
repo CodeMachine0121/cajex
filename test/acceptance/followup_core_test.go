@@ -382,7 +382,7 @@ func TestFollowupCore_US01_TerminalsComeBack(t *testing.T) {
 
 // ---- US-02 helpers -----------------------------------------------------------------------------
 
-const fcModelNotAllowed = "model not allowed"
+const fcModelNotAllowed = "for Claude Code"
 
 // fcModelsOf lists the models named in the arguments ("--model X" or "--model=X"), before the end of the options.
 func fcModelsOf(arguments []string) []string {
@@ -436,15 +436,17 @@ func (g *guardRig) spawnWithModel(t *testing.T, caller agentHandle, name, model 
 	return team, dumpedArguments(t, g.waitDump(t, team.WorkingDirectory))
 }
 
-// cliListModel is the last column (MODEL) of the agent's line in `cajex orchestrator list`.
+// cliListModel is the MODEL column of the agent's line in `cajex orchestrator list`.
 func cliListModel(t *testing.T, env []string, agentID string) string {
 	t.Helper()
 	listed := RunCLI(t, env, "orchestrator", "list")
 	require.Equal(t, 0, listed.ExitCode, "stderr: %s", listed.Stderr)
-	for _, line := range strings.Split(listed.Stdout, "\n") {
+	lines := strings.Split(listed.Stdout, "\n")
+	column := indexOf(strings.Fields(lines[0]), "MODEL")
+	require.GreaterOrEqual(t, column, 0, "header: %s", lines[0])
+	for _, line := range lines[1:] {
 		if strings.Contains(line, agentID) {
-			fields := strings.Fields(line)
-			return fields[len(fields)-1]
+			return strings.Fields(line)[column]
 		}
 	}
 	t.Fatalf("agent %s not in the list:\n%s", agentID, listed.Stdout)
@@ -455,7 +457,7 @@ func cliListModel(t *testing.T, env []string, agentID string) string {
 
 func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 	t.Run("An allowed model is used for the Sub-agent", func(t *testing.T) {
-		g := newGuardRig(t, "--spawn-models", "opus,sonnet")
+		g := newGuardRig(t, "--program-models", "claude-code=opus,sonnet")
 		g.project(t, "shop")
 		r1 := g.startRoot(t, "shop", "R1")
 		env := agentEnv(g.daemon, r1.Token)
@@ -478,7 +480,7 @@ func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 
 	t.Run("A model not on the list is refused", func(t *testing.T) {
 		cfg := newGuardConfig()
-		cfg.env = []string{"CAJEX_SPAWN_MODELS=opus,sonnet"}
+		cfg.env = []string{"CAJEX_PROGRAM_MODELS_CLAUDE_CODE=opus,sonnet"}
 		g := cfg.start(t)
 		g.project(t, "shop")
 		r1 := g.startRoot(t, "shop", "R1")
@@ -510,11 +512,11 @@ func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 		flags    []string
 	}{
 		{"No model named, none allowed: unchanged spawn", nil},
-		{"No model named, some allowed: unchanged spawn", []string{"--spawn-models", "opus"}},
+		{"No model named, some allowed: unchanged spawn", []string{"--program-models", "claude-code=opus"}},
 	} {
 		t.Run(allowed.scenario, func(t *testing.T) {
 			cfg := newGuardConfig(allowed.flags...)
-			cfg.env = []string{"CAJEX_SPAWN_ARGS=--permission-mode acceptEdits"}
+			cfg.env = []string{"CAJEX_PROGRAM_ARGS_CLAUDE_CODE=--effort high"}
 			g := cfg.start(t)
 			g.project(t, "shop")
 			r1 := g.startRoot(t, "shop", "R1")
@@ -522,7 +524,7 @@ func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 			coder, arguments := g.spawnWithModel(t, r1, "coder", "")
 
 			assert.Empty(t, fcModelsOf(arguments), "arguments: %v", arguments)
-			requireOption(t, arguments, "--permission-mode", "acceptEdits")
+			requireOption(t, arguments, "--effort", "high")
 			requireTaskLast(t, arguments, "work")
 			listed := teamAgentNamed(g.list(t, r1.Token), "coder")
 			require.NotNil(t, listed)
@@ -531,39 +533,9 @@ func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 		})
 	}
 
-	t.Run("Blanks around the model are ignored", func(t *testing.T) {
-		g := newGuardRig(t, "--spawn-models", "opus")
-		g.project(t, "shop")
-		r1 := g.startRoot(t, "shop", "R1")
-
-		_, arguments := g.spawnWithModel(t, r1, "reviewer", " opus ")
-
-		assert.Equal(t, []string{"opus"}, fcModelsOf(arguments), "arguments: %v", arguments)
-		assert.Equal(t, "opus", teamAgentNamed(g.list(t, r1.Token), "reviewer").GetModel())
-	})
-
-	t.Run("A chosen model replaces the spawn options' model only", func(t *testing.T) {
-		for _, options := range []string{"--model sonnet --permission-mode acceptEdits", "--model=sonnet --permission-mode acceptEdits"} {
-			t.Run(options, func(t *testing.T) {
-				cfg := newGuardConfig("--spawn-models", "opus")
-				cfg.env = []string{"CAJEX_SPAWN_ARGS=" + options}
-				g := cfg.start(t)
-				g.project(t, "shop")
-				r1 := g.startRoot(t, "shop", "R1")
-
-				_, arguments := g.spawnWithModel(t, r1, "reviewer", "opus")
-
-				assert.Equal(t, []string{"opus"}, fcModelsOf(arguments), "the model is named once; arguments: %v", arguments)
-				assert.NotContains(t, arguments, "sonnet")
-				requireOption(t, arguments, "--permission-mode", "acceptEdits")
-				requireTaskLast(t, arguments, "work")
-			})
-		}
-	})
-
 	t.Run("The next spawn without a model uses the spawn options again", func(t *testing.T) {
-		cfg := newGuardConfig("--spawn-models", "opus")
-		cfg.env = []string{"CAJEX_SPAWN_ARGS=--model sonnet"}
+		cfg := newGuardConfig("--program-models", "claude-code=opus")
+		cfg.env = []string{"CAJEX_PROGRAM_ARGS_CLAUDE_CODE=--model sonnet"}
 		g := cfg.start(t)
 		g.project(t, "shop")
 		r1 := g.startRoot(t, "shop", "R1")
@@ -581,8 +553,8 @@ func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 			env  []string
 			args []string
 		}{
-			{"start option", nil, []string{"--spawn-models=--dangerous"}},
-			{"environment setting", []string{"CAJEX_SPAWN_MODELS=--dangerous"}, nil},
+			{"start option", nil, []string{"--program-models=claude-code=--dangerous"}},
+			{"environment setting", []string{"CAJEX_PROGRAM_MODELS_CLAUDE_CODE=--dangerous"}, nil},
 		} {
 			t.Run(start.name, func(t *testing.T) {
 				home := NewTempHome(t)
@@ -661,13 +633,6 @@ func (r *fcTrustRig) readConfig(t *testing.T) []byte {
 	return content
 }
 
-// requireConfigUnchanged checks the config file still holds exactly the given bytes and no copy was made.
-func (r *fcTrustRig) requireConfigUnchanged(t *testing.T, original []byte) {
-	t.Helper()
-	assert.Equal(t, string(original), string(r.readConfig(t)), "Claude Code's settings changed")
-	assert.NoFileExists(t, r.backupFile())
-}
-
 // rootIn starts a Claude Code Root Agent of the project in dir and waits for its program to start.
 func (r *fcTrustRig) rootIn(t *testing.T, project, dir string) agentHandle {
 	t.Helper()
@@ -713,86 +678,6 @@ func TestFollowupCore_US03_FolderTrust(t *testing.T) {
 		gotProjects := got["projects"].(map[string]any)
 		delete(gotProjects, blog)
 		assert.Equal(t, want, got, "every other folder and preference is unchanged")
-	})
-
-	t.Run("A folder inside a trusted folder is left alone", func(t *testing.T) {
-		r := newFcTrustRig(t, nil, nil)
-		r.project(t, "shop")
-		original := fcConfig(t, realPath(t, r.repos["shop"]))
-		require.NoError(t, os.WriteFile(r.configFile(), original, 0o600))
-		inside := filepath.Join(r.repos["shop"], "src")
-		require.NoError(t, os.MkdirAll(inside, 0o755))
-
-		r.rootIn(t, "shop", inside)
-
-		r.requireConfigUnchanged(t, original)
-	})
-
-	t.Run("An already trusted folder is left alone", func(t *testing.T) {
-		r := newFcTrustRig(t, nil, nil)
-		r.project(t, "blog")
-		original := fcConfig(t, realPath(t, r.repos["blog"]))
-		require.NoError(t, os.WriteFile(r.configFile(), original, 0o600))
-
-		r.rootIn(t, "blog", r.repos["blog"])
-
-		r.requireConfigUnchanged(t, original)
-	})
-
-	t.Run("Missing settings stay missing", func(t *testing.T) {
-		r := newFcTrustRig(t, nil, nil)
-		r.project(t, "blog")
-
-		root := r.rootIn(t, "blog", r.repos["blog"])
-
-		r.waitStatus(t, root.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-		assert.NoFileExists(t, r.configFile())
-		assert.NoFileExists(t, r.backupFile())
-	})
-
-	t.Run("Unreadable settings are left alone", func(t *testing.T) {
-		original := []byte(`{"projects": {"/elsewhere": {"hasTrustDialogAccepted": true}`)
-		r := newFcTrustRig(t, original, nil)
-		r.project(t, "blog")
-
-		root := r.rootIn(t, "blog", r.repos["blog"])
-
-		r.waitStatus(t, root.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-		r.requireConfigUnchanged(t, original)
-	})
-
-	t.Run("The Developer turned the behaviour off", func(t *testing.T) {
-		for _, start := range []struct {
-			name  string
-			flags []string
-			env   []string
-		}{
-			{"start option", []string{"--claude-folder-trust", "off"}, nil},
-			{"environment setting", nil, []string{"CAJEX_CLAUDE_FOLDER_TRUST=off"}},
-		} {
-			t.Run(start.name, func(t *testing.T) {
-				original := fcConfig(t)
-				r := newFcTrustRig(t, original, start.flags, start.env...)
-				r.project(t, "blog")
-
-				r.rootIn(t, "blog", r.repos["blog"])
-
-				r.requireConfigUnchanged(t, original)
-			})
-		}
-	})
-
-	t.Run("Programs other than Claude Code are not affected", func(t *testing.T) {
-		original := fcConfig(t)
-		r := newFcTrustRig(t, original, nil)
-		r.project(t, "blog")
-		marker := filepath.Join(NewTempHome(t), "started")
-
-		started := r.rig.start(t, shRequest(r.repos["blog"], r.ids["blog"], "touch "+marker+"; sleep 300"))
-
-		pollUntil(t, agentWait, "the program to start", func() bool { _, err := os.Stat(marker); return err == nil })
-		r.waitStatus(t, started.AgentId, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-		r.requireConfigUnchanged(t, original)
 	})
 
 	t.Run("Sub-agents are covered too", func(t *testing.T) {

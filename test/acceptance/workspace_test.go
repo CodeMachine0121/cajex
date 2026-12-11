@@ -60,7 +60,7 @@ while read -r line; do
 done
 `
 
-var wsClaudeScript = strings.Replace(guardClaudeScript, "exec sleep 300\n", wsAgentBehavior, 1)
+var wsClaudeScript = strings.Replace(guardClaudeScript, standInFraming, standInFramingThen(wsAgentBehavior+"exit 0"), 1)
 
 const (
 	// wsEchoScript answers every line it reads with "got:<line>".
@@ -135,14 +135,6 @@ func (g *guardRig) otherRoot(t *testing.T, project, name string) agentHandle {
 	dir := g.repos[project]
 	require.NoError(t, os.Remove(filepath.Join(g.dumpDirOf(dir), "ready")))
 	return g.startRootIn(t, project, name, dir)
-}
-
-// writeProgram writes an executable program printing "ready" and returns its path.
-func writeProgram(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(NewTempHome(t), "printer")
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\necho ready\nexec sleep 300\n"), 0o755))
-	return path
 }
 
 // ---- window: what the Developer sees and presses -----------------------------------------------
@@ -261,13 +253,6 @@ func (w *window) ctrlK()               { w.raw("\x0b") }
 func (w *window) ctrlP()               { w.raw("\x10") }
 func (w *window) right()               { w.raw("\x1b[C") }
 func (w *window) down()                { w.raw("\x1b[B") }
-
-// eraseField clears a focused text field by backspacing more times than it can hold.
-func (w *window) eraseField(times int) {
-	for i := 0; i < times; i++ {
-		w.raw("\x7f")
-	}
-}
 
 // resize changes the size of the Developer's terminal.
 func (w *window) resize(width, height int) {
@@ -1391,18 +1376,16 @@ func TestWorkspace_US10_AgentActions(t *testing.T) {
 	t.Run("Starting a new root agent", func(t *testing.T) {
 		g := newWsRig(t)
 		g.project(t, "alpha")
-		program := writeProgram(t)
 		w := openWindow(t, g.daemon)
 		w.waitShows("No agents")
 
 		w.typeText("s")
-		w.waitShows("Folder")
-		w.tab()
-		w.eraseField(40)
-		w.typeText(program)
+		w.waitShows("Permission level")
+		w.enter() // Claude Code, installed, is chosen beforehand at auto
+		w.waitShows("Start Claude Code · auto")
 		w.enter()
 
-		w.waitGone("Program")
+		w.waitGone("Options")
 		w.waitShows("ready")
 		w.waitFor("a tile labelled root", func() bool { return strings.Contains(w.pageText(), "root") && w.tileCount() == 1 })
 		agents := g.rig.list(t, g.ids["alpha"])
