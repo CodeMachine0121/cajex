@@ -84,10 +84,13 @@ func (u *OrchestratorUseCase) WorktreeCutFor(ctx context.Context, worktreeID str
 }
 
 // SpawnAgent starts a Sub-agent in the caller's project, in the workspace the caller chose: a worktree cut for it, the
-// worktree of another agent of the project, or the project folder. The request and the choice of Agent Program, model
-// and Permission Level (capped by the caller's own level) are checked before anything else, so a refusal creates
-// nothing. Nothing is left behind when any later step fails, and only a worktree this spawn cut is ever removed again.
+// worktree of another agent of the project, or the project folder. The Spawn Depth, the request and the choice of Agent
+// Program, model and Permission Level (capped by the caller's own level) are checked before anything else, so a
+// refusal creates nothing. Nothing is left behind when any later step fails, and only a worktree this spawn cut is ever removed again.
 func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenClaimsVo, dto SpawnAgentDto) (TeamAgentDto, error) {
+	if err := u.depth.Check(claims.SpawnDepth); err != nil {
+		return TeamAgentDto{}, err
+	}
 	plan, err := NewSpawnPlanDomain(dto, claims)
 	if err != nil {
 		return TeamAgentDto{}, err
@@ -98,9 +101,6 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	}
 	launch, err := u.chooser.Choose(plan.ProgramChoice(caller.PermissionLevel))
 	if err != nil {
-		return TeamAgentDto{}, err
-	}
-	if err := u.depth.Check(claims.SpawnDepth); err != nil {
 		return TeamAgentDto{}, err
 	}
 	owner, err := u.projects.Get(ctx, claims.ProjectID)

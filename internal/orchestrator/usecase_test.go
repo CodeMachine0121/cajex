@@ -1214,19 +1214,21 @@ func TestOrchestratorUseCase_SpawnAgent_DepthLimit(t *testing.T) {
 			expectedError: "spawn depth limit reached: max 2, finish the task yourself instead of spawning another agent",
 		},
 		{
-			name: "The spawn details are checked before the depth", limits: GuardrailLimitsVo{MaxSpawnDepth: 2},
-			caller: AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h2", SpawnDepth: 2}, input: SpawnAgentDto{Name: "x", Role: "wizard", TaskPrompt: "t"},
-			expectedError: "role must be one of architect, coder, reviewer, tester, researcher",
+			name: "The depth check comes before the spawn details and the program choice are checked", limits: GuardrailLimitsVo{MaxSpawnDepth: 2},
+			caller: AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h2", SpawnDepth: 2}, input: SpawnAgentDto{Name: "x", Role: "wizard", TaskPrompt: "t", Program: "aider"},
+			expectedError: "spawn depth limit reached: max 2, finish the task yourself instead of spawning another agent",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newUseCaseFixtureWithLimits(t, tt.limits)
-			fixture.callerIsAnAgent()
 
 			_, err := fixture.useCase.SpawnAgent(context.Background(), tt.caller, tt.input)
 
+			assert.ErrorIs(t, err, ErrSpawnDepthLimit)
 			assert.EqualError(t, err, tt.expectedError)
+			fixture.assertExpectations(t) // no mock was told to expect a call: no project, worktree or agent was touched
+			fixture.chooser.AssertNotCalled(t, "Choose", mock.Anything)
 			fixture.assertExpectations(t) // no mock was told to expect a call: no project, worktree or agent was touched
 		})
 	}
