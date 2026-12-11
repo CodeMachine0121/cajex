@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// BackupSuffix names the copy of a file as it was before Cajex last changed it.
+	// BackupSuffix names the copy of a file as it was before Cajex first changed it.
 	BackupSuffix   = ".cajex-backup"
 	ownerOnlyMode  = 0o600
 	ownerOnlyTree  = 0o700
@@ -41,7 +41,7 @@ func NewJSONFile(path string, createMissing bool) JSONFile {
 
 // Edit reads the file (through a link, to the file it names), lets change decide on its top-level object and writes
 // it back only when change reports a change. Before the change, the content as it was is kept in <path>.cajex-backup
-// (owner-only, replacing an older backup); the new content reaches the disk and replaces the file in one rename,
+// (owner-only, made once: a backup already there is the Developer's own content and is kept); the new content reaches the disk and replaces the file in one rename,
 // keeping its mode. Every key and value change leaves alone keeps its place and text; only the white space between
 // them is laid out again with a two-space indent. A file that is missing (unless created), unreadable or not a JSON
 // object is left alone and ErrUnavailable is returned.
@@ -83,12 +83,17 @@ func (f JSONFile) Edit(change func(orderedjson.Object) (orderedjson.Object, bool
 	laidOut.WriteByte('\n')
 
 	if original != nil {
-		backupPath := f.path + BackupSuffix
-		if err := os.Remove(backupPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("replace the backup of %s: %w", f.path, err)
-		}
-		if err := os.WriteFile(backupPath, original, ownerOnlyMode); err != nil {
+		backup, err := os.OpenFile(f.path+BackupSuffix, os.O_WRONLY|os.O_CREATE|os.O_EXCL, ownerOnlyMode)
+		switch {
+		case errors.Is(err, fs.ErrExist):
+			// The file as it was before Cajex's first change is already kept.
+		case err != nil:
 			return fmt.Errorf("back up %s: %w", f.path, err)
+		default:
+			_, writeErr := backup.Write(original)
+			if err := errors.Join(writeErr, backup.Close()); err != nil {
+				return fmt.Errorf("back up %s: %w", f.path, err)
+			}
 		}
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+temporaryInfix)

@@ -147,15 +147,34 @@ func TestJSONFile_Edit(t *testing.T) {
 		require.NoError(t, readErr)
 		assert.Equal(t, `{}`, string(content))
 	})
-	t.Run("Fail: an older backup that cannot be replaced leaves the file as it was", func(t *testing.T) {
+	t.Run("Success: the first backup is kept through later changes", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "settings.json")
+		original := `{"theme": "dark", "mine": true}`
+		require.NoError(t, os.WriteFile(path, []byte(original), 0o600))
+
+		require.NoError(t, NewJSONFile(path, false).Edit(setTheme))
+		require.NoError(t, NewJSONFile(path, false).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
+			return config.With("second", json.RawMessage("true")), true, nil
+		}))
+
+		backup, err := os.ReadFile(path + BackupSuffix) // #nosec G304 -- the test's own file
+		require.NoError(t, err)
+		assert.Equal(t, original, string(backup), "the Developer's own content is never replaced by Cajex's edit")
+		content, err := os.ReadFile(path) // #nosec G304 -- the test's own file
+		require.NoError(t, err)
+		assert.Contains(t, string(content), `"second": true`)
+	})
+	t.Run("Fail: a backup that cannot be made leaves the file as it was", func(t *testing.T) {
+		folder := t.TempDir()
+		path := filepath.Join(folder, "settings.json")
 		require.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
-		require.NoError(t, os.MkdirAll(filepath.Join(path+BackupSuffix, "inside"), 0o700))
+		require.NoError(t, os.Chmod(folder, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
 
 		err := NewJSONFile(path, false).Edit(setTheme)
 
-		assert.ErrorContains(t, err, "replace the backup of "+path)
-		content, readErr := os.ReadFile(path)
+		assert.ErrorContains(t, err, "back up "+path)
+		content, readErr := os.ReadFile(path) // #nosec G304 -- the test's own file
 		require.NoError(t, readErr)
 		assert.Equal(t, `{}`, string(content))
 	})
