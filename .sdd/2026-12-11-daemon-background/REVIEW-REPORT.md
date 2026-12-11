@@ -55,12 +55,12 @@ None.
 
 ### Nit
 
-- **N-1 `internal/daemon/control_usecase.go:48-64`.** Two clients start at once (for example `cajex tui` in two terminals, or
+- **N-1 (fixed in 60ad43a, verified in Round 2) `internal/daemon/control_usecase.go:48-64`.** Two clients start at once (for example `cajex tui` in two terminals, or
   `daemon start` while a TUI auto-starts). Client B spawns a child that exits at once on the home lock (exit 1), but the
   loop re-checks health first, so it sees A's Daemon answer and returns `Started` with B's dead child's pid, and prints
   "started (pid X)" for a process that is gone. Harmless to the Daemon, wrong in the message. Fix: when the check
   succeeds, test `Exited()` non-blockingly and report `AlreadyRunning` if the child already ended.
-- **N-2 `cmd/cajex/daemon_control.go:95`.** The early-exit text is the Daemon's log read back and written to the
+- **N-2 (fixed in dcd8aaa, verified in Round 2) `cmd/cajex/daemon_control.go:95`.** The early-exit text is the Daemon's log read back and written to the
   Developer's terminal without `terminaltext`. Today the text is the Daemon's own start-up errors (which can embed a
   Developer-supplied `--database` / `--worktree-home` path), so the exposure is small, but `.sdd/REVIEW.md` requires
   repository- or agent-derived text to pass the filter. Cheap hardening: wrap with `terminaltext`.
@@ -80,3 +80,51 @@ None.
 No network listener added (UDS only); no string-built shell or SQL; no secret written to log or output; the child never
 inherits an Agent Token; the new RPC is Developer-only by default-deny; the log and home are owner-only; no
 started process is left behind on a normal stop (timeout path ends it; reaper collects it).
+
+## Round 2
+
+Reviewed sha `dcd8aaa` (diff `4d7ed62..dcd8aaa`, fixes 60ad43a and dcd8aaa). `go build ./...`, `go vet ./...`,
+`go test ./...` and `golangci-lint run` are all clean (0 issues). Acceptance suite not run by the reviewer.
+
+### Findings
+
+**Important:** None.
+
+**Nit:** None.
+
+**Pre-existing:** none new (P-1 and N-3 stand as recorded above).
+
+### N-1 concurrent start: resolved
+
+`internal/daemon/control_usecase.go:50-77`. `Started` is now returned only when the answering Daemon's process id equals
+`started.ProcessID()`, so a child that lost the home lock can no longer be reported as started.
+- Another Daemon answers, the child exits (lost the lock): the `Exited()` branch returns `AlreadyRunning` because
+  `anotherAnswered` is set (:62-65). Correct.
+- The child lingers until the start limit: `Terminate`, wait for the kill grace, then `Kill` and `<-Exited()`, then
+  `AlreadyRunning` (:66-77). The child is always reaped before returning, and a real timeout (nobody answered) still
+  returns `ErrDaemonStartTimedOut`. Correct.
+- The child itself answers: the pid matches on the first successful check, `Started` with the child's pid. Correct.
+- Edge: an older Daemon that does not send `process_id` answers pid 0, which never equals the child's pid, so the result
+  is `AlreadyRunning`; benign. pid reuse within one start window is not a realistic risk.
+The `err` shadowing inside the loop is deliberate and harmless; non-unreachable check errors keep the previous behaviour
+(keep polling).
+
+### Health `process_id`: additive and safe
+
+`proto/cajex/health/v1/health.proto:15` adds `int32 process_id = 3`, a new field number; old clients ignore it, old
+Daemons answer 0. Wiring is `os.Getpid()` from the composition root (`cmd/cajex/daemon.go:143`), through `Deps` to the
+use case to the DTO to the handler; no layering break, the `int32` conversion carries a `#nosec G115` note. Exposure:
+Health is open to every Caller, so an agent can read the Daemon's pid. The agent is a descendant of the Daemon and
+the Developer's `daemon stop` already returns the pid; the pid is not a credential and no action takes a pid as
+authority (Stop and every Subtree Action still go through Caller Guard and the process tree). No Fail condition hit.
+
+### N-2 terminal sanitizing: resolved
+
+`cmd/cajex/daemon_control.go:96` passes the early-exit log text through `terminaltext.TerminalTextSanitizer.Sanitize`
+(strips escape sequences, CR and other control characters, keeps newlines). `startBackgroundDaemon` is the only reader
+of `DaemonExitedEarlyError.Output` (called from `daemon start` and `tui`), and the other messages on that path print only
+the exit code, the log path and the start limit, none of which carry log content. A test covers the stripping.
+
+### Verdict
+
+**PASS.** No Important findings; N-1 and N-2 closed.
