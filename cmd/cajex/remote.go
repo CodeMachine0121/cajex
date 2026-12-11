@@ -22,6 +22,8 @@ const remoteUsage = `usage: cajex remote <action> [--home <dir>]
 
 actions:
   status                         show Tailscale remote receiver status and endpoint
+  enable                         start the embedded Tailscale remote receiver at runtime
+  disable                        stop the embedded Tailscale remote receiver at runtime
   pair [--ttl <seconds>]         generate a short-lived one-time pairing code and QR URI
   devices [--all]                list paired remote devices (include revoked with --all)
   revoke <device-id>             revoke a single paired device immediately
@@ -56,17 +58,7 @@ func runRemote(args []string, stdout, stderr io.Writer) int {
 	}
 
 	switch action {
-	case "status":
-		if len(positional) != 0 {
-			_, _ = io.WriteString(stderr, remoteUsage)
-			return 2
-		}
-	case "pair":
-		if len(positional) != 0 {
-			_, _ = io.WriteString(stderr, remoteUsage)
-			return 2
-		}
-	case "devices":
+	case "status", "enable", "disable", "pair", "devices":
 		if len(positional) != 0 {
 			_, _ = io.WriteString(stderr, remoteUsage)
 			return 2
@@ -110,28 +102,21 @@ func runRemoteAction(ctx context.Context, client remotev1connect.RemoteServiceCl
 		if err != nil {
 			return "", err
 		}
-		msg := response.Msg
-		if !msg.GetEnabled() {
-			return "tailscale remote receiver: disabled (start daemon with --tailscale on)\n", nil
+		return formatRemoteStatus(response.Msg), nil
+
+	case "enable":
+		response, err := client.EnableRemote(ctx, connect.NewRequest(&remotev1.EnableRemoteRequest{}))
+		if err != nil {
+			return "", err
 		}
-		var builder strings.Builder
-		fmt.Fprintf(&builder, "tailscale remote receiver: enabled\n")
-		fmt.Fprintf(&builder, "hostname:   %s\n", msg.GetHostname())
-		fmt.Fprintf(&builder, "listen:     %s\n", msg.GetListenAddress())
-		fmt.Fprintf(&builder, "state_dir:  %s\n", msg.GetStateDirectory())
-		if msg.GetMagicDnsName() != "" {
-			fmt.Fprintf(&builder, "magic_dns:  %s\n", msg.GetMagicDnsName())
+		return formatRemoteStatus(response.Msg.GetStatus()), nil
+
+	case "disable":
+		response, err := client.DisableRemote(ctx, connect.NewRequest(&remotev1.DisableRemoteRequest{}))
+		if err != nil {
+			return "", err
 		}
-		if len(msg.GetTailscaleIps()) > 0 {
-			fmt.Fprintf(&builder, "ips:        %s\n", strings.Join(msg.GetTailscaleIps(), ", "))
-		}
-		if msg.GetEndpoint() != "" {
-			fmt.Fprintf(&builder, "endpoint:   %s\n", msg.GetEndpoint())
-		}
-		if msg.GetAuthUrl() != "" {
-			fmt.Fprintf(&builder, "login_url:  %s\n", msg.GetAuthUrl())
-		}
-		return builder.String(), nil
+		return formatRemoteStatus(response.Msg.GetStatus()), nil
 
 	case "pair":
 		response, err := client.CreatePairingCode(ctx, connect.NewRequest(&remotev1.CreatePairingCodeRequest{
@@ -185,4 +170,28 @@ func runRemoteAction(ctx context.Context, client remotev1connect.RemoteServiceCl
 		}
 		return fmt.Sprintf("revoked %s (%s)\n", response.Msg.GetDevice().GetDeviceId(), response.Msg.GetDevice().GetName()), nil
 	}
+}
+
+func formatRemoteStatus(msg *remotev1.GetRemoteStatusResponse) string {
+	if msg == nil || !msg.GetEnabled() {
+		return "tailscale remote receiver: disabled (enable with 'cajex remote enable', '--tailscale on', or TUI 'R')\n"
+	}
+	var builder strings.Builder
+	fmt.Fprintf(&builder, "tailscale remote receiver: enabled\n")
+	fmt.Fprintf(&builder, "hostname:   %s\n", msg.GetHostname())
+	fmt.Fprintf(&builder, "listen:     %s\n", msg.GetListenAddress())
+	fmt.Fprintf(&builder, "state_dir:  %s\n", msg.GetStateDirectory())
+	if msg.GetMagicDnsName() != "" {
+		fmt.Fprintf(&builder, "magic_dns:  %s\n", msg.GetMagicDnsName())
+	}
+	if len(msg.GetTailscaleIps()) > 0 {
+		fmt.Fprintf(&builder, "ips:        %s\n", strings.Join(msg.GetTailscaleIps(), ", "))
+	}
+	if msg.GetEndpoint() != "" {
+		fmt.Fprintf(&builder, "endpoint:   %s\n", msg.GetEndpoint())
+	}
+	if msg.GetAuthUrl() != "" {
+		fmt.Fprintf(&builder, "login_url:  %s\n", msg.GetAuthUrl())
+	}
+	return builder.String()
 }

@@ -149,6 +149,8 @@ var remotePublicProcedures = []string{
 // remoteForbiddenProcedures are local Developer-only administration actions refused on the remote listener.
 var remoteForbiddenProcedures = []string{
 	remotev1connect.RemoteServiceCreatePairingCodeProcedure,
+	remotev1connect.RemoteServiceEnableRemoteProcedure,
+	remotev1connect.RemoteServiceDisableRemoteProcedure,
 }
 
 // remoteForbiddenServices are local agent-only services refused on the remote listener.
@@ -520,25 +522,20 @@ func serveDaemon(args []string, stderr io.Writer) int {
 	// Runs before the store closes (deferred later than it), so no job touches a closed store.
 	defer stopBackgroundJobs()
 
-	var (
-		remoteListener remote.IRemoteListener
-		remoteServing  chan error
+	remoteRuntime := newRemoteRuntimeController(
+		home,
+		settings.remote,
+		tailscale.NewListenerProxy(logger),
+		served.RemoteHandler,
+		logger,
+		func() { served.RemoteUseCase.SetEndpointReader(nil) },
 	)
+	served.RemoteUseCase.SetRuntimeController(remoteRuntime)
 	if settings.remote.Enabled() {
-		stateDir, err := prepareTailscaleStateDirectory(home, settings.remote.StateDirectory())
-		if err != nil {
+		if _, err := served.RemoteUseCase.EnableRemote(ctx); err != nil {
 			_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 			return 1
 		}
-		resolvedRemote := settings.remote.WithResolvedStateDirectory(stateDir)
-		remoteListener, err = tailscale.NewListenerProxy(logger).Listen(ctx, resolvedRemote)
-		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
-			return 1
-		}
-		served.RemoteUseCase.SetEndpointReader(remoteListener)
-		logger.Info("cajex daemon remote tailscale listening",
-			"hostname", resolvedRemote.Hostname(), "address", resolvedRemote.ListenAddress(), "state_dir", stateDir)
 	}
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
@@ -550,20 +547,12 @@ func serveDaemon(args []string, stderr io.Writer) int {
 	defer cancelServe()
 	serving := make(chan error, 1)
 	go func() { serving <- uds.Serve(serveContext, listener.NetListener(), served.Handler, served.ConnContext) }()
-	if remoteListener != nil {
-		remoteServing = make(chan error, 1)
-		go func() {
-			remoteServing <- uds.Serve(serveContext, remoteListener.NetListener(), served.RemoteHandler, nil)
-		}()
-	}
 
-	// Graceful shutdown order: stop background jobs first, stop features, drain local & remote listeners, release the
-	// embedded Tailscale node, and finally close the record store via defer.
-	var remoteErr error
+	// Graceful shutdown order: stop background jobs first, stop features, drain local UDS listener, stop any active
+	// remote Tailscale HTTP server & tsnet node, and finally close the record store via defer.
 	select {
 	case <-ctx.Done():
 	case err = <-serving:
-	case remoteErr = <-remoteServing:
 	}
 	stopBackgroundJobs()
 	for _, begin := range served.StopBegins {
@@ -574,14 +563,8 @@ func serveDaemon(args []string, stderr io.Writer) int {
 	if err == nil {
 		err = <-serving
 	}
-	if remoteListener != nil {
-		if remoteErr == nil {
-			remoteErr = <-remoteServing
-		}
-		if closeErr := remoteListener.Close(); closeErr != nil {
-			remoteErr = errors.Join(remoteErr, closeErr)
-		}
-		err = errors.Join(err, remoteErr)
+	if disableErr := remoteRuntime.Disable(context.Background()); disableErr != nil {
+		err = errors.Join(err, disableErr)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)

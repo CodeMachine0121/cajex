@@ -4,8 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -16,6 +24,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/job"
+	"github.com/CodeMachine0121/cajex/internal/remote"
 )
 
 func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
@@ -70,13 +79,20 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, listUnauthRec.Code)
 	assert.Contains(t, listUnauthRec.Body.String(), connect.CodeUnauthenticated.String())
 
-	// 3. Remote caller cannot mint pairing codes (local Developer only).
-	createCodeRemoteRec := postConnect("/cajex.remote.v1.RemoteService/CreatePairingCode", map[string]any{}, "")
-	assert.Equal(t, http.StatusForbidden, createCodeRemoteRec.Code)
+	// 3. Remote caller cannot mint pairing codes or toggle remote runtime (local Developer only).
+	for _, forbiddenPath := range []string{
+		"/cajex.remote.v1.RemoteService/CreatePairingCode",
+		"/cajex.remote.v1.RemoteService/EnableRemote",
+		"/cajex.remote.v1.RemoteService/DisableRemote",
+	} {
+		rec := postConnect(forbiddenPath, map[string]any{}, "")
+		assert.Equal(t, http.StatusForbidden, rec.Code, forbiddenPath)
+	}
 
-	// 4. Local Developer mints a one-time pairing code via RemoteUseCase (equivalent to UDS CLI).
+	// 4. Local Developer mints a one-time 6-digit pairing code via RemoteUseCase (equivalent to UDS CLI).
 	codeDto, err := served.RemoteUseCase.CreatePairingCode(context.Background(), 300)
 	require.NoError(t, err)
+	assert.Regexp(t, regexp.MustCompile(`^\d{3}-\d{3}$`), codeDto.Code)
 
 	// 5. iPhone App redeems the one-time code over the remote listener.
 	pairRec := postConnect("/cajex.remote.v1.RemoteService/PairDevice", map[string]any{
@@ -104,6 +120,16 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 
 	agentsAuthedRec := postConnect("/cajex.agent.v1.AgentService/ListAgents", map[string]any{}, pairResp.AccessToken)
 	assert.Equal(t, http.StatusOK, agentsAuthedRec.Code, agentsAuthedRec.Body.String())
+
+	// Even with a valid paired device bearer token, remote callers cannot toggle remote runtime or mint pairing codes.
+	for _, forbiddenPath := range []string{
+		"/cajex.remote.v1.RemoteService/CreatePairingCode",
+		"/cajex.remote.v1.RemoteService/EnableRemote",
+		"/cajex.remote.v1.RemoteService/DisableRemote",
+	} {
+		rec := postConnect(forbiddenPath, map[string]any{}, pairResp.AccessToken)
+		assert.Equal(t, http.StatusForbidden, rec.Code, forbiddenPath)
+	}
 
 	// 7. Refreshing rotates tokens; old access token is rejected, new access token works.
 	refreshRec := postConnect("/cajex.remote.v1.RemoteService/RefreshDeviceToken", map[string]any{
@@ -135,4 +161,213 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 		"refreshToken": refreshResp.RefreshToken,
 	}, "")
 	assert.Equal(t, http.StatusUnauthorized, revokedRefreshRec.Code)
+}
+
+type pipeAddr string
+
+func (a pipeAddr) Network() string { return "pipe" }
+func (a pipeAddr) String() string  { return string(a) }
+
+type pipeListener struct {
+	addr   pipeAddr
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newPipeListener(addr string) *pipeListener {
+	return &pipeListener{
+		addr:   pipeAddr(addr),
+		conns:  make(chan net.Conn, 8),
+		closed: make(chan struct{}),
+	}
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *pipeListener) Addr() net.Addr { return l.addr }
+
+func (l *pipeListener) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
+	serverConn, clientConn := net.Pipe()
+	select {
+	case l.conns <- serverConn:
+		return clientConn, nil
+	case <-l.closed:
+		_ = serverConn.Close()
+		_ = clientConn.Close()
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		_ = serverConn.Close()
+		_ = clientConn.Close()
+		return nil, ctx.Err()
+	}
+}
+
+type fakeRemoteListener struct {
+	netListener *pipeListener
+	status      remote.RemoteEndpointVo
+	closed      atomic.Bool
+}
+
+func (f *fakeRemoteListener) NetListener() net.Listener { return f.netListener }
+
+func (f *fakeRemoteListener) EndpointStatus() remote.RemoteEndpointVo {
+	if f.closed.Load() {
+		return remote.RemoteEndpointVo{}
+	}
+	return f.status
+}
+
+func (f *fakeRemoteListener) Close() error {
+	f.closed.Store(true)
+	return f.netListener.Close()
+}
+
+type fakeRemoteListenerProxy struct {
+	mu           sync.Mutex
+	listenCalls  int
+	stateDirs    []string
+	lastListener *fakeRemoteListener
+}
+
+func (p *fakeRemoteListenerProxy) Listen(_ context.Context, settings remote.RemoteSettingsDomain) (remote.IRemoteListener, error) {
+	pl := newPipeListener("cajex.tailnet.ts.net:41643")
+	listener := &fakeRemoteListener{
+		netListener: pl,
+		status: remote.RemoteEndpointVo{
+			Enabled:        true,
+			Hostname:       settings.Hostname(),
+			StateDirectory: settings.StateDirectory(),
+			ListenAddress:  settings.ListenAddress(),
+			TailscaleIPs:   []string{"100.64.0.42"},
+			MagicDNSName:   "cajex.tailnet.ts.net",
+			Endpoint:       "http://cajex.tailnet.ts.net:41643",
+		},
+	}
+	p.mu.Lock()
+	p.listenCalls++
+	p.stateDirs = append(p.stateDirs, settings.StateDirectory())
+	p.lastListener = listener
+	p.mu.Unlock()
+	return listener, nil
+}
+
+func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
+	homeDir := shortHome(t)
+	home := daemon.NewHomeDomain(homeDir, "", "")
+	store, err := sqlite.Open("file::memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if sqlDB, err := store.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	guardrails, err := daemon.NewGuardrailSettingsDomain("", "", "", "", "", "")
+	require.NoError(t, err)
+	programs, err := agentprogram.NewAgentProgramSettingsDomain(agentprogram.AgentProgramSettingsSourcesDto{})
+	require.NoError(t, err)
+	folderTrust, err := daemon.NewFolderTrustSettingsDomain("off", "")
+	require.NoError(t, err)
+	jobs, err := job.NewBackgroundJobSettingsDomain("off", "", "0", "")
+	require.NoError(t, err)
+	worktreeHome, err := prepareWorktreeHome(home, "", "")
+	require.NoError(t, err)
+	remoteSettings, err := remote.NewRemoteSettingsDomain(remote.RemoteSettingsSourcesDto{})
+	require.NoError(t, err)
+
+	served, err := registerFeatures(store, featureSettings{
+		Version: "test", Jobs: jobs, Home: home, ProgramPath: "/bin/true",
+		Guardrails: guardrails, ShellProgram: "/bin/sh", Programs: programs,
+		FolderTrust: folderTrust, WorktreeHome: worktreeHome,
+	})
+	require.NoError(t, err)
+
+	proxy := &fakeRemoteListenerProxy{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	controller := newRemoteRuntimeController(home, remoteSettings, proxy, served.RemoteHandler, logger, func() {
+		served.RemoteUseCase.SetEndpointReader(nil)
+	})
+	served.RemoteUseCase.SetRuntimeController(controller)
+	t.Cleanup(func() { _ = controller.Disable(context.Background()) })
+
+	ctx := context.Background()
+
+	// Initially disabled; Disable when already off is a safe no-op.
+	assert.False(t, served.RemoteUseCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+	disabledFirst, err := served.RemoteUseCase.DisableRemote(ctx)
+	require.NoError(t, err)
+	assert.False(t, disabledFirst.Endpoint.Enabled)
+
+	// Enable starts listener, creates owner-only <home>/tailscale state dir, and serves RemoteHandler.
+	enabled, err := served.RemoteUseCase.EnableRemote(ctx)
+	require.NoError(t, err)
+	assert.True(t, enabled.Endpoint.Enabled)
+	assert.Equal(t, "cajex.tailnet.ts.net", enabled.Endpoint.MagicDNSName)
+	require.NotEmpty(t, enabled.Endpoint.Endpoint)
+
+	expectedStateDir, err := filepath.EvalSymlinks(filepath.Join(homeDir, "tailscale"))
+	require.NoError(t, err)
+	assert.Equal(t, expectedStateDir, enabled.Endpoint.StateDirectory)
+	info, err := os.Stat(expectedStateDir)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+
+	// Remote HTTP server answers HealthService.Check over the dynamically enabled listener.
+	httpClient := &http.Client{Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialContext:       proxy.lastListener.netListener.DialContext,
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, enabled.Endpoint.Endpoint+"/cajex.health.v1.HealthService/Check", bytes.NewReader([]byte("{}")))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	resp, err := httpClient.Do(req)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// Calling EnableRemote again while enabled is idempotent (no duplicate tsnet node).
+	enabledAgain, err := served.RemoteUseCase.EnableRemote(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, enabled.Endpoint.Endpoint, enabledAgain.Endpoint.Endpoint)
+	assert.Equal(t, 1, proxy.listenCalls)
+
+	firstListener := proxy.lastListener
+
+	// Disable drains only the remote HTTP server and closes the listener.
+	disabled, err := served.RemoteUseCase.DisableRemote(ctx)
+	require.NoError(t, err)
+	assert.False(t, disabled.Endpoint.Enabled)
+	assert.True(t, firstListener.closed.Load())
+	assert.False(t, served.RemoteUseCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+
+	// Subsequent request on the stopped listener fails.
+	reqAfterDisable, err := http.NewRequestWithContext(ctx, http.MethodPost, enabled.Endpoint.Endpoint+"/cajex.health.v1.HealthService/Check", bytes.NewReader([]byte("{}")))
+	require.NoError(t, err)
+	respAfterDisable, err := httpClient.Do(reqAfterDisable)
+	if respAfterDisable != nil {
+		_ = respAfterDisable.Body.Close()
+	}
+	assert.Error(t, err)
+
+	// Re-enabling reuses the exact same persistent state directory.
+	reEnabled, err := served.RemoteUseCase.EnableRemote(ctx)
+	require.NoError(t, err)
+	assert.True(t, reEnabled.Endpoint.Enabled)
+	assert.Equal(t, 2, proxy.listenCalls)
+	assert.Equal(t, proxy.stateDirs[0], proxy.stateDirs[1])
 }
