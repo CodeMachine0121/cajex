@@ -59,7 +59,7 @@ cajex version
 
 ```bash
 # 1. Start the daemon in the background (cajex tui also starts it when none is running).
-cajex daemon start            # takes --home, --spawn-models, --project-concurrency, ...; logs to ~/.cajex/daemon.log
+cajex daemon start            # takes --home, --default-program, --program-path, --program-models, --project-concurrency, ...; logs to ~/.cajex/daemon.log
 
 # 2. Register a folder as a project: a repository, or a folder holding several repositories.
 cajex project add ~/code/shop --name shop
@@ -70,8 +70,9 @@ cajex project repos shop
 cajex worktree create ~/code/shop feature-login --branch feature/login
 cajex worktree list ~/code/shop
 
-# 4. Start an agent in it; everything after -- is the program and its arguments.
-cajex agent start --project <project-id> --dir <worktree-path> --name login -- claude
+# 4. Start an agent in it; after -- comes the Agent Program (claude-code, codex, opencode, junie, antigravity, a usual
+#    name such as agy, or the program's exact place) and its extra options. Nothing after -- is the default program.
+cajex agent start --project <project-id> --dir <worktree-path> --name login --permission-level approve_edits -- codex
 cajex agent list --project <project-id>
 cajex agent logs <agent-id>
 
@@ -103,6 +104,31 @@ Run `cajex` with no arguments (or `cajex <command>` with no action) for the full
 | `cajex messages` | List a project's agent messages |
 | `cajex mcp` | The stdio MCP bridge an agent launches |
 | `cajex inbox` / `cajex orchestrator` | Act as an agent from a shell |
+
+## Agent Programs
+
+An agent runs one of five Agent Programs: **Claude Code** (`claude`), **Codex** (`codex`), **OpenCode** (`opencode` /
+`opencode-cli`), **Junie** (`junie`) and **Antigravity** (`agy`). Any other program is refused (open a Terminal for a
+shell). A program is installed when the Daemon finds it under its usual name on its `PATH` when it starts, or at the
+place you give it; a shell alias is not enough. Each agent gets the agent tools; Claude Code, Codex and Antigravity also
+get Turn Reminders, while OpenCode and Junie agents are marked `no turn reminder` and see messages only when they read
+their Inbox.
+
+| Daemon flag | Environment | Default |
+|---|---|---|
+| `--default-program <program>` | `CAJEX_DEFAULT_PROGRAM` | `claude-code` |
+| `--program-path <program>=<place>` (repeatable) | `CAJEX_PROGRAM_PATH_<PROGRAM>` (`_CLAUDE_CODE`, `_CODEX`, ...) | the usual names on `PATH` |
+| `--program-args <program>=<options>` (repeatable) | `CAJEX_PROGRAM_ARGS_<PROGRAM>` | none |
+| `--program-models <program>=<m1,m2>` (repeatable) | `CAJEX_PROGRAM_MODELS_<PROGRAM>` | none (every model choice refused) |
+| `--highest-permission-level <level>` | `CAJEX_HIGHEST_PERMISSION_LEVEL` | `auto` |
+| `--folder-trust on\|off` | `CAJEX_FOLDER_TRUST` | `on` |
+
+Permission Levels, lowest first: `ask_every_time`, `approve_edits`, `auto`, `approve_everything`. A spawner picks its
+Sub-agent's program, model and level (`cajex_spawn_agent`); the level never exceeds the Highest Permission Level or the
+spawner's own. A Root Agent's level is yours to pick (`cajex agent start --permission-level`, or the TUI picker) and
+defaults to `auto`. Antigravity reads its agent tools and hooks only from `~/.gemini/config/`, so the Daemon keeps one
+entry named for Cajex there (a backup `*.cajex-backup` is kept before each change); in your own `agy` sessions it does
+nothing.
 
 ## Key bindings (TUI)
 

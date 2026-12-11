@@ -38,10 +38,13 @@ Pick the tier before doing anything else and say which one in your first commit 
 
 When in doubt, it is Tier 2. A Tier 1 change that turns out to cross a Sensitive path is restarted as Tier 2.
 
-**Different model for review.** Spawned agents run the Daemon's Spawn Settings, but a spawner may name a `model` for
-one Sub-agent, chosen from the Developer's Allowed Models (`cajex daemon start --spawn-models opus,sonnet`, or
-`CAJEX_SPAWN_MODELS`; default none, then every model choice is refused). Spawn the reviewer with a `model` other than
-the author's; `cajex_list_agents` shows each agent's model, so check it. When the Daemon allows no model, the reviewer
+**Different model for review.** A spawner names its Sub-agent's Agent Program (`program`: `claude-code`, `codex`,
+`opencode`, `junie`, `antigravity`; default the Developer's Default Agent Program), its `model` (one of that program's
+Allowed Models: `cajex daemon start --program-models claude-code=opus,sonnet`, or `CAJEX_PROGRAM_MODELS_CLAUDE_CODE`;
+default none, then every model choice is refused) and its `permission_level` (`ask_every_time` < `approve_edits` <
+`auto` < `approve_everything`; default `auto`, never above the Developer's Highest Permission Level nor your own). Spawn
+the reviewer on another program or model than the author; `cajex_list_agents` shows each agent's program, model and
+level, so check it. A program that is not installed is refused. When no other program or model is allowed, the reviewer
 runs `/contract` and `/review` in a fresh sub-session with an explicit model override instead (for example Claude
 Code's Agent tool with `model` set to the one the author did not use), given only the paths it needs (branch diff,
 `PRD.md`, `ARCH.md`, `.sdd/REVIEW.md`).

@@ -22,8 +22,9 @@
   - Two projects run agents at the same time with zero cross-project reads or messages.
   - A Sub-agent's worktree is ready in under 1 second (spec target 300 ms once copy-on-write caching lands).
   - A runaway agent tree is frozen with one key.
-- **Out of Scope (for now):** remote / multi-machine orchestration, multi-user collaboration, agents other than
-  Claude Code, hosted services, the desktop app, automatic conflict resolution.
+- **Out of Scope (for now):** remote / multi-machine orchestration, multi-user collaboration, Agent Programs other than
+  Claude Code, Codex, OpenCode, Junie and Antigravity, installing or signing in to them, hosted services, the desktop
+  app, automatic conflict resolution.
 
 ---
 
@@ -37,7 +38,7 @@
 | Database | SQLite via GORM + `github.com/glebarez/sqlite` (pure Go) | `AutoMigrate`; `file::memory:` in acceptance tests |
 | Infrastructure | Local machine only | No network listener |
 | Key Libraries | `modelcontextprotocol/go-sdk`, `creack/pty`, `charm.land/cvt`, `alecthomas/chroma`, `golang.org/x/sys`, `stretchr/testify` | |
-| External Programs | `git` CLI; Claude Code CLI as the agent program | |
+| External Programs | `git` CLI; the Agent Programs Claude Code, Codex, OpenCode, Junie and Antigravity | one proxy each under `internal/infrastructure/agentprogram/` |
 
 ---
 
@@ -145,7 +146,7 @@
 | :--- | :--- |
 | Project | Any registered local folder; its repositories (none, one or many) are found by themselves |
 | Project Context | The isolated runtime space of one open Project |
-| Agent | One coding-agent program running in a Daemon-owned PTY for one Project |
+| Agent | One Agent Program running in a Daemon-owned PTY for one Project |
 | Root Agent / Sub-agent | Started by the Developer / spawned by another agent of the same Project |
 | Spawn Depth | Distance from the Root Agent; capped by Max Spawn Depth (default 2) |
 | Agent Workspace | Where a spawned agent works: `new_worktree` (default), `shared_worktree` or `project_folder` |

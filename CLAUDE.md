@@ -82,9 +82,10 @@ When in doubt, it is Tier 2.
 | review-agent | `role: reviewer`, shared worktree, `model` ≠ the author's (fallback: a model-override sub-session) | `/contract` → `/review` | `CONTRACT.md`, `REVIEW-REPORT.md` | any code (read-only) |
 
 The review must run on a **different model from the author** so it is not anchored on the author's reasoning: the
-lead spawns review-agent with `cajex_spawn_agent`'s `model` set to an Allowed Model (`cajex daemon start --spawn-models`)
-other than the author's. When the Daemon allows no model, the reviewer runs `/contract` and `/review` in a fresh
-sub-session with an explicit model override instead (see PLAYBOOK).
+lead spawns review-agent with `cajex_spawn_agent`'s `program` set to another installed Agent Program (Claude Code,
+Codex, OpenCode, Junie, Antigravity) and/or its `model` set to one of that program's Allowed Models
+(`cajex daemon start --program-models <program>=<m1,m2>`) other than the author's. When neither is possible, the
+reviewer runs `/contract` and `/review` in a fresh sub-session with an explicit model override instead (see PLAYBOOK).
 
 ### Flow (Tier 2)
 

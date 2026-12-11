@@ -79,12 +79,18 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    `cajex orchestrator spawn --model`) takes an optional `model`; it must be one of the Daemon's Allowed Models
    (`--spawn-models`, default none), else the spawn is refused and nothing is started. The model replaces any
    `--model` in `--spawn-args` for that Sub-agent and is shown in the team list. Program choice stays one per Daemon.
+   **Amended by 11 (2026-12-11):** Allowed Models are per Agent Program (`--program-models <program>=<models>`), and
+   the program is chosen per spawn too.
 8. **Claude Code's folder trust is answered by the Daemon (2026-12-10).** Claude Code asks "do you trust this folder?"
    in every interactive session started in an untrusted folder and has no per-launch option to skip it without also
    skipping every permission check. Before starting Claude Code, the Daemon marks exactly the agent's folder trusted in
    Claude Code's user config (only when neither it nor a folder above it is trusted, and only when the file exists and
    parses), keeping the previous file as `<config>.cajex-backup`. `--claude-folder-trust off` turns it off. A mark is
    permanent, like the Developer's own answer: a later `claude` in the same folder is not asked either.
+   **Generalised by 11 (2026-12-11):** Folder Trust covers every Agent Program that asks — Claude Code as above,
+   Antigravity (`trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`, same discipline), Codex
+   (`-c projects={"<folder>"={trust_level="trusted"}}` for that run only), Junie (`--trust-project`, that run only); the
+   switch is now `--folder-trust` / `CAJEX_FOLDER_TRUST`. OpenCode never asks.
 9. **A Project is any folder (2026-12-10, Folder Projects).** The spec's "a Project is a repository" is dropped: any
    existing folder can be registered (kept as chosen, links resolved; no Project Folder is, holds or lies inside another),
    and its repositories — none, one or many, at any depth — are found on demand (`cajex project repos`), skipping
@@ -106,6 +112,18 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    the Daemon running. `cajex daemon stop` calls `DaemonService.StopDaemon`, a Developer-only RPC (the Caller Guard
    refuses agents), which starts the same graceful stop a terminate signal does, and returns once the process has
    ended (limit 30 s). Signals still stop the Daemon gracefully for service managers.
+11. **Five Agent Programs (2026-12-11).** The spec's "agent = Claude Code" is dropped: an agent runs Claude Code, Codex,
+   OpenCode, Junie or Antigravity — nothing else (a shell belongs in a Terminal). Program facts (offered Permission
+   Levels, Turn Reminders, folder trust, usual names) are one capability table in `internal/agentprogram`; how each
+   program is given the agent tools, the hooks, its level, model and task lives in one proxy per program under
+   `internal/infrastructure/agentprogram/`. A spawner chooses program, model and Permission Level (ask every time <
+   approve edits < auto < approve everything; default auto, never above `--highest-permission-level` nor its own
+   level); a Root Agent's level is the Developer's choice. A program is installed when found under its usual name on the
+   Daemon's `PATH` or at `--program-path`, decided once at start. Codex is given everything as `-c` overrides (which
+   also keep it off its shared server); OpenCode and Junie get owner-only launch files and join degraded, without
+   Turn Reminders; Antigravity reads MCP servers and hooks only from `~/.gemini/config/`, so one idempotent entry
+   named for Cajex lives there (harmless without an Agent Token: `cajex mcp` then serves no tool, `cajex inbox --hook`
+   says nothing). The old `--spawn-program`, `--spawn-args`, `--spawn-models` and `--claude-folder-trust` are gone.
 
 ## Milestones
 

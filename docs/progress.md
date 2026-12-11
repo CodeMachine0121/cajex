@@ -55,7 +55,8 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | TUI follow-ups: `tui/window` rename, "N live", tile counts from the worktree's Changes, search inside folds, Terminal tabs switch in every key encoding, gap between tiles | [#28](https://github.com/CodeMachine0121/cajex/pull/28) |
 | Terminals come back when their Project is next opened after a Daemon restart; a Sub-agent may run on a model the Developer allows (`--spawn-models`), so reviews run on another model; Claude Code no longer stops at the folder trust question (`--claude-folder-trust`) | [#29](https://github.com/CodeMachine0121/cajex/pull/29) |
 | Folder Projects: any folder is a Project and its repositories are found by themselves; agents of a back end and a front end in one folder work together; a worktree is cut at a place on a branch (started, taken over, or followed from the remote), kept under the Worktree Home outside the repositories; only branches Cajex started are deleted; the window names each agent's repository and groups worktrees and Terminal places by repository (`.sdd/2026-12-10-folder-project/`). Also: when a Terminal's shell ends, whatever its session still holds is hung up, and on macOS the hang-up reaches a session's jobs at all (its session lookup found nothing before) | [#30](https://github.com/CodeMachine0121/cajex/pull/30) |
-| The Daemon runs in the background: `cajex daemon start` / `cajex daemon stop` (Developer only) replace the foreground `cajex daemon`; `cajex tui` starts it when none is running and leaves it running; output goes to the owner-only `<home>/daemon.log` (`.sdd/2026-12-11-daemon-background/`) | this change |
+| The Daemon runs in the background: `cajex daemon start` / `cajex daemon stop` (Developer only) replace the foreground `cajex daemon`; `cajex tui` starts it when none is running and leaves it running; output goes to the owner-only `<home>/daemon.log` (`.sdd/2026-12-11-daemon-background/`) | [#31](https://github.com/CodeMachine0121/cajex/pull/31) |
+| Five Agent Programs — Claude Code, Codex, OpenCode, Junie, Antigravity — are full team members: each gets the agent tools, folder trust where it asks and, for Claude Code, Codex and Antigravity, Turn Reminders (OpenCode and Junie join degraded, marked `no turn reminder`). A spawner chooses its Sub-agent's program, model (per-program Allowed Models) and Permission Level (never above the Highest Permission Level nor its own); the Developer picks a Root Agent's program and level in a TUI picker of installed programs. Only supported programs run as agents; earlier agents on other programs stay as history (`.sdd/2026-12-11-multi-agent-program/`). **Breaking:** `--spawn-program`, `--spawn-args`, `--spawn-models`, `--claude-folder-trust` and their variables are replaced by `--default-program`, `--program-path`, `--program-args`, `--program-models`, `--highest-permission-level`, `--folder-trust` | this change |
 
 ## Try it
 
@@ -76,21 +77,28 @@ Agents page: arrows move · `s` start an agent · `enter` type into it (`ctrl+g`
 Terminals page: `ctrl+t` open, `ctrl+w` close, `ctrl+←/→` (or `alt+←/→`) switch tabs. Review page: `w` pick a worktree, `j/k`, `n/N`,
 `]/[`, `v` viewed, `s` split / unified, `a/c/u` scope, `i` whitespace, `/` search. Drag with the mouse to copy text.
 
-Agents started by Cajex load the `cajex mcp` Bridge: inside Claude Code they call `cajex_spawn_agent` (with
-`workspace`, and for a new worktree `place` — e.g. `frontend` — and `branch`), `cajex_list_agents` (with each agent's
-repository), `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`. Unread messages are
-shown at the start of a turn and before the agent stops; an agent that waits for a teammate polls `cajex inbox`.
+Agents started by Cajex load the `cajex mcp` Bridge: whatever Agent Program they run they call `cajex_spawn_agent`
+(with `workspace`, for a new worktree `place` — e.g. `frontend` — and `branch`, and `program`, `model`,
+`permission_level`), `cajex_list_agents` (with each agent's repository, program, model, level and whether it gets Turn
+Reminders), `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`. Unread messages are shown at the start of
+a turn and before the agent stops (Claude Code, Codex, Antigravity); OpenCode and Junie agents see them when they read
+their Inbox. An agent that waits for a teammate polls `cajex inbox`.
 
 Useful daemon options (each also has a `CAJEX_*` environment variable):
-- `--spawn-program claude --spawn-args "--model sonnet --permission-mode acceptEdits"`: program and options of every
-  spawned agent. Add `--strict-mcp-config` to keep spawned agents from loading the MCP servers of your global config.
+- `--default-program claude-code` (or `codex`, `opencode`, `junie`, `antigravity`): the program a Sub-agent runs when
+  its spawner names none. `--program-path opencode=/Applications/OpenCode.app/Contents/Resources/opencode-cli` points
+  to a program that is not on `PATH` (a shell alias does not count). `--program-args claude-code="--strict-mcp-config"`
+  gives one program extra options (`--strict-mcp-config` keeps Claude Code agents from loading your global MCP servers).
 - `--max-spawn-depth 2 --project-concurrency 6 --message-rate 20` (0 = no limit).
-- `--spawn-models opus,sonnet`: models an agent may name for one Sub-agent (`model` on `cajex_spawn_agent`,
-  `cajex orchestrator spawn --model`); default none, so every model choice is refused. A chosen model replaces the
-  `--model` of `--spawn-args` for that Sub-agent; `cajex_list_agents` shows it.
-- `--claude-folder-trust on|off` (default on): before Claude Code starts in a folder it has never trusted, the Daemon
-  marks exactly that folder trusted in Claude Code's user config (`$CLAUDE_CONFIG_DIR/.claude.json`, else
-  `~/.claude.json`), keeping the previous file as `.claude.json.cajex-backup`. Nothing else in the file changes.
+- `--program-models claude-code=opus,sonnet` (repeatable, per program): models an agent may name for one Sub-agent on
+  that program (`model` on `cajex_spawn_agent`, `cajex orchestrator spawn --model`); default none, so every model
+  choice is refused. A chosen model replaces the model the program's options name; `cajex_list_agents` shows it.
+- `--highest-permission-level auto` (default): the most a spawner may give a Sub-agent (`ask_every_time` <
+  `approve_edits` < `auto` < `approve_everything`); a spawner never gives more than its own level either.
+- `--folder-trust on|off` (default on): before an agent starts in a folder, the Daemon marks it trusted for every
+  program that asks — Claude Code (`.claude.json`, backup `.claude.json.cajex-backup`), Codex (`-c projects=…` for
+  that run only), Junie (`--trust-project`), Antigravity (`trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`,
+  backup kept). Nothing else changes.
 - `--background-jobs on|off`, `--worktree-gc-interval 10m` (0 = off).
 - `--worktree-home <folder>`: where new worktrees are kept, as `<project>/<repository place>/<branch>` (default
   `<home>/worktrees`). Worktrees made before keep their folder.
@@ -126,9 +134,14 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
 - Terminals come back only when their Project is next opened (Projects stay closed after a restart), and only those
   still open when the Daemon stopped or crashed; a closed tab, a shell that exited by itself or a closed Project is
   not restored (`.sdd/2026-12-10-followup-core/`).
-- Claude Code has no per-launch way to skip its folder trust question in an interactive session, so the Daemon edits
-  Claude Code's user config for the exact launch folder only (backup kept, on by default, `--claude-folder-trust off`
-  to stop it).
+- Claude Code and Antigravity have no per-launch way to skip their folder trust question in an interactive session,
+  so the Daemon edits their user settings for the exact launch folder only (backup kept, on by default,
+  `--folder-trust off` to stop it). Antigravity also reads its MCP servers and hooks only from `~/.gemini/config/`,
+  so one entry named for Cajex is kept there; without an Agent Token it does nothing.
+- Codex is supported from its documentation and source only (not installed on the owner's machine); Antigravity's
+  trust suppression and hook firing were not observed without signing in (`.sdd/2026-12-11-multi-agent-program/SPIKES.md`).
+- Junie and OpenCode get no Turn Reminders yet (Junie's hooks are Early Access; OpenCode would need a plugin): their
+  agents are marked `no turn reminder` and see messages when they read their Inbox.
 - Vocabulary and review policy are owned by the agents (`.sdd/UL-MAP.md`, `.sdd/REVIEW.md`).
 
 ## Plan changes
