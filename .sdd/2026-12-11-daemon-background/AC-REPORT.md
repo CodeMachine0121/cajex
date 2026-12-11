@@ -1,8 +1,8 @@
 # AC Report — Daemon Runs in the Background
 
-**Implementation HEAD:** `3aaf6cd` (docs follow-up `f5d1a2e`)
+**Implementation HEAD:** `dcd8aaa` (fix round 1; docs follow-up `ac70b25`). Round 0 ran on `3aaf6cd`: also 22 / 22.
 **Command:** `go test -tags acceptance -count=1 ./test/acceptance/...` (macOS)
-**Result:** whole acceptance suite `ok` (347.7 s); this feature's scenarios **22 / 22 pass**, none skipped.
+**Result:** whole acceptance suite `ok` (351.7 s); this feature's scenarios **22 / 22 pass**, none skipped.
 `golangci-lint run`: 0 issues. No Daemon process was left running after the run.
 
 Tests: `test/acceptance/daemon_background_test.go` (black-box, from `PRD.md` and `ARCH.md` §2, §4, §5 only).
