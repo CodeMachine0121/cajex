@@ -59,6 +59,10 @@ Run now on `2a1d6ed`, whose code and tests are those of `6cf4889` (the commits a
 - Spec conformance: 73/73 clauses conform (61 scenarios including the name Outline, 7 business rules, 2
   non-functional, 3 edge cases); 55/55 acceptance scenarios pass, US-09's six screen scenarios by `tui/window` unit
   tests
+- Toolchain: `go.mod` now pins `toolchain go1.27.5`. CI's vulnerability check failed on go1.27.4 with four
+  newly published standard-library advisories (GO-2026-7052, -7051, -7049 in `net/http` / HTTP/2, -7038 in
+  `encoding/json`), all fixed in go1.27.5. Re-run on go1.27.5 locally: `govulncheck ./...` no vulnerabilities;
+  build, vet, lint 0, unit 34/34, race 34/34, acceptance 119 tests + 665 subtests (264.2 s), 0 failed.
 - Repository search benchmark: about 0.17–0.20 s per search of 10,000 folders (target ≤ 1 s, not gating)
 - CI on earlier heads of this pull request failed on three pre-existing timing problems, each fixed here:
   `internal/agent` `TestAgentUseCase_Watch_KeepsOnlyTheMostRecentlyEndedOutputs` (test waited for the exit record
