@@ -72,7 +72,8 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		}
 		arguments = append(arguments, configOption, "projects={"+toml(folder)+"={trust_level=\"trusted\"}}")
 	}
-	options := launch.Options(dto.Options)
+	// The level is Cajex's to set: a sandbox or approval policy the options name gives way to it.
+	options := launch.Options(dto.Options).Without("-s", "--sandbox", "-a", "--ask-for-approval")
 	if dto.Model != "" {
 		options = options.Without("-m", "--model")
 	}

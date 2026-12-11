@@ -157,7 +157,8 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		}
 	}
 
-	options := launch.Options(dto.Options)
+	// The level is Cajex's to set: a mode the options name gives way to it.
+	options := launch.Options(dto.Options).Without("--mode")
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}

@@ -38,8 +38,8 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 	}{
 		{name: "Success: ask every time reads freely and asks before anything else", level: agentprogram.PermissionLevelAskEveryTime,
 			expected: []string{"-s", "read-only", "-a", "on-request"}},
-		{name: "Success: approve edits writes in the workspace without asking", level: agentprogram.PermissionLevelApproveEdits,
-			expected: []string{"-s", "workspace-write", "-a", "on-request"}},
+		{name: "Success: approve edits writes in the workspace without asking; a policy the options name gives way", level: agentprogram.PermissionLevelApproveEdits,
+			options: []string{"-s", "danger-full-access", "--ask-for-approval=never", "--search"}, expected: []string{"--search", "-s", "workspace-write", "-a", "on-request"}},
 		{name: "Success: auto lets Codex approve for itself", level: agentprogram.PermissionLevelAuto, expected: []string{"--approve-for-me"}},
 		{name: "Success: approve everything bypasses approvals", level: agentprogram.PermissionLevelApproveEverything,
 			expected: []string{"--dangerously-bypass-approvals-and-sandbox"}},

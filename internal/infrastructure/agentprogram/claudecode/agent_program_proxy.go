@@ -28,6 +28,7 @@ const (
 	mcpConfigFileName       = "mcp.json"
 	settingsFileName        = "settings.json"
 	modelOption             = "--model"
+	permissionModeOption    = "--permission-mode"
 	// hookProtocol names Claude Code's hook protocol to "cajex inbox --hook".
 	hookProtocol = "claude-code"
 )
@@ -82,8 +83,8 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, configDirectory,
 
 // Prepare writes the agent's two owner-only launch files — the bridge to load with the agent's token, and the hooks
 // that show unread messages when a turn begins and when the agent is about to stop — and frames the agent's options:
-// "--mcp-config <file> --settings <file> <options> --permission-mode <mode> [--model <model>] [-- <task>]". A chosen
-// model replaces any model the options name. The end-of-options marker keeps a task that starts with "-" a message.
+// "--mcp-config <file> --settings <file> <options> --permission-mode <mode> [--model <model>] [-- <task>]". The level
+// replaces any mode the options name, and a chosen model any model they name. The end-of-options marker keeps a task that starts with "-" a message.
 // With folder trust on, the starting folder is first marked trusted in Claude Code's user config; a folder that cannot
 // be trusted is only logged and the Developer answers the question as before.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
@@ -108,11 +109,12 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 
 	arguments := []string{"--mcp-config", mcpConfigPath, "--settings", settingsPath}
-	options := launch.Options(dto.Options)
+	// The level is Cajex's to set: a mode the options name gives way to it.
+	options := launch.Options(dto.Options).Without(permissionModeOption)
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}
-	arguments = append(append(arguments, options...), "--permission-mode", permissionModes[dto.PermissionLevel])
+	arguments = append(append(arguments, options...), permissionModeOption, permissionModes[dto.PermissionLevel])
 	if dto.Model != "" {
 		arguments = append(arguments, modelOption, dto.Model)
 	}

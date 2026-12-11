@@ -82,7 +82,8 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		expectedArguments []string
 	}{
 		{name: "Success: ask every time is Claude Code's default mode", level: agentprogram.PermissionLevelAskEveryTime, expectedArguments: []string{"--permission-mode", "default"}},
-		{name: "Success: approve edits accepts edits", level: agentprogram.PermissionLevelApproveEdits, options: []string{"--verbose"}, expectedArguments: []string{"--verbose", "--permission-mode", "acceptEdits"}},
+		{name: "Success: approve edits accepts edits; a mode the options name gives way", level: agentprogram.PermissionLevelApproveEdits,
+			options: []string{"--verbose", "--permission-mode", "plan"}, expectedArguments: []string{"--verbose", "--permission-mode", "acceptEdits"}},
 		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expectedArguments: []string{"--permission-mode", "auto"}},
 		{name: "Success: approve everything bypasses permissions", level: agentprogram.PermissionLevelApproveEverything, expectedArguments: []string{"--permission-mode", "bypassPermissions"}},
 		{

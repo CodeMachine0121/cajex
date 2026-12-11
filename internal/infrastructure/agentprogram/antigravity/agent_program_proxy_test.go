@@ -75,7 +75,8 @@ func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
 		expected []string
 	}{
 		{name: "Success: ask every time is the default agent mode", level: agentprogram.PermissionLevelAskEveryTime, expected: []string{"--settings", `{"agentMode":"default"}`}},
-		{name: "Success: approve edits accepts edits", level: agentprogram.PermissionLevelApproveEdits, expected: []string{"--mode", "accept-edits"}},
+		{name: "Success: approve edits accepts edits; a mode the options name gives way", level: agentprogram.PermissionLevelApproveEdits,
+			options: []string{"--mode", "plan"}, expected: []string{"--mode", "accept-edits"}},
 		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expected: []string{"--mode", "auto"}},
 		{name: "Success: approve everything skips permissions", level: agentprogram.PermissionLevelApproveEverything, expected: []string{"--dangerously-skip-permissions"}},
 		{name: "Success: a chosen model replaces the options' one; the task is the interactive prompt", level: agentprogram.PermissionLevelAuto,
