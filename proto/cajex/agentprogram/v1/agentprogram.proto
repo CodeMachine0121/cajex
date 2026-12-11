@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package cajex.agentprogram.v1;
+
+// AgentProgramService tells the Developer which Agent Programs exist and which are installed. Developer only.
+service AgentProgramService {
+  rpc ListAgentPrograms(ListAgentProgramsRequest) returns (ListAgentProgramsResponse);
+}
+
+message ListAgentProgramsRequest {}
+
+message ListAgentProgramsResponse {
+  // The five supported Agent Programs, in the order a picker shows them.
+  repeated AgentProgram programs = 1;
+  // The Highest Permission Level a spawner may give a Sub-agent.
+  string highest_permission_level = 2;
+}
+
+message AgentProgram {
+  // claude-code, codex, opencode, junie or antigravity.
+  string id = 1;
+  // Claude Code, Codex, OpenCode, Junie or Antigravity.
+  string display_name = 2;
+  // Whether the Daemon found the program when it started.
+  bool installed = 3;
+  // The Permission Levels the program offers, lowest first.
+  repeated string offered_levels = 4;
+  // False for a program that cannot receive Turn Reminders (its agents are Degraded Agents).
+  bool turn_reminder = 5;
+  // True for the Default Agent Program.
+  bool default = 6;
+}
