@@ -130,7 +130,7 @@ next agent that verifies it.
 | Daemon Stop | `DaemonService.StopDaemon` / `cajex daemon stop` | stopped · not running | The Developer asking the Daemon to stop gracefully: agents and Terminals stop, then serving, then the record store. Developer only. | Confirmed |
 | Daemon Log | `HomeDomain.LogPath()` (`<home>/daemon.log`, `daemon.log.1`) | log | The owner-only file the background Daemon writes its output to; rotated at a start when 10 MiB or larger. | Confirmed |
 | Cajex Home | `daemon.HomeDomain` (`--home` > `CAJEX_HOME` > `~/.cajex`) | — | The owner-only folder holding one Daemon's socket, lock, record store, Agent Token Secret, Launch Files and disposable change snapshots (`snapshots/`, wiped at start and removed on stop). At most one Daemon runs per Cajex Home. | Confirmed |
-| Health Check | `HealthService.Check` | — | A client asking whether the Daemon is alive; the answer is `serving` plus the Daemon's version. Open to every Caller. | Confirmed |
+| Health Check | `HealthService.Check` | — | A client asking whether the Daemon is alive; the answer is `serving` plus the Daemon's version and process id (Daemon Start uses it to tell its own Daemon from one started at the same time). Open to every Caller. | Confirmed |
 
 ### Terminal UI
 
