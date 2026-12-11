@@ -34,7 +34,7 @@ stopped at their own folder-trust question with no agent tools.
 
 `--spawn-program`, `--spawn-args`, `--spawn-models`, `--claude-folder-trust` and their environment variables are
 removed. Use `--default-program`, `--program-path <program>=<place>`, `--program-args <program>=<options>`,
-`--program-models <program>=<m1,m2>`, `--highest-permission-level`, `--folder-trust` (README "Agent Programs").
+`--program-models <program>=<m1,m2>`, `--highest-permission-level`, `--folder-trust` ([docs/agent-programs.md](../../docs/agent-programs.md)).
 With no settings, Claude Code behaves as before.
 
 ## Testing

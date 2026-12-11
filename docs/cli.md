@@ -1,0 +1,155 @@
+# Command reference
+
+Every sub-command accepts `--home <folder>` to use a Cajex home other than `$CAJEX_HOME` / `~/.cajex`.
+Run `cajex` with no arguments (or `cajex <command>` with no action) for the full usage.
+
+| Command | What it does |
+|---|---|
+| `cajex daemon start\|stop` | Start the daemon in the background, or stop it gracefully |
+| `cajex tui` | Open the terminal UI (starts the daemon when none is running) |
+| `cajex project add\|list\|repos\|open\|close\|remove` | Manage registered projects and see their repositories |
+| `cajex worktree create\|list\|remove\|merge\|diff\|changes\|viewed` | Manage git worktrees and review their changes |
+| `cajex agent start\|list\|stop\|logs` | Manage agents |
+| `cajex attach <agent>` | Attach your terminal to an agent |
+| `cajex freeze` / `cajex thaw` | Kill switch: pause or resume agents |
+| `cajex messages` | List a project's agent messages |
+| `cajex mcp` | The stdio MCP bridge an agent launches |
+| `cajex inbox` / `cajex orchestrator` | Act as an agent from a shell |
+| `cajex version` | Print the version |
+
+Wherever a command takes a `<project>`, it is the project's id or its name; an unknown project is refused with
+"project not found".
+
+## A full walk through the command line
+
+```bash
+# 1. Start the daemon in the background (cajex tui also starts it when none is running).
+cajex daemon start            # takes --home, --default-program, --program-path, --program-models, --project-concurrency, ...; logs to ~/.cajex/daemon.log
+
+# 2. Register a folder as a project: a repository, or a folder holding several repositories.
+cajex project add ~/code/shop --name shop
+cajex project list
+cajex project repos shop
+
+# 3. Cut a worktree for an agent to work in (kept under ~/.cajex/worktrees/shop/<branch>).
+cajex worktree create ~/code/shop feature-login --branch feature/login
+cajex worktree list ~/code/shop
+
+# 4. Start an agent in it; after -- comes the Agent Program (claude-code, codex, opencode, junie, antigravity, a usual
+#    name such as agy, or the program's exact place) and its extra options. Nothing after -- is the default program.
+cajex agent start --project shop --dir <worktree-path> --name login --permission-level approve_edits -- codex
+cajex agent list --project shop
+cajex agent logs <agent-id>
+
+# 5. Watch and drive everything from the terminal UI ...
+cajex tui
+# ... or attach your terminal to one agent (detach with ctrl+]).
+cajex attach <agent-id>
+
+# 6. Review and merge the agent's work.
+cajex worktree diff <worktree-id>
+cajex worktree merge <worktree-id> --remove
+
+# 7. Stop the daemon when you are done (agents and terminals stop first).
+cajex daemon stop
+```
+
+## daemon
+
+```text
+cajex daemon <start|stop> [flags]
+  start  start the Cajex daemon in the background
+  stop   stop the running Cajex daemon (agents and terminals stop first)
+```
+
+`cajex daemon start` settings (each also read from its environment variable):
+
+| Flag | Environment | Default |
+|---|---|---|
+| `--home <folder>` | `CAJEX_HOME` | `~/.cajex` |
+| `--database <file>` | `CAJEX_DATABASE` | `<home>/cajex.db` |
+| `--worktree-home <folder>` (worktrees sorted by project, repository and branch) | `CAJEX_WORKTREE_HOME` | `<home>/worktrees` |
+| `--max-spawn-depth <n>` (0 for no limit) | `CAJEX_MAX_SPAWN_DEPTH` | `2` |
+| `--project-concurrency <n>` live agents per project (0 for no limit) | `CAJEX_PROJECT_CONCURRENCY` | `6` |
+| `--message-rate <n>` agent messages per project per minute (0 for no limit) | `CAJEX_MESSAGE_RATE` | `20` |
+| `--worktree-gc-interval <duration>` (0 turns it off) | `CAJEX_WORKTREE_GC_INTERVAL` | `10m` |
+| `--background-jobs on\|off` | `CAJEX_BACKGROUND_JOBS` | `on` |
+
+The Agent Program settings (`--default-program`, `--program-path`, `--program-args`, `--program-models`,
+`--highest-permission-level`, `--folder-trust`) are in [agent-programs.md](agent-programs.md). The daemon logs to
+`daemon.log` in the Cajex home.
+
+## project
+
+```text
+cajex project <action> [--home <dir>]
+  add <folder> [--name <name>]   register <folder>, any folder, as a project
+  list                           list projects
+  repos <project>                list the project's repositories (place, folder)
+  open <project>                 open a project (identifier or name)
+  close <project>                close a project (its agents keep running)
+  remove <project>               unregister a closed project
+```
+
+## worktree
+
+```text
+cajex worktree <action> [flags]
+  create <folder> <owner-name> [--branch <branch>] [--base <branch>]
+                                 cut a worktree of the repository holding <folder> (inside a project):
+                                 --branch starts or takes over that branch
+  list <repository>              list the repository's worktrees
+  remove <worktree-id> [--force] remove a worktree
+  merge <worktree-id> [--message <text>] [--remove]
+                                 merge a worktree into its base branch as one change
+  diff <worktree-id>             summarise what a worktree changed
+  changes <project> <worktree-id> [--scope all|committed|uncommitted] [--ignore-whitespace]
+          [--file <path> [--large] [--lines FROM-TO]]
+                                 list what a worktree changed, or read one file's changes
+  viewed <project> <worktree-id> <path> [--unmark]
+                                 mark a changed file viewed, or withdraw the mark
+```
+
+## agent
+
+```text
+cajex agent <command>
+  start --project <project> --dir <path> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+        <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
+        (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
+        approve_everything
+  list  [--project <project>] [--home <dir>]
+  stop  [--home <dir>] <id>
+  logs  [--home <dir>] <id>
+```
+
+`cajex attach <agent-id> [--home <dir>]` attaches your terminal to an agent; detach with `ctrl+]`.
+
+## freeze, thaw and messages
+
+```text
+cajex freeze (--project <project> | --all) [--home <dir>]
+cajex thaw (--project <project> | --all) [--home <dir>]
+cajex messages <project> [--limit <n>] [--home <dir>]
+cajex messages <project> --clear-warning [--home <dir>]
+```
+
+`freeze` pauses every agent of a project (or of all projects) with everything they started; `thaw` resumes them.
+`messages` lists the messages and result reports agents of a project sent each other, oldest first, or clears the
+project's rate-limit warning.
+
+## Acting as an agent
+
+```text
+cajex inbox                       show the calling agent's unread messages
+cajex orchestrator spawn --name <name> --role <role> --task <task>
+        [--workspace new_worktree|shared_worktree|project_folder]
+        [--base <branch>] [--share-with <agent-id>] [--program <program>]
+        [--model <model>] [--permission-level <level>]
+cajex orchestrator list           list the agents of your project
+cajex orchestrator send <agent-id> <body>
+cajex orchestrator report <summary>
+cajex mcp                         the stdio MCP bridge an agent launches
+```
+
+These act as the agent holding `$CAJEX_AGENT_TOKEN`.

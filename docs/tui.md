@@ -1,0 +1,55 @@
+# TUI key bindings
+
+Open the terminal UI with `cajex tui` (it starts the daemon when none is running). It has three pages: Agents,
+Terminals and Review.
+
+The bottom line always shows the keys that work where you are; press `?` for the full list of the current page.
+On a Mac the page keys read `opt+1-3`.
+
+**Everywhere**
+
+| Key | Action |
+|---|---|
+| `alt+1` / `alt+2` / `alt+3` | Agents / Terminals / Review page |
+| `ctrl+k` | Command palette |
+| `ctrl+p` | Switch or add a project |
+| `?` | Show keys |
+| `q`, `ctrl+c` | Quit |
+| `ctrl+g` | While typing into an agent: back to Cajex |
+| drag / `shift+drag` | Select and copy text (shift selects over a program that uses the mouse) |
+
+**Agents page**
+
+| Key | Action |
+|---|---|
+| `s` | Start an agent |
+| `enter` | Type into the selected agent |
+| `z` | Zoom / restore |
+| `x` | Stop the agent |
+| `d` | Review its changes |
+| `f` / `F` | Freeze the project / freeze all projects |
+| `v` | Messages |
+| `c` | Clear a rate-limit warning |
+| `tab`, `←↑↓→` | Move between the strip and the tiles |
+
+**Terminals page**
+
+| Key | Action |
+|---|---|
+| `ctrl+t` | New terminal |
+| `ctrl+w` | Close terminal |
+| `ctrl+←` / `ctrl+→` (or `alt+←` / `alt+→`, macOS Terminal's `option+←` / `option+→`) | Switch tab |
+
+**Review page**
+
+| Key | Action |
+|---|---|
+| `w` | Pick a worktree |
+| `j` / `k`, `g` / `G`, `ctrl+d` / `ctrl+u` | Scroll, top / bottom, half page |
+| `n` / `N`, `]` / `[` | Next / previous change, next / previous file |
+| `v` | Mark the file viewed |
+| `s` | Split / unified |
+| `a` / `c` / `u` | Scope: all / committed / uncommitted |
+| `i` | Ignore whitespace |
+| `/` | Search |
+| `tab` | Files ⇄ diff |
