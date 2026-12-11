@@ -4,13 +4,14 @@ What has shipped, what was decided along the way, and what is scheduled next. Pl
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
 **Status (2026-12-11):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
-**v1.0.0 released (2026-12-11).**
+**v1.0.1 released (2026-12-11).**
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on macOS and Linux.
 
 ## Releases
 
 | Version | Date | Commit | Notes |
 |---|---|---|---|
+| [v1.0.1](https://github.com/CodeMachine0121/cajex/releases/tag/v1.0.1) | 2026-12-11 | `f08ac6d` (after #36) | Patch release: IME cursor positioning for terminals that hide their hardware cursor (Junie) while keeping DECTCEM hidden, and preserving the Program Picker's preferred permission level (`auto`) when moving past OpenCode/Junie to Antigravity |
 | [v1.0.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.0.0) | 2026-12-11 | `eca4c4b` (after #34) | First release: five Agent Programs, projects and worktrees, agent teams, TUI, guardrails and kill switch, background daemon. `go install github.com/CodeMachine0121/cajex/cmd/cajex@v1.0.0` checked from a clean GOPATH; `cajex version` prints `cajex v1.0.0`. Breaking for pre-release builds: the `--spawn-*` and `--claude-folder-trust` flags are replaced (see [agent-programs.md](agent-programs.md)) |
 
 ## Shipped
@@ -66,6 +67,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Five Agent Programs — Claude Code, Codex, OpenCode, Junie, Antigravity — are full team members: each gets the agent tools, folder trust where it asks and, for Claude Code, Codex and Antigravity, Turn Reminders (OpenCode and Junie join degraded, marked `no turn reminder`). A spawner chooses its Sub-agent's program, model (per-program Allowed Models) and Permission Level (never above the Highest Permission Level nor its own); the Developer picks a Root Agent's program and level in a TUI picker of installed programs. Only supported programs run as agents; earlier agents on other programs stay as history (`.sdd/2026-12-11-multi-agent-program/`). **Breaking:** `--spawn-program`, `--spawn-args`, `--spawn-models`, `--claude-folder-trust` and their variables are replaced by `--default-program`, `--program-path`, `--program-args`, `--program-models`, `--highest-permission-level`, `--folder-trust` | [#32](https://github.com/CodeMachine0121/cajex/pull/32) |
 | `cajex agent list` takes a project id or name and refuses an unknown project as "project not found"; the README rewritten for users, details moved into `docs/` | [#33](https://github.com/CodeMachine0121/cajex/pull/33) |
 | `cajex version` reports the module version of a `go install …@<version>` binary (v1.0.0), a pseudo-version for a build from a clone, `dev` without build information; a version stamped with `-ldflags "-X main.version=…"` still wins. Proto comments brought in line with #31–#33 | [#34](https://github.com/CodeMachine0121/cajex/pull/34) |
+| TUI fixes: IME cursor positioning for hidden-cursor terminals (Junie) without double cursor; Program Picker keeps preferred permission level (`auto`) across programs without `auto` | [#36](https://github.com/CodeMachine0121/cajex/pull/36) |
 
 ## Try it
 
