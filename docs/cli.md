@@ -15,7 +15,7 @@ Run `cajex` with no arguments (or `cajex <command>` with no action) for the full
 | `cajex messages` | List a project's agent messages |
 | `cajex mcp` | The stdio MCP bridge an agent launches |
 | `cajex inbox` / `cajex orchestrator` | Act as an agent from a shell |
-| `cajex version` | Print the version |
+| `cajex version` | Print the version: the release installed with `go install …@<version>`, a pseudo-version for a build from a clone, else `dev` |
 
 Wherever a command takes a `<project>`, it is the project's id or its name; an unknown project is refused with
 "project not found".

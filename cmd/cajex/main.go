@@ -8,9 +8,6 @@ import (
 	"os/user"
 )
 
-// version is the program version, overridable with -ldflags "-X main.version=...".
-var version = "dev"
-
 const usage = `usage: cajex <command>
 
 commands:

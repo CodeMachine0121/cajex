@@ -252,8 +252,9 @@ Rules:
   `2` usage error (no / unknown sub-command, bad flags).
 - **Messages (stderr, one line):** `cajex tui: not implemented yet` (likewise `attach`, `mcp`);
   `cajex daemon: a cajex daemon is already running (home <dir>)`. Usage text lists `daemon`, `tui`, `attach`, `mcp`, `version`.
-- **`cajex version`** prints `cajex <version>` to stdout; `version` is `var version = "dev"` in `main`, overridable with
-  `-ldflags "-X main.version=..."`. Health returns the same string.
+- **`cajex version`** prints `cajex <version>` to stdout; `version` is stamped with `-ldflags "-X main.version=..."`;
+  unstamped, it is the module version Go recorded in the binary, else `dev` (see `cmd/cajex/version.go`,
+  `docs/development.md`). Health returns the same string.
 - **Ready line:** after listening, the daemon logs `cajex daemon listening on <socket>` (slog → stderr).
 - **Home:** `--home` > `CAJEX_HOME` > `$HOME/.cajex` (via `os.UserHomeDir`). `os.MkdirAll(home, 0700)` then `chmod 0700`.
 - **Startup order:** home → `uds.Listen` (lock first) → `sqlite.Open` → `registerFeatures` → serve. Any failure after

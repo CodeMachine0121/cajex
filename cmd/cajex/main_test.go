@@ -37,7 +37,7 @@ func TestRun(t *testing.T) {
 		{name: "thaw without a target shows its usage", args: []string{"thaw"}, expectedCode: 2, expectedStderr: []string{"usage: cajex freeze"}},
 		{name: "messages without a project shows its usage", args: []string{"messages"}, expectedCode: 2, expectedStderr: []string{"usage: cajex messages"}},
 		{name: "the command list names the guardrail commands", args: nil, expectedCode: 2, expectedStderr: []string{"freeze    freeze agents (kill switch)", "thaw      resume frozen agents", "messages  list a project's agent messages"}},
-		{name: "version prints the program version", args: []string{"version"}, expectedCode: 0, expectedStdout: "cajex dev\n"},
+		{name: "version prints the program version", args: []string{"version"}, expectedCode: 0, expectedStdout: "cajex " + version + "\n"},
 		{name: "daemon without an action shows its usage", args: []string{"daemon"}, expectedCode: 2, expectedStderr: []string{"usage: cajex daemon <start|stop> [flags]", "start", "stop"}},
 		{name: "the old foreground daemon form shows the daemon usage", args: []string{"daemon", "--home", "/nowhere"}, expectedCode: 2, expectedStderr: []string{"usage: cajex daemon <start|stop> [flags]"}},
 		{name: "daemon start with a bad setting is a usage error naming it", args: []string{"daemon", "start", "--home", "/nowhere", "--project-concurrency=-1"}, expectedCode: 2, expectedStderr: []string{`cajex daemon: invalid project concurrency "-1"`}},

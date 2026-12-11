@@ -22,8 +22,8 @@ You need:
   `junie` or `agy`.
 
 ```bash
-go install github.com/CodeMachine0121/cajex/cmd/cajex@latest
-cajex version
+go install github.com/CodeMachine0121/cajex/cmd/cajex@latest   # or pin a release: …/cmd/cajex@v1.0.0
+cajex version                                                  # prints the installed release, e.g. "cajex v1.0.0"
 ```
 
 `go install` puts `cajex` in `$(go env GOBIN)`, or `$(go env GOPATH)/bin` when `GOBIN` is not set. That folder must be on

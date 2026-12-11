@@ -17,6 +17,15 @@ request and every push to `main`.
 
 Protobuf code in `gen/` is generated with [buf](https://buf.build) from `proto/` (`go generate ./...`).
 
+## Versions
+
+`cajex version` (and the daemon's Health Check) reports, in order: a version stamped at build time with
+`go build -ldflags "-X main.version=v1.2.3"`; else the module version Go records in the binary — the tag for
+`go install github.com/CodeMachine0121/cajex/cmd/cajex@v1.2.3`, a pseudo-version such as
+`v1.2.4-0.20261211080000-0123456789ab+dirty` for a build from a clone; else `dev-<commit>` (`-dirty` with uncommitted
+changes); else `dev`. A release is an annotated `vX.Y.Z` tag on `main` plus a GitHub release; Go module tags are
+lowercase.
+
 ## Contributing
 
 Features are built with a spec-driven agent workflow: requirements, Gherkin acceptance criteria and architecture
