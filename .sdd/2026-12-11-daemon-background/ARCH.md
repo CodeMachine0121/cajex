@@ -25,7 +25,7 @@
 | `internal/daemon` | **Modify** | Gains the Daemon Stop service (use case + delivery) and the Daemon Control use case the clients run; `HomeDomain` gains `LogPath()` and `RotatedLogPath()`. |
 | `internal/infrastructure/daemonclient` | **Add file** | `DaemonControlProxy`: Health Check and StopDaemon over a socket path. |
 | `internal/infrastructure/process` | **Add file** | `DetachedProcessProxy`: start a detached child, rotate/open the log, probe a process id. |
-| `cmd/cajex/daemon.go` | **Modify** | `cajex daemon start|stop|serve` dispatch; settings parsing shared by `start` (validate only) and `serve` (run); `serve` is today's `runDaemon` plus the stop request; registers `daemon.Register`. |
+| `cmd/cajex/daemon.go`, `cmd/cajex/daemon_control.go` | **Modify / Add** | `cajex daemon start|stop|serve` dispatch (in `daemon_control.go`); settings parsing shared by `start` (validate only) and `serve` (run); `serve` is today's `runDaemon` plus the stop request; registers `daemon.Register`. |
 | `cmd/cajex/daemon_supervisor.go` (+ test) | **Delete** | The detached Daemon leads its own session; the Supervisor, its link pipe and `CAJEX_DAEMON_SUPERVISED` go. |
 | `cmd/cajex/tui.go` | **Modify** | Ensure a Daemon runs (via `DaemonControlUseCase.Start`) before the UI opens. |
 | `cmd/cajex/main.go` | **Modify** | Usage line for `daemon`: "start or stop the Cajex daemon". |
@@ -41,7 +41,7 @@
 | `daemon.Handler` + `daemon.Register(mux, Deps{StopRequester, ProcessID})` | Delivery (`daemon/delivery.go`) | Connect-RPC `StopDaemon` | `DaemonStopUseCase` | US-02 |
 | `daemon.IDaemonControlProxy` | Interface | `Check(ctx, socketPath) error` (nil = answered), `StopDaemon(ctx, socketPath) (processID int, err error)`; unreachable → `ErrDaemonUnreachable`; Caller Guard refusal → `ErrDeveloperOnly`-like domain error carrying the server's message (`domainerror.PermissionDenied`) | `daemonclient.DaemonControlProxy` | US-01..03 |
 | `daemon.IDetachedProcessProxy` | Interface | `Start(DetachedLaunchVo) (IDetachedProcess, error)`; `Alive(processID int) bool` | `process.DetachedProcessProxy` | US-01, US-02 |
-| `daemon.IDetachedProcess` | Interface | `ProcessID() int`; `Exited() <-chan int` (exit code, closed once reaped); `NewOutput() string` (log text written since this start); `Terminate()`; `Kill()`; `Detach()` (keep reaping in the background so a stopped Daemon never lingers as a zombie of a long-lived starter such as the TUI) | — | US-01, US-03 |
+| `daemon.IDetachedProcess` | Interface | `ProcessID() int`; `Exited() <-chan int` (exit code, closed once reaped); `NewOutput() string` (log text written since this start); `Terminate()`; `Kill()`. The proxy reaps every started program in a background goroutine from `Start` on, so a stopped Daemon never lingers as a zombie of a long-lived starter such as the TUI (no separate `Detach()`) | — | US-01, US-03 |
 | `daemon.DetachedLaunchVo` | VO | Program path, arguments, environment, log path, rotated log path, rotate-at size (10 MiB) | — | US-01 |
 | `daemon.ControlTimingVo` | VO | Start limit 15 s, stop limit 30 s, kill grace 5 s, poll interval 50 ms (tests pass short ones) | — | §4 |
 | `daemon.DaemonControlUseCase` | UseCase (`daemon/control_usecase.go`) | `Start(ctx, StartDaemonDto{Home HomeDomain, ProgramPath, Arguments, Environment}) (DaemonStartDto{Status: Started/AlreadyRunning, ProcessID, LogPath}, error)`; `Stop(ctx, HomeDomain) (DaemonStopResultDto{Status: Stopped/NotRunning, ProcessID}, error)`. Errors: `ErrDaemonExitedEarly` (wraps exit code + new log output), `ErrDaemonStartTimedOut`, `ErrDaemonStopTimedOut`, permission refusal passed through | both proxies, `ControlTimingVo` | US-01..03 |
@@ -55,7 +55,7 @@
 2. Resolve the home; create it `0700` (as `serve` does) so the log can be opened.
 3. `DaemonControlUseCase.Start` with `ProgramPath` = resolved `os.Executable()`, `Arguments` = `["daemon","serve", <the original flags>...]`, `Environment` = `os.Environ()`:
    1. `Check` answers → `AlreadyRunning` (no spawn).
-   2. `Start` the detached child, then poll `Check` every interval until it answers (→ `Detach()`, `Started`), the child exits (→ `ErrDaemonExitedEarly` with `NewOutput()`), or the start limit passes (→ `Terminate()`, after the kill grace `Kill()`, → `ErrDaemonStartTimedOut`).
+   2. `Start` the detached child, then poll `Check` every interval until it answers (→ `Started`), the child exits (→ `ErrDaemonExitedEarly` with `NewOutput()`), or the start limit passes (→ `Terminate()`, after the kill grace `Kill()`, → `ErrDaemonStartTimedOut`).
 4. Print per §5 and exit 0 / 1.
 
 **`cajex daemon stop [--home]`** → `DaemonControlUseCase.Stop`: `StopDaemon` unreachable → `NotRunning`; refused → exit 1 with the server's message; else poll `Alive(processID)` until false (→ `Stopped`) or the stop limit (→ `ErrDaemonStopTimedOut`).
