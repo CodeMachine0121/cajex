@@ -61,7 +61,7 @@ func TestRunFreeze_AgainstADaemon(t *testing.T) {
 	folder := t.TempDir()
 	projectID := openProject(t, home, "shop")
 	openProject(t, home, "blog")
-	code, _, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--dir", folder, "--name", "napper", "--", "sleep", "30")
+	code, _, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--dir", folder, "--name", "napper", "--", "claude", "sleep", "30")
 	require.Equal(t, 0, code, stderr)
 
 	t.Run("freezing a project reports how many agents were frozen and the list shows them", func(t *testing.T) {
@@ -73,7 +73,7 @@ func TestRunFreeze_AgainstADaemon(t *testing.T) {
 		assert.Contains(t, listed, "frozen")
 	})
 	t.Run("a frozen project accepts no new agent", func(t *testing.T) {
-		code, _, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--dir", folder, "--", "sleep", "30")
+		code, _, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--dir", folder, "--", "claude", "sleep", "30")
 
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr, "project is frozen")

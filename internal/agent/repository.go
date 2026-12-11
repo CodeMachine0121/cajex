@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
@@ -72,4 +73,11 @@ type IAgentLaunchPreparer interface {
 	Prepare(ctx context.Context, dto LaunchDto) (LaunchAdditionsDto, error)
 	// Release removes whatever Prepare made for the agent once it has ended.
 	Release(ctx context.Context, agentID string) error
+}
+
+// IAgentProgramChooser checks the Agent Program, model and Permission Level an agent is started with.
+type IAgentProgramChooser interface {
+	// Choose returns agentprogram's refusals (unsupported, not installed, model not allowed, level too high or not
+	// offered).
+	Choose(dto agentprogram.ProgramChoiceDto) (agentprogram.ProgramLaunchVo, error)
 }

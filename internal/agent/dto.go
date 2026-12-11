@@ -1,23 +1,34 @@
 package agent
 
-import "time"
+import (
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+)
 
 // StartAgentDto is what a client asks for when starting an agent.
 type StartAgentDto struct {
 	ProjectID        string
 	Name             string
 	WorkingDirectory string
-	Command          string
-	Arguments        []string
-	Environment      map[string]string
+	// Command names the Agent Program of a Root Agent: an id, a usual name or an exact place; empty is the default.
+	Command string
+	// Arguments are a Root Agent's own extra options, after the Developer's options for its program.
+	Arguments []string
+	// PermissionLevel is a Root Agent's chosen level; empty is auto.
+	PermissionLevel string
+	Environment     map[string]string
 	// Size is nil when the client did not choose one.
 	Size *TerminalSizeVo
 	// ParentAgentID, SpawnDepth and Role are set only by the orchestrator; a root agent leaves them empty.
 	ParentAgentID string
 	SpawnDepth    int
 	Role          string
-	// Model is set only by the orchestrator: the model the spawning agent chose, already in Arguments; recorded only.
-	Model string
+	// Launch is set only by the orchestrator, which has already checked the spawner's choice; nil makes a Root Agent
+	// whose Command and PermissionLevel are checked here.
+	Launch *agentprogram.ProgramLaunchVo
+	// Task is set only by the orchestrator: the Sub-agent's first message, which its program receives in its own form.
+	Task string
 	// QueueWhenFull is set only by the orchestrator: a full project makes the agent wait instead of refusing it.
 	QueueWhenFull bool
 }
@@ -54,6 +65,13 @@ type AgentDto struct {
 	QueuePosition int
 	// Model is the model the spawning agent chose; empty when it chose none.
 	Model string
+	// Program is the Agent Program's id, or for an agent with an unsupported program the name of its command.
+	Program         agentprogram.AgentProgramKind
+	PermissionLevel agentprogram.PermissionLevel
+	// TurnReminder is false for a Degraded Agent and for an agent with an unsupported program.
+	TurnReminder bool
+	// UnsupportedProgram marks an agent recorded before this change that ran no supported Agent Program.
+	UnsupportedProgram bool
 }
 
 // ProcessSpecDto is what the process proxy needs to start a program.
@@ -71,15 +89,23 @@ type LaunchDto struct {
 	AgentID    string
 	ProjectID  string
 	SpawnDepth int
-	Command    string
+	Program    agentprogram.AgentProgramKind
+	// Model and PermissionLevel are what the agent runs with; Model is empty when none was chosen.
+	Model           string
+	PermissionLevel agentprogram.PermissionLevel
+	// Task is a Sub-agent's first message; empty for a Root Agent.
+	Task string
+	// Arguments are the agent's own options: the Developer's options for its program, then a Root Agent's own.
+	Arguments []string
 	// WorkingDirectory is the folder the agent starts in.
 	WorkingDirectory string
 	// Environment is the agent's own extra settings, which its program sees on top of the Daemon's environment.
 	Environment map[string]string
 }
 
-// LaunchAdditionsDto is what the launch preparer adds to a start: settings overlaid on the agent's environment and
-// arguments placed before the agent's own. Additions are never stored with the agent.
+// LaunchAdditionsDto is what the launch preparer makes of a start: settings overlaid on the agent's environment and
+// the program's whole argument list (the agent's own options in its program's frame: launch files, model, level,
+// task). Additions are never stored with the agent.
 type LaunchAdditionsDto struct {
 	Environment map[string]string
 	Arguments   []string

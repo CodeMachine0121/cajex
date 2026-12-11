@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
 )
 
@@ -34,8 +35,6 @@ const (
 	// EnvironmentToken is the setting that carries an agent's Agent Token. Every agent receives it; every other program
 	// the Daemon starts (a Terminal's shell) has it cleared, so it can never act as an agent.
 	EnvironmentToken = "CAJEX_AGENT_TOKEN" // #nosec G101 -- the name of an environment variable, not a credential
-	// DefaultCommand is the program an agent runs when none is named.
-	DefaultCommand = "claude"
 	// ScrollbackCapacity is how many bytes of recent output each agent keeps.
 	ScrollbackCapacity = 2 << 20
 	// KeptEndedOutputCount is how many of the most recently ended agents keep their output for a later watch.
@@ -104,20 +103,23 @@ type AgentDomain struct {
 	spawnDepth       int
 	role             string
 	model            string
+	program          agentprogram.AgentProgramKind
+	// unsupportedProgram marks an agent recorded before Agent Programs were known that ran none of them.
+	unsupportedProgram bool
+	permissionLevel    agentprogram.PermissionLevel
+	task               string
 }
 
-// NewAgentDomain validates the request, fills in the defaults and gives the agent a new identity; it starts as starting.
-func NewAgentDomain(dto StartAgentDto, now time.Time) (*AgentDomain, error) {
+// NewAgentDomain validates the request, takes the checked launch (program, options, model, level), fills in the
+// defaults and gives the agent a new identity; it starts as starting. The agent runs the launch's program with the
+// Developer's options for it, then its own arguments.
+func NewAgentDomain(dto StartAgentDto, launch agentprogram.ProgramLaunchVo, now time.Time) (*AgentDomain, error) {
 	if dto.ProjectID == "" {
 		return nil, ErrProjectRequired
 	}
-	command := dto.Command
-	if command == "" {
-		command = DefaultCommand
-	}
 	name := dto.Name
 	if name == "" {
-		name = filepath.Base(command)
+		name = filepath.Base(launch.Executable)
 	}
 	size := DefaultTerminalSize
 	if dto.Size != nil {
@@ -132,8 +134,8 @@ func NewAgentDomain(dto StartAgentDto, now time.Time) (*AgentDomain, error) {
 		projectID:        dto.ProjectID,
 		name:             name,
 		workingDirectory: dto.WorkingDirectory,
-		command:          command,
-		arguments:        dto.Arguments,
+		command:          launch.Executable,
+		arguments:        append(slices.Clone(launch.Options), dto.Arguments...),
 		environment:      dto.Environment,
 		size:             size,
 		status:           AgentStatusStarting,
@@ -141,7 +143,10 @@ func NewAgentDomain(dto StartAgentDto, now time.Time) (*AgentDomain, error) {
 		parentAgentID:    dto.ParentAgentID,
 		spawnDepth:       dto.SpawnDepth,
 		role:             dto.Role,
-		model:            dto.Model,
+		model:            launch.Model,
+		program:          launch.Kind,
+		permissionLevel:  launch.PermissionLevel,
+		task:             dto.Task,
 	}, nil
 }
 
@@ -153,20 +158,20 @@ func (a *AgentDomain) AssignProject(projectID string) {
 // LaunchRequest is what the launch preparer needs to know about this agent.
 func (a *AgentDomain) LaunchRequest() LaunchDto {
 	return LaunchDto{
-		AgentID: a.id, ProjectID: a.projectID, SpawnDepth: a.spawnDepth, Command: a.command, WorkingDirectory: a.workingDirectory,
-		Environment: maps.Clone(a.environment),
+		AgentID: a.id, ProjectID: a.projectID, SpawnDepth: a.spawnDepth, Program: a.program, Model: a.model,
+		PermissionLevel: a.permissionLevel, Task: a.task, Arguments: slices.Clone(a.arguments), WorkingDirectory: a.workingDirectory, Environment: maps.Clone(a.environment),
 	}
 }
 
-// ProcessSpecWith is what the process proxy needs to start this agent: the additions' arguments come before the
-// agent's own, and the additions' environment wins over the agent's.
+// ProcessSpecWith is what the process proxy needs to start this agent: its program with the additions' argument list;
+// the additions' environment wins over the agent's.
 func (a *AgentDomain) ProcessSpecWith(additions LaunchAdditionsDto) ProcessSpecDto {
 	environment := make(map[string]string, len(a.environment)+len(additions.Environment))
 	maps.Copy(environment, a.environment)
 	maps.Copy(environment, additions.Environment)
 	return ProcessSpecDto{
 		Command:          a.command,
-		Arguments:        append(slices.Clone(additions.Arguments), a.arguments...),
+		Arguments:        additions.Arguments,
 		WorkingDirectory: a.workingDirectory,
 		Environment:      environment,
 		Size:             a.size,
@@ -274,26 +279,42 @@ func (a *AgentDomain) ToEntity() Agent {
 		SpawnDepth:       a.spawnDepth,
 		Role:             a.role,
 		Model:            a.model,
+		Program:          a.recordedProgram(),
+		PermissionLevel:  string(a.permissionLevel),
+		Task:             a.task,
 	}
 }
 
 // ToDto turns the agent into the shape clients see.
 func (a *AgentDomain) ToDto() AgentDto {
 	return AgentDto{
-		ID:               a.id,
-		ProjectID:        a.projectID,
-		Name:             a.name,
-		WorkingDirectory: a.workingDirectory,
-		Command:          a.command,
-		Arguments:        a.arguments,
-		Status:           a.status,
-		ExitCode:         a.exitCode,
-		ExitReason:       a.exitReason,
-		CreatedAt:        a.createdAt,
-		ExitedAt:         a.exitedAt,
-		ParentAgentID:    a.parentAgentID,
-		SpawnDepth:       a.spawnDepth,
-		Role:             a.role,
-		Model:            a.model,
+		ID:                 a.id,
+		ProjectID:          a.projectID,
+		Name:               a.name,
+		WorkingDirectory:   a.workingDirectory,
+		Command:            a.command,
+		Arguments:          a.arguments,
+		Status:             a.status,
+		ExitCode:           a.exitCode,
+		ExitReason:         a.exitReason,
+		CreatedAt:          a.createdAt,
+		ExitedAt:           a.exitedAt,
+		ParentAgentID:      a.parentAgentID,
+		SpawnDepth:         a.spawnDepth,
+		Role:               a.role,
+		Model:              a.model,
+		Program:            a.program,
+		PermissionLevel:    a.permissionLevel,
+		TurnReminder:       !a.unsupportedProgram && a.program.Capabilities().TurnReminder,
+		UnsupportedProgram: a.unsupportedProgram,
 	}
+}
+
+// recordedProgram is the program id kept in the record; an unsupported program keeps none, so it is recognised from
+// the command again.
+func (a *AgentDomain) recordedProgram() string {
+	if a.unsupportedProgram {
+		return ""
+	}
+	return string(a.program)
 }

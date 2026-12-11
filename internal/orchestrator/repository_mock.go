@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -168,13 +169,26 @@ func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
 	return m.Called(projectID).Bool(0)
 }
 
-// MockFolderTrustProxy is a testify mock of IFolderTrustProxy.
-type MockFolderTrustProxy struct {
+// MockAgentProgramProxy is a testify mock of IAgentProgramProxy.
+type MockAgentProgramProxy struct {
 	mock.Mock
 }
 
-func (m *MockFolderTrustProxy) Trust(folder string, environment map[string]string) error {
-	return m.Called(folder, environment).Error(0)
+func (m *MockAgentProgramProxy) Prepare(ctx context.Context, dto ProgramLaunchDto) (ProgramLaunchAdditionsDto, error) {
+	args := m.Called(ctx, dto)
+	additions, _ := args.Get(0).(ProgramLaunchAdditionsDto)
+	return additions, args.Error(1)
+}
+
+// MockAgentProgramChooser is a testify mock of IAgentProgramChooser.
+type MockAgentProgramChooser struct {
+	mock.Mock
+}
+
+func (m *MockAgentProgramChooser) Choose(dto agentprogram.ProgramChoiceDto) (agentprogram.ProgramLaunchVo, error) {
+	args := m.Called(dto)
+	launch, _ := args.Get(0).(agentprogram.ProgramLaunchVo)
+	return launch, args.Error(1)
 }
 
 func (m *MockProjectReader) RepositoryPlaces(ctx context.Context, reference string, folders []string) (map[string]string, error) {

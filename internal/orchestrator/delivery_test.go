@@ -15,6 +15,7 @@ import (
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -29,6 +30,7 @@ type deliveryFixture struct {
 	agents        *MockAgentRunner
 	messages      *MockMessageRepository
 	links         *MockAgentWorktreeRepository
+	chooser       *MockAgentProgramChooser
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -36,15 +38,16 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	key := newTestKey(t)
 	fixture := &deliveryFixture{
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter), agents: new(MockAgentRunner),
-		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
+		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
 		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
+	fixture.chooser.On("Choose", mock.Anything).Return(claudeLaunch, nil).Maybe()
 	fixture.agents.On("HasProgramEnded", mock.Anything).Return(false).Maybe()
 	mux := http.NewServeMux()
 	Register(mux, Deps{
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeProvisioner: fixture.worktrees, WorktreeChangeCounter: fixture.counter, AgentRunner: fixture.agents,
-		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, SpawnSettings: mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenModels: "opus"}),
+		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, ProgramChooser: fixture.chooser,
 		Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
 	server := httptest.NewServer(mux)
@@ -52,6 +55,11 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	fixture.client = orchestratorv1connect.NewOrchestratorServiceClient(server.Client(), server.URL)
 	fixture.messageClient = orchestratorv1connect.NewMessageServiceClient(server.Client(), server.URL)
 	return fixture
+}
+
+// claudeLaunch is what the chooser answers unless a test says otherwise: Claude Code at auto.
+var claudeLaunch = agentprogram.ProgramLaunchVo{
+	Kind: agentprogram.AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true,
 }
 
 // callerIsLive makes the token's agent a running agent, as every accepted Agent Token must belong to one.
@@ -138,13 +146,19 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 			ProjectID: "p1", ProjectName: "shop", RepositoryPath: "/repo", RepositoryPlace: ".", OwnerName: "Tester", Branch: "feature/tests", BaseBranch: "cajex/h1",
 		}).
 			Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/tester", BaseBranch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
+		launch := agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Model: "gpt-5.5", PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true}
+		fixture.chooser.ExpectedCalls = nil
+		fixture.chooser.On("Choose", agentprogram.ProgramChoiceDto{Program: "codex", Model: "gpt-5.5", PermissionLevel: "approve_edits"}).Return(launch, nil)
 		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
-			return dto.ProjectID == "p1" && dto.ParentAgentID == "h1" && dto.SpawnDepth == 2 && dto.Command == "claude" && dto.WorkingDirectory == "/repo/.worktrees/wt-2/src"
-		})).Return(agent.AgentDto{ID: "a2", Name: "Tester", Role: "tester", Status: agent.AgentStatusRunning, ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2", CreatedAt: created}, nil)
+			return dto.ProjectID == "p1" && dto.ParentAgentID == "h1" && dto.SpawnDepth == 2 && dto.Launch != nil && assert.ObjectsAreEqual(launch, *dto.Launch) &&
+				dto.Task == "write tests" && dto.WorkingDirectory == "/repo/.worktrees/wt-2/src"
+		})).Return(agent.AgentDto{ID: "a2", Name: "Tester", Role: "tester", Status: agent.AgentStatusRunning, ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2", CreatedAt: created,
+			Model: "gpt-5.5", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 
 		response, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{
 			Name: "Tester", Role: "tester", TaskPrompt: "write tests", Place: "src", Branch: "feature/tests",
+			Program: "codex", Model: "gpt-5.5", PermissionLevel: "approve_edits",
 		}))
 
 		require.NoError(t, err)
@@ -158,6 +172,10 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		assert.Equal(t, "cajex/h1", spawned.GetBaseBranch())
 		assert.Equal(t, "/repo/.worktrees/wt-2", spawned.GetWorkingDirectory())
 		assert.Equal(t, created.UnixMilli(), spawned.GetCreatedAtUnixMilli())
+		assert.Equal(t, "codex", spawned.GetProgram())
+		assert.Equal(t, "gpt-5.5", spawned.GetModel())
+		assert.Equal(t, "approve_edits", spawned.GetPermissionLevel())
+		assert.True(t, spawned.GetTurnReminder())
 	})
 	t.Run("a refusal keeps its meaning on the wire", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

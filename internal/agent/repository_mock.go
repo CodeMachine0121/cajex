@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
 
 	"github.com/stretchr/testify/mock"
@@ -121,4 +122,15 @@ func (m *MockAgentLaunchPreparer) Prepare(ctx context.Context, dto LaunchDto) (L
 
 func (m *MockAgentLaunchPreparer) Release(ctx context.Context, agentID string) error {
 	return m.Called(ctx, agentID).Error(0)
+}
+
+// MockAgentProgramChooser is a testify mock of IAgentProgramChooser.
+type MockAgentProgramChooser struct {
+	mock.Mock
+}
+
+func (m *MockAgentProgramChooser) Choose(dto agentprogram.ProgramChoiceDto) (agentprogram.ProgramLaunchVo, error) {
+	args := m.Called(dto)
+	launch, _ := args.Get(0).(agentprogram.ProgramLaunchVo)
+	return launch, args.Error(1)
 }

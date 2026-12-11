@@ -30,10 +30,16 @@ message TeamAgent {
   // The worktree the agent works in (its own or one it shares); empty for a root agent or the project folder.
   // An agent merges, removes or reviews the worktrees of its own Agent Subtree with this identifier.
   string worktree_id = 12;
-  // The model the spawning agent chose for this agent; empty when it chose none (the Daemon's spawn options apply).
+  // The model the spawning agent chose for this agent; empty when it chose none (the Developer's options apply).
   string model = 13;
   // The Repository Place (inside the Project Folder) of the repository the agent works in; empty for none.
   string repository = 14;
+  // The Agent Program's id: claude-code, codex, opencode, junie or antigravity.
+  string program = 15;
+  // ask_every_time, approve_edits, auto or approve_everything.
+  string permission_level = 16;
+  // False for a Degraded Agent: it sees messages only when it reads its Inbox.
+  bool turn_reminder = 17;
 }
 
 message SpawnAgentRequest {
@@ -48,8 +54,8 @@ message SpawnAgentRequest {
   string workspace = 5;
   // Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
   string share_with_agent_id = 6;
-  // Optional: one of the models the Developer allows (cajex daemon --spawn-models); it replaces the model the
-  // Daemon's spawn options name, for this agent only. Empty keeps the spawn options unchanged.
+  // Optional: one of the Allowed Models of the chosen Agent Program (cajex daemon --program-models); empty keeps the
+  // Developer's options for that program unchanged.
   string model = 7;
   // Only for workspace "new_worktree": a place inside the Project (absolute, or relative to the Project Folder) whose
   // repository the worktree is cut from; empty means where the caller works. A folder inside a repository starts the
@@ -59,6 +65,12 @@ message SpawnAgentRequest {
   // the base, one that exists is taken over (a remote-only one becomes a local branch following it), one in use
   // elsewhere is refused. Empty makes up a new branch under "cajex/".
   string branch = 9;
+  // Optional: the Agent Program by id (claude-code, codex, opencode, junie, antigravity); empty is the Default Agent
+  // Program. It must be installed.
+  string program = 10;
+  // Optional: ask_every_time, approve_edits, auto or approve_everything; never above the Highest Permission Level nor
+  // the caller's own. Empty is the program's highest offered level that is neither above auto nor above the caller's.
+  string permission_level = 11;
 }
 
 message SpawnAgentResponse {

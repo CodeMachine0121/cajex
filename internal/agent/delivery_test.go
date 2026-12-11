@@ -16,6 +16,7 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
@@ -24,6 +25,7 @@ type deliveryFixture struct {
 	client     agentv1connect.AgentServiceClient
 	repository *MockAgentRepository
 	proxy      *MockProcessProxy
+	chooser    *MockAgentProgramChooser
 	stopAll    func(context.Context)
 }
 
@@ -33,7 +35,7 @@ func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
 	preparer := new(MockAgentLaunchPreparer)
 	preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
 	preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-	return Deps{AgentRepository: repository, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer}
+	return Deps{AgentRepository: repository, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer, ProgramChooser: newChooser()}
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -41,7 +43,9 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	fixture := &deliveryFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy)}
 	fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
 	mux := http.NewServeMux()
-	useCase, err := Register(mux, newDeliveryDeps(fixture.repository, fixture.proxy))
+	deps := newDeliveryDeps(fixture.repository, fixture.proxy)
+	fixture.chooser = deps.ProgramChooser.(*MockAgentProgramChooser)
+	useCase, err := Register(mux, deps)
 	require.NoError(t, err)
 	fixture.stopAll = useCase.StopAll
 	server := httptest.NewServer(asDeveloper(mux))
@@ -191,18 +195,23 @@ func TestHandler_StartListGetAndStop(t *testing.T) {
 	fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { updated <- *args.Get(1).(*Agent) }).Return(nil)
 	fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool {
-		return spec.Command == "sleep" && spec.Environment["GREETING"] == "hi" && spec.Size == TerminalSizeVo{Columns: 120, Rows: 40} && spec.WorkingDirectory == "/work"
+		return spec.Command == "/bin/claude" && spec.Environment["GREETING"] == "hi" && spec.Size == TerminalSizeVo{Columns: 120, Rows: 40} && spec.WorkingDirectory == "/work"
 	})).Return(process, nil)
 
 	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{
-		ProjectId: "p1", Name: "napper", WorkingDirectory: "/work", Command: "sleep", Args: []string{"30"},
-		Env: map[string]string{"GREETING": "hi"}, Size: &agentv1.TerminalSize{Columns: 120, Rows: 40},
+		ProjectId: "p1", Name: "napper", WorkingDirectory: "/work", Command: "claude-code", Args: []string{"--verbose"},
+		Env: map[string]string{"GREETING": "hi"}, Size: &agentv1.TerminalSize{Columns: 120, Rows: 40}, PermissionLevel: "approve_edits",
 	}))
 	require.NoError(t, err)
+	fixture.chooser.AssertCalled(t, "Choose", agentprogram.ProgramChoiceDto{Program: "claude-code", PermissionLevel: "approve_edits", Root: true})
 	agent := started.Msg.GetAgent()
 	assert.Len(t, agent.GetAgentId(), 12)
 	assert.Equal(t, "napper", agent.GetName())
-	assert.Equal(t, []string{"30"}, agent.GetArgs())
+	assert.Equal(t, []string{"--verbose"}, agent.GetArgs())
+	assert.Equal(t, "claude-code", agent.GetProgram())
+	assert.Equal(t, "auto", agent.GetPermissionLevel())
+	assert.True(t, agent.GetTurnReminder())
+	assert.False(t, agent.GetUnsupportedProgram())
 	assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, agent.GetStatus())
 	assert.Nil(t, agent.ExitCode)
 	assert.Equal(t, int64(0), agent.GetExitedAtUnixMilli())

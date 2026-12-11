@@ -1,0 +1,210 @@
+package antigravity
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/settingsfile"
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+)
+
+const hookCommand = `'/opt/cajex' inbox --hook antigravity`
+
+// home is a throwaway user home with a work folder.
+type home struct {
+	folder string
+	work   string
+}
+
+func newHome(t *testing.T) home {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	h := home{folder: filepath.Join(root, "home"), work: filepath.Join(root, "work")}
+	require.NoError(t, os.MkdirAll(h.folder, 0o700))
+	require.NoError(t, os.MkdirAll(h.work, 0o700))
+	return h
+}
+
+func (h home) path(relative string) string { return filepath.Join(h.folder, relative) }
+
+func (h home) read(t *testing.T, relative string) map[string]any {
+	t.Helper()
+	content, err := os.ReadFile(h.path(relative)) // #nosec G304 -- the test's own file
+	require.NoError(t, err)
+	parsed := map[string]any{}
+	require.NoError(t, json.Unmarshal(content, &parsed))
+	return parsed
+}
+
+func (h home) write(t *testing.T, relative, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(h.path(relative)), 0o700))
+	require.NoError(t, os.WriteFile(h.path(relative), []byte(content), 0o600))
+}
+
+func (h home) launch() orchestrator.ProgramLaunchDto {
+	return orchestrator.ProgramLaunchDto{
+		AgentID: "a1", Token: "token-1", CajexProgram: "/opt/cajex", WorkingDirectory: h.work,
+		PermissionLevel: agentprogram.PermissionLevelAuto, TrustFolders: true,
+	}
+}
+
+const (
+	mcpFile      = ".gemini/config/mcp_config.json"
+	hooksFile    = ".gemini/config/hooks.json"
+	settingsFile = ".gemini/antigravity-cli/settings.json"
+)
+
+func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
+	tests := []struct {
+		name     string
+		level    agentprogram.PermissionLevel
+		options  []string
+		model    string
+		task     string
+		expected []string
+	}{
+		{name: "Success: ask every time is the default agent mode", level: agentprogram.PermissionLevelAskEveryTime, expected: []string{"--settings", `{"agentMode":"default"}`}},
+		{name: "Success: approve edits accepts edits", level: agentprogram.PermissionLevelApproveEdits, expected: []string{"--mode", "accept-edits"}},
+		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expected: []string{"--mode", "auto"}},
+		{name: "Success: approve everything skips permissions", level: agentprogram.PermissionLevelApproveEverything, expected: []string{"--dangerously-skip-permissions"}},
+		{name: "Success: a chosen model replaces the options' one; the task is the interactive prompt", level: agentprogram.PermissionLevelAuto,
+			options: []string{"--model", "flash", "--sandbox"}, model: "gemini-pro", task: "-x review",
+			expected: []string{"--sandbox", "--mode", "auto", "--model", "gemini-pro", "-i=-x review"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHome(t)
+			launch := h.launch()
+			launch.PermissionLevel, launch.Options, launch.Model, launch.Task = tt.level, tt.options, tt.model, tt.task
+
+			additions, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), launch)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, additions.Arguments)
+			assert.Empty(t, additions.Environment)
+		})
+	}
+}
+
+func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
+	bridge := map[string]any{"command": "/opt/cajex", "args": []any{"mcp"}, "disabled": false}
+	handler := []any{map[string]any{"type": "command", "command": hookCommand, "timeout": float64(30)}}
+
+	t.Run("Success: missing files get the bridge, the hooks and the trusted folder, owner-only", func(t *testing.T) {
+		h := newHome(t)
+
+		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"mcpServers": map[string]any{"cajex-orchestrator": bridge}}, h.read(t, mcpFile))
+		assert.Equal(t, map[string]any{"cajex": map[string]any{"PreInvocation": handler, "Stop": handler}}, h.read(t, hooksFile))
+		assert.Equal(t, map[string]any{"trustedWorkspaces": []any{h.work}}, h.read(t, settingsFile))
+		for _, file := range []string{mcpFile, hooksFile, settingsFile} {
+			info, err := os.Stat(h.path(file))
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+			assert.NotContains(t, string(must(os.ReadFile(h.path(file)))), "token-1", "the token never reaches a global file")
+		}
+	})
+	t.Run("Success: the Developer's own entries stay and a second start changes nothing", func(t *testing.T) {
+		h := newHome(t)
+		h.write(t, mcpFile, `{"mcpServers": {"github": {"command": "gh-mcp"}, "cajex-orchestrator": {"args": ["mcp"], "command": "/opt/cajex", "disabled": false}}}`)
+		h.write(t, settingsFile, `{"theme": "dark", "trustedWorkspaces": ["/elsewhere"]}`)
+		proxy := NewAgentProgramProxy(h.folder)
+
+		_, err := proxy.Prepare(context.Background(), h.launch())
+		require.NoError(t, err)
+		_, err = proxy.Prepare(context.Background(), h.launch())
+		require.NoError(t, err)
+
+		servers := h.read(t, mcpFile)["mcpServers"].(map[string]any)
+		assert.Equal(t, map[string]any{"command": "gh-mcp"}, servers["github"])
+		_, backupErr := os.Stat(h.path(mcpFile) + settingsfile.BackupSuffix)
+		assert.ErrorIs(t, backupErr, os.ErrNotExist, "an entry already right (keys sorted by Antigravity) is not rewritten")
+		settings := h.read(t, settingsFile)
+		assert.Equal(t, "dark", settings["theme"])
+		assert.Equal(t, []any{"/elsewhere", h.work}, settings["trustedWorkspaces"], "the folder is listed once")
+	})
+	t.Run("Success: an entry naming another cajex program is rewritten, keeping a copy", func(t *testing.T) {
+		h := newHome(t)
+		old := `{"mcpServers": {"cajex-orchestrator": {"command": "/old/cajex", "args": ["mcp"], "disabled": false}}}`
+		h.write(t, mcpFile, old)
+
+		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+
+		require.NoError(t, err)
+		assert.Equal(t, bridge, h.read(t, mcpFile)["mcpServers"].(map[string]any)["cajex-orchestrator"])
+		assert.Equal(t, old, string(must(os.ReadFile(h.path(mcpFile)+settingsfile.BackupSuffix))))
+	})
+	t.Run("Success: the agent's own HOME wins over the user's", func(t *testing.T) {
+		h, other := newHome(t), newHome(t)
+		launch := h.launch()
+		launch.Environment = map[string]string{"HOME": other.folder}
+
+		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), launch)
+
+		require.NoError(t, err)
+		assert.FileExists(t, other.path(mcpFile))
+		assert.NoFileExists(t, h.path(mcpFile))
+	})
+	t.Run("Success: folder trust off lists nothing", func(t *testing.T) {
+		h := newHome(t)
+		launch := h.launch()
+		launch.TrustFolders = false
+
+		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), launch)
+
+		require.NoError(t, err)
+		assert.NoFileExists(t, h.path(settingsFile))
+	})
+	t.Run("Fail: a bridge that cannot be written fails the launch", func(t *testing.T) {
+		h := newHome(t)
+		h.write(t, mcpFile, `{"mcpServers": ["not", "servers"]}`)
+
+		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+
+		assert.ErrorIs(t, err, settingsfile.ErrUnavailable)
+		assert.ErrorContains(t, err, "give Antigravity the agent tools")
+	})
+	t.Run("Fail: no home folder at all", func(t *testing.T) {
+		_, err := NewAgentProgramProxy("").Prepare(context.Background(), orchestrator.ProgramLaunchDto{AgentID: "a1"})
+
+		assert.Error(t, err)
+	})
+	t.Run("Untouched: hooks and trust that cannot be written are only logged; the agent still starts", func(t *testing.T) {
+		var logged bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+		h := newHome(t)
+		h.write(t, hooksFile, `not json`)
+		h.write(t, settingsFile, `{"trustedWorkspaces": "everything"}`)
+
+		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+
+		require.NoError(t, err)
+		assert.Equal(t, `not json`, string(must(os.ReadFile(h.path(hooksFile)))))
+		assert.Equal(t, `{"trustedWorkspaces": "everything"}`, string(must(os.ReadFile(h.path(settingsFile)))))
+		assert.Contains(t, logged.String(), "give Antigravity the turn reminders")
+		assert.Contains(t, logged.String(), "trust the agent's folder in Antigravity")
+	})
+}
+
+// must is the value of a call the test expects to succeed.
+func must(content []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return content
+}

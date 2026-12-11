@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
@@ -86,7 +87,20 @@ type useCaseFixture struct {
 	proxy      *MockProcessProxy
 	projects   *MockProjectReader
 	preparer   *MockAgentLaunchPreparer
+	chooser    *MockAgentProgramChooser
 	updates    chan Agent
+}
+
+// claudeLaunch is what the chooser answers in these tests: Claude Code, installed, at auto.
+var claudeLaunch = agentprogram.ProgramLaunchVo{
+	Kind: agentprogram.AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true,
+}
+
+// newChooser is a chooser that lets every Root Agent run Claude Code at auto.
+func newChooser() *MockAgentProgramChooser {
+	chooser := new(MockAgentProgramChooser)
+	chooser.On("Choose", mock.Anything).Return(claudeLaunch, nil).Maybe()
+	return chooser
 }
 
 // newFixture builds the use case on mocks; every Update is reported on fixture.updates.
@@ -100,7 +114,7 @@ func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
 	t.Helper()
 	fixture := &useCaseFixture{
 		repository: new(MockAgentRepository), proxy: new(MockProcessProxy), projects: new(MockProjectReader),
-		preparer: new(MockAgentLaunchPreparer), updates: make(chan Agent, 10),
+		preparer: new(MockAgentLaunchPreparer), chooser: newChooser(), updates: make(chan Agent, 10),
 	}
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		fixture.updates <- *args.Get(1).(*Agent)
@@ -108,7 +122,7 @@ func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
 	fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil).Maybe()
 	fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
 	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, fixture.projects, fixture.preparer, testGrace, 1024, concurrencyCap)
+	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, fixture.projects, fixture.preparer, fixture.chooser, testGrace, 1024, concurrencyCap)
 	return fixture
 }
 
@@ -169,9 +183,15 @@ func TestAgentUseCase_Start(t *testing.T) {
 		dto           StartAgentDto
 		proxyError    error
 		createError   error
+		chooseError   error
 		expectedError error
 	}{
-		{name: "Success: agent starts running", dto: StartAgentDto{ProjectID: "p1", Name: "greeter", WorkingDirectory: "/work", Command: "echo", Arguments: []string{"hello"}}},
+		{name: "Success: agent starts running", dto: StartAgentDto{ProjectID: "p1", Name: "greeter", WorkingDirectory: "/work", Command: "claude", Arguments: []string{"hello"}}},
+		{
+			name: "Fail: a program that is no Agent Program is refused and nothing is created", dto: StartAgentDto{ProjectID: "p1", Command: "bash"},
+			chooseError:   agentprogram.ErrProgramUnsupported.Reworded("not a supported agent program; open a Terminal for that"),
+			expectedError: agentprogram.ErrProgramUnsupported,
+		},
 		{name: "Fail: project is required", dto: StartAgentDto{Command: "echo"}, expectedError: ErrProjectRequired},
 		{name: "Fail: working directory missing", dto: StartAgentDto{ProjectID: "p1", Command: "echo"}, proxyError: ErrWorkingDirectoryMissing, expectedError: ErrWorkingDirectoryMissing},
 		{name: "Fail: program cannot start", dto: StartAgentDto{ProjectID: "p1", Command: "nope"}, proxyError: ErrCannotStart, expectedError: ErrCannotStart},
@@ -181,9 +201,13 @@ func TestAgentUseCase_Start(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newFixture(t)
 			process := newScriptedProcess(0)
-			if tt.proxyError != nil {
+			switch {
+			case tt.chooseError != nil:
+				fixture.chooser.ExpectedCalls = nil
+				fixture.chooser.On("Choose", mock.Anything).Return(nil, tt.chooseError)
+			case tt.proxyError != nil:
 				fixture.proxy.On("Start", mock.Anything).Return(nil, tt.proxyError)
-			} else if tt.dto.ProjectID != "" {
+			case tt.dto.ProjectID != "":
 				fixture.proxy.On("Start", mock.Anything).Return(process, nil)
 			}
 			fixture.repository.On("Create", mock.Anything, mock.Anything).Return(tt.createError).Maybe()
@@ -193,6 +217,11 @@ func TestAgentUseCase_Start(t *testing.T) {
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
+				if tt.chooseError != nil {
+					assert.EqualError(t, err, tt.chooseError.Error())
+					fixture.proxy.AssertNotCalled(t, "Start", mock.Anything)
+					fixture.preparer.AssertNotCalled(t, "Prepare", mock.Anything, mock.Anything)
+				}
 				if tt.createError != nil {
 					process.AssertCalled(t, "Signal", ProcessSignalKill)
 					process.AssertCalled(t, "Wait")
@@ -205,7 +234,7 @@ func TestAgentUseCase_Start(t *testing.T) {
 			assert.Len(t, dto.ID, 12)
 			assert.Equal(t, "p1", dto.ProjectID)
 			assert.Equal(t, "greeter", dto.Name)
-			assert.Equal(t, "echo", dto.Command)
+			assert.Equal(t, "/bin/claude", dto.Command)
 			assert.Equal(t, []string{"hello"}, dto.Arguments)
 			assert.Equal(t, AgentStatusRunning, dto.Status)
 			fixture.repository.AssertCalled(t, "Create", mock.Anything, mock.MatchedBy(func(record *Agent) bool {
@@ -289,38 +318,76 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 }
 
 func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.T) {
-	fixture := newFixture(t)
-	fixture.preparer.ExpectedCalls = nil
-	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-	fixture.preparer.On("Prepare", mock.Anything, mock.MatchedBy(func(dto LaunchDto) bool {
-		return dto.ProjectID == "p1" && dto.SpawnDepth == 2 && dto.Command == "claude" && len(dto.AgentID) == 12
-	})).Return(LaunchAdditionsDto{
-		Environment: map[string]string{"CAJEX_AGENT_TOKEN": "token-1"},
-		Arguments:   []string{"--mcp-config", "/m.json"},
-	}, nil)
-	process := newScriptedProcess(0)
-	fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool {
-		return assert.ObjectsAreEqual([]string{"--mcp-config", "/m.json", "do it"}, spec.Arguments) &&
-			spec.Environment["CAJEX_AGENT_TOKEN"] == "token-1" && spec.Environment["KEPT"] == "yes"
-	})).Return(process, nil)
-	fixture.repository.On("Create", mock.Anything, mock.MatchedBy(func(record *Agent) bool {
-		return assert.ObjectsAreEqual([]string{"do it"}, record.Arguments) &&
-			record.ParentAgentID == "parent-1" && record.SpawnDepth == 2 && record.Role == "coder"
-	})).Return(nil)
+	spawned := agentprogram.ProgramLaunchVo{
+		Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Options: []string{"--search"}, Model: "gpt-5.5",
+		PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true,
+	}
+	tests := []struct {
+		name             string
+		dto              StartAgentDto
+		chosen           *agentprogram.ProgramChoiceDto
+		expectedLaunch   LaunchDto
+		expectedProgram  agentprogram.AgentProgramKind
+		expectedCommand  string
+		expectedRecorded []string
+	}{
+		{
+			name: "Success: a Root Agent's program and level are chosen here, uncapped",
+			dto: StartAgentDto{ProjectID: "p1", Command: "claude-code", Arguments: []string{"--own"}, PermissionLevel: "approve_everything",
+				Environment: map[string]string{"KEPT": "yes", "A": "own"}},
+			chosen:          &agentprogram.ProgramChoiceDto{Program: "claude-code", PermissionLevel: "approve_everything", Root: true},
+			expectedLaunch:  LaunchDto{ProjectID: "p1", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, Arguments: []string{"--own"}},
+			expectedProgram: agentprogram.AgentProgramClaudeCode, expectedCommand: "/bin/claude", expectedRecorded: []string{"--own"},
+		},
+		{
+			name: "Success: a Sub-agent starts with the launch its spawn checked and its task",
+			dto: StartAgentDto{ProjectID: "p1", Launch: &spawned, Task: "do it", ParentAgentID: "parent-1", SpawnDepth: 2, Role: "coder",
+				Environment: map[string]string{"KEPT": "yes", "A": "own"}},
+			expectedLaunch: LaunchDto{ProjectID: "p1", SpawnDepth: 2, Program: agentprogram.AgentProgramCodex, Model: "gpt-5.5",
+				PermissionLevel: agentprogram.PermissionLevelApproveEdits, Task: "do it", Arguments: []string{"--search"}},
+			expectedProgram: agentprogram.AgentProgramCodex, expectedCommand: "/opt/codex", expectedRecorded: []string{"--search"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			fixture.preparer.ExpectedCalls = nil
+			fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+			fixture.preparer.On("Prepare", mock.Anything, mock.MatchedBy(func(dto LaunchDto) bool {
+				expected := tt.expectedLaunch
+				expected.AgentID, expected.Environment = dto.AgentID, map[string]string{"KEPT": "yes", "A": "own"}
+				return len(dto.AgentID) == 12 && assert.ObjectsAreEqual(expected, dto)
+			})).Return(LaunchAdditionsDto{
+				Environment: map[string]string{"CAJEX_AGENT_TOKEN": "token-1", "A": "added"},
+				Arguments:   []string{"--mcp-config", "/m.json", "--own-or-options", "--permission-mode", "auto"},
+			}, nil)
+			process := newScriptedProcess(0)
+			fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool {
+				return spec.Command == tt.expectedCommand &&
+					assert.ObjectsAreEqual([]string{"--mcp-config", "/m.json", "--own-or-options", "--permission-mode", "auto"}, spec.Arguments) &&
+					assert.ObjectsAreEqual(map[string]string{"CAJEX_AGENT_TOKEN": "token-1", "A": "added", "KEPT": "yes"}, spec.Environment)
+			})).Return(process, nil)
+			fixture.repository.On("Create", mock.Anything, mock.MatchedBy(func(record *Agent) bool {
+				return assert.ObjectsAreEqual(tt.expectedRecorded, record.Arguments) && record.Program == string(tt.expectedProgram) &&
+					record.ParentAgentID == tt.dto.ParentAgentID && record.Task == tt.dto.Task
+			})).Return(nil)
 
-	dto, err := fixture.useCase.Start(context.Background(), StartAgentDto{
-		ProjectID: "p1", Arguments: []string{"do it"}, Environment: map[string]string{"KEPT": "yes"},
-		ParentAgentID: "parent-1", SpawnDepth: 2, Role: "coder",
-	})
+			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
 
-	require.NoError(t, err)
-	assert.Equal(t, "parent-1", dto.ParentAgentID)
-	assert.Equal(t, 2, dto.SpawnDepth)
-	assert.Equal(t, "coder", dto.Role)
-	process.end()
-	fixture.nextUpdate(t)
-	fixture.repository.AssertExpectations(t)
-	fixture.proxy.AssertExpectations(t)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedProgram, dto.Program)
+			assert.True(t, dto.TurnReminder)
+			if tt.chosen != nil {
+				fixture.chooser.AssertCalled(t, "Choose", *tt.chosen)
+			} else {
+				fixture.chooser.AssertNotCalled(t, "Choose", mock.Anything)
+			}
+			process.end()
+			fixture.nextUpdate(t)
+			fixture.repository.AssertExpectations(t)
+			fixture.proxy.AssertExpectations(t)
+		})
+	}
 }
 
 func TestAgentUseCase_RecordsHowTheProgramEnded(t *testing.T) {
@@ -643,7 +710,7 @@ func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 			preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				released = append(released, args.String(1))
 			}).Return(tt.releaseError).Maybe()
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), preparer, testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), preparer, newChooser(), testGrace, 1024, 0)
 
 			err := useCase.RecoverInterrupted(context.Background())
 
@@ -999,7 +1066,7 @@ func TestAgentUseCase_NamesWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), testGrace, 1024, 0)
 
 			names, err := useCase.NamesWorkingIn(context.Background(), worktreeFolder)
 
@@ -1038,7 +1105,7 @@ func TestAgentUseCase_LiveAgentIDsWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), testGrace, 1024, 0)
 
 			ids, err := useCase.LiveAgentIDsWorkingIn(context.Background(), worktreeFolder)
 
@@ -1090,7 +1157,7 @@ func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			tt.mockSetup(repository)
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), testGrace, 1024, 0)
 
 			nodes, err := useCase.ProjectAgentsOf(context.Background(), "h")
 
@@ -1166,7 +1233,7 @@ func TestAgentUseCase_RecordsAreWrittenOutsideTheLock(t *testing.T) {
 	running := newScriptedProcess(0)
 	running.On("Signal", ProcessSignalPause).Return(nil)
 	proxy.On("Start", mock.Anything).Return(running, nil)
-	useCase := NewAgentUseCase(repository, proxy, projects, preparer, testGrace, 1024, 0)
+	useCase := NewAgentUseCase(repository, proxy, projects, preparer, newChooser(), testGrace, 1024, 0)
 	_, err := useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
 	require.NoError(t, err)
 	frozen := make(chan error, 1)
@@ -1188,4 +1255,9 @@ func TestAgentUseCase_RecordsAreWrittenOutsideTheLock(t *testing.T) {
 	close(proceed)
 	require.NoError(t, <-frozen)
 	running.end()
+}
+
+// launchOf is a checked launch of Claude Code whose program is called name, so a test can tell the programs apart.
+func launchOf(name string) *agentprogram.ProgramLaunchVo {
+	return &agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramClaudeCode, Executable: name, PermissionLevel: agentprogram.PermissionLevelAuto}
 }

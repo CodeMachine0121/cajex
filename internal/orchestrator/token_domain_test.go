@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var tokenSecret = []byte("0123456789abcdef0123456789abcdef")
+
 func newTestKey(t *testing.T) AgentTokenKeyDomain {
 	t.Helper()
 	key, err := NewAgentTokenKeyDomain(tokenSecret)

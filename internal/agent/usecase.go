@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 )
 
 const (
@@ -60,6 +62,7 @@ type AgentUseCase struct {
 	proxy              IProcessProxy
 	projects           IProjectReader
 	preparer           IAgentLaunchPreparer
+	chooser            IAgentProgramChooser
 	stopGracePeriod    time.Duration
 	scrollbackCapacity int
 	queue              *SpawnQueueDomain
@@ -74,15 +77,18 @@ type AgentUseCase struct {
 	inFlight sync.WaitGroup
 }
 
-// NewAgentUseCase creates the use case. stopGracePeriod is how long a polite stop waits before forcing the end;
-// concurrencyCap is the most live agents a project may have (0 for no limit).
-func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
+// NewAgentUseCase creates the use case. chooser checks the Agent Program of a Root Agent; stopGracePeriod is how long
+// a polite stop waits before forcing the end; concurrencyCap is the most live agents a project may have (0 for no
+// limit).
+func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
+	chooser IAgentProgramChooser, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
 	return &AgentUseCase{
 		records:            newOrderedRecords(repository),
 		repository:         repository,
 		proxy:              proxy,
 		projects:           projects,
 		preparer:           preparer,
+		chooser:            chooser,
 		stopGracePeriod:    stopGracePeriod,
 		scrollbackCapacity: scrollbackCapacity,
 		queue:              NewSpawnQueueDomain(concurrencyCap),
@@ -92,12 +98,21 @@ func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects 
 	}
 }
 
-// Start runs the program as a new agent of a registered, open project, or queues it when the project is full and the
-// caller allows waiting. A failed start records nothing. A start accepted before the Daemon began stopping returns the
+// Start runs an Agent Program as a new agent of a registered, open project, or queues it when the project is full and
+// the caller allows waiting. A Root Agent's program and level are checked first (a Sub-agent's were checked by its
+// spawn). A failed start records nothing. A start accepted before the Daemon began stopping returns the
 // agent it started: the agent is the Daemon's to stop, and the caller may rely on it (and on what it set up for it)
 // until then.
 func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, error) {
-	domain, err := NewAgentDomain(dto, time.Now())
+	launch := dto.Launch
+	if launch == nil {
+		chosen, err := u.chooser.Choose(agentprogram.ProgramChoiceDto{Program: dto.Command, PermissionLevel: dto.PermissionLevel, Root: true})
+		if err != nil {
+			return AgentDto{}, err
+		}
+		launch = &chosen
+	}
+	domain, err := NewAgentDomain(dto, *launch, time.Now())
 	if err != nil {
 		return AgentDto{}, err
 	}
@@ -217,6 +232,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	}
 	started = domain.ToDto()
 	u.mutex.Unlock()
+	slog.Info("agent started", "agent", started.ID, "program", started.Program, "permission_level", started.PermissionLevel)
 	u.records.writeAll(ctx, frozen, "record agent freeze")
 
 	// The pump copies the program's output into the scrollback until the output ends.

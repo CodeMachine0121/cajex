@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"path/filepath"
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
@@ -25,26 +27,46 @@ type Agent struct {
 	Role             string
 	// Model is the model the spawning agent chose for this Sub-agent; empty when it chose none.
 	Model string
+	// Program is the Agent Program's id; empty for an agent recorded before Agent Programs were known.
+	Program string
+	// PermissionLevel is the level the agent runs at; empty for an agent recorded before Permission Levels.
+	PermissionLevel string
+	// Task is the first message a Sub-agent was given; empty for a Root Agent.
+	Task string
 }
 
-// ToDomain turns the record into the agent's business model.
+// ToDomain turns the record into the agent's business model. An agent recorded before Agent Programs were known is
+// recognised by its command; one whose command is no supported Agent Program keeps that command's name as its program
+// and is marked as running an unsupported program.
 func (a *Agent) ToDomain() *AgentDomain {
+	program, unsupported := agentprogram.AgentProgramKind(a.Program), false
+	if program == "" {
+		recognised, found := agentprogram.NewAgentProgramKind(a.Command)
+		program, unsupported = recognised, !found
+		if !found {
+			program = agentprogram.AgentProgramKind(filepath.Base(a.Command))
+		}
+	}
 	return &AgentDomain{
-		id:               a.ID,
-		projectID:        a.ProjectID,
-		name:             a.Name,
-		workingDirectory: a.WorkingDirectory,
-		command:          a.Command,
-		arguments:        a.Arguments,
-		status:           AgentStatus(a.Status),
-		exitCode:         a.ExitCode,
-		exitReason:       ExitReason(a.ExitReason),
-		createdAt:        a.CreatedAt,
-		exitedAt:         a.ExitedAt,
-		parentAgentID:    a.ParentAgentID,
-		spawnDepth:       a.SpawnDepth,
-		role:             a.Role,
-		model:            a.Model,
+		program:            program,
+		unsupportedProgram: unsupported,
+		permissionLevel:    agentprogram.PermissionLevel(a.PermissionLevel),
+		task:               a.Task,
+		id:                 a.ID,
+		projectID:          a.ProjectID,
+		name:               a.Name,
+		workingDirectory:   a.WorkingDirectory,
+		command:            a.Command,
+		arguments:          a.Arguments,
+		status:             AgentStatus(a.Status),
+		exitCode:           a.ExitCode,
+		exitReason:         ExitReason(a.ExitReason),
+		createdAt:          a.CreatedAt,
+		exitedAt:           a.ExitedAt,
+		parentAgentID:      a.ParentAgentID,
+		spawnDepth:         a.SpawnDepth,
+		role:               a.Role,
+		model:              a.Model,
 	}
 }
 

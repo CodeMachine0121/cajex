@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,12 +28,10 @@ type teamRig struct {
 
 func newTeamRig(t *testing.T) *teamRig {
 	t.Helper()
-	program := filepath.Join(t.TempDir(), "fake-agent")
-	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\nexec sleep 300\n"), 0o755))
-	home := startTestDaemon(t, "--spawn-program", program, "--spawn-models", "opus")
+	home := startTestDaemon(t, "--program-models", "claude-code=opus")
 	projectID := openProject(t, home, "shop")
 	// The root agent works in the Project Folder, where its Sub-agents' worktrees are cut from.
-	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", projectFolderOf(t, home, "shop"), "--", "sleep", "300")
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", projectFolderOf(t, home, "shop"), "--", "claude", "sleep", "300")
 	require.Equal(t, 0, code, stderr)
 	secret, err := os.ReadFile(filepath.Join(home, "agent-token.key"))
 	require.NoError(t, err)
@@ -176,7 +175,7 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		refused := rig.orchestrate(t, root, "spawn", "--name", "Other", "--role", "reviewer", "--task", "review", "--model", "haiku")
 
 		assert.Equal(t, 1, refused.code)
-		assert.Equal(t, "cajex orchestrator: model not allowed: allowed: opus\n", refused.stderr)
+		assert.Equal(t, "cajex orchestrator: model haiku is not allowed for Claude Code; allowed: opus\n", refused.stderr)
 	})
 	t.Run("a message is read once, as text, and then there is none", func(t *testing.T) {
 		sent := rig.orchestrate(t, root, "send", workerID, "use JWT")
@@ -280,6 +279,61 @@ func TestRunInbox(t *testing.T) {
 		assert.Contains(t, stderr.String(), "cannot reach the cajex daemon")
 		assert.Empty(t, missing.stdout+refused.stdout+stdout.String())
 	})
+	protocols := []struct {
+		name           string
+		args           []string
+		input          string
+		unread         bool
+		expectedShown  string
+		expectedJSON   string
+		expectedStdout string
+		expectedUnread bool
+	}{
+		{name: "Claude Code named: a turn shows the message", args: []string{"--hook", "claude-code"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
+		{name: "Codex: a turn shows the message", args: []string{"--hook", "codex"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
+		{name: "Codex: a stop is blocked with the message", args: []string{"--hook=codex"}, input: `{"hook_event_name":"Stop","stop_hook_active":false}`, unread: true, expectedJSON: `"decision":"block"`},
+		{name: "Antigravity: the turn's first model call gets the message as a system message", args: []string{"--hook", "antigravity"},
+			input: `{"hookEventName":"PreInvocation","invocationNum":0}`, unread: true, expectedJSON: `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message(s)`},
+		{name: "Antigravity: a later model call reads nothing", args: []string{"--hook", "antigravity"},
+			input: `{"hookEventName":"PreInvocation","invocationNum":3}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
+		{name: "Antigravity: a stop is continued with the message", args: []string{"--hook", "antigravity"},
+			input: `{"hookEventName":"Stop","continuationActive":false}`, unread: true, expectedJSON: `{"decision":"continue","reason":"[cajex] 1 unread message(s)`},
+		{name: "Antigravity: a stop a Stop hook caused reads nothing", args: []string{"--hook", "antigravity"},
+			input: `{"hookEventName":"Stop","continuationActive":true}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
+		{name: "Antigravity: nothing unread is an empty answer", args: []string{"--hook", "antigravity"},
+			input: `{"hookEventName":"Stop","continuationActive":false}`, expectedStdout: "{}\n"},
+	}
+	for _, tt := range protocols {
+		t.Run("hook protocol: "+tt.name, func(t *testing.T) {
+			if tt.unread {
+				deliver("proto")
+			}
+
+			answered := rig.inbox(t, worker, tt.input, tt.args...)
+
+			assert.Equal(t, 0, answered.code, answered.stderr)
+			switch {
+			case tt.expectedShown != "":
+				assert.Contains(t, answered.stdout, tt.expectedShown)
+				assert.NotContains(t, answered.stdout, "{")
+			case tt.expectedJSON != "":
+				assert.Contains(t, answered.stdout, tt.expectedJSON)
+				assert.True(t, json.Valid([]byte(answered.stdout)), answered.stdout)
+			default:
+				assert.Equal(t, tt.expectedStdout, answered.stdout)
+			}
+			left := rig.inbox(t, worker, "")
+			if tt.expectedUnread {
+				assert.Contains(t, left.stdout, "proto", "the message stays unread for the next turn")
+			} else {
+				assert.Equal(t, "no unread messages\n", left.stdout)
+			}
+		})
+	}
+	t.Run("hook: an unknown protocol is a usage error", func(t *testing.T) {
+		assert.Equal(t, 2, rig.inbox(t, worker, "", "--hook", "aider").code)
+		assert.Equal(t, 2, rig.inbox(t, worker, "", "--hook=aider").code)
+	})
 	t.Run("without --hook failures are unsuccessful and usage errors are refused", func(t *testing.T) {
 		missing := rig.inbox(t, "", "")
 		refused := rig.inbox(t, "not-a-token", "")
@@ -294,14 +348,22 @@ func TestRunInbox(t *testing.T) {
 }
 
 func TestRunMcp(t *testing.T) {
-	t.Run("without an Agent Token it ends at once", func(t *testing.T) {
+	t.Run("without an Agent Token it serves no tool", func(t *testing.T) {
 		t.Setenv("CAJEX_AGENT_TOKEN", "")
-		var stdout, stderr bytes.Buffer
+		var stdout, stderr lockedBuffer
+		requests, input := io.Pipe()
+		exit := make(chan int, 1)
+		go func() { exit <- runMcp([]string{"--home", t.TempDir()}, requests, &stdout, &stderr) }()
 
-		code := runMcp([]string{"--home", t.TempDir()}, strings.NewReader(""), &stdout, &stderr)
+		_, err := io.WriteString(input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"agy","version":"1"}}}`+"\n"+
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n"+`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`+"\n")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return strings.Contains(stdout.String(), `"id":2`) }, 5*time.Second, 10*time.Millisecond)
+		require.NoError(t, input.Close())
 
-		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr.String(), "cajex mcp: CAJEX_AGENT_TOKEN is not set")
+		assert.Equal(t, 0, <-exit, stderr.String())
+		assert.Contains(t, stdout.String(), `"name":"cajex-orchestrator"`)
+		assert.Contains(t, stdout.String(), `"tools":[]`, "a session the Developer runs on their own gets no agent tool")
 	})
 	t.Run("a stray argument is a usage error", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer

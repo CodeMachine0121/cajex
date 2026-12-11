@@ -15,7 +15,8 @@ import (
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 )
 
-// startTestDaemon runs a daemon in this process on a fresh home and stops it when the test ends.
+// startTestDaemon runs a daemon in this process on a fresh home, with the stand-in as Claude Code, and stops it when the
+// test ends.
 func startTestDaemon(t *testing.T, extraArguments ...string) string {
 	t.Helper()
 	home := filepath.Join(shortHome(t), "home")
@@ -23,7 +24,7 @@ func startTestDaemon(t *testing.T, extraArguments ...string) string {
 	exit := make(chan int, 1)
 	go func() {
 		// Folder trust stays off: a test never changes the Developer's own Claude Code settings.
-		exit <- serveDaemon(append([]string{"--home", home, "--database", "file::memory:", "--claude-folder-trust", "off"}, extraArguments...), &stderr)
+		exit <- serveDaemon(append(append([]string{"--home", home, "--database", "file::memory:", "--folder-trust", "off"}, standInProgram(t)...), extraArguments...), &stderr)
 	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {
@@ -80,8 +81,8 @@ func TestRunAgent_UsageErrors(t *testing.T) {
 	}{
 		{name: "no sub-command", args: nil, expectedStderr: "usage: cajex agent"},
 		{name: "unknown sub-command", args: []string{"frobnicate"}, expectedStderr: `unknown command "frobnicate"`},
-		{name: "start without project and folder", args: []string{"start", "--", "sleep", "30"}, expectedStderr: "cajex agent start: --project and --dir are required"},
-		{name: "start without a folder", args: []string{"start", "--project", "p1", "--", "sleep", "30"}, expectedStderr: "--project and --dir are required"},
+		{name: "start without project and folder", args: []string{"start", "--", "claude", "sleep", "30"}, expectedStderr: "cajex agent start: --project and --dir are required"},
+		{name: "start without a folder", args: []string{"start", "--project", "p1", "--", "claude", "sleep", "30"}, expectedStderr: "--project and --dir are required"},
 		{name: "stop without an id", args: []string{"stop"}, expectedStderr: "exactly one agent id is required"},
 		{name: "logs without an id", args: []string{"logs"}, expectedStderr: "exactly one agent id is required"},
 		{name: "bad flag", args: []string{"list", "--nope"}, expectedStderr: "nope"},
@@ -113,13 +114,13 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 	openProject(t, home, "p1")
 	secondProjectID := openProject(t, home, "p2")
 
-	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--name", "talker", "--", "sh", "-c", "echo hello; sleep 1; echo world")
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--name", "talker", "--", "claude", "sh", "-c", "echo hello; sleep 1; echo world")
 	require.Equal(t, 0, code, stderr)
 	talker := strings.TrimSpace(stdout)
 	assert.Len(t, talker, 12)
 	assert.NotContains(t, talker, "\n")
 
-	code, stdout, stderr = runAgentCommand("start", "--home", home, "--project", "p2", "--dir", folder, "--", "sleep", "30")
+	code, stdout, stderr = runAgentCommand("start", "--home", home, "--project", "p2", "--dir", folder, "--", "claude", "sleep", "30")
 	require.Equal(t, 0, code, stderr)
 	sleeper := strings.TrimSpace(stdout)
 
@@ -127,8 +128,8 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 	assert.Equal(t, 0, code)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 2)
-	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT", "QUEUE"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "running", "-", "-"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT", "QUEUE", "PROGRAM", "LEVEL", "MODEL", "NOTE"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{sleeper, secondProjectID, "claude", "running", "-", "-", "claude-code", "auto", "-", "-"}, strings.Fields(lines[1]))
 	assert.NotContains(t, stdout, talker)
 
 	code, stdout, stderr = runAgentCommand("logs", "--home", home, talker)
@@ -137,7 +138,7 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 
 	code, stdout, stderr = runAgentCommand("stop", "--home", home, sleeper)
 	assert.Equal(t, 0, code, stderr)
-	assert.Equal(t, []string{sleeper, secondProjectID, "sleep", "exited", "143", "-"}, strings.Fields(stdout))
+	assert.Equal(t, []string{sleeper, secondProjectID, "claude", "exited", "143", "-", "claude-code", "auto", "-", "-"}, strings.Fields(stdout))
 
 	code, stdout, _ = runAgentCommand("list", "--home", home)
 	assert.Equal(t, 0, code)
@@ -160,10 +161,13 @@ func TestServeDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
 	database := filepath.Join(shortHome(t), "cajex.db")
 	var stderr lockedBuffer
 	exit := make(chan int, 1)
-	go func() { exit <- serveDaemon([]string{"--home", home, "--database", database}, &stderr) }()
+	standIn := standInProgram(t)
+	go func() {
+		exit <- serveDaemon(append([]string{"--home", home, "--database", database, "--folder-trust", "off"}, standIn...), &stderr)
+	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	openProject(t, home, "p1")
-	code, _, startErr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", t.TempDir(), "--", "sleep", "30")
+	code, _, startErr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", t.TempDir(), "--", "claude", "sleep", "30")
 	require.Equal(t, 0, code, startErr)
 
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
@@ -175,7 +179,9 @@ func TestServeDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
 	}
 
 	second := make(chan int, 1)
-	go func() { second <- serveDaemon([]string{"--home", home, "--database", database}, &stderr) }()
+	go func() {
+		second <- serveDaemon(append([]string{"--home", home, "--database", database, "--folder-trust", "off"}, standIn...), &stderr)
+	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
@@ -194,16 +200,39 @@ func TestAgentLine(t *testing.T) {
 		listed   *agentv1.Agent
 		expected []string
 	}{
-		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-", "-"}},
-		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3", "-"}},
-		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted", "-"}},
-		{name: "a program that could not start", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_START_FAILED}, expected: []string{"a", "p", "n", "exited", "start", "failed", "-"}},
-		{name: "queued shows its place in line", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, QueuePosition: 2}, expected: []string{"a", "p", "n", "queued", "-", "#2"}},
-		{name: "frozen is named", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Status: agentv1.AgentStatus_AGENT_STATUS_FROZEN}, expected: []string{"a", "p", "n", "frozen", "-", "-"}},
+		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-", "-", "claude-code", "auto", "-", "-"}},
+		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3", "-", "claude-code", "auto", "-", "-"}},
+		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted", "-", "claude-code", "auto", "-", "-"}},
+		{name: "a program that could not start", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_START_FAILED}, expected: []string{"a", "p", "n", "exited", "start", "failed", "-", "claude-code", "auto", "-", "-"}},
+		{name: "queued shows its place in line", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, QueuePosition: 2}, expected: []string{"a", "p", "n", "queued", "-", "#2", "claude-code", "auto", "-", "-"}},
+		{name: "frozen is named", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_FROZEN}, expected: []string{"a", "p", "n", "frozen", "-", "-", "claude-code", "auto", "-", "-"}},
+		{name: "a Degraded Agent is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "junie", PermissionLevel: "approve_edits", Model: "sonnet", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING},
+			expected: []string{"a", "p", "n", "running", "-", "-", "junie", "approve_edits", "sonnet", "no", "turn", "reminder"}},
+		{name: "an earlier agent on an unsupported program is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "bash", UnsupportedProgram: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code},
+			expected: []string{"a", "p", "n", "exited", "3", "-", "bash", "-", "-", "unsupported", "program"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.expected, strings.Fields(agentLine(tt.listed)))
 		})
 	}
+}
+
+func TestRunAgent_StartChoosesTheAgentProgram(t *testing.T) {
+	home := startTestDaemon(t)
+	projectID := openProject(t, home, "p1")
+	folder := t.TempDir()
+
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--permission-level", "approve_everything", "--", "claude-code", "sleep", "30")
+	require.Equal(t, 0, code, stderr)
+	started := strings.TrimSpace(stdout)
+	refusedCode, _, refused := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--", "sh", "-c", "sleep 30")
+	_, listed, _ := runAgentCommand("list", "--home", home, "--project", projectID)
+
+	assert.Equal(t, 1, refusedCode)
+	assert.Equal(t, "cajex agent: not a supported agent program; open a Terminal for that\n", refused)
+	lines := strings.Split(strings.TrimSpace(listed), "\n")
+	require.Len(t, lines, 2, "the refused start created nothing")
+	assert.Equal(t, []string{started, projectID}, strings.Fields(lines[1])[:2])
+	assert.Equal(t, []string{"claude-code", "approve_everything", "-", "-"}, strings.Fields(lines[1])[6:])
 }

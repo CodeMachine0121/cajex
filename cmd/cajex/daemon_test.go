@@ -130,8 +130,11 @@ func TestServeDaemon_Refusals(t *testing.T) {
 		}{
 			{name: "switch", args: []string{"--background-jobs", "maybe"}, fragment: "invalid background jobs switch"},
 			{name: "interval", args: []string{"--worktree-gc-interval", "soon"}, fragment: "invalid worktree gc interval"},
-			{name: "allowed model", args: []string{"--spawn-models", "opus,--dangerous"}, fragment: `allowed model "--dangerous" is not a model name`},
-			{name: "folder trust switch", args: []string{"--claude-folder-trust", "maybe"}, fragment: "invalid claude folder trust switch"},
+			{name: "allowed model", args: []string{"--program-models", "codex=o4,--dangerous"}, fragment: `allowed model "--dangerous" of codex is not a model name`},
+			{name: "per-program setting without a program", args: []string{"--program-path", "/opt/codex"}, fragment: `--program-path "/opt/codex" must be <program>=<value>`},
+			{name: "highest permission level", args: []string{"--highest-permission-level", "root"}, fragment: `highest permission level "root"`},
+			{name: "default program", args: []string{"--default-program", "aider"}, fragment: `default agent program "aider"`},
+			{name: "folder trust switch", args: []string{"--folder-trust", "maybe"}, fragment: "invalid folder trust switch"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

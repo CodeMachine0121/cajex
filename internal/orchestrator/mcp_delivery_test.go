@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -76,45 +76,59 @@ func TestNewToolServer(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
 			"working_directory": "/repo/.worktrees/wt-2", "worktree_id": "wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
-			"status": "", "queue_position": float64(0), "model": "",
+			"status": "", "queue_position": float64(0), "model": "", "program": "", "permission_level": "", "turn_reminder": false,
 		}, result.StructuredContent)
 	})
-	t.Run("spawn passes the chosen model and answers with it", func(t *testing.T) {
+	t.Run("spawn passes the chosen program, model and level and answers with them", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
+		launch := agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramOpenCode, Executable: "/opt/opencode", Model: "big", PermissionLevel: agentprogram.PermissionLevelApproveEdits}
+		fixture.chooser.ExpectedCalls = nil
+		fixture.chooser.On("Choose", agentprogram.ProgramChoiceDto{Program: "opencode", Model: "big", PermissionLevel: "approve_edits"}).Return(launch, nil)
 		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
-			return dto.Model == "opus" && slices.Equal(dto.Arguments, []string{"--model", "opus", "--", "review"})
-		})).Return(agent.AgentDto{ID: "a2", Name: "Reviewer", Role: "reviewer", WorkingDirectory: "/repo", Model: "opus"}, nil)
+			return dto.Launch != nil && dto.Launch.Kind == agentprogram.AgentProgramOpenCode && dto.Task == "review"
+		})).Return(agent.AgentDto{ID: "a2", Name: "Reviewer", Role: "reviewer", WorkingDirectory: "/repo", Model: "big",
+			Program: agentprogram.AgentProgramOpenCode, PermissionLevel: agentprogram.PermissionLevelApproveEdits}, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
-			"name": "Reviewer", "role": "reviewer", "task_prompt": "review", "workspace": "project_folder", "model": "opus",
+			"name": "Reviewer", "role": "reviewer", "task_prompt": "review", "workspace": "project_folder", "model": "big",
+			"program": "opencode", "permission_level": "approve_edits",
 		}})
 
 		require.NoError(t, err)
 		require.False(t, result.IsError, "%v", result.Content)
-		assert.Equal(t, "opus", result.StructuredContent.(map[string]any)["model"])
+		answer := result.StructuredContent.(map[string]any)
+		assert.Equal(t, "big", answer["model"])
+		assert.Equal(t, "opencode", answer["program"])
+		assert.Equal(t, "approve_edits", answer["permission_level"])
+		assert.Equal(t, false, answer["turn_reminder"])
 	})
-	t.Run("spawn reports a model that is not allowed as a tool error naming the allowed ones", func(t *testing.T) {
+	t.Run("spawn reports a refused choice as a tool error in its own words", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
+		fixture.chooser.ExpectedCalls = nil
+		fixture.chooser.On("Choose", mock.Anything).Return(nil, agentprogram.ErrModelNotAllowed.Reworded("model haiku is not allowed for Codex; allowed: gpt-5.5"))
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
-			"name": "Reviewer", "role": "reviewer", "task_prompt": "review", "model": "haiku",
+			"name": "Reviewer", "role": "reviewer", "task_prompt": "review", "program": "codex", "model": "haiku",
 		}})
 
 		require.NoError(t, err)
 		require.True(t, result.IsError)
-		assert.Equal(t, "model not allowed: allowed: opus", result.Content[0].(*mcp.TextContent).Text)
+		assert.Equal(t, "model haiku is not allowed for Codex; allowed: gpt-5.5", result.Content[0].(*mcp.TextContent).Text)
 		fixture.agents.AssertNotCalled(t, "Start", mock.Anything, mock.Anything)
 		fixture.worktrees.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
 	})
-	t.Run("list shows the model chosen for an agent", func(t *testing.T) {
+	t.Run("list shows each agent's program, model, level and turn reminders", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
-		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "v", Name: "Reviewer", Model: "opus"}, {ID: "c", Name: "Coder"}}, nil)
+		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{
+			{ID: "v", Name: "Reviewer", Model: "opus", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true},
+			{ID: "c", Name: "Coder", Program: agentprogram.AgentProgramJunie, PermissionLevel: agentprogram.PermissionLevelApproveEdits},
+		}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
 		fixture.projects.On("RepositoryPlaces", mock.Anything, "p1", mock.Anything).Return(map[string]string{"": "backend"}, nil)
@@ -126,6 +140,11 @@ func TestNewToolServer(t *testing.T) {
 		listed := result.StructuredContent.(map[string]any)["agents"].([]any)
 		assert.Equal(t, "opus", listed[0].(map[string]any)["model"])
 		assert.Equal(t, "", listed[1].(map[string]any)["model"])
+		assert.Equal(t, "claude-code", listed[0].(map[string]any)["program"])
+		assert.Equal(t, true, listed[0].(map[string]any)["turn_reminder"])
+		assert.Equal(t, "junie", listed[1].(map[string]any)["program"])
+		assert.Equal(t, "approve_edits", listed[1].(map[string]any)["permission_level"])
+		assert.Equal(t, false, listed[1].(map[string]any)["turn_reminder"], "a Degraded Agent is marked")
 	})
 	t.Run("spawn passes the workspace choice: a project-folder agent has no branch", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

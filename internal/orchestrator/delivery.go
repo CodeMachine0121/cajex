@@ -25,7 +25,7 @@ type Deps struct {
 	AgentRunner             IAgentRunner
 	MessageRepository       IMessageRepository
 	AgentWorktreeRepository IAgentWorktreeRepository
-	SpawnSettings           SpawnSettingsDomain
+	ProgramChooser          IAgentProgramChooser
 	Limits                  GuardrailLimitsVo
 }
 
@@ -55,6 +55,9 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 		QueuePosition:      uint32(d.QueuePosition),
 		WorktreeId:         d.WorktreeID,
 		Model:              d.Model,
+		Program:            d.Program,
+		PermissionLevel:    d.PermissionLevel,
+		TurnReminder:       d.TurnReminder,
 		Repository:         d.Repository,
 	}
 }
@@ -96,6 +99,7 @@ func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orche
 	spawned, err := h.useCase.SpawnAgent(ctx, claims, SpawnAgentDto{
 		Name: message.GetName(), Role: message.GetRole(), TaskPrompt: message.GetTaskPrompt(), Workspace: message.GetWorkspace(),
 		BaseBranch: message.GetBaseBranch(), ShareWithAgentID: message.GetShareWithAgentId(), Model: message.GetModel(),
+		Program: message.GetProgram(), PermissionLevel: message.GetPermissionLevel(),
 		Place: message.GetPlace(), Branch: message.GetBranch(),
 	})
 	if err != nil {
@@ -177,7 +181,7 @@ func (h *Handler) ReportResult(ctx context.Context, request *connect.Request[orc
 // cut for.
 func Register(mux *http.ServeMux, deps Deps) *OrchestratorUseCase {
 	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeProvisioner, deps.WorktreeChangeCounter, deps.AgentRunner,
-		deps.MessageRepository, deps.AgentWorktreeRepository, deps.SpawnSettings, deps.Limits, time.Now)
+		deps.MessageRepository, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.Limits, time.Now)
 	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
 	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase), interceptors)
 	mux.Handle(path, handler)

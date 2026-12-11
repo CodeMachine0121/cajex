@@ -25,7 +25,7 @@ type OrchestratorUseCase struct {
 	agents    IAgentRunner
 	messages  IMessageRepository
 	links     IAgentWorktreeRepository
-	settings  SpawnSettingsDomain
+	chooser   IAgentProgramChooser
 	depth     SpawnDepthLimitDomain
 	rate      *MessageRateDomain
 	clock     func() time.Time
@@ -33,10 +33,10 @@ type OrchestratorUseCase struct {
 
 // NewOrchestratorUseCase creates the use case; limits are the guardrails it enforces and clock tells the current time.
 func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, worktrees IWorktreeProvisioner, counter IWorktreeChangeCounter, agents IAgentRunner,
-	messages IMessageRepository, links IAgentWorktreeRepository, settings SpawnSettingsDomain, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
+	messages IMessageRepository, links IAgentWorktreeRepository, chooser IAgentProgramChooser, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
 	return &OrchestratorUseCase{
 		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents,
-		messages: messages, links: links, settings: settings,
+		messages: messages, links: links, chooser: chooser,
 		depth: NewSpawnDepthLimitDomain(limits.MaxSpawnDepth), rate: NewMessageRateDomain(limits.MessageRatePerMinute), clock: clock,
 	}
 }
@@ -84,14 +84,23 @@ func (u *OrchestratorUseCase) WorktreeCutFor(ctx context.Context, worktreeID str
 }
 
 // SpawnAgent starts a Sub-agent in the caller's project, in the workspace the caller chose: a worktree cut for it, the
-// worktree of another agent of the project, or the project folder. Nothing is left behind when any step fails, and
-// only a worktree this spawn cut is ever removed again.
+// worktree of another agent of the project, or the project folder. The request and the choice of Agent Program, model
+// and Permission Level (capped by the caller's own level) are checked before anything else, so a refusal creates
+// nothing. Nothing is left behind when any later step fails, and only a worktree this spawn cut is ever removed again.
 func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenClaimsVo, dto SpawnAgentDto) (TeamAgentDto, error) {
-	if err := u.depth.Check(claims.SpawnDepth); err != nil {
+	plan, err := NewSpawnPlanDomain(dto, claims)
+	if err != nil {
 		return TeamAgentDto{}, err
 	}
-	plan, err := NewSpawnPlanDomain(dto, claims, u.settings)
+	caller, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
+		return TeamAgentDto{}, err
+	}
+	launch, err := u.chooser.Choose(plan.ProgramChoice(caller.PermissionLevel))
+	if err != nil {
+		return TeamAgentDto{}, err
+	}
+	if err := u.depth.Check(claims.SpawnDepth); err != nil {
 		return TeamAgentDto{}, err
 	}
 	owner, err := u.projects.Get(ctx, claims.ProjectID)
@@ -110,10 +119,6 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	directory := owner.RootPath
 	switch plan.Workspace() {
 	case AgentWorkspaceNewWorktree:
-		caller, err := u.agents.Get(ctx, claims.AgentID)
-		if err != nil {
-			return TeamAgentDto{}, err
-		}
 		callerWorktree, inWorktree, err := u.worktreeOf(ctx, caller)
 		// A caller whose own worktree is gone works in no worktree: it names a place or is refused by Locate.
 		if err != nil && !errors.Is(err, ErrSharedWorktreeGone) {
@@ -170,7 +175,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		}
 		return u.worktrees.Remove(cleanup, worktree.RemoveWorktreeDto{WorktreeID: place.WorktreeID, Force: true})
 	}
-	started, err := u.agents.Start(ctx, plan.AgentRequest(directory))
+	started, err := u.agents.Start(ctx, plan.AgentRequest(directory, launch))
 	if err != nil {
 		return TeamAgentDto{}, errors.Join(err, removeCut())
 	}

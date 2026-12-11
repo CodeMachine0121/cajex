@@ -90,10 +90,16 @@ type TeamAgent struct {
 	// The worktree the agent works in (its own or one it shares); empty for a root agent or the project folder.
 	// An agent merges, removes or reviews the worktrees of its own Agent Subtree with this identifier.
 	WorktreeId string `protobuf:"bytes,12,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
-	// The model the spawning agent chose for this agent; empty when it chose none (the Daemon's spawn options apply).
+	// The model the spawning agent chose for this agent; empty when it chose none (the Developer's options apply).
 	Model string `protobuf:"bytes,13,opt,name=model,proto3" json:"model,omitempty"`
 	// The Repository Place (inside the Project Folder) of the repository the agent works in; empty for none.
-	Repository    string `protobuf:"bytes,14,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository string `protobuf:"bytes,14,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The Agent Program's id: claude-code, codex, opencode, junie or antigravity.
+	Program string `protobuf:"bytes,15,opt,name=program,proto3" json:"program,omitempty"`
+	// ask_every_time, approve_edits, auto or approve_everything.
+	PermissionLevel string `protobuf:"bytes,16,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
+	// False for a Degraded Agent: it sees messages only when it reads its Inbox.
+	TurnReminder  bool `protobuf:"varint,17,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -226,6 +232,27 @@ func (x *TeamAgent) GetRepository() string {
 	return ""
 }
 
+func (x *TeamAgent) GetProgram() string {
+	if x != nil {
+		return x.Program
+	}
+	return ""
+}
+
+func (x *TeamAgent) GetPermissionLevel() string {
+	if x != nil {
+		return x.PermissionLevel
+	}
+	return ""
+}
+
+func (x *TeamAgent) GetTurnReminder() bool {
+	if x != nil {
+		return x.TurnReminder
+	}
+	return false
+}
+
 type SpawnAgentRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -239,8 +266,8 @@ type SpawnAgentRequest struct {
 	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
 	ShareWithAgentId string `protobuf:"bytes,6,opt,name=share_with_agent_id,json=shareWithAgentId,proto3" json:"share_with_agent_id,omitempty"`
-	// Optional: one of the models the Developer allows (cajex daemon --spawn-models); it replaces the model the
-	// Daemon's spawn options name, for this agent only. Empty keeps the spawn options unchanged.
+	// Optional: one of the Allowed Models of the chosen Agent Program (cajex daemon --program-models); empty keeps the
+	// Developer's options for that program unchanged.
 	Model string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
 	// Only for workspace "new_worktree": a place inside the Project (absolute, or relative to the Project Folder) whose
 	// repository the worktree is cut from; empty means where the caller works. A folder inside a repository starts the
@@ -249,9 +276,15 @@ type SpawnAgentRequest struct {
 	// Only for workspace "new_worktree": the branch the worktree works on. A branch that does not exist is started from
 	// the base, one that exists is taken over (a remote-only one becomes a local branch following it), one in use
 	// elsewhere is refused. Empty makes up a new branch under "cajex/".
-	Branch        string `protobuf:"bytes,9,opt,name=branch,proto3" json:"branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Branch string `protobuf:"bytes,9,opt,name=branch,proto3" json:"branch,omitempty"`
+	// Optional: the Agent Program by id (claude-code, codex, opencode, junie, antigravity); empty is the Default Agent
+	// Program. It must be installed.
+	Program string `protobuf:"bytes,10,opt,name=program,proto3" json:"program,omitempty"`
+	// Optional: ask_every_time, approve_edits, auto or approve_everything; never above the Highest Permission Level nor
+	// the caller's own. Empty is the program's highest offered level that is neither above auto nor above the caller's.
+	PermissionLevel string `protobuf:"bytes,11,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SpawnAgentRequest) Reset() {
@@ -343,6 +376,20 @@ func (x *SpawnAgentRequest) GetPlace() string {
 func (x *SpawnAgentRequest) GetBranch() string {
 	if x != nil {
 		return x.Branch
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetProgram() string {
+	if x != nil {
+		return x.Program
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetPermissionLevel() string {
+	if x != nil {
+		return x.PermissionLevel
 	}
 	return ""
 }
@@ -1343,7 +1390,7 @@ var File_cajex_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
 
 const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
-	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xc6\x03\n" +
+	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xb0\x04\n" +
 	"\tTeamAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1364,7 +1411,10 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x05model\x18\r \x01(\tR\x05model\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x0e \x01(\tR\n" +
-	"repository\"\x8e\x02\n" +
+	"repository\x12\x18\n" +
+	"\aprogram\x18\x0f \x01(\tR\aprogram\x12)\n" +
+	"\x10permission_level\x18\x10 \x01(\tR\x0fpermissionLevel\x12#\n" +
+	"\rturn_reminder\x18\x11 \x01(\bR\fturnReminder\"\xd3\x02\n" +
 	"\x11SpawnAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1f\n" +
@@ -1376,7 +1426,10 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x13share_with_agent_id\x18\x06 \x01(\tR\x10shareWithAgentId\x12\x14\n" +
 	"\x05model\x18\a \x01(\tR\x05model\x12\x14\n" +
 	"\x05place\x18\b \x01(\tR\x05place\x12\x16\n" +
-	"\x06branch\x18\t \x01(\tR\x06branch\"L\n" +
+	"\x06branch\x18\t \x01(\tR\x06branch\x12\x18\n" +
+	"\aprogram\x18\n" +
+	" \x01(\tR\aprogram\x12)\n" +
+	"\x10permission_level\x18\v \x01(\tR\x0fpermissionLevel\"L\n" +
 	"\x12SpawnAgentResponse\x126\n" +
 	"\x05agent\x18\x01 \x01(\v2 .cajex.orchestrator.v1.TeamAgentR\x05agent\"\x13\n" +
 	"\x11ListAgentsRequest\"N\n" +

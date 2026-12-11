@@ -39,6 +39,7 @@ type Deps struct {
 	ProcessProxy    IProcessProxy
 	ProjectReader   IProjectReader
 	LaunchPreparer  IAgentLaunchPreparer
+	ProgramChooser  IAgentProgramChooser
 	// ConcurrencyCap is the most live agents a project may have; 0 for no limit.
 	ConcurrencyCap int
 }
@@ -69,6 +70,11 @@ func (dto AgentDto) ToProto() *agentv1.Agent {
 		SpawnDepth:         uint32(dto.SpawnDepth),
 		Role:               dto.Role,
 		QueuePosition:      uint32(dto.QueuePosition),
+		Program:            string(dto.Program),
+		PermissionLevel:    string(dto.PermissionLevel),
+		TurnReminder:       dto.TurnReminder,
+		UnsupportedProgram: dto.UnsupportedProgram,
+		Model:              dto.Model,
 	}
 	if dto.ExitCode != nil {
 		code := int32(*dto.ExitCode)
@@ -95,6 +101,7 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 		Command:          message.GetCommand(),
 		Arguments:        message.GetArgs(),
 		Environment:      message.GetEnv(),
+		PermissionLevel:  message.GetPermissionLevel(),
 	}
 	if message.GetSize() != nil {
 		size, err := toTerminalSize(message.GetSize())
@@ -244,7 +251,7 @@ func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[age
 // Register recovers interrupted agents, mounts the agent service and returns the use case it builds
 // (its StopAll is the hook that stops every running agent).
 func Register(mux *http.ServeMux, deps Deps) (*AgentUseCase, error) {
-	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
+	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, deps.ProgramChooser, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
 	if err := useCase.RecoverInterrupted(context.Background()); err != nil {
 		return nil, err
 	}

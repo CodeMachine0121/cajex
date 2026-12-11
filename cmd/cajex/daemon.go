@@ -25,11 +25,16 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/change"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/health"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/claudecode"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/antigravity"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/claudecode"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/codex"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/junie"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/opencode"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
@@ -84,16 +89,17 @@ func (s stopStages) run() {
 // featureSettings is everything the composition root hands to the features; a future feature adds a field here
 // instead of another parameter.
 type featureSettings struct {
-	Version     string
-	Jobs        job.BackgroundJobSettingsDomain
-	Home        daemon.HomeDomain
-	Spawn       orchestrator.SpawnSettingsDomain
+	Version string
+	Jobs    job.BackgroundJobSettingsDomain
+	Home    daemon.HomeDomain
+	// Programs are the Developer's Agent Program settings.
+	Programs    agentprogram.AgentProgramSettingsDomain
 	ProgramPath string
 	Guardrails  daemon.GuardrailSettingsDomain
 	// ShellProgram is the program every Terminal runs.
 	ShellProgram string
 	FolderTrust  daemon.FolderTrustSettingsDomain
-	// ClaudeConfigDirectory ($CLAUDE_CONFIG_DIR) and UserHome locate Claude Code's settings.
+	// ClaudeConfigDirectory ($CLAUDE_CONFIG_DIR) and UserHome locate the Agent Programs' own settings.
 	ClaudeConfigDirectory string
 	UserHome              string
 	// WorktreeHome is the folder new worktrees are kept in, links resolved.
@@ -160,8 +166,16 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
-	folderTrust := claudecode.NewFolderTrustProxy(settings.ClaudeConfigDirectory, settings.UserHome)
-	launchPreparer := orchestrator.NewAgentLaunchPreparer(tokenKey, privateFiles, folderTrust, orchestrator.LaunchSettingsVo{
+	programUseCase := agentprogram.NewAgentProgramUseCase(settings.Programs, process.NewExecutableLocatorProxy())
+	agentprogram.Register(mux, agentprogram.Deps{UseCase: programUseCase})
+	programProxies := map[agentprogram.AgentProgramKind]orchestrator.IAgentProgramProxy{
+		agentprogram.AgentProgramClaudeCode:  claudecode.NewAgentProgramProxy(privateFiles, settings.ClaudeConfigDirectory, settings.UserHome),
+		agentprogram.AgentProgramCodex:       codex.NewAgentProgramProxy(),
+		agentprogram.AgentProgramOpenCode:    opencode.NewAgentProgramProxy(privateFiles),
+		agentprogram.AgentProgramJunie:       junie.NewAgentProgramProxy(privateFiles),
+		agentprogram.AgentProgramAntigravity: antigravity.NewAgentProgramProxy(settings.UserHome),
+	}
+	launchPreparer := orchestrator.NewAgentLaunchPreparer(tokenKey, privateFiles, programProxies, orchestrator.LaunchSettingsVo{
 		ProgramPath:         settings.ProgramPath,
 		HomeDirectory:       settings.Home.Directory(),
 		AgentFilesDirectory: settings.Home.AgentFilesDirectory(),
@@ -174,7 +188,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	agentUseCase, err := agent.Register(mux, agent.Deps{
 		AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy(),
-		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer,
+		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer, ProgramChooser: programUseCase,
 		ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
 	})
 	if err != nil {
@@ -210,7 +224,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	orchestratorUseCase := orchestrator.Register(mux, orchestrator.Deps{
 		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeProvisioner: worktreeUseCase, WorktreeChangeCounter: worktreeUseCase, AgentRunner: agentUseCase,
-		MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, SpawnSettings: settings.Spawn,
+		MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, ProgramChooser: programUseCase,
 		Limits: orchestrator.GuardrailLimitsVo{
 			MaxSpawnDepth: settings.Guardrails.MaxSpawnDepth(), MessageRatePerMinute: settings.Guardrails.MessageRatePerMinute(),
 		},
@@ -262,7 +276,7 @@ type daemonSettings struct {
 	chosenDatabase     string
 	chosenWorktreeHome string
 	guardrails         daemon.GuardrailSettingsDomain
-	spawn              orchestrator.SpawnSettingsDomain
+	programs           agentprogram.AgentProgramSettingsDomain
 	folderTrust        daemon.FolderTrustSettingsDomain
 	jobs               job.BackgroundJobSettingsDomain
 }
@@ -276,10 +290,13 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	chosenDatabase := flags.String("database", "", "record store location (default $CAJEX_DATABASE, else <home>/cajex.db)")
 	chosenBackgroundJobs := flags.String("background-jobs", "", "background jobs switch: on or off (default $CAJEX_BACKGROUND_JOBS, else on)")
 	chosenWorktreeInterval := flags.String("worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
-	chosenSpawnProgram := flags.String("spawn-program", "", "program spawned agents run (default $CAJEX_SPAWN_PROGRAM, else claude)")
-	chosenSpawnArguments := flags.String("spawn-args", "", "extra options spawned agents receive, split like a shell splits words (default $CAJEX_SPAWN_ARGS, else none)")
-	chosenSpawnModels := flags.String("spawn-models", "", "comma-separated models a spawning agent may choose for its Sub-agent (default $CAJEX_SPAWN_MODELS, else none)")
-	chosenFolderTrust := flags.String("claude-folder-trust", "", "trust each Claude Code agent's starting folder in Claude Code's settings first: on or off (default $CAJEX_CLAUDE_FOLDER_TRUST, else on)")
+	chosenDefaultProgram := flags.String("default-program", "", "Agent Program run when none is named: claude-code, codex, opencode, junie or antigravity (default $CAJEX_DEFAULT_PROGRAM, else claude-code)")
+	chosenPaths, chosenArguments, chosenModels := repeatedFlag{}, repeatedFlag{}, repeatedFlag{}
+	flags.Var(&chosenPaths, "program-path", "<program>=<absolute place> of an Agent Program, repeatable (default $CAJEX_PROGRAM_PATH_<PROGRAM>, else its usual names on PATH)")
+	flags.Var(&chosenArguments, "program-args", "<program>=<extra options>, split like a shell splits words, repeatable (default $CAJEX_PROGRAM_ARGS_<PROGRAM>, else none)")
+	flags.Var(&chosenModels, "program-models", "<program>=<comma-separated Allowed Models> a spawner may choose, repeatable (default $CAJEX_PROGRAM_MODELS_<PROGRAM>, else none)")
+	chosenHighestLevel := flags.String("highest-permission-level", "", "highest Permission Level a spawner may give a Sub-agent: ask_every_time, approve_edits, auto or approve_everything (default $CAJEX_HIGHEST_PERMISSION_LEVEL, else auto)")
+	chosenFolderTrust := flags.String("folder-trust", "", "mark each agent's starting folder trusted first, for every Agent Program that asks: on or off (default $CAJEX_FOLDER_TRUST, else on)")
 	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")
 	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 6)")
 	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
@@ -296,15 +313,20 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	if err != nil {
 		return refuse(err)
 	}
-	spawnSettings, err := orchestrator.NewSpawnSettingsDomain(orchestrator.SpawnSettingsSourcesDto{
-		ChosenProgram: *chosenSpawnProgram, EnvironmentProgram: os.Getenv("CAJEX_SPAWN_PROGRAM"),
-		ChosenArguments: *chosenSpawnArguments, EnvironmentArguments: os.Getenv("CAJEX_SPAWN_ARGS"),
-		ChosenModels: *chosenSpawnModels, EnvironmentModels: os.Getenv("CAJEX_SPAWN_MODELS"),
+	environment := map[string]string{}
+	for _, entry := range os.Environ() {
+		if name, value, found := strings.Cut(entry, "="); found && strings.HasPrefix(name, "CAJEX_") {
+			environment[name] = value
+		}
+	}
+	programs, err := agentprogram.NewAgentProgramSettingsDomain(agentprogram.AgentProgramSettingsSourcesDto{
+		ChosenDefaultProgram: *chosenDefaultProgram, ChosenHighestLevel: *chosenHighestLevel,
+		ChosenPaths: chosenPaths, ChosenArguments: chosenArguments, ChosenModels: chosenModels, Environment: environment,
 	})
 	if err != nil {
 		return refuse(err)
 	}
-	folderTrust, err := daemon.NewFolderTrustSettingsDomain(*chosenFolderTrust, os.Getenv("CAJEX_CLAUDE_FOLDER_TRUST"))
+	folderTrust, err := daemon.NewFolderTrustSettingsDomain(*chosenFolderTrust, os.Getenv("CAJEX_FOLDER_TRUST"))
 	if err != nil {
 		return refuse(err)
 	}
@@ -315,8 +337,20 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	}
 	return daemonSettings{
 		chosenHome: *chosenHome, chosenDatabase: *chosenDatabase, chosenWorktreeHome: *chosenWorktreeHome,
-		guardrails: guardrails, spawn: spawnSettings, folderTrust: folderTrust, jobs: jobSettings,
+		guardrails: guardrails, programs: programs, folderTrust: folderTrust, jobs: jobSettings,
 	}, true
+}
+
+// repeatedFlag collects every value of a flag given more than once.
+type repeatedFlag []string
+
+// String is the values given so far.
+func (r *repeatedFlag) String() string { return strings.Join(*r, " ") }
+
+// Set adds one value.
+func (r *repeatedFlag) Set(value string) error {
+	*r = append(*r, value)
+	return nil
 }
 
 // stopRequest begins the Daemon's stop when the Daemon is asked to stop over its socket.
@@ -396,7 +430,7 @@ func serveDaemon(args []string, stderr io.Writer) int {
 
 	served, err := registerFeatures(store, featureSettings{
 		Version: version, Jobs: settings.jobs, Home: home, ProgramPath: programPath, Guardrails: settings.guardrails, ShellProgram: shellProgram,
-		Spawn: settings.spawn, FolderTrust: settings.folderTrust, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
+		Programs: settings.programs, FolderTrust: settings.folderTrust, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
 		WorktreeHome: worktreeHome, StopRequester: stopRequest(requestStop),
 	})
 	if err != nil {
@@ -417,7 +451,8 @@ func serveDaemon(args []string, stderr io.Writer) int {
 	logger.Info("cajex daemon listening on " + home.SocketPath())
 	logger.Info("guardrails", "max_spawn_depth", settings.guardrails.MaxSpawnDepth(), "project_concurrency", settings.guardrails.ProjectConcurrency(),
 		"message_rate_per_minute", settings.guardrails.MessageRatePerMinute())
-	logger.Info("spawn", "allowed_models", strings.Join(settings.spawn.AllowedModels(), ","), "claude_folder_trust", settings.folderTrust.Enabled())
+	logger.Info("agent programs", "default_program", settings.programs.DefaultProgram(),
+		"highest_permission_level", settings.programs.HighestLevel(), "folder_trust", settings.folderTrust.Enabled())
 	serveContext, cancelServe := context.WithCancel(context.Background())
 	defer cancelServe()
 	serving := make(chan error, 1)

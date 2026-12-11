@@ -42,6 +42,17 @@ message Agent {
   string role = 14;
   // 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
   uint32 queue_position = 15;
+  // The Agent Program's id (claude-code, codex, opencode, junie, antigravity); for an agent recorded before Agent
+  // Programs were known and running none of them, the base name of its command.
+  string program = 16;
+  // ask_every_time, approve_edits, auto or approve_everything; empty for an agent with an unsupported program.
+  string permission_level = 17;
+  // False for a Degraded Agent: its program cannot receive Turn Reminders.
+  bool turn_reminder = 18;
+  // True for an ended agent recorded before this change that ran a program that is not a supported Agent Program.
+  bool unsupported_program = 19;
+  // The model the spawning agent chose; empty when none was chosen.
+  string model = 20;
 }
 
 enum AgentStatus {
@@ -65,12 +76,16 @@ message StartAgentRequest {
   string project_id = 1;
   string name = 2;
   string working_directory = 3;
-  // Empty means the Claude Code agent.
+  // The Agent Program: its id (codex), a usual name (agy) or the exact place of its program. Empty means the Default
+  // Agent Program; any other program is refused.
   string command = 4;
+  // Extra options for this agent, after the Developer's options for its Agent Program.
   repeated string args = 5;
   map<string, string> env = 6;
   // Absent means 80 columns by 24 rows; present, both sides must be 1..1000.
   TerminalSize size = 7;
+  // ask_every_time, approve_edits, auto or approve_everything; empty means auto. A Root Agent's level is not capped.
+  string permission_level = 8;
 }
 
 message StartAgentResponse {

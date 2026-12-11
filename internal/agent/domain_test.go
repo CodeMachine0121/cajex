@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 )
 
 func TestNewTerminalSizeVo(t *testing.T) {
@@ -36,39 +38,35 @@ func TestNewTerminalSizeVo(t *testing.T) {
 	}
 }
 
+// codexLaunch is a checked launch of Codex with the Developer's options.
+var codexLaunch = agentprogram.ProgramLaunchVo{
+	Kind: agentprogram.AgentProgramCodex, Executable: "/opt/bin/codex", Options: []string{"--search"}, Model: "gpt-5.5",
+	PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true,
+}
+
 func TestNewAgentDomain(t *testing.T) {
-	chosenSize := TerminalSizeVo{Columns: 120, Rows: 40}
 	tests := []struct {
-		name             string
-		dto              StartAgentDto
-		expectedError    error
-		expectedName     string
-		expectedCommand  string
-		expectedSize     TerminalSizeVo
-		expectedArgument []string
+		name              string
+		dto               StartAgentDto
+		expectedError     error
+		expectedName      string
+		expectedArguments []string
 	}{
 		{
-			name:            "Success: details are kept",
-			dto:             StartAgentDto{ProjectID: "p1", Name: "greeter", WorkingDirectory: "/work", Command: "echo", Arguments: []string{"hello"}, Size: &chosenSize},
-			expectedName:    "greeter",
-			expectedCommand: "echo", expectedSize: chosenSize, expectedArgument: []string{"hello"},
+			name:         "Success: the program's options come before the agent's own",
+			dto:          StartAgentDto{ProjectID: "p1", Name: "reviewer", Arguments: []string{"--own"}},
+			expectedName: "reviewer", expectedArguments: []string{"--search", "--own"},
 		},
 		{
-			name:         "Success: name defaults to the program name",
-			dto:          StartAgentDto{ProjectID: "p1", Command: "/usr/bin/sleep", Arguments: []string{"30"}},
-			expectedName: "sleep", expectedCommand: "/usr/bin/sleep", expectedSize: DefaultTerminalSize, expectedArgument: []string{"30"},
-		},
-		{
-			name:         "Success: program defaults to the Claude Code agent",
+			name:         "Success: the name defaults to the program's name",
 			dto:          StartAgentDto{ProjectID: "p1"},
-			expectedName: "claude", expectedCommand: "claude", expectedSize: DefaultTerminalSize,
+			expectedName: "codex", expectedArguments: []string{"--search"},
 		},
-		{name: "Fail: project is required", dto: StartAgentDto{Command: "echo"}, expectedError: ErrProjectRequired},
+		{name: "Fail: project is required", dto: StartAgentDto{}, expectedError: ErrProjectRequired},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			now := time.Now()
-			domain, err := NewAgentDomain(tt.dto, now)
+			domain, err := NewAgentDomain(tt.dto, codexLaunch, time.Now())
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
 				return
@@ -78,23 +76,48 @@ func TestNewAgentDomain(t *testing.T) {
 			assert.Len(t, dto.ID, 12)
 			assert.Equal(t, strings.ToLower(dto.ID), dto.ID)
 			assert.Equal(t, tt.expectedName, dto.Name)
-			assert.Equal(t, AgentStatusStarting, dto.Status)
-			assert.Equal(t, now, dto.CreatedAt)
-			spec := domain.ProcessSpecWith(LaunchAdditionsDto{})
-			assert.Equal(t, tt.expectedCommand, spec.Command)
-			assert.Equal(t, tt.expectedSize, spec.Size)
-			assert.Equal(t, tt.dto.WorkingDirectory, spec.WorkingDirectory)
-			assert.Equal(t, tt.expectedArgument, spec.Arguments)
+			assert.Equal(t, "/opt/bin/codex", dto.Command)
+			assert.Equal(t, tt.expectedArguments, dto.Arguments)
+			assert.Equal(t, agentprogram.AgentProgramCodex, dto.Program)
+			assert.Equal(t, agentprogram.PermissionLevelApproveEdits, dto.PermissionLevel)
+			assert.Equal(t, "gpt-5.5", dto.Model)
+			assert.True(t, dto.TurnReminder)
 		})
 	}
 }
 
 func TestNewAgentDomain_IdentitiesAreUnique(t *testing.T) {
-	first, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, time.Now())
+	first, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, codexLaunch, time.Now())
 	require.NoError(t, err)
-	second, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, time.Now())
+	second, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, codexLaunch, time.Now())
 	require.NoError(t, err)
 	assert.NotEqual(t, first.ToDto().ID, second.ToDto().ID)
+}
+
+func TestAgent_ToDomain_AgentProgram(t *testing.T) {
+	tests := []struct {
+		name                string
+		record              Agent
+		expectedProgram     agentprogram.AgentProgramKind
+		expectedReminder    bool
+		expectedUnsupported bool
+		expectedRecorded    string
+	}{
+		{name: "Success: a recorded program is kept", record: Agent{Program: "opencode", Command: "/x/opencode-cli"}, expectedProgram: agentprogram.AgentProgramOpenCode, expectedRecorded: "opencode"},
+		{name: "Success: an earlier Claude Code agent is recognised by its command", record: Agent{Command: "/usr/local/bin/claude"}, expectedProgram: agentprogram.AgentProgramClaudeCode, expectedReminder: true, expectedRecorded: "claude-code"},
+		{name: "Edge: an earlier agent on another program is history marked unsupported", record: Agent{Command: "/bin/bash"}, expectedProgram: "bash", expectedUnsupported: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain := tt.record.ToDomain()
+			dto := domain.ToDto()
+
+			assert.Equal(t, tt.expectedProgram, dto.Program)
+			assert.Equal(t, tt.expectedReminder, dto.TurnReminder)
+			assert.Equal(t, tt.expectedUnsupported, dto.UnsupportedProgram)
+			assert.Equal(t, tt.expectedRecorded, domain.ToEntity().Program, "an unsupported program is never written as one")
+		})
+	}
 }
 
 func TestAgentDomain_Life(t *testing.T) {
@@ -126,7 +149,7 @@ func TestAgentDomain_Life(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			domain, err := NewAgentDomain(StartAgentDto{ProjectID: "p1", Command: "echo", Arguments: []string{"hi"}}, now)
+			domain, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, codexLaunch, now)
 			require.NoError(t, err)
 			tt.act(domain)
 
@@ -149,50 +172,11 @@ func TestAgentDomain_Life(t *testing.T) {
 	}
 }
 
-func TestAgentDomain_ProcessSpecWith(t *testing.T) {
-	tests := []struct {
-		name                string
-		additions           LaunchAdditionsDto
-		expectedArguments   []string
-		expectedEnvironment map[string]string
-	}{
-		{
-			name:                "no additions leaves the request as asked",
-			expectedArguments:   []string{"first message"},
-			expectedEnvironment: map[string]string{"A": "own", "B": "own"},
-		},
-		{
-			name: "addition arguments come first and addition settings win",
-			additions: LaunchAdditionsDto{
-				Arguments:   []string{"--flag", "value"},
-				Environment: map[string]string{"A": "added", "C": "added"},
-			},
-			expectedArguments:   []string{"--flag", "value", "first message"},
-			expectedEnvironment: map[string]string{"A": "added", "B": "own", "C": "added"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			domain, err := NewAgentDomain(StartAgentDto{
-				ProjectID: "p1", Command: "claude", Arguments: []string{"first message"},
-				Environment: map[string]string{"A": "own", "B": "own"},
-			}, time.Now())
-			require.NoError(t, err)
-
-			spec := domain.ProcessSpecWith(tt.additions)
-
-			assert.Equal(t, tt.expectedArguments, spec.Arguments)
-			assert.Equal(t, tt.expectedEnvironment, spec.Environment)
-			assert.Equal(t, []string{"first message"}, domain.ToDto().Arguments, "the agent's own arguments are not changed")
-		})
-	}
-}
-
 func TestAgentDomain_LineageAndProject(t *testing.T) {
 	domain, err := NewAgentDomain(StartAgentDto{
-		ProjectID: "shop", Command: "claude", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder", Model: "opus",
+		ProjectID: "shop", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder", Task: "review it",
 		WorkingDirectory: "/work/shop", Environment: map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"},
-	}, time.Now())
+	}, codexLaunch, time.Now())
 	require.NoError(t, err)
 
 	domain.AssignProject("p-shop")
@@ -200,20 +184,23 @@ func TestAgentDomain_LineageAndProject(t *testing.T) {
 	record := domain.ToEntity()
 	restored := record.ToDomain().ToDto()
 
-	assert.Equal(t, LaunchDto{AgentID: record.ID, ProjectID: "p-shop", SpawnDepth: 1, Command: "claude", WorkingDirectory: "/work/shop",
+	assert.Equal(t, LaunchDto{AgentID: record.ID, ProjectID: "p-shop", SpawnDepth: 1, Program: agentprogram.AgentProgramCodex, Model: "gpt-5.5",
+		PermissionLevel: agentprogram.PermissionLevelApproveEdits, Task: "review it", Arguments: []string{"--search"}, WorkingDirectory: "/work/shop",
 		Environment: map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"},
 	}, launch)
 	assert.Equal(t, "p-shop", record.ProjectID)
 	assert.Equal(t, "r1", restored.ParentAgentID)
 	assert.Equal(t, 1, restored.SpawnDepth)
 	assert.Equal(t, "coder", restored.Role)
-	assert.Equal(t, "opus", restored.Model)
+	assert.Equal(t, "gpt-5.5", restored.Model)
+	assert.Equal(t, agentprogram.PermissionLevelApproveEdits, restored.PermissionLevel)
+	assert.Equal(t, "review it", record.Task)
 }
 
 func TestAgentDomain_GuardrailStates(t *testing.T) {
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	newAgent := func(t *testing.T) *AgentDomain {
-		agent, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, now)
+		agent, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, codexLaunch, now)
 		require.NoError(t, err)
 		return agent
 	}

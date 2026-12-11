@@ -149,8 +149,8 @@ func (g GuardrailSettingsDomain) ProjectConcurrency() int { return g.projectConc
 // MessageRatePerMinute is the most messages a project's agents may send in a minute.
 func (g GuardrailSettingsDomain) MessageRatePerMinute() int { return g.messageRatePerMinute }
 
-// FolderTrustSettingsDomain says whether the Daemon marks each Claude Code agent's starting folder trusted in Claude
-// Code's settings before it starts there.
+// FolderTrustSettingsDomain says whether the Daemon marks each agent's starting folder trusted, for every Agent
+// Program that asks about folder trust, before it starts there.
 type FolderTrustSettingsDomain struct {
 	enabled bool
 }
@@ -164,7 +164,7 @@ func NewFolderTrustSettingsDomain(chosen, environment string) (FolderTrustSettin
 	case "off":
 		return FolderTrustSettingsDomain{enabled: false}, nil
 	default:
-		return FolderTrustSettingsDomain{}, fmt.Errorf("invalid claude folder trust switch %q (use on or off)", text)
+		return FolderTrustSettingsDomain{}, fmt.Errorf("invalid folder trust switch %q (use on or off)", text)
 	}
 }
 

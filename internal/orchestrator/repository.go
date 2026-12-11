@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -41,13 +42,18 @@ type IPrivateFileProxy interface {
 	RemoveDirectory(path string) error
 }
 
-// IFolderTrustProxy makes the agent program not ask whether it trusts a folder before it starts there.
-type IFolderTrustProxy interface {
-	// Trust marks exactly that folder trusted, changing nothing else, in the settings the agent will read (environment is
-	// the agent's own, which may move them); a folder already trusted (itself or a folder above it) is left alone.
-	// Settings that are missing, unreadable or not understood are left alone too, and a wrapped
-	// ErrFolderTrustUnavailable is returned.
-	Trust(folder string, environment map[string]string) error
+// IAgentProgramProxy turns one agent's launch into what its Agent Program needs: its owner-only launch files, the
+// arguments around the Developer's options and the environment overlay. Folder trust is applied here when asked and
+// the program asks about trust; a trust that cannot be written is only logged.
+type IAgentProgramProxy interface {
+	Prepare(ctx context.Context, dto ProgramLaunchDto) (ProgramLaunchAdditionsDto, error)
+}
+
+// IAgentProgramChooser checks a spawner's choice of Agent Program, model and Permission Level.
+type IAgentProgramChooser interface {
+	// Choose returns agentprogram's refusals (unsupported, not installed, model not allowed, level too high or not
+	// offered).
+	Choose(dto agentprogram.ProgramChoiceDto) (agentprogram.ProgramLaunchVo, error)
 }
 
 // IProjectReader finds a project by identifier or name, and the Project Repository a place belongs to.

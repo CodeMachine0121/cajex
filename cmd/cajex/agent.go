@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -24,7 +25,10 @@ import (
 const agentUsage = `usage: cajex agent <command>
 
 commands:
-  start --project <id> --dir <path> [--name <name>] [--home <dir>] -- <program> [args]
+  start --project <id> --dir <path> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+        <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
+        (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
+        approve_everything
   list  [--project <id>] [--home <dir>]
   stop  [--home <dir>] <id>
   logs  [--home <dir>] <id>
@@ -66,6 +70,7 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 	project := flags.String("project", "", "project id")
 	directory := flags.String("dir", "", "working directory of the agent")
 	agentName := flags.String("name", "", "agent name (default: the program name)")
+	permissionLevel := flags.String("permission-level", "", "Permission Level of the agent (default auto)")
 	if err := flags.Parse(rest); err != nil {
 		return 2
 	}
@@ -92,7 +97,7 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 	var err error
 	switch name {
 	case "start":
-		err = command.start(*project, *directory, *agentName, positional)
+		err = command.start(&agentv1.StartAgentRequest{ProjectId: *project, Name: *agentName, PermissionLevel: *permissionLevel}, *directory, positional)
 	case "list":
 		err = command.list(*project)
 	case "stop":
@@ -115,7 +120,8 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 	return 1
 }
 
-func (c *agentCommand) start(project, directory, name string, program []string) error {
+// start starts an agent from the request's project, name and level, in the folder, running the program words.
+func (c *agentCommand) start(request *agentv1.StartAgentRequest, directory string, program []string) error {
 	absoluteDirectory, err := filepath.Abs(directory)
 	if err != nil {
 		return err
@@ -125,7 +131,7 @@ func (c *agentCommand) start(project, directory, name string, program []string) 
 	if resolved, err := filepath.EvalSymlinks(absoluteDirectory); err == nil {
 		absoluteDirectory = resolved
 	}
-	request := &agentv1.StartAgentRequest{ProjectId: project, Name: name, WorkingDirectory: absoluteDirectory}
+	request.WorkingDirectory = absoluteDirectory
 	if len(program) > 0 {
 		request.Command, request.Args = program[0], program[1:]
 	}
@@ -143,7 +149,7 @@ func (c *agentCommand) list(project string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(c.stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "ID\tPROJECT\tNAME\tSTATUS\tEXIT\tQUEUE")
+	_, _ = fmt.Fprintln(table, "ID\tPROJECT\tNAME\tSTATUS\tEXIT\tQUEUE\tPROGRAM\tLEVEL\tMODEL\tNOTE")
 	for _, listed := range response.Msg.GetAgents() {
 		_, _ = fmt.Fprintln(table, agentLine(listed))
 	}
@@ -179,7 +185,8 @@ func (c *agentCommand) logs(id string) error {
 	return stream.Err()
 }
 
-// agentLine is one tab-separated agent row: id, project, name, status, exit.
+// agentLine is one tab-separated agent row: id, project, name, status, exit, queue, program, level, model and a note
+// for a Degraded Agent ("no turn reminder") or an agent with an unsupported program.
 func agentLine(listed *agentv1.Agent) string {
 	exit := "-"
 	switch {
@@ -194,5 +201,13 @@ func agentLine(listed *agentv1.Agent) string {
 	if listed.GetQueuePosition() > 0 {
 		queue = fmt.Sprintf("#%d", listed.GetQueuePosition())
 	}
-	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(), listed.GetName(), statusNames[listed.GetStatus()], exit, queue)
+	note := "-"
+	switch {
+	case listed.GetUnsupportedProgram():
+		note = "unsupported program"
+	case !listed.GetTurnReminder():
+		note = "no turn reminder"
+	}
+	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(), listed.GetName(), statusNames[listed.GetStatus()],
+		exit, queue, cmp.Or(listed.GetProgram(), "-"), cmp.Or(listed.GetPermissionLevel(), "-"), cmp.Or(listed.GetModel(), "-"), note)
 }

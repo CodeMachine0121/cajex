@@ -1,0 +1,75 @@
+// Package opencode is OpenCode's Agent Program proxy. It is the only code that knows OpenCode's flags and its
+// configuration file.
+package opencode
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+)
+
+const (
+	configFileName = "opencode.json"
+	// configVariable names the configuration file OpenCode loads for this run on top of the Developer's own.
+	configVariable = "OPENCODE_CONFIG"
+)
+
+// permissionRules maps the levels OpenCode offers below approve everything to its permission rules; approve
+// everything is its --auto option instead.
+var permissionRules = map[agentprogram.PermissionLevel]map[string]string{
+	agentprogram.PermissionLevelAskEveryTime: {"*": "ask"},
+	agentprogram.PermissionLevelApproveEdits: {"*": "ask", "edit": "allow"},
+}
+
+type localServer struct {
+	Type    string   `json:"type"`
+	Command []string `json:"command"`
+}
+
+type config struct {
+	Schema     string                 `json:"$schema"`
+	Mcp        map[string]localServer `json:"mcp"`
+	Permission map[string]string      `json:"permission,omitempty"`
+	Model      string                 `json:"model,omitempty"`
+}
+
+// AgentProgramProxy implements orchestrator.IAgentProgramProxy for OpenCode, which cannot receive Turn Reminders: its
+// agents are Degraded Agents and get no hook. OpenCode never asks about folder trust.
+type AgentProgramProxy struct {
+	files orchestrator.IPrivateFileProxy
+}
+
+// NewAgentProgramProxy creates the proxy.
+func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramProxy {
+	return &AgentProgramProxy{files: files}
+}
+
+// Prepare writes the agent's owner-only configuration (the bridge, which takes the agent's token from the environment
+// it inherits; the level's permission rules; the model) and names it in OPENCODE_CONFIG; OpenCode then runs with a
+// private server (--standalone) so that configuration and environment stay this agent's, approve everything as
+// --auto, and the task submitted as --prompt=<task>.
+func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
+	// A struct of strings always encodes, so there is no failure to report.
+	content, _ := json.Marshal(config{
+		Schema:     "https://opencode.ai/config.json",
+		Mcp:        map[string]localServer{orchestrator.BridgeName: {Type: "local", Command: []string{dto.CajexProgram, "mcp"}}},
+		Permission: permissionRules[dto.PermissionLevel],
+		Model:      dto.Model,
+	})
+	configPath := filepath.Join(dto.AgentFilesFolder, configFileName)
+	if err := p.files.WriteFile(configPath, content); err != nil {
+		return orchestrator.ProgramLaunchAdditionsDto{}, err
+	}
+	arguments := append([]string{}, dto.Options...)
+	if dto.PermissionLevel == agentprogram.PermissionLevelApproveEverything {
+		arguments = append(arguments, "--auto")
+	}
+	arguments = append(arguments, "--standalone")
+	if dto.Task != "" {
+		arguments = append(arguments, "--prompt="+dto.Task)
+	}
+	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, Environment: map[string]string{configVariable: configPath}}, nil
+}

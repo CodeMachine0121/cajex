@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 )
 
 var errStoreFailed = errors.New("store failed")
@@ -16,7 +18,7 @@ var errStoreFailed = errors.New("store failed")
 func TestOrderedRecords(t *testing.T) {
 	newAgent := func(t *testing.T) *AgentDomain {
 		t.Helper()
-		domain, err := NewAgentDomain(StartAgentDto{ProjectID: "p1", Command: "sleep"}, time.Now())
+		domain, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramClaudeCode, Executable: "/bin/claude"}, time.Now())
 		require.NoError(t, err)
 		domain.MarkRunning()
 		return domain

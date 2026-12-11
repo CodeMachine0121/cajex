@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
@@ -30,6 +31,7 @@ type useCaseFixture struct {
 	agents    *MockAgentRunner
 	messages  *MockMessageRepository
 	links     *MockAgentWorktreeRepository
+	chooser   *MockAgentProgramChooser
 }
 
 func newUseCaseFixture(t *testing.T) *useCaseFixture {
@@ -42,13 +44,19 @@ func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCas
 	t.Helper()
 	fixture := &useCaseFixture{
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter),
-		agents: new(MockAgentRunner), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository),
+		agents: new(MockAgentRunner), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
+	fixture.chooser.On("Choose", mock.Anything).Return(claudeLaunch, nil).Maybe()
 	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.counter, fixture.agents,
-		fixture.messages, fixture.links, mustSpawnSettings(t, SpawnSettingsSourcesDto{ChosenProgram: "/tmp/fake-agent", ChosenArguments: "--permission-mode acceptEdits", ChosenModels: "opus,sonnet"}),
-		limits, func() time.Time { return now })
+		fixture.messages, fixture.links, fixture.chooser, limits, func() time.Time { return now })
 	return fixture
+}
+
+// callerIsAnAgent answers, for a caller a test did not arm, an agent of p1 at no particular level; it never shadows what
+// the test armed itself.
+func (f *useCaseFixture) callerIsAnAgent() {
+	f.agents.On("Get", mock.Anything, mock.Anything).Return(agent.AgentDto{ProjectID: "p1"}, nil).Maybe()
 }
 
 func (f *useCaseFixture) assertExpectations(t *testing.T) {
@@ -410,6 +418,7 @@ func TestOrchestratorUseCase_SpawnAgent_AtAPlace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newUseCaseFixture(t)
 			tt.setup(fixture)
+			fixture.callerIsAnAgent()
 
 			spawned, err := fixture.useCase.SpawnAgent(context.Background(), caller, tt.input)
 
@@ -452,7 +461,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 	expectedStart := func(parent string, depth int) agent.StartAgentDto {
 		return agent.StartAgentDto{
 			ProjectID: "p1", Name: "Worker Auth", Role: "coder", WorkingDirectory: "/repo/.worktrees/wt-1",
-			Command: "/tmp/fake-agent", Arguments: []string{"--permission-mode", "acceptEdits", "--", "add login"},
+			Launch: &claudeLaunch, Task: "add login",
 			ParentAgentID: parent, SpawnDepth: depth, QueueWhenFull: true,
 		}
 	}
@@ -811,6 +820,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newUseCaseFixture(t)
 			tt.setup(fixture)
+			fixture.callerIsAnAgent()
 
 			spawned, err := fixture.useCase.SpawnAgent(context.Background(), tt.caller, tt.input)
 
@@ -848,7 +858,10 @@ func TestOrchestratorUseCase_ListAgents(t *testing.T) {
 		{
 			name: "Success: oldest first, spawned agents show their branch, only the caller's project is asked",
 			setup: func(f *useCaseFixture) {
-				f.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1", WorkingDirectory: "/w"}, {ID: "h1", Name: "H1", Role: "coder", ParentAgentID: "r1", SpawnDepth: 1}}, nil)
+				f.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{{ID: "r1", Name: "R1", WorkingDirectory: "/w"}, {
+					ID: "h1", Name: "H1", Role: "coder", ParentAgentID: "r1", SpawnDepth: 1, Status: agent.AgentStatusRunning, CreatedAt: now,
+					Model: "big", Program: agentprogram.AgentProgramOpenCode, PermissionLevel: agentprogram.PermissionLevelApproveEdits,
+				}}, nil)
 				f.links.On("ListByProject", mock.Anything, "p1").Return([]AgentWorktree{{AgentID: "h1", WorktreeID: "wt-h", Branch: "cajex/h1", BaseBranch: "main"}}, nil)
 				f.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{{WorktreeID: "wt-h", RepositoryPlace: "backend"}}, nil)
 				f.projects.On("RepositoryPlaces", mock.Anything, "p1", []string{"/w"}).Return(map[string]string{}, nil)
@@ -921,8 +934,11 @@ func TestOrchestratorUseCase_ListAgents(t *testing.T) {
 			assert.Equal(t, tt.expectedIDs, ids)
 			assert.Equal(t, tt.expectedRepositories, repositories)
 			if len(team) == 2 && team[1].AgentID == "h1" {
-				assert.Equal(t, "cajex/h1", team[1].Branch)
-				assert.Equal(t, "r1", team[1].ParentAgentID)
+				assert.Equal(t, TeamAgentDto{
+					AgentID: "h1", Name: "H1", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1, Branch: "cajex/h1",
+					BaseBranch: "main", WorktreeID: "wt-h", CreatedAt: now, Model: "big", Repository: "backend", Program: "opencode",
+					PermissionLevel: "approve_edits", TurnReminder: false,
+				}, team[1])
 				assert.Empty(t, team[0].Branch)
 			}
 			fixture.assertExpectations(t)
@@ -1198,18 +1214,18 @@ func TestOrchestratorUseCase_SpawnAgent_DepthLimit(t *testing.T) {
 			expectedError: "spawn depth limit reached: max 2, finish the task yourself instead of spawning another agent",
 		},
 		{
-			name: "The depth check comes before the spawn details are checked", limits: GuardrailLimitsVo{MaxSpawnDepth: 2},
+			name: "The spawn details are checked before the depth", limits: GuardrailLimitsVo{MaxSpawnDepth: 2},
 			caller: AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h2", SpawnDepth: 2}, input: SpawnAgentDto{Name: "x", Role: "wizard", TaskPrompt: "t"},
-			expectedError: "spawn depth limit reached: max 2, finish the task yourself instead of spawning another agent",
+			expectedError: "role must be one of architect, coder, reviewer, tester, researcher",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newUseCaseFixtureWithLimits(t, tt.limits)
+			fixture.callerIsAnAgent()
 
 			_, err := fixture.useCase.SpawnAgent(context.Background(), tt.caller, tt.input)
 
-			assert.ErrorIs(t, err, ErrSpawnDepthLimit)
 			assert.EqualError(t, err, tt.expectedError)
 			fixture.assertExpectations(t) // no mock was told to expect a call: no project, worktree or agent was touched
 		})
@@ -1241,6 +1257,7 @@ func TestOrchestratorUseCase_SpawnAgent_FrozenProject(t *testing.T) {
 		fixture := newUseCaseFixture(t)
 		fixture.agents.ExpectedCalls = nil
 		fixture.agents.On("IsProjectFrozen", "p1").Return(true)
+		fixture.callerIsAnAgent()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
 
 		_, err := fixture.useCase.SpawnAgent(context.Background(), caller, input)
@@ -1441,4 +1458,50 @@ func TestOrchestratorUseCase_WorktreeCutFor_EmptyIdentifier(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, found, "no worktree has an empty identifier")
 	fixture.links.AssertNotCalled(t, "FindCutByWorktreeID", mock.Anything, mock.Anything)
+}
+
+func TestOrchestratorUseCase_SpawnAgent_ProgramChoice(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
+	input := SpawnAgentDto{Name: "Reviewer", Role: "reviewer", TaskPrompt: "review", Workspace: "project_folder", Program: " codex ", Model: " gpt-5.5 ", PermissionLevel: " approve_edits "}
+	codexLaunch := agentprogram.ProgramLaunchVo{
+		Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Model: "gpt-5.5", PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true,
+	}
+	tooHigh := agentprogram.ErrPermissionLevelTooHigh.Reworded("permission level approve edits is above your own: ask every time")
+	tests := []struct {
+		name          string
+		chooseError   error
+		expectedError string
+	}{
+		{name: "Success: the choice, capped by the caller's own level, starts the Sub-agent"},
+		{name: "Fail: a refused choice creates nothing", chooseError: tooHigh, expectedError: "permission level approve edits is above your own: ask every time"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", PermissionLevel: agentprogram.PermissionLevelAskEveryTime}, nil)
+			fixture.chooser.ExpectedCalls = nil
+			fixture.chooser.On("Choose", agentprogram.ProgramChoiceDto{
+				Program: "codex", Model: "gpt-5.5", PermissionLevel: "approve_edits", SpawnerLevel: agentprogram.PermissionLevelAskEveryTime,
+			}).Return(codexLaunch, tt.chooseError)
+			fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil).Maybe()
+			fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
+				return dto.Launch != nil && assert.ObjectsAreEqual(codexLaunch, *dto.Launch) && dto.Task == "review" && dto.WorkingDirectory == "/repo"
+			})).Return(agent.AgentDto{ID: "a2", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true}, nil).Maybe()
+
+			spawned, err := fixture.useCase.SpawnAgent(context.Background(), caller, input)
+
+			if tt.expectedError != "" {
+				assert.EqualError(t, err, tt.expectedError)
+				assert.ErrorIs(t, err, agentprogram.ErrPermissionLevelTooHigh)
+				fixture.projects.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+				fixture.agents.AssertNotCalled(t, "Start", mock.Anything, mock.Anything)
+				fixture.worktrees.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "codex", spawned.Program)
+			assert.Equal(t, "approve_edits", spawned.PermissionLevel)
+			assert.True(t, spawned.TurnReminder)
+		})
+	}
 }

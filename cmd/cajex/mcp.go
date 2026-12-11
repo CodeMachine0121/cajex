@@ -11,7 +11,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
@@ -23,7 +22,7 @@ type nopWriteCloser struct{ io.Writer }
 func (nopWriteCloser) Close() error { return nil }
 
 // runMcp runs the agent bridge: an MCP tool server on stdin and stdout that acts as the agent holding the Agent
-// Token, until the agent closes stdin or the program is asked to stop. It returns the exit code.
+// Token (none without one), until the agent closes stdin or the program is asked to stop. It returns the exit code.
 func runMcp(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex mcp", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
@@ -32,11 +31,9 @@ func runMcp(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		_, _ = io.WriteString(stderr, mcpUsage)
 		return 2
 	}
+	// Without an Agent Token (a program the Developer runs on their own that found the bridge in a global file) the
+	// bridge serves no tool.
 	session := newOrchestratorSession(*chosenHome)
-	if session.token == "" {
-		_, _ = fmt.Fprintf(stderr, "cajex mcp: %s is not set\n", agent.EnvironmentToken)
-		return 1
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	transport := &mcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{stdout}}

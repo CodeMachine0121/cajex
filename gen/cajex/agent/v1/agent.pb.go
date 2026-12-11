@@ -210,6 +210,17 @@ type Agent struct {
 	Role string `protobuf:"bytes,14,opt,name=role,proto3" json:"role,omitempty"`
 	// 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
 	QueuePosition uint32 `protobuf:"varint,15,opt,name=queue_position,json=queuePosition,proto3" json:"queue_position,omitempty"`
+	// The Agent Program's id (claude-code, codex, opencode, junie, antigravity); for an agent recorded before Agent
+	// Programs were known and running none of them, the base name of its command.
+	Program string `protobuf:"bytes,16,opt,name=program,proto3" json:"program,omitempty"`
+	// ask_every_time, approve_edits, auto or approve_everything; empty for an agent with an unsupported program.
+	PermissionLevel string `protobuf:"bytes,17,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
+	// False for a Degraded Agent: its program cannot receive Turn Reminders.
+	TurnReminder bool `protobuf:"varint,18,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
+	// True for an ended agent recorded before this change that ran a program that is not a supported Agent Program.
+	UnsupportedProgram bool `protobuf:"varint,19,opt,name=unsupported_program,json=unsupportedProgram,proto3" json:"unsupported_program,omitempty"`
+	// The model the spawning agent chose; empty when none was chosen.
+	Model         string `protobuf:"bytes,20,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -349,19 +360,58 @@ func (x *Agent) GetQueuePosition() uint32 {
 	return 0
 }
 
+func (x *Agent) GetProgram() string {
+	if x != nil {
+		return x.Program
+	}
+	return ""
+}
+
+func (x *Agent) GetPermissionLevel() string {
+	if x != nil {
+		return x.PermissionLevel
+	}
+	return ""
+}
+
+func (x *Agent) GetTurnReminder() bool {
+	if x != nil {
+		return x.TurnReminder
+	}
+	return false
+}
+
+func (x *Agent) GetUnsupportedProgram() bool {
+	if x != nil {
+		return x.UnsupportedProgram
+	}
+	return false
+}
+
+func (x *Agent) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
 type StartAgentRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ProjectId        string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	Name             string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	WorkingDirectory string                 `protobuf:"bytes,3,opt,name=working_directory,json=workingDirectory,proto3" json:"working_directory,omitempty"`
-	// Empty means the Claude Code agent.
-	Command string            `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
-	Args    []string          `protobuf:"bytes,5,rep,name=args,proto3" json:"args,omitempty"`
-	Env     map[string]string `protobuf:"bytes,6,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The Agent Program: its id (codex), a usual name (agy) or the exact place of its program. Empty means the Default
+	// Agent Program; any other program is refused.
+	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
+	// Extra options for this agent, after the Developer's options for its Agent Program.
+	Args []string          `protobuf:"bytes,5,rep,name=args,proto3" json:"args,omitempty"`
+	Env  map[string]string `protobuf:"bytes,6,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Absent means 80 columns by 24 rows; present, both sides must be 1..1000.
-	Size          *TerminalSize `protobuf:"bytes,7,opt,name=size,proto3" json:"size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Size *TerminalSize `protobuf:"bytes,7,opt,name=size,proto3" json:"size,omitempty"`
+	// ask_every_time, approve_edits, auto or approve_everything; empty means auto. A Root Agent's level is not capped.
+	PermissionLevel string `protobuf:"bytes,8,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *StartAgentRequest) Reset() {
@@ -441,6 +491,13 @@ func (x *StartAgentRequest) GetSize() *TerminalSize {
 		return x.Size
 	}
 	return nil
+}
+
+func (x *StartAgentRequest) GetPermissionLevel() string {
+	if x != nil {
+		return x.PermissionLevel
+	}
+	return ""
 }
 
 type StartAgentResponse struct {
@@ -1241,7 +1298,7 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x1acajex/agent/v1/agent.proto\x12\x0ecajex.agent.v1\"<\n" +
 	"\fTerminalSize\x12\x18\n" +
 	"\acolumns\x18\x01 \x01(\rR\acolumns\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xba\x04\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xeb\x05\n" +
 	"\x05Agent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -1261,9 +1318,14 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\vspawn_depth\x18\r \x01(\rR\n" +
 	"spawnDepth\x12\x12\n" +
 	"\x04role\x18\x0e \x01(\tR\x04role\x12%\n" +
-	"\x0equeue_position\x18\x0f \x01(\rR\rqueuePositionB\f\n" +
+	"\x0equeue_position\x18\x0f \x01(\rR\rqueuePosition\x12\x18\n" +
+	"\aprogram\x18\x10 \x01(\tR\aprogram\x12)\n" +
+	"\x10permission_level\x18\x11 \x01(\tR\x0fpermissionLevel\x12#\n" +
+	"\rturn_reminder\x18\x12 \x01(\bR\fturnReminder\x12/\n" +
+	"\x13unsupported_program\x18\x13 \x01(\bR\x12unsupportedProgram\x12\x14\n" +
+	"\x05model\x18\x14 \x01(\tR\x05modelB\f\n" +
 	"\n" +
-	"_exit_code\"\xc9\x02\n" +
+	"_exit_code\"\xf4\x02\n" +
 	"\x11StartAgentRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -1272,7 +1334,8 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\acommand\x18\x04 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x05 \x03(\tR\x04args\x12<\n" +
 	"\x03env\x18\x06 \x03(\v2*.cajex.agent.v1.StartAgentRequest.EnvEntryR\x03env\x120\n" +
-	"\x04size\x18\a \x01(\v2\x1c.cajex.agent.v1.TerminalSizeR\x04size\x1a6\n" +
+	"\x04size\x18\a \x01(\v2\x1c.cajex.agent.v1.TerminalSizeR\x04size\x12)\n" +
+	"\x10permission_level\x18\b \x01(\tR\x0fpermissionLevel\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"A\n" +

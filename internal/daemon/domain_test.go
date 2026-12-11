@@ -120,7 +120,7 @@ func TestNewFolderTrustSettingsDomain(t *testing.T) {
 		{name: "the environment turns it off", environment: "off", expectedEnabled: false},
 		{name: "chosen wins over the environment", chosen: "on", environment: "off", expectedEnabled: true},
 		{name: "the switch ignores case", chosen: "OFF", expectedEnabled: false},
-		{name: "anything else is refused", chosen: "maybe", expectedErrorText: `invalid claude folder trust switch "maybe" (use on or off)`},
+		{name: "anything else is refused", chosen: "maybe", expectedErrorText: `invalid folder trust switch "maybe" (use on or off)`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

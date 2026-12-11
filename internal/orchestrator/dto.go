@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -23,20 +24,12 @@ type SpawnAgentDto struct {
 	Branch string
 	// ShareWithAgentID is only for a shared worktree: the agent of the same project whose worktree the Sub-agent joins.
 	ShareWithAgentID string
-	// Model is optional: one of the Developer's Allowed Models for the Sub-agent; empty keeps the Spawn Settings.
+	// Model is optional: one of the Allowed Models of the chosen Agent Program; empty keeps the Developer's options.
 	Model string
-}
-
-// SpawnSettingsSourcesDto is where each Spawn Setting may come from when the Daemon starts: its start-up choice and
-// its environment variable.
-type SpawnSettingsSourcesDto struct {
-	ChosenProgram        string
-	EnvironmentProgram   string
-	ChosenArguments      string
-	EnvironmentArguments string
-	// ChosenModels and EnvironmentModels are comma-separated Allowed Models.
-	ChosenModels      string
-	EnvironmentModels string
+	// Program is optional: the Agent Program's id; empty is the Default Agent Program.
+	Program string
+	// PermissionLevel is optional: empty is the program's highest level above neither auto nor the caller's own.
+	PermissionLevel string
 }
 
 // TeamAgentDto is an agent of the caller's project as the team sees it.
@@ -60,6 +53,11 @@ type TeamAgentDto struct {
 	Model string
 	// Repository is the Repository Place of the repository the agent works in; empty when it works in none.
 	Repository string
+	// Program is the Agent Program's id; PermissionLevel the level the agent runs at.
+	Program         string
+	PermissionLevel string
+	// TurnReminder is false for a Degraded Agent.
+	TurnReminder bool
 }
 
 // InboxMessageDto is one message handed to its recipient.
@@ -84,8 +82,38 @@ type LaunchSettingsVo struct {
 	ProgramPath         string
 	HomeDirectory       string
 	AgentFilesDirectory string
-	// TrustFolders marks each Claude Code agent's starting folder trusted in Claude Code's settings before it starts.
+	// TrustFolders marks each agent's starting folder trusted, for every Agent Program that asks, before it starts.
 	TrustFolders bool
+}
+
+// ProgramLaunchDto is what an Agent Program's proxy needs to turn one agent's launch into what its program takes.
+type ProgramLaunchDto struct {
+	AgentID string
+	// Token is the agent's Agent Token: it may reach the program only through its environment or owner-only files.
+	Token string
+	// CajexProgram is the absolute place of the running cajex program (its "mcp" and "inbox --hook" commands).
+	CajexProgram string
+	CajexHome    string
+	// AgentFilesFolder is the agent's own owner-only folder (<home>/agents/<id>/), removed when the agent ends.
+	AgentFilesFolder string
+	WorkingDirectory string
+	// Environment is the agent's own extra settings, which its program sees on top of the Daemon's environment.
+	Environment map[string]string
+	// Options are the agent's own options: the Developer's options for its program, then a Root Agent's own.
+	Options         []string
+	Model           string
+	PermissionLevel agentprogram.PermissionLevel
+	// Task is a Sub-agent's first message; empty for a Root Agent.
+	Task string
+	// TrustFolders asks the proxy to mark the working directory trusted when its program asks about folder trust.
+	TrustFolders bool
+}
+
+// ProgramLaunchAdditionsDto is what a proxy makes of the start: the program's whole argument list (the agent's options
+// in the program's frame) and settings overlaid on the environment.
+type ProgramLaunchAdditionsDto struct {
+	Arguments   []string
+	Environment map[string]string
 }
 
 // GuardrailLimitsVo are the two limits the orchestrator enforces; 0 means no limit.

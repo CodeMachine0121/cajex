@@ -25,7 +25,9 @@ type SpawnAgentInput struct {
 	Branch     string `json:"branch,omitempty" jsonschema:"only with workspace new_worktree: the branch the worktree works on. A branch that does not exist is started from base_branch; one that exists is taken over as it is (one only on the remote becomes a local branch following it); one in use elsewhere is refused. Omit to get a new branch under cajex/"`
 	// ShareWithAgentID names the agent whose worktree a shared_worktree agent joins.
 	ShareWithAgentID string `json:"share_with_agent_id,omitempty" jsonschema:"only with workspace shared_worktree: agent id (from cajex_list_agents, or your own) whose worktree the new agent joins"`
-	Model            string `json:"model,omitempty" jsonschema:"optional: model for the new agent, one of the models the Developer allows; omit to use the Daemon's spawn options"`
+	Model            string `json:"model,omitempty" jsonschema:"optional: model for the new agent, one of the Allowed Models of its agent program; omit to keep the Developer's options for that program"`
+	Program          string `json:"program,omitempty" jsonschema:"optional: the agent program the new agent runs: claude-code, codex, opencode, junie or antigravity; omit for the Developer's default. It must be installed"`
+	PermissionLevel  string `json:"permission_level,omitempty" jsonschema:"optional: how freely the new agent may act: ask_every_time, approve_edits, auto or approve_everything; never above the Developer's highest allowed level nor your own. Omit for auto (or your own level when it is lower, or the program's highest below that)"`
 }
 
 // SpawnAgentOutput is what the spawn tool answers.
@@ -42,6 +44,9 @@ type SpawnAgentOutput struct {
 	Status           string `json:"status" jsonschema:"running, or queued when your project is full"`
 	QueuePosition    uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
 	Model            string `json:"model" jsonschema:"the model you chose for the new agent; empty when you chose none"`
+	Program          string `json:"program" jsonschema:"the agent program the new agent runs"`
+	PermissionLevel  string `json:"permission_level" jsonschema:"the permission level the new agent runs at"`
+	TurnReminder     bool   `json:"turn_reminder" jsonschema:"false when its program cannot receive turn reminders: it sees messages only when it reads its inbox"`
 }
 
 // NoInput is the input of tools that take nothing.
@@ -61,6 +66,9 @@ type ListedAgent struct {
 	WorktreeID       string `json:"worktree_id" jsonschema:"the worktree the agent works in; empty for the project folder"`
 	QueuePosition    uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
 	Model            string `json:"model" jsonschema:"the model the spawning agent chose; empty when it chose none"`
+	Program          string `json:"program" jsonschema:"the agent program it runs"`
+	PermissionLevel  string `json:"permission_level" jsonschema:"the permission level it runs at"`
+	TurnReminder     bool   `json:"turn_reminder" jsonschema:"false for a degraded agent (no turn reminder): it sees messages only when it reads its inbox, so a reply may wait"`
 }
 
 // ListAgentsOutput is what the list tool answers.
@@ -134,9 +142,14 @@ func callDaemon[Request, Response any](ctx context.Context, token string, messag
 	return response.Msg, nil
 }
 
-// NewToolServer is the MCP tool server an agent loads: five tools that call the daemon with the agent's token.
+// NewToolServer is the MCP tool server an agent loads: five tools that call the daemon with the agent's token, or no
+// tool at all without a token.
 func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token, version string) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: BridgeName, Version: version}, nil)
+	if token == "" {
+		// A program the Developer runs on their own may load the bridge from a global file: it gets no tool.
+		return server
+	}
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "cajex_spawn_agent",
@@ -150,13 +163,15 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			"other's edits at once and share one branch and one set of change counts, so give them separate files or take turns. " +
 			"project_folder: works directly in the project folder on whatever branch is checked out there, where the Developer " +
 			"works too; no branch of its own and no change counts; best for read-only work such as research or review. " +
-			"model (optional) runs the new agent on one of the models the Developer allows, for example a reviewer on a " +
-			"different model than the author; any other model is refused.",
+			"program (optional) picks its agent program (claude-code, codex, opencode, junie, antigravity), for example a " +
+			"reviewer on a different program than the author; model (optional) is one of that program's Allowed Models; " +
+			"permission_level (optional) is how freely it may act (ask_every_time < approve_edits < auto < " +
+			"approve_everything), never above the Developer's highest allowed level nor your own.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SpawnAgentInput) (*mcp.CallToolResult, SpawnAgentOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.SpawnAgentRequest{
 			Name: input.Name, Role: input.Role, TaskPrompt: input.TaskPrompt, Workspace: input.Workspace,
 			BaseBranch: input.BaseBranch, ShareWithAgentId: input.ShareWithAgentID, Model: input.Model,
-			Place: input.Place, Branch: input.Branch,
+			Place: input.Place, Branch: input.Branch, Program: input.Program, PermissionLevel: input.PermissionLevel,
 		}, client.SpawnAgent)
 		if err != nil {
 			return nil, SpawnAgentOutput{}, err
@@ -167,12 +182,13 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			BaseBranch: spawned.GetBaseBranch(), WorkingDirectory: spawned.GetWorkingDirectory(), WorktreeID: spawned.GetWorktreeId(),
 			ParentAgentID: spawned.GetParentAgentId(), SpawnDepth: spawned.GetSpawnDepth(),
 			Status: spawned.GetStatus(), QueuePosition: spawned.GetQueuePosition(), Model: spawned.GetModel(),
+			Program: spawned.GetProgram(), PermissionLevel: spawned.GetPermissionLevel(), TurnReminder: spawned.GetTurnReminder(),
 		}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_list_agents",
-		Description: "List the agents of your project: who they are, their role and state, whom they report to, the repository they work in, and the model chosen for them.",
+		Description: "List the agents of your project: who they are, their role and state, whom they report to, the repository they work in, their agent program, model and permission level, and whether each gets turn reminders.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ NoInput) (*mcp.CallToolResult, ListAgentsOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.ListAgentsRequest{}, client.ListAgents)
 		if err != nil {
@@ -184,7 +200,8 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 				AgentID: listed.GetAgentId(), Name: listed.GetName(), Role: listed.GetRole(), Status: listed.GetStatus(),
 				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(), Repository: listed.GetRepository(),
 				WorkingDirectory: listed.GetWorkingDirectory(), WorktreeID: listed.GetWorktreeId(), QueuePosition: listed.GetQueuePosition(),
-				Model: listed.GetModel(),
+				Model: listed.GetModel(), Program: listed.GetProgram(), PermissionLevel: listed.GetPermissionLevel(),
+				TurnReminder: listed.GetTurnReminder(),
 			})
 		}
 		return nil, output, nil

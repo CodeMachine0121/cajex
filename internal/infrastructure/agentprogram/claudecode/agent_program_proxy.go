@@ -1,0 +1,187 @@
+// Package claudecode is Claude Code's Agent Program proxy. It is the only code that knows Claude Code's flags, its
+// launch files and its user config file.
+package claudecode
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/settingsfile"
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+	"github.com/CodeMachine0121/cajex/internal/utilities/orderedjson"
+)
+
+const (
+	// configDirectoryVariable is the setting that moves Claude Code's config folder away from the user's home.
+	configDirectoryVariable = "CLAUDE_CONFIG_DIR"
+	configFileName          = ".claude.json"
+	projectsKey             = "projects"
+	trustAcceptedKey        = "hasTrustDialogAccepted"
+	mcpConfigFileName       = "mcp.json"
+	settingsFileName        = "settings.json"
+	modelOption             = "--model"
+	// hookProtocol names Claude Code's hook protocol to "cajex inbox --hook".
+	hookProtocol = "claude-code"
+)
+
+// permissionModes maps each Permission Level to Claude Code's own mode.
+var permissionModes = map[agentprogram.PermissionLevel]string{
+	agentprogram.PermissionLevelAskEveryTime:      "default",
+	agentprogram.PermissionLevelApproveEdits:      "acceptEdits",
+	agentprogram.PermissionLevelAuto:              "auto",
+	agentprogram.PermissionLevelApproveEverything: "bypassPermissions",
+}
+
+type serverConfig struct {
+	Type    string            `json:"type"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]string `json:"env"`
+}
+
+type mcpConfig struct {
+	McpServers map[string]serverConfig `json:"mcpServers"`
+}
+
+type hookCommand struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+}
+
+type hookGroup struct {
+	Hooks []hookCommand `json:"hooks"`
+}
+
+type settings struct {
+	Hooks                   map[string][]hookGroup `json:"hooks"`
+	PromptSuggestionEnabled bool                   `json:"promptSuggestionEnabled"`
+}
+
+// AgentProgramProxy implements orchestrator.IAgentProgramProxy for Claude Code.
+type AgentProgramProxy struct {
+	files           orchestrator.IPrivateFileProxy
+	configDirectory string
+	userHome        string
+	// mutex keeps two agents starting at once from losing each other's trust mark.
+	mutex sync.Mutex
+}
+
+// NewAgentProgramProxy keeps where the Daemon itself finds Claude Code's config folder: its CLAUDE_CONFIG_DIR, else
+// the user's home.
+func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, configDirectory, userHome string) *AgentProgramProxy {
+	return &AgentProgramProxy{files: files, configDirectory: configDirectory, userHome: userHome}
+}
+
+// Prepare writes the agent's two owner-only launch files — the bridge to load with the agent's token, and the hooks
+// that show unread messages when a turn begins and when the agent is about to stop — and frames the agent's options:
+// "--mcp-config <file> --settings <file> <options> --permission-mode <mode> [--model <model>] [-- <task>]". A chosen
+// model replaces any model the options name. The end-of-options marker keeps a task that starts with "-" a message.
+// With folder trust on, the starting folder is first marked trusted in Claude Code's user config; a folder that cannot
+// be trusted is only logged and the Developer answers the question as before.
+func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
+	// A struct of strings always encodes, so there is no failure to report.
+	bridge, _ := json.Marshal(mcpConfig{McpServers: map[string]serverConfig{
+		orchestrator.BridgeName: {
+			Type: "stdio", Command: dto.CajexProgram, Args: []string{"mcp"},
+			Env: map[string]string{agent.EnvironmentToken: dto.Token, orchestrator.EnvironmentHome: dto.CajexHome},
+		},
+	}})
+	hook := []hookGroup{{Hooks: []hookCommand{{
+		Type: "command", Command: "'" + strings.ReplaceAll(dto.CajexProgram, "'", `'\''`) + "' inbox --hook " + hookProtocol,
+	}}}}
+	reminders, _ := json.Marshal(settings{Hooks: map[string][]hookGroup{"UserPromptSubmit": hook, "Stop": hook}, PromptSuggestionEnabled: false})
+	mcpConfigPath := filepath.Join(dto.AgentFilesFolder, mcpConfigFileName)
+	settingsPath := filepath.Join(dto.AgentFilesFolder, settingsFileName)
+	if err := p.files.WriteFile(mcpConfigPath, bridge); err != nil {
+		return orchestrator.ProgramLaunchAdditionsDto{}, err
+	}
+	if err := p.files.WriteFile(settingsPath, reminders); err != nil {
+		return orchestrator.ProgramLaunchAdditionsDto{}, err
+	}
+
+	arguments := []string{"--mcp-config", mcpConfigPath, "--settings", settingsPath}
+	options := launch.Options(dto.Options)
+	if dto.Model != "" {
+		options = options.Without(modelOption)
+	}
+	arguments = append(append(arguments, options...), "--permission-mode", permissionModes[dto.PermissionLevel])
+	if dto.Model != "" {
+		arguments = append(arguments, modelOption, dto.Model)
+	}
+	if dto.Task != "" {
+		arguments = append(arguments, "--", dto.Task)
+	}
+	if dto.TrustFolders {
+		if err := p.trust(dto.WorkingDirectory, dto.Environment); err != nil {
+			slog.Warn("trust the agent's folder in Claude Code", "agent", dto.AgentID, "folder", dto.WorkingDirectory, "error", err)
+		}
+	}
+	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
+}
+
+// trust marks exactly the folder (its links resolved, as Claude Code sees it) trusted in the config file the agent will
+// read: the agent's own CLAUDE_CONFIG_DIR when its environment sets one, else the Daemon's, else the user's home holds
+// .claude.json. A folder already trusted (itself or a folder above it) is left alone, and so is a file that is
+// missing, unreadable or not understood (a wrapped orchestrator.ErrFolderTrustUnavailable).
+func (p *AgentProgramProxy) trust(folder string, environment map[string]string) error {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	configDirectory, chosen := environment[configDirectoryVariable]
+	if !chosen {
+		configDirectory = p.configDirectory
+	}
+	if configDirectory == "" {
+		configDirectory = p.userHome
+	}
+	if configDirectory == "" {
+		return fmt.Errorf("%w: no home folder to find Claude Code's settings in", orchestrator.ErrFolderTrustUnavailable)
+	}
+	if !filepath.IsAbs(folder) {
+		return fmt.Errorf("%w: folder %q is not absolute", orchestrator.ErrFolderTrustUnavailable, folder)
+	}
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return fmt.Errorf("%w: %w", orchestrator.ErrFolderTrustUnavailable, err)
+	}
+	configPath := filepath.Join(configDirectory, configFileName)
+	err = settingsfile.NewJSONFile(configPath, false).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
+		projects := orderedjson.Object{}
+		if raw, found := config.Get(projectsKey); found {
+			if projects, err = orderedjson.NewObject(raw); err != nil {
+				return config, false, fmt.Errorf("%w: %s holds no folder list it understands", orchestrator.ErrFolderTrustUnavailable, configPath)
+			}
+		}
+		for candidate := resolved; ; candidate = filepath.Dir(candidate) {
+			raw, _ := projects.Get(candidate)
+			if entry, err := orderedjson.NewObject(raw); err == nil && entry.HasTrue(trustAcceptedKey) {
+				return config, false, nil
+			}
+			if filepath.Dir(candidate) == candidate {
+				break
+			}
+		}
+		// The folder's own entry keeps everything it holds; an entry that is null starts empty, anything else that is
+		// not an object is not understood and left alone.
+		entry := orderedjson.Object{}
+		if raw, found := projects.Get(resolved); found && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			if entry, err = orderedjson.NewObject(raw); err != nil {
+				return config, false, fmt.Errorf("%w: %s holds a folder entry it does not understand", orchestrator.ErrFolderTrustUnavailable, configPath)
+			}
+		}
+		projects = projects.With(resolved, entry.With(trustAcceptedKey, json.RawMessage("true")).Encode())
+		return config.With(projectsKey, projects.Encode()), true, nil
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", orchestrator.ErrFolderTrustUnavailable, err)
+	}
+	return nil
+}
