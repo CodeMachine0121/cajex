@@ -13,6 +13,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const daemonUsage = `usage: cajex daemon <start|stop> [flags]
@@ -92,7 +93,7 @@ func startBackgroundDaemon(home daemon.HomeDomain, settings []string, prefix str
 	case errors.As(err, &exitedEarly):
 		_, _ = fmt.Fprintf(stderr, "%s: the daemon did not start (exit %d); log %s\n", prefix, exitedEarly.ExitCode, home.LogPath())
 		if exitedEarly.Output != "" {
-			_, _ = io.WriteString(stderr, strings.TrimSuffix(exitedEarly.Output, "\n")+"\n")
+			_, _ = io.WriteString(stderr, strings.TrimSuffix(terminaltext.TerminalTextSanitizer{}.Sanitize(exitedEarly.Output), "\n")+"\n")
 		}
 	case errors.Is(err, daemon.ErrDaemonStartTimedOut):
 		_, _ = fmt.Fprintf(stderr, "%s: the daemon did not answer within %s; log %s\n", prefix, daemonControlTiming.StartLimit, home.LogPath())

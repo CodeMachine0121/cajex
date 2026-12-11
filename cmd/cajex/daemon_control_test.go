@@ -73,6 +73,14 @@ func TestDaemonStart_ADaemonThatCannotComeUp(t *testing.T) {
 		assert.Contains(t, stderr, "record store")
 	})
 
+	t.Run("what the Daemon logged reaches the terminal without control sequences", func(t *testing.T) {
+		code, _, stderr := cajexCommand("daemon", "start", "--home", home, "--database", "file::memory:", "--worktree-home", "relative\x1b[2J")
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr, "worktree home relative must be an absolute path")
+		assert.NotContains(t, stderr, "\x1b")
+	})
+
 	t.Run("cajex tui does the same without opening the UI", func(t *testing.T) {
 		t.Setenv("CAJEX_DATABASE", filepath.Join(home, "missing", "x.db"))
 
