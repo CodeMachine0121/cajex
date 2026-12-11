@@ -21,18 +21,23 @@ func NewAgentProgramCatalogDomain(settings AgentProgramSettingsDomain, installed
 }
 
 // Choose checks a choice and returns what the agent is started with, in this order: the program (named, else the
-// default) must be supported and installed — a program named by an exact place is started from that place, which the
-// caller has checked; the model must be one of that program's Allowed Models; the level is the named one, else the
+// default) must be supported and installed — only a Root Agent may name a program by its exact place, and is started
+// from that place, which the caller has checked; the model must be one of that program's Allowed Models; the level is the named one, else the
 // highest the program offers that is above neither auto nor, for a Sub-agent, the Highest Permission Level and the
 // spawner's own level. A Sub-agent's level may exceed neither of those two, and every level must be one the program
 // offers.
 func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo, error) {
 	named := strings.TrimSpace(dto.Program)
 	kind, found := c.settings.DefaultProgram(), true
+	byPlace := strings.ContainsRune(named, '/')
 	if named != "" {
 		kind, found = NewAgentProgramKind(named)
 	}
 	switch {
+	case byPlace && !dto.Root:
+		// Only the Developer may name a program's place: a spawner could otherwise run any program it wrote itself.
+		return ProgramLaunchVo{}, ErrProgramUnsupported.Reworded(fmt.Sprintf(
+			"%s is not a supported agent program; use one of: %s", named, displayNames()))
 	case !found && dto.Root:
 		return ProgramLaunchVo{}, ErrProgramUnsupported.Reworded("not a supported agent program; open a Terminal for that")
 	case !found:
@@ -40,7 +45,7 @@ func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo
 			"%s is not a supported agent program; use one of: %s", named, displayNames()))
 	}
 	executable, installed := c.installed[kind]
-	if strings.ContainsRune(named, '/') {
+	if byPlace {
 		executable, installed = filepath.Clean(named), true
 	}
 	switch {
@@ -64,7 +69,8 @@ func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo
 	}
 	spawnerLevel := dto.SpawnerLevel
 	if spawnerLevel == "" {
-		spawnerLevel = PermissionLevelAuto
+		// A spawner whose level is not known is held to the lowest.
+		spawnerLevel = PermissionLevelAskEveryTime
 	}
 	if !chosen {
 		ceiling := PermissionLevelAuto

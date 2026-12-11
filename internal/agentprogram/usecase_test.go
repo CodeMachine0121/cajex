@@ -45,66 +45,66 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		expectedKind  error
 	}{
 		{
-			name: "Success: no program named runs the default, at auto", installed: everything, choice: ProgramChoiceDto{},
+			name: "Success: no program named runs the default, at auto", installed: everything, choice: ProgramChoiceDto{SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
 		},
 		{
-			name: "Success: the named program runs", installed: everything, choice: ProgramChoiceDto{Program: "codex"},
+			name: "Success: the named program runs", installed: everything, choice: ProgramChoiceDto{Program: "codex", SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
 		},
 		{
 			name: "Success: the Developer's Default Agent Program runs when none is named", installed: everything,
-			sources: AgentProgramSettingsSourcesDto{ChosenDefaultProgram: "codex"}, choice: ProgramChoiceDto{},
+			sources: AgentProgramSettingsSourcesDto{ChosenDefaultProgram: "codex"}, choice: ProgramChoiceDto{SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
 		},
 		{
 			name: "Success: each program starts with its own extra options", installed: everything,
-			sources: AgentProgramSettingsSourcesDto{ChosenArguments: []string{"codex=--search on"}}, choice: ProgramChoiceDto{Program: "codex"},
+			sources: AgentProgramSettingsSourcesDto{ChosenArguments: []string{"codex=--search on"}}, choice: ProgramChoiceDto{Program: "codex", SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", Options: []string{"--search", "on"}, PermissionLevel: PermissionLevelAuto, TurnReminder: true},
 		},
 		{
 			name: "Success: a program the Developer pointed to runs from there", installed: []string{"claude"}, places: []string{"/apps/opencode-cli"},
-			sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"opencode=/apps/opencode-cli"}}, choice: ProgramChoiceDto{Program: "opencode"},
+			sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"opencode=/apps/opencode-cli"}}, choice: ProgramChoiceDto{Program: "opencode", SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode-cli", PermissionLevel: PermissionLevelApproveEdits},
 		},
 		{
 			name: "Fail: a program that is only a personal shell shortcut is not installed", installed: []string{"claude"},
-			choice: ProgramChoiceDto{Program: "opencode"}, expectedError: "OpenCode is not installed", expectedKind: ErrProgramNotInstalled,
+			choice: ProgramChoiceDto{Program: "opencode", SpawnerLevel: PermissionLevelAuto}, expectedError: "OpenCode is not installed", expectedKind: ErrProgramNotInstalled,
 		},
 		{
 			name: "Fail: a place that does not exist leaves the program not installed", installed: everything,
-			sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"junie=/nowhere/junie"}}, choice: ProgramChoiceDto{Program: "junie"},
+			sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"junie=/nowhere/junie"}}, choice: ProgramChoiceDto{Program: "junie", SpawnerLevel: PermissionLevelAuto},
 			expectedError: "Junie is not installed", expectedKind: ErrProgramNotInstalled,
 		},
 		{
-			name: "Fail: a program that is not supported is refused", installed: everything, choice: ProgramChoiceDto{Program: "Aider"},
+			name: "Fail: a program that is not supported is refused", installed: everything, choice: ProgramChoiceDto{Program: "Aider", SpawnerLevel: PermissionLevelAuto},
 			expectedError: "Aider is not a supported agent program; use one of: Claude Code, Codex, OpenCode, Junie, Antigravity", expectedKind: ErrProgramUnsupported,
 		},
 		{
-			name: "Fail: a default that is not installed is refused", installed: []string{"codex"}, choice: ProgramChoiceDto{},
+			name: "Fail: a default that is not installed is refused", installed: []string{"codex"}, choice: ProgramChoiceDto{SpawnerLevel: PermissionLevelAuto},
 			expectedError: "the default agent program Claude Code is not installed", expectedKind: ErrProgramNotInstalled,
 		},
 		{
 			name: "Success: an Allowed Model of the chosen program is accepted", installed: everything, sources: codexModels,
-			choice:   ProgramChoiceDto{Program: "codex", Model: " gpt-5.5 "},
+			choice:   ProgramChoiceDto{Program: "codex", Model: " gpt-5.5 ", SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", Model: "gpt-5.5", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
 		},
 		{
 			name: "Fail: a model allowed only for another program is refused", installed: everything, sources: codexModels,
-			choice: ProgramChoiceDto{Program: "codex", Model: "opus"}, expectedError: "model opus is not allowed for Codex; allowed: gpt-5.5", expectedKind: ErrModelNotAllowed,
+			choice: ProgramChoiceDto{Program: "codex", Model: "opus", SpawnerLevel: PermissionLevelAuto}, expectedError: "model opus is not allowed for Codex; allowed: gpt-5.5", expectedKind: ErrModelNotAllowed,
 		},
 		{
 			name: "Fail: a program without Allowed Models refuses every model", installed: everything, sources: codexModels,
-			choice: ProgramChoiceDto{Program: "opencode", Model: "sonnet"}, expectedError: "no model may be chosen for OpenCode", expectedKind: ErrModelNotAllowed,
+			choice: ProgramChoiceDto{Program: "opencode", Model: "sonnet", SpawnerLevel: PermissionLevelAuto}, expectedError: "no model may be chosen for OpenCode", expectedKind: ErrModelNotAllowed,
 		},
 		{
 			name: "Success: exactly the Highest Permission Level is allowed", installed: everything,
-			choice:   ProgramChoiceDto{Program: "antigravity", PermissionLevel: "auto"},
+			choice:   ProgramChoiceDto{Program: "antigravity", PermissionLevel: "auto", SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramAntigravity, Executable: "/bin/agy", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
 		},
 		{
 			name: "Fail: a level above the Highest Permission Level is refused", installed: everything,
-			choice:        ProgramChoiceDto{PermissionLevel: "approve_everything"},
+			choice:        ProgramChoiceDto{PermissionLevel: "approve_everything", SpawnerLevel: PermissionLevelAuto},
 			expectedError: "permission level approve everything is above the highest allowed: auto", expectedKind: ErrPermissionLevelTooHigh,
 		},
 		{
@@ -124,17 +124,17 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		},
 		{
 			name: "Success: with no level named, a Highest Permission Level below auto is the default", installed: everything,
-			sources: AgentProgramSettingsSourcesDto{ChosenHighestLevel: "approve_edits"}, choice: ProgramChoiceDto{},
+			sources: AgentProgramSettingsSourcesDto{ChosenHighestLevel: "approve_edits"}, choice: ProgramChoiceDto{SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
 		},
 		{
 			name: "Fail: a level the program does not offer is refused", installed: everything,
-			choice:        ProgramChoiceDto{Program: "junie", PermissionLevel: "ask_every_time"},
+			choice:        ProgramChoiceDto{Program: "junie", PermissionLevel: "ask_every_time", SpawnerLevel: PermissionLevelAuto},
 			expectedError: "Junie does not offer ask every time; it offers: approve edits, approve everything", expectedKind: ErrPermissionLevelNotOffered,
 		},
 		{
 			name: "Success: with no level named, a program without auto runs at its highest level below auto", installed: everything,
-			choice:   ProgramChoiceDto{Program: "opencode"},
+			choice:   ProgramChoiceDto{Program: "opencode", SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/bin/opencode", PermissionLevel: PermissionLevelApproveEdits},
 		},
 		{
@@ -143,7 +143,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 			expectedError: "permission level approve edits is above your own: ask every time", expectedKind: ErrPermissionLevelTooHigh,
 		},
 		{
-			name: "Fail: an unknown level is refused", installed: everything, choice: ProgramChoiceDto{PermissionLevel: "plan"},
+			name: "Fail: an unknown level is refused", installed: everything, choice: ProgramChoiceDto{PermissionLevel: "plan", SpawnerLevel: PermissionLevelAuto},
 			expectedError: ErrPermissionLevelUnknown.Error(), expectedKind: ErrPermissionLevelUnknown,
 		},
 		{
@@ -158,6 +158,15 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Fail: an exact place that holds no program is refused", installed: everything, choice: ProgramChoiceDto{Program: "/apps/opencode", Root: true},
 			expectedError: "OpenCode is not installed at /apps/opencode", expectedKind: ErrProgramNotInstalled,
+		},
+		{
+			name: "Fail: a spawner may not name a program's place, even an executable one", installed: everything, places: []string{"/work/tree/claude"},
+			choice:        ProgramChoiceDto{Program: "/work/tree/claude", SpawnerLevel: PermissionLevelAuto},
+			expectedError: "/work/tree/claude is not a supported agent program; use one of: Claude Code, Codex, OpenCode, Junie, Antigravity", expectedKind: ErrProgramUnsupported,
+		},
+		{
+			name: "Fail: a spawner whose own level is not known is held to the lowest", installed: everything, choice: ProgramChoiceDto{PermissionLevel: "approve_edits"},
+			expectedError: "permission level approve edits is above your own: ask every time", expectedKind: ErrPermissionLevelTooHigh,
 		},
 		{
 			name: "Success: a Root Agent's level is not capped by the Highest Permission Level", installed: everything,
@@ -289,4 +298,17 @@ func TestNewAgentProgramSettingsDomain(t *testing.T) {
 			assert.Equal(t, tt.expectedOtherOpts, settings.Options(AgentProgramClaudeCode))
 		})
 	}
+}
+
+func TestAgentProgramSettingsDomain_CannotBeChangedThroughWhatItGives(t *testing.T) {
+	settings, err := NewAgentProgramSettingsDomain(AgentProgramSettingsSourcesDto{
+		ChosenArguments: []string{"codex=--search"}, ChosenModels: []string{"codex=gpt-5.5"},
+	})
+	require.NoError(t, err)
+
+	options, models := settings.Options(AgentProgramCodex), settings.AllowedModels(AgentProgramCodex)
+	options[0], models[0] = "--dangerously-bypass-approvals-and-sandbox", "anything"
+
+	assert.Equal(t, []string{"--search"}, settings.Options(AgentProgramCodex))
+	assert.Equal(t, []string{"gpt-5.5"}, settings.AllowedModels(AgentProgramCodex))
 }

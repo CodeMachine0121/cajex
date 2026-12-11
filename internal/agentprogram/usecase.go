@@ -40,11 +40,11 @@ func NewAgentProgramUseCase(settings AgentProgramSettingsDomain, locator IExecut
 	return &AgentProgramUseCase{catalog: NewAgentProgramCatalogDomain(settings, installed), locator: locator}
 }
 
-// Choose checks the choice (see AgentProgramCatalogDomain.Choose). A program named by its exact place is started from
-// there when that place holds an executable program.
+// Choose checks the choice (see AgentProgramCatalogDomain.Choose). A Root Agent's program named by its exact place is
+// started from there when that place holds an executable program; a spawner may never name a place.
 func (u *AgentProgramUseCase) Choose(dto ProgramChoiceDto) (ProgramLaunchVo, error) {
 	named := strings.TrimSpace(dto.Program)
-	if kind, found := NewAgentProgramKind(named); found && strings.ContainsRune(named, '/') {
+	if kind, found := NewAgentProgramKind(named); found && dto.Root && strings.ContainsRune(named, '/') {
 		if err := u.locator.Check(named); err != nil {
 			return ProgramLaunchVo{}, ErrProgramNotInstalled.Reworded(kind.DisplayName() + " is not installed at " + named)
 		}
