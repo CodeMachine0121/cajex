@@ -14,6 +14,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/settingsfile"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
@@ -54,7 +55,7 @@ func (h home) write(t *testing.T, relative, content string) {
 
 func (h home) launch() orchestrator.ProgramLaunchDto {
 	return orchestrator.ProgramLaunchDto{
-		AgentID: "a1", Token: "token-1", CajexProgram: "/opt/cajex", WorkingDirectory: h.work,
+		AgentID: "a1", Token: "token-1", CajexProgram: "/opt/cajex", WorkingDirectory: h.work, AgentFilesFolder: filepath.Join(h.folder, "agents", "a1"),
 		PermissionLevel: agentprogram.PermissionLevelAuto, TrustFolders: true,
 	}
 }
@@ -74,7 +75,9 @@ func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
 		task     string
 		expected []string
 	}{
-		{name: "Success: ask every time is the default agent mode", level: agentprogram.PermissionLevelAskEveryTime, expected: []string{"--settings", `{"agentMode":"default"}`}},
+		{name: "Success: ask every time is the default agent mode; a bypass or other settings in the options give way",
+			level: agentprogram.PermissionLevelAskEveryTime, options: []string{"--dangerously-skip-permissions", "--settings", `{"agentMode":"auto"}`, "--sandbox"},
+			expected: []string{"--sandbox", "--settings", `{"agentMode":"default"}`}},
 		{name: "Success: approve edits accepts edits; a mode the options name gives way", level: agentprogram.PermissionLevelApproveEdits,
 			options: []string{"--mode", "plan"}, expected: []string{"--mode", "accept-edits"}},
 		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expected: []string{"--mode", "auto"}},
@@ -89,7 +92,7 @@ func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
 			launch := h.launch()
 			launch.PermissionLevel, launch.Options, launch.Model, launch.Task = tt.level, tt.options, tt.model, tt.task
 
-			additions, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), launch)
+			additions, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), launch)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, additions.Arguments)
@@ -105,7 +108,7 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 	t.Run("Success: missing files get the bridge, the hooks and the trusted folder, owner-only", func(t *testing.T) {
 		h := newHome(t)
 
-		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), h.launch())
 
 		require.NoError(t, err)
 		assert.Equal(t, map[string]any{"mcpServers": map[string]any{"cajex-orchestrator": bridge}}, h.read(t, mcpFile))
@@ -122,7 +125,7 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 		h := newHome(t)
 		h.write(t, mcpFile, `{"mcpServers": {"github": {"command": "gh-mcp"}, "cajex-orchestrator": {"args": ["mcp"], "command": "/opt/cajex", "disabled": false}}}`)
 		h.write(t, settingsFile, `{"theme": "dark", "trustedWorkspaces": ["/elsewhere"]}`)
-		proxy := NewAgentProgramProxy(h.folder)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
 
 		_, err := proxy.Prepare(context.Background(), h.launch())
 		require.NoError(t, err)
@@ -142,7 +145,7 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 		old := `{"mcpServers": {"cajex-orchestrator": {"command": "/old/cajex", "args": ["mcp"], "disabled": false}}}`
 		h.write(t, mcpFile, old)
 
-		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), h.launch())
 
 		require.NoError(t, err)
 		assert.Equal(t, bridge, h.read(t, mcpFile)["mcpServers"].(map[string]any)["cajex-orchestrator"])
@@ -153,7 +156,7 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 		launch := h.launch()
 		launch.Environment = map[string]string{"HOME": other.folder}
 
-		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), launch)
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), launch)
 
 		require.NoError(t, err)
 		assert.FileExists(t, other.path(mcpFile))
@@ -164,7 +167,7 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 		launch := h.launch()
 		launch.TrustFolders = false
 
-		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), launch)
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), launch)
 
 		require.NoError(t, err)
 		assert.NoFileExists(t, h.path(settingsFile))
@@ -173,13 +176,13 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 		h := newHome(t)
 		h.write(t, mcpFile, `{"mcpServers": ["not", "servers"]}`)
 
-		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), h.launch())
 
 		assert.ErrorIs(t, err, settingsfile.ErrUnavailable)
 		assert.ErrorContains(t, err, "give Antigravity the agent tools")
 	})
 	t.Run("Fail: no home folder at all", func(t *testing.T) {
-		_, err := NewAgentProgramProxy("").Prepare(context.Background(), orchestrator.ProgramLaunchDto{AgentID: "a1"})
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), "").Prepare(context.Background(), orchestrator.ProgramLaunchDto{AgentID: "a1"})
 
 		assert.Error(t, err)
 	})
@@ -192,13 +195,48 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 		h.write(t, hooksFile, `not json`)
 		h.write(t, settingsFile, `{"trustedWorkspaces": "everything"}`)
 
-		_, err := NewAgentProgramProxy(h.folder).Prepare(context.Background(), h.launch())
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), h.launch())
 
 		require.NoError(t, err)
 		assert.Equal(t, `not json`, string(must(os.ReadFile(h.path(hooksFile)))))
 		assert.Equal(t, `{"trustedWorkspaces": "everything"}`, string(must(os.ReadFile(h.path(settingsFile)))))
 		assert.Contains(t, logged.String(), "give Antigravity the turn reminders")
 		assert.Contains(t, logged.String(), "trust the agent's folder in Antigravity")
+	})
+}
+
+func TestAgentProgramProxy_Release(t *testing.T) {
+	t.Run("Success: the folder Cajex trusted is taken back; the Developer's own trusted folders stay", func(t *testing.T) {
+		h := newHome(t)
+		h.write(t, settingsFile, `{"theme": "dark", "trustedWorkspaces": ["/mine"]}`)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		_, err := proxy.Prepare(context.Background(), h.launch())
+		require.NoError(t, err)
+		require.Equal(t, []any{"/mine", h.work}, h.read(t, settingsFile)["trustedWorkspaces"])
+
+		require.NoError(t, proxy.Release(context.Background(), h.launch()))
+
+		assert.Equal(t, map[string]any{"theme": "dark", "trustedWorkspaces": []any{"/mine"}}, h.read(t, settingsFile))
+		assert.Equal(t, `{"theme": "dark", "trustedWorkspaces": ["/mine"]}`, string(must(os.ReadFile(h.path(settingsFile)+settingsfile.BackupSuffix))),
+			"the Developer's original is the backup")
+	})
+	t.Run("Success: a folder that was trusted already is never taken back", func(t *testing.T) {
+		h := newHome(t)
+		h.write(t, settingsFile, `{"trustedWorkspaces": ["`+h.work+`"]}`)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		_, err := proxy.Prepare(context.Background(), h.launch())
+		require.NoError(t, err)
+
+		require.NoError(t, proxy.Release(context.Background(), h.launch()))
+
+		assert.Equal(t, []any{h.work}, h.read(t, settingsFile)["trustedWorkspaces"])
+	})
+	t.Run("Fail: a mark that cannot be read is reported", func(t *testing.T) {
+		h := newHome(t)
+		launch := h.launch()
+		h.write(t, filepath.Join("agents", "a1", "antigravity-trusted.json"), "not json")
+
+		assert.Error(t, NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Release(context.Background(), launch))
 	})
 }
 

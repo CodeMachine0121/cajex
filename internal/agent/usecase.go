@@ -188,7 +188,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	defer func() {
 		if err != nil {
 			// The launch files hold the agent's token: a launch that fails after they were made must not leave them.
-			if releaseErr := u.preparer.Release(context.WithoutCancel(ctx), domain.ID()); releaseErr != nil {
+			if releaseErr := u.preparer.Release(context.WithoutCancel(ctx), domain.LaunchRequest()); releaseErr != nil {
 				slog.Error("remove agent launch files", "agent", domain.ID(), "error", releaseErr)
 			}
 		}
@@ -286,7 +286,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		u.mutex.Unlock()
 		live.scrollback.Close()
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
-		if err := u.preparer.Release(context.Background(), live.domain.ID()); err != nil {
+		if err := u.preparer.Release(context.Background(), live.domain.LaunchRequest()); err != nil {
 			slog.Error("remove agent launch files", "agent", live.domain.ID(), "error", err)
 		}
 		close(live.done)

@@ -167,7 +167,7 @@ func TestAgentUseCase_QueuedAgentsStartInOrderWhenPlacesFree(t *testing.T) {
 	fixture.preparer.ExpectedCalls = nil
 	fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
 	released := make(chan string, 8)
-	fixture.preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { released <- args.String(1) }).Return(nil).Maybe()
+	fixture.preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { released <- args.Get(1).(LaunchDto).AgentID }).Return(nil).Maybe()
 
 	runningProcess.end()
 
@@ -532,7 +532,7 @@ func TestAgentUseCase_LaunchFilesAreRemovedBeforeAStopReturns(t *testing.T) {
 		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
 		fixture.preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 			time.Sleep(100 * time.Millisecond) // the exit would be announced long before this, were it not waited for
-			removed <- args.String(1)
+			removed <- args.Get(1).(LaunchDto).AgentID
 		}).Return(nil)
 		return fixture
 	}
@@ -605,7 +605,7 @@ func TestAgentUseCase_LaunchFilesAreRemovedWhenALaunchFails(t *testing.T) {
 		for range 2 { // the first agent's exit, then the failed start
 			fixture.nextUpdate(t)
 		}
-		fixture.preparer.AssertCalled(t, "Release", mock.Anything, failing.ID)
+		fixture.preparer.AssertCalled(t, "Release", mock.Anything, mock.MatchedBy(func(dto LaunchDto) bool { return dto.AgentID == failing.ID }))
 	})
 	t.Run("A launch that works leaves the files for the agent to use", func(t *testing.T) {
 		fixture := newFixture(t)

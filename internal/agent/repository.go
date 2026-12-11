@@ -71,8 +71,8 @@ type IProjectReader interface {
 // IAgentLaunchPreparer decides what an agent gets on top of what its starter asked for (its token, its tool set-up).
 type IAgentLaunchPreparer interface {
 	Prepare(ctx context.Context, dto LaunchDto) (LaunchAdditionsDto, error)
-	// Release removes whatever Prepare made for the agent once it has ended.
-	Release(ctx context.Context, agentID string) error
+	// Release removes whatever Prepare made for the agent (dto is the same agent's launch) once it has ended.
+	Release(ctx context.Context, dto LaunchDto) error
 }
 
 // IAgentProgramChooser checks the Agent Program, model and Permission Level an agent is started with.

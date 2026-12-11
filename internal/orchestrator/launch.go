@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -56,11 +57,20 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 	return agent.LaunchAdditionsDto{Environment: environment, Arguments: programAdditions.Arguments}, nil
 }
 
-// Release removes the folder holding the agent's launch files. An identifier that is not a single folder name is
-// refused so a bad id can never reach outside the agent files folder.
-func (p *AgentLaunchPreparer) Release(_ context.Context, agentID string) error {
+// Release lets the agent's program's proxy undo what it left outside the agent's files, then removes the folder holding
+// the agent's launch files. An identifier that is not a single folder name is refused so a bad id can never reach
+// outside the agent files folder. An agent of no supported program has nothing but its folder to remove.
+func (p *AgentLaunchPreparer) Release(ctx context.Context, dto agent.LaunchDto) error {
+	agentID := dto.AgentID
 	if agentID == "" || agentID == "." || agentID == ".." || filepath.Base(agentID) != agentID {
 		return fmt.Errorf("refuse to remove launch files of agent %q", agentID)
 	}
-	return p.files.RemoveDirectory(filepath.Join(p.settings.AgentFilesDirectory, agentID))
+	folder := filepath.Join(p.settings.AgentFilesDirectory, agentID)
+	var released error
+	if proxy, found := p.proxies[dto.Program]; found {
+		released = proxy.Release(ctx, ProgramLaunchDto{
+			AgentID: agentID, AgentFilesFolder: folder, WorkingDirectory: dto.WorkingDirectory, Environment: dto.Environment,
+		})
+	}
+	return errors.Join(released, p.files.RemoveDirectory(folder))
 }

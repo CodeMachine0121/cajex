@@ -174,6 +174,10 @@ type MockAgentProgramProxy struct {
 	mock.Mock
 }
 
+func (m *MockAgentProgramProxy) Release(ctx context.Context, dto ProgramLaunchDto) error {
+	return m.Called(ctx, dto).Error(0)
+}
+
 func (m *MockAgentProgramProxy) Prepare(ctx context.Context, dto ProgramLaunchDto) (ProgramLaunchAdditionsDto, error) {
 	args := m.Called(ctx, dto)
 	additions, _ := args.Get(0).(ProgramLaunchAdditionsDto)

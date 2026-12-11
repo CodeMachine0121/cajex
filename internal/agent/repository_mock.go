@@ -120,8 +120,8 @@ func (m *MockAgentLaunchPreparer) Prepare(ctx context.Context, dto LaunchDto) (L
 	return additions, args.Error(1)
 }
 
-func (m *MockAgentLaunchPreparer) Release(ctx context.Context, agentID string) error {
-	return m.Called(ctx, agentID).Error(0)
+func (m *MockAgentLaunchPreparer) Release(ctx context.Context, dto LaunchDto) error {
+	return m.Called(ctx, dto).Error(0)
 }
 
 // MockAgentProgramChooser is a testify mock of IAgentProgramChooser.

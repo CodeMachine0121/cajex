@@ -47,6 +47,9 @@ type IPrivateFileProxy interface {
 // the program asks about trust; a trust that cannot be written is only logged.
 type IAgentProgramProxy interface {
 	Prepare(ctx context.Context, dto ProgramLaunchDto) (ProgramLaunchAdditionsDto, error)
+	// Release undoes, once the agent has ended, what Prepare left outside the agent's own files folder (dto carries
+	// the agent's id, files folder and working directory); it runs before that folder is removed.
+	Release(ctx context.Context, dto ProgramLaunchDto) error
 }
 
 // IAgentProgramChooser checks a spawner's choice of Agent Program, model and Permission Level.

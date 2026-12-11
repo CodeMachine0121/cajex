@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -708,7 +710,7 @@ func TestAgentUseCase_RecoverInterrupted(t *testing.T) {
 			preparer := new(MockAgentLaunchPreparer)
 			var released []string
 			preparer.On("Release", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-				released = append(released, args.String(1))
+				released = append(released, args.Get(1).(LaunchDto).AgentID)
 			}).Return(tt.releaseError).Maybe()
 			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), preparer, newChooser(), testGrace, 1024, 0)
 
@@ -1260,4 +1262,24 @@ func TestAgentUseCase_RecordsAreWrittenOutsideTheLock(t *testing.T) {
 // launchOf is a checked launch of Claude Code whose program is called name, so a test can tell the programs apart.
 func launchOf(name string) *agentprogram.ProgramLaunchVo {
 	return &agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramClaudeCode, Executable: name, PermissionLevel: agentprogram.PermissionLevelAuto}
+}
+
+func TestAgentUseCase_Start_LogsTheAgentProgramAndLevel(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	fixture := newFixture(t)
+	fixture.expectCreate()
+	process := newScriptedProcess(0)
+	fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+
+	started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+		ProjectID: "p1", Launch: &agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramJunie, Executable: "/opt/junie", PermissionLevel: agentprogram.PermissionLevelApproveEdits},
+	})
+
+	require.NoError(t, err)
+	assert.Contains(t, logged.String(), "msg=\"agent started\" agent="+started.ID+" program=junie permission_level=approve_edits")
+	process.end()
+	fixture.nextUpdate(t)
 }

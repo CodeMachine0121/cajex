@@ -81,25 +81,33 @@ func TestAgentLaunchPreparer_Release(t *testing.T) {
 	tests := []struct {
 		name          string
 		agentID       string
+		program       agentprogram.AgentProgramKind
+		releaseError  error
 		removeError   error
 		expectedPath  string
 		expectedError bool
 	}{
-		{name: "Success: the agent's folder is removed", agentID: "a1", expectedPath: "/home/.cajex/agents/a1"},
-		{name: "Fail: the folder cannot be removed", agentID: "a1", removeError: errBoom, expectedPath: "/home/.cajex/agents/a1", expectedError: true},
+		{name: "Success: the program's proxy undoes its part first, then the agent's folder is removed", agentID: "a1", program: agentprogram.AgentProgramAntigravity, expectedPath: "/home/.cajex/agents/a1"},
+		{name: "Success: an agent of no supported program only has its folder removed", agentID: "a1", program: "bash", expectedPath: "/home/.cajex/agents/a1"},
+		{name: "Fail: what the proxy cannot undo is reported and the folder still goes", agentID: "a1", program: agentprogram.AgentProgramAntigravity, releaseError: errBoom, expectedPath: "/home/.cajex/agents/a1", expectedError: true},
+		{name: "Fail: the folder cannot be removed", agentID: "a1", program: "bash", removeError: errBoom, expectedPath: "/home/.cajex/agents/a1", expectedError: true},
 		{name: "Fail: an empty id is refused", agentID: "", expectedError: true},
 		{name: "Fail: a parent folder is refused", agentID: "..", expectedError: true},
 		{name: "Fail: a nested path is refused", agentID: "a/b", expectedError: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			files := new(MockPrivateFileProxy)
+			files, proxy, order := new(MockPrivateFileProxy), new(MockAgentProgramProxy), []string{}
+			proxy.On("Release", mock.Anything, ProgramLaunchDto{AgentID: "a1", AgentFilesFolder: "/home/.cajex/agents/a1", WorkingDirectory: "/work"}).
+				Run(func(mock.Arguments) { order = append(order, "proxy") }).Return(tt.releaseError).Maybe()
 			if tt.expectedPath != "" {
-				files.On("RemoveDirectory", tt.expectedPath).Return(tt.removeError)
+				files.On("RemoveDirectory", tt.expectedPath).Run(func(mock.Arguments) { order = append(order, "folder") }).Return(tt.removeError)
 			}
-			preparer := NewAgentLaunchPreparer(newTestKey(t), files, nil, settings, func() time.Time { return now })
+			preparer := NewAgentLaunchPreparer(newTestKey(t), files, map[agentprogram.AgentProgramKind]IAgentProgramProxy{
+				agentprogram.AgentProgramAntigravity: proxy,
+			}, settings, func() time.Time { return now })
 
-			err := preparer.Release(context.Background(), tt.agentID)
+			err := preparer.Release(context.Background(), agent.LaunchDto{AgentID: tt.agentID, Program: tt.program, WorkingDirectory: "/work"})
 
 			if tt.expectedError {
 				assert.Error(t, err)
@@ -107,6 +115,12 @@ func TestAgentLaunchPreparer_Release(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			files.AssertExpectations(t)
+			if tt.program == agentprogram.AgentProgramAntigravity {
+				assert.Equal(t, []string{"proxy", "folder"}, order, "the proxy reads its marks before the folder goes")
+			}
+			if tt.agentID != "a1" {
+				proxy.AssertNotCalled(t, "Release", mock.Anything, mock.Anything)
+			}
 		})
 	}
 }

@@ -173,7 +173,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		agentprogram.AgentProgramCodex:       codex.NewAgentProgramProxy(),
 		agentprogram.AgentProgramOpenCode:    opencode.NewAgentProgramProxy(privateFiles),
 		agentprogram.AgentProgramJunie:       junie.NewAgentProgramProxy(privateFiles),
-		agentprogram.AgentProgramAntigravity: antigravity.NewAgentProgramProxy(settings.UserHome),
+		agentprogram.AgentProgramAntigravity: antigravity.NewAgentProgramProxy(privateFiles, settings.UserHome),
 	}
 	launchPreparer := orchestrator.NewAgentLaunchPreparer(tokenKey, privateFiles, programProxies, orchestrator.LaunchSettingsVo{
 		ProgramPath:         settings.ProgramPath,

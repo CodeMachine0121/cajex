@@ -146,7 +146,7 @@ func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
 		if err := u.repository.Update(ctx, &record); err != nil {
 			return err
 		}
-		if err := u.preparer.Release(ctx, record.ID); err != nil {
+		if err := u.preparer.Release(ctx, domain.LaunchRequest()); err != nil {
 			slog.Error("remove agent launch files", "agent", record.ID, "error", err)
 		}
 	}
