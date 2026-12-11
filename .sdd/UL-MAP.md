@@ -125,7 +125,10 @@ next agent that verifies it.
 
 | Domain Term | Technical Name | User-Facing Label | Definition & Business Rules | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| Daemon | `cajex daemon` | daemon | The local control plane process; owns every Project Context, agent, worktree and Terminal. Leads its own process group. | Confirmed |
+| Daemon | `cajex daemon start\|stop` (process: hidden `cajex daemon serve`) | daemon | The local control plane process; owns every Project Context, agent, worktree and Terminal. Runs in the background, detached from any terminal in a session of its own (so it leads its own process group). | Confirmed |
+| Daemon Start | `daemon.DaemonControlUseCase.Start` / `cajex daemon start`, `cajex tui` | started · already running | Starting the Daemon detached and waiting until it answers a Health Check; a running Daemon is reported, never doubled. | Confirmed |
+| Daemon Stop | `DaemonService.StopDaemon` / `cajex daemon stop` | stopped · not running | The Developer asking the Daemon to stop gracefully: agents and Terminals stop, then serving, then the record store. Developer only. | Confirmed |
+| Daemon Log | `HomeDomain.LogPath()` (`<home>/daemon.log`, `daemon.log.1`) | log | The owner-only file the background Daemon writes its output to; rotated at a start when 10 MiB or larger. | Confirmed |
 | Cajex Home | `daemon.HomeDomain` (`--home` > `CAJEX_HOME` > `~/.cajex`) | — | The owner-only folder holding one Daemon's socket, lock, record store, Agent Token Secret, Launch Files and disposable change snapshots (`snapshots/`, wiped at start and removed on stop). At most one Daemon runs per Cajex Home. | Confirmed |
 | Health Check | `HealthService.Check` | — | A client asking whether the Daemon is alive; the answer is `serving` plus the Daemon's version. Open to every Caller. | Confirmed |
 

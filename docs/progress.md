@@ -60,11 +60,12 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 
 ```bash
 go build -o cajex ./cmd/cajex
-./cajex daemon &                                  # default home ~/.cajex; or --home /tmp/cjx (then export CAJEX_HOME=/tmp/cjx)
+./cajex daemon start                              # background; default home ~/.cajex; or --home /tmp/cjx (then export CAJEX_HOME=/tmp/cjx)
 ./cajex project add ~/workspace --name demo       # any folder: a repository, or a folder holding several
 ./cajex project repos demo                        # the repositories found inside it
 ./cajex project open demo
-./cajex tui
+./cajex tui                                       # starts the daemon itself when none is running
+./cajex daemon stop                               # stops agents and terminals, then the daemon
 ```
 
 In the Terminal UI: `alt+1-3` (`opt+1-3` on macOS, or click a tab) switch between the **Agents**, **Terminals** and

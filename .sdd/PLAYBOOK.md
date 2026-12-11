@@ -39,7 +39,7 @@ Pick the tier before doing anything else and say which one in your first commit 
 When in doubt, it is Tier 2. A Tier 1 change that turns out to cross a Sensitive path is restarted as Tier 2.
 
 **Different model for review.** Spawned agents run the Daemon's Spawn Settings, but a spawner may name a `model` for
-one Sub-agent, chosen from the Developer's Allowed Models (`cajex daemon --spawn-models opus,sonnet`, or
+one Sub-agent, chosen from the Developer's Allowed Models (`cajex daemon start --spawn-models opus,sonnet`, or
 `CAJEX_SPAWN_MODELS`; default none, then every model choice is refused). Spawn the reviewer with a `model` other than
 the author's; `cajex_list_agents` shows each agent's model, so check it. When the Daemon allows no model, the reviewer
 runs `/contract` and `/review` in a fresh sub-session with an explicit model override instead (for example Claude

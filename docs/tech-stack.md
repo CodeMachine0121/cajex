@@ -10,7 +10,7 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
 
 | Sub-command | Role |
 |---|---|
-| `cajex daemon` | Control plane: ProjectContext isolation, Caller decision, worktrees, agent PTYs, Terminals, MCP orchestration, guardrails |
+| `cajex daemon start\|stop` | Control plane, detached in the background (own session, log `<home>/daemon.log`), started by `start` or by `cajex tui`, stopped by `stop` (Developer only): ProjectContext isolation, Caller decision, worktrees, agent PTYs, Terminals, MCP orchestration, guardrails |
 | `cajex tui` | Terminal UI (Bubble Tea): Agents page (live tiles you type into), Terminals page (the Developer's shells), Review page (a worktree's changes), Project Switcher, Command Palette |
 | `cajex attach <agent>` | Full-screen raw attach to one agent's PTY (tmux-attach style) |
 | `cajex mcp` | stdio MCP Bridge launched by each agent; forwards the agent tools to the daemon over UDS with `CAJEX_AGENT_TOKEN` |
@@ -98,6 +98,14 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    worktrees; a folder with no repository has no worktree isolation. Repository search runs on every call with no
    cache (target ≤ 1 s for 10,000 searched folders); the window shows the last list found and searches again every
    30 s.
+10. **The Daemon runs in the background (2026-12-11).** The foreground `cajex daemon [flags]` and its Supervisor are
+   gone. `cajex daemon start [flags]` validates the flags, starts the Daemon detached (a session of its own, standard
+   input from `/dev/null`, output appended to the owner-only `<home>/daemon.log`, rotated to `daemon.log.1` at 10 MiB on
+   a start) and returns once the Health Check answers (limit 15 s; an early exit prints the Daemon's own error). A
+   running Daemon is reported, never doubled. `cajex tui` does the same when nothing answers, and leaving the TUI leaves
+   the Daemon running. `cajex daemon stop` calls `DaemonService.StopDaemon`, a Developer-only RPC (the Caller Guard
+   refuses agents), which starts the same graceful stop a terminate signal does, and returns once the process has
+   ended (limit 30 s). Signals still stop the Daemon gracefully for service managers.
 
 ## Milestones
 

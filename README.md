@@ -30,7 +30,9 @@ watch, type into, freeze, review and merge their work from a single terminal UI.
                  └──────────────────────────────────────────────────────────────────────┘
 ```
 
-- **One binary, several sub-commands.** `cajex daemon` is the product; the TUI, the CLI and `attach` are clients.
+- **One binary, several sub-commands.** The daemon is the product; the TUI, the CLI and `attach` are clients. It runs
+  in the background, detached from any terminal (`cajex daemon start`, or started by `cajex tui` when none is running),
+  logs to `daemon.log` in the Cajex home, and keeps running until `cajex daemon stop`.
 - **Connect-RPC over UDS.** Clients talk to the daemon with Connect-RPC (protobuf, see `proto/`) on a Unix domain
   socket in the Cajex home folder (`$CAJEX_HOME`, default `~/.cajex`).
 - **MCP bridge.** Each agent launches `cajex mcp` as a stdio MCP server. The bridge forwards its tool calls
@@ -56,8 +58,8 @@ cajex version
 ## Quick start
 
 ```bash
-# 1. Start the daemon (leave it running in its own terminal).
-cajex daemon
+# 1. Start the daemon in the background (cajex tui also starts it when none is running).
+cajex daemon start            # takes --home, --spawn-models, --project-concurrency, ...; logs to ~/.cajex/daemon.log
 
 # 2. Register a folder as a project: a repository, or a folder holding several repositories.
 cajex project add ~/code/shop --name shop
@@ -81,6 +83,9 @@ cajex attach <agent-id>
 # 6. Review and merge the agent's work.
 cajex worktree diff <worktree-id>
 cajex worktree merge <worktree-id> --remove
+
+# 7. Stop the daemon when you are done (agents and terminals stop first).
+cajex daemon stop
 ```
 
 Every sub-command accepts `--home <folder>` to use a Cajex home other than `$CAJEX_HOME` / `~/.cajex`.
@@ -88,8 +93,8 @@ Run `cajex` with no arguments (or `cajex <command>` with no action) for the full
 
 | Command | What it does |
 |---|---|
-| `cajex daemon` | Run the daemon |
-| `cajex tui` | Open the terminal UI |
+| `cajex daemon start\|stop` | Start the daemon in the background, or stop it gracefully |
+| `cajex tui` | Open the terminal UI (starts the daemon when none is running) |
 | `cajex project add\|list\|repos\|open\|close\|remove` | Manage registered projects and see their repositories |
 | `cajex worktree create\|list\|remove\|merge\|diff\|changes\|viewed` | Manage git worktrees and review their changes |
 | `cajex agent start\|list\|stop\|logs` | Manage agents |
