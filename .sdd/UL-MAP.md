@@ -198,11 +198,12 @@ next agent that verifies it.
 
 | Domain Term | Technical Name | User-Facing Label | Definition & Business Rules | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| Remote Listener | `tailscale.ListenerProxy` / `remote.RemoteSettingsDomain` (`--tailscale on\|off`) | tailscale remote receiver | Opt-in embedded Tailscale (`tsnet`) listener serving Connect-RPC only inside the private tailnet; disabled by default. Persists node state in an owner-only folder (`<home>/tailscale`) so restarts keep the same node identity. | Confirmed |
-| Pairing Code | `remote.PairingCodeDomain` / `RemoteService.CreatePairingCode` / `cajex remote pair` | pairing_code / pairing_uri | Short-lived (default 300 s, clamped 30–900 s), single-use one-time code and `cajex://pair?...` QR URI minted only by the local Developer over UDS; locks out after 5 wrong attempts. | Confirmed |
+| Remote Listener | `tailscale.ListenerProxy` / `remote.RemoteSettingsDomain` / `remote.IRemoteRuntimeController` (`--tailscale on\|off`, `EnableRemote`, `DisableRemote`) | tailscale remote receiver | Opt-in embedded Tailscale (`tsnet`) listener serving Connect-RPC only inside the private tailnet; disabled by default and toggleable at runtime without affecting local UDS or running agents/terminals. Persists node state in an owner-only folder (`<home>/tailscale`) so restarts and toggles keep the same node identity. | Confirmed |
+| Pairing Code | `remote.PairingCodeDomain` / `RemoteService.CreatePairingCode` / `cajex remote pair` | pairing_code / pairing_uri | Short-lived (default 300 s, clamped 30–900 s), single-use 6-digit numeric code (`NNN-NNN`) and `cajex://pair?...` QR URI minted only by the local Developer over UDS; locks out after 5 wrong attempts. | Confirmed |
 | Paired Device | `remote.PairedDevice` / `PairedDeviceDomain` / `PairedDeviceDto` (`cajex remote devices`) | paired device | A remote client (such as the Swift iPhone App) authorized to act over the Remote Listener. Persisted via GORM `AutoMigrate` storing only SHA-256 digests of its credentials. | Confirmed |
 | Device Token | `AccessToken` / `RefreshToken` (`cjx_at_*`, `cjx_rt_*`) | access_token / refresh_token | Device-scoped bearer credential issued by `PairDevice` and rotated atomically by `RefreshDeviceToken`. Stored in iOS Keychain on the client and as SHA-256 hashes on the Daemon; immediately invalidated on revocation (`cajex remote revoke`). | Confirmed |
-| Remote Caller Guard | `remote.RemoteCallerGuard` + `RemoteAccessPolicyDomain` | — | Authentication gate wrapping the Connect-RPC mux on the Remote Listener: never trusts OS peer PIDs, allows only `HealthService.Check`, `PairDevice` and `RefreshDeviceToken` unauthenticated, forbids `CreatePairingCode` and `OrchestratorService` remotely, and requires a valid non-revoked Device Token for every protected RPC. | Confirmed |
+| Remote Caller Guard | `remote.RemoteCallerGuard` + `RemoteAccessPolicyDomain` | — | Authentication gate wrapping the Connect-RPC mux on the Remote Listener: never trusts OS peer PIDs, allows only `HealthService.Check`, `PairDevice` and `RefreshDeviceToken` unauthenticated, forbids `CreatePairingCode`, `EnableRemote`, `DisableRemote` and `OrchestratorService` remotely, and requires a valid non-revoked Device Token for every protected RPC. | Confirmed |
+| Remote Settings Pop-up | `tui.RemoteSettingsDomain` / `overlayRemoteSettings` (`R`, Command Palette `ctrl+k`) | Remote Access (Tailscale) | Dedicated Terminal UI overlay for toggling Tailscale remote access ON/OFF at runtime, viewing live endpoint or sanitized login URL, showing an auto-minted 6-digit Pairing Code with live countdown, and navigating/revoking Paired Devices (`d`/`x`/`D`). | Confirmed |
 
 ### Retired terms
 
@@ -256,6 +257,7 @@ next agent that verifies it.
 | Type into a terminal | `SendShellInput` via `TerminalsPage` | enter, or arriving on the page | Keys reach the shell until a Leave Key | Running Terminals only |
 | Select and copy text | `TextSelectionDomain` | Developer drags with the mouse | Text copied on release (OSC 52) | One pane per drag |
 | Show messages | `MessageService.ListMessages` / `cajex messages` / `v` | Developer | Read-only Messages View | Never marks read |
+| Toggle remote access | `RemoteService.EnableRemote` / `DisableRemote` / `cajex remote enable\|disable` / TUI `R` | Local Developer only | Starts or stops the embedded Tailscale Remote Listener at runtime without affecting local UDS or running Agents/Terminals | Refused over remote and for UDS agents; reuses `<home>/tailscale` |
 
 ---
 

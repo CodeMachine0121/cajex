@@ -28,7 +28,7 @@ Given a running Daemon
 When an unauthenticated or paired remote client calls `RemoteService.CreatePairingCode` over the remote listener
 Then the Daemon refuses the request with Connect code `permission_denied`
 When a local Developer calls `RemoteService.CreatePairingCode` over UDS (or `cajex remote pair`)
-Then the Daemon returns a formatted pairing code, expiration timestamp, and `cajex://pair?...` URI
+Then the Daemon returns a 6-digit numeric pairing code formatted as `NNN-NNN`, expiration timestamp, and `cajex://pair?...` URI
 And an Agent calling `RemoteService.CreatePairingCode` over UDS is refused as Developer-only
 ```
 
@@ -71,4 +71,25 @@ And neither device can call protected RPCs or refresh tokens
 ```gherkin
 Given the Developer starts the Daemon with an invalid `--tailscale` switch, invalid `--tailscale-tls` switch, invalid `--tailscale-hostname`, or invalid `--tailscale-addr`
 Then startup fails immediately with exit code 2 and a clear validation message naming the invalid setting
+```
+
+### Scenario 9: Local Developer toggles Tailscale remote access at runtime without affecting local UDS
+```gherkin
+Given a running Daemon started with default settings (remote disabled)
+When a remote client or UDS Agent calls `RemoteService.EnableRemote` or `RemoteService.DisableRemote`
+Then the Daemon refuses the request with Connect code `permission_denied`
+When the local Developer calls `RemoteService.EnableRemote` over UDS
+Then the Daemon starts the embedded `tsnet` node reusing `<home>/tailscale`, serves `RemoteHandler`, attaches the live endpoint reader, and returns `GetRemoteStatusResponse`
+When the local Developer calls `RemoteService.DisableRemote` over UDS
+Then the Daemon drains only the remote HTTP server and closes the `tsnet` listener without affecting local UDS or running Agents/Terminals
+```
+
+### Scenario 10: Dedicated TUI Remote Settings Pop-up controls remote access, pairing code, and devices
+```gherkin
+Given the local Developer is using `cajex tui` outside Typing mode
+When the Developer presses `R` or picks "Remote access settings" from the Command Palette (`ctrl+k`)
+Then the Remote Settings pop-up opens showing the Tailscale toggle switch and active paired devices
+When the Developer presses `Space` or `Enter` on the toggle to turn remote access ON
+Then the TUI calls `EnableRemote`, displays the sanitized Endpoint or Tailscale Login URL, and automatically generates a 6-digit `NNN-NNN` pairing code with a live countdown timer that regenerates on expiry or `g`/`r`
+And the Developer can navigate paired devices with `j`/`k` or arrow keys, revoke the selected device with `d`/`x`, revoke all with `D`, and close with `Esc`
 ```

@@ -10,18 +10,18 @@ Enable a developer away from their workstation to securely monitor Projects and 
 
 ## Non-Negotiable Requirements
 
-1. **Preserve local UDS path:** Local CLI, TUI, and `cajex mcp` continue using the owner-only Unix Domain Socket and peer process-tree `CallerGuard` unchanged.
-2. **Opt-in private tailnet listener:** The embedded Tailscale receiver (`tsnet`) is **disabled by default** (`--tailscale off`) and only starts when explicitly enabled (`--tailscale on` / `CAJEX_TAILSCALE=on`), persisting node state in an owner-only directory so restarts reuse the same node identity.
-3. **Dual trust boundary:** Beyond Tailscale encryption, remote calls never trust OS peer PIDs. Every protected business RPC on the remote listener requires a valid, non-revoked Device Token (`Authorization: Bearer <token>`).
-4. **Device pairing & credential lifecycle:**
-   - Local Developer generates short-lived, single-use pairing codes (and QR pairing URIs) over UDS (`cajex remote pair`).
-   - Redeeming a code issues a Device Access Token and Refresh Token; only SHA-256 hashes are persisted in SQLite via GORM `AutoMigrate`.
-   - Local Developer can list and immediately revoke a single device or all devices (`cajex remote devices`, `cajex remote revoke`), invalidating active access and refresh tokens on the spot.
-5. **Graceful shutdown:** On `SIGINT`/`SIGTERM` or `StopDaemon`, stop background jobs first, stop features (agents, shells, snapshots), drain both local UDS and remote Tailscale HTTP servers, close the embedded `tsnet` node, and close the SQLite store last.
+1. **Preserve local workstation workflow:** Local command-line usage, Terminal UI, and local agent orchestration continue working with the existing owner-only local access controls unchanged.
+2. **Opt-in private remote receiver with runtime toggle:** Remote access over the private Tailscale network is **off by default** and can be turned on either at startup or at any time while the Daemon is running (and turned back off without interrupting local work or running Agents and Terminals), preserving the machine's node identity across restarts and toggles.
+3. **Dual trust boundary:** Even inside the private Tailscale network, remote callers are never trusted by local process identity. Every protected remote action requires a valid, non-revoked paired device credential.
+4. **Device pairing, Remote Settings pop-up & credential lifecycle:**
+   - Only the local Developer can turn remote access on or off, or mint short-lived, single-use **6-digit numeric pairing codes** (`NNN-NNN`) and scannable pairing links.
+   - Redeeming a pairing code registers the device and issues revocable access and refresh credentials; raw credentials are never stored in plaintext.
+   - From either the command line or the dedicated Remote Settings pop-up in the Terminal UI, the local Developer can toggle remote access on or off, view the live endpoint or first-time Tailscale login link, see a live pairing-code countdown that refreshes automatically on expiry or on demand, and list or immediately revoke individual paired devices or all paired devices.
+5. **Graceful shutdown:** Stopping the Daemon shuts down background work and active Agents and Terminals, drains local and active remote connections cleanly, closes the Tailscale node, and closes local storage last.
 
 ## Assumptions
 
-- Default remote listen port on the private tailnet is `:41643` over Tailscale WireGuard encryption (with opt-in `--tailscale-tls on` defaulting to `:443` via `tsnet.ListenTLS`).
-- `HealthService.Check`, `RemoteService.PairDevice`, and `RemoteService.RefreshDeviceToken` are the only unauthenticated procedures on the remote listener so the iPhone app can distinguish Tailscale reachability from unpaired state and perform pairing/refresh.
-- `RemoteService.CreatePairingCode` and `OrchestratorService.*` are always refused on the remote listener (`PermissionDenied`).
-- Default pairing code lifetime is 300 seconds (clamped to 30–900 seconds) with a 5-attempt lockout against brute-force guessing; access token TTL is 1 hour and refresh token TTL is 30 days with full rotation on refresh.
+- Remote access listens only on the private Tailscale network (with optional automatic HTTPS certificates) and never opens a public internet port.
+- Only health reachability checks, one-time pairing code redemption, and credential refresh are accessible without an active paired device credential so the mobile app can verify connectivity, pair a new device, and renew credentials.
+- Minting pairing codes, toggling remote access on or off, and local agent-to-agent coordination actions are always refused over the remote connection.
+- Default pairing code lifetime is 5 minutes (configurable between 30 seconds and 15 minutes), formatted as 6 numeric digits (`NNN-NNN`), with a 5-attempt lockout against guessing; access credentials expire after 1 hour and refresh credentials expire after 30 days with full rotation on refresh.
