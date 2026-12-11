@@ -1,6 +1,8 @@
 # Contract Traceability Matrix — Multi Agent Program
 
-Reviewed sha: `480bb576596ffffc2e92ba711b86273e8b44f1a6` (branch `cajex/multi-agent-program`)
+Reviewed sha: `8986c44fadb00b7c3143b311dfe881673dd43c3e` (branch `cajex/multi-agent-program`) — review ROUND 2
+Previous reviewed sha (round 1): `480bb576596ffffc2e92ba711b86273e8b44f1a6`. Code changed since then in commits
+`9669686`, `b17a5c0`, `122383e`, `beb8fea`, `0e6d878`, `beb9f33`; `fc24d7d` and `8986c44` are docs only.
 Reviewer: review-agent (independent of the author; the implementer also wrote the acceptance tests, so the tests are
 NOT treated as an independent oracle)
 Contract: `PRD.md` (2026-12-11, v1.0)
@@ -12,8 +14,8 @@ Oracle: Acceptance Criteria — 40 Gherkin scenarios (US-05's outline counted on
 4 non-functional requirements.
 
 **Ceiling.** Static conformance audit. I read the PRD first, wrote each oracle from the spec text alone, and only then
-opened the tests and the production code. I did not write or run any probe of my own. I did not re-run the acceptance
-suite; `AC-REPORT.md` (whole suite PASS at `d928878` plus the test commit) is used only as evidence that the tests run,
+opened the tests and the production code. I wrote no probe; the only thing I ran is the installed `agy`'s argument parsing under a throwaway HOME (see REVIEW-REPORT I4). I did not re-run the acceptance
+suite; `AC-REPORT.md` (whole suite PASS after fix round 1, code of `beb9f33`) is used only as evidence that the tests run,
 never as the basis of a verdict.
 
 **Jev.** Not run. The check reports Jev available, but it would send this private project's source to an outside
@@ -49,17 +51,17 @@ verified at runtime — owner-accepted, `SPIKES.md` says so plainly).
 | AC-4.2 | The same level applies whichever program runs | Claude Code and Antigravity at approve edits: both edit without asking, both ask before a command | `claudecode/...go:38` (`acceptEdits`), `antigravity/...go:42` (`--mode accept-edits`) | :405 | asserts-oracle at flag level (stand-in ceiling) | produces-oracle (flags; real behaviour in SPIKES §1, hooks and trust unobserved) | not run | not run | ✅ conforms | — |
 | AC-4.3 | No level named runs at auto | Runs at auto | `catalog_domain.go:75-82` | :413 | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-4.4 | Exactly the Highest Permission Level is allowed | Runs at auto | `catalog_domain.go:91` uses `Exceeds` (strict) | :420 | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
-| AC-4.5 | A level above the Highest Permission Level is refused | Refused "permission level approve everything is above the highest allowed: auto"; nothing created | `catalog_domain.go:91-93` | :426 | asserts-oracle for the text; "nothing created" only counts the agent list (no worktree or queue check); closed by `orchestrator/usecase_test.go:1478-1500` (`AssertNotCalled` worktree, project, start) | produces-oracle | not run | not run | ✅ conforms | Nit N4 |
+| AC-4.5 | A level above the Highest Permission Level is refused | Refused "permission level approve everything is above the highest allowed: auto"; nothing created | `catalog_domain.go:91-93` | :426 | asserts-oracle (round 2: now `requireRefusedSpawn` → `requireNothingCreated`, fresh rig per row; N4 resolved) | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-4.6 | A spawner cannot give more than its own level | Refused "…approve edits is above your own: ask every time"; nothing created | `orchestrator/usecase.go:99-107` (caller level from `IAgentRunner.Get`), `catalog_domain.go:94-96` | :453 (`requireNothingCreated`) | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-4.7 | With no level named, a spawner below auto passes on its own level | Sub-agent runs at approve edits | `catalog_domain.go:77-80` | :462 | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
-| AC-4.8 | A level the program does not offer is refused | Refused with Junie's offered list; nothing created | `catalog_domain.go:97-99`, `domain.go:84` | :444 | asserts-oracle for the text; "nothing created" weak as in AC-4.5 | produces-oracle | not run | not run | ✅ conforms | Nit N4 |
+| AC-4.8 | A level the program does not offer is refused | Refused with Junie's offered list; nothing created | `catalog_domain.go:97-99`, `domain.go:84` | :444 | asserts-oracle (round 2: same fix as AC-4.5) | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-4.9 | With no level named, a program without auto runs at its highest level below auto | OpenCode runs at approve edits; list shows it | `domain.go:111` `HighestOfferedUpTo` | :435 (also checks the OpenCode rules and no `--auto`) | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
-| AC-5.1 | An agent on any supported program uses the Agent Tools (outline ×5) | Helper listed under this agent; team list names every agent; Parent's Inbox holds message and Result Report | proxies' bridge wiring + `launch.go:55-60` (token always in the environment) | :485 (×5) | **shallow**: the stand-in calls `cajex orchestrator …` with `$CAJEX_AGENT_TOKEN`, which the preparer always sets. The five rows still pass if a proxy wrote no bridge config at all. Real wiring is covered only by proxy unit tables (`…_proxy_test.go`) and SPIKES | produces-oracle (config content traced in each proxy; token reaches the bridge by environment or an owner-only file, never argv) | not run | not run | 🟠 mis-asserted | PRD §7 accepts stand-ins; unit tables close the gap; Nit N5 |
+| AC-5.1 | An agent on any supported program uses the Agent Tools (outline ×5) | Helper listed under this agent; team list names every agent; Parent's Inbox holds message and Result Report | proxies' bridge wiring + `launch.go:55-60` | :485 (×5) | asserts-oracle (round 2): the stand-in takes the cajex program and the token only from the bridge configuration Cajex gave that program (`mcp.json` for Claude Code and Junie, the `env_vars` of Codex's `-c` overrides, `opencode.json`, the global `mcp_config.json` for Antigravity) and the row asserts the bridge command is this cajex. A missing or wrong bridge now fails the row. For OpenCode and Antigravity the token is inherited by design (SPIKES), so only the command is pinned | produces-oracle | not run | not run | ✅ conforms | round-1 mis-assertion resolved |
 | AC-5.2 | A program without Turn Reminders is degraded and marked | Team list marks the agent "no turn reminder"; tile title shows it | `agent/domain.go:308` (`TurnReminder` from capability), `agentLine` in `cmd/cajex/agent.go` | :513 (team list + CLI list); tile in `tui/agents_page_test.go:48` | asserts-oracle (split across the two tests) | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-5.3 | A degraded agent sees a message only when it reads its Inbox | Message stays unread until the Inbox is read, then shown | OpenCode and Junie proxies write no hook | :522 (no `inbox --hook` anywhere; message read once, then empty) | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-5.4 | A Claude Code agent is not marked degraded | No "no turn reminder" mark | `domain.go:57` capability row | :534 | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-6.1 | A plain command shell is refused as an agent | Refused "not a supported agent program; open a Terminal for that"; no agent created | `catalog_domain.go:34-35`, `agent/usecase.go:106-` | :544 (`/bin/sh`) | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
-| AC-6.2 | A supported program started by its exact place is accepted | Agent runs OpenCode; team list shows OpenCode | `usecase.go:45-52`, `catalog_domain.go:42-44` | :557 (Developer start) | asserts-oracle | produces-oracle for the Developer; **also accepted from a spawner** (see V1, orphan O1) | not run | not run | ✅ conforms (scenario), see V1 | — |
+| AC-6.2 | A supported program started by its exact place is accepted | Agent runs OpenCode; team list shows OpenCode | `usecase.go:45-52`, `catalog_domain.go:42-44` | :557 (Developer start) | asserts-oracle | produces-oracle for the Developer (`usecase.go:48` requires `dto.Root`); a spawner naming a place is refused at `catalog_domain.go:37` (V1 resolved; AC row `A spawner naming a program's place is refused` plus a `Choose` unit row) | not run | not run | ✅ conforms | — |
 | AC-6.3 | The Developer chooses the Permission Level of a Root Agent | Root runs at approve everything | `catalog_domain.go:72-81`, `claudecode/...go:38` | :574 (list + `bypassPermissions`) | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-6.4 | A Root Agent with no level named runs at auto | Runs at auto | `catalog_domain.go:75-82` | :584 | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
 | AC-6.5 | An earlier agent on an unsupported program stays as history | Listed with program "bash", marked "unsupported program" | `agent/entity.go:44-52` `ToDomain` derivation, `agent/domain.go:308-316` | :593 (record rewritten through GORM, then new daemon; CLI + RPC) | asserts-oracle | produces-oracle | not run | not run | ✅ conforms | — |
@@ -76,14 +78,14 @@ verified at runtime — owner-accepted, `SPIKES.md` says so plainly).
 | ID | Clause | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Status |
 |----|--------|------------------------|------|------|------------|------------|--------|
 | BR-1 | Permission Levels are ordered ask < edits < auto < everything | Comparison follows that order | `domain.go:36-40,141` | `agentprogram/usecase_test.go` ceiling rows | asserts-oracle | produces-oracle | ✅ conforms |
-| BR-2 | A Sub-agent's level ≤ Highest and ≤ spawner's; a Root's level is the Developer's choice | No Sub-agent above either; Root uncapped | `catalog_domain.go:91-96` guarded by `!dto.Root` | usecase_test.go:100-170 | asserts-oracle | produces-oracle **for named programs only**: a spawner can still reach a launch with no level check by naming a place whose program it wrote (V1) | 🔴 violation (V1) |
+| BR-2 | A Sub-agent's level ≤ Highest and ≤ spawner's; a Root's level is the Developer's choice | No Sub-agent above either; Root uncapped | `catalog_domain.go:96-103` guarded by `!dto.Root`; an unknown spawner level is now held to the lowest (`:72`) | usecase_test.go ceiling rows, AC-4.4 to 4.7, spawner-place row | asserts-oracle | produces-oracle (V1 closed: no spawner path reaches a launch without the level check) | ✅ conforms |
 | BR-3 | Program, model and level are recorded for the agent's whole life and shown in the list | Recorded and listed | `agent/domain.go:140-148,279-283` | AC-1.5, 3.1, 4.1, 4.9 | asserts-oracle | produces-oracle | ✅ conforms |
 | BR-4 | Installed-ness is decided at Daemon start | Resolved once | `usecase.go:19-40` | `usecase_test.go:193` | asserts-oracle | produces-oracle | ✅ conforms |
 | BR-5 | Spawn flow order: program → model → level → existing checks; all choice checks before anything is created | Refusals create nothing; Spawn Depth first (guardrails) | `orchestrator/usecase.go:90-107` | `usecase_test.go:1478-1500` | asserts-oracle | produces-oracle | ✅ conforms |
 | NFR-1 | Spawn not slower; install state not re-checked per spawn | No per-spawn PATH lookup | `usecase.go:19` once; `Choose` calls `Check` only for an exact place | none (not testable cheaply) | no-test | produces-oracle | 🟡 partial (accepted, structural) |
-| NFR-2 | A spawner can never raise a Sub-agent above its own or the Highest level; everything holding the Agent Token is owner-only and removed when the agent ends | Ceiling holds; token files 0600/0700, removed on Release | `catalog_domain.go`, `filesystem` proxy, `launch.go:62-` Release | AC-4.x, `filesystem` tests, `launch_test.go:88-92` | asserts-oracle | **diverges on the first half** through V1 (a spawner-written program runs outside the ceiling) and I2 (Developer options can loosen it); token files conform | 🔴 violation (V1) |
+| NFR-2 | A spawner can never raise a Sub-agent above its own or the Highest level; everything holding the Agent Token is owner-only and removed when the agent ends | Ceiling holds; token files 0600/0700, removed on Release | `catalog_domain.go`, `filesystem` proxy, `launch.go` Release | AC-4.x, spawner-place row, `filesystem` tests, `launch_test.go` Release rows | asserts-oracle | produces-oracle for the spawner half (V1 closed) and the token half. Review finding I4 (Antigravity single-dash flags in the Developer's options survive) loosens a level through the Developer's own options, not through a spawner; graded in REVIEW-REPORT, not as a PRD violation | ✅ conforms (see I4) |
 | NFR-3 | macOS first, Linux best-effort; existing Claude Code set-up keeps working with no new settings | Defaults reach Claude Code | `settings_domain.go:36`, `claudecode` proxy moved unchanged | AC-2.2, `claudecode/…_test.go` | asserts-oracle | produces-oracle | ✅ conforms |
-| NFR-4 | Daemon log names each agent's program and level at start, and every not-installed program at start | Log lines present | `agent/usecase.go` `slog.Info("agent started", …)`, `usecase.go:30,36` | AC-1.4 (warning only) | shallow: the "agent started" line and the not-installed info line are not asserted anywhere | produces-oracle | 🟠 mis-asserted (minor, Nit N6) |
+| NFR-4 | Daemon log names each agent's program and level at start, and every not-installed program at start | Log lines present | `agent/usecase.go` "agent started"; `agentprogram/usecase.go:36` "agent program not installed" | `agent/usecase_test.go` `TestAgentUseCase_Start_LogsTheAgentProgramAndLevel` (asserts `program=junie permission_level=approve_edits`); `agentprogram/usecase_test.go:233-234` | asserts-oracle (unit level; N6 resolved) | produces-oracle | ✅ conforms |
 
 ### Out of Scope check
 
@@ -95,21 +97,32 @@ not a plan level.)
 
 | Code | Description | Verdict |
 |------|-------------|---------|
-| O1 `internal/agentprogram/usecase.go:45-52`, `catalog_domain.go:42-44` | A Sub-agent's spawner (`cajex_spawn_agent` `program`) may name "an exact place". PRD US-06 grants exact-place only to the Developer starting an agent. The place is any executable file whose base name matches a program (`/anything/claude`). | **violation** — see V1 |
+| O1 `internal/agentprogram/usecase.go:48`, `catalog_domain.go:37` | Exact place for a spawner. | **resolved** (round 2): only a Root Agent may name a place; a spawner is refused with the supported-program list |
 | O2 `cmd/cajex/inbox.go` bare `--hook` stays Claude Code's | Compatibility for launch files written before the upgrade; ARCH §4 names it. | undocumented in PRD, documented in ARCH; benign |
+| O4 `antigravity/agent_program_proxy.go` `Release`, `orchestrator/launch.go` Release, `IAgentProgramProxy.Release` | On agent end the Antigravity folder Cajex added to `trustedWorkspaces` is taken out again. Not in the PRD; ARCH still says "`Release` unchanged" although the interface gained a method. Not out of scope; it answers round-1 N1. | benign for the contract; ARCH.md is stale (Nit N11) and the behaviour has a concurrency flaw (Important I5) |
 | O3 `internal/agentprogram/domain.go:75-90` display name and usual names recognised everywhere (`agy`, `opencode-cli`, "Claude Code") | Wider than "an id"; consistent with US-06 and the Aider refusal text. | benign |
 
 ## Summary
 
-- Conforms: 38 of 40 scenarios, plus BR-1, BR-3, BR-4, BR-5, NFR-3 (the scenario count counts AC-6.2 as conforming; its code path carries V1).
-- Violations: BR-2, NFR-2 (both from V1: a spawner can run an executable it wrote outside the Permission Level ceiling)
-- Mis-asserted: AC-5.1 (Bridge wiring not pinned by the AC test), NFR-4 (log lines not asserted)
-- Partial: NFR-1
-- Gaps: none
-- Unclear: AC-4.1 (Codex "asks before a command" is not verifiable; owner-accepted)
-- Orphans: 3 (O1 is a violation)
-- Jev: not run (would send private source to an outside service; not authorised)
-- Needs James: V1 (spawner can name an exact program place); AC-4.1 wording for Codex ("approve edits" does not ask before sandboxed commands), already named in ARCH §9 as the closest mapping.
+- Scenarios: 40 of 40 conform (AC-4.1 stays `unclear` for Codex's wording, owner-accepted, counted at flag level as in round 1).
+- Business rules BR-1 to BR-5: all conform (round-1 violation of BR-2 closed).
+- NFRs: NFR-1 partial (structural, accepted); NFR-2, NFR-3, NFR-4 conform.
+- Violations: none. Mis-asserted: none (AC-5.1 and NFR-4 of round 1 fixed).
+- Unclear: AC-4.1 (Codex "asks before a command" cannot be verified by reading; owner-accepted, SPIKES §2).
+- Orphans: 4 (O1 resolved; O4 new, benign for the contract).
+- Jev: not run (would send private source to an outside service; not authorised).
+- Needs James: AC-4.1 wording for Codex (unchanged, ARCH §9). Review findings I4 and I5 (REVIEW-REPORT.md) are not PRD clauses; they decide the review verdict, not conformance.
+
+## Round 1 history
+
+| Round-1 item | Round 2 |
+|---|---|
+| V1 / O1 spawner can name a place (BR-2, NFR-2) | resolved: `catalog_domain.go:37`, `usecase.go:48`, AC row and unit row |
+| AC-5.1 shallow (bridge not pinned) | resolved: the stand-in reads the bridge from each program's own configuration |
+| NFR-4 log lines not asserted | resolved: two unit assertions |
+| AC-4.5 / AC-4.8 "nothing created" weak (N4) | resolved: `requireNothingCreated` |
+| AC-4.1 Codex wording (unclear) | unchanged, owner-accepted |
+| NFR-1 no test | unchanged, accepted (structural) |
 
 ### Test consolidation vs ARCH §7 ("Never dropped")
 
@@ -125,6 +138,7 @@ Checked each item against the removed and the new tests (`git diff origin/main..
 | folder-trust failure and "untouched" rows | kept: Claude's untouched table (`claudecode/..._test.go:257-272`, eleven rows) and Antigravity's "only logged" test |
 | every Permission Level ceiling row | kept: above Highest, above own, equal to own, default below auto, Highest below auto, not offered, root uncapped, nothing created (`agentprogram/usecase_test.go`, `orchestrator/usecase_test.go:1478`) |
 
-No security-boundary test was dropped or merged away. One small loss: "a caller cannot change the settings through the
-options it was given" (defensive copy of settings) had no replacement; `AgentProgramSettingsDomain.Options` and
-`AllowedModels` do clone, but nothing tests it (Nit N7).
+No security-boundary test was dropped or merged away in round 2 either. Round 2 only added rows (spawner place, bypass flags per
+program, first backup kept, Release, Antigravity empty-object answer, attached short options) and replaced the "replace the
+backup" failure row by "a backup that cannot be made". Still open: "a caller cannot change the settings through the options it
+was given" (defensive copy) has no test (Nit N7).
