@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,21 @@ import (
 )
 
 // team is root "r" and the agents it started, in start order.
+// programs is the picker's list with the named programs installed and Claude Code the default.
+func programs(installed ...string) []window.AgentProgramDto {
+	all := []window.AgentProgramDto{
+		{ID: "claude-code", DisplayName: "Claude Code", OfferedLevels: []string{"ask_every_time", "approve_edits", "auto", "approve_everything"}, Default: true},
+		{ID: "codex", DisplayName: "Codex", OfferedLevels: []string{"ask_every_time", "approve_edits", "auto", "approve_everything"}},
+		{ID: "opencode", DisplayName: "OpenCode", OfferedLevels: []string{"ask_every_time", "approve_edits", "approve_everything"}},
+		{ID: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits", "approve_everything"}},
+		{ID: "antigravity", DisplayName: "Antigravity", OfferedLevels: []string{"ask_every_time", "approve_edits", "auto", "approve_everything"}},
+	}
+	for index := range all {
+		all[index].Installed = slices.Contains(installed, all[index].ID)
+	}
+	return all
+}
+
 func team(names ...string) window.WindowSnapshotDto {
 	agents := []window.AgentDto{liveAgent("r", "", 1)}
 	for index, name := range names {
@@ -29,6 +45,17 @@ func team(names ...string) window.WindowSnapshotDto {
 }
 
 func TestAgentsPage_Tiles(t *testing.T) {
+	t.Run("A Degraded Agent's tile title says it gets no turn reminder; a full member's says nothing", func(t *testing.T) {
+		h := newHarness(t)
+		degraded := liveAgent("o", "r", 2)
+		degraded.NoTurnReminder = true
+
+		h.show(alphaWith(liveAgent("r", "", 1), degraded))
+
+		_, _, found := h.where("● o RUN · main · no turn reminder")
+		assert.True(t, found, h.screen())
+		assert.Equal(t, 1, strings.Count(h.screen(), "no turn reminder"))
+	})
 	t.Run("A single root agent fills the page and is labelled root", func(t *testing.T) {
 		h := newHarness(t)
 
@@ -860,65 +887,81 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 }
 
 func TestAgentsPage_StartAndReview(t *testing.T) {
-	t.Run("s opens the start form for a new root agent and enter starts it", func(t *testing.T) {
+	t.Run("s opens the picker: the five programs, installed ones plain, the others dimmed and marked", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
-		h.daemon.On("StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "sh", Args: []string{"-c", "echo", "ready"}}).Return(nil)
+		h.daemon.On("ListAgentPrograms", mock.Anything).Return(programs("claude-code", "codex"), nil)
 
 		h.press("s")
-		assert.Contains(t, h.screen(), "Start agent")
-		h.press("tab")
-		h.typeText("sh -c echo ready")
-		h.press("enter")
 
-		h.daemon.AssertCalled(t, "StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "sh", Args: []string{"-c", "echo", "ready"}})
-		assert.Contains(t, h.bottomLine(), "started agent sh")
+		screen := h.screen()
+		for _, name := range []string{"Claude Code", "Codex", "OpenCode", "Junie", "Antigravity"} {
+			assert.Contains(t, screen, name)
+		}
+		assert.Equal(t, 3, strings.Count(screen, "not installed"), "OpenCode, Junie and Antigravity")
+		assert.Contains(t, screen, "▌Claude Code", "Claude Code is chosen beforehand")
+		assert.Contains(t, screen, "‹ auto ›", "auto is chosen beforehand")
 	})
-	t.Run("Quotes keep blanks inside one argument", func(t *testing.T) {
+	t.Run("A program and level are chosen, then the options; enter starts it", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
-		quoted := window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{"-p", "fix the login bug", "it's"}}
-		h.daemon.On("StartAgent", mock.Anything, quoted).Return(nil)
+		h.daemon.On("ListAgentPrograms", mock.Anything).Return(programs("claude-code", "codex"), nil)
+		started := window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "codex", Args: []string{"-p", "fix the login bug", "it's"}, PermissionLevel: "approve_everything"}
+		h.daemon.On("StartAgent", mock.Anything, started).Return(nil)
 
-		h.press("s", "tab")
-		for range len("claude") {
-			h.press("backspace")
-		}
-		h.typeText(`claude -p "fix the login bug" 'it'\''s'`)
+		h.press("s", "down", "right", "enter")
+		assert.Contains(t, h.screen(), "Start Codex · approve everything")
+		h.press("tab")
+		h.typeText(`-p "fix the login bug" 'it'\''s'`)
 		h.press("enter")
 
-		h.daemon.AssertCalled(t, "StartAgent", mock.Anything, quoted)
-		assert.NotContains(t, h.screen(), "Start agent")
+		h.daemon.AssertCalled(t, "StartAgent", mock.Anything, started)
+		assert.Contains(t, h.bottomLine(), "started agent Codex")
+		assert.NotContains(t, h.screen(), "Start Codex")
+	})
+	t.Run("A program that is not installed cannot be confirmed", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(team())
+		h.daemon.On("ListAgentPrograms", mock.Anything).Return(programs("claude-code", "codex"), nil)
+
+		h.press("s", "down", "down", "down", "enter")
+
+		assert.Contains(t, h.screen(), "Junie is not installed")
+		assert.NotContains(t, h.screen(), "Start Junie")
+		h.daemon.AssertNotCalled(t, "StartAgent", mock.Anything, mock.Anything)
+	})
+	t.Run("The first installed program is chosen when the default is not installed", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(team())
+		h.daemon.On("ListAgentPrograms", mock.Anything).Return(programs("codex", "junie"), nil)
+
+		h.press("s", "enter")
+
+		assert.Contains(t, h.screen(), "Start Codex · auto")
+	})
+	t.Run("No installed program means nothing can start", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(team())
+		h.daemon.On("ListAgentPrograms", mock.Anything).Return(programs(), nil)
+
+		h.press("s", "enter")
+
+		assert.Contains(t, h.screen(), "no agent program is installed")
+		assert.NotContains(t, h.screen(), "Start Claude Code")
+		h.daemon.AssertNotCalled(t, "StartAgent", mock.Anything, mock.Anything)
 	})
 	t.Run("A quote that is not closed keeps the form open and says why", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
+		h.daemon.On("ListAgentPrograms", mock.Anything).Return(programs("claude-code"), nil)
 
-		h.press("s", "tab")
+		h.press("s", "enter", "tab")
 		h.typeText(` -p "fix it`)
 		h.press("enter")
 
-		assert.Contains(t, h.screen(), "Start agent", "the form stays open to be fixed")
+		assert.Contains(t, h.screen(), "Start Claude Code", "the form stays open to be fixed")
 		assert.Contains(t, h.bottomLine(), "a quote is not closed")
 		h.daemon.AssertNotCalled(t, "StartAgent", mock.Anything, mock.Anything)
-	})
-	t.Run("The default program is claude", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(team())
-		h.daemon.On("StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{}}).Return(nil)
-
-		h.press("s", "enter")
-
-		h.daemon.AssertCalled(t, "StartAgent", mock.Anything, mock.Anything)
-	})
-	t.Run("A blank program falls back to claude", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(team())
-		h.daemon.On("StartAgent", mock.Anything, window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{}}).Return(nil)
-
-		h.press("s", "tab", "backspace", "enter")
-
-		h.daemon.AssertCalled(t, "StartAgent", mock.Anything, mock.Anything)
 	})
 	t.Run("Starting an agent in a closed project is refused", func(t *testing.T) {
 		h := newHarness(t)

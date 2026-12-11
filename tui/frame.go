@@ -15,8 +15,7 @@ const (
 	refreshTimeout = 2 * time.Second
 	statusLifetime = 5 * time.Second
 	// mergeTimeout is how long a merge may take: git rewrites the base branch, which can take a while in a big repository.
-	mergeTimeout   = 25 * time.Second
-	defaultProgram = "claude"
+	mergeTimeout = 25 * time.Second
 	// chromeHeight is the top bar and the bottom line: everything of the window that is not the page.
 	chromeHeight = 2
 	// topBarHeight is the rows above the page.
@@ -25,7 +24,11 @@ const (
 
 // Messages the frame sends itself; pages talk upwards to the frame through the messages of package page.
 type (
-	tickMsg     struct{}
+	tickMsg struct{}
+	// programsLoadedMsg carries the Agent Programs the picker shows.
+	programsLoadedMsg struct {
+		programs []window.AgentProgramDto
+	}
 	snapshotMsg struct {
 		snapshot window.WindowSnapshotDto
 		messages []window.MessageDto
@@ -43,6 +46,7 @@ const (
 	overlayForm
 	overlayKeys
 	overlayMessages
+	overlayProgramPicker
 )
 
 // Model is the window's frame: top bar, the page, the bottom line, overlays and key routing. It only routes: the rules
@@ -61,7 +65,11 @@ type Model struct {
 	switcherInput textinput.Model
 	form          *FormDomain
 	formAction    string
-	messages      []window.MessageDto
+	programPicker *ProgramPickerDomain
+	// startProgram and startLevel are the picker's choice the Start agent form starts.
+	startProgram window.AgentProgramDto
+	startLevel   string
+	messages     []window.MessageDto
 
 	width, height int
 	loaded        bool
@@ -111,6 +119,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.afterRefresh(), m.stopTyping())
 		}
 		return m, tea.Batch(m.afterRefresh(), m.setStatus(msg.err.Error(), page.LevelError))
+	case programsLoadedMsg:
+		m.overlay = overlayProgramPicker
+		m.programPicker = NewProgramPickerDomain(msg.programs)
+		return m, nil
 	case page.ActionDoneMsg:
 		return m, tea.Batch(m.setStatus(msg.Text, page.LevelSuccess), m.refresh())
 	case page.ActionFailedMsg:
@@ -176,7 +188,7 @@ func (m *Model) focus() FocusVo {
 		return FocusPalette
 	case m.overlay == overlaySwitcher:
 		return FocusProjectSwitcher
-	case m.overlay == overlayForm:
+	case m.overlay == overlayForm, m.overlay == overlayProgramPicker:
 		return FocusForm
 	case m.overlay == overlayKeys:
 		return FocusKeyList

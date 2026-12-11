@@ -49,6 +49,22 @@ type AgentDto struct {
 	WorkingDirectory string
 	// ExitedAtUnixMilli is 0 while the agent has not exited.
 	ExitedAtUnixMilli int64
+	// NoTurnReminder is true for a Degraded Agent (and for an agent with an unsupported program).
+	NoTurnReminder bool
+	// UnsupportedProgram marks an earlier agent that ran no supported Agent Program.
+	UnsupportedProgram bool
+}
+
+// Note is what the tile title adds about the agent's program: "no turn reminder" for a Degraded Agent, "unsupported
+// program" for an earlier agent on another program, else nothing.
+func (a AgentDto) Note() string {
+	switch {
+	case a.UnsupportedProgram:
+		return "unsupported program"
+	case a.NoTurnReminder:
+		return "no turn reminder"
+	}
+	return ""
 }
 
 // StatusWord is the status as a tile title shows it: RUN, START, QUEUE #n, FROZEN, EXIT n (EXIT when the code is unknown).
@@ -167,8 +183,21 @@ type RegisterProjectDto struct {
 type StartAgentDto struct {
 	ProjectID        string
 	WorkingDirectory string
-	Command          string
-	Args             []string
+	// Command is the Agent Program's id.
+	Command string
+	Args    []string
+	// PermissionLevel is the Root Agent's level.
+	PermissionLevel string
+}
+
+// AgentProgramDto is one supported Agent Program as the picker shows it.
+type AgentProgramDto struct {
+	ID          string
+	DisplayName string
+	Installed   bool
+	// OfferedLevels are the Permission Levels it offers, lowest first.
+	OfferedLevels []string
+	Default       bool
 }
 
 // MergeOutcomeDto is how merging a worktree into its base branch ended: merged as one change, or a conflict that

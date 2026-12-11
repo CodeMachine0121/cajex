@@ -177,6 +177,8 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceOver(page, m.renderSwitcher(width), width, height, canvas.Centred)
 	case overlayForm:
 		return canvas.PlaceOver(page, m.renderForm(width), width, height, canvas.Centred)
+	case overlayProgramPicker:
+		return canvas.PlaceOver(page, m.renderProgramPicker(width), width, height, canvas.Centred)
 	case overlayKeys:
 		return canvas.PlaceOver(page, m.renderKeyList(width), width, height, canvas.Centred)
 	case overlayMessages:
@@ -239,6 +241,28 @@ func (m *Model) renderForm(width int) []string {
 	}
 	lines = append(lines, renderHints(hintsForm, false))
 	return canvas.Pane(m.form.Title(), lines, boxWidth, len(lines)+2, true)
+}
+
+// renderProgramPicker lists the Agent Programs (installed ones in normal colour, the others dimmed and marked not
+// installed), the Permission Level and what the picker has to say.
+func (m *Model) renderProgramPicker(width int) []string {
+	boxWidth := min(overlayWidth, width-2)
+	lines := []string{}
+	for index, program := range m.programPicker.Programs() {
+		isSelected := index == m.programPicker.Cursor()
+		if program.Installed {
+			lines = append(lines, canvas.Gutter(isSelected, true)+canvas.RowText(program.DisplayName, isSelected, true))
+			continue
+		}
+		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.StyleMuted.Render(program.DisplayName),
+			canvas.StyleMuted.Render(pickerNotInstalled)+" ", boxWidth-2))
+	}
+	lines = append(lines, "", canvas.StyleSecondary.Render("Permission level ")+canvas.StyleAmberBold.Render("‹ "+m.programPicker.LevelText()+" ›"))
+	if notice := m.programPicker.Notice(); notice != "" {
+		lines = append(lines, canvas.StyleAmber.Render(notice))
+	}
+	lines = append(lines, "", renderHints(hintsProgramPicker, false))
+	return canvas.Pane("Start agent", lines, boxWidth, len(lines)+2, true)
 }
 
 func (m *Model) renderKeyList(width int) []string {

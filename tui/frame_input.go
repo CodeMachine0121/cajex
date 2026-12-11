@@ -176,6 +176,21 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 		default:
 			m.form.Press(msg)
 		}
+	case overlayProgramPicker:
+		switch key {
+		case "esc":
+			m.overlay = overlayNone
+		case "up":
+			m.programPicker.Move(-1)
+		case "down":
+			m.programPicker.Move(1)
+		case "left":
+			m.programPicker.ChangeLevel(-1)
+		case "right":
+			m.programPicker.ChangeLevel(1)
+		case "enter":
+			m.confirmProgram()
+		}
 	case overlayKeys:
 		if key == "esc" {
 			m.overlay = overlayNone

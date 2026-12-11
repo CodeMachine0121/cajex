@@ -22,6 +22,8 @@ type IWindowProxy interface {
 	OpenProject(ctx context.Context, projectID string) error
 	CloseProject(ctx context.Context, projectID string) error
 	StartAgent(ctx context.Context, request window.StartAgentDto) error
+	// ListAgentPrograms lists the supported Agent Programs in picker order, with whether each is installed.
+	ListAgentPrograms(ctx context.Context) ([]window.AgentProgramDto, error)
 	// Freeze pauses every agent of the project; an empty projectID freezes all projects. Thaw undoes it.
 	Freeze(ctx context.Context, projectID string) error
 	Thaw(ctx context.Context, projectID string) error

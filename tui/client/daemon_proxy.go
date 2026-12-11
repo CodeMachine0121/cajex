@@ -10,6 +10,8 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	agentprogramv1 "github.com/CodeMachine0121/cajex/gen/cajex/agentprogram/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/agentprogram/v1/agentprogramv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
@@ -36,6 +38,7 @@ var agentStatuses = map[agentv1.AgentStatus]window.AgentStatus{
 type DaemonProxy struct {
 	projects  projectv1connect.ProjectServiceClient
 	agents    agentv1connect.AgentServiceClient
+	programs  agentprogramv1connect.AgentProgramServiceClient
 	worktrees worktreev1connect.WorktreeServiceClient
 	messages  orchestratorv1connect.MessageServiceClient
 	changes   changev1connect.ChangeServiceClient
@@ -63,6 +66,7 @@ func NewDaemonProxy(httpClient connect.HTTPClient, baseURL string) *DaemonProxy 
 	return &DaemonProxy{
 		projects:  projectv1connect.NewProjectServiceClient(httpClient, baseURL),
 		agents:    agentv1connect.NewAgentServiceClient(httpClient, baseURL),
+		programs:  agentprogramv1connect.NewAgentProgramServiceClient(httpClient, baseURL),
 		worktrees: worktreev1connect.NewWorktreeServiceClient(httpClient, baseURL),
 		messages:  orchestratorv1connect.NewMessageServiceClient(httpClient, baseURL),
 		changes:   changev1connect.NewChangeServiceClient(httpClient, baseURL),
@@ -101,7 +105,8 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 			AgentID: listed.GetAgentId(), ProjectID: listed.GetProjectId(), ParentAgentID: listed.GetParentAgentId(), Name: listed.GetName(),
 			Status: agentStatuses[listed.GetStatus()], CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
 			QueuePosition: int(listed.GetQueuePosition()), WorkingDirectory: listed.GetWorkingDirectory(),
-			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(),
+			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(), NoTurnReminder: !listed.GetTurnReminder(),
+			UnsupportedProgram: listed.GetUnsupportedProgram(),
 		}
 		if listed.ExitCode != nil {
 			code := int(listed.GetExitCode())
@@ -184,8 +189,25 @@ func (p *DaemonProxy) CloseProject(ctx context.Context, projectID string) error 
 func (p *DaemonProxy) StartAgent(ctx context.Context, request window.StartAgentDto) error {
 	_, err := p.agents.StartAgent(ctx, connect.NewRequest(&agentv1.StartAgentRequest{
 		ProjectId: request.ProjectID, WorkingDirectory: request.WorkingDirectory, Command: request.Command, Args: request.Args,
+		PermissionLevel: request.PermissionLevel,
 	}))
 	return rpcerror.FromClient(err)
+}
+
+// ListAgentPrograms lists the supported Agent Programs in picker order, with whether each is installed.
+func (p *DaemonProxy) ListAgentPrograms(ctx context.Context) ([]window.AgentProgramDto, error) {
+	response, err := p.programs.ListAgentPrograms(ctx, connect.NewRequest(&agentprogramv1.ListAgentProgramsRequest{}))
+	if err != nil {
+		return nil, rpcerror.FromClient(err)
+	}
+	programs := make([]window.AgentProgramDto, 0, len(response.Msg.GetPrograms()))
+	for _, listed := range response.Msg.GetPrograms() {
+		programs = append(programs, window.AgentProgramDto{
+			ID: listed.GetId(), DisplayName: listed.GetDisplayName(), Installed: listed.GetInstalled(),
+			OfferedLevels: listed.GetOfferedLevels(), Default: listed.GetDefault(),
+		})
+	}
+	return programs, nil
 }
 
 func (p *DaemonProxy) StopAgent(ctx context.Context, agentID string) error {

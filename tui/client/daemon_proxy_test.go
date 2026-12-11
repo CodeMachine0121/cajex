@@ -16,6 +16,8 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	agentprogramv1 "github.com/CodeMachine0121/cajex/gen/cajex/agentprogram/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/agentprogram/v1/agentprogramv1connect"
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
@@ -149,8 +151,8 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 	exitCode := int32(3)
 	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}})
 	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{Agents: []*agentv1.Agent{
-		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, CreatedAtUnixMilli: 20, WorkingDirectory: "/alpha", ExitedAtUnixMilli: 99},
-		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10},
+		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, CreatedAtUnixMilli: 20, WorkingDirectory: "/alpha", ExitedAtUnixMilli: 99, UnsupportedProgram: true},
+		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10, TurnReminder: true},
 		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
 	}})
 	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{
@@ -248,6 +250,14 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			assert.Equal(t, []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}, snapshot.Projects)
 			assert.Equal(t, "/alpha", snapshot.Agents[0].WorkingDirectory)
 			assert.Equal(t, int64(99), snapshot.Agents[0].ExitedAtUnixMilli)
+			assert.Equal(t, "unsupported program", snapshot.Agents[0].Note())
+			for _, listed := range snapshot.Agents[1:] {
+				if listed.AgentID == "a" {
+					assert.Empty(t, listed.Note(), "an agent with Turn Reminders has no note")
+				} else {
+					assert.Equal(t, "no turn reminder", listed.Note())
+				}
+			}
 			agentIDs := make([]string, len(snapshot.Agents))
 			for index, agent := range snapshot.Agents {
 				agentIDs[index] = agent.AgentID
@@ -336,9 +346,9 @@ func TestDaemonProxy_Actions(t *testing.T) {
 			pc.On("CloseProject", mock.Anything, "p1").Return(nil)
 		}, ""},
 		{"Start", func(p *DaemonProxy) error {
-			return p.StartAgent(context.Background(), window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/a", Command: "sleep", Args: []string{"30"}})
+			return p.StartAgent(context.Background(), window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/a", Command: "codex", Args: []string{"--search"}, PermissionLevel: "approve_edits"})
 		}, func(_ *mockProjectClient, ac *mockAgentClient) {
-			ac.On("StartAgent", mock.Anything, &agentv1.StartAgentRequest{ProjectId: "p1", WorkingDirectory: "/a", Command: "sleep", Args: []string{"30"}}).Return(nil)
+			ac.On("StartAgent", mock.Anything, &agentv1.StartAgentRequest{ProjectId: "p1", WorkingDirectory: "/a", Command: "codex", Args: []string{"--search"}, PermissionLevel: "approve_edits"}).Return(nil)
 		}, ""},
 		{"Stop", func(p *DaemonProxy) error { return p.StopAgent(context.Background(), "a1") }, func(_ *mockProjectClient, ac *mockAgentClient) {
 			ac.On("StopAgent", mock.Anything, "a1").Return(nil)
@@ -436,4 +446,41 @@ func TestDaemonProxy_MergeWorktree(t *testing.T) {
 			assert.Equal(t, tt.expected, outcome)
 		})
 	}
+}
+
+type mockAgentProgramClient struct {
+	mock.Mock
+	agentprogramv1connect.AgentProgramServiceClient
+}
+
+func (m *mockAgentProgramClient) ListAgentPrograms(ctx context.Context, request *connect.Request[agentprogramv1.ListAgentProgramsRequest]) (*connect.Response[agentprogramv1.ListAgentProgramsResponse], error) {
+	args := m.Called(ctx)
+	response, _ := args.Get(0).(*connect.Response[agentprogramv1.ListAgentProgramsResponse])
+	return response, args.Error(1)
+}
+
+func TestDaemonProxy_ListAgentPrograms(t *testing.T) {
+	t.Run("the programs are mapped in order", func(t *testing.T) {
+		programs := new(mockAgentProgramClient)
+		programs.On("ListAgentPrograms", mock.Anything).Return(connect.NewResponse(&agentprogramv1.ListAgentProgramsResponse{Programs: []*agentprogramv1.AgentProgram{
+			{Id: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true},
+			{Id: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}},
+		}}), nil)
+
+		listed, err := (&DaemonProxy{programs: programs}).ListAgentPrograms(context.Background())
+
+		require.NoError(t, err)
+		assert.Equal(t, []window.AgentProgramDto{
+			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true},
+			{ID: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}},
+		}, listed)
+	})
+	t.Run("a lost Daemon is unreachable", func(t *testing.T) {
+		programs := new(mockAgentProgramClient)
+		programs.On("ListAgentPrograms", mock.Anything).Return(nil, connect.NewError(connect.CodeUnavailable, errors.New("down")))
+
+		_, err := (&DaemonProxy{programs: programs}).ListAgentPrograms(context.Background())
+
+		assert.ErrorIs(t, err, rpcerror.ErrUnreachable)
+	})
 }

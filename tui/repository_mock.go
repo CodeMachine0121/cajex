@@ -36,6 +36,12 @@ func (m *MockWindowProxy) StartAgent(ctx context.Context, request window.StartAg
 	return m.Called(ctx, request).Error(0)
 }
 
+func (m *MockWindowProxy) ListAgentPrograms(ctx context.Context) ([]window.AgentProgramDto, error) {
+	args := m.Called(ctx)
+	programs, _ := args.Get(0).([]window.AgentProgramDto)
+	return programs, args.Error(1)
+}
+
 func (m *MockWindowProxy) Freeze(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
 }

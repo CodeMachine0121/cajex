@@ -46,12 +46,15 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if err := m.window.CanStartAgent(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
 		}
-		m.formAction = id
-		m.overlay = overlayForm
-		m.form = NewFormDomain("Start agent", []FormFieldVo{
-			{Label: "Folder", Value: project.RootPath},
-			{Label: "Program", Value: defaultProgram},
-		})
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
+			defer cancel()
+			programs, err := daemon.ListAgentPrograms(ctx)
+			if err != nil {
+				return page.ActionFailedMsg{Err: err}
+			}
+			return programsLoadedMsg{programs: programs}
+		}
 	case page.ActionStopAgent, page.ActionZoom, page.ActionReviewChanges, page.ActionMergeWorktree:
 		cmd, handled := m.page().RunAction(id)
 		if !handled {
@@ -114,8 +117,25 @@ func (m *Model) chooseProject(row SwitcherRowVo) tea.Cmd {
 	return tea.Batch(changed, m.call("opened project "+project.DisplayName(), func(ctx context.Context) error { return daemon.OpenProject(ctx, project.ProjectID) }))
 }
 
-// submitForm runs the form's action. The program line of Start agent is split the way a shell splits words, so an
-// argument may hold blanks in quotes; a line that cannot be split keeps the form open and says why.
+// confirmProgram takes the picker's program and level to the Start agent form; a program that is not installed keeps
+// the picker open and says so.
+func (m *Model) confirmProgram() {
+	chosen, confirmed := m.programPicker.Confirm()
+	if !confirmed {
+		return
+	}
+	project, _ := m.window.CurrentProject()
+	m.startProgram, m.startLevel = chosen, m.programPicker.Level()
+	m.formAction = page.ActionStartAgent
+	m.overlay = overlayForm
+	m.form = NewFormDomain("Start "+chosen.DisplayName+" · "+m.programPicker.LevelText(), []FormFieldVo{
+		{Label: "Folder", Value: project.RootPath},
+		{Label: "Options", Placeholder: "optional, e.g. --model opus"},
+	})
+}
+
+// submitForm runs the form's action. The options line of Start agent is split the way a shell splits words, so an
+// option may hold blanks in quotes; a line that cannot be split keeps the form open and says why.
 func (m *Model) submitForm() tea.Cmd {
 	values, action := m.form.Values(), m.formAction
 	daemon := m.cfg.WindowProxy
@@ -125,17 +145,14 @@ func (m *Model) submitForm() tea.Cmd {
 		return m.call("added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
 	}
 
-	commandLine, err := window.NewCommandLineVo(values[1])
+	options, err := window.NewProgramOptionsVo(values[1])
 	if err != nil {
 		return m.setStatus(err.Error(), page.LevelWarning)
 	}
 	m.overlay = overlayNone
-	if commandLine.Program == "" {
-		commandLine.Program = defaultProgram
-	}
 	project, _ := m.window.CurrentProject()
-	request := commandLine.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]))
-	return m.call("started agent "+commandLine.Program, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
+	request := options.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]), m.startProgram.ID, m.startLevel)
+	return m.call("started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
 }
 
 // call runs one Daemon change off the update loop and reports it as a status message.

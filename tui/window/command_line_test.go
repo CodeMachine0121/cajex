@@ -9,39 +9,35 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/utilities/shellwords"
 )
 
-func TestNewCommandLineVo(t *testing.T) {
+func TestNewProgramOptionsVo(t *testing.T) {
 	tests := []struct {
 		name          string
 		line          string
-		expected      CommandLineVo
+		expected      []string
 		expectedError error
 	}{
-		{name: "Success: blanks separate the program and its arguments", line: "  claude   --model\topus ", expected: CommandLineVo{Program: "claude", Args: []string{"--model", "opus"}}},
-		{name: "Success: a program alone has no arguments", line: "claude", expected: CommandLineVo{Program: "claude", Args: []string{}}},
-		{name: "Success: words are split the shell way", line: `claude -p "fix the login bug"`, expected: CommandLineVo{Program: "claude", Args: []string{"-p", "fix the login bug"}}},
-		{name: "Edge: a line of blanks has no program", line: " \t ", expected: CommandLineVo{Args: []string{}}},
-		{name: "Fail: a quote that is not closed", line: `claude -p "fix it`, expectedError: shellwords.ErrUnclosedQuote},
-		{name: "Fail: an empty program name with arguments", line: `"" --model opus`, expectedError: ErrEmptyProgram},
-		{name: "Fail: a backslash at the very end", line: `claude \`, expectedError: shellwords.ErrTrailingEscape},
+		{name: "Success: words are split the shell way", line: `  --model opus -p "fix the login bug" `, expected: []string{"--model", "opus", "-p", "fix the login bug"}},
+		{name: "Edge: a line of blanks has no options", line: " \t ", expected: []string{}},
+		{name: "Fail: a quote that is not closed", line: `-p "fix it`, expectedError: shellwords.ErrUnclosedQuote},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			commandLine, err := NewCommandLineVo(tt.line)
+			options, err := NewProgramOptionsVo(tt.line)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.expected, commandLine)
+			assert.Equal(t, tt.expected, options.ToStartAgentDto("p1", "/alpha", "codex", "auto").Args)
 		})
 	}
 }
 
-func TestCommandLineVo_ToStartAgentDto(t *testing.T) {
-	commandLine := CommandLineVo{Program: "claude", Args: []string{"-p", "fix it"}}
+func TestProgramOptionsVo_ToStartAgentDto(t *testing.T) {
+	request := ProgramOptionsVo{Args: []string{"-p", "fix it"}}.ToStartAgentDto("p1", "/alpha", "codex", "approve_edits")
 
-	request := commandLine.ToStartAgentDto("p1", "/alpha")
-
-	assert.Equal(t, StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "claude", Args: []string{"-p", "fix it"}}, request)
+	assert.Equal(t, StartAgentDto{
+		ProjectID: "p1", WorkingDirectory: "/alpha", Command: "codex", Args: []string{"-p", "fix it"}, PermissionLevel: "approve_edits",
+	}, request)
 }
