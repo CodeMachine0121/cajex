@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
@@ -126,7 +125,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("give Antigravity the agent tools: %w", err)
 	}
 	handler := []hookHandler{{
-		Type: "command", Command: "'" + strings.ReplaceAll(dto.CajexProgram, "'", `'\''`) + "' inbox --hook " + hookProtocol,
+		Type: "command", Command: launch.CajexProgram(dto.CajexProgram).HookCommand(hookProtocol),
 		Timeout: hookTimeoutSeconds,
 	}}
 	hooks, _ := json.Marshal(hookEntry{PreInvocation: handler, Stop: handler})

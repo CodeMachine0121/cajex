@@ -56,7 +56,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 	bridge := "mcp_servers." + orchestrator.BridgeName
 	hook := "[{hooks=[{type=\"command\",command=" +
-		toml("'"+strings.ReplaceAll(dto.CajexProgram, "'", `'\''`)+"' inbox --hook "+hookProtocol) + "}]}]"
+		toml(launch.CajexProgram(dto.CajexProgram).HookCommand(hookProtocol)) + "}]}]"
 	arguments := []string{
 		configOption, bridge + ".command=" + toml(dto.CajexProgram),
 		configOption, bridge + ".args=" + "[" + toml("mcp") + "]",

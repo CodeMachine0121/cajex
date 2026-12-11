@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
@@ -96,7 +95,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		},
 	}})
 	hook := []hookGroup{{Hooks: []hookCommand{{
-		Type: "command", Command: "'" + strings.ReplaceAll(dto.CajexProgram, "'", `'\''`) + "' inbox --hook " + hookProtocol,
+		Type: "command", Command: launch.CajexProgram(dto.CajexProgram).HookCommand(hookProtocol),
 	}}}}
 	reminders, _ := json.Marshal(settings{Hooks: map[string][]hookGroup{"UserPromptSubmit": hook, "Stop": hook}, PromptSuggestionEnabled: false})
 	mcpConfigPath := filepath.Join(dto.AgentFilesFolder, mcpConfigFileName)

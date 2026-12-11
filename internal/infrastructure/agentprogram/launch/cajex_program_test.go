@@ -1,0 +1,30 @@
+package launch
+
+import (
+	"os/exec"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCajexProgram_HookCommand(t *testing.T) {
+	tests := []struct {
+		name     string
+		program  CajexProgram
+		expected string
+	}{
+		{name: "Success: a plain place", program: "/opt/cajex", expected: `'/opt/cajex' inbox --hook codex`},
+		{name: "Edge: blanks and a quote stay one word", program: `/Users/o'neil/my apps/cajex`, expected: `'/Users/o'\''neil/my apps/cajex' inbox --hook codex`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			command := tt.program.HookCommand("codex")
+
+			assert.Equal(t, tt.expected, command)
+			words, err := exec.Command("sh", "-c", `for w in `+command+`; do printf '%s\n' "$w"; done`).Output()
+			require.NoError(t, err)
+			assert.Equal(t, string(tt.program)+"\ninbox\n--hook\ncodex\n", string(words), "a shell reads the place back as one word")
+		})
+	}
+}
