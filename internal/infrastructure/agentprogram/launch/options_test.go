@@ -73,6 +73,7 @@ func TestOptions_WithoutConfigOverrides(t *testing.T) {
 	options := Options{
 		"-c", `approval_policy="never"`, "--config", "sandbox_workspace_write.network_access=true", "-c=sandbox_mode=danger-full-access",
 		"-capproval_policy=never", "--config=profile=yolo", "-c", `"approval_policy"=never`, "-c", `'sandbox_workspace_write'.network_access=true`,
+		"-c", `sandbox_workspace_write . network_access=true`, "-c", `"approval\u005fpolicy"=never`, "-c", `"sandbox_mode" = "danger-full-access"`,
 		"-c", "model_reasoning_effort=high", "--search",
 	}
 

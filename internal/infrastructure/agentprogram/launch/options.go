@@ -3,6 +3,7 @@ package launch
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -120,9 +121,18 @@ func (o Options) WithoutGoFlags(values []string, switches []string) Options {
 // "-c=key=value", "-ckey=value") whose key is one of keys, or lies under one of them, removed.
 func (o Options) WithoutConfigOverrides(keys ...string) Options {
 	overridden := func(value string) bool {
-		key, _, _ := strings.Cut(strings.TrimSpace(value), "=")
-		// A key may be quoted, whole or by part ("approval_policy", 'sandbox_mode'.x).
-		key = strings.NewReplacer(`"`, "", "'", "").Replace(strings.TrimSpace(key))
+		raw, _, _ := strings.Cut(strings.TrimSpace(value), "=")
+		// A key may be written by parts with blanks around the dots, each part quoted or bare, with TOML escapes inside
+		// a double-quoted part: compare the parts as TOML reads them.
+		parts := strings.Split(raw, ".")
+		for index, part := range parts {
+			part = strings.TrimSpace(part)
+			if unquoted, err := strconv.Unquote(part); err == nil && strings.HasPrefix(part, `"`) {
+				part = unquoted
+			}
+			parts[index] = strings.Trim(part, `"'`)
+		}
+		key := strings.Join(parts, ".")
 		for _, wanted := range keys {
 			if key == wanted || strings.HasPrefix(key, wanted+".") {
 				return true
