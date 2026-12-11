@@ -1,7 +1,7 @@
-# Review Report — Multi Agent Program (round 4)
+# Review Report — Multi Agent Program (round 5)
 
-Reviewed sha: `d3d2111b079324264e28d83bb4f3f90e375bea0f` (branch `cajex/multi-agent-program`)
-Previous reviewed shas: round 3 `284ed1830e53039535ed214d92251058d7efb093`, round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`, round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`
+Reviewed sha: `c2d4263e86ee3dba95b87c7103f6d4c8838477f3` (branch `cajex/multi-agent-program`)
+Previous reviewed shas: round 4 `d3d2111b079324264e28d83bb4f3f90e375bea0f` (PASS; `4828a82` recorded it), round 3 `284ed1830e53039535ed214d92251058d7efb093`, round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`, round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`
 Scope: `git diff origin/main...HEAD` against `ARCH.md` and `.sdd/REVIEW.md`; round 4 focus is `git diff 284ed18..d3d2111`
 (`antigravity/agent_program_proxy.go`, `launch/options.go` and their tests). No acceptance test, PRD or ARCH change in this range.
 Reviewer: review-agent, a fresh context that did not write the code. The implementer also wrote the acceptance tests, so the
@@ -121,26 +121,84 @@ None. Round 3's I6 is resolved (see history).
   `addedForAnotherAgent` and `editTrusted` are each shared by two public methods; mock embeds `mock.Mock`.
 - Docs follow the code (`ARCH.md`, `docs/progress.md`). Codex is not verified at runtime (SPIKES §2); accepted by the owner.
 
+## Round 5 (narrow re-review of `git diff 4828a82..c2d4263`)
+
+Scope: `9e9a357` (Antigravity Release) and `c2d4263` (Codex `-c` key parsing); two production files and their tests. No PRD,
+ARCH or acceptance change. Read the changed code, the surrounding Release/Prepare, the preparer's `Release`, and the tests.
+
+### N19 / N20 (Antigravity trust marks): resolved
+
+- `Release` (`antigravity/agent_program_proxy.go:195-245`) runs under `p.mutex` as does `Prepare` (:105, :201); the scan, the
+  take-back and the removals are one critical section, so agents ending together still see each other gone.
+- It takes the entry back only when `marksAddedFor` finds no running mark; not-released marks no longer block it (N19). Taking it
+  back also removes the not-released marks naming that folder (N20 leftovers). A failed removal of its own mark after a settled
+  take-back is logged and returns nil (:238-241).
+- Paths removed are `<agent files folder>/<ReadDir entry name>/antigravity-trusted.not-released.json`: a directory entry name cannot
+  hold a separator, the file name is a constant, `os.Remove` does not follow a final symlink, and a mark is only removed after it
+  parsed as a mark with `Added` and the same folder. Nothing outside the agent files folder can be reached by this change.
+- `Prepare` (:163-165) still counts running and not-released marks together (`len(running)+len(notReleased) > 0`), the same
+  predicate as before.
+- Own-mark removal failing after a successful take-back: the running-named mark stays in the folder. The preparer then calls
+  `RemoveDirectory` (`orchestrator/launch.go:77`), which cleans it; if that fails for the same reason the stale mark remains, exactly as
+  before this change (the old `return os.Remove(markPath)` also left it). Residual only under a permission fault, see N22.
+- A folder the Developer trusted by hand: removal still needs a mark with `Added` true. The only new reach is the already accepted
+  "trusted by hand after Cajex added it" case; no new way to remove a hand-trusted entry.
+
+### N21 (Codex `-c` keys): resolved
+
+`launch/options.go:123-141` splits on `.`, trims each part, `strconv.Unquote`s a part that starts with `"`, then strips `"` and `'`.
+Traced: `"a.b"` becomes parts `"a` and `b"`, both stripped, key `a.b` (over-matches a key TOML reads as one part, which is the
+safe direction); an unterminated or mixed-quote part fails `Unquote` and falls back to quote stripping, so a parse failure
+fails closed (it strips more, never keeps a name that could mean a wanted key); `"approval\u005fpolicy"` decodes to
+`approval_policy`; blanks around dots and around the key are trimmed; empty parts give a key that cannot equal a wanted key
+(`approval_policy.` still matches by prefix); matching stays case-sensitive like TOML; `model_reasoning_effort=high` and
+`sandbox_modeX` are kept. Go's `Unquote` accepts `\x`, `\a`, `\v` and octal that TOML 1.0 rejects, which only decodes more.
+
+### Tests
+
+Not tautological: the Release row for a not-released mark now asserts both that the entry is gone and that the kept mark file no
+longer exists; the new row makes the agent's folder `0500` so `os.Remove` of its own mark fails, and asserts `NoError` and that
+the entry was removed. The options test feeds three new hostile spellings (blanks around dots, a `\u005f` escape, a quoted key
+with blanks around `=`) and asserts the exact remaining options, so a missed strip or an over-strip both fail it.
+Gaps (Nit N24): no row for a dot inside a quoted part or a malformed quote, so the fail-closed behaviour above is by reading only.
+
+### New findings
+
+No Important and no security finding.
+
+- **N22 (Nit)** `antigravity/agent_program_proxy.go:230-235`: the not-released marks are removed even when `editTrusted` failed
+  (`err != nil`); the `err == nil` there only gates the log line, and the comment "The entry is gone" is wrong in that case.
+  Scenario: A1 and A2 keep not-released marks, A3's take-back fails (settings unparsable); A1's and A2's marks are deleted while the
+  entry stays. A3's own mark is renamed to not-released, so one record of the folder survives; only a failed rename as well loses the
+  record. Fix: run the loop only when the take-back succeeded.
+- **N23 (Nit)** `marksAddedFor` (:259-287) matches marks by folder only, not by `mark.Settings`. With a Developer-set HOME that
+  differs per agent, A (HOME H1) keeps a not-released mark, B (HOME H2, same folder) takes the entry back in H2 and now deletes A's
+  mark, so the entry left in H1's settings has no record anywhere. The folder-only match itself predates this round (round 4);
+  the deletion is what is new. Fix: count and remove only marks whose `Settings` equals the releasing agent's settings path.
+- **N22b (Nit, repeat of residual above)**: a stale running-named mark left by a double permission fault (own mark not removable,
+  folder not removable) can later make a hand-trusted copy of that folder look Cajex-added at the next Prepare, or block a take-back.
+  Pre-existing in kind (the old code left it too); noted, no change asked.
+- **N24 (Nit)** `launch/options_test.go:75-76`: no row for `"a.b"` style keys or malformed quotes (see Tests).
+
+Open Nits for the owner: N8 (for PR.md), N22, N23, N24 (N19, N20, N21 are resolved by this round).
+
 ## Local verification (run by review-agent)
 
-Run by review-agent on d3d2111b079324264e28d83bb4f3f90e375bea0f (macOS):
+Run by review-agent on c2d4263e86ee3dba95b87c7103f6d4c8838477f3 (macOS):
 
 | Command | Result |
 |---|---|
 | `go build ./... && go vet ./...` | pass |
 | `go test ./...` | pass (every package ok) |
 | `go test -race -count=1 ./internal/infrastructure/agentprogram/... ./internal/orchestrator/...` | pass |
-| `go test -count=1 -tags acceptance ./test/acceptance/...` | pass (`ok test/acceptance 386.7s`) |
+| `go test -count=1 -tags acceptance ./test/acceptance/...` | pass (`ok test/acceptance 372.5s`) |
 
 `golangci-lint run` and full `go test -race ./...` were reported green by imple-agent on the same sha and not re-run here.
 
 ## Verdict
 
-All 40 PRD scenarios and BR-1 to BR-5, NFR-2 to NFR-4 conform; no acceptance row fails. Round 3's Important finding (I6) and
-Nits N16, N17 are resolved, N18's quoted-key half is resolved and its `-x` half is accepted. No Important or security finding
-remains; four Nits (N8 for PR.md, N19, N20, N21) are left for the owner's judgement. The security checklist items hold on the
-changed code: no token on argv or in a non-owner-only file, backups and idempotence unchanged, no test touches the real config,
-the level ceiling and task-as-argument rules unchanged and now also covering quoted Codex keys, the Antigravity settings path
-no longer comes from a file the agent can write.
+All 40 PRD scenarios and BR-1 to BR-5, NFR-2 to NFR-4 still conform: the two commits touch only an infrastructure proxy's
+cleanup of its own marks and the Codex override-key matcher, and no PRD clause changes. N19, N20 and N21 are resolved. No
+Important or security finding; Nits N8, N22, N23, N24 are left for the owner's judgement.
 
 Verdict: PASS

@@ -1,7 +1,8 @@
 # Contract Traceability Matrix — Multi Agent Program
 
-Reviewed sha: `d3d2111b079324264e28d83bb4f3f90e375bea0f` (branch `cajex/multi-agent-program`) — review ROUND 4
-Previous reviewed shas: round 3 `284ed1830e53039535ed214d92251058d7efb093`, round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`,
+Reviewed sha: `c2d4263e86ee3dba95b87c7103f6d4c8838477f3` (branch `cajex/multi-agent-program`) — review ROUND 5
+Round 5 (`4828a82..c2d4263`): Antigravity Release cleanup and Codex `-c` key parsing only; no PRD clause changed, no verdict in the matrix changes.
+Previous reviewed shas: round 4 `d3d2111b079324264e28d83bb4f3f90e375bea0f`, round 3 `284ed1830e53039535ed214d92251058d7efb093`, round 2 `8986c44fadb00b7c3143b311dfe881673dd43c3e`,
 round 1 `480bb576596ffffc2e92ba711b86273e8b44f1a6`.
 Code changed since round 3 (`284ed18..d3d2111`): `antigravity/agent_program_proxy.go` (`Release` removes its own mark, derives
 the settings path from the agent's home, keeps a failed mark as `antigravity-trusted.not-released.json`), `launch/options.go`
