@@ -160,7 +160,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 			// Cajex owns the entry when it adds it now, or when another agent's mark (also one whose trust could not be
 			// taken back) says Cajex added it. The mark is written before the entry, so whatever Cajex trusts can
 			// always be taken back.
-			running, notReleased := p.marksAddedFor(dto.AgentFilesFolder, folder)
+			running, notReleased := p.marksAddedFor(dto.AgentFilesFolder, trustMarkVo{Settings: settingsPath, Folder: folder})
 			added := !listed || len(running)+len(notReleased) > 0
 			// A struct of strings always encodes.
 			mark, _ := json.Marshal(trustMarkVo{Settings: settingsPath, Folder: folder, Added: added})
@@ -219,16 +219,19 @@ func (p *AgentProgramProxy) Release(_ context.Context, dto orchestrator.ProgramL
 		// The settings file is only ever found from the agent's home, never from what a file in its folder says.
 		err = fmt.Errorf("the agent's Antigravity settings %s are not %s", mark.Settings, settingsPath)
 	case mark.Added:
-		running, notReleased := p.marksAddedFor(dto.AgentFilesFolder, mark.Folder)
+		running, notReleased := p.marksAddedFor(dto.AgentFilesFolder, mark)
 		if len(running) > 0 {
 			break
 		}
 		err = p.editTrusted(settingsPath, func(trusted []string) []string {
 			return slices.DeleteFunc(trusted, func(folder string) bool { return folder == mark.Folder })
 		})
+		if err != nil {
+			break
+		}
 		// The entry is gone: the marks of agents that could not take it back have nothing left to record.
 		for _, kept := range notReleased {
-			if removeErr := os.Remove(kept); err == nil && removeErr != nil {
+			if removeErr := os.Remove(kept); removeErr != nil {
 				slog.Warn("forget a trust mark that is taken back", "mark", kept, "error", removeErr)
 			}
 		}
@@ -257,10 +260,11 @@ func (p *AgentProgramProxy) homeOf(environment map[string]string) (string, error
 	return home, nil
 }
 
-// marksAddedFor lists the marks of other agents, in files folders next to own, that say Cajex added folder: those of
-// running agents, and those kept for agents whose trust could not be taken back. Every agent's files folder lives in
-// the same agent files folder. It is shared by Prepare and Release, which both hold the mutex.
-func (p *AgentProgramProxy) marksAddedFor(own, folder string) (running, notReleased []string) {
+// marksAddedFor lists the marks of other agents, in files folders next to own, that say Cajex added the same folder to
+// the same settings file as wanted: those of running agents, and those kept for agents whose trust could not be taken
+// back. Every agent's files folder lives in the same agent files folder. It is shared by Prepare and Release, which
+// both hold the mutex.
+func (p *AgentProgramProxy) marksAddedFor(own string, wanted trustMarkVo) (running, notReleased []string) {
 	agents, err := os.ReadDir(filepath.Dir(own))
 	if err != nil {
 		return nil, nil
@@ -273,7 +277,7 @@ func (p *AgentProgramProxy) marksAddedFor(own, folder string) (running, notRelea
 			path := filepath.Join(filepath.Dir(own), other.Name(), name)
 			content, err := os.ReadFile(path) // #nosec G304 -- an agent files folder
 			mark := trustMarkVo{}
-			if err != nil || json.Unmarshal(content, &mark) != nil || !mark.Added || mark.Folder != folder {
+			if err != nil || json.Unmarshal(content, &mark) != nil || !mark.Added || mark.Folder != wanted.Folder || mark.Settings != wanted.Settings {
 				continue
 			}
 			if name == trustMarkFileName {

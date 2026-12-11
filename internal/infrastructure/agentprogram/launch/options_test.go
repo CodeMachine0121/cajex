@@ -80,3 +80,21 @@ func TestOptions_WithoutConfigOverrides(t *testing.T) {
 	assert.Equal(t, Options{"-c", "model_reasoning_effort=high", "--search"},
 		options.WithoutConfigOverrides("approval_policy", "sandbox_mode", "sandbox_workspace_write", "profile"))
 }
+
+func TestOptions_WithoutConfigOverrides_UnusualKeys(t *testing.T) {
+	tests := []struct {
+		name     string
+		value    string
+		expected Options
+	}{
+		{name: "Edge: a dot inside a quoted part splits it as Codex does, so another key stays", value: `"model.x"=1`, expected: Options{"-c", `"model.x"=1`}},
+		{name: "Edge: a quoted part whose dot Codex splits on still names the key", value: `"sandbox_workspace_write.network_access"=true`, expected: Options{}},
+		{name: "Edge: an unclosed quote is read without its quotes, so the override still goes", value: `"approval_policy=never`, expected: Options{}},
+		{name: "Edge: stray quotes around a bare key still name it", value: `'sandbox_mode"=x`, expected: Options{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, Options{"-c", tt.value}.WithoutConfigOverrides("approval_policy", "sandbox_mode", "sandbox_workspace_write"))
+		})
+	}
+}

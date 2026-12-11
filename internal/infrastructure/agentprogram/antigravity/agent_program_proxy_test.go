@@ -323,6 +323,40 @@ func TestAgentProgramProxy_Release_SharedAndConcurrent(t *testing.T) {
 		assert.Equal(t, []any{}, h.read(t, settingsFile)["trustedWorkspaces"])
 		assert.NoFileExists(t, filepath.Join(failed.AgentFilesFolder, "antigravity-trusted.not-released.json"), "nothing is left to record once the entry is taken back")
 	})
+	t.Run("Untouched: a take-back that fails leaves the other agents' kept marks", func(t *testing.T) {
+		h := newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		failed, later := launchOf(h, "a1", h.work), launchOf(h, "a2", h.work)
+		_, err := proxy.Prepare(context.Background(), failed)
+		require.NoError(t, err)
+		failed.Environment = map[string]string{"HOME": filepath.Join(h.folder, "elsewhere")}
+		require.Error(t, proxy.Release(context.Background(), failed))
+		_, err = proxy.Prepare(context.Background(), later)
+		require.NoError(t, err)
+		h.write(t, settingsFile, `not json`)
+
+		assert.Error(t, proxy.Release(context.Background(), later))
+
+		assert.FileExists(t, filepath.Join(failed.AgentFilesFolder, "antigravity-trusted.not-released.json"))
+	})
+	t.Run("Untouched: a kept mark of another home's settings is not settled by this one", func(t *testing.T) {
+		h, other := newHome(t), newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		failed, later := launchOf(h, "a1", h.work), launchOf(h, "a2", h.work)
+		_, err := proxy.Prepare(context.Background(), failed)
+		require.NoError(t, err)
+		failed.Environment = map[string]string{"HOME": other.folder}
+		require.Error(t, proxy.Release(context.Background(), failed))
+		later.Environment = map[string]string{"HOME": other.folder}
+		_, err = proxy.Prepare(context.Background(), later)
+		require.NoError(t, err)
+
+		require.NoError(t, proxy.Release(context.Background(), later))
+
+		assert.Equal(t, []any{}, other.read(t, settingsFile)["trustedWorkspaces"])
+		assert.Equal(t, []any{h.work}, h.read(t, settingsFile)["trustedWorkspaces"], "the first home's entry still waits")
+		assert.FileExists(t, filepath.Join(failed.AgentFilesFolder, "antigravity-trusted.not-released.json"), "it records the first home's entry")
+	})
 	t.Run("Success: a mark that cannot be removed after the entry is taken back is only logged", func(t *testing.T) {
 		h := newHome(t)
 		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
