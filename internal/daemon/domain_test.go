@@ -28,6 +28,8 @@ func TestHomeDomain_Directory(t *testing.T) {
 			assert.Equal(t, tt.expected+"/agent-token.key", home.AgentTokenSecretPath())
 			assert.Equal(t, tt.expected+"/agents", home.AgentFilesDirectory())
 			assert.Equal(t, tt.expected+"/snapshots", home.SnapshotsDirectory())
+			assert.Equal(t, tt.expected+"/daemon.log", home.LogPath())
+			assert.Equal(t, tt.expected+"/daemon.log.1", home.RotatedLogPath())
 		})
 	}
 }

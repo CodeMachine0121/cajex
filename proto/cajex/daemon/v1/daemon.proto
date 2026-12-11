@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package cajex.daemon.v1;
+
+// DaemonService manages the running Daemon itself.
+service DaemonService {
+  // StopDaemon asks the Daemon to stop the same graceful way a terminate signal does; it answers before stopping.
+  rpc StopDaemon(StopDaemonRequest) returns (StopDaemonResponse);
+}
+
+message StopDaemonRequest {}
+
+message StopDaemonResponse {
+  // process_id is the Daemon's process, so the caller can wait until it has ended.
+  int32 process_id = 1;
+}

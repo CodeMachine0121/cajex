@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,8 @@ const (
 	agentFilesFolder    = "agents"
 	snapshotsFolder     = "snapshots"
 	worktreesFolder     = "worktrees"
+	logFileName         = "daemon.log"
+	rotatedLogFileName  = "daemon.log.1"
 )
 
 // HomeDomain is the Cajex home folder and every path derived from it.
@@ -75,6 +78,16 @@ func (h HomeDomain) AgentFilesDirectory() string {
 // SnapshotsDirectory is the folder holding the change snapshots of the Worktrees the Daemon looks at.
 func (h HomeDomain) SnapshotsDirectory() string {
 	return filepath.Join(h.directory, snapshotsFolder)
+}
+
+// LogPath is the owner-only file a Daemon running in the background writes what it logs to.
+func (h HomeDomain) LogPath() string {
+	return filepath.Join(h.directory, logFileName)
+}
+
+// RotatedLogPath is where the previous Daemon Log is kept once it grew too large.
+func (h HomeDomain) RotatedLogPath() string {
+	return filepath.Join(h.directory, rotatedLogFileName)
 }
 
 // WorktreeHome resolves the folder new worktrees are kept in: chosen at start-up, else from the environment, else
@@ -157,3 +170,22 @@ func NewFolderTrustSettingsDomain(chosen, environment string) (FolderTrustSettin
 
 // Enabled says whether folders are trusted.
 func (f FolderTrustSettingsDomain) Enabled() bool { return f.enabled }
+
+// ErrDaemonUnreachable means no Daemon answers on the home's socket.
+var ErrDaemonUnreachable = errors.New("no daemon answers")
+
+// ErrDaemonStartTimedOut means a started Daemon did not answer within the start limit; it was ended.
+var ErrDaemonStartTimedOut = errors.New("the daemon did not answer in time")
+
+// ErrDaemonStopTimedOut means a Daemon asked to stop did not end within the stop limit.
+var ErrDaemonStopTimedOut = errors.New("the daemon did not end in time")
+
+// DaemonExitedEarlyError means a started Daemon ended before it answered: its exit code and what it logged.
+type DaemonExitedEarlyError struct {
+	ExitCode int
+	Output   string
+}
+
+func (e *DaemonExitedEarlyError) Error() string {
+	return fmt.Sprintf("the daemon did not start (exit %d)", e.ExitCode)
+}

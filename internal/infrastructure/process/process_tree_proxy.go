@@ -1,4 +1,5 @@
-// Package process asks the operating system about the processes at the other end of the daemon's connections.
+// Package process asks the operating system about processes: the peers of the daemon's connections and their lineage,
+// and the detached programs a client starts.
 package process
 
 import (
