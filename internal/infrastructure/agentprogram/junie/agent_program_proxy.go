@@ -58,8 +58,9 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if dto.TrustFolders {
 		arguments = append(arguments, "--trust-project")
 	}
-	// The level is Cajex's to set: Brave Mode in the options gives way to it.
-	options := launch.Options(dto.Options).WithoutSwitches(braveModeOption)
+	// The level is Cajex's to set: Brave Mode in the options gives way to it. Junie reads long options with two dashes
+	// only ("-brave" is refused), and a bare "--" would make everything after it the task.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().WithoutSwitches(braveModeOption)
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}

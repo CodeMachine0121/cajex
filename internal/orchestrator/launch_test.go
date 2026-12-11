@@ -89,7 +89,7 @@ func TestAgentLaunchPreparer_Release(t *testing.T) {
 	}{
 		{name: "Success: the program's proxy undoes its part first, then the agent's folder is removed", agentID: "a1", program: agentprogram.AgentProgramAntigravity, expectedPath: "/home/.cajex/agents/a1"},
 		{name: "Success: an agent of no supported program only has its folder removed", agentID: "a1", program: "bash", expectedPath: "/home/.cajex/agents/a1"},
-		{name: "Fail: what the proxy cannot undo is reported and the folder still goes", agentID: "a1", program: agentprogram.AgentProgramAntigravity, releaseError: errBoom, expectedPath: "/home/.cajex/agents/a1", expectedError: true},
+		{name: "Fail: what the proxy cannot undo is reported and the folder that records it is kept", agentID: "a1", program: agentprogram.AgentProgramAntigravity, releaseError: errBoom, expectedError: true},
 		{name: "Fail: the folder cannot be removed", agentID: "a1", program: "bash", removeError: errBoom, expectedPath: "/home/.cajex/agents/a1", expectedError: true},
 		{name: "Fail: an empty id is refused", agentID: "", expectedError: true},
 		{name: "Fail: a parent folder is refused", agentID: "..", expectedError: true},
@@ -115,8 +115,11 @@ func TestAgentLaunchPreparer_Release(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			files.AssertExpectations(t)
-			if tt.program == agentprogram.AgentProgramAntigravity {
+			if tt.program == agentprogram.AgentProgramAntigravity && tt.releaseError == nil {
 				assert.Equal(t, []string{"proxy", "folder"}, order, "the proxy reads its marks before the folder goes")
+			}
+			if tt.releaseError != nil {
+				files.AssertNotCalled(t, "RemoveDirectory", mock.Anything)
 			}
 			if tt.agentID != "a1" {
 				proxy.AssertNotCalled(t, "Release", mock.Anything, mock.Anything)

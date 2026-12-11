@@ -31,7 +31,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			expectedConfig: `{` + bridge + `,"permission":{"*":"ask","edit":"allow"},"model":"opencode/big"}`,
 			expected:       []string{"--keep", "--standalone", "--prompt=review"}},
 		{name: "Success: --auto or a model in the options never overrides the level or the chosen model", level: agentprogram.PermissionLevelAskEveryTime,
-			options: []string{"--auto", "--keep", "-m", "other/model", "--model=x"}, model: "opencode/big",
+			options: []string{"--auto", "-auto", "--keep", "-m", "other/model", "--model=x", "-model", "y", "--", "--auto"}, model: "opencode/big",
 			expectedConfig: `{` + bridge + `,"permission":{"*":"ask"},"model":"opencode/big"}`, expected: []string{"--keep", "--standalone"}},
 		{name: "Success: approve everything is --auto; a task that looks like an option stays the prompt", level: agentprogram.PermissionLevelApproveEverything, task: "--auto",
 			expectedConfig: `{` + bridge + `}`, expected: []string{"--keep", "--auto", "--standalone", "--prompt=--auto"}},

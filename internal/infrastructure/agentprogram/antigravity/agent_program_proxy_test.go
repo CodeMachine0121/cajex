@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -82,6 +84,12 @@ func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
 			options: []string{"--mode", "plan"}, expected: []string{"--mode", "accept-edits"}},
 		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expected: []string{"--mode", "auto"}},
 		{name: "Success: approve everything skips permissions", level: agentprogram.PermissionLevelApproveEverything, expected: []string{"--dangerously-skip-permissions"}},
+		{name: "Success: one-dash and =value spellings Go's flag package reads give way too; options after a bare -- are dropped",
+			level: agentprogram.PermissionLevelAskEveryTime,
+			options: []string{"-dangerously-skip-permissions", "-approve-for-me=true", "-mode=auto", "-mode", "auto", "-settings", `{"agentMode":"auto"}`,
+				"--settings={}", "-model=flash", "--sandbox", "--", "-dangerously-skip-permissions"},
+			model:    "gemini-pro",
+			expected: []string{"--sandbox", "--settings", `{"agentMode":"default"}`, "--model", "gemini-pro"}},
 		{name: "Success: a chosen model replaces the options' one; the task is the interactive prompt", level: agentprogram.PermissionLevelAuto,
 			options: []string{"--model", "flash", "--sandbox"}, model: "gemini-pro", task: "-x review",
 			expected: []string{"--sandbox", "--mode", "auto", "--model", "gemini-pro", "-i=-x review"}},
@@ -237,6 +245,60 @@ func TestAgentProgramProxy_Release(t *testing.T) {
 		h.write(t, filepath.Join("agents", "a1", "antigravity-trusted.json"), "not json")
 
 		assert.Error(t, NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Release(context.Background(), launch))
+	})
+}
+
+func TestAgentProgramProxy_Release_SharedAndConcurrent(t *testing.T) {
+	launchOf := func(h home, agentID, folder string) orchestrator.ProgramLaunchDto {
+		launch := h.launch()
+		launch.AgentID, launch.WorkingDirectory, launch.AgentFilesFolder = agentID, folder, filepath.Join(h.folder, "agents", agentID)
+		return launch
+	}
+	t.Run("Success: two agents in one folder keep it trusted until the last one ends", func(t *testing.T) {
+		h := newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		first, second := launchOf(h, "a1", h.work), launchOf(h, "a2", h.work)
+		_, err := proxy.Prepare(context.Background(), first)
+		require.NoError(t, err)
+		_, err = proxy.Prepare(context.Background(), second)
+		require.NoError(t, err)
+
+		require.NoError(t, proxy.Release(context.Background(), first))
+		assert.Equal(t, []any{h.work}, h.read(t, settingsFile)["trustedWorkspaces"], "the second agent still runs there")
+		require.NoError(t, os.RemoveAll(first.AgentFilesFolder))
+		require.NoError(t, proxy.Release(context.Background(), second))
+
+		assert.Equal(t, []any{}, h.read(t, settingsFile)["trustedWorkspaces"])
+	})
+	t.Run("Success: agents starting and ending at once lose no entry and leave none behind", func(t *testing.T) {
+		h := newHome(t)
+		h.write(t, settingsFile, `{"trustedWorkspaces": ["/mine"]}`)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		var group sync.WaitGroup
+		for index := range 8 {
+			group.Go(func() {
+				folder := filepath.Join(h.work, fmt.Sprintf("tree-%d", index))
+				assert.NoError(t, os.MkdirAll(folder, 0o700))
+				launch := launchOf(h, fmt.Sprintf("a%d", index), folder)
+				_, err := proxy.Prepare(context.Background(), launch)
+				assert.NoError(t, err)
+				assert.NoError(t, proxy.Release(context.Background(), launch))
+			})
+		}
+		group.Wait()
+
+		assert.Equal(t, []any{"/mine"}, h.read(t, settingsFile)["trustedWorkspaces"])
+	})
+	t.Run("Untouched: a folder whose mark cannot be written is not trusted; the agent still starts", func(t *testing.T) {
+		h := newHome(t)
+		launch := h.launch()
+		require.NoError(t, os.MkdirAll(filepath.Dir(launch.AgentFilesFolder), 0o700))
+		require.NoError(t, os.WriteFile(launch.AgentFilesFolder, []byte("a file, not a folder"), 0o600))
+
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder).Prepare(context.Background(), launch)
+
+		require.NoError(t, err)
+		assert.NoFileExists(t, h.path(settingsFile), "nothing is trusted that could not be taken back")
 	})
 }
 

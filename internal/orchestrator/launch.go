@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -58,7 +57,7 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 }
 
 // Release lets the agent's program's proxy undo what it left outside the agent's files, then removes the folder holding
-// the agent's launch files. An identifier that is not a single folder name is refused so a bad id can never reach
+// the agent's launch files; when the proxy cannot undo its part, the folder (which records it) is kept. An identifier that is not a single folder name is refused so a bad id can never reach
 // outside the agent files folder. An agent of no supported program has nothing but its folder to remove.
 func (p *AgentLaunchPreparer) Release(ctx context.Context, dto agent.LaunchDto) error {
 	agentID := dto.AgentID
@@ -66,11 +65,14 @@ func (p *AgentLaunchPreparer) Release(ctx context.Context, dto agent.LaunchDto) 
 		return fmt.Errorf("refuse to remove launch files of agent %q", agentID)
 	}
 	folder := filepath.Join(p.settings.AgentFilesDirectory, agentID)
-	var released error
 	if proxy, found := p.proxies[dto.Program]; found {
-		released = proxy.Release(ctx, ProgramLaunchDto{
+		// What the proxy could not undo is kept with the folder that records it (its token is no longer accepted
+		// once the agent has ended), instead of being forgotten.
+		if err := proxy.Release(ctx, ProgramLaunchDto{
 			AgentID: agentID, AgentFilesFolder: folder, WorkingDirectory: dto.WorkingDirectory, Environment: dto.Environment,
-		})
+		}); err != nil {
+			return fmt.Errorf("undo what agent %s's program was given: %w; its files are kept at %s", agentID, err, folder)
+		}
 	}
-	return errors.Join(released, p.files.RemoveDirectory(folder))
+	return p.files.RemoveDirectory(folder)
 }

@@ -65,9 +65,11 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		return orchestrator.ProgramLaunchAdditionsDto{}, err
 	}
 	// The level is Cajex's to set: --auto in the options gives way to it, and a chosen model to any model they name.
-	options := launch.Options(dto.Options).WithoutSwitches("--auto")
+	// OpenCode's parser was not seen to refuse one-dash long options, so both spellings go; a bare "--" would make
+	// Cajex's options text.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().WithoutGoFlags(nil, []string{"auto"})
 	if dto.Model != "" {
-		options = options.Without("-m", "--model")
+		options = options.WithoutGoFlags([]string{"model"}, nil).Without("-m")
 	}
 	arguments := append([]string{}, options...)
 	if dto.PermissionLevel == agentprogram.PermissionLevelApproveEverything {

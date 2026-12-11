@@ -110,7 +110,11 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 
 	arguments := []string{"--mcp-config", mcpConfigPath, "--settings", settingsPath}
 	// The level is Cajex's to set: a mode or a permission bypass the options name gives way to it.
-	options := launch.Options(dto.Options).Without(permissionModeOption).
+	// So do tools allowed without asking and other settings files (which may also change permissions and would replace
+	// the hooks), and a bare "--" that would make Cajex's options the task.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().
+		Without(permissionModeOption, "--settings", "--permission-prompt-tool").
+		WithoutLists("--allowedTools", "--allowed-tools").
 		WithoutSwitches("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions")
 	if dto.Model != "" {
 		options = options.Without(modelOption)

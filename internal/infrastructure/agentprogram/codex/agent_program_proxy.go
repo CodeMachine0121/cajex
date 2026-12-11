@@ -73,8 +73,12 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		arguments = append(arguments, configOption, "projects={"+toml(folder)+"={trust_level=\"trusted\"}}")
 	}
 	// The level is Cajex's to set: a sandbox, an approval policy or an approval bypass the options name gives way to it.
-	options := launch.Options(dto.Options).Without("-s", "--sandbox", "-a", "--ask-for-approval").WithoutSwitches(
-		"--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto")
+	// So does a configuration override or profile that sets them, and a bare "--" that would make Cajex's options the
+	// task.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().
+		Without("-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile").
+		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto").
+		WithoutConfigOverrides("approval_policy", "sandbox_mode", "sandbox_workspace_write", "profile", "profiles")
 	if dto.Model != "" {
 		options = options.Without("-m", "--model")
 	}

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
@@ -74,11 +75,13 @@ type AgentProgramProxy struct {
 	mutex sync.Mutex
 }
 
-// trustMarkVo records, in the agent's own files folder, the folder Cajex added to a trusted folder list, so Release
-// takes back exactly that and nothing the Developer trusted.
+// trustMarkVo records, in the agent's own files folder, the folder the agent's start relied on being trusted and
+// whether Cajex put it in the trusted folder list (Added), so Release takes back only what Cajex added and nothing the
+// Developer trusted.
 type trustMarkVo struct {
 	Settings string `json:"settings"`
 	Folder   string `json:"folder"`
+	Added    bool   `json:"added"`
 }
 
 // NewAgentProgramProxy keeps the user's home folder, where Antigravity keeps its files unless the agent's own
@@ -149,32 +152,34 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		if resolved, err := filepath.EvalSymlinks(folder); err == nil {
 			folder = resolved
 		}
-		settingsPath, added := filepath.Join(home, cliSettingsFile), false
+		settingsPath, listed := filepath.Join(home, cliSettingsFile), false
 		err := p.editTrusted(settingsPath, func(trusted []string) []string {
-			if slices.Contains(trusted, folder) {
-				return trusted
-			}
-			added = true
-			return append(trusted, folder)
+			listed = slices.Contains(trusted, folder)
+			return trusted
 		})
-		if err == nil && added {
+		if err == nil {
+			// Cajex owns the entry when it adds it now, or when another running agent's mark says Cajex added it. The
+			// mark is written before the entry, so whatever Cajex trusts can always be taken back.
+			added := !listed || p.addedForAnotherAgent(dto.AgentFilesFolder, folder)
 			// A struct of strings always encodes.
-			mark, _ := json.Marshal(trustMarkVo{Settings: settingsPath, Folder: folder})
+			mark, _ := json.Marshal(trustMarkVo{Settings: settingsPath, Folder: folder, Added: added})
 			err = p.files.WriteFile(filepath.Join(dto.AgentFilesFolder, trustMarkFileName), mark)
+		}
+		if err == nil && !listed {
+			err = p.editTrusted(settingsPath, func(trusted []string) []string { return append(trusted, folder) })
 		}
 		if err != nil {
 			slog.Warn("trust the agent's folder in Antigravity", "agent", dto.AgentID, "folder", folder, "error", err)
 		}
 	}
 
-	// The level is Cajex's to set: a mode, a permission bypass or (at ask every time, which is given as settings) the
-	// session settings the options name give way to it.
-	options := launch.Options(dto.Options).Without("--mode").WithoutSwitches("--dangerously-skip-permissions", "--approve-for-me")
-	if dto.PermissionLevel == agentprogram.PermissionLevelAskEveryTime {
-		options = options.Without("--settings")
-	}
+	// The level is Cajex's to set: a mode, a permission bypass or session settings (which may set the agent mode) in the
+	// options give way to it. Antigravity parses with Go's flag package, so one dash or two, and "=value", all count;
+	// a bare "--" would make everything after it the task.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().
+		WithoutGoFlags([]string{"mode", "settings"}, []string{"dangerously-skip-permissions", "approve-for-me"})
 	if dto.Model != "" {
-		options = options.Without(modelOption)
+		options = options.WithoutGoFlags([]string{strings.TrimPrefix(modelOption, "--")}, nil)
 	}
 	arguments := append(append([]string{}, options...), permissionOptions[dto.PermissionLevel]...)
 	if dto.Model != "" {
@@ -186,9 +191,11 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
 }
 
-// Release takes the agent's folder back out of Antigravity's trusted folder list when Prepare put it there; a folder
-// the Developer trusted, or one another agent added, is left alone.
+// Release takes the agent's folder back out of Antigravity's trusted folder list when Cajex put it there and no other
+// running agent's start relied on Cajex's entry; a folder the Developer trusted is left alone.
 func (p *AgentProgramProxy) Release(_ context.Context, dto orchestrator.ProgramLaunchDto) error {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
 	content, err := os.ReadFile(filepath.Join(dto.AgentFilesFolder, trustMarkFileName)) // #nosec G304 -- the agent's own files folder
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -200,9 +207,33 @@ func (p *AgentProgramProxy) Release(_ context.Context, dto orchestrator.ProgramL
 	if err != nil {
 		return fmt.Errorf("read what was trusted for agent %s in Antigravity: %w", dto.AgentID, err)
 	}
+	if !mark.Added || p.addedForAnotherAgent(dto.AgentFilesFolder, mark.Folder) {
+		return nil
+	}
 	return p.editTrusted(mark.Settings, func(trusted []string) []string {
 		return slices.DeleteFunc(trusted, func(folder string) bool { return folder == mark.Folder })
 	})
+}
+
+// addedForAnotherAgent reports whether another agent's mark, in a files folder next to own, says Cajex added folder
+// for it. Every agent's files folder lives in the same agent files folder, and a mark goes with its agent's folder. It
+// is shared by Prepare and Release, which both hold the mutex.
+func (p *AgentProgramProxy) addedForAnotherAgent(own, folder string) bool {
+	agents, err := os.ReadDir(filepath.Dir(own))
+	if err != nil {
+		return false
+	}
+	for _, other := range agents {
+		if other.Name() == filepath.Base(own) {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(filepath.Dir(own), other.Name(), trustMarkFileName)) // #nosec G304 -- an agent files folder
+		mark := trustMarkVo{}
+		if err == nil && json.Unmarshal(content, &mark) == nil && mark.Added && mark.Folder == folder {
+			return true
+		}
+	}
+	return false
 }
 
 // editTrusted changes the trusted folder list of Antigravity's settings file at path; nothing is written when the

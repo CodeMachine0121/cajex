@@ -41,3 +41,40 @@ func TestOptions_WithoutSwitches(t *testing.T) {
 		})
 	}
 }
+
+func TestOptions_BeforeEndOfOptions(t *testing.T) {
+	assert.Equal(t, Options{"--verbose"}, Options{"--verbose", "--", "--yolo", "task"}.BeforeEndOfOptions())
+	assert.Equal(t, Options{"--verbose"}, Options{"--verbose"}.BeforeEndOfOptions())
+}
+
+func TestOptions_WithoutLists(t *testing.T) {
+	tests := []struct {
+		name     string
+		options  Options
+		expected Options
+	}{
+		{name: "Success: a list goes up to the next option", options: Options{"--allowedTools", "Bash", "Edit", "--verbose"}, expected: Options{"--verbose"}},
+		{name: "Success: a list written with = goes", options: Options{"--allowedTools=Bash,Edit", "x"}, expected: Options{"x"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.options.WithoutLists("--allowedTools"))
+		})
+	}
+}
+
+func TestOptions_WithoutGoFlags(t *testing.T) {
+	options := Options{"-mode", "auto", "--mode=plan", "-yolo", "--yolo=true", "--modes", "x", "-", "plain", "--sandbox"}
+
+	assert.Equal(t, Options{"--modes", "x", "-", "plain", "--sandbox"}, options.WithoutGoFlags([]string{"mode"}, []string{"yolo"}))
+}
+
+func TestOptions_WithoutConfigOverrides(t *testing.T) {
+	options := Options{
+		"-c", `approval_policy="never"`, "--config", "sandbox_workspace_write.network_access=true", "-c=sandbox_mode=danger-full-access",
+		"-capproval_policy=never", "--config=profile=yolo", "-c", "model_reasoning_effort=high", "--search",
+	}
+
+	assert.Equal(t, Options{"-c", "model_reasoning_effort=high", "--search"},
+		options.WithoutConfigOverrides("approval_policy", "sandbox_mode", "sandbox_workspace_write", "profile"))
+}

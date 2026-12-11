@@ -25,7 +25,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		expected     []string
 	}{
 		{name: "Success: approve edits is Junie's default; folder trust is --trust-project; Brave Mode in the options gives way",
-			level: agentprogram.PermissionLevelApproveEdits, trustFolders: true, options: []string{"--brave", "--verbose"},
+			level: agentprogram.PermissionLevelApproveEdits, trustFolders: true, options: []string{"--brave", "--verbose", "--", "--brave"},
 			expected: []string{"--trust-project", "--verbose"}},
 		{name: "Success: approve everything is Brave Mode; a chosen model replaces the options' one", level: agentprogram.PermissionLevelApproveEverything,
 			options: []string{"--model=gpt", "--model", "x", "--verbose"}, model: "sonnet", task: "review",

@@ -44,6 +44,9 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		{name: "Success: an approval bypass in the options never loosens the level", level: agentprogram.PermissionLevelAskEveryTime,
 			options:  []string{"--yolo", "--full-auto", "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox", "--not-so-yolo", "-sdanger-full-access", "--search"},
 			expected: []string{"--search", "-s", "read-only", "-a", "on-request"}},
+		{name: "Success: an override or profile that sets the policy, and a bare -- in the options, give way", level: agentprogram.PermissionLevelAskEveryTime,
+			options:  []string{"-c", `approval_policy="never"`, "-c", "sandbox_mode=danger-full-access", "--profile", "yolo", "-c", "model_reasoning_effort=high", "--", "--yolo"},
+			expected: []string{"-c", "model_reasoning_effort=high", "-s", "read-only", "-a", "on-request"}},
 		{name: "Success: approve everything bypasses approvals", level: agentprogram.PermissionLevelApproveEverything,
 			expected: []string{"--dangerously-bypass-approvals-and-sandbox"}},
 		{

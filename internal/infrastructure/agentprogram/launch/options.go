@@ -1,7 +1,10 @@
 // Package launch holds what every Agent Program proxy does alike with the options a program is started with.
 package launch
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Options are the options an Agent Program is started with.
 type Options []string
@@ -46,6 +49,96 @@ func (o Options) WithoutSwitches(names ...string) Options {
 			}
 		}
 		if !matched {
+			kept = append(kept, option)
+		}
+	}
+	return kept
+}
+
+// BeforeEndOfOptions is the options up to a bare "--", which would turn every option Cajex adds after them into
+// positional text.
+func (o Options) BeforeEndOfOptions() Options {
+	for index, option := range o {
+		if option == "--" {
+			return append(Options{}, o[:index]...)
+		}
+	}
+	return append(Options{}, o...)
+}
+
+// WithoutLists is the options with every occurrence of the named options that take a list removed, with every word
+// of the list up to the next option ("name a b c"), or the list written "name=a,b".
+func (o Options) WithoutLists(names ...string) Options {
+	kept := make(Options, 0, len(o))
+	for index := 0; index < len(o); index++ {
+		option, matched := o[index], false
+		for _, name := range names {
+			if option == name {
+				for index+1 < len(o) && !strings.HasPrefix(o[index+1], "-") {
+					index++
+				}
+				matched = true
+				break
+			}
+			if strings.HasPrefix(option, name+"=") {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			kept = append(kept, option)
+		}
+	}
+	return kept
+}
+
+// WithoutGoFlags is the options with the named options removed as a program parsing with Go's flag package reads
+// them: one dash or two, "name=value" or, for the options in values, "name value". Names are given without dashes.
+func (o Options) WithoutGoFlags(values []string, switches []string) Options {
+	kept := make(Options, 0, len(o))
+	for index := 0; index < len(o); index++ {
+		option := o[index]
+		body, flagged := strings.CutPrefix(option, "-")
+		body = strings.TrimPrefix(body, "-")
+		name, _, written := strings.Cut(body, "=")
+		switch {
+		case !flagged || option == "-" || option == "--":
+			kept = append(kept, option)
+		case slices.Contains(values, name):
+			if !written {
+				index++ // the value goes with it
+			}
+		case slices.Contains(switches, name):
+		default:
+			kept = append(kept, option)
+		}
+	}
+	return kept
+}
+
+// WithoutConfigOverrides is the options with every configuration override ("-c key=value", "--config key=value",
+// "-c=key=value", "-ckey=value") whose key is one of keys, or lies under one of them, removed.
+func (o Options) WithoutConfigOverrides(keys ...string) Options {
+	overridden := func(value string) bool {
+		key, _, _ := strings.Cut(strings.TrimSpace(value), "=")
+		key = strings.TrimSpace(key)
+		for _, wanted := range keys {
+			if key == wanted || strings.HasPrefix(key, wanted+".") {
+				return true
+			}
+		}
+		return false
+	}
+	kept := make(Options, 0, len(o))
+	for index := 0; index < len(o); index++ {
+		option := o[index]
+		switch {
+		case (option == "-c" || option == "--config") && index+1 < len(o) && overridden(o[index+1]):
+			index++
+		case strings.HasPrefix(option, "-c=") && overridden(option[3:]),
+			strings.HasPrefix(option, "--config=") && overridden(option[len("--config="):]),
+			strings.HasPrefix(option, "-c") && !strings.HasPrefix(option, "-c=") && len(option) > 2 && overridden(option[2:]):
+		default:
 			kept = append(kept, option)
 		}
 	}
