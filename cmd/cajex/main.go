@@ -14,7 +14,7 @@ var version = "dev"
 const usage = `usage: cajex <command>
 
 commands:
-  daemon    run the Cajex daemon
+  daemon    start or stop the Cajex daemon
   tui       open the terminal UI
   worktree  manage git worktrees
   agent     manage agents (start, list, stop, logs)
@@ -41,7 +41,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch command := args[0]; command {
 	case "daemon":
-		return launchDaemon(args[1:], stderr)
+		return runDaemon(args[1:], stdout, stderr)
 	case "project":
 		return runProject(args[1:], stdout, stderr)
 	case "worktree":

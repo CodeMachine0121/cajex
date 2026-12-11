@@ -98,6 +98,8 @@ type featureSettings struct {
 	UserHome              string
 	// WorktreeHome is the folder new worktrees are kept in, links resolved.
 	WorktreeHome string
+	// StopRequester begins the Daemon's stop when the Developer asks for it over the socket.
+	StopRequester daemon.IStopRequester
 }
 
 // servedFeatures is what the wired features hand back to the daemon.
@@ -139,6 +141,7 @@ var subtreeProcedures = []string{
 func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures, error) {
 	mux := http.NewServeMux()
 	health.Register(mux, health.Deps{Version: settings.Version})
+	daemon.Register(mux, daemon.Deps{StopRequester: settings.StopRequester, ProcessID: os.Getpid()})
 
 	projectRepository, err := sqlite.NewProjectRepository(store)
 	if err != nil {
@@ -253,9 +256,21 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}, nil
 }
 
-// runDaemon owns the home folder, serves the features on the private socket until stopped, and returns the exit code.
-func runDaemon(args []string, stderr io.Writer) int {
-	flags := flag.NewFlagSet("cajex daemon", flag.ContinueOnError)
+// daemonSettings are the Daemon's start-up settings, every one validated.
+type daemonSettings struct {
+	chosenHome         string
+	chosenDatabase     string
+	chosenWorktreeHome string
+	guardrails         daemon.GuardrailSettingsDomain
+	spawn              orchestrator.SpawnSettingsDomain
+	folderTrust        daemon.FolderTrustSettingsDomain
+	jobs               job.BackgroundJobSettingsDomain
+}
+
+// parseDaemonSettings reads the Daemon's flags, each falling back to its environment variable, and validates them. A
+// bad setting is reported on stderr and gives false: a usage error, before anything starts.
+func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSettings, bool) {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
 	chosenDatabase := flags.String("database", "", "record store location (default $CAJEX_DATABASE, else <home>/cajex.db)")
@@ -270,13 +285,16 @@ func runDaemon(args []string, stderr io.Writer) int {
 	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
 	chosenWorktreeHome := flags.String("worktree-home", "", "folder new worktrees are kept in, sorted by project, repository and branch (default $CAJEX_WORKTREE_HOME, else <home>/worktrees)")
 	if err := flags.Parse(args); err != nil {
-		return 2
+		return daemonSettings{}, false
+	}
+	refuse := func(err error) (daemonSettings, bool) {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
+		return daemonSettings{}, false
 	}
 	guardrails, err := daemon.NewGuardrailSettingsDomain(*chosenMaxSpawnDepth, os.Getenv("CAJEX_MAX_SPAWN_DEPTH"),
 		*chosenProjectConcurrency, os.Getenv("CAJEX_PROJECT_CONCURRENCY"), *chosenMessageRate, os.Getenv("CAJEX_MESSAGE_RATE"))
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
-		return 2
+		return refuse(err)
 	}
 	spawnSettings, err := orchestrator.NewSpawnSettingsDomain(orchestrator.SpawnSettingsSourcesDto{
 		ChosenProgram: *chosenSpawnProgram, EnvironmentProgram: os.Getenv("CAJEX_SPAWN_PROGRAM"),
@@ -284,18 +302,34 @@ func runDaemon(args []string, stderr io.Writer) int {
 		ChosenModels: *chosenSpawnModels, EnvironmentModels: os.Getenv("CAJEX_SPAWN_MODELS"),
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
-		return 2
+		return refuse(err)
 	}
 	folderTrust, err := daemon.NewFolderTrustSettingsDomain(*chosenFolderTrust, os.Getenv("CAJEX_CLAUDE_FOLDER_TRUST"))
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
-		return 2
+		return refuse(err)
 	}
 	jobSettings, err := job.NewBackgroundJobSettingsDomain(*chosenBackgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
 		*chosenWorktreeInterval, os.Getenv("CAJEX_WORKTREE_GC_INTERVAL"))
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
+		return refuse(err)
+	}
+	return daemonSettings{
+		chosenHome: *chosenHome, chosenDatabase: *chosenDatabase, chosenWorktreeHome: *chosenWorktreeHome,
+		guardrails: guardrails, spawn: spawnSettings, folderTrust: folderTrust, jobs: jobSettings,
+	}, true
+}
+
+// stopRequest begins the Daemon's stop when the Daemon is asked to stop over its socket.
+type stopRequest context.CancelFunc
+
+// RequestStop begins the stop.
+func (s stopRequest) RequestStop() { s() }
+
+// serveDaemon is the Daemon itself (the hidden `cajex daemon serve`, which `cajex daemon start` runs detached): it owns
+// the home folder, serves the features on the private socket until stopped, and returns the exit code.
+func serveDaemon(args []string, stderr io.Writer) int {
+	settings, ok := parseDaemonSettings("cajex daemon serve", args, stderr)
+	if !ok {
 		return 2
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
@@ -303,55 +337,34 @@ func runDaemon(args []string, stderr io.Writer) int {
 	if shellProgram == "" {
 		shellProgram = "/bin/sh"
 	}
-	supervisorLink := takeSupervisorLink()
 	// The daemon leads its own process group, so every program it runs (version control and whatever that runs, even
 	// in the background) keeps the daemon's process id as its group and is never taken for the Developer. A session
-	// leader already leads its group and may not change it; a supervised daemon was started leading one.
+	// leader (a Daemon `cajex daemon start` started) already leads its group and may not change it.
 	_ = syscall.Setpgid(0, 0)
 	if syscall.Getpgrp() != os.Getpid() {
 		_, _ = fmt.Fprintln(stderr, "cajex daemon: cannot lead its own process group")
 		return 1
 	}
-	programPath, err := os.Executable()
-	if err == nil {
-		programPath, err = filepath.EvalSymlinks(programPath)
-	}
+	programPath, err := runningProgramPath()
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot find the running program: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
-
-	userHome, err := userHomeFolder()
-	if err != nil && *chosenHome == "" && os.Getenv("CAJEX_HOME") == "" {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot find the user's home folder: %v\n", err)
+	home, userHome, err := prepareHome(settings.chosenHome)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
-	home := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome)
-	if err := os.MkdirAll(home.Directory(), 0o700); err != nil {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot create home %s: %v\n", home.Directory(), err)
-		return 1
-	}
-	if err := os.Chmod(home.Directory(), 0o700); err != nil { // #nosec G302 -- a directory needs the execute bit; 0700 is owner-only
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: cannot restrict home %s: %v\n", home.Directory(), err)
-		return 1
-	}
-
-	worktreeHome, err := prepareWorktreeHome(home, *chosenWorktreeHome, os.Getenv("CAJEX_WORKTREE_HOME"))
+	worktreeHome, err := prepareWorktreeHome(home, settings.chosenWorktreeHome, os.Getenv("CAJEX_WORKTREE_HOME"))
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
 
-	// The daemon stops on interrupt or terminate, and when the supervisor that started it is gone.
-	supervised, supervisorGone := context.WithCancel(context.Background())
-	defer supervisorGone()
-	if supervisorLink != nil {
-		go func() {
-			_, _ = io.Copy(io.Discard, supervisorLink)
-			supervisorGone()
-		}()
-	}
-	ctx, stop := signal.NotifyContext(supervised, syscall.SIGINT, syscall.SIGTERM)
+	// The daemon stops on interrupt or terminate, and when it is asked to stop over its socket.
+	stopRequested, requestStop := context.WithCancel(context.Background())
+	defer requestStop()
+	ctx, stop := signal.NotifyContext(stopRequested, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	listener, err := uds.Listen(home.SocketPath(), home.LockPath())
@@ -370,7 +383,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 
-	store, err := sqlite.Open(home.DatabaseDsn(*chosenDatabase, os.Getenv("CAJEX_DATABASE")))
+	store, err := sqlite.Open(home.DatabaseDsn(settings.chosenDatabase, os.Getenv("CAJEX_DATABASE")))
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
@@ -382,9 +395,9 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}()
 
 	served, err := registerFeatures(store, featureSettings{
-		Version: version, Jobs: jobSettings, Home: home, ProgramPath: programPath, Guardrails: guardrails, ShellProgram: shellProgram,
-		Spawn: spawnSettings, FolderTrust: folderTrust, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
-		WorktreeHome: worktreeHome,
+		Version: version, Jobs: settings.jobs, Home: home, ProgramPath: programPath, Guardrails: settings.guardrails, ShellProgram: shellProgram,
+		Spawn: settings.spawn, FolderTrust: settings.folderTrust, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
+		WorktreeHome: worktreeHome, StopRequester: stopRequest(requestStop),
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
@@ -393,7 +406,7 @@ func runDaemon(args []string, stderr io.Writer) int {
 	// Worktrees made before they knew their Project are adopted before Clean-up first looks at them.
 	served.AdoptLegacyWorktrees(ctx)
 	jobContext, stopJobs := context.WithCancel(ctx)
-	scheduler := job.NewJobScheduler(served.Jobs, jobSettings, logger)
+	scheduler := job.NewJobScheduler(served.Jobs, settings.jobs, logger)
 	scheduler.Start(jobContext)
 	// Runs before the store closes (deferred later than it), so no job touches a closed store.
 	defer func() {
@@ -402,9 +415,9 @@ func runDaemon(args []string, stderr io.Writer) int {
 	}()
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
-	logger.Info("guardrails", "max_spawn_depth", guardrails.MaxSpawnDepth(), "project_concurrency", guardrails.ProjectConcurrency(),
-		"message_rate_per_minute", guardrails.MessageRatePerMinute())
-	logger.Info("spawn", "allowed_models", strings.Join(spawnSettings.AllowedModels(), ","), "claude_folder_trust", folderTrust.Enabled())
+	logger.Info("guardrails", "max_spawn_depth", settings.guardrails.MaxSpawnDepth(), "project_concurrency", settings.guardrails.ProjectConcurrency(),
+		"message_rate_per_minute", settings.guardrails.MessageRatePerMinute())
+	logger.Info("spawn", "allowed_models", strings.Join(settings.spawn.AllowedModels(), ","), "claude_folder_trust", settings.folderTrust.Enabled())
 	serveContext, cancelServe := context.WithCancel(context.Background())
 	defer cancelServe()
 	serving := make(chan error, 1)
@@ -428,6 +441,35 @@ func runDaemon(args []string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// runningProgramPath is the running cajex program, links resolved.
+func runningProgramPath() (string, error) {
+	programPath, err := os.Executable()
+	if err == nil {
+		programPath, err = filepath.EvalSymlinks(programPath)
+	}
+	if err != nil {
+		return "", fmt.Errorf("cannot find the running program: %w", err)
+	}
+	return programPath, nil
+}
+
+// prepareHome resolves the Cajex Home (chosen, else $CAJEX_HOME, else in the user's home folder), creates it owner-only
+// and returns it with the user's home folder.
+func prepareHome(chosen string) (daemon.HomeDomain, string, error) {
+	userHome, err := userHomeFolder()
+	if err != nil && chosen == "" && os.Getenv("CAJEX_HOME") == "" {
+		return daemon.HomeDomain{}, "", fmt.Errorf("cannot find the user's home folder: %w", err)
+	}
+	home := daemon.NewHomeDomain(chosen, os.Getenv("CAJEX_HOME"), userHome)
+	if err := os.MkdirAll(home.Directory(), 0o700); err != nil {
+		return daemon.HomeDomain{}, "", fmt.Errorf("cannot create home %s: %w", home.Directory(), err)
+	}
+	if err := os.Chmod(home.Directory(), 0o700); err != nil { // #nosec G302 -- a directory needs the execute bit; 0700 is owner-only
+		return daemon.HomeDomain{}, "", fmt.Errorf("cannot restrict home %s: %w", home.Directory(), err)
+	}
+	return home, userHome, nil
 }
 
 // prepareWorktreeHome creates the Worktree Home (owner-only when it is the default one inside the Cajex Home) and

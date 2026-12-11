@@ -46,11 +46,11 @@ func shortHome(t *testing.T) string {
 	return directory
 }
 
-func TestRunDaemon_ServesThenStopsCleanly(t *testing.T) {
+func TestServeDaemon_ServesThenStopsCleanly(t *testing.T) {
 	home := filepath.Join(shortHome(t), "home")
 	var stderr lockedBuffer
 	exit := make(chan int, 1)
-	go func() { exit <- runDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr) }()
+	go func() { exit <- serveDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr) }()
 
 	socketPath := filepath.Join(home, "cajex.sock")
 	require.Eventually(t, func() bool { _, err := os.Stat(socketPath); return err == nil }, 5*time.Second, 10*time.Millisecond)
@@ -80,13 +80,13 @@ func TestRunDaemon_ServesThenStopsCleanly(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
-func TestRunDaemon_Refusals(t *testing.T) {
+func TestServeDaemon_Refusals(t *testing.T) {
 	t.Run("home that cannot be created", func(t *testing.T) {
 		blocker := filepath.Join(shortHome(t), "file")
 		require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 		var stderr bytes.Buffer
 
-		code := runDaemon([]string{"--home", filepath.Join(blocker, "home")}, &stderr)
+		code := serveDaemon([]string{"--home", filepath.Join(blocker, "home")}, &stderr)
 
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr.String(), "cannot create home")
@@ -104,7 +104,7 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		}
 		var stderr bytes.Buffer
 
-		code := runDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr)
+		code := serveDaemon([]string{"--home", home, "--database", "file::memory:"}, &stderr)
 
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr.String(), "cannot clear "+filepath.Join(home, "snapshots"))
@@ -114,7 +114,7 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		home := shortHome(t)
 		var stderr bytes.Buffer
 
-		code := runDaemon([]string{"--home", home, "--database", filepath.Join(home, "missing", "x.db")}, &stderr)
+		code := serveDaemon([]string{"--home", home, "--database", filepath.Join(home, "missing", "x.db")}, &stderr)
 
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr.String(), "record store")
@@ -137,7 +137,7 @@ func TestRunDaemon_Refusals(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				var stderr bytes.Buffer
 
-				code := runDaemon(append([]string{"--home", shortHome(t)}, tt.args...), &stderr)
+				code := serveDaemon(append([]string{"--home", shortHome(t)}, tt.args...), &stderr)
 
 				assert.Equal(t, 2, code)
 				assert.Contains(t, stderr.String(), "cajex daemon: "+tt.fragment)
@@ -149,7 +149,7 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		long := filepath.Join(shortHome(t), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 		var stderr bytes.Buffer
 
-		code := runDaemon([]string{"--home", long}, &stderr)
+		code := serveDaemon([]string{"--home", long}, &stderr)
 
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr.String(), "too long")
@@ -161,7 +161,7 @@ func TestRunDaemon_Refusals(t *testing.T) {
 		t.Setenv("CAJEX_DATABASE", "file::memory:")
 		exit := make(chan int, 1)
 		var stderr lockedBuffer
-		go func() { exit <- runDaemon(nil, &stderr) }()
+		go func() { exit <- serveDaemon(nil, &stderr) }()
 		require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 		_, err := os.Stat(filepath.Join(home, "cajex.db"))
 		assert.ErrorIs(t, err, os.ErrNotExist)
@@ -251,10 +251,10 @@ func TestPrepareWorktreeHome(t *testing.T) {
 	})
 }
 
-func TestRunDaemon_RefusesARelativeWorktreeHome(t *testing.T) {
+func TestServeDaemon_RefusesARelativeWorktreeHome(t *testing.T) {
 	var stderr lockedBuffer
 
-	code := runDaemon([]string{"--home", filepath.Join(shortHome(t), "home"), "--database", "file::memory:", "--worktree-home", "relative"}, &stderr)
+	code := serveDaemon([]string{"--home", filepath.Join(shortHome(t), "home"), "--database", "file::memory:", "--worktree-home", "relative"}, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "worktree home relative must be an absolute path")

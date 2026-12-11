@@ -108,13 +108,13 @@ func TestRunFreeze_AgainstADaemon(t *testing.T) {
 	})
 }
 
-func TestRunDaemon_Guardrails(t *testing.T) {
+func TestServeDaemon_Guardrails(t *testing.T) {
 	start := func(t *testing.T, arguments ...string) (string, *lockedBuffer, chan int) {
 		home := filepath.Join(shortHome(t), "home")
 		var stderr lockedBuffer
 		exit := make(chan int, 1)
 		go func() {
-			exit <- runDaemon(append([]string{"--home", home, "--database", "file::memory:"}, arguments...), &stderr)
+			exit <- serveDaemon(append([]string{"--home", home, "--database", "file::memory:"}, arguments...), &stderr)
 		}()
 		return home, &stderr, exit
 	}

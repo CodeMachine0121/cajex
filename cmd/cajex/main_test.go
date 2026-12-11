@@ -2,12 +2,24 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"os/user"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// runCajexEnvironment makes the test program behave as cajex itself, so `cajex daemon start` can start this program as
+// the Daemon (it starts the running program with "daemon serve").
+const runCajexEnvironment = "CAJEX_TEST_RUN_CAJEX"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runCajexEnvironment) == "1" {
+		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
 
 func TestRun(t *testing.T) {
 	tests := []struct {
@@ -26,7 +38,12 @@ func TestRun(t *testing.T) {
 		{name: "messages without a project shows its usage", args: []string{"messages"}, expectedCode: 2, expectedStderr: []string{"usage: cajex messages"}},
 		{name: "the command list names the guardrail commands", args: nil, expectedCode: 2, expectedStderr: []string{"freeze    freeze agents (kill switch)", "thaw      resume frozen agents", "messages  list a project's agent messages"}},
 		{name: "version prints the program version", args: []string{"version"}, expectedCode: 0, expectedStdout: "cajex dev\n"},
-		{name: "daemon with a bad flag is a usage error", args: []string{"daemon", "--nope"}, expectedCode: 2, expectedStderr: []string{"nope"}},
+		{name: "daemon without an action shows its usage", args: []string{"daemon"}, expectedCode: 2, expectedStderr: []string{"usage: cajex daemon <start|stop> [flags]", "start", "stop"}},
+		{name: "the old foreground daemon form shows the daemon usage", args: []string{"daemon", "--home", "/nowhere"}, expectedCode: 2, expectedStderr: []string{"usage: cajex daemon <start|stop> [flags]"}},
+		{name: "daemon start with a bad setting is a usage error naming it", args: []string{"daemon", "start", "--home", "/nowhere", "--project-concurrency=-1"}, expectedCode: 2, expectedStderr: []string{`cajex daemon: invalid project concurrency "-1"`}},
+		{name: "daemon start with an unknown flag is a usage error", args: []string{"daemon", "start", "--nope"}, expectedCode: 2, expectedStderr: []string{"nope"}},
+		{name: "daemon stop with an unknown flag is a usage error", args: []string{"daemon", "stop", "--nope"}, expectedCode: 2, expectedStderr: []string{"nope"}},
+		{name: "the command list describes starting and stopping the daemon", args: nil, expectedCode: 2, expectedStderr: []string{"daemon    start or stop the Cajex daemon"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

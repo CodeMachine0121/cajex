@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,8 +22,24 @@ func runTui(args []string, stderr io.Writer) int {
 		return 2
 	}
 
-	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
-	home := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome)
+	// The UI opens on a running Daemon: one is started in the background when none answers, and it keeps running
+	// after the UI ends. It inherits the environment, so every CAJEX_* setting applies to it.
+	home, _, err := prepareHome(*chosenHome)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "cajex tui: %v\n", err)
+		return 1
+	}
+	settings := []string{}
+	if *chosenHome != "" {
+		settings = append(settings, "--home", *chosenHome)
+	}
+	started, ok := startBackgroundDaemon(home, settings, "cajex tui", stderr)
+	if !ok {
+		return 1
+	}
+	if started.Status == daemon.DaemonStartStatusStarted {
+		_, _ = fmt.Fprintf(stderr, "cajex tui: started the daemon (pid %d, log %s)\n", started.ProcessID, started.LogPath)
+	}
 	model := tui.New(tui.Config{
 		HTTPClient:    uds.NewHTTPClient(home.SocketPath()),
 		BaseURL:       "http://cajex",

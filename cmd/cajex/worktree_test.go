@@ -85,7 +85,7 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 	var daemonStderr lockedBuffer
 	exit := make(chan int, 1)
 	go func() {
-		exit <- runDaemon([]string{"--home", home, "--database", "file::memory:", "--background-jobs", "off"}, &daemonStderr)
+		exit <- serveDaemon([]string{"--home", home, "--database", "file::memory:", "--background-jobs", "off"}, &daemonStderr)
 	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {
@@ -188,7 +188,7 @@ func TestRunWorktree_MergeAndDiffAgainstDaemon(t *testing.T) {
 	var daemonStderr lockedBuffer
 	exit := make(chan int, 1)
 	go func() {
-		exit <- runDaemon([]string{"--home", home, "--database", "file::memory:", "--background-jobs", "off"}, &daemonStderr)
+		exit <- serveDaemon([]string{"--home", home, "--database", "file::memory:", "--background-jobs", "off"}, &daemonStderr)
 	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {

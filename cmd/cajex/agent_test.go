@@ -23,7 +23,7 @@ func startTestDaemon(t *testing.T, extraArguments ...string) string {
 	exit := make(chan int, 1)
 	go func() {
 		// Folder trust stays off: a test never changes the Developer's own Claude Code settings.
-		exit <- runDaemon(append([]string{"--home", home, "--database", "file::memory:", "--claude-folder-trust", "off"}, extraArguments...), &stderr)
+		exit <- serveDaemon(append([]string{"--home", home, "--database", "file::memory:", "--claude-folder-trust", "off"}, extraArguments...), &stderr)
 	}()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {
@@ -155,12 +155,12 @@ func TestRunAgent_ServerRefusalsAreOneLine(t *testing.T) {
 	assert.Equal(t, "cajex agent: agent not found\n", stderr)
 }
 
-func TestRunDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
+func TestServeDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
 	home := filepath.Join(shortHome(t), "home")
 	database := filepath.Join(shortHome(t), "cajex.db")
 	var stderr lockedBuffer
 	exit := make(chan int, 1)
-	go func() { exit <- runDaemon([]string{"--home", home, "--database", database}, &stderr) }()
+	go func() { exit <- serveDaemon([]string{"--home", home, "--database", database}, &stderr) }()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	openProject(t, home, "p1")
 	code, _, startErr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", t.TempDir(), "--", "sleep", "30")
@@ -175,7 +175,7 @@ func TestRunDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
 	}
 
 	second := make(chan int, 1)
-	go func() { second <- runDaemon([]string{"--home", home, "--database", database}, &stderr) }()
+	go func() { second <- serveDaemon([]string{"--home", home, "--database", database}, &stderr) }()
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(home, "cajex.sock")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() {
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
