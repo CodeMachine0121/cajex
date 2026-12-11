@@ -5,6 +5,7 @@ package acceptance
 import (
 	"context"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	healthv1 "github.com/CodeMachine0121/cajex/gen/cajex/health/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
 	remotev1 "github.com/CodeMachine0121/cajex/gen/cajex/remote/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 )
@@ -38,9 +41,10 @@ func TestRemote_DefaultOffPairingRotationAndRevocation(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, code)
+	assert.Regexp(t, regexp.MustCompile(`^\d{3}-\d{3}$`), code)
 
 	paired, err := remoteClient.PairDevice(ctx, connect.NewRequest(&remotev1.PairDeviceRequest{
-		Code:           code,
+		Code:           strings.ReplaceAll(code, "-", " "),
 		DeviceName:     "Acceptance iPhone 1",
 		DevicePlatform: "ios",
 	}))
@@ -111,6 +115,67 @@ func TestRemote_DefaultOffPairingRotationAndRevocation(t *testing.T) {
 	listed, err := remoteClient.ListPairedDevices(ctx, connect.NewRequest(&remotev1.ListPairedDevicesRequest{IncludeRevoked: false}))
 	require.NoError(t, err)
 	assert.Empty(t, listed.Msg.GetDevices())
+
+	// DisableRemote over UDS is idempotent when already off and leaves local UDS unaffected.
+	disableResp, err := remoteClient.DisableRemote(ctx, connect.NewRequest(&remotev1.DisableRemoteRequest{}))
+	require.NoError(t, err)
+	assert.False(t, disableResp.Msg.GetStatus().GetEnabled())
+
+	disableOut, err := exec.Command(BinaryPath, "remote", "disable", "--home", d.Home).CombinedOutput()
+	require.NoError(t, err, string(disableOut))
+	assert.Contains(t, string(disableOut), "disabled")
+
+	healthClient := healthv1connect.NewHealthServiceClient(d.HTTPClient, d.BaseURL)
+	healthResp, err := healthClient.Check(ctx, connect.NewRequest(&healthv1.CheckRequest{}))
+	require.NoError(t, err)
+	assert.Equal(t, healthv1.ServingStatus_SERVING_STATUS_SERVING, healthResp.Msg.GetStatus())
+}
+
+func TestRemote_AgentRefusedRemoteToggleAndPairing(t *testing.T) {
+	d := StartDaemon(t)
+	ctx := context.Background()
+	remoteClient := remotev1connect.NewRemoteServiceClient(d.HTTPClient, d.BaseURL)
+
+	// Any caller carrying an Authorization bearer token on UDS is classified as an Agent by CallerGuard and refused RemoteService.
+	enableReq := connect.NewRequest(&remotev1.EnableRemoteRequest{})
+	enableReq.Header().Set("Authorization", "Bearer forged-agent-token")
+	_, err := remoteClient.EnableRemote(ctx, enableReq)
+	require.Error(t, err)
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	disableReq := connect.NewRequest(&remotev1.DisableRemoteRequest{})
+	disableReq.Header().Set("Authorization", "Bearer forged-agent-token")
+	_, err = remoteClient.DisableRemote(ctx, disableReq)
+	require.Error(t, err)
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	pairReq := connect.NewRequest(&remotev1.CreatePairingCodeRequest{})
+	pairReq.Header().Set("Authorization", "Bearer forged-agent-token")
+	_, err = remoteClient.CreatePairingCode(ctx, pairReq)
+	require.Error(t, err)
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+}
+
+func TestRemote_RuntimeEnableDisablePreservesLocalUDS(t *testing.T) {
+	d := StartDaemon(t)
+	ctx := context.Background()
+	remoteClient := remotev1connect.NewRemoteServiceClient(d.HTTPClient, d.BaseURL)
+	healthClient := healthv1connect.NewHealthServiceClient(d.HTTPClient, d.BaseURL)
+
+	// Enable embedded tsnet at runtime over UDS.
+	enabled, err := remoteClient.EnableRemote(ctx, connect.NewRequest(&remotev1.EnableRemoteRequest{}))
+	require.NoError(t, err)
+	assert.True(t, enabled.Msg.GetStatus().GetEnabled())
+	assert.NotEmpty(t, enabled.Msg.GetStatus().GetStateDirectory())
+
+	// Disable embedded tsnet at runtime; local UDS stays healthy.
+	disabled, err := remoteClient.DisableRemote(ctx, connect.NewRequest(&remotev1.DisableRemoteRequest{}))
+	require.NoError(t, err)
+	assert.False(t, disabled.Msg.GetStatus().GetEnabled())
+
+	healthResp, err := healthClient.Check(ctx, connect.NewRequest(&healthv1.CheckRequest{}))
+	require.NoError(t, err)
+	assert.Equal(t, healthv1.ServingStatus_SERVING_STATUS_SERVING, healthResp.Msg.GetStatus())
 }
 
 func TestRemote_InvalidTailscaleStartupFlagsRejected(t *testing.T) {
