@@ -54,7 +54,7 @@ message SpawnAgentRequest {
   string workspace = 5;
   // Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
   string share_with_agent_id = 6;
-  // Optional: one of the Allowed Models of the chosen Agent Program (cajex daemon --program-models); empty keeps the
+  // Optional: one of the Allowed Models of the chosen Agent Program (cajex daemon start --program-models); empty keeps the
   // Developer's options for that program unchanged.
   string model = 7;
   // Only for workspace "new_worktree": a place inside the Project (absolute, or relative to the Project Folder) whose

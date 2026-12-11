@@ -217,7 +217,8 @@ type Agent struct {
 	PermissionLevel string `protobuf:"bytes,17,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
 	// False for a Degraded Agent: its program cannot receive Turn Reminders.
 	TurnReminder bool `protobuf:"varint,18,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
-	// True for an ended agent recorded before this change that ran a program that is not a supported Agent Program.
+	// True for an ended agent recorded before Agent Programs were known that ran a program that is not a supported
+	// Agent Program.
 	UnsupportedProgram bool `protobuf:"varint,19,opt,name=unsupported_program,json=unsupportedProgram,proto3" json:"unsupported_program,omitempty"`
 	// The model the spawning agent chose; empty when none was chosen.
 	Model         string `protobuf:"bytes,20,opt,name=model,proto3" json:"model,omitempty"`
@@ -396,10 +397,11 @@ func (x *Agent) GetModel() string {
 }
 
 type StartAgentRequest struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ProjectId        string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	Name             string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	WorkingDirectory string                 `protobuf:"bytes,3,opt,name=working_directory,json=workingDirectory,proto3" json:"working_directory,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project, by identifier or name; it must be registered and open.
+	ProjectId        string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name             string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	WorkingDirectory string `protobuf:"bytes,3,opt,name=working_directory,json=workingDirectory,proto3" json:"working_directory,omitempty"`
 	// The Agent Program: its id (codex), a usual name (agy) or the exact place of its program. Empty means the Default
 	// Agent Program; any other program is refused.
 	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
@@ -408,7 +410,8 @@ type StartAgentRequest struct {
 	Env  map[string]string `protobuf:"bytes,6,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Absent means 80 columns by 24 rows; present, both sides must be 1..1000.
 	Size *TerminalSize `protobuf:"bytes,7,opt,name=size,proto3" json:"size,omitempty"`
-	// ask_every_time, approve_edits, auto or approve_everything; empty means auto. A Root Agent's level is not capped.
+	// ask_every_time, approve_edits, auto or approve_everything, one the program offers; empty is the program's highest
+	// offered level that is not above auto. A Root Agent's level is not capped.
 	PermissionLevel string `protobuf:"bytes,8,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -546,7 +549,8 @@ func (x *StartAgentResponse) GetAgent() *Agent {
 
 type ListAgentsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Empty lists every project.
+	// The project to list, by identifier or name; empty lists every project. An unknown project is refused as not
+	// found (an agent is told a project outside its reach is out of reach instead).
 	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
