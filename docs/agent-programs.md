@@ -27,7 +27,9 @@ The daemon's other settings (guardrails, worktree home, background jobs) are lis
 Permission Levels, lowest first: `ask_every_time`, `approve_edits`, `auto`, `approve_everything`. A spawner picks its
 Sub-agent's program, model and level (`cajex_spawn_agent`); the level never exceeds the Highest Permission Level or the
 spawner's own. A Root Agent's level is yours to pick (`cajex agent start --permission-level`, or the TUI picker) and
-defaults to `auto`.
+defaults to `auto`. In the TUI picker the level you want follows you from program to program: a program that does not
+offer it shows its highest level below it (its lowest when it offers none that low), and the next program that offers
+it shows it again.
 
 The level is Cajex's to set: a permission mode or an approve-everything switch in a program's extra options
 (`--permission-mode`, `--dangerously-skip-permissions`, Codex `-s`/`-a`/`--yolo`/`--full-auto`, OpenCode `--auto`,

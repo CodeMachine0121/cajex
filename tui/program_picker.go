@@ -25,14 +25,18 @@ var pickerLevelOrder = []string{"ask_every_time", "approve_edits", "auto", "appr
 type ProgramPickerDomain struct {
 	programs []window.AgentProgramDto
 	cursor   int
-	level    string
-	notice   string
+	// preferredLevel is the level the Developer wants: auto beforehand, then whatever ChangeLevel last chose. It stays
+	// when a program that does not offer it is passed over, so a program further on that offers it gets it back.
+	preferredLevel string
+	// level is preferredLevel fitted to the chosen program's offered levels.
+	level  string
+	notice string
 }
 
 // NewProgramPickerDomain chooses beforehand the Default Agent Program when it is installed, else the first installed
 // one, and the level auto (or the program's highest offered below it).
 func NewProgramPickerDomain(programs []window.AgentProgramDto) *ProgramPickerDomain {
-	picker := &ProgramPickerDomain{programs: programs, level: pickerDefaultLevel}
+	picker := &ProgramPickerDomain{programs: programs, preferredLevel: pickerDefaultLevel, level: pickerDefaultLevel}
 	if chosen := slices.IndexFunc(programs, func(program window.AgentProgramDto) bool { return program.Default && program.Installed }); chosen >= 0 {
 		picker.cursor = chosen
 	} else if chosen := slices.IndexFunc(programs, func(program window.AgentProgramDto) bool { return program.Installed }); chosen >= 0 {
@@ -56,7 +60,8 @@ func (p *ProgramPickerDomain) Level() string { return p.level }
 // Notice is what the picker says below the rows: why nothing can start, or why the choice cannot be confirmed.
 func (p *ProgramPickerDomain) Notice() string { return p.notice }
 
-// Move chooses another row, wrapping around, and keeps the level when the program offers it.
+// Move chooses another row, wrapping around, and fits the preferred level to it: the level the Developer chose comes
+// back on a program that offers it, even after programs that did not.
 func (p *ProgramPickerDomain) Move(delta int) {
 	if len(p.programs) == 0 {
 		return
@@ -68,12 +73,14 @@ func (p *ProgramPickerDomain) Move(delta int) {
 	p.fitLevel()
 }
 
-// ChangeLevel moves the level among the chosen program's offered levels, stopping at either end.
+// ChangeLevel moves the level among the chosen program's offered levels, stopping at either end, and makes it the
+// preferred level.
 func (p *ProgramPickerDomain) ChangeLevel(delta int) {
 	offered := p.offered()
 	index := slices.Index(offered, p.level) + delta
 	if index >= 0 && index < len(offered) {
 		p.level = offered[index]
+		p.preferredLevel = p.level
 	}
 }
 
@@ -95,16 +102,18 @@ func (p *ProgramPickerDomain) LevelText() string {
 	return strings.ReplaceAll(p.level, "_", " ")
 }
 
-// fitLevel keeps the level when the chosen program offers it, else takes its highest offered level not above auto
-// (its lowest when it offers none that low). It is shared by the constructor and Move.
+// fitLevel sets the level to the preferred level when the chosen program offers it, else to its highest offered level
+// not above the preferred one (its lowest when it offers none that low). It is shared by the constructor and Move.
 func (p *ProgramPickerDomain) fitLevel() {
 	offered := p.offered()
-	if len(offered) == 0 || slices.Contains(offered, p.level) {
+	if len(offered) == 0 {
+		p.level = p.preferredLevel
 		return
 	}
+	ceiling := slices.Index(pickerLevelOrder, p.preferredLevel)
 	p.level = offered[0]
 	for _, level := range offered {
-		if slices.Index(pickerLevelOrder, level) <= slices.Index(pickerLevelOrder, pickerDefaultLevel) {
+		if slices.Index(pickerLevelOrder, level) <= ceiling {
 			p.level = level
 		}
 	}
