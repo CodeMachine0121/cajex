@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -36,9 +38,6 @@ type daemonConfig struct {
 	env          []string
 	args         []string
 	argsChosen   bool
-	// sharedGroup starts the Daemon in the test's process group, as a script runs its foreground command, instead of
-	// as the leader of a group of its own, as an interactive shell runs a job.
-	sharedGroup bool
 }
 
 type DaemonOption func(*daemonConfig)
@@ -55,15 +54,13 @@ func WithEnv(kv ...string) DaemonOption {
 	return func(c *daemonConfig) { c.env = append(c.env, kv...) }
 }
 
+// WithArgs chooses the flags given after "cajex daemon start" (by default "--home <home>" and an in-memory record
+// store).
 func WithArgs(args ...string) DaemonOption {
 	return func(c *daemonConfig) { c.args = args; c.argsChosen = true }
 }
 
-// WithoutOwnProcessGroup starts the Daemon like a script's foreground command, so it runs under its supervisor.
-func WithoutOwnProcessGroup() DaemonOption {
-	return func(c *daemonConfig) { c.sharedGroup = true }
-}
-
+// Daemon is a Daemon running in the background for a home, started with "cajex daemon start".
 type Daemon struct {
 	Home       string
 	SocketPath string
@@ -71,28 +68,19 @@ type Daemon struct {
 	HTTPClient *http.Client
 	BaseURL    string
 
-	cmd    *exec.Cmd
-	stderr *safeBuffer
-	done   chan struct{}
-	exit   int
+	// env is the environment the Daemon was started with; "cajex daemon stop" runs with it too.
+	env []string
 }
 
-type safeBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
+const (
+	// daemonStartLimit is how long "cajex daemon start" may take (PRD: 15 s) plus a margin.
+	daemonStartLimit = 20 * time.Second
+	// daemonStopLimit is how long "cajex daemon stop" may take (PRD: 30 s) plus a margin.
+	daemonStopLimit = 35 * time.Second
+)
 
-func (b *safeBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *safeBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
+// startedLine is what "cajex daemon start" prints once the Daemon answers.
+var startedLine = regexp.MustCompile(`cajex daemon started \(pid (\d+), home (.+), log (.+)\)`)
 
 // NewTempHome returns a short temp directory removed on cleanup.
 func NewTempHome(t *testing.T) string {
@@ -156,6 +144,8 @@ func isolateClaudeConfig(t *testing.T, env []string) []string {
 	return append(append([]string{}, env...), "CLAUDE_CONFIG_DIR="+NewTempHome(t))
 }
 
+// StartDaemon runs "cajex daemon start" and returns the Daemon it started, which answers a Health Check by then. The
+// Daemon is stopped (then killed) on cleanup.
 func StartDaemon(t *testing.T, opts ...DaemonOption) *Daemon {
 	t.Helper()
 	config := &daemonConfig{}
@@ -168,66 +158,61 @@ func StartDaemon(t *testing.T, opts ...DaemonOption) *Daemon {
 	config.env = isolateClaudeConfig(t, config.env)
 	args := config.args
 	if !config.argsChosen {
-		args = []string{"daemon", "--home", config.home}
+		args = []string{"--home", config.home}
 		if !config.fileDatabase {
 			args = append(args, "--database", "file::memory:")
 		}
 	}
 
 	d := NewDaemonHandle(config.home)
-	d.stderr = &safeBuffer{}
-	d.done = make(chan struct{})
-	cmd := exec.Command(BinaryPath, args...)
-	cmd.Env = cleanEnv(config.env)
-	cmd.Stderr = d.stderr
-	cmd.Stdout = d.stderr
-	// Like a job of an interactive shell, the Daemon leads its own process group unless the test says otherwise; a
-	// crash test that kills it then kills the Daemon itself.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: !config.sharedGroup}
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start daemon: %v", err)
+	d.env = config.env
+	result := runCLIWithin(t, daemonStartLimit, config.env, append([]string{"daemon", "start"}, args...)...)
+	match := startedLine.FindStringSubmatch(result.Stdout)
+	if match != nil {
+		d.PID, _ = strconv.Atoi(match[1])
+		t.Cleanup(func() { d.stopOnCleanup(t) })
+	} else {
+		// whatever the command left running for the home is stopped all the same
+		t.Cleanup(func() { _ = runDaemonStop(t, d) })
 	}
-	d.cmd = cmd
-	d.PID = cmd.Process.Pid
-	go func() {
-		err := cmd.Wait()
-		d.exit = exitCodeOf(err)
-		close(d.done)
-	}()
-	t.Cleanup(func() {
-		select {
-		case <-d.done:
-			return
-		default:
-		}
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-d.done:
-		case <-time.After(5 * time.Second):
-			_ = cmd.Process.Kill()
-			<-d.done
-		}
-	})
+	if result.ExitCode != 0 || match == nil {
+		t.Fatalf("cajex daemon start %v: exit %d\nstdout: %s\nstderr: %s\nlog: %s",
+			args, result.ExitCode, result.Stdout, result.Stderr, d.Stderr())
+	}
+	requireDaemonAnswers(t, d)
+	return d
+}
 
+// requireDaemonAnswers checks the Daemon answers a Health Check.
+func requireDaemonAnswers(t *testing.T, d *Daemon) {
+	t.Helper()
 	health := NewClient(d, healthv1connect.NewHealthServiceClient)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		_, err := health.Check(ctx, connect.NewRequest(&healthv1.CheckRequest{}))
-		cancel()
-		if err == nil {
-			return d
-		}
-		select {
-		case <-d.done:
-			t.Fatalf("daemon exited before becoming ready (exit %d): %s", d.exit, d.Stderr())
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("daemon not ready within 5s: %v\n%s", err, d.Stderr())
-		}
-		time.Sleep(20 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := health.Check(ctx, connect.NewRequest(&healthv1.CheckRequest{})); err != nil {
+		t.Fatalf("the daemon started for %s does not answer a health check: %v\nlog: %s", d.Home, err, d.Stderr())
 	}
+}
+
+// stopOnCleanup stops a Daemon a test left running, the normal way first, so nothing outlives the test.
+func (d *Daemon) stopOnCleanup(t *testing.T) {
+	if d.Ended() {
+		return
+	}
+	_ = runDaemonStop(t, d)
+	if d.waitEnded(daemonStopLimit) {
+		return
+	}
+	_ = syscall.Kill(d.PID, syscall.SIGKILL)
+	d.waitEnded(5 * time.Second)
+}
+
+// StopDaemonOnCleanup stops, after the test, a Daemon a command of the test may have started for the home.
+func StopDaemonOnCleanup(t *testing.T, home string, env []string) {
+	t.Helper()
+	d := NewDaemonHandle(home)
+	d.env = env
+	t.Cleanup(func() { _ = runDaemonStop(t, d) })
 }
 
 func exitCodeOf(err error) int {
@@ -241,30 +226,58 @@ func exitCodeOf(err error) int {
 	return -1
 }
 
+// runDaemonStop runs "cajex daemon stop" for the Daemon's home with the environment it was started with.
+func runDaemonStop(t *testing.T, d *Daemon) CLIResult {
+	t.Helper()
+	return runCLIWithin(t, daemonStopLimit, d.env, "daemon", "stop", "--home", d.Home)
+}
+
+// Stop runs "cajex daemon stop" for the Daemon's home and returns its exit code once the Daemon process is gone.
 func (d *Daemon) Stop(t *testing.T) int {
 	t.Helper()
-	_ = d.cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-d.done:
-	case <-time.After(5 * time.Second):
-		_ = d.cmd.Process.Kill()
-		<-d.done
-		t.Fatalf("daemon did not stop within 5s\n%s", d.Stderr())
+	result := runDaemonStop(t, d)
+	if !d.waitEnded(daemonStopLimit) {
+		_ = syscall.Kill(d.PID, syscall.SIGKILL)
+		t.Fatalf("daemon (pid %d) did not end after cajex daemon stop (exit %d)\nstdout: %s\nstderr: %s\nlog: %s",
+			d.PID, result.ExitCode, result.Stdout, result.Stderr, d.Stderr())
 	}
-	return d.exit
+	return result.ExitCode
 }
 
+// Kill kills the Daemon process (SIGKILL), as a crash would, and waits until it is gone.
 func (d *Daemon) Kill(t *testing.T) {
 	t.Helper()
-	_ = d.cmd.Process.Signal(syscall.SIGKILL)
-	select {
-	case <-d.done:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("daemon did not die after SIGKILL")
+	_ = syscall.Kill(d.PID, syscall.SIGKILL)
+	if !d.waitEnded(5 * time.Second) {
+		t.Fatalf("daemon (pid %d) did not die after SIGKILL", d.PID)
 	}
 }
 
-func (d *Daemon) Stderr() string { return d.stderr.String() }
+// Ended reports whether the Daemon process is gone.
+func (d *Daemon) Ended() bool {
+	return d.PID <= 0 || syscall.Kill(d.PID, 0) == syscall.ESRCH
+}
+
+// waitEnded waits up to timeout for the Daemon process to be gone and reports whether it is.
+func (d *Daemon) waitEnded(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for !d.Ended() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return true
+}
+
+// Stderr is what the Daemon has logged so far: the content of "daemon.log" in its home.
+func (d *Daemon) Stderr() string {
+	content, err := os.ReadFile(filepath.Join(d.Home, "daemon.log"))
+	if err != nil {
+		return ""
+	}
+	return string(content)
+}
 
 type CLIResult struct {
 	ExitCode int
@@ -274,16 +287,28 @@ type CLIResult struct {
 
 func RunCLI(t *testing.T, env []string, args ...string) CLIResult {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	return runCLIWithin(t, 10*time.Second, env, args...)
+}
+
+// runCLIWithin runs the cajex binary and fails the test when it does not end within timeout. A process the command
+// leaves behind (a Daemon it started) must not hold the command's output open.
+func runCLIWithin(t *testing.T, timeout time.Duration, env []string, args ...string) CLIResult {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, BinaryPath, args...)
 	cmd.Env = cleanEnv(isolateClaudeConfig(t, env))
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = 3 * time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		t.Fatalf("cli %v timed out\nstdout: %s\nstderr: %s", args, stdout.String(), stderr.String())
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		t.Errorf("cli %v ended but a process it left behind still holds its output open", args)
+		return CLIResult{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout.String(), Stderr: stderr.String()}
 	}
 	return CLIResult{ExitCode: exitCodeOf(err), Stdout: stdout.String(), Stderr: stderr.String()}
 }

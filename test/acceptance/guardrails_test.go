@@ -67,7 +67,7 @@ func (c *guardConfig) start(t *testing.T) *guardRig {
 		"PATH=" + c.binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"CAJEX_DUMP_DIR=" + c.dump,
 	}, c.env...)
-	args := []string{"daemon", "--home", c.home}
+	args := []string{"--home", c.home}
 	if !c.fileDB {
 		args = append(args, "--database", "file::memory:")
 	}
@@ -726,8 +726,9 @@ func TestGuardrails_US05_Configurable(t *testing.T) {
 	for _, value := range []string{"-1", "many"} {
 		t.Run(fmt.Sprintf("A setting that is not a whole number of zero or more (%q) stops the Daemon", value), func(t *testing.T) {
 			home := NewTempHome(t)
+			StopDaemonOnCleanup(t, home, nil)
 
-			res := RunCLI(t, nil, "daemon", "--home", home, "--database", "file::memory:", "--project-concurrency="+value)
+			res := RunCLI(t, nil, "daemon", "start", "--home", home, "--database", "file::memory:", "--project-concurrency="+value)
 
 			assert.NotEqual(t, 0, res.ExitCode)
 			assert.Contains(t, res.Stderr, "project concurrency")

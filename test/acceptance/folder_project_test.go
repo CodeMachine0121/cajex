@@ -58,7 +58,7 @@ func newFolderRigOn(t *testing.T, home string, options []string, extraEnv ...str
 	require.NoError(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(fakeClaudeScript), 0o755))
 	dump := NewTempHome(t)
 	env := append([]string{"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "CAJEX_DUMP_DIR=" + dump, "SHELL=/bin/sh"}, extraEnv...)
-	d := StartDaemon(t, WithHome(home), WithEnv(env...), WithArgs(append([]string{"daemon", "--home", home}, options...)...))
+	d := StartDaemon(t, WithHome(home), WithEnv(env...), WithArgs(append([]string{"--home", home}, options...)...))
 	return &folderRig{
 		orchRig: &orchRig{
 			daemon: d, orch: NewClient(d, orchestratorv1connect.NewOrchestratorServiceClient), agents: NewClient(d, agentv1connect.NewAgentServiceClient),

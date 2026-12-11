@@ -586,7 +586,8 @@ func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 		} {
 			t.Run(start.name, func(t *testing.T) {
 				home := NewTempHome(t)
-				args := append([]string{"daemon", "--home", home, "--database", "file::memory:"}, start.args...)
+				StopDaemonOnCleanup(t, home, nil)
+				args := append([]string{"daemon", "start", "--home", home, "--database", "file::memory:"}, start.args...)
 
 				res := RunCLI(t, append([]string{"CLAUDE_CONFIG_DIR=" + NewTempHome(t)}, start.env...), args...)
 

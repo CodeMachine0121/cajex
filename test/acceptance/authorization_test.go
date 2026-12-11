@@ -15,12 +15,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -30,8 +28,6 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
-	healthv1 "github.com/CodeMachine0121/cajex/gen/cajex/health/v1"
-	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
@@ -845,104 +841,5 @@ func TestAuthorization_US05_AnAgentManagesItsOwnAgentSubtree(t *testing.T) {
 	})
 }
 
-// ---- US-06 -----------------------------------------------------------------------------------
-
-// scriptedDaemon is `cajex daemon` started by a shell script, as its foreground command or in the background.
-type scriptedDaemon struct {
-	home   string
-	out    string
-	script *exec.Cmd
-}
-
-// startScriptedDaemon runs the script (sh, with $1 the record folder, $2 the cajex binary, $3 the home) as the leader
-// of a process group of its own, as a terminal runs a command, and waits until the Daemon answers.
-func startScriptedDaemon(t *testing.T, script string) *scriptedDaemon {
-	t.Helper()
-	scripted := &scriptedDaemon{home: NewTempHome(t), out: NewTempHome(t)}
-	scripted.script = exec.Command("/bin/sh", "-c", script, "sh", scripted.out, BinaryPath, scripted.home)
-	scripted.script.Env = cleanEnv(isolateClaudeConfig(t, nil))
-	scripted.script.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, scripted.script.Start())
-	t.Cleanup(func() {
-		_ = syscall.Kill(-scripted.script.Process.Pid, syscall.SIGKILL)
-		_ = scripted.script.Wait()
-		scripted.waitGone(t)
-	})
-	health := NewClient(NewDaemonHandle(scripted.home), healthv1connect.NewHealthServiceClient)
-	pollUntil(t, agentWait, "the scripted Daemon to answer", func() bool {
-		_, err := health.Check(agentCtx(), connect.NewRequest(&healthv1.CheckRequest{}))
-		return err == nil
-	})
-	return scripted
-}
-
-// waitGone waits until no Daemon answers on the home any more.
-func (s *scriptedDaemon) waitGone(t *testing.T) {
-	t.Helper()
-	health := NewClient(NewDaemonHandle(s.home), healthv1connect.NewHealthServiceClient)
-	pollUntil(t, agentWait, "the scripted Daemon to stop", func() bool {
-		_, err := health.Check(agentCtx(), connect.NewRequest(&healthv1.CheckRequest{}))
-		return err != nil
-	})
-}
-
-// recorded waits for a file the script writes and returns its content.
-func (s *scriptedDaemon) recorded(t *testing.T, name string) string {
-	t.Helper()
-	pollUntil(t, agentWait, "the script to record "+name, func() bool {
-		_, err := os.Stat(filepath.Join(s.out, name))
-		return err == nil
-	})
-	return strings.TrimSpace(readDumpFile(t, s.out, name))
-}
-
-// daemonInBackground runs the Daemon in the background and records its process and exit code.
-const daemonInBackground = `"$2" daemon --home "$3" --database file::memory: & echo $! > "$1/pid.tmp"; mv "$1/pid.tmp" "$1/pid"; wait $!; echo $? > "$1/code.tmp"; mv "$1/code.tmp" "$1/code"`
-
-func TestAuthorization_US06_TheDaemonStopsOnCtrlC(t *testing.T) {
-	t.Run("The Daemon started from a script stops on Ctrl-C", func(t *testing.T) {
-		scripted := startScriptedDaemon(t, `trap 'echo interrupted > "$1/trapped"' INT; "$2" daemon --home "$3" --database file::memory:; echo $? > "$1/code.tmp"; mv "$1/code.tmp" "$1/code"`)
-
-		// Ctrl-C in a terminal interrupts its whole foreground process group.
-		require.NoError(t, syscall.Kill(-scripted.script.Process.Pid, syscall.SIGINT))
-
-		assert.Equal(t, "0", scripted.recorded(t, "code"), "the Daemon stops cleanly")
-		scripted.waitGone(t)
-		StartDaemon(t, WithHome(scripted.home))
-	})
-
-	t.Run("The Daemon started from a script stops when asked to terminate", func(t *testing.T) {
-		scripted := startScriptedDaemon(t, daemonInBackground)
-		started, err := strconv.Atoi(scripted.recorded(t, "pid"))
-		require.NoError(t, err)
-
-		require.NoError(t, syscall.Kill(started, syscall.SIGTERM))
-
-		assert.Equal(t, "0", scripted.recorded(t, "code"), "the Daemon stops cleanly")
-		scripted.waitGone(t)
-		StartDaemon(t, WithHome(scripted.home))
-	})
-
-	t.Run("The Daemon stops when the command that started it is killed", func(t *testing.T) {
-		scripted := startScriptedDaemon(t, daemonInBackground)
-		started, err := strconv.Atoi(scripted.recorded(t, "pid"))
-		require.NoError(t, err)
-
-		require.NoError(t, syscall.Kill(started, syscall.SIGKILL))
-
-		scripted.waitGone(t)
-		StartDaemon(t, WithHome(scripted.home))
-	})
-
-	t.Run("A program the Daemon runs is not the Developer when the Daemon was started from a script", func(t *testing.T) {
-		rig := newAuthzRig(t, WithoutOwnProcessGroup())
-		rig.project(t, "shop")
-		r := rig.startRoot(t, "shop", "R")
-		other := newNamedRepo(t, "other")
-
-		result := rig.hookCallDuringSpawn(t, r, "shop", "%s", "project", "add", other)
-
-		requireRefusedCommand(t, result, developerOnly)
-		assert.NotContains(t, projectNames(t, rig.projects), "other")
-	})
-}
+// The Supervisor scenarios of US-06 (Ctrl-C, a script's foreground command) went with the foreground Daemon; a program
+// of the background Daemon is not the Developer: daemon_background_test.go (.sdd/2026-12-11-daemon-background, US-05).

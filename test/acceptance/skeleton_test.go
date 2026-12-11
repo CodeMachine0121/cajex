@@ -4,16 +4,13 @@ package acceptance
 
 import (
 	"context"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -68,7 +65,7 @@ func TestSkeleton_US02_HomeFolder(t *testing.T) {
 		d := StartDaemon(t,
 			WithHome(filepath.Join(userHome, ".cajex")),
 			WithEnv("HOME="+userHome),
-			WithArgs("daemon", "--database", "file::memory:"),
+			WithArgs("--database", "file::memory:"),
 		)
 		requireSocket(t, filepath.Join(userHome, ".cajex", "cajex.sock"))
 		requireServing(t, d)
@@ -79,7 +76,7 @@ func TestSkeleton_US02_HomeFolder(t *testing.T) {
 		d := StartDaemon(t,
 			WithHome(homeA),
 			WithEnv("CAJEX_HOME="+homeA),
-			WithArgs("daemon", "--database", "file::memory:"),
+			WithArgs("--database", "file::memory:"),
 		)
 		requireSocket(t, filepath.Join(homeA, "cajex.sock"))
 		requireServing(t, d)
@@ -91,7 +88,7 @@ func TestSkeleton_US02_HomeFolder(t *testing.T) {
 		d := StartDaemon(t,
 			WithHome(homeB),
 			WithEnv("CAJEX_HOME="+homeA),
-			WithArgs("daemon", "--home", homeB, "--database", "file::memory:"),
+			WithArgs("--home", homeB, "--database", "file::memory:"),
 		)
 		requireSocket(t, filepath.Join(homeB, "cajex.sock"))
 		requireServing(t, d)
@@ -147,74 +144,9 @@ func TestSkeleton_US04_OwnerOnly(t *testing.T) {
 	})
 }
 
+// A second start on a running home, a Daemon still stopping and a leftover socket of a crashed Daemon are scenarios of
+// "cajex daemon start" now: daemon_background_test.go (.sdd/2026-12-11-daemon-background/PRD.md, US-01).
 func TestSkeleton_US05_OneDaemonPerHome(t *testing.T) {
-	t.Run("A second Daemon on the same home folder is refused", func(t *testing.T) {
-		homeA := NewTempHome(t)
-		first := StartDaemon(t, WithHome(homeA))
-		res := RunCLI(t, nil, "daemon", "--home", homeA, "--database", "file::memory:")
-		assert.Contains(t, res.Stderr, "a cajex daemon is already running")
-		assert.NotEqual(t, 0, res.ExitCode)
-		requireServing(t, first)
-	})
-
-	t.Run("A Daemon that is still stopping keeps its home folder", func(t *testing.T) {
-		homeA := NewTempHome(t)
-		first := StartDaemon(t, WithHome(homeA))
-
-		// Hold an unfinished request open: headers promise a body that never arrives.
-		held, err := net.Dial("unix", first.SocketPath)
-		require.NoError(t, err)
-		defer func() { _ = held.Close() }()
-		_, err = held.Write([]byte("POST /cajex.health.v1.HealthService/Check HTTP/1.1\r\n" +
-			"Host: cajex\r\nContent-Type: application/proto\r\nContent-Length: 10\r\n\r\n"))
-		require.NoError(t, err)
-
-		// The server gives no signal when it has read the request, so give it a
-		// moment to mark the connection active before asking it to stop.
-		time.Sleep(300 * time.Millisecond)
-
-		require.NoError(t, first.cmd.Process.Signal(syscall.SIGTERM))
-		// Wait until the first Daemon has stopped accepting new connections,
-		// which proves it is in its stopping phase while still alive.
-		require.Eventually(t, func() bool {
-			conn, dialErr := net.Dial("unix", first.SocketPath)
-			if dialErr != nil {
-				return true
-			}
-			_ = conn.Close()
-			return false
-		}, 3*time.Second, 20*time.Millisecond, "daemon should stop accepting new connections")
-		select {
-		case <-first.done:
-			t.Fatalf("first daemon ended before the unfinished request was released; cannot exercise stopping phase")
-		default:
-		}
-
-		res := RunCLI(t, nil, "daemon", "--home", homeA, "--database", "file::memory:")
-		assert.Contains(t, res.Stderr, "a cajex daemon is already running")
-		assert.NotEqual(t, 0, res.ExitCode)
-
-		_ = held.Close()
-		select {
-		case <-first.done:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("first daemon did not end after the unfinished request was released")
-		}
-		restarted := StartDaemon(t, WithHome(homeA))
-		requireServing(t, restarted)
-	})
-
-	t.Run("A leftover address from a crashed Daemon does not block a start", func(t *testing.T) {
-		homeA := NewTempHome(t)
-		crashed := StartDaemon(t, WithHome(homeA))
-		crashed.Kill(t)
-		_, err := os.Lstat(crashed.SocketPath)
-		require.NoError(t, err, "a killed daemon leaves its socket file behind")
-
-		restarted := StartDaemon(t, WithHome(homeA))
-		requireServing(t, restarted)
-	})
-
 	t.Run("Daemons on different home folders run side by side", func(t *testing.T) {
 		first := StartDaemon(t)
 		second := StartDaemon(t)
