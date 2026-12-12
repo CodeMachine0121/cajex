@@ -21,8 +21,10 @@ import (
 
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/daemon/v1/daemonv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/health/v1/healthv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
@@ -146,16 +148,37 @@ var remotePublicProcedures = []string{
 	remotev1connect.RemoteServiceRefreshDeviceTokenProcedure,
 }
 
-// remoteForbiddenProcedures are local Developer-only administration actions refused on the remote listener.
-var remoteForbiddenProcedures = []string{
-	remotev1connect.RemoteServiceCreatePairingCodeProcedure,
-	remotev1connect.RemoteServiceEnableRemoteProcedure,
-	remotev1connect.RemoteServiceDisableRemoteProcedure,
-}
-
-// remoteForbiddenServices are local agent-only services refused on the remote listener.
-var remoteForbiddenServices = []string{
-	orchestratorv1connect.OrchestratorServiceName,
+// remoteAllowedProcedures is the explicit allow-list of protected RPCs reachable by a paired remote device over Tailscale.
+// Every other procedure (ShellService, AgentProgramService, OrchestratorService, MessageService, Project register/unregister,
+// Worktree create, and local remote-admin RPCs such as CreatePairingCode / EnableRemote / DisableRemote / ListPairedDevices /
+// RevokeAllPairedDevices) fails closed as PermissionDenied. RevokePairedDevice is further restricted to self-revocation in its handler.
+var remoteAllowedProcedures = []string{
+	remotev1connect.RemoteServiceGetRemoteStatusProcedure,
+	remotev1connect.RemoteServiceRevokePairedDeviceProcedure,
+	projectv1connect.ProjectServiceListProjectsProcedure,
+	projectv1connect.ProjectServiceGetProjectProcedure,
+	projectv1connect.ProjectServiceOpenProjectProcedure,
+	projectv1connect.ProjectServiceCloseProjectProcedure,
+	projectv1connect.ProjectServiceListProjectRepositoriesProcedure,
+	agentv1connect.AgentServiceListAgentsProcedure,
+	agentv1connect.AgentServiceGetAgentProcedure,
+	agentv1connect.AgentServiceStartAgentProcedure,
+	agentv1connect.AgentServiceStopAgentProcedure,
+	agentv1connect.AgentServiceSendInputProcedure,
+	agentv1connect.AgentServiceResizeAgentProcedure,
+	agentv1connect.AgentServiceStreamOutputProcedure,
+	agentv1connect.AgentServiceFreezeProjectsProcedure,
+	agentv1connect.AgentServiceThawProjectsProcedure,
+	worktreev1connect.WorktreeServiceListWorktreesProcedure,
+	worktreev1connect.WorktreeServiceDiffWorktreeProcedure,
+	worktreev1connect.WorktreeServiceMergeWorktreeProcedure,
+	worktreev1connect.WorktreeServiceRemoveWorktreeProcedure,
+	changev1connect.ChangeServiceListChangesProcedure,
+	changev1connect.ChangeServiceGetFileChangeProcedure,
+	changev1connect.ChangeServiceGetUnchangedLinesProcedure,
+	changev1connect.ChangeServiceMarkViewedProcedure,
+	changev1connect.ChangeServiceUnmarkViewedProcedure,
+	daemonv1connect.DaemonServiceStopDaemonProcedure,
 }
 
 // subtreeProcedures are the Subtree Actions: Developer actions an agent may do on its own Agent Subtree. Their handlers
@@ -285,7 +308,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	})
 	remoteGuard := remote.NewRemoteCallerGuard(
 		remoteUseCase,
-		remote.NewRemoteAccessPolicyDomain(remotePublicProcedures, remoteForbiddenProcedures, remoteForbiddenServices),
+		remote.NewRemoteAccessPolicyDomain(remotePublicProcedures, remoteAllowedProcedures),
 	)
 
 	jobs := []job.IBackgroundJob{

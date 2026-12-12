@@ -381,6 +381,19 @@ func (d PairedDeviceDomain) ToIssuedSessionDto(accessToken, refreshToken string)
 	}
 }
 
+// ToTokenRotationDto builds the compare-and-swap rotation payload against the expected previous refresh token digest.
+func (d PairedDeviceDomain) ToTokenRotationDto(expectedRefreshTokenHash string) TokenRotationDto {
+	return TokenRotationDto{
+		DeviceID:                 d.deviceID,
+		ExpectedRefreshTokenHash: expectedRefreshTokenHash,
+		AccessTokenHash:          d.accessTokenHash,
+		AccessTokenExpiresMilli:  d.accessTokenExpiresAt.UnixMilli(),
+		RefreshTokenHash:         d.refreshTokenHash,
+		RefreshTokenExpiresMilli: d.refreshTokenExpiresAt.UnixMilli(),
+		LastSeenAtUnixMilli:      d.lastSeenAt.UnixMilli(),
+	}
+}
+
 // RemoteAccessVerdict describes what the remote Tailscale guard allows for a given procedure path.
 type RemoteAccessVerdict int
 
@@ -394,33 +407,32 @@ const (
 )
 
 // RemoteAccessPolicyDomain decides how each Connect-RPC procedure is gated on the remote Tailscale listener.
+// It is strictly an allow-list: any procedure not listed as public or explicitly allowed fails closed.
 type RemoteAccessPolicyDomain struct {
-	publicProcedures    []string
-	forbiddenProcedures []string
-	forbiddenServices   []string
+	publicProcedures           []string
+	allowedProtectedProcedures []string
 }
 
-// NewRemoteAccessPolicyDomain constructs the remote access policy.
-func NewRemoteAccessPolicyDomain(publicProcedures, forbiddenProcedures, forbiddenServices []string) RemoteAccessPolicyDomain {
+// NewRemoteAccessPolicyDomain constructs the allow-list remote access policy.
+func NewRemoteAccessPolicyDomain(publicProcedures, allowedProtectedProcedures []string) RemoteAccessPolicyDomain {
 	return RemoteAccessPolicyDomain{
-		publicProcedures:    slices.Clone(publicProcedures),
-		forbiddenProcedures: slices.Clone(forbiddenProcedures),
-		forbiddenServices:   slices.Clone(forbiddenServices),
+		publicProcedures:           slices.Clone(publicProcedures),
+		allowedProtectedProcedures: slices.Clone(allowedProtectedProcedures),
 	}
 }
 
 // Decide evaluates a Connect-RPC request path ("/<service>/<method>") on the remote listener.
-// Malformed paths fail closed (RemoteAccessForbidden).
+// Malformed or unlisted paths always fail closed (RemoteAccessForbidden).
 func (p RemoteAccessPolicyDomain) Decide(procedure string) RemoteAccessVerdict {
 	segments := strings.Split(procedure, "/")
 	if len(segments) != 3 || segments[0] != "" || slices.Contains([]string{"", ".", ".."}, segments[1]) || slices.Contains([]string{"", ".", ".."}, segments[2]) {
 		return RemoteAccessForbidden
 	}
-	if slices.Contains(p.forbiddenServices, segments[1]) || slices.Contains(p.forbiddenProcedures, procedure) {
-		return RemoteAccessForbidden
-	}
 	if slices.Contains(p.publicProcedures, procedure) {
 		return RemoteAccessPublic
 	}
-	return RemoteAccessRequireDeviceToken
+	if slices.Contains(p.allowedProtectedProcedures, procedure) {
+		return RemoteAccessRequireDeviceToken
+	}
+	return RemoteAccessForbidden
 }

@@ -111,12 +111,16 @@ func (h *Handler) RefreshDeviceToken(ctx context.Context, request *connect.Reque
 }
 
 // GetRemoteStatus reports the Tailscale receiver status and, for remote callers, the authenticated device.
+// Local host filesystem paths (StateDirectory) are omitted from responses to remote devices.
 func (h *Handler) GetRemoteStatus(ctx context.Context, _ *connect.Request[remotev1.GetRemoteStatusRequest]) (*connect.Response[remotev1.GetRemoteStatusResponse], error) {
 	var current *PairedDeviceDto
 	if device, found := RemoteDeviceFromContext(ctx); found {
 		current = &device
 	}
 	status := h.useCase.GetRemoteStatus(ctx, current)
+	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
+		status.Endpoint.StateDirectory = ""
+	}
 	return connect.NewResponse(status.toProto()), nil
 }
 
@@ -144,8 +148,11 @@ func (h *Handler) DisableRemote(ctx context.Context, _ *connect.Request[remotev1
 	return connect.NewResponse(&remotev1.DisableRemoteResponse{Status: status.toProto()}), nil
 }
 
-// ListPairedDevices lists paired devices.
+// ListPairedDevices lists paired devices; local Developer only.
 func (h *Handler) ListPairedDevices(ctx context.Context, request *connect.Request[remotev1.ListPairedDevicesRequest]) (*connect.Response[remotev1.ListPairedDevicesResponse], error) {
+	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
+		return nil, ErrLocalDeveloperRequired
+	}
 	devices, err := h.useCase.ListPairedDevices(ctx, request.Msg.GetIncludeRevoked())
 	if err != nil {
 		return nil, err
@@ -157,8 +164,14 @@ func (h *Handler) ListPairedDevices(ctx context.Context, request *connect.Reques
 	return connect.NewResponse(&remotev1.ListPairedDevicesResponse{Devices: protoDevices}), nil
 }
 
-// RevokePairedDevice revokes a single paired device immediately.
+// RevokePairedDevice revokes a single paired device immediately. Over the remote channel, a paired device may only revoke itself.
 func (h *Handler) RevokePairedDevice(ctx context.Context, request *connect.Request[remotev1.RevokePairedDeviceRequest]) (*connect.Response[remotev1.RevokePairedDeviceResponse], error) {
+	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
+		current, found := RemoteDeviceFromContext(ctx)
+		if !found || current.DeviceID == "" || current.DeviceID != strings.TrimSpace(request.Msg.GetDeviceId()) {
+			return nil, ErrLocalDeveloperRequired
+		}
+	}
 	device, err := h.useCase.RevokePairedDevice(ctx, request.Msg.GetDeviceId())
 	if err != nil {
 		return nil, err
@@ -166,8 +179,11 @@ func (h *Handler) RevokePairedDevice(ctx context.Context, request *connect.Reque
 	return connect.NewResponse(&remotev1.RevokePairedDeviceResponse{Device: device.toProto()}), nil
 }
 
-// RevokeAllPairedDevices revokes every active paired device immediately.
+// RevokeAllPairedDevices revokes every active paired device immediately; local Developer only.
 func (h *Handler) RevokeAllPairedDevices(ctx context.Context, _ *connect.Request[remotev1.RevokeAllPairedDevicesRequest]) (*connect.Response[remotev1.RevokeAllPairedDevicesResponse], error) {
+	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
+		return nil, ErrLocalDeveloperRequired
+	}
 	count, err := h.useCase.RevokeAllPairedDevices(ctx)
 	if err != nil {
 		return nil, err

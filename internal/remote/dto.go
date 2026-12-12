@@ -80,6 +80,17 @@ type RawSecretVo struct {
 	Value string
 }
 
+// TokenRotationDto carries the compare-and-swap fields for atomically rotating a paired device's credentials.
+type TokenRotationDto struct {
+	DeviceID                 string
+	ExpectedRefreshTokenHash string
+	AccessTokenHash          string
+	AccessTokenExpiresMilli  int64
+	RefreshTokenHash         string
+	RefreshTokenExpiresMilli int64
+	LastSeenAtUnixMilli      int64
+}
+
 // SHA256Hex returns the lowercase hexadecimal SHA-256 digest of the trimmed secret.
 func (s RawSecretVo) SHA256Hex() string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(s.Value)))

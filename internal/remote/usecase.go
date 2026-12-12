@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -185,12 +186,14 @@ func (u *RemoteUseCase) AuthenticateAccessToken(ctx context.Context, rawToken st
 		return PairedDeviceDto{}, err
 	}
 	if now.Sub(previousLastSeen) >= lastSeenUpdateInterval {
-		_ = u.devices.Update(ctx, deviceDomain.ToEntity())
+		if err := u.devices.TouchLastSeen(ctx, record.DeviceID, now.UnixMilli()); err != nil {
+			slog.Debug("update paired device last seen", "device_id", record.DeviceID, "error", err)
+		}
 	}
 	return deviceDomain.ToDto(), nil
 }
 
-// RefreshDeviceToken validates an active refresh token and atomically rotates both access and refresh tokens.
+// RefreshDeviceToken validates an active refresh token and atomically rotates both access and refresh tokens via compare-and-swap.
 func (u *RemoteUseCase) RefreshDeviceToken(ctx context.Context, rawRefreshToken string) (IssuedSessionDto, error) {
 	trimmed := strings.TrimSpace(rawRefreshToken)
 	if trimmed == "" {
@@ -214,8 +217,12 @@ func (u *RemoteUseCase) RefreshDeviceToken(ctx context.Context, rawRefreshToken 
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
-	if err := u.devices.Update(ctx, deviceDomain.ToEntity()); err != nil {
+	rotated, err := u.devices.RotateTokens(ctx, deviceDomain.ToTokenRotationDto(hash))
+	if err != nil {
 		return IssuedSessionDto{}, err
+	}
+	if !rotated {
+		return IssuedSessionDto{}, ErrDeviceTokenInvalid
 	}
 	return deviceDomain.ToIssuedSessionDto(accessToken, refreshToken), nil
 }
@@ -260,9 +267,10 @@ func (u *RemoteUseCase) RevokePairedDevice(ctx context.Context, deviceID string)
 	if err != nil {
 		return PairedDeviceDto{}, err
 	}
+	now := u.now()
 	deviceDomain := record.ToDomain()
-	deviceDomain.Revoke(u.now())
-	if err := u.devices.Update(ctx, deviceDomain.ToEntity()); err != nil {
+	deviceDomain.Revoke(now)
+	if _, err := u.devices.Revoke(ctx, trimmedID, now.UnixMilli()); err != nil {
 		return PairedDeviceDto{}, err
 	}
 	return deviceDomain.ToDto(), nil

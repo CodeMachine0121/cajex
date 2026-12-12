@@ -17,13 +17,16 @@ import (
 
 func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 	policy := NewRemoteAccessPolicyDomain(
-		[]string{"/cajex.health.v1.HealthService/Check", "/cajex.remote.v1.RemoteService/PairDevice"},
 		[]string{
-			"/cajex.remote.v1.RemoteService/CreatePairingCode",
-			"/cajex.remote.v1.RemoteService/EnableRemote",
-			"/cajex.remote.v1.RemoteService/DisableRemote",
+			"/cajex.health.v1.HealthService/Check",
+			"/cajex.remote.v1.RemoteService/PairDevice",
+			"/cajex.remote.v1.RemoteService/RefreshDeviceToken",
 		},
-		[]string{"cajex.orchestrator.v1.OrchestratorService"},
+		[]string{
+			"/cajex.project.v1.ProjectService/ListProjects",
+			"/cajex.remote.v1.RemoteService/GetRemoteStatus",
+			"/cajex.remote.v1.RemoteService/RevokePairedDevice",
+		},
 	)
 
 	t.Run("public health check passes without token", func(t *testing.T) {
@@ -104,7 +107,10 @@ func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 			"/cajex.remote.v1.RemoteService/CreatePairingCode",
 			"/cajex.remote.v1.RemoteService/EnableRemote",
 			"/cajex.remote.v1.RemoteService/DisableRemote",
+			"/cajex.remote.v1.RemoteService/ListPairedDevices",
+			"/cajex.remote.v1.RemoteService/RevokeAllPairedDevices",
 			"/cajex.orchestrator.v1.OrchestratorService/SpawnAgent",
+			"/cajex.shell.v1.ShellService/OpenShell",
 		} {
 			req := httptest.NewRequest(http.MethodPost, path, nil)
 			req.Header.Set("Authorization", "Bearer cjx_at_valid")
@@ -118,12 +124,21 @@ func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 		auth.AssertExpectations(t)
 	})
 
-	t.Run("CreatePairingCode, EnableRemote, and DisableRemote handlers refuse remote caller as defense in depth", func(t *testing.T) {
-		handler := &Handler{useCase: NewRemoteUseCase(new(MockPairedDeviceRepository), nil, nil)}
+	t.Run("remote caller defense-in-depth: admin RPCs refused, RevokePairedDevice is self-only, StateDirectory omitted", func(t *testing.T) {
+		reader := new(MockRemoteEndpointReader)
+		reader.On("EndpointStatus").Return(RemoteEndpointVo{
+			Enabled:        true,
+			Hostname:       "cajex",
+			StateDirectory: "/Users/dev/.cajex/tailscale",
+			Endpoint:       "http://cajex.tailnet.ts.net:41643",
+		})
+		handler := &Handler{useCase: NewRemoteUseCase(new(MockPairedDeviceRepository), reader, nil)}
 		ctx := authorization.ContextWithCaller(context.Background(), authorization.CallerVo{
 			Kind:   authorization.CallerKindDeveloper,
 			Source: authorization.CallerSourceRemoteDevice,
 		})
+		ctx = ContextWithRemoteDevice(ctx, PairedDeviceDto{DeviceID: "dev-self", Name: "Self iPhone"})
+
 		_, err := handler.CreatePairingCode(ctx, connect.NewRequest(&remotev1.CreatePairingCodeRequest{}))
 		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
 
@@ -132,6 +147,20 @@ func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 
 		_, err = handler.DisableRemote(ctx, connect.NewRequest(&remotev1.DisableRemoteRequest{}))
 		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
+
+		_, err = handler.ListPairedDevices(ctx, connect.NewRequest(&remotev1.ListPairedDevicesRequest{}))
+		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
+
+		_, err = handler.RevokeAllPairedDevices(ctx, connect.NewRequest(&remotev1.RevokeAllPairedDevicesRequest{}))
+		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
+
+		_, err = handler.RevokePairedDevice(ctx, connect.NewRequest(&remotev1.RevokePairedDeviceRequest{DeviceId: "dev-other"}))
+		assert.ErrorIs(t, err, ErrLocalDeveloperRequired)
+
+		statusResp, err := handler.GetRemoteStatus(ctx, connect.NewRequest(&remotev1.GetRemoteStatusRequest{}))
+		require.NoError(t, err)
+		assert.Empty(t, statusResp.Msg.GetStateDirectory(), "remote callers must not see host filesystem paths")
+		assert.Equal(t, "http://cajex.tailnet.ts.net:41643", statusResp.Msg.GetEndpoint())
 	})
 
 	t.Run("EnableRemote and DisableRemote succeed for local Developer", func(t *testing.T) {

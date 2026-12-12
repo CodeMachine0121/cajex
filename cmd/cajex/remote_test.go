@@ -75,9 +75,14 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 	assert.Equal(t, http.StatusOK, healthRec.Code)
 
 	// 2. Unpaired remote caller is refused protected business RPCs.
-	listUnauthRec := postConnect("/cajex.project.v1.ProjectService/ListProjects", map[string]any{}, "")
-	assert.Equal(t, http.StatusUnauthorized, listUnauthRec.Code)
-	assert.Contains(t, listUnauthRec.Body.String(), connect.CodeUnauthenticated.String())
+	for _, protectedPath := range []string{
+		"/cajex.project.v1.ProjectService/ListProjects",
+		"/cajex.agent.v1.AgentService/ListAgents",
+	} {
+		unauthRec := postConnect(protectedPath, map[string]any{}, "")
+		assert.Equal(t, http.StatusUnauthorized, unauthRec.Code, protectedPath)
+		assert.Contains(t, unauthRec.Body.String(), connect.CodeUnauthenticated.String())
+	}
 
 	// 3. Remote caller cannot mint pairing codes or toggle remote runtime (local Developer only).
 	for _, forbiddenPath := range []string{
@@ -121,15 +126,39 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 	agentsAuthedRec := postConnect("/cajex.agent.v1.AgentService/ListAgents", map[string]any{}, pairResp.AccessToken)
 	assert.Equal(t, http.StatusOK, agentsAuthedRec.Code, agentsAuthedRec.Body.String())
 
-	// Even with a valid paired device bearer token, remote callers cannot toggle remote runtime or mint pairing codes.
+	// Even with a valid paired device bearer token, remote callers cannot reach non-allowlisted admin/shell/agent-tool RPCs.
 	for _, forbiddenPath := range []string{
 		"/cajex.remote.v1.RemoteService/CreatePairingCode",
 		"/cajex.remote.v1.RemoteService/EnableRemote",
 		"/cajex.remote.v1.RemoteService/DisableRemote",
+		"/cajex.remote.v1.RemoteService/ListPairedDevices",
+		"/cajex.remote.v1.RemoteService/RevokeAllPairedDevices",
+		"/cajex.shell.v1.ShellService/OpenShell",
+		"/cajex.shell.v1.ShellService/ListShells",
+		"/cajex.agentprogram.v1.AgentProgramService/ListAgentPrograms",
+		"/cajex.orchestrator.v1.OrchestratorService/ListAgents",
+		"/cajex.project.v1.ProjectService/RegisterProject",
+		"/cajex.project.v1.ProjectService/UnregisterProject",
+		"/cajex.worktree.v1.WorktreeService/CreateWorktree",
 	} {
 		rec := postConnect(forbiddenPath, map[string]any{}, pairResp.AccessToken)
 		assert.Equal(t, http.StatusForbidden, rec.Code, forbiddenPath)
 	}
+
+	// Paired device A cannot revoke another device B over the remote channel.
+	revokeOtherRec := postConnect("/cajex.remote.v1.RemoteService/RevokePairedDevice", map[string]any{
+		"deviceId": "other-device-id",
+	}, pairResp.AccessToken)
+	assert.Equal(t, http.StatusForbidden, revokeOtherRec.Code)
+
+	// Remote GetRemoteStatus omits local host filesystem StateDirectory.
+	statusRec := postConnect("/cajex.remote.v1.RemoteService/GetRemoteStatus", map[string]any{}, pairResp.AccessToken)
+	require.Equal(t, http.StatusOK, statusRec.Code)
+	var statusResp struct {
+		StateDirectory string `json:"stateDirectory"`
+	}
+	require.NoError(t, json.Unmarshal(statusRec.Body.Bytes(), &statusResp))
+	assert.Empty(t, statusResp.StateDirectory)
 
 	// 7. Refreshing rotates tokens; old access token is rejected, new access token works.
 	refreshRec := postConnect("/cajex.remote.v1.RemoteService/RefreshDeviceToken", map[string]any{
@@ -370,4 +399,73 @@ func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
 	assert.True(t, reEnabled.Endpoint.Enabled)
 	assert.Equal(t, 2, proxy.listenCalls)
 	assert.Equal(t, proxy.stateDirs[0], proxy.stateDirs[1])
+}
+
+func TestRemoteAllowList_EnumeratesEveryServiceProcedure(t *testing.T) {
+	policy := remote.NewRemoteAccessPolicyDomain(remotePublicProcedures, remoteAllowedProcedures)
+
+	tests := []struct {
+		procedure string
+		want      remote.RemoteAccessVerdict
+	}{
+		// Public
+		{"/cajex.health.v1.HealthService/Check", remote.RemoteAccessPublic},
+		{"/cajex.remote.v1.RemoteService/PairDevice", remote.RemoteAccessPublic},
+		{"/cajex.remote.v1.RemoteService/RefreshDeviceToken", remote.RemoteAccessPublic},
+		// RemoteService protected vs forbidden
+		{"/cajex.remote.v1.RemoteService/GetRemoteStatus", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.remote.v1.RemoteService/RevokePairedDevice", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.remote.v1.RemoteService/CreatePairingCode", remote.RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/EnableRemote", remote.RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/DisableRemote", remote.RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/ListPairedDevices", remote.RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/RevokeAllPairedDevices", remote.RemoteAccessForbidden},
+		// ProjectService
+		{"/cajex.project.v1.ProjectService/ListProjects", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.project.v1.ProjectService/GetProject", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.project.v1.ProjectService/OpenProject", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.project.v1.ProjectService/CloseProject", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.project.v1.ProjectService/ListProjectRepositories", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.project.v1.ProjectService/RegisterProject", remote.RemoteAccessForbidden},
+		{"/cajex.project.v1.ProjectService/UnregisterProject", remote.RemoteAccessForbidden},
+		// AgentService
+		{"/cajex.agent.v1.AgentService/ListAgents", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/GetAgent", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/StartAgent", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/StopAgent", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/SendInput", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/ResizeAgent", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/StreamOutput", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/FreezeProjects", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.agent.v1.AgentService/ThawProjects", remote.RemoteAccessRequireDeviceToken},
+		// WorktreeService
+		{"/cajex.worktree.v1.WorktreeService/ListWorktrees", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.worktree.v1.WorktreeService/DiffWorktree", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.worktree.v1.WorktreeService/MergeWorktree", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.worktree.v1.WorktreeService/RemoveWorktree", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.worktree.v1.WorktreeService/CreateWorktree", remote.RemoteAccessForbidden},
+		// ChangeService
+		{"/cajex.change.v1.ChangeService/ListChanges", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.change.v1.ChangeService/GetFileChange", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.change.v1.ChangeService/GetUnchangedLines", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.change.v1.ChangeService/MarkViewed", remote.RemoteAccessRequireDeviceToken},
+		{"/cajex.change.v1.ChangeService/UnmarkViewed", remote.RemoteAccessRequireDeviceToken},
+		// DaemonService (explicitly part of mobile spec §5 with double-confirmation)
+		{"/cajex.daemon.v1.DaemonService/StopDaemon", remote.RemoteAccessRequireDeviceToken},
+		// Forbidden services (Shell, AgentProgram, Orchestrator, Message)
+		{"/cajex.shell.v1.ShellService/OpenShell", remote.RemoteAccessForbidden},
+		{"/cajex.shell.v1.ShellService/ListShells", remote.RemoteAccessForbidden},
+		{"/cajex.shell.v1.ShellService/SendShellInput", remote.RemoteAccessForbidden},
+		{"/cajex.agentprogram.v1.AgentProgramService/ListAgentPrograms", remote.RemoteAccessForbidden},
+		{"/cajex.orchestrator.v1.OrchestratorService/SpawnAgent", remote.RemoteAccessForbidden},
+		{"/cajex.orchestrator.v1.OrchestratorService/ListAgents", remote.RemoteAccessForbidden},
+		{"/cajex.orchestrator.v1.MessageService/ListMessages", remote.RemoteAccessForbidden},
+		{"/cajex.unknown.v1.FutureService/AnyMethod", remote.RemoteAccessForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.procedure, func(t *testing.T) {
+			assert.Equal(t, tt.want, policy.Decide(tt.procedure))
+		})
+	}
 }

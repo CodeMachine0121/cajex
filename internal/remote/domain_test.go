@@ -173,9 +173,16 @@ func TestPairedDeviceDomain_TokenLifecycleAndRevocation(t *testing.T) {
 
 func TestRemoteAccessPolicyDomain_Decide(t *testing.T) {
 	policy := NewRemoteAccessPolicyDomain(
-		[]string{"/cajex.health.v1.HealthService/Check", "/cajex.remote.v1.RemoteService/PairDevice"},
-		[]string{"/cajex.remote.v1.RemoteService/CreatePairingCode"},
-		[]string{"cajex.orchestrator.v1.OrchestratorService"},
+		[]string{
+			"/cajex.health.v1.HealthService/Check",
+			"/cajex.remote.v1.RemoteService/PairDevice",
+			"/cajex.remote.v1.RemoteService/RefreshDeviceToken",
+		},
+		[]string{
+			"/cajex.project.v1.ProjectService/ListProjects",
+			"/cajex.agent.v1.AgentService/StreamOutput",
+			"/cajex.remote.v1.RemoteService/GetRemoteStatus",
+		},
 	)
 
 	tests := []struct {
@@ -184,10 +191,20 @@ func TestRemoteAccessPolicyDomain_Decide(t *testing.T) {
 	}{
 		{"/cajex.health.v1.HealthService/Check", RemoteAccessPublic},
 		{"/cajex.remote.v1.RemoteService/PairDevice", RemoteAccessPublic},
-		{"/cajex.remote.v1.RemoteService/CreatePairingCode", RemoteAccessForbidden},
-		{"/cajex.orchestrator.v1.OrchestratorService/SpawnAgent", RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/RefreshDeviceToken", RemoteAccessPublic},
 		{"/cajex.project.v1.ProjectService/ListProjects", RemoteAccessRequireDeviceToken},
 		{"/cajex.agent.v1.AgentService/StreamOutput", RemoteAccessRequireDeviceToken},
+		{"/cajex.remote.v1.RemoteService/GetRemoteStatus", RemoteAccessRequireDeviceToken},
+		// Unlisted procedures fail closed by default.
+		{"/cajex.remote.v1.RemoteService/CreatePairingCode", RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/EnableRemote", RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/DisableRemote", RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/ListPairedDevices", RemoteAccessForbidden},
+		{"/cajex.remote.v1.RemoteService/RevokeAllPairedDevices", RemoteAccessForbidden},
+		{"/cajex.orchestrator.v1.OrchestratorService/SpawnAgent", RemoteAccessForbidden},
+		{"/cajex.shell.v1.ShellService/OpenShell", RemoteAccessForbidden},
+		{"/cajex.agentprogram.v1.AgentProgramService/ListAgentPrograms", RemoteAccessForbidden},
+		{"/cajex.future.v1.NewService/DoSomething", RemoteAccessForbidden},
 		{"/invalid", RemoteAccessForbidden},
 		{"/../cajex.health.v1.HealthService/Check", RemoteAccessForbidden},
 	}

@@ -62,9 +62,45 @@ func (r *PairedDeviceRepository) List(ctx context.Context, includeRevoked bool) 
 	return records, nil
 }
 
-// Update saves changes to an existing paired device record.
-func (r *PairedDeviceRepository) Update(ctx context.Context, record remote.PairedDevice) error {
-	return r.db.WithContext(ctx).Save(&record).Error
+// TouchLastSeen updates only last_seen_at_unix_milli for an active (non-revoked) device so concurrent revocations can never be undone.
+func (r *PairedDeviceRepository) TouchLastSeen(ctx context.Context, deviceID string, lastSeenAtUnixMilli int64) error {
+	return r.db.WithContext(ctx).
+		Model(&remote.PairedDevice{}).
+		Where("device_id = ? AND revoked = ?", deviceID, false).
+		Update("last_seen_at_unix_milli", lastSeenAtUnixMilli).Error
+}
+
+// RotateTokens performs an atomic compare-and-swap of access and refresh token digests for an active device.
+// Returns false if the device was revoked or its refresh token was already rotated concurrently.
+func (r *PairedDeviceRepository) RotateTokens(ctx context.Context, rotation remote.TokenRotationDto) (bool, error) {
+	if rotation.DeviceID == "" || rotation.ExpectedRefreshTokenHash == "" {
+		return false, nil
+	}
+	result := r.db.WithContext(ctx).
+		Model(&remote.PairedDevice{}).
+		Where("device_id = ? AND revoked = ? AND refresh_token_hash = ?", rotation.DeviceID, false, rotation.ExpectedRefreshTokenHash).
+		Updates(map[string]any{
+			"access_token_hash":           rotation.AccessTokenHash,
+			"access_token_expires_milli":  rotation.AccessTokenExpiresMilli,
+			"refresh_token_hash":          rotation.RefreshTokenHash,
+			"refresh_token_expires_milli": rotation.RefreshTokenExpiresMilli,
+			"last_seen_at_unix_milli":     rotation.LastSeenAtUnixMilli,
+		})
+	return result.RowsAffected == 1, result.Error
+}
+
+// Revoke atomically marks a single paired device revoked and wipes its token hashes.
+func (r *PairedDeviceRepository) Revoke(ctx context.Context, deviceID string, revokedAtUnixMilli int64) (bool, error) {
+	result := r.db.WithContext(ctx).
+		Model(&remote.PairedDevice{}).
+		Where("device_id = ? AND revoked = ?", deviceID, false).
+		Updates(map[string]any{
+			"revoked":               true,
+			"revoked_at_unix_milli": revokedAtUnixMilli,
+			"access_token_hash":     "",
+			"refresh_token_hash":    "",
+		})
+	return result.RowsAffected > 0, result.Error
 }
 
 // RevokeAll marks every active paired device as revoked and clears all stored token digests.

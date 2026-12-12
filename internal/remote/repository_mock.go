@@ -48,9 +48,19 @@ func (m *MockPairedDeviceRepository) List(ctx context.Context, includeRevoked bo
 	return args.Get(0).([]PairedDevice), args.Error(1)
 }
 
-func (m *MockPairedDeviceRepository) Update(ctx context.Context, record PairedDevice) error {
-	args := m.Called(ctx, record)
+func (m *MockPairedDeviceRepository) TouchLastSeen(ctx context.Context, deviceID string, lastSeenAtUnixMilli int64) error {
+	args := m.Called(ctx, deviceID, lastSeenAtUnixMilli)
 	return args.Error(0)
+}
+
+func (m *MockPairedDeviceRepository) RotateTokens(ctx context.Context, rotation TokenRotationDto) (bool, error) {
+	args := m.Called(ctx, rotation)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockPairedDeviceRepository) Revoke(ctx context.Context, deviceID string, revokedAtUnixMilli int64) (bool, error) {
+	args := m.Called(ctx, deviceID, revokedAtUnixMilli)
+	return args.Bool(0), args.Error(1)
 }
 
 func (m *MockPairedDeviceRepository) RevokeAll(ctx context.Context, revokedAtUnixMilli int64) (int64, error) {

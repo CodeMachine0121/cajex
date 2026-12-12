@@ -101,16 +101,27 @@ func TestRemote_DefaultOffPairingRotationAndRevocation(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 
-	// Scenario 7: Revoke all invalidates remaining active devices.
+	// Scenario 7: Pair two active devices and verify `revoke --all` reports 2 revoked devices and invalidates both.
+	code3Resp, err := remoteClient.CreatePairingCode(ctx, connect.NewRequest(&remotev1.CreatePairingCodeRequest{}))
+	require.NoError(t, err)
+	paired3, err := remoteClient.PairDevice(ctx, connect.NewRequest(&remotev1.PairDeviceRequest{
+		Code:           code3Resp.Msg.GetCode(),
+		DeviceName:     "Acceptance iPhone 3",
+		DevicePlatform: "ios",
+	}))
+	require.NoError(t, err)
+
 	revokeAllOut, err := exec.Command(BinaryPath, "remote", "revoke", "--all", "--home", d.Home).CombinedOutput()
 	require.NoError(t, err, string(revokeAllOut))
-	assert.Contains(t, string(revokeAllOut), "revoked 1 device(s)")
+	assert.Contains(t, string(revokeAllOut), "revoked 2 device(s)")
 
-	_, err = remoteClient.RefreshDeviceToken(ctx, connect.NewRequest(&remotev1.RefreshDeviceTokenRequest{
-		RefreshToken: paired2.Msg.GetRefreshToken(),
-	}))
-	require.Error(t, err)
-	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	for _, staleRefresh := range []string{paired2.Msg.GetRefreshToken(), paired3.Msg.GetRefreshToken()} {
+		_, err = remoteClient.RefreshDeviceToken(ctx, connect.NewRequest(&remotev1.RefreshDeviceTokenRequest{
+			RefreshToken: staleRefresh,
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	}
 
 	listed, err := remoteClient.ListPairedDevices(ctx, connect.NewRequest(&remotev1.ListPairedDevicesRequest{IncludeRevoked: false}))
 	require.NoError(t, err)
@@ -179,9 +190,28 @@ func TestRemote_RuntimeEnableDisablePreservesLocalUDS(t *testing.T) {
 }
 
 func TestRemote_InvalidTailscaleStartupFlagsRejected(t *testing.T) {
-	home := NewTempHome(t)
-	cmd := exec.Command(BinaryPath, "daemon", "start", "--home", home, "--tailscale", "invalid-switch")
-	out, err := cmd.CombinedOutput()
-	require.Error(t, err)
-	assert.Contains(t, string(out), "invalid tailscale switch")
+	tests := []struct {
+		name     string
+		flag     string
+		value    string
+		fragment string
+	}{
+		{name: "tailscale switch", flag: "--tailscale", value: "invalid-switch", fragment: "invalid tailscale switch"},
+		{name: "tailscale tls switch", flag: "--tailscale-tls", value: "sometimes", fragment: "invalid tailscale tls switch"},
+		{name: "tailscale hostname", flag: "--tailscale-hostname", value: "bad host", fragment: "invalid tailscale hostname"},
+		{name: "tailscale addr", flag: "--tailscale-addr", value: "not-a-hostport", fragment: "invalid tailscale listen address"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := NewTempHome(t)
+			cmd := exec.Command(BinaryPath, "daemon", "start", "--home", home, tt.flag, tt.value)
+			out, err := cmd.CombinedOutput()
+			require.Error(t, err)
+			var exitErr *exec.ExitError
+			require.ErrorAs(t, err, &exitErr)
+			assert.Equal(t, 2, exitErr.ExitCode())
+			assert.Contains(t, string(out), tt.fragment)
+		})
+	}
 }

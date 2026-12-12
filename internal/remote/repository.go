@@ -12,7 +12,9 @@ type IPairedDeviceRepository interface {
 	FindByAccessTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error)
 	FindByRefreshTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error)
 	List(ctx context.Context, includeRevoked bool) ([]PairedDevice, error)
-	Update(ctx context.Context, record PairedDevice) error
+	TouchLastSeen(ctx context.Context, deviceID string, lastSeenAtUnixMilli int64) error
+	RotateTokens(ctx context.Context, rotation TokenRotationDto) (bool, error)
+	Revoke(ctx context.Context, deviceID string, revokedAtUnixMilli int64) (bool, error)
 	RevokeAll(ctx context.Context, revokedAtUnixMilli int64) (int64, error)
 }
 

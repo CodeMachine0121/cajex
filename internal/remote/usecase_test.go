@@ -59,34 +59,38 @@ func TestRemoteUseCase_PairAuthenticateRefreshRevoke(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, saved.DeviceID, authed.DeviceID)
 
-	// Refresh rotates tokens.
+	// Refresh rotates tokens atomically via compare-and-swap.
 	current = now.Add(50 * time.Minute)
 	refreshHash := RawSecretVo{Value: session.RefreshToken}.SHA256Hex()
 	repo.On("FindByRefreshTokenHash", ctx, refreshHash).Return(&saved, nil).Once()
-	var rotated PairedDevice
-	repo.On("Update", ctx, mock.AnythingOfType("remote.PairedDevice")).Run(func(args mock.Arguments) {
-		rotated = args.Get(1).(PairedDevice)
-	}).Return(nil).Once()
+	var rotation TokenRotationDto
+	repo.On("RotateTokens", ctx, mock.AnythingOfType("remote.TokenRotationDto")).Run(func(args mock.Arguments) {
+		rotation = args.Get(1).(TokenRotationDto)
+	}).Return(true, nil).Once()
 
 	refreshed, err := useCase.RefreshDeviceToken(ctx, session.RefreshToken)
 	require.NoError(t, err)
 	assert.NotEqual(t, session.AccessToken, refreshed.AccessToken)
 	assert.NotEqual(t, session.RefreshToken, refreshed.RefreshToken)
-	assert.NotEqual(t, saved.AccessTokenHash, rotated.AccessTokenHash)
+	assert.Equal(t, refreshHash, rotation.ExpectedRefreshTokenHash)
+	assert.NotEqual(t, saved.AccessTokenHash, rotation.AccessTokenHash)
 
-	// Revoke wipes hashes and marks revoked.
-	repo.On("FindByID", ctx, saved.DeviceID).Return(&rotated, nil).Once()
-	var revokedRecord PairedDevice
-	repo.On("Update", ctx, mock.AnythingOfType("remote.PairedDevice")).Run(func(args mock.Arguments) {
-		revokedRecord = args.Get(1).(PairedDevice)
-	}).Return(nil).Once()
+	// Concurrent refresh losing compare-and-swap fails with ErrDeviceTokenInvalid.
+	repo.On("FindByRefreshTokenHash", ctx, refreshHash).Return(&saved, nil).Once()
+	repo.On("RotateTokens", ctx, mock.AnythingOfType("remote.TokenRotationDto")).Return(false, nil).Once()
+	_, err = useCase.RefreshDeviceToken(ctx, session.RefreshToken)
+	assert.ErrorIs(t, err, ErrDeviceTokenInvalid)
+
+	// Revoke atomically marks revoked and wipes hashes.
+	rotatedRecord := saved
+	rotatedRecord.AccessTokenHash = rotation.AccessTokenHash
+	rotatedRecord.RefreshTokenHash = rotation.RefreshTokenHash
+	repo.On("FindByID", ctx, saved.DeviceID).Return(&rotatedRecord, nil).Once()
+	repo.On("Revoke", ctx, saved.DeviceID, current.UnixMilli()).Return(true, nil).Once()
 
 	revokedDto, err := useCase.RevokePairedDevice(ctx, saved.DeviceID)
 	require.NoError(t, err)
 	assert.True(t, revokedDto.Revoked)
-	assert.True(t, revokedRecord.Revoked)
-	assert.Empty(t, revokedRecord.AccessTokenHash)
-	assert.Empty(t, revokedRecord.RefreshTokenHash)
 
 	repo.AssertExpectations(t)
 }
