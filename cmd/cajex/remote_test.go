@@ -198,10 +198,11 @@ func (a pipeAddr) Network() string { return "pipe" }
 func (a pipeAddr) String() string  { return string(a) }
 
 type pipeListener struct {
-	addr   pipeAddr
-	conns  chan net.Conn
-	closed chan struct{}
-	once   sync.Once
+	addr     pipeAddr
+	conns    chan net.Conn
+	closed   chan struct{}
+	mu       sync.Mutex
+	isClosed bool
 }
 
 func newPipeListener(addr string) *pipeListener {
@@ -214,6 +215,11 @@ func newPipeListener(addr string) *pipeListener {
 
 func (l *pipeListener) Accept() (net.Conn, error) {
 	select {
+	case <-l.closed:
+		return nil, net.ErrClosed
+	default:
+	}
+	select {
 	case conn := <-l.conns:
 		return conn, nil
 	case <-l.closed:
@@ -222,22 +228,39 @@ func (l *pipeListener) Accept() (net.Conn, error) {
 }
 
 func (l *pipeListener) Close() error {
-	l.once.Do(func() { close(l.closed) })
-	return nil
+	l.mu.Lock()
+	if l.isClosed {
+		l.mu.Unlock()
+		return nil
+	}
+	l.isClosed = true
+	close(l.closed)
+	for {
+		select {
+		case conn := <-l.conns:
+			_ = conn.Close()
+		default:
+			l.mu.Unlock()
+			return nil
+		}
+	}
 }
 
 func (l *pipeListener) Addr() net.Addr { return l.addr }
 
 func (l *pipeListener) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
+	l.mu.Lock()
+	if l.isClosed {
+		l.mu.Unlock()
+		return nil, net.ErrClosed
+	}
 	serverConn, clientConn := net.Pipe()
 	select {
 	case l.conns <- serverConn:
+		l.mu.Unlock()
 		return clientConn, nil
-	case <-l.closed:
-		_ = serverConn.Close()
-		_ = clientConn.Close()
-		return nil, net.ErrClosed
 	case <-ctx.Done():
+		l.mu.Unlock()
 		_ = serverConn.Close()
 		_ = clientConn.Close()
 		return nil, ctx.Err()
