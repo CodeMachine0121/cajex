@@ -3,14 +3,15 @@
 What has shipped, what was decided along the way, and what is scheduled next. Plan of record: [mvp-plan.md](mvp-plan.md);
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
-**Status (2026-12-11):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
-**v1.0.1 released (2026-12-11).**
+**Status (2026-12-12):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
+**v1.1.0 released (2026-12-12).**
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on macOS and Linux.
 
 ## Releases
 
 | Version | Date | Commit | Notes |
 |---|---|---|---|
+| [v1.1.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.1.0) | 2026-12-12 | `fcff833` (after #38) | Minor release: embedded Tailscale (`tsnet`) remote listener with strict default-deny allow-list, 6-digit one-time pairing codes, hashed rotating device tokens, dynamic TUI Remote Settings pop-up (`R` / Command Palette) with live toggle, paired-device revocation, mouse drag-selection (`c` to copy URL), and scannable pairing QR code |
 | [v1.0.1](https://github.com/CodeMachine0121/cajex/releases/tag/v1.0.1) | 2026-12-11 | `f08ac6d` (after #36) | Patch release: IME cursor positioning for terminals that hide their hardware cursor (Junie) while keeping DECTCEM hidden, and preserving the Program Picker's preferred permission level (`auto`) when moving past OpenCode/Junie to Antigravity |
 | [v1.0.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.0.0) | 2026-12-11 | `eca4c4b` (after #34) | First release: five Agent Programs, projects and worktrees, agent teams, TUI, guardrails and kill switch, background daemon. `go install github.com/CodeMachine0121/cajex/cmd/cajex@v1.0.0` checked from a clean GOPATH; `cajex version` prints `cajex v1.0.0`. Breaking for pre-release builds: the `--spawn-*` and `--claude-folder-trust` flags are replaced (see [agent-programs.md](agent-programs.md)) |
 
@@ -68,6 +69,8 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | `cajex agent list` takes a project id or name and refuses an unknown project as "project not found"; the README rewritten for users, details moved into `docs/` | [#33](https://github.com/CodeMachine0121/cajex/pull/33) |
 | `cajex version` reports the module version of a `go install …@<version>` binary (v1.0.0), a pseudo-version for a build from a clone, `dev` without build information; a version stamped with `-ldflags "-X main.version=…"` still wins. Proto comments brought in line with #31–#33 | [#34](https://github.com/CodeMachine0121/cajex/pull/34) |
 | TUI fixes: IME cursor positioning for hidden-cursor terminals (Junie) without double cursor; Program Picker keeps preferred permission level (`auto`) across programs without `auto` | [#36](https://github.com/CodeMachine0121/cajex/pull/36) |
+| Tailscale remote access MVP: embedded `tsnet` remote listener with owner-only state directory and strict default-deny RPC allow-list, one-time 6-digit pairing codes (`NNN-NNN`), SHA-256 hashed rotating device tokens, `cajex remote` CLI sub-commands, and dynamic TUI Remote Settings pop-up (`R` / Command Palette) for live toggle, pairing countdown, and paired-device revocation (`.sdd/2026-12-12-tailscale-remote-mvp/`) | [#37](https://github.com/CodeMachine0121/cajex/pull/37) |
+| Remote Settings TUI UX: mouse drag-selection with OSC 52 clipboard copy, `c` shortcut to copy active Endpoint / Login URL, and compact high-contrast Unicode half-block QR code (`cajex://pair?...`) with short-viewport fallback | [#38](https://github.com/CodeMachine0121/cajex/pull/38) |
 
 ## Try it
 
