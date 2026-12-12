@@ -17,6 +17,7 @@ var (
 	hintsRemoteSettings  = []page.KeyHintVo{
 		{Key: "space/enter", Label: "toggle"},
 		{Key: "g/r", Label: "code"},
+		{Key: "c", Label: "copy url"},
 		{Key: "↑↓/jk", Label: "select"},
 		{Key: "d/x", Label: "revoke"},
 		{Key: "D", Label: "revoke all"},

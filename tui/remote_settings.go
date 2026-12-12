@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"time"
 
@@ -66,6 +67,38 @@ func (r *RemoteSettingsDomain) PairingCode() (window.PairingCodeDto, bool) {
 		return window.PairingCodeDto{}, false
 	}
 	return *r.pairingCode, true
+}
+
+// PairingURI is what the QR code carries: the pairing URI the iOS app scans, with the live endpoint (the code may have
+// been minted before the Tailscale login finished) and the current pairing code. Without a code it is the endpoint
+// alone; empty while there is no endpoint.
+func (r *RemoteSettingsDomain) PairingURI() string {
+	endpoint := r.status.DisplayEndpoint()
+	if !r.status.Enabled || endpoint == "" {
+		return ""
+	}
+	if r.pairingCode == nil || r.pairingCode.DisplayCode() == "" {
+		return endpoint
+	}
+	query := url.Values{}
+	query.Set("code", r.pairingCode.DisplayCode())
+	query.Set("endpoint", endpoint)
+	return "cajex://pair?" + query.Encode()
+}
+
+// ActiveURL is the address the Developer needs to copy: the Endpoint when ready, else the Login URL while awaiting the
+// Tailscale login; false when remote access is off or has neither.
+func (r *RemoteSettingsDomain) ActiveURL() (label, address string, ok bool) {
+	if !r.status.Enabled {
+		return "", "", false
+	}
+	if endpoint := r.status.DisplayEndpoint(); endpoint != "" {
+		return "endpoint", endpoint, true
+	}
+	if authURL := r.status.DisplayAuthURL(); authURL != "" {
+		return "login URL", authURL, true
+	}
+	return "", "", false
 }
 
 // SelectedDevice returns the currently highlighted paired device, or false when none exist.

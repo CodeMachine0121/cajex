@@ -33,6 +33,7 @@ type (
 )
 
 func (m *Model) openRemoteSettings() tea.Cmd {
+	m.remoteSelection = nil
 	if m.overlay == overlayRemoteSettings {
 		m.overlay = overlayNone
 		return nil
@@ -50,6 +51,11 @@ func (m *Model) handleRemoteSettingsKey(key string) tea.Cmd {
 	switch key {
 	case "esc", "R":
 		m.overlay = overlayNone
+		m.remoteSelection = nil
+	case "c":
+		if label, address, ok := m.remoteSettings.ActiveURL(); ok {
+			return tea.Batch(tea.SetClipboard(address), m.setStatus("copied "+label, page.LevelSuccess))
+		}
 	case "up", "k":
 		m.remoteSettings.Move(-1)
 	case "down", "j":

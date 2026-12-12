@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/screen"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
@@ -71,6 +72,8 @@ type Model struct {
 	formAction     string
 	programPicker  *ProgramPickerDomain
 	remoteSettings *RemoteSettingsDomain
+	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
+	remoteSelection *screen.TextSelectionDomain
 	// startProgram and startLevel are the picker's choice the Start agent form starts.
 	startProgram window.AgentProgramDto
 	startLevel   string
@@ -284,6 +287,7 @@ func (m *Model) switchPage(index int, target page.TargetVo) tea.Cmd {
 		return nil
 	}
 	m.overlay = overlayNone
+	m.remoteSelection = nil
 	hide := m.page().Hide()
 	m.current = index
 	return tea.Batch(hide, m.page().Show(target))

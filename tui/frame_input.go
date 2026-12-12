@@ -54,6 +54,9 @@ func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
 	if m.focus() == FocusAway {
 		return nil
 	}
+	if click.Y >= topBarHeight && m.overlay == overlayRemoteSettings {
+		return m.pressRemoteSettings(click)
+	}
 	if click.Y >= topBarHeight {
 		page, points := m.page().(IMousePointer)
 		if !points || m.overlay != overlayNone || click.Y >= topBarHeight+max(m.height-chromeHeight, 1) {
@@ -79,6 +82,10 @@ func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
 // handleMotion hands a drag to the page wherever the pointer is, in the page's own cells: past the page's edges a
 // selection keeps scrolling.
 func (m *Model) handleMotion(motion tea.MouseMotionMsg) tea.Cmd {
+	if m.overlay == overlayRemoteSettings {
+		m.dragRemoteSettings(motion)
+		return nil
+	}
 	page, points := m.page().(IMousePointer)
 	if !points {
 		return nil
@@ -89,6 +96,9 @@ func (m *Model) handleMotion(motion tea.MouseMotionMsg) tea.Cmd {
 
 // handleRelease hands a released button to the page, wherever the pointer is, so a drag always ends.
 func (m *Model) handleRelease(release tea.MouseReleaseMsg) tea.Cmd {
+	if m.overlay == overlayRemoteSettings {
+		return m.releaseRemoteSettings()
+	}
 	page, points := m.page().(IMousePointer)
 	if !points {
 		return nil

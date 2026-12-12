@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -188,7 +189,12 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 	case overlayMessages:
 		return canvas.PlaceOver(page, m.renderMessages(width, height), width, height, canvas.Inset)
 	case overlayRemoteSettings:
-		return canvas.PlaceOver(page, m.renderRemoteSettings(width), width, height, canvas.Centred)
+		pane := m.renderRemoteSettings(width, height)
+		x, y := canvas.PlacementOf(pane, width, height, canvas.Centred)
+		if m.remoteSelection != nil {
+			pane = paintPaneSelection(pane, m.remoteSelection)
+		}
+		return canvas.PlaceAt(page, pane, x, y)
 	}
 	return page
 }
@@ -307,7 +313,9 @@ func (m *Model) renderMessages(width, height int) []string {
 	return canvas.Pane(title, lines[max(len(lines)-(boxHeight-2), 0):], boxWidth, boxHeight, true)
 }
 
-func (m *Model) renderRemoteSettings(width int) []string {
+// renderRemoteSettings draws the pop-up over a page of the given height; the QR code of the pairing URI is part of it
+// only when the whole pop-up still fits that height.
+func (m *Model) renderRemoteSettings(width, height int) []string {
 	boxWidth := min(remoteOverlayWidth, max(width-2, 24))
 	inner := max(boxWidth-2, 1)
 	rs := m.remoteSettings
@@ -336,6 +344,7 @@ func (m *Model) renderRemoteSettings(width int) []string {
 		"",
 	}
 
+	qrAt := -1
 	if status.Enabled {
 		endpoint := status.DisplayEndpoint()
 		authURL := status.DisplayAuthURL()
@@ -358,6 +367,9 @@ func (m *Model) renderRemoteSettings(width int) []string {
 				canvas.StyleMuted.Render("("+countdown+")"))
 		} else {
 			lines = append(lines, " "+canvas.StyleSecondary.Render("Pair Code ")+canvas.StyleMuted.Render("generating…"))
+		}
+		if endpoint != "" {
+			qrAt = len(lines)
 		}
 	} else {
 		lines = append(lines, " "+canvas.StyleMuted.Render("Press Space or Enter to turn Tailscale remote access ON."))
@@ -388,5 +400,8 @@ func (m *Model) renderRemoteSettings(width int) []string {
 	}
 
 	lines = append(lines, "", " "+renderHints(hintsRemoteSettings, false))
+	if qrAt >= 0 {
+		lines = slices.Insert(lines, qrAt, m.renderPairingQR(rs.PairingURI(), len(lines), inner, height)...)
+	}
 	return canvas.Pane("Remote Access (Tailscale)", lines, boxWidth, len(lines)+2, true)
 }

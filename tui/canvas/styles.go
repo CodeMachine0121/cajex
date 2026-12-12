@@ -51,4 +51,6 @@ var (
 	StyleBorder    = lipgloss.NewStyle().Foreground(ColourBorder)
 	// styleSelection marks the text the Developer selects with the mouse, as a terminal does.
 	StyleSelection = lipgloss.NewStyle().Reverse(true)
+	// StyleQRCode is black on white whatever the terminal theme, so a camera reads the code on dark and light terminals.
+	StyleQRCode = lipgloss.NewStyle().Foreground(lipgloss.Color("#000000")).Background(lipgloss.Color("#ffffff"))
 )

@@ -22,15 +22,20 @@ const (
 // placeOver draws block over the page lines, centred or inset by 2 columns and 1 row; what is left and right of the
 // block stays visible.
 func PlaceOver(page, block []string, width, height int, how PlacementVo) []string {
+	x, y := PlacementOf(block, width, height, how)
+	return PlaceAt(page, block, x, y)
+}
+
+// PlacementOf is the column and row of the top left corner of block when PlaceOver draws it over a width x height page.
+func PlacementOf(block []string, width, height int, how PlacementVo) (int, int) {
 	blockWidth := 0
 	for _, line := range block {
 		blockWidth = max(blockWidth, ansi.StringWidth(line))
 	}
-	x, y := max((width-blockWidth)/2, 0), max((height-len(block))/3, 0)
 	if how == Inset {
-		x, y = 2, 1
+		return 2, 1
 	}
-	return PlaceAt(page, block, x, y)
+	return max((width-blockWidth)/2, 0), max((height-len(block))/3, 0)
 }
 
 // placeAt draws block over the page lines with its top left corner at column x and row y.
