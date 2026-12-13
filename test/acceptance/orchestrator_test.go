@@ -298,7 +298,7 @@ func TestOrchestrator_US01_AgentToken(t *testing.T) {
 		out := NewTempHome(t)
 		script := `printf '%s' "$CAJEX_HOME" > ` + out + `/home; printf '%s' "$CAJEX_AGENT_TOKEN" > ` + out + `/token; sleep 300`
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", "-c", script},
+			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", scriptFile(script)},
 		}))
 		require.NoError(t, err)
 
@@ -816,7 +816,7 @@ func TestOrchestrator_US07_ClaudeCodeWiring(t *testing.T) {
 		out := NewTempHome(t)
 		script := `printf '%s\n' "$@" > ` + out + `/args; printf '%s' "$CAJEX_AGENT_TOKEN" > ` + out + `/token; sleep 300`
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", "-c", script, "sh"},
+			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", scriptFile(script)},
 		}))
 		require.NoError(t, err)
 

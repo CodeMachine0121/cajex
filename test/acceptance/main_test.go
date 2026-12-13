@@ -10,6 +10,9 @@ import (
 	"testing"
 )
 
+// ScriptDir holds the shell scripts agents of the suite run as "sh <file>"; it is removed with the built binary.
+var ScriptDir string
+
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
 }
@@ -23,6 +26,11 @@ func run(m *testing.M) int {
 	defer func() { _ = os.RemoveAll(dir) }()
 
 	BinaryPath = filepath.Join(dir, "cajex")
+	ScriptDir = filepath.Join(dir, "scripts")
+	if err := os.MkdirAll(ScriptDir, 0o700); err != nil {
+		fmt.Fprintln(os.Stderr, "make script dir:", err)
+		return 1
+	}
 	build := exec.Command("go", "build", "-o", BinaryPath, "./cmd/cajex")
 	build.Dir = "../.."
 	if out, err := build.CombinedOutput(); err != nil {

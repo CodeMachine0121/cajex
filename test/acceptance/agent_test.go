@@ -106,8 +106,22 @@ func shRequest(dir, project, script string) *agentv1.StartAgentRequest {
 		ProjectId:        project,
 		WorkingDirectory: dir,
 		Command:          "claude",
-		Args:             []string{"sh", "-c", script},
+		Args:             []string{"sh", scriptFile(script)},
 	}
+}
+
+// scriptFile writes the shell script to a file of its own and returns its place, so an agent runs it as "sh <file>":
+// Cajex strips "-c" (Claude Code's --continue) from a Claude Code agent's options, so "sh -c <script>" cannot be used.
+func scriptFile(script string) string {
+	file, err := os.CreateTemp(ScriptDir, "script-*.sh")
+	if err != nil {
+		panic("write an agent's script: " + err.Error())
+	}
+	defer func() { _ = file.Close() }()
+	if _, err := file.WriteString(script + "\n"); err != nil {
+		panic("write an agent's script: " + err.Error())
+	}
+	return file.Name()
 }
 
 func (r *agentRig) get(t *testing.T, id string) *agentv1.Agent {

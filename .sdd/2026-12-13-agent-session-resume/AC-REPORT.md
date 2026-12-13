@@ -1,13 +1,13 @@
 # AC Report — Agent Session Resume and Delete Project
 
-**Result: PASS — 29 / 29 scenarios pass** (implementation HEAD `acbef56`, after fix round 1, 2026-12-13, macOS).
+**Result: PASS — 29 / 29 scenarios pass** (implementation HEAD `f963624`, after fix round 2, 2026-12-13, macOS).
 
-History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29 pass, whole suite `ok` (389 s).
+History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29 pass, whole suite `ok` (389 s); round 2 at `f963624` — 29 / 29 pass, whole suite `ok` (389 s).
 
 - Suite: `test/acceptance/session_resume_test.go` (build tag `acceptance`), one subtest per Gherkin scenario of
   `PRD.md` US-01 … US-04, written from the spec only (black-box).
 - Commands: `go test -tags acceptance -run TestSessionResume -v ./test/acceptance/` (26 s) and the whole suite
-  `go test -tags acceptance ./test/acceptance/...` → `ok` (389 s at `acbef56`), so no other acceptance test regressed.
+  `go test -tags acceptance ./test/acceptance/...` → `ok` (389 s at `f963624`), so no other acceptance test regressed.
 - Entry points driven: Connect-RPC (`AgentService.ResumeProject`, `ListAgents`, `GetAgent`, `StopAgent`,
   `FreezeProjects`, `ProjectService.UnregisterProject`, orchestrator and shell services), CLI (`cajex project resume`,
   `cajex project remove`), Terminal UI (`tui.New` with a terminal emulator: resume offer, switcher `ctrl+r` / `ctrl+d`).
@@ -56,6 +56,10 @@ History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29
 - `test/acceptance/project_test.go`: "An open Project cannot be removed" became "An open Project with no active agent is
   closed and removed" (PRD US-04); the CLI refusal example now removes an unknown Project ("project not found") instead
   of an open one.
+
+- Round 2 (review Nit R2-1): the Claude Code proxy now strips `-c` from an agent's options, so stand-ins that ran a
+  script as `sh -c <script>` (`shRequest` in `agent_test.go`, two sites in `orchestrator_test.go`) now write the script
+  to a file under the suite's script folder (`ScriptDir`, made by `TestMain`) and run `sh <file>`.
 
 ## Notes
 
