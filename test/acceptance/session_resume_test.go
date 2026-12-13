@@ -898,12 +898,9 @@ func TestSessionResume_US03_WaitingAgentsSurviveARestart(t *testing.T) {
 
 // ---- US-05 -------------------------------------------------------------------------------------
 
-// sessionDiscoveryWait is how long the tests give the Daemon to find a conversation Antigravity recorded: Cajex looks
-// every 2 s (ARCH §3.8) and the outcome cannot be observed before a restart, so the test waits a few rounds.
-const sessionDiscoveryWait = 5 * time.Second
-
 // antigravityConversation is one row of Antigravity's own conversation store, as the test (acting as Antigravity)
-// writes it: only the two columns Cajex reads.
+// writes it. Cajex no longer reads this store (.sdd/2026-12-13-hook-reported-sessions): session_report_test.go writes
+// it to check a conversation found there is not used.
 type antigravityConversation struct {
 	ConversationID string `gorm:"column:conversation_id"`
 	WorkspaceURIs  string `gorm:"column:workspace_uris"`
@@ -948,7 +945,9 @@ func requireNoTask(t *testing.T, launch launchRecord, taskOption, task string) {
 	assert.NotContains(t, strings.Join(launch.Arguments, "\n"), task, "the first task is not given again")
 }
 
-func TestSessionResume_US05_OpenCodeAndAntigravityAreResumable(t *testing.T) {
+// The Antigravity and Codex scenarios of this story are superseded by .sdd/2026-12-13-hook-reported-sessions/PRD.md
+// (US-02, US-03); they live in session_report_test.go.
+func TestSessionResume_US05_OpenCodeIsResumable(t *testing.T) {
 	t.Run("An OpenCode agent continues its conversation", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
@@ -967,121 +966,6 @@ func TestSessionResume_US05_OpenCodeAndAntigravityAreResumable(t *testing.T) {
 		again := r.waitLaunch(t, team.GetWorkingDirectory(), 2)
 		assert.Equal(t, session, optionValue(t, again, "--session"), "OpenCode continues the same conversation")
 		requireNoTask(t, again, "--prompt", "build-the-cart")
-	})
-
-	t.Run("An Antigravity agent whose conversation was found continues it", func(t *testing.T) {
-		r := newResumeRig(t)
-		r.project(t, "shop")
-		r.recordAntigravityConversation(t, "conversation-elsewhere", NewTempHome(t))
-		lead := r.lead(t, "shop")
-		team := r.spawnOnProgram(t, lead, "ag", "build-the-cart", "antigravity")
-		r.waitLaunch(t, team.GetWorkingDirectory(), 1)
-		r.recordAntigravityConversation(t, "conversation-of-ag", team.GetWorkingDirectory())
-		time.Sleep(sessionDiscoveryWait)
-		r.stopAndStart(t)
-		require.True(t, r.mustListed(t, team.GetAgentId()).GetResumable(), "ag is resumable once its conversation was found")
-		r.open(t, "shop")
-
-		result := r.resumeProject(t, "shop")
-
-		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED, outcomeOf(t, result, team.GetAgentId()).GetOutcome())
-		r.waitStatus(t, team.GetAgentId(), agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-		again := r.waitLaunch(t, team.GetWorkingDirectory(), 2)
-		assert.Equal(t, "conversation-of-ag", optionValue(t, again, "--conversation"), "Antigravity continues that conversation")
-		requireNoTask(t, again, "-i=", "build-the-cart")
-	})
-
-	t.Run("An Antigravity agent whose conversation was not found cannot be resumed", func(t *testing.T) {
-		r := newResumeRig(t)
-		r.project(t, "shop")
-		r.recordAntigravityConversation(t, "conversation-elsewhere", NewTempHome(t))
-		ag := r.root(t, "shop", "ag", NewTempHome(t), "antigravity")
-		time.Sleep(sessionDiscoveryWait)
-
-		r.stopAndStart(t)
-
-		listed := r.mustListed(t, ag.ID)
-		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, listed.GetStatus())
-		assert.False(t, listed.GetResumable())
-		r.open(t, "shop")
-		entry := outcomeOf(t, r.resumeProject(t, "shop"), ag.ID)
-		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, entry.GetOutcome())
-		assert.False(t, r.launched(ag.Directory, 2), "ag's program is not started again")
-	})
-
-	t.Run("Two Antigravity agents whose conversations cannot be told apart cannot be resumed", func(t *testing.T) {
-		r := newResumeRig(t)
-		r.project(t, "shop")
-		folder := NewTempHome(t)
-		ag1 := r.root(t, "shop", "ag1", folder, "antigravity")
-		res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: r.ids["shop"], Name: "ag2", WorkingDirectory: folder, Command: "antigravity",
-		}))
-		require.NoError(t, err)
-		ag2 := res.Msg.GetAgent().GetAgentId()
-		r.waitLaunch(t, folder, 2)
-		r.recordAntigravityConversation(t, "conversation-one", folder)
-		r.recordAntigravityConversation(t, "conversation-two", folder)
-		time.Sleep(sessionDiscoveryWait)
-
-		r.stopAndStart(t)
-
-		assert.False(t, r.mustListed(t, ag1.ID).GetResumable(), "ag1 is not resumable")
-		assert.False(t, r.mustListed(t, ag2).GetResumable(), "ag2 is not resumable")
-	})
-
-	t.Run("Two Antigravity agents in one folder are never handed each other's conversation", func(t *testing.T) {
-		r := newResumeRig(t)
-		r.project(t, "shop")
-		folder := NewTempHome(t)
-		tester := r.root(t, "shop", "tester", folder, "antigravity")
-		res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
-			ProjectId: r.ids["shop"], Name: "coder", WorkingDirectory: folder, Command: "antigravity",
-		}))
-		require.NoError(t, err)
-		coder := res.Msg.GetAgent().GetAgentId()
-		r.waitLaunch(t, folder, 2)
-		r.waitStatus(t, tester.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-		r.waitStatus(t, coder, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-		r.recordAntigravityConversation(t, "the-only-conversation", folder)
-		time.Sleep(sessionDiscoveryWait)
-
-		r.stopAndStart(t)
-
-		assert.False(t, r.mustListed(t, tester.ID).GetResumable(), "tester is not resumable")
-		assert.False(t, r.mustListed(t, coder).GetResumable(), "coder is not resumable")
-	})
-
-	t.Run("An Antigravity agent whose conversation list could not be read at the start cannot be resumed", func(t *testing.T) {
-		r := newResumeRig(t)
-		r.project(t, "shop")
-		store := filepath.Join(r.userHome, ".gemini", "antigravity-cli", "conversation_summaries.db")
-		require.NoError(t, os.MkdirAll(filepath.Dir(store), 0o700))
-		require.NoError(t, os.WriteFile(store, []byte("this is not a database, just some text that SQLite cannot read\n"), 0o600))
-		ag := r.root(t, "shop", "ag", NewTempHome(t), "antigravity")
-		r.waitStatus(t, ag.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-		require.NoError(t, os.Remove(store))
-		r.recordAntigravityConversation(t, "conversation-of-ag", ag.Directory)
-		time.Sleep(sessionDiscoveryWait)
-
-		r.stopAndStart(t)
-
-		listed := r.mustListed(t, ag.ID)
-		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, listed.GetStatus())
-		assert.False(t, listed.GetResumable())
-	})
-
-	t.Run("A Codex agent cannot be resumed", func(t *testing.T) {
-		r := newResumeRig(t)
-		r.project(t, "shop")
-		cx := r.root(t, "shop", "cx", NewTempHome(t), "codex")
-		r.waitStatus(t, cx.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
-
-		r.stopAndStart(t)
-
-		listed := r.mustListed(t, cx.ID)
-		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, listed.GetStatus())
-		assert.False(t, listed.GetResumable())
 	})
 }
 
