@@ -18,8 +18,8 @@
     by the Developer into the same conversation, as the same agent in the same place of its team.
   - Agents that were waiting in the Spawn Queue wait again and start once their Project is open.
   - The Developer deletes a Project from the Terminal UI with a typed-name confirmation; nothing of its agents is left.
-- **Out of Scope:** automatic resume on Daemon start; keeping Scrollback across a restart; resuming agents of Codex,
-  OpenCode, Junie and Antigravity; resuming an agent the Developer stopped or one that ended on its own; deleting a
+- **Out of Scope:** automatic resume on Daemon start; keeping Scrollback across a restart; resuming agents of Codex
+  and Junie; resuming an agent the Developer stopped or one that ended on its own; deleting a
   Project's folder or worktrees.
 
 ---
@@ -35,7 +35,8 @@
 
 ## 3. User Stories & Acceptance Criteria
 
-Background for every scenario: Claude Code is a Resumable Agent Program; Junie is not.
+Background for every scenario: Claude Code, OpenCode and Antigravity are Resumable Agent Programs; Junie and Codex are
+not (owner decision change 2, 2026-12-13).
 
 ### US-01 — Formerly active agents are resumable after a restart [P0]
 **As the** Developer, **I want** the agents that were active when the Daemon went away to be shown as resumable,
@@ -238,13 +239,57 @@ Scenario: Cancelling changes nothing
   Then "shop" is still listed, unchanged
 ```
 
+### US-05 — OpenCode and Antigravity agents are resumable [P0]
+**As the** Developer, **I want** agents running OpenCode or Antigravity to come back like Claude Code agents, **so
+that** a mixed team survives a restart.
+
+```gherkin
+Scenario: An OpenCode agent continues its conversation
+  Given agent "oc" of Project "shop" runs OpenCode and is running
+  When the Daemon is stopped and started again
+  And the Developer resumes Project "shop"
+  Then "oc" is running
+  And OpenCode is told to continue the same conversation "oc" started with
+  And its first task is not given to it again
+
+Scenario: An Antigravity agent whose conversation was found continues it
+  Given agent "ag" of Project "shop" runs Antigravity and is running
+  And Antigravity recorded a new conversation for the folder of "ag" after "ag" started
+  When the Daemon is stopped and started again
+  And the Developer resumes Project "shop"
+  Then "ag" is running
+  And Antigravity is told to continue that conversation
+  And its first task is not given to it again
+
+Scenario: An Antigravity agent whose conversation was not found cannot be resumed
+  Given agent "ag" of Project "shop" runs Antigravity and is running
+  And Antigravity recorded no new conversation for the folder of "ag"
+  When the Daemon is stopped and started again
+  Then "ag" is listed as exited and not resumable
+  And resuming Project "shop" reports "ag" as not resumable
+
+Scenario: Two Antigravity agents whose conversations cannot be told apart cannot be resumed
+  Given agents "ag1" and "ag2" of Project "shop" run Antigravity in the same folder
+  And Antigravity recorded two new conversations for that folder while both were starting
+  When the Daemon is stopped and started again
+  Then neither "ag1" nor "ag2" is resumable
+
+Scenario: A Codex agent cannot be resumed
+  Given agent "cx" of Project "shop" runs Codex and is running
+  When the Daemon is stopped and started again
+  Then "cx" is listed as exited and not resumable
+```
+
 ---
 
 ## 4. Business Flow & Logic
 
 - **Core Business Rules:**
   - **Program Session:** when an agent of a Resumable Agent Program starts, Cajex fixes which conversation of that
-    program it has and records it with the agent for its whole life. A resume always continues that conversation.
+    program it has (Claude Code, OpenCode) or finds it out shortly after the start (Antigravity, which chooses its own)
+    and records it with the agent for its whole life. An Antigravity conversation is found only when exactly one new
+    conversation for the agent's folder appears after the start and no other agent claimed it; otherwise the agent has
+    no Program Session and cannot be resumed. A resume always continues that conversation.
   - **Resumable Agent:** an exited agent whose Exit Reason is *interrupted by the restart* or *ended by the Daemon
     stop*, whose Agent Program is Resumable and which has a recorded Program Session. Nothing else is resumable.
   - **Daemon stop:** agents the Daemon stops because it is stopping end with Exit Reason *ended by the Daemon stop*
@@ -306,8 +351,10 @@ Scenario: Cancelling changes nothing
 
 ## 7. Dependencies & Risks
 
-- **External Dependencies:** Claude Code's ability to start with a chosen conversation identifier and to resume it
-  (checked on 2026-12-13).
+- **External Dependencies:** Claude Code and OpenCode starting on a conversation identifier Cajex chooses and resuming
+  it; Antigravity's own list of conversations with their folders, and resuming one by identifier (all checked on
+  2026-12-13; Antigravity's list is its private store and may change between its versions — then its agents are
+  simply "cannot be resumed").
 - **Known Risks:** a conversation Claude Code no longer has (deleted by the Developer) makes the resumed program start
   with an error inside its own screen; Cajex cannot detect this beforehand. Accepted.
 

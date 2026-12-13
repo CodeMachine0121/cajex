@@ -60,6 +60,15 @@ Each example lists **only** the data that affects the behavior — nothing more.
 | 10 (boundary) | the Terminal UI offers the resume | the Developer declines | the agents stay resumable |
 | 11 (boundary) | "lead" was resumed, then the Daemon is stopped again | the Daemon starts again | "lead" is resumable again, to the same conversation |
 
+### Rule: OpenCode and Antigravity agents are resumable too (owner decision change 2)
+| # | Given (only relevant data) | When | Then |
+|---|---|---|---|
+| 1 (happy)     | "oc" on OpenCode was running | the Daemon restarts and the Developer resumes the Project | "oc" continues the same OpenCode conversation |
+| 2 (happy)     | "ag" on Antigravity was running and its conversation was found after it started | the Daemon restarts and the Developer resumes the Project | "ag" continues the same Antigravity conversation |
+| 3 (exception) | "ag" on Antigravity was running but its conversation could not be found | the Daemon restarts | "ag" is interrupted and says it cannot be resumed |
+| 4 (boundary)  | two Antigravity agents started in the same folder at the same moment, so their conversations cannot be told apart | the Daemon restarts | both say they cannot be resumed |
+| 5 (exception) | "cx" on Codex was running | the Daemon restarts | "cx" is interrupted and says it cannot be resumed |
+
 ### Rule: agents waiting in the Spawn Queue survive a restart
 | # | Given (only relevant data) | When | Then |
 |---|---|---|---|
@@ -82,7 +91,7 @@ Each example lists **only** the data that affects the behavior — nothing more.
 - Resuming agents on their own when the Daemon starts (follow-up).
 - Resuming a single agent (follow-up).
 - Keeping an agent's screen output across a restart.
-- Resuming agents of Codex, OpenCode, Junie and Antigravity (see Context: follow-up per program).
+- Resuming agents of Codex and Junie (follow-up per program).
 - Resuming an agent the Developer stopped, or one that ended on its own.
 - Deleting a Project's folder or worktrees.
 
@@ -92,7 +101,7 @@ Items the PRD author should resolve:
 
 ## Assumptions
 Judgement calls made by main-agent in the autonomous run (owner away), for the owner's review:
-1. **Only Claude Code is Resumable in this feature.** Checked on 2026-12-13: Claude Code lets Cajex fix the
+1. *(Superseded by owner decision change 2: Claude Code, OpenCode and Antigravity are Resumable.)* ~~**Only Claude Code is Resumable in this feature.**~~ Checked on 2026-12-13: Claude Code lets Cajex fix the
    conversation when it starts and return to it later. OpenCode can also be told which conversation to use at start
    (create it if missing), but the accepted form was not verified; Junie, Antigravity and Codex choose their own
    conversation and only let a caller return to one it already knows, so Cajex would have to find it out after the
@@ -117,6 +126,12 @@ Judgement calls made by main-agent in the autonomous run (owner away), for the o
    bound to the same agent and refused from another agent's process tree, so it grants nothing the new token does not.
 
 ## Context / Background
+- **Owner decision change 2 (2026-12-13, overrides Assumption 1):** OpenCode and Antigravity are Resumable too;
+  Codex and Junie stay follow-ups. OpenCode is told its conversation at start; Antigravity chooses its own, so Cajex
+  finds it out after the start, and an agent whose conversation cannot be found is "cannot be resumed", never an
+  error. Checked on 2026-12-13: OpenCode 2.3.2 creates a conversation under a name Cajex chooses (it must start with
+  `ses_`) and continues it later; Antigravity keeps a list of its conversations with the folder each works in and
+  continues one by its identifier.
 - **Owner decision change (2026-12-13, during implementation):** resume is per Project, not per agent; still manual;
   parents before Sub-agents; guardrails apply (beyond the limit → Spawn Queue); non-resumable agents are skipped and
   reported; the Terminal UI offers the resume when a Project with resumable agents is opened and never resumes

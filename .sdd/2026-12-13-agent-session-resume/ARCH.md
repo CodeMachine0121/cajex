@@ -4,7 +4,8 @@ Contract: `PRD.md` (US-01 … US-04). Decisions: `BRIEF.md` → Assumptions. Voc
 (Program Session, Resumable Agent, Exit Reason `daemon_stopped`).
 
 > **Revised 2026-12-13 (owner decision):** resume is per Project (`ResumeProject`), not per agent. §2, §3.2, §3.6, §3.7
-> and §7 describe the per-Project design; there is no `ResumeAgent` RPC, no `cajex agent resume`, no `r` key.
+> and §7 describe the per-Project design. **Revised again 2026-12-13 (owner decision change 2):** OpenCode and
+> Antigravity are Resumable too — see §3.8 and the US-05 rows of §7; there is no `ResumeAgent` RPC, no `cajex agent resume`, no `r` key.
 
 ## 1. Design goal
 
@@ -18,7 +19,7 @@ exit recording and queue accounting exactly like a started one.
 
 | Area | Change | Why (PRD) |
 |---|---|---|
-| `internal/agentprogram/domain.go` | `AgentProgramCapabilitiesVo.Resumable bool`; `true` for Claude Code only | US-01 rule "program cannot resume" |
+| `internal/agentprogram/domain.go` | `AgentProgramCapabilitiesVo.Resumable bool` (`true` for Claude Code, OpenCode, Antigravity) and `DiscoversSession bool` (`true` for Antigravity only) | US-01 rule "program cannot resume" |
 | `internal/agent/entity.go` | `Agent.ProgramSessionID string` (GORM `AutoMigrate` adds the column; old rows empty) | US-01, US-02 |
 | `internal/agent/domain.go` | `programSessionID`; `ExitReasonDaemonStopped = "daemon_stopped"`; `IsResumable()`; `FixProgramSession(id)`; `Resume()`; `IsActive()` (queued/starting/running/frozen) if not present; `LaunchRequest()` carries `ProgramSessionID` and `Resume`; `ToDto()` sets `Resumable` | US-01, US-02 |
 | `internal/agent/dto.go` | `AgentDto.Resumable bool`; `LaunchDto.ProgramSessionID`, `LaunchDto.Resume bool`; `LaunchAdditionsDto.ProgramSessionID` | US-02 |
@@ -31,7 +32,8 @@ exit recording and queue accounting exactly like a started one.
 | `internal/agent/delivery.go`, `proto/cajex/agent/v1/agent.proto` | `rpc ResumeProject(ResumeProjectRequest{string project = 1}) returns (ResumeProjectResponse{repeated ResumedAgent agents = 1})`, `ResumedAgent{Agent agent = 1; ResumeOutcome outcome = 2; string reason = 3}`, `enum ResumeOutcome {UNSPECIFIED, RESUMED, QUEUED, NOT_RESUMABLE, FAILED}`; `Agent.resumable = 21`; `EXIT_REASON_DAEMON_STOPPED = 5`; `buf generate` | US-02 |
 | `internal/orchestrator` | `LaunchDto`→`ProgramLaunchDto` carries `ProgramSessionID`, `Resume`; `ProgramLaunchAdditionsDto.ProgramSessionID` passed back by `AgentLaunchPreparer.Prepare`; `OrchestratorUseCase.ProjectUnregistered` deletes the project's `Message` and `AgentWorktree` rows (new repository methods) | US-02, US-04 |
 | `internal/infrastructure/agentprogram/claudecode` | new session: generate a UUID v4 (`github.com/google/uuid`, already in `go.mod`) and add `--session-id <uuid>`; resume: `--resume <id>` and **no task**; strip `--session-id`, `--resume`/`-r`, `--continue`/`-c`, `--fork-session` from the Developer's options | US-02 |
-| other four proxies | unchanged (they ignore `ProgramSessionID` / `Resume`; capability `Resumable=false` keeps them from being resumed) | US-01 #4 |
+| `internal/infrastructure/agentprogram/opencode`, `.../antigravity` | session at start / resume per §3.8 | US-05 |
+| Codex, Junie proxies | unchanged (they ignore `ProgramSessionID` / `Resume`; `Resumable=false`) | US-01 #4, US-05 #5 |
 | `internal/project/usecase.go` `Unregister` | refuse with new `ErrProjectHasActiveAgents` ("project <name> still has active agents; stop them first", `domainerror` failed-precondition) when `IActiveAgentCounter.CountActive > 0`; else close an open Project (tell close listeners) instead of `ErrProjectOpen`; then delete and tell unregister listeners | US-04 |
 | `internal/project/repository.go` | `IActiveAgentCounter { CountActive(ctx, projectID string) (int, error) }`; injected by `ProjectUseCase.UseActiveAgentCounter(counter)` (composition root; the agent use case is built after the project use case) | US-04 |
 | `internal/infrastructure/sqlite` | `DeleteByProject` for agents, messages, agent worktrees (GORM `Where(...).Delete`, no SQL strings) | US-04 |
@@ -41,10 +43,9 @@ exit recording and queue accounting exactly like a started one.
 | `tui/client`, `tui/window`, `tui/agents`, `tui/` frame | `ResumeProject`, `UnregisterProject` on the Daemon Proxy; `window.AgentDto.Resumable`, `ExitReason`; tile/card words; resume offer on opening a Project; Project Switcher `ctrl+r` (resume) and `ctrl+d` (delete, typed-name confirmation) | US-01 #4, US-02, US-04 |
 | `docs/`, `.sdd/UL-MAP.md`, `.sdd/REVIEW.md` | progress entry, help text, `cajex project resume` in the CLI docs | — |
 
-**Deliberately not touched:** the Caller Guard and `subtreeProcedures` (a new RPC is Developer-only by default — keep
+**Deliberately not touched:** Codex and Junie proxies; the Caller Guard and `subtreeProcedures` (a new RPC is Developer-only by default — keep
 it out of `subtreeProcedures`); `AgentTokenKeyDomain` (a resumed agent simply gets a newly issued token); Scrollback
-(no persistence); worktree GC (it forgets only worktrees whose folder is gone); Codex, OpenCode, Junie, Antigravity
-proxies.
+(no persistence); worktree GC (it forgets only worktrees whose folder is gone).
 
 ## 3. Components
 
@@ -137,6 +138,45 @@ counts records whose status is queued, starting, running or frozen.
 prints one line per agent: `<id> <name> resumed` / `queued #n` / `not resumable: <reason>` / `failed: <error>`, or
 `no agent to resume`. Developer-only (an agent gets "this action is for the Developer only" from the Caller Guard).
 
+### 3.8 OpenCode and Antigravity (owner decision change 2)
+
+Checked on 2026-12-13 against the installed programs (OpenCode 2.3.2, `agy` on the Developer's machine).
+
+**OpenCode** (`--session, -s <id>`: "Session ID to continue, or to create if it does not exist"; ids look like
+`ses_` + 26 letters and digits; a Cajex-chosen `ses_…` id was accepted and created, then deleted):
+- New launch: the proxy generates `ses_` + 26 random characters from `[0-9A-Za-z]` (`crypto/rand`), adds
+  `--session <id>`, returns it as `ProgramSessionID`; the task stays `--prompt=<task>` as today.
+- Resume: `--session <id>` and **no** `--prompt`.
+- The Developer's options lose `--session`/`-s`, `--continue`/`-c` and `--fork` (both spellings, as the proxy already
+  does for `--auto`).
+
+**Antigravity** (`--conversation <id>`, alias `-r`/`--resume`: "Resume a previous conversation by ID"; it chooses its
+own UUID; its store `<home>/.gemini/antigravity-cli/conversation_summaries.db`, table `conversation_summaries`, holds
+`conversation_id` and `workspace_uris` — a JSON array of `file://` URIs of the folders it works in):
+- New launch: `Prepare` takes a **snapshot** of the conversation ids in that table (home as `homeOf(environment)`
+  already resolves it; a missing file or table is an empty snapshot) and keeps it in the proxy's memory by agent id;
+  it returns no `ProgramSessionID`.
+- **Discovery seam:** `IAgentProgramProxy` gains `FindSession(ctx, ProgramLaunchDto) (ProgramSessionFindingVo, error)`
+  with outcomes `found(id)`, `not_yet`, `ambiguous`. Every other proxy returns `not_yet` without work (never called
+  for them: the agent use case calls it only when the program `DiscoversSession` and no session is fixed).
+  `AgentLaunchPreparer.FindSession(ctx, agent.LaunchDto)` passes it through (`IAgentLaunchPreparer` gains the method).
+- Antigravity's `FindSession`: candidates = ids now in the table whose `workspace_uris` contains the agent's working
+  directory (links resolved, compared as a `file://` URI), minus the snapshot, minus ids the proxy already handed to
+  another agent in this Daemon run (a `claimed` set under the proxy's mutex). Exactly one → claim it, `found`. None →
+  `not_yet`. More than one → claim all of them as contested and answer `ambiguous` (so a second agent starting in the
+  same folder at the same moment is ambiguous too). Read the store read-only (`mode=ro`), through GORM with a model
+  struct for the two columns (no SQL strings); any read error → `not_yet` with a log line.
+- **Agent use case:** after `launch` registers the agent, when `DiscoversSession` and `ProgramSessionID == ""`, a
+  goroutine asks `FindSession` every 2 s until `found` (then, under `u.mutex`, `FixProgramSession` + stage and write the
+  record), `ambiguous`, the agent ends, or 10 minutes pass (a root agent without a task creates its conversation only
+  when the Developer types). No session → the agent simply is not resumable (`IsResumable` needs a session).
+- `Release` forgets the agent's snapshot (claimed ids stay claimed for the Daemon run).
+- Resume: `--conversation <id>` and **no** `-i=<task>`. The Developer's options lose `--conversation`, `--resume`, `-r`,
+  `--continue`, `-c` (Go-flag spellings, as the proxy already strips `--model`).
+- Acceptance stand-in: the test (acting as Antigravity's store) creates `<HOME>/.gemini/antigravity-cli/
+  conversation_summaries.db` with a `conversation_summaries(conversation_id TEXT, workspace_uris TEXT)` table and
+  inserts a row for the agent's folder after the agent starts; the proxy must work with only those two columns.
+
 ## 4. Depth check
 
 - `AgentUseCase.ResumeProject(project)` is one call; the caller never sequences "list, check, order, launch".
@@ -146,9 +186,9 @@ prints one line per agent: `<id> <name> resumed` / `queued #n` / `not resumable:
 
 ## 5. Axis of change
 
-1. **Another Resumable program** (OpenCode `--session <id>`, or Codex/Junie/Antigravity which pick their own id):
-   flip `Resumable` in the capability table and implement the session in that proxy. For programs that choose their own
-   session, the proxy (or a later hook) reports it back into `ProgramSessionID`; the domain rule does not change.
+1. **Another Resumable program** (Codex, Junie): flip `Resumable` (and `DiscoversSession` when it chooses its own id)
+   in the capability table and implement `Prepare`/`FindSession` in that proxy; the domain rule and the discovery loop
+   do not change.
 2. **Auto-resume:** a setting that calls `ResumeProject` when a Project opens — `ProjectOpened` is already the seam.
 3. **Resume a Developer-stopped agent:** widen `IsResumable` only. **Per-agent resume:** a filter on the same loop.
 
@@ -195,6 +235,11 @@ prints one line per agent: `<id> <name> resumed` / `queued #n` / `not resumable:
 | US-04 open Project closed and deleted | `Unregister` closes and tells close listeners (`ShellUseCase`) |
 | US-04 resumable agents forgotten | exited records are not active; `DeleteByProject` |
 | US-04 cancel changes nothing | TUI `esc` |
+| US-05 OpenCode continues its conversation | opencode proxy `--session ses_…` at start, `--session` without `--prompt` on resume |
+| US-05 Antigravity found conversation continues | antigravity `Prepare` snapshot + `FindSession` found; discovery loop → `FixProgramSession`; `--conversation <id>` on resume |
+| US-05 Antigravity conversation not found | `FindSession` `not_yet` until end/timeout → no session → not resumable |
+| US-05 two Antigravity agents indistinguishable | `FindSession` `ambiguous` (contested claim) for both |
+| US-05 Codex cannot be resumed | capability `Resumable=false` |
 
 ## 8. Test notes
 
