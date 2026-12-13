@@ -1,13 +1,13 @@
 # AC Report — Agent Session Resume and Delete Project
 
-**Result: PASS — 36 / 36 scenarios pass** (implementation HEAD `6c50800`, after fix round 3, 2026-12-13, macOS).
+**Result: PASS — 36 / 36 scenarios pass** (implementation HEAD `d25a54c`, after fix round 4, 2026-12-13, macOS).
 
-History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29 pass, whole suite `ok` (389 s); round 2 at `f963624` — 29 / 29 pass, whole suite `ok` (389 s); US-05 added at `34ab1c5` — 34 / 34 pass, whole suite `ok` (406 s); round 3 at `6c50800` (2 more US-05 scenarios, which failed at `f5d13e7` before the fix) — 36 / 36 pass, whole suite `ok` (418 s).
+History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29 pass, whole suite `ok` (389 s); round 2 at `f963624` — 29 / 29 pass, whole suite `ok` (389 s); US-05 added at `34ab1c5` — 34 / 34 pass, whole suite `ok` (406 s); round 3 at `6c50800` (2 more US-05 scenarios, which failed at `f5d13e7` before the fix) — 36 / 36 pass, whole suite `ok` (418 s); round 4 at `d25a54c` — 36 / 36 pass, whole suite `ok` (420 s).
 
 - Suite: `test/acceptance/session_resume_test.go` (build tag `acceptance`), one subtest per Gherkin scenario of
   `PRD.md` US-01 … US-05, written from the spec only (black-box).
 - Commands: `go test -tags acceptance -run TestSessionResume -v ./test/acceptance/` (26 s) and the whole suite
-  `go test -tags acceptance ./test/acceptance/...` → `ok` (418 s at `6c50800`), so no other acceptance test regressed.
+  `go test -tags acceptance ./test/acceptance/...` → `ok` (420 s at `d25a54c`), so no other acceptance test regressed.
 - Entry points driven: Connect-RPC (`AgentService.ResumeProject`, `ListAgents`, `GetAgent`, `StopAgent`,
   `FreezeProjects`, `ProjectService.UnregisterProject`, orchestrator and shell services), CLI (`cajex project resume`,
   `cajex project remove`), Terminal UI (`tui.New` with a terminal emulator: resume offer, switcher `ctrl+r` / `ctrl+d`).
