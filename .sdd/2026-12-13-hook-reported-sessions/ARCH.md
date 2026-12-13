@@ -109,6 +109,23 @@ An ES module exporting `CajexSessionPlugin = async () => ({ event, "chat.message
   `{"sessionID": "<id>"}` on stdin, reports chained one after another; any error ignored.
 The cajex path is embedded as a JSON string literal (`json.Marshal`), never concatenated raw.
 
+### 3.7 Review round 1 amendments (R1-1, R1-2, R1-3, R1-5)
+
+- **Report origin (R1-2, R1-5).** The report carries the hook protocol (`ReportProgramSessionRequest.hook_protocol`,
+  field 3). The Daemon refuses (permission denied, `the report does not come from the agent's own program`) when
+  (a) the protocol is not the agent's Agent Program, or (b) the agent's own program process (the pid the Daemon
+  started) is not the **nearest ancestor of the calling process that runs the same executable** as that program
+  process (a nested `agy` under an Antigravity agent, or any program under another agent, is nearer). The caller's
+  ancestry comes from the existing `IProcessTreeProxy` (UDS peer pid → ancestors with their executable); the rule lives
+  in the agent domain, the pid/executable lookup in infrastructure. Checked on this machine: `claude` and `agy` agents
+  are single processes whose children are the hook/tool shells. `cajex inbox --hook antigravity` (ReadInbox from a hook)
+  applies the same origin rule through an equivalent request field, so a nested `agy` cannot read the agent's inbox.
+- **First report not lost (R1-1).** `cajex agent report-session` retries `Unauthenticated`, `NotFound` and
+  `FailedPrecondition` answers every 200 ms for up to 5 s (inside every program's hook timeout), then gives up
+  silently. The Daemon side stays: reports only for live agents.
+- **Codex thread id (R1-3).** A Codex agent's environment never carries the Daemon's own `CODEX_THREAD_ID`; the codex
+  proxy removes it, so the nesting skip in §3.3 depends only on Codex itself.
+
 ## 4. Depth check
 
 - One RPC, one use-case method; the CLI hides every program's payload shape; the domain hides the seq/format rule.

@@ -211,6 +211,30 @@ Scenario: A nested Codex session is ignored
   When the session hook input names session S but the hook's environment names another Codex thread T
   Then the session of "cx" does not change
 
+Scenario: A report from another program run beneath the agent is refused
+  Given agent "lead" runs Claude Code on session A
+  When a program run beneath "lead" reports session S through the Antigravity hook, with the token of "lead"
+  Then the report is refused
+  And after a restart and resume, Claude Code is told to continue session A
+
+Scenario: A report from a second copy of the agent's own program run beneath it is refused
+  Given agent "ag" runs Antigravity on conversation C
+  When another Antigravity run beneath "ag" reports conversation N with the token of "ag"
+  Then the report is refused
+  And "ag" keeps conversation C
+
+Scenario: The first report made as the program starts is not lost
+  Given agent "cx" runs Codex and reports session X while the Daemon is still registering it
+  When the Daemon is stopped and started again
+  And the Developer resumes the Project
+  Then Codex is told to resume session X
+
+Scenario: An outer Codex thread in the Daemon's environment does not hide a Codex agent's reports
+  Given the Daemon was started with CODEX_THREAD_ID set to T
+  And agent "cx" runs Codex
+  When "cx" reports session X
+  Then the report is recorded
+
 Scenario: Hooks are installed only where Cajex installs launch files today
   Given agent "lead" runs Claude Code
   When it starts
@@ -225,6 +249,7 @@ Scenario: Hooks are installed only where Cajex installs launch files today
 - A session hook finishes within 2 seconds even when the Daemon does not answer (the report has a short timeout).
 - A repeated report of the same session does not write the agent record.
 - Session ids are handed back to the program as one separate argument on resume.
+- A report made while the Daemon is still registering a just-started agent is retried by the hook for up to 5 seconds.
 
 ## 5. Wording
 
