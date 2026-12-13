@@ -1,11 +1,13 @@
 # AC Report — Agent Session Resume and Delete Project
 
-**Result: PASS — 29 / 29 scenarios pass** (implementation HEAD `c5b6d58`, 2026-12-13, macOS).
+**Result: PASS — 29 / 29 scenarios pass** (implementation HEAD `acbef56`, after fix round 1, 2026-12-13, macOS).
+
+History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29 pass, whole suite `ok` (389 s).
 
 - Suite: `test/acceptance/session_resume_test.go` (build tag `acceptance`), one subtest per Gherkin scenario of
   `PRD.md` US-01 … US-04, written from the spec only (black-box).
 - Commands: `go test -tags acceptance -run TestSessionResume -v ./test/acceptance/` (26 s) and the whole suite
-  `go test -tags acceptance ./test/acceptance/...` → `ok` (389 s), so no other acceptance test regressed.
+  `go test -tags acceptance ./test/acceptance/...` → `ok` (389 s at `acbef56`), so no other acceptance test regressed.
 - Entry points driven: Connect-RPC (`AgentService.ResumeProject`, `ListAgents`, `GetAgent`, `StopAgent`,
   `FreezeProjects`, `ProjectService.UnregisterProject`, orchestrator and shell services), CLI (`cajex project resume`,
   `cajex project remove`), Terminal UI (`tui.New` with a terminal emulator: resume offer, switcher `ctrl+r` / `ctrl+d`).
