@@ -20,7 +20,10 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
-const hookCommand = `'/opt/cajex' inbox --hook antigravity`
+const (
+	hookCommand        = `'/opt/cajex' inbox --hook antigravity`
+	sessionHookCommand = `'/opt/cajex' agent report-session --hook antigravity`
+)
 
 // home is a throwaway user home with a work folder.
 type home struct {
@@ -111,7 +114,8 @@ func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
 
 func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 	bridge := map[string]any{"command": "/opt/cajex", "args": []any{"mcp"}, "disabled": false}
-	handler := []any{map[string]any{"type": "command", "command": hookCommand, "timeout": float64(30)}}
+	inboxHandler := map[string]any{"type": "command", "command": hookCommand, "timeout": float64(30)}
+	sessionHandler := map[string]any{"type": "command", "command": sessionHookCommand, "timeout": float64(30)}
 
 	t.Run("Success: missing files get the bridge, the hooks and the trusted folder, owner-only", func(t *testing.T) {
 		h := newHome(t)
@@ -120,7 +124,11 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, map[string]any{"mcpServers": map[string]any{"cajex-orchestrator": bridge}}, h.read(t, mcpFile))
-		assert.Equal(t, map[string]any{"cajex": map[string]any{"PreInvocation": handler, "Stop": handler}}, h.read(t, hooksFile))
+		assert.Equal(t, map[string]any{"cajex": map[string]any{
+			"SessionStart":  []any{sessionHandler},
+			"PreInvocation": []any{inboxHandler, sessionHandler},
+			"Stop":          []any{inboxHandler},
+		}}, h.read(t, hooksFile))
 		assert.Equal(t, map[string]any{"trustedWorkspaces": []any{h.work}}, h.read(t, settingsFile))
 		for _, file := range []string{mcpFile, hooksFile, settingsFile} {
 			info, err := os.Stat(h.path(file))

@@ -141,8 +141,9 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 				"env":{"CAJEX_AGENT_TOKEN":"token-1","CAJEX_HOME":"/home/.cajex"}}}}`, string(bridge))
 			reminders, err := os.ReadFile(settings) // #nosec G304 -- the test's own file
 			require.NoError(t, err)
-			hook := `[{"hooks":[{"type":"command","command":"'/opt/it'\\''s cajex' inbox --hook claude-code"}]}]`
-			assert.JSONEq(t, `{"hooks":{"UserPromptSubmit":`+hook+`,"Stop":`+hook+`},"promptSuggestionEnabled":false}`, string(reminders))
+			inboxHook := `[{"hooks":[{"type":"command","command":"'/opt/it'\\''s cajex' inbox --hook claude-code"}]}]`
+			sessionHook := `[{"hooks":[{"type":"command","command":"'/opt/it'\\''s cajex' agent report-session --hook claude-code"}]}]`
+			assert.JSONEq(t, `{"hooks":{"SessionStart":`+sessionHook+`,"UserPromptSubmit":`+inboxHook+`,"Stop":`+inboxHook+`},"promptSuggestionEnabled":false}`, string(reminders))
 			for _, file := range []string{mcpConfig, settings} {
 				info, err := os.Stat(file)
 				require.NoError(t, err)

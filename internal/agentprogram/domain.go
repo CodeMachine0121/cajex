@@ -64,7 +64,7 @@ type AgentProgramCapabilitiesVo struct {
 	TurnReminder bool
 	// AsksFolderTrust is true for a program that asks whether to trust a folder it has not seen.
 	AsksFolderTrust bool
-	// Resumable is true for a program whose conversation Cajex can return to when resuming.
+	// Resumable is true for a program that reports its session so Cajex can resume it later.
 	Resumable bool
 }
 
@@ -76,7 +76,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	},
 	AgentProgramCodex: {
 		DisplayName: "Codex", UsualNames: []string{"codex"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true,
+		TurnReminder: true, AsksFolderTrust: true, Resumable: true,
 	},
 	AgentProgramOpenCode: {
 		DisplayName: "OpenCode", UsualNames: []string{"opencode", "opencode-cli"},

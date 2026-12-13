@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 
 const (
 	configFileName = "opencode.json"
+	pluginFileName = "cajex-session.js"
 	// configVariable names the configuration file OpenCode loads for this run on top of the Developer's own.
 	configVariable  = "OPENCODE_CONFIG"
 	sessionOption   = "--session"
@@ -41,6 +43,7 @@ type localServer struct {
 type config struct {
 	Schema     string                 `json:"$schema"`
 	Mcp        map[string]localServer `json:"mcp"`
+	Plugin     []string               `json:"plugin,omitempty"`
 	Permission map[string]string      `json:"permission,omitempty"`
 	Model      string                 `json:"model,omitempty"`
 }
@@ -56,15 +59,23 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 	return &AgentProgramProxy{files: files}
 }
 
-// Prepare writes the agent's owner-only configuration (the bridge, which takes the agent's token from the environment
-// it inherits; the level's permission rules; the model) and names it in OPENCODE_CONFIG; OpenCode then runs with a
-// private server (--standalone) so that configuration and environment stay this agent's, approve everything as
-// --auto, and the task submitted as --prompt=<task>.
+// Prepare writes the agent's owner-only session plugin and configuration (the bridge, which takes the agent's token
+// from the environment it inherits; the session plugin; the level's permission rules; the model) and names the
+// configuration in OPENCODE_CONFIG; OpenCode then runs with a private server (--standalone) so that configuration and
+// environment stay this agent's, approve everything as --auto, and the task submitted as --prompt=<task>.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
+	pluginPath := filepath.Join(dto.AgentFilesFolder, pluginFileName)
+	cajexLiteral, _ := json.Marshal(dto.CajexProgram)
+	pluginContent := fmt.Sprintf(sessionPluginTemplate, string(cajexLiteral))
+	if err := p.files.WriteFile(pluginPath, []byte(pluginContent)); err != nil {
+		return orchestrator.ProgramLaunchAdditionsDto{}, err
+	}
+	pluginURI := (&url.URL{Scheme: "file", Path: pluginPath}).String()
 	// A struct of strings always encodes, so there is no failure to report.
 	content, _ := json.Marshal(config{
 		Schema:     "https://opencode.ai/config.json",
 		Mcp:        map[string]localServer{orchestrator.BridgeName: {Type: "local", Command: []string{dto.CajexProgram, "mcp"}}},
+		Plugin:     []string{pluginURI},
 		Permission: permissionRules[dto.PermissionLevel],
 		Model:      dto.Model,
 	})
@@ -124,3 +135,60 @@ func newSessionID() (string, error) {
 	}
 	return out.String(), nil
 }
+
+const sessionPluginTemplate = `import { spawn } from "node:child_process";
+
+const cajex = %s;
+
+export const CajexSessionPlugin = async () => {
+  const children = new Set();
+  let lastReported = "";
+  let pending = Promise.resolve();
+
+  const report = (sessionID) => {
+    if (typeof sessionID !== "string" || !sessionID || children.has(sessionID) || sessionID === lastReported) {
+      return;
+    }
+    lastReported = sessionID;
+    pending = pending.then(
+      () =>
+        new Promise((resolve) => {
+          try {
+            const child = spawn(cajex, ["agent", "report-session", "--hook", "opencode"], {
+              stdio: ["pipe", "ignore", "ignore"],
+            });
+            child.on("error", () => resolve());
+            child.on("close", () => resolve());
+            child.stdin.on("error", () => {});
+            child.stdin.end(JSON.stringify({ sessionID }));
+          } catch {
+            resolve();
+          }
+        }),
+    );
+  };
+
+  return {
+    event: async ({ event }) => {
+      if (!event || (event.type !== "session.created" && event.type !== "session.updated")) {
+        return;
+      }
+      const info = event.properties?.info;
+      const sessionID = info?.id;
+      if (typeof sessionID !== "string" || !sessionID) {
+        return;
+      }
+      if (info.parentID) {
+        children.add(sessionID);
+        return;
+      }
+      if (event.type === "session.created") {
+        report(sessionID);
+      }
+    },
+    "chat.message": async (input) => {
+      report(input?.sessionID);
+    },
+  };
+};
+`

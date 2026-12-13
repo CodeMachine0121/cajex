@@ -63,6 +63,7 @@ type hookHandler struct {
 }
 
 type hookEntry struct {
+	SessionStart  []hookHandler `json:"SessionStart"`
 	PreInvocation []hookHandler `json:"PreInvocation"`
 	Stop          []hookHandler `json:"Stop"`
 }
@@ -142,11 +143,20 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if err := putEntry(filepath.Join(home, configFolder, mcpConfigFileName), mcpServersKey, orchestrator.BridgeName, bridge); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("give Antigravity the agent tools: %w", err)
 	}
-	handler := []hookHandler{{
-		Type: "command", Command: launch.CajexProgram(dto.CajexProgram).HookCommand(hookProtocol),
+	cajex := launch.CajexProgram(dto.CajexProgram)
+	inboxHandler := hookHandler{
+		Type: "command", Command: cajex.HookCommand(hookProtocol),
 		Timeout: hookTimeoutSeconds,
-	}}
-	hooks, _ := json.Marshal(hookEntry{PreInvocation: handler, Stop: handler})
+	}
+	sessionHandler := hookHandler{
+		Type: "command", Command: cajex.SessionHookCommand(hookProtocol),
+		Timeout: hookTimeoutSeconds,
+	}
+	hooks, _ := json.Marshal(hookEntry{
+		SessionStart:  []hookHandler{sessionHandler},
+		PreInvocation: []hookHandler{inboxHandler, sessionHandler},
+		Stop:          []hookHandler{inboxHandler},
+	})
 	if err := putEntry(filepath.Join(home, configFolder, hooksFileName), "", hookName, hooks); err != nil {
 		slog.Warn("give Antigravity the turn reminders", "agent", dto.AgentID, "error", err)
 	}

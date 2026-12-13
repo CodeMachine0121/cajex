@@ -28,3 +28,25 @@ func TestCajexProgram_HookCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestCajexProgram_SessionHookCommand(t *testing.T) {
+	tests := []struct {
+		name     string
+		program  CajexProgram
+		protocol string
+		expected string
+	}{
+		{name: "Success: a plain place", program: "/opt/cajex", protocol: "claude-code", expected: `'/opt/cajex' agent report-session --hook claude-code`},
+		{name: "Edge: blanks and a quote stay one word", program: `/Users/o'neil/my apps/cajex`, protocol: "antigravity", expected: `'/Users/o'\''neil/my apps/cajex' agent report-session --hook antigravity`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			command := tt.program.SessionHookCommand(tt.protocol)
+
+			assert.Equal(t, tt.expected, command)
+			words, err := exec.Command("sh", "-c", `for w in `+command+`; do printf '%s\n' "$w"; done`).Output()
+			require.NoError(t, err)
+			assert.Equal(t, string(tt.program)+"\nagent\nreport-session\n--hook\n"+tt.protocol+"\n", string(words), "a shell reads the place back as one word")
+		})
+	}
+}

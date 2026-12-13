@@ -54,15 +54,19 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		_ = encoder.Encode(text)
 		return strings.TrimSpace(encoded.String())
 	}
+	cajex := launch.CajexProgram(dto.CajexProgram)
 	bridge := "mcp_servers." + orchestrator.BridgeName
-	hook := "[{hooks=[{type=\"command\",command=" +
-		toml(launch.CajexProgram(dto.CajexProgram).HookCommand(hookProtocol)) + "}]}]"
+	inboxHook := "[{hooks=[{type=\"command\",command=" +
+		toml(cajex.HookCommand(hookProtocol)) + "}]}]"
+	sessionHook := "[{hooks=[{type=\"command\",command=" +
+		toml(cajex.SessionHookCommand(hookProtocol)) + "}]}]"
 	arguments := []string{
 		configOption, bridge + ".command=" + toml(dto.CajexProgram),
 		configOption, bridge + ".args=" + "[" + toml("mcp") + "]",
 		configOption, bridge + ".env_vars=" + "[" + toml(agent.EnvironmentToken) + "," + toml(orchestrator.EnvironmentHome) + "]",
-		configOption, "hooks.UserPromptSubmit=" + hook,
-		configOption, "hooks.Stop=" + hook,
+		configOption, "hooks.SessionStart=" + sessionHook,
+		configOption, "hooks.UserPromptSubmit=" + inboxHook,
+		configOption, "hooks.Stop=" + inboxHook,
 		"--dangerously-bypass-hook-trust",
 	}
 	if dto.TrustFolders {
@@ -72,12 +76,15 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		}
 		arguments = append(arguments, configOption, "projects={"+toml(folder)+"={trust_level=\"trusted\"}}")
 	}
-	// The level is Cajex's to set: a sandbox, an approval policy or an approval bypass the options name gives way to it.
-	// So does a configuration override or profile that sets them, and a bare "--" that would make Cajex's options the
-	// task.
-	options := launch.Options(dto.Options).BeforeEndOfOptions().
+	// The level and session are Cajex's to set: a sandbox, an approval policy, an approval bypass, a resume/fork choice
+	// or a profile that sets them, and a bare "--" that would make Cajex's options the task, give way to them.
+	options := launch.Options(dto.Options).BeforeEndOfOptions()
+	for len(options) > 0 && (options[0] == "resume" || options[0] == "fork") {
+		options = options[1:]
+	}
+	options = options.
 		Without("-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile").
-		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto").
+		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--last").
 		WithoutConfigOverrides("approval_policy", "sandbox_mode", "sandbox_workspace_write", "profile", "profiles")
 	if dto.Model != "" {
 		options = options.Without("-m", "--model")
@@ -85,6 +92,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	arguments = append(append(arguments, options...), permissionOptions[dto.PermissionLevel]...)
 	if dto.Model != "" {
 		arguments = append(arguments, "-m", dto.Model)
+	}
+	if dto.Resume {
+		arguments = append(append([]string{"resume"}, arguments...), dto.ProgramSessionID)
+		return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, ProgramSessionID: dto.ProgramSessionID}, nil
 	}
 	if dto.Task != "" {
 		arguments = append(arguments, "--", dto.Task)

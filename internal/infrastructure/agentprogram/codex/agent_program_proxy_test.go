@@ -22,6 +22,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		"-c", `mcp_servers.cajex-orchestrator.command="/opt/it's \"cajex\""`,
 		"-c", `mcp_servers.cajex-orchestrator.args=["mcp"]`,
 		"-c", `mcp_servers.cajex-orchestrator.env_vars=["CAJEX_AGENT_TOKEN","CAJEX_HOME"]`,
+		"-c", `hooks.SessionStart=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' agent report-session --hook codex"}]}]`,
 		"-c", `hooks.UserPromptSubmit=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex"}]}]`,
 		"-c", `hooks.Stop=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex"}]}]`,
 		"--dangerously-bypass-hook-trust",
@@ -56,6 +57,12 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		},
 		{name: "Success: a task that looks like an option stays a message", level: agentprogram.PermissionLevelAuto, options: []string{"-m", "o4"}, task: "-c x=y",
 			expected: []string{"-m", "o4", "--approve-for-me", "--", "-c x=y"}},
+		{name: "Success: resume/fork sub-commands and --last in the options give way", level: agentprogram.PermissionLevelAuto,
+			options:  []string{"resume", "--last", "--search"},
+			expected: []string{"--search", "--approve-for-me"}},
+		{name: "Success: fork as first option word gives way", level: agentprogram.PermissionLevelAuto,
+			options:  []string{"fork", "--search"},
+			expected: []string{"--search", "--approve-for-me"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,8 +73,26 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, append(append([]string{}, frame...), tt.expected...), additions.Arguments)
+			assert.Empty(t, additions.ProgramSessionID, "fresh launch lets Codex choose its own session id")
 			assert.Empty(t, additions.Environment, "the token reaches the bridge from the environment only")
 			assert.NotContains(t, additions.Arguments, "token-1")
 		})
 	}
+	t.Run("Success: resume places resume first, keeps framed options, appends session id and omits task", func(t *testing.T) {
+		additions, err := NewAgentProgramProxy().Prepare(context.Background(), orchestrator.ProgramLaunchDto{
+			AgentID: "a1", Token: "token-1", CajexProgram: `/opt/it's "cajex"`, WorkingDirectory: link,
+			Options: []string{"resume", "--last", "--search"}, Model: "gpt-5.5",
+			PermissionLevel: agentprogram.PermissionLevelAuto, Task: "first task must not repeat",
+			TrustFolders: true, ProgramSessionID: "0f8fad5b-d9cb-469f-a165-70867728950e", Resume: true,
+		})
+
+		require.NoError(t, err)
+		expected := append([]string{"resume"}, frame...)
+		expected = append(expected, trust...)
+		expected = append(expected, "--search", "--approve-for-me", "-m", "gpt-5.5", "0f8fad5b-d9cb-469f-a165-70867728950e")
+		assert.Equal(t, expected, additions.Arguments)
+		assert.Equal(t, "0f8fad5b-d9cb-469f-a165-70867728950e", additions.ProgramSessionID)
+		assert.NotContains(t, additions.Arguments, "--")
+		assert.NotContains(t, additions.Arguments, "first task must not repeat")
+	})
 }

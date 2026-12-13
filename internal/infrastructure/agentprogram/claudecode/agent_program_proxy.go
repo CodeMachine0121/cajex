@@ -99,10 +99,21 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 			Env: map[string]string{agent.EnvironmentToken: dto.Token, orchestrator.EnvironmentHome: dto.CajexHome},
 		},
 	}})
-	hook := []hookGroup{{Hooks: []hookCommand{{
-		Type: "command", Command: launch.CajexProgram(dto.CajexProgram).HookCommand(hookProtocol),
+	cajex := launch.CajexProgram(dto.CajexProgram)
+	inboxHook := []hookGroup{{Hooks: []hookCommand{{
+		Type: "command", Command: cajex.HookCommand(hookProtocol),
 	}}}}
-	reminders, _ := json.Marshal(settings{Hooks: map[string][]hookGroup{"UserPromptSubmit": hook, "Stop": hook}, PromptSuggestionEnabled: false})
+	sessionHook := []hookGroup{{Hooks: []hookCommand{{
+		Type: "command", Command: cajex.SessionHookCommand(hookProtocol),
+	}}}}
+	reminders, _ := json.Marshal(settings{
+		Hooks: map[string][]hookGroup{
+			"SessionStart":     sessionHook,
+			"UserPromptSubmit": inboxHook,
+			"Stop":             inboxHook,
+		},
+		PromptSuggestionEnabled: false,
+	})
 	mcpConfigPath := filepath.Join(dto.AgentFilesFolder, mcpConfigFileName)
 	settingsPath := filepath.Join(dto.AgentFilesFolder, settingsFileName)
 	if err := p.files.WriteFile(mcpConfigPath, bridge); err != nil {
