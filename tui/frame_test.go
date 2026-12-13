@@ -212,7 +212,7 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 		assert.Equal(t, " enter type · z zoom · d review changes · x stop · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		h.press("ctrl+p")
 
-		assert.Equal(t, " enter choose · esc close", h.bottomLine())
+		assert.Equal(t, " enter choose · ctrl+d delete · esc close", h.bottomLine())
 		assert.NotContains(t, h.bottomLine(), "zoom")
 		h.press("esc")
 		h.press("ctrl+k")
@@ -350,6 +350,53 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h.show(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: []window.AgentDto{liveAgent("a1", "", 1)}})
 
 		assert.Contains(t, h.topBar(), "alpha ▾")
+	})
+	t.Run("ctrl+d opens delete confirmation: wrong name keeps the form, exact name unregisters and switches project", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(two())
+		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		h.daemon.On("UnregisterProject", mock.Anything, "p1").Return(nil).Once()
+		h.daemon.On("Snapshot", mock.Anything, "p1").Return(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{beta, gamma}}, nil)
+
+		h.press("ctrl+p", "ctrl+d")
+		assert.Contains(t, h.screen(), "Delete project alpha")
+		assert.Contains(t, h.screen(), "Its agents and messages are")
+		assert.Contains(t, h.screen(), "forgotten; its folder and worktrees stay.")
+
+		h.typeText("alp")
+		h.press("enter")
+		assert.Contains(t, h.screen(), "type alpha to confirm")
+		h.daemon.AssertNotCalled(t, "UnregisterProject", mock.Anything, mock.Anything)
+
+		h.typeText("ha")
+		h.press("enter")
+
+		h.daemon.AssertCalled(t, "UnregisterProject", mock.Anything, "p1")
+		assert.Contains(t, h.bottomLine(), "deleted project alpha")
+		assert.Contains(t, h.topBar(), "beta ▾")
+	})
+	t.Run("ctrl+d delete refusal shows error notice", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(two())
+		h.daemon.On("UnregisterProject", mock.Anything, "p1").Return(errors.New("project alpha still has active agents; stop them first")).Once()
+		h.daemon.On("Snapshot", mock.Anything, "p1").Return(two(), nil)
+
+		h.press("ctrl+p", "ctrl+d")
+		h.typeText("alpha")
+		h.press("enter")
+
+		assert.Contains(t, h.bottomLine(), "project alpha still has active agents; stop them first")
+	})
+	t.Run("ctrl+d cancel with esc changes nothing, and ctrl+d on Add project does nothing", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(two())
+
+		h.press("ctrl+p", "ctrl+d", "esc")
+		assert.NotContains(t, h.screen(), "Delete project")
+		h.daemon.AssertNotCalled(t, "UnregisterProject", mock.Anything, mock.Anything)
+
+		h.press("ctrl+p", "down", "down", "down", "ctrl+d")
+		assert.NotContains(t, h.screen(), "Delete project")
 	})
 }
 

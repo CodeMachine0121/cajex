@@ -55,7 +55,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 			}
 			return programsLoadedMsg{programs: programs}
 		}
-	case page.ActionStopAgent, page.ActionZoom, page.ActionReviewChanges, page.ActionMergeWorktree:
+	case page.ActionStopAgent, page.ActionResumeAgent, page.ActionZoom, page.ActionReviewChanges, page.ActionMergeWorktree:
 		cmd, handled := m.page().RunAction(id)
 		if !handled {
 			return m.setStatus("open the Agents page first", page.LevelWarning)
@@ -136,25 +136,50 @@ func (m *Model) confirmProgram() {
 	})
 }
 
+// openDeleteProject opens the typed-name confirmation form for deleting the highlighted Project.
+func (m *Model) openDeleteProject(row SwitcherRowVo) tea.Cmd {
+	if row.IsAdd {
+		return nil
+	}
+	name := row.Project.DisplayName()
+	m.deleteTarget = row.Project
+	m.formAction = page.ActionDeleteProject
+	m.overlay = overlayForm
+	m.form = NewFormDomain("Delete project "+name, []FormFieldVo{
+		{Label: "Project name", Placeholder: name},
+	})
+	m.form.SetDescription("Delete project " + name + "? Its agents and messages are forgotten; its folder and worktrees stay. Type the name to confirm.")
+	return nil
+}
+
 // submitForm runs the form's action. The options line of Start agent is split the way a shell splits words, so an
 // option may hold blanks in quotes; a line that cannot be split keeps the form open and says why.
 func (m *Model) submitForm() tea.Cmd {
 	values, action := m.form.Values(), m.formAction
 	daemon := m.cfg.WindowProxy
-	if action == page.ActionAddProject {
+	switch action {
+	case page.ActionAddProject:
 		m.overlay = overlayNone
 		request := window.RegisterProjectDto{Path: strings.TrimSpace(values[0]), Name: strings.TrimSpace(values[1])}
 		return m.call("added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
+	case page.ActionDeleteProject:
+		if values[0] != m.deleteTarget.Name {
+			m.form.SetNotice("type " + m.deleteTarget.DisplayName() + " to confirm")
+			return nil
+		}
+		m.overlay = overlayNone
+		target := m.deleteTarget
+		return m.call("deleted project "+target.DisplayName(), func(ctx context.Context) error { return daemon.UnregisterProject(ctx, target.ProjectID) })
+	default:
+		options, err := window.NewProgramOptionsVo(values[1])
+		if err != nil {
+			return m.setStatus(err.Error(), page.LevelWarning)
+		}
+		m.overlay = overlayNone
+		project, _ := m.window.CurrentProject()
+		request := options.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]), m.startProgram.ID, m.startLevel)
+		return m.call("started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
 	}
-
-	options, err := window.NewProgramOptionsVo(values[1])
-	if err != nil {
-		return m.setStatus(err.Error(), page.LevelWarning)
-	}
-	m.overlay = overlayNone
-	project, _ := m.window.CurrentProject()
-	request := options.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]), m.startProgram.ID, m.startLevel)
-	return m.call("started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
 }
 
 // call runs one Daemon change off the update loop and reports it as a status message.

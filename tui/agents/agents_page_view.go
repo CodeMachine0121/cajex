@@ -75,6 +75,13 @@ func (p *AgentsPage) tileTitle(agent window.AgentDto) string {
 		nameStyle = canvas.StyleMuted.Bold(true)
 	}
 	title := " " + agent.StatusDot() + " " + nameStyle.Render(agent.DisplayName()) + " " + agent.StatusStyle().Render(agent.StatusWord())
+	if label := agent.ResumeLabel(); label != "" {
+		style := canvas.StyleMuted
+		if agent.Resumable {
+			style = canvas.StyleEmerald
+		}
+		title += " " + style.Render("· "+label)
+	}
 	detail := p.window.TileTitle(agent, p.counts)
 	if detail.Repository != "" {
 		title += canvas.StyleMuted.Render(" · " + detail.DisplayRepository())
@@ -125,7 +132,11 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 		}
 		bottomText = canvas.StyleAmber.Render(fmt.Sprintf(" ZOOMED · %d more %s · z to restore ", others, noun))
 	case exited && tile.AgentID == p.focusedID:
-		bottomText = canvas.StyleMuted.Render(" x close ")
+		if agent.Resumable {
+			bottomText = canvas.StyleEmerald.Render(" r resume ") + canvas.StyleMuted.Render("· x close ")
+		} else {
+			bottomText = canvas.StyleMuted.Render(" x close ")
+		}
 	}
 	bottomText = ansi.Truncate(bottomText, max(inner-1, 0), "…")
 	bottom := border.Render("└"+strings.Repeat("─", max(inner-1-ansi.StringWidth(bottomText), 0))) + bottomText + border.Render("─┘")
@@ -158,7 +169,11 @@ func (p *AgentsPage) renderStrip(width int) string {
 	line := " " + canvas.StyleAmberBold.Render(fmt.Sprintf("+%d more", len(p.lastLayout.Strip)))
 	for index, agentID := range p.lastLayout.Strip {
 		agent, _ := p.agentByID(agentID)
-		card := fmt.Sprintf("[ %s %s %s ]", ansi.Strip(agent.StatusDot()), agent.DisplayName(), agent.StatusWord())
+		status := agent.StatusWord()
+		if label := agent.ResumeLabel(); label != "" {
+			status += " · " + label
+		}
+		card := fmt.Sprintf("[ %s %s %s ]", ansi.Strip(agent.StatusDot()), agent.DisplayName(), status)
 		style := canvas.StyleSecondary
 		if index == p.stripIndex {
 			style = canvas.StyleAmberBold

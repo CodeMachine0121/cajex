@@ -103,4 +103,20 @@ func TestFormDomain_Paste(t *testing.T) {
 			assert.Equal(t, tt.expected, form.Values())
 		})
 	}
+
+	t.Run("Description and notice are stored and typing clears the notice", func(t *testing.T) {
+		form := NewFormDomain("Delete project shop", []FormFieldVo{{Label: "Project name"}})
+		form.SetDescription("Type the name to confirm.")
+		form.SetNotice("type shop to confirm")
+		assert.Equal(t, "Type the name to confirm.", form.Description())
+		assert.Equal(t, "type shop to confirm", form.Notice())
+
+		form.Press(tuitest.Typed("s")[0])
+		assert.Empty(t, form.Notice())
+
+		form.SetNotice("type shop to confirm")
+		form.Paste(tea.PasteMsg{Content: "hop"})
+		assert.Empty(t, form.Notice())
+		assert.Equal(t, []string{"shop"}, form.Values())
+	})
 }

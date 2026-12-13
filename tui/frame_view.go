@@ -243,13 +243,23 @@ func (m *Model) renderSwitcher(width int) []string {
 
 func (m *Model) renderForm(width int) []string {
 	boxWidth := min(overlayWidth, width-2)
+	inner := max(boxWidth-2, 1)
 	var lines []string
+	if description := m.form.Description(); description != "" {
+		for _, line := range strings.Split(ansi.Wrap(description, inner, ""), "\n") {
+			lines = append(lines, canvas.StyleSecondary.Render(line))
+		}
+		lines = append(lines, "")
+	}
 	for index, label := range m.form.Labels() {
 		labelStyle := canvas.StyleSecondary
 		if index == m.form.Focused() {
 			labelStyle = canvas.StyleAmberBold
 		}
 		lines = append(lines, labelStyle.Render(label), m.form.Input(index), "")
+	}
+	if notice := m.form.Notice(); notice != "" {
+		lines = append(lines, canvas.StyleAmber.Render(notice), "")
 	}
 	lines = append(lines, renderHints(hintsForm, false))
 	return canvas.Pane(m.form.Title(), lines, boxWidth, len(lines)+2, true)

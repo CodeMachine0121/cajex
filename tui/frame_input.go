@@ -171,6 +171,8 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.switcher.Move(1)
 		case "enter":
 			return m.chooseProject(m.switcher.Chosen())
+		case "ctrl+d":
+			return m.openDeleteProject(m.switcher.Chosen())
 		default:
 			m.switcherInput, _ = m.switcherInput.Update(msg)
 			m.switcher.Filter(m.switcherInput.Value())

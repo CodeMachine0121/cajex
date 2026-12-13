@@ -61,6 +61,11 @@ func (m *mockProjectClient) CloseProject(ctx context.Context, request *connect.R
 	return nil, args.Error(0)
 }
 
+func (m *mockProjectClient) UnregisterProject(ctx context.Context, request *connect.Request[projectv1.UnregisterProjectRequest]) (*connect.Response[projectv1.UnregisterProjectResponse], error) {
+	args := m.Called(ctx, request.Msg.GetProject())
+	return nil, args.Error(0)
+}
+
 type mockAgentClient struct {
 	mock.Mock
 	agentv1connect.AgentServiceClient
@@ -78,6 +83,11 @@ func (m *mockAgentClient) StartAgent(ctx context.Context, request *connect.Reque
 }
 
 func (m *mockAgentClient) StopAgent(ctx context.Context, request *connect.Request[agentv1.StopAgentRequest]) (*connect.Response[agentv1.StopAgentResponse], error) {
+	args := m.Called(ctx, request.Msg.GetAgentId())
+	return nil, args.Error(0)
+}
+
+func (m *mockAgentClient) ResumeAgent(ctx context.Context, request *connect.Request[agentv1.ResumeAgentRequest]) (*connect.Response[agentv1.ResumeAgentResponse], error) {
 	args := m.Called(ctx, request.Msg.GetAgentId())
 	return nil, args.Error(0)
 }
@@ -151,7 +161,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 	exitCode := int32(3)
 	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}})
 	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{Agents: []*agentv1.Agent{
-		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, CreatedAtUnixMilli: 20, WorkingDirectory: "/alpha", ExitedAtUnixMilli: 99, UnsupportedProgram: true},
+		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, ExitReason: agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED, Resumable: true, CreatedAtUnixMilli: 20, WorkingDirectory: "/alpha", ExitedAtUnixMilli: 99, UnsupportedProgram: true},
 		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10, TurnReminder: true},
 		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
 	}})
@@ -250,6 +260,8 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			assert.Equal(t, []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}, snapshot.Projects)
 			assert.Equal(t, "/alpha", snapshot.Agents[0].WorkingDirectory)
 			assert.Equal(t, int64(99), snapshot.Agents[0].ExitedAtUnixMilli)
+			assert.True(t, snapshot.Agents[0].Resumable)
+			assert.Equal(t, window.ExitReasonDaemonStopped, snapshot.Agents[0].ExitReason)
 			assert.Equal(t, "unsupported program", snapshot.Agents[0].Note())
 			for _, listed := range snapshot.Agents[1:] {
 				if listed.AgentID == "a" {
@@ -482,5 +494,26 @@ func TestDaemonProxy_ListAgentPrograms(t *testing.T) {
 		_, err := (&DaemonProxy{programs: programs}).ListAgentPrograms(context.Background())
 
 		assert.ErrorIs(t, err, rpcerror.ErrUnreachable)
+	})
+}
+
+func TestDaemonProxy_ResumeAgentAndUnregisterProject(t *testing.T) {
+	t.Run("ResumeAgent forwards the agent id and maps errors", func(t *testing.T) {
+		proxy, _, agents, _ := newProxyWithMocks()
+		agents.On("ResumeAgent", mock.Anything, "a1").Return(nil).Once()
+		agents.On("ResumeAgent", mock.Anything, "a2").Return(connect.NewError(connect.CodeFailedPrecondition, errors.New("agent a2 cannot be resumed"))).Once()
+
+		assert.NoError(t, proxy.ResumeAgent(context.Background(), "a1"))
+		assert.EqualError(t, proxy.ResumeAgent(context.Background(), "a2"), "agent a2 cannot be resumed")
+		agents.AssertExpectations(t)
+	})
+	t.Run("UnregisterProject forwards the project id and maps errors", func(t *testing.T) {
+		proxy, projects, _, _ := newProxyWithMocks()
+		projects.On("UnregisterProject", mock.Anything, "p1").Return(nil).Once()
+		projects.On("UnregisterProject", mock.Anything, "p2").Return(connect.NewError(connect.CodeFailedPrecondition, errors.New("project p2 still has active agents; stop them first"))).Once()
+
+		assert.NoError(t, proxy.UnregisterProject(context.Background(), "p1"))
+		assert.EqualError(t, proxy.UnregisterProject(context.Background(), "p2"), "project p2 still has active agents; stop them first")
+		projects.AssertExpectations(t)
 	})
 }

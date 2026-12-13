@@ -24,6 +24,7 @@ var actionCatalogue = []ActionVo{
 	{ID: page.ActionClearWarning, Title: "Clear rate-limit warning", Group: "PROJECT", Key: "c"},
 	{ID: page.ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
 	{ID: page.ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
+	{ID: page.ActionResumeAgent, Title: "Resume agent", Group: "AGENT", Key: "r"},
 	{ID: page.ActionZoom, Title: "Zoom agent", Group: "AGENT", Key: "z"},
 	{ID: page.ActionReviewChanges, Title: "Review changes", Group: "AGENT", Key: "d"},
 	{ID: page.ActionMergeWorktree, Title: "Merge worktree", Group: "AGENT", Key: "—"},

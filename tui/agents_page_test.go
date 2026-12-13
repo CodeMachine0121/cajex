@@ -884,6 +884,57 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 		_, column, _ := h.where("● c RUN")
 		assert.Equal(t, 84, column, "c sits in the right half next to r")
 	})
+	t.Run("Resumable and restart-interrupted agents show after restart with labels, strip cards, hints and r key", func(t *testing.T) {
+		h := newHarness(t)
+		resumable := liveAgent("lead", "", 1)
+		resumable.Status = window.AgentStatusExited
+		resumable.ExitReason = window.ExitReasonDaemonStopped
+		resumable.Resumable = true
+		resumable.ExitedAtUnixMilli = openedAt.UnixMilli() - 10_000
+
+		notResumable := liveAgent("rev", "lead", 2)
+		notResumable.Status = window.AgentStatusExited
+		notResumable.ExitReason = window.ExitReasonInterruptedByRestart
+		notResumable.Resumable = false
+		notResumable.ExitedAtUnixMilli = openedAt.UnixMilli() - 10_000
+
+		h.show(alphaWith(resumable, notResumable))
+
+		assert.Contains(t, h.screen(), "○ lead EXIT · resumable")
+		assert.Contains(t, h.raw(), canvas.StyleEmerald.Render("· resumable"))
+		assert.Contains(t, h.screen(), "○ rev EXIT · cannot be resumed")
+		assert.Contains(t, h.bottomLine(), "r resume")
+
+		// Pressing r on a resumable agent calls ResumeAgent.
+		h.agents.On("ResumeAgent", mock.Anything, "lead").Return(nil).Once()
+		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(resumable, notResumable), nil).Maybe()
+		h.press("r")
+		h.agents.AssertCalled(t, "ResumeAgent", mock.Anything, "lead")
+		assert.Contains(t, h.bottomLine(), "resumed agent lead")
+
+		// Pressing r on a non-resumable agent shows notice and does not call ResumeAgent.
+		h.press("right", "r")
+		assert.Contains(t, h.bottomLine(), "rev cannot be resumed")
+		assert.NotContains(t, h.bottomLine(), "r resume")
+		h.agents.AssertNumberOfCalls(t, "ResumeAgent", 1)
+	})
+	t.Run("Strip cards show resumable and cannot be resumed", func(t *testing.T) {
+		h := newHarness(t)
+		a4 := liveAgent("a4", "r", 5)
+		a4.Status = window.AgentStatusExited
+		a4.ExitReason = window.ExitReasonDaemonStopped
+		a4.Resumable = true
+		a4.ExitedAtUnixMilli = openedAt.UnixMilli() - 10_000
+		a5 := liveAgent("a5", "r", 6)
+		a5.Status = window.AgentStatusExited
+		a5.ExitReason = window.ExitReasonInterruptedByRestart
+		a5.ExitedAtUnixMilli = openedAt.UnixMilli() - 10_000
+
+		h.show(alphaWith(liveAgent("r", "", 1), liveAgent("a1", "r", 2), liveAgent("a2", "r", 3), liveAgent("a3", "r", 4), a4, a5))
+
+		assert.Contains(t, h.lines()[44], "[ ○ a4 EXIT · resumable ]")
+		assert.Contains(t, h.lines()[44], "[ ○ a5 EXIT · cannot be resumed ]")
+	})
 }
 
 func TestAgentsPage_StartAndReview(t *testing.T) {

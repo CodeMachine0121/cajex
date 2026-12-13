@@ -34,6 +34,28 @@ func TestAgentDto_Status(t *testing.T) {
 	}
 }
 
+func TestAgentDto_ResumeLabel(t *testing.T) {
+	tests := []struct {
+		name          string
+		agent         AgentDto
+		expectedEnded bool
+		expectedLabel string
+	}{
+		{name: "Running agent has no resume label", agent: AgentDto{Status: AgentStatusRunning}, expectedLabel: ""},
+		{name: "Exited resumable agent says resumable", agent: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonDaemonStopped, Resumable: true}, expectedEnded: true, expectedLabel: "resumable"},
+		{name: "Interrupted non-resumable agent says cannot be resumed", agent: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonInterruptedByRestart}, expectedEnded: true, expectedLabel: "cannot be resumed"},
+		{name: "Daemon-stopped non-resumable agent says cannot be resumed", agent: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonDaemonStopped}, expectedEnded: true, expectedLabel: "cannot be resumed"},
+		{name: "Developer-stopped agent has no resume label", agent: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonStopped}, expectedLabel: ""},
+		{name: "Naturally exited agent has no resume label", agent: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonProcessExited}, expectedLabel: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expectedEnded, tt.agent.EndedByRestart())
+			assert.Equal(t, tt.expectedLabel, tt.agent.ResumeLabel())
+		})
+	}
+}
+
 func TestMergeOutcomeDto_Summary(t *testing.T) {
 	tests := []struct {
 		name     string

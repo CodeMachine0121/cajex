@@ -164,14 +164,19 @@ func (p *AgentsPage) resetForProject(projectID string) {
 }
 
 // visibleAgents are the current project's agents that get a tile or a strip card: not closed, and not agents that had
-// ended before the window opened.
+// ended before the window opened — except agents ended by a Daemon restart or stop (resumable or not), so the
+// Developer sees their team after a restart.
 func (p *AgentsPage) visibleAgents() []window.AgentDto {
 	var visible []window.AgentDto
 	for _, agent := range p.window.AgentsOfCurrent() {
 		if agent.Status != window.AgentStatusExited {
 			p.seenLive[agent.AgentID] = true
 		}
-		endedBefore := agent.Status == window.AgentStatusExited && !p.seenLive[agent.AgentID] && agent.ExitedAtUnixMilli < p.openedAt.UnixMilli()
+		endedBefore := agent.Status == window.AgentStatusExited &&
+			!p.seenLive[agent.AgentID] &&
+			!agent.Resumable &&
+			!agent.EndedByRestart() &&
+			agent.ExitedAtUnixMilli < p.openedAt.UnixMilli()
 		if !p.closed[agent.AgentID] && !endedBefore {
 			visible = append(visible, agent)
 		}

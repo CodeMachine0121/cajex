@@ -60,7 +60,11 @@ func (p *AgentsPage) syncSizes() []tea.Cmd {
 		agent, _ := p.agentByID(tile.AgentID)
 		size := [2]int{max(tile.Rect.Width-2, 1), max(tile.Rect.Height-2, 1)}
 		stream.Screen().Resize(size[0], size[1])
-		if agent.Status == window.AgentStatusExited || agent.Status == window.AgentStatusQueued || p.sentSize[tile.AgentID] == size {
+		if agent.Status == window.AgentStatusExited {
+			delete(p.sentSize, tile.AgentID)
+			continue
+		}
+		if agent.Status == window.AgentStatusQueued || p.sentSize[tile.AgentID] == size {
 			continue
 		}
 		p.sentSize[tile.AgentID] = size

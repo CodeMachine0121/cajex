@@ -12,13 +12,16 @@ type FormFieldVo struct {
 	Placeholder string
 }
 
-// FormDomain is a short form of labelled text inputs with one focused field.
+// FormDomain is a short form of labelled text inputs with one focused field, an optional explanation and an inline
+// validation notice.
 type FormDomain struct {
-	title    string
-	labels   []string
-	inputs   []textinput.Model
-	pristine []bool
-	focus    int
+	title       string
+	description string
+	notice      string
+	labels      []string
+	inputs      []textinput.Model
+	pristine    []bool
+	focus       int
 }
 
 // NewFormDomain builds the form with the first field focused. A suggested value is replaced by the first typed
@@ -39,6 +42,16 @@ func NewFormDomain(title string, fields []FormFieldVo) *FormDomain {
 }
 
 func (f *FormDomain) Title() string { return f.title }
+
+func (f *FormDomain) Description() string { return f.description }
+
+// SetDescription sets an explanatory line shown above the form's fields.
+func (f *FormDomain) SetDescription(text string) { f.description = text }
+
+func (f *FormDomain) Notice() string { return f.notice }
+
+// SetNotice sets an inline validation message shown below the fields until the user edits.
+func (f *FormDomain) SetNotice(text string) { f.notice = text }
 
 func (f *FormDomain) Labels() []string { return f.labels }
 
@@ -64,6 +77,7 @@ func (f *FormDomain) Input(index int) string { return f.inputs[index].View() }
 
 // Press feeds a key to the focused field.
 func (f *FormDomain) Press(key tea.KeyPressMsg) {
+	f.notice = ""
 	if f.pristine[f.focus] {
 		f.pristine[f.focus] = false
 		if key.Text != "" || key.String() == "backspace" {
@@ -78,6 +92,7 @@ func (f *FormDomain) Press(key tea.KeyPressMsg) {
 
 // Paste feeds pasted text to the focused field; it replaces a suggested value.
 func (f *FormDomain) Paste(paste tea.PasteMsg) {
+	f.notice = ""
 	if f.pristine[f.focus] {
 		f.pristine[f.focus] = false
 		f.inputs[f.focus].SetValue("")

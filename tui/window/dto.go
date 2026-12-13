@@ -24,6 +24,15 @@ const (
 	AgentStatusFrozen   AgentStatus = "frozen"
 )
 
+// Exit reasons the Daemon records when an agent exits.
+const (
+	ExitReasonProcessExited        = "process_exited"
+	ExitReasonStopped              = "stopped"
+	ExitReasonInterruptedByRestart = "interrupted_by_restart"
+	ExitReasonStartFailed          = "start_failed"
+	ExitReasonDaemonStopped        = "daemon_stopped"
+)
+
 // ProjectDto is one registered project.
 type ProjectDto struct {
 	ProjectID string
@@ -53,6 +62,31 @@ type AgentDto struct {
 	NoTurnReminder bool
 	// UnsupportedProgram marks an earlier agent that ran no supported Agent Program.
 	UnsupportedProgram bool
+	// Resumable is true when the Developer may resume this agent into its previous conversation.
+	Resumable bool
+	// ExitReason says why an exited agent ended; empty while it has not exited.
+	ExitReason string
+}
+
+// EndedByRestart reports whether the agent exited because of a Daemon restart or Daemon stop.
+func (a AgentDto) EndedByRestart() bool {
+	return a.Status == AgentStatusExited &&
+		(a.ExitReason == ExitReasonInterruptedByRestart || a.ExitReason == ExitReasonDaemonStopped)
+}
+
+// ResumeLabel is the resume state shown on an exited agent's tile and strip card: "resumable" when it can be resumed,
+// "cannot be resumed" when it was ended by a restart or Daemon stop and cannot be resumed, else empty.
+func (a AgentDto) ResumeLabel() string {
+	if a.Status != AgentStatusExited {
+		return ""
+	}
+	if a.Resumable {
+		return "resumable"
+	}
+	if a.EndedByRestart() {
+		return "cannot be resumed"
+	}
+	return ""
 }
 
 // Note is what the tile title adds about the agent's program: "no turn reminder" for a Degraded Agent, "unsupported

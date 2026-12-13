@@ -33,6 +33,14 @@ var agentStatuses = map[agentv1.AgentStatus]window.AgentStatus{
 	agentv1.AgentStatus_AGENT_STATUS_FROZEN:   window.AgentStatusFrozen,
 }
 
+var agentExitReasons = map[agentv1.ExitReason]string{
+	agentv1.ExitReason_EXIT_REASON_PROCESS_EXITED:         window.ExitReasonProcessExited,
+	agentv1.ExitReason_EXIT_REASON_STOPPED:                window.ExitReasonStopped,
+	agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART: window.ExitReasonInterruptedByRestart,
+	agentv1.ExitReason_EXIT_REASON_START_FAILED:           window.ExitReasonStartFailed,
+	agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED:         window.ExitReasonDaemonStopped,
+}
+
 // DaemonProxy reaches the Daemon over Connect. It is the one way the window talks to the Daemon: it implements every
 // capability the window's parts ask for (the window snapshot, agents, changes, terminals), turning the Daemon's messages into
 // their DTOs and its failures into errors they recognise (see rpcerror.FromClient).
@@ -109,7 +117,8 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 			Status: agentStatuses[listed.GetStatus()], CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
 			QueuePosition: int(listed.GetQueuePosition()), WorkingDirectory: listed.GetWorkingDirectory(),
 			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(), NoTurnReminder: !listed.GetTurnReminder(),
-			UnsupportedProgram: listed.GetUnsupportedProgram(),
+			UnsupportedProgram: listed.GetUnsupportedProgram(), Resumable: listed.GetResumable(),
+			ExitReason: agentExitReasons[listed.GetExitReason()],
 		}
 		if listed.ExitCode != nil {
 			code := int(listed.GetExitCode())
@@ -189,6 +198,11 @@ func (p *DaemonProxy) CloseProject(ctx context.Context, projectID string) error 
 	return rpcerror.FromClient(err)
 }
 
+func (p *DaemonProxy) UnregisterProject(ctx context.Context, projectID string) error {
+	_, err := p.projects.UnregisterProject(ctx, connect.NewRequest(&projectv1.UnregisterProjectRequest{Project: projectID}))
+	return rpcerror.FromClient(err)
+}
+
 func (p *DaemonProxy) StartAgent(ctx context.Context, request window.StartAgentDto) error {
 	_, err := p.agents.StartAgent(ctx, connect.NewRequest(&agentv1.StartAgentRequest{
 		ProjectId: request.ProjectID, WorkingDirectory: request.WorkingDirectory, Command: request.Command, Args: request.Args,
@@ -215,6 +229,11 @@ func (p *DaemonProxy) ListAgentPrograms(ctx context.Context) ([]window.AgentProg
 
 func (p *DaemonProxy) StopAgent(ctx context.Context, agentID string) error {
 	_, err := p.agents.StopAgent(ctx, connect.NewRequest(&agentv1.StopAgentRequest{AgentId: agentID}))
+	return rpcerror.FromClient(err)
+}
+
+func (p *DaemonProxy) ResumeAgent(ctx context.Context, agentID string) error {
+	_, err := p.agents.ResumeAgent(ctx, connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: agentID}))
 	return rpcerror.FromClient(err)
 }
 

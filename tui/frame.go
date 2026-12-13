@@ -70,6 +70,7 @@ type Model struct {
 	switcherInput  textinput.Model
 	form           *FormDomain
 	formAction     string
+	deleteTarget   window.ProjectDto
 	programPicker  *ProgramPickerDomain
 	remoteSettings *RemoteSettingsDomain
 	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
