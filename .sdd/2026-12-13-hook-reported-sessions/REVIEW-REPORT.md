@@ -76,6 +76,43 @@ None (round 1).
 
 None new. The PRD amendment (`a406346`) now states both round-1 gaps.
 
+## Round 3 — PASS
+
+- Date: 2026-12-13
+- Reviewer: review-agent, Claude Opus 5.5 (author: Antigravity agent)
+- Reviewed: `4636f03..5cb1e73` (`6f54a2c` fix(process), `5cb1e73` acceptance + AC-REPORT addendum) · Reviewed HEAD 5cb1e73
+- Checks run by the reviewer at 5cb1e73: `go build ./...`, `go vet ./...`, `go test ./internal/... ./cmd/...` green;
+  `golangci-lint run` 0 issues; `go test -tags acceptance ./test/acceptance/ -run TestSessionReport -count=1` PASS
+  (all hook-reported-session scenarios, including the second-copy scenario). Round-2 full-suite run (AC-REPORT) covers
+  the rest of the suite; this round touched only `internal/infrastructure/process` and `test/acceptance`.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R2-1 | Important (test) | fixed | Main-agent ruled it a test bug. The second copy is now the stand-in program itself (`agy hook-copy '<command>'`, `session_report_test.go:84-88,782-783`); the test fails on the hook's exit status if the copy cannot start, so a pass is not vacuous. Passes at 5cb1e73 (run by the reviewer). |
+| R2-2 | Nit | recorded | Unchanged and accepted: the start-race scenario cannot be forced from outside; the retry is pinned by the `cmd/cajex` unit tests. |
+
+### Change reviewed: identity = executable image path (`6f54a2c`)
+
+`process_tree_proxy.go:53-67` now compares ancestors by their resolved executable image path only (Linux
+`/proc/<pid>/exe`, macOS `kern.procargs2` exec path, symlinks resolved); the interpreter/script list is gone. Rule (b)
+therefore refuses more, never less: anything nearer than the agent's process with the same image is treated as a copy.
+Real layouts stay accepted — native `claude` / `agy` run hooks through a shell (different image); the npm `node`
+wrappers of Codex / OpenCode sit *above* the native program, so the only process between the hook and the agent's pid
+is the native binary and a shell. Checked live for Claude Code on this machine; Codex / OpenCode not installed.
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R3-1 | Nit | docs | `docs/agent-programs.md` (Known limits) | With image-path identity, a program started through a wrapper script that does not `exec` its program (e.g. a Developer's `--program-path` pointing at `#!/bin/bash` + `claude "$@"`) has a shell as its agent process; its hooks run through `/bin/sh -c`, which on macOS runs the same `/bin/bash` image, so rule (b) refuses every Session Report **and every Turn Reminder** (inbox hook) of that agent, silently (hook exits 0). Safe direction, but undocumented: add a Known limit ("a wrapper script must `exec` the program") so a Developer can diagnose missing Turn Reminders. | open |
+| R3-2 | Nit | docs | `.sdd/2026-12-13-hook-reported-sessions/AC-REPORT.md` (round 2 addendum, first paragraph); commit message of `5cb1e73` | The addendum says "a program's identity is its executable plus, for an interpreter, its script"; since `6f54a2c` identity is the image path only (ARCH §3.7 already says "same executable"). The test itself is still correct under the new rule. Reword the rationale so the report matches the code. | open |
+
+### Spec gaps
+
+None.
+
 ---
 
 ## Dismissals
@@ -90,7 +127,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 2 of max 3) — production code clean; one acceptance test (R2-1) mis-models its scenario
-- Open Important: R2-1 (test)
+- Current verdict: PASS (round 3 of max 3) at 5cb1e73
+- Open Important: none
+- Open Nit: R3-1, R3-2 (docs; zero-tech-debt policy: fix before /pr-prep)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 1 (R1-5, fixed in round 2)

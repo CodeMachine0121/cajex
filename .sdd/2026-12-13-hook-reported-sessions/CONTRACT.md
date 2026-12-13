@@ -129,3 +129,16 @@ The 26 round-1 clauses were re-run by ac-agent from beneath the program (all PAS
 - Needs James: US05-6, US05-7, NFR-4 (disagree), US05-8 (low confidence)
 - **Contract verdict (review-agent):** the code meets the amended PRD. US05-6 stays red until its test runs a real
   second copy of the stand-in.
+
+---
+
+## Round 3 — HEAD 5cb1e73
+
+| ID | Change | Test audit | Code audit | Status |
+|----|--------|------------|------------|--------|
+| US05-6 | Test now starts a real second copy of the stand-in program beneath the agent (`session_report_test.go:84-88,777-791`); code compares image paths (`process_tree_proxy.go:53-67`) | asserts-oracle | produces-oracle | ✅ conforms (shadow; Jev not re-run — round-2 Jev already read conforms and the only change is the test's Given; the reviewer ran the test at 5cb1e73: PASS) |
+
+All other clauses unchanged since round 2; `TestSessionReport` acceptance re-run by the reviewer at 5cb1e73: PASS.
+
+**Contract verdict (review-agent, round 3):** the code meets the amended PRD at 5cb1e73. No violations, no gaps, no red
+acceptance scenarios. The escalated rows (Needs James, rounds 1–2) are left for spot-checks; they do not block.
