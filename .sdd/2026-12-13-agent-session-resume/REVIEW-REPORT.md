@@ -90,6 +90,56 @@ None (first round).
 
 ---
 
+## Round 3 — BLOCKED
+
+- Date: 2026-12-13
+- Reviewer: Claude Opus 5.5 (Claude Code, Anthropic) — fresh context relative to the author (Antigravity); same reviewer session as rounds 1–2
+- Reviewed: `5071349..cdea325` (f963624, 595739b, b9516f1, 18f7742, b8807c8, 34ab1c5, cdea325) · working tree clean
+- Files reviewed: 29 (ignored: 5 — `.sdd/**`)
+- Scanners: no SARIF scanner installed · built-in secret check not re-run (no credential-shaped additions seen; no new dependency — `glebarez/sqlite`, `gorm`, `crypto/rand` already in use) · KEV data: 2026-12-13
+- Ceiling: no dependency or SAST scanner ran locally (CI runs `govulncheck`)
+- Build: `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run` (0 issues) green at `cdea325`; AC 34/34 per AC-REPORT.md at `34ab1c5`.
+- Probes: two throwaway tests run through `go test -overlay` (files in the reviewer's scratch folder; nothing added to the worktree) reproduce R3-1 and R3-2.
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R3-1 | Important | | internal/infrastructure/agentprogram/antigravity/agent_program_proxy.go:228-285 (`FindSession`) with internal/agent/usecase.go:415-456 (per-agent polling) | Two Antigravity agents share a folder (the team's usual shared worktree): lead spawns tester, then coder, both into the same worktree. Both snapshots predate both conversations. Coder's conversation `C` is recorded first; tester's 2-second tick happens to come before coder's → tester's candidates are `{C}` (new, matching, unclaimed) → tester is handed `C`; when tester's own `T` appears, coder is handed `T`. **Reproduced** (probe: `tester polls first: found conv-of-coder`, `coder polls next: found conv-of-tester`). After the next restart, resuming the Project puts coder into tester's conversation and vice versa — silently, as "resumed". The candidate set only excludes what *this* agent saw and what was already claimed; it never asks whether another agent still waiting for its conversation in the same folder could own the new one. Fix: a new conversation may be given only when exactly one agent awaiting discovery in that folder could own it (started before it appeared and still without a session); otherwise mark it contested and answer `ambiguous` for every such agent. Add a proxy test with two pending agents in one folder. | open |
+| R3-2 | Important | | internal/infrastructure/agentprogram/antigravity/agent_program_proxy.go:187-200 (`Prepare` snapshot) | When reading Antigravity's store fails at `Prepare` (store busy while another agy process writes, unreadable file, schema hiccup), the error is dropped and an **empty** snapshot is stored. On a later successful read every existing conversation of that folder counts as new: with one older conversation there (the Developer used `agy` in that folder yesterday) the agent is handed the Developer's own conversation and a resume continues it. **Reproduced** (probe: `after a read error at Prepare: found developers-old-conversation`). PRD §4 BR-1 says a conversation is found only when it "appears after the start". Fix: on a read error do not record a snapshot (or record "unknown"), and have `FindSession` answer `ambiguous`/not discoverable for an agent without a snapshot; a missing store file can stay an empty snapshot. | open |
+| R3-3 | Nit | | internal/agent/usecase.go:427-433 with antigravity/agent_program_proxy.go:233-236 | An unreadable Antigravity store makes `FindSession` log a warning and answer `not_yet`, and the loop asks again every 2 s for up to 10 minutes: ~300 identical warnings per Antigravity agent. Log once per agent (or back off). | open |
+
+Checked and not reported: the discovery goroutine is started only after the agent is registered, is cancelled and
+awaited by the exit waiter before `MarkExited` is staged, and writes its record under `u.mutex` staging, so its write
+and the exit write keep their order (no race with `orderedRecords`); `StopAll` ends it through the agents' waiters; a
+resumed agent (session set) never starts discovery. The store is opened `mode=ro` through GORM with a two-column model
+(no SQL strings, no writes); the path is `<home>/.gemini/antigravity-cli/conversation_summaries.db` with a constant
+suffix (no caller-controlled path parts beyond HOME, which `Prepare` already used for writing before this diff); a
+missing file is an empty list, other errors become `not_yet`. OpenCode session ids use `crypto/rand` via `rand.Int`
+over a 62-letter alphabet (unbiased, 26 chars, `ses_` prefix). Session ids are passed as separate arguments after
+`--session` / `--conversation`; on resume no task (`--prompt` / `-i=`) is added. Option stripping covers `--session`,
+`-s`, `--continue`, `-c`, `--fork` (OpenCode) and `--conversation`, `--resume`, `-r`, `--continue`, `-c` (Antigravity),
+Go-flag spellings included. R2-1 (claudecode `-c` always stripped; stand-ins run script files) and R2-2 (token
+wording; BRIEF numbering) are fixed.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R2-1 | open | fixed | f963624 removes the `sh -c` exception (`-c` always stripped); 18f7742 runs stand-in scripts from files (test/acceptance/main_test.go, agent_test.go, orchestrator_test.go; cmd/cajex/stand_in_test.go) |
+| R2-2 | open | fixed | 595739b / b9516f1: PRD §6, ARCH §6 and BRIEF #11 now say "never from another agent's process tree"; BRIEF assumptions in order |
+
+### Spec gaps
+
+- PRD §4 BR-1 (Antigravity): "exactly one new conversation for the agent's folder appears after the start and no other
+  agent claimed it" lets one agent take a conversation that belongs to another agent still waiting in the same folder
+  (R3-1). Suggested wording: "…and no other agent waiting for its conversation in that folder could own it; otherwise
+  none of those agents can be resumed." Add a US-05 scenario: two Antigravity agents in one folder whose conversations
+  appear one after the other are not given each other's conversation.
+- State that a conversation that cannot be checked against the store at the agent's start is never taken (R3-2).
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -102,8 +152,11 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 2 of max 3) at `980eb95`
-- Open Important: none
-- Open Nit: R2-1 (test special case in the claudecode proxy — reviewer recommends fixing the stand-in), R2-2 (token wording)
+- Current verdict: BLOCKED (round 3 of max 3) at `cdea325`
+- Open Important: R3-1, R3-2 (both new in round 3, from the owner's scope change to OpenCode/Antigravity)
+- Open Nit: R3-3
 - Security findings, all rounds: 1 found · 1 fixed · 0 dismissed (plus 1 pre-existing, fixed)
 - Pre-existing recorded: 1 (R1-7, fixed in round 2)
+- Round limit: this was round 3. Per the review skill a 4th round is ESCALATED to a human. R3-1/R3-2 come from new
+  scope (US-05), not from recurring fixes; whether to review the fix as a fresh round 1 of the US-05 scope or escalate
+  is the owner's / main-agent's call.
