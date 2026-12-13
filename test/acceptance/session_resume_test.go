@@ -1030,6 +1030,47 @@ func TestSessionResume_US05_OpenCodeAndAntigravityAreResumable(t *testing.T) {
 		assert.False(t, r.mustListed(t, ag2).GetResumable(), "ag2 is not resumable")
 	})
 
+	t.Run("Two Antigravity agents in one folder are never handed each other's conversation", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		folder := NewTempHome(t)
+		tester := r.root(t, "shop", "tester", folder, "antigravity")
+		res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			ProjectId: r.ids["shop"], Name: "coder", WorkingDirectory: folder, Command: "antigravity",
+		}))
+		require.NoError(t, err)
+		coder := res.Msg.GetAgent().GetAgentId()
+		r.waitLaunch(t, folder, 2)
+		r.waitStatus(t, tester.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
+		r.waitStatus(t, coder, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
+		r.recordAntigravityConversation(t, "the-only-conversation", folder)
+		time.Sleep(sessionDiscoveryWait)
+
+		r.stopAndStart(t)
+
+		assert.False(t, r.mustListed(t, tester.ID).GetResumable(), "tester is not resumable")
+		assert.False(t, r.mustListed(t, coder).GetResumable(), "coder is not resumable")
+	})
+
+	t.Run("An Antigravity agent whose conversation list could not be read at the start cannot be resumed", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		store := filepath.Join(r.userHome, ".gemini", "antigravity-cli", "conversation_summaries.db")
+		require.NoError(t, os.MkdirAll(filepath.Dir(store), 0o700))
+		require.NoError(t, os.WriteFile(store, []byte("this is not a database, just some text that SQLite cannot read\n"), 0o600))
+		ag := r.root(t, "shop", "ag", NewTempHome(t), "antigravity")
+		r.waitStatus(t, ag.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
+		require.NoError(t, os.Remove(store))
+		r.recordAntigravityConversation(t, "conversation-of-ag", ag.Directory)
+		time.Sleep(sessionDiscoveryWait)
+
+		r.stopAndStart(t)
+
+		listed := r.mustListed(t, ag.ID)
+		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, listed.GetStatus())
+		assert.False(t, listed.GetResumable())
+	})
+
 	t.Run("A Codex agent cannot be resumed", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
