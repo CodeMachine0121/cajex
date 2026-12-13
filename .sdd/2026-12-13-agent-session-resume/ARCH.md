@@ -3,6 +3,9 @@
 Contract: `PRD.md` (US-01 … US-04). Decisions: `BRIEF.md` → Assumptions. Vocabulary: `.sdd/UL-MAP.md`
 (Program Session, Resumable Agent, Exit Reason `daemon_stopped`).
 
+> **Revised 2026-12-13 (owner decision):** resume is per Project (`ResumeProject`), not per agent. §2, §3.2, §3.6, §3.7
+> and §7 describe the per-Project design; there is no `ResumeAgent` RPC, no `cajex agent resume`, no `r` key.
+
 ## 1. Design goal
 
 Make an agent's conversation survive the Daemon: record the Agent Program's **Program Session** when the agent first
@@ -22,10 +25,10 @@ exit recording and queue accounting exactly like a started one.
 | `internal/agent/usecase.go` `launch` | after `preparer.Prepare`, `domain.FixProgramSession(additions.ProgramSessionID)` before the record is staged; the exit waiter records `ExitReasonDaemonStopped` instead of `ExitReasonStopped` when the stop came from `StopAll` | US-01 |
 | `internal/agent/stop_usecase.go` `StopAll` | queued agents are drained from memory only, their records stay `queued` (no `MarkStoppedWhileQueued`); running ones end as `daemon_stopped` | US-01, US-03 |
 | `internal/agent/query_usecase.go` `RecoverInterrupted` → rename `RecoverAfterRestart` | starting/running/frozen → `MarkInterrupted` + release Launch Files (as today); queued → re-enqueued in their project's `SpawnQueueDomain` in record order (`created_at`, then id), never started here | US-01, US-03 |
-| **new** `internal/agent/resume_usecase.go` | `AgentUseCase.Resume(ctx, agentID) (AgentDto, error)` | US-02 |
+| **new** `internal/agent/resume_usecase.go` | `AgentUseCase.ResumeProject(ctx, projectReference) (ResumeProjectDto, error)` | US-02 |
 | **new** `internal/agent/project_listener_usecase.go` | `ProjectOpened` (start the project's waiting agents: `go startWaiting`), `ProjectUnregistered` (delete the project's agent records), `CountActive(ctx, projectID)` | US-03, US-04 |
 | `internal/agent/repository.go` | `IAgentRepository.DeleteByProject(ctx, projectID)`; new `IFolderProxy { Exists(folder string) bool }` | US-02, US-04 |
-| `internal/agent/delivery.go`, `proto/cajex/agent/v1/agent.proto` | `rpc ResumeAgent(ResumeAgentRequest{agent_id}) returns (ResumeAgentResponse{agent})`; `Agent.resumable = 21`; `EXIT_REASON_DAEMON_STOPPED = 5`; `buf generate` | US-02 |
+| `internal/agent/delivery.go`, `proto/cajex/agent/v1/agent.proto` | `rpc ResumeProject(ResumeProjectRequest{string project = 1}) returns (ResumeProjectResponse{repeated ResumedAgent agents = 1})`, `ResumedAgent{Agent agent = 1; ResumeOutcome outcome = 2; string reason = 3}`, `enum ResumeOutcome {UNSPECIFIED, RESUMED, QUEUED, NOT_RESUMABLE, FAILED}`; `Agent.resumable = 21`; `EXIT_REASON_DAEMON_STOPPED = 5`; `buf generate` | US-02 |
 | `internal/orchestrator` | `LaunchDto`→`ProgramLaunchDto` carries `ProgramSessionID`, `Resume`; `ProgramLaunchAdditionsDto.ProgramSessionID` passed back by `AgentLaunchPreparer.Prepare`; `OrchestratorUseCase.ProjectUnregistered` deletes the project's `Message` and `AgentWorktree` rows (new repository methods) | US-02, US-04 |
 | `internal/infrastructure/agentprogram/claudecode` | new session: generate a UUID v4 (`github.com/google/uuid`, already in `go.mod`) and add `--session-id <uuid>`; resume: `--resume <id>` and **no task**; strip `--session-id`, `--resume`/`-r`, `--continue`/`-c`, `--fork-session` from the Developer's options | US-02 |
 | other four proxies | unchanged (they ignore `ProgramSessionID` / `Resume`; capability `Resumable=false` keeps them from being resumed) | US-01 #4 |
@@ -34,9 +37,9 @@ exit recording and queue accounting exactly like a started one.
 | `internal/infrastructure/sqlite` | `DeleteByProject` for agents, messages, agent worktrees (GORM `Where(...).Delete`, no SQL strings) | US-04 |
 | `internal/infrastructure/filesystem` | `FolderProxy.Exists` (`os.Stat` + `IsDir`) | US-02 #6 |
 | `cmd/cajex/daemon.go` | wire `FolderProxy`, `projectUseCase.AddOpenListener(agentUseCase)`, `AddUnregisterListener(agentUseCase)`, `AddUnregisterListener(orchestratorUseCase)`, `UseActiveAgentCounter(agentUseCase)`; call `RecoverAfterRestart` | all |
-| `cmd/cajex/agent.go` | `cajex agent resume <agent-id>` (prints like `start`) | US-02 |
-| `tui/client`, `tui/window`, `tui/agents`, `tui/` frame | `ResumeAgent`, `UnregisterProject` on the Daemon Proxy; `window.AgentDto.Resumable`, `ExitReason`; Agents Page `r` + tile/card words; Project Switcher `ctrl+d` + typed-name confirmation form | US-01 #4, US-02, US-04 |
-| `docs/`, `.sdd/UL-MAP.md`, `.sdd/REVIEW.md` | progress entry, help text, `cajex agent resume` in the CLI docs | — |
+| `cmd/cajex/project.go` | `cajex project resume <project>` (one line per agent) | US-02 |
+| `tui/client`, `tui/window`, `tui/agents`, `tui/` frame | `ResumeProject`, `UnregisterProject` on the Daemon Proxy; `window.AgentDto.Resumable`, `ExitReason`; tile/card words; resume offer on opening a Project; Project Switcher `ctrl+r` (resume) and `ctrl+d` (delete, typed-name confirmation) | US-01 #4, US-02, US-04 |
+| `docs/`, `.sdd/UL-MAP.md`, `.sdd/REVIEW.md` | progress entry, help text, `cajex project resume` in the CLI docs | — |
 
 **Deliberately not touched:** the Caller Guard and `subtreeProcedures` (a new RPC is Developer-only by default — keep
 it out of `subtreeProcedures`); `AgentTokenKeyDomain` (a resumed agent simply gets a newly issued token); Scrollback
@@ -53,23 +56,39 @@ proxies.
 func (a *AgentDomain) IsResumable() bool
 // FixProgramSession records the session the proxy fixed at the first launch; an already fixed session never changes.
 func (a *AgentDomain) FixProgramSession(id string)
-// Resume turns a resumable agent back into a starting one: clears exit code, exit reason, exited-at, marks resume so
-// LaunchRequest() asks the proxy to continue the session without the task. ErrAgentNotResumable otherwise.
+// Resume turns a resumable agent back into a starting one: clears exit code, exit reason, exited-at.
+// ErrAgentNotResumable otherwise. LaunchRequest().Resume is programSessionID != "" (see §3.2 step 5).
 func (a *AgentDomain) Resume() error
 ```
 
 `ErrAgentNotResumable` (failed precondition) reads `agent <name> cannot be resumed`.
 
-### 3.2 `AgentUseCase.Resume`
+### 3.2 `AgentUseCase.ResumeProject`
 
-1. `FindByID` → `ToDomain`; under `u.mutex` refuse when the id is in `u.running`, in `u.starting`'s values, or in a
-   new `u.resuming` set (concurrent double resume → the second one is `ErrAgentNotResumable`); `domain.Resume()`.
-2. `projects.Get(projectID)`: not open → `ErrProjectNotOpen` ("the project is not open").
-3. `folders.Exists(workingDirectory)` false → new `ErrAgentFolderGone` ("the agent's folder is gone").
-4. `u.queue.Admit(projectID, false)` — full → the existing concurrency refusal (a Resume never queues).
-5. `u.launch(ctx, domain, false)`; on error `u.queue.Release`. Nothing is written before the program started, so a
-   refused or failed resume leaves the record resumable.
-6. `stopping` and `inFlight` handled exactly like `Start`.
+```go
+// ResumeProjectDto lists every agent the call considered, in the order handled.
+type ResumeProjectDto struct{ Agents []ResumedAgentDto }
+type ResumedAgentDto struct{ Agent AgentDto; Outcome ResumeOutcome; Reason string } // resumed | queued | not_resumable | failed
+```
+
+1. `projects.Get(reference)`: not open → `ErrProjectNotOpen` ("the project is not open"). Refuse when `u.stopping`.
+2. `FindAll(projectID)` → domains; keep the **interrupted** ones (exited, reason `interrupted_by_restart` or
+   `daemon_stopped`); sort by Spawn Depth, then `created_at`, then id (parents before Sub-agents).
+3. For each, in order:
+   - `!IsResumable()` → `not_resumable`, reason `"<Program> cannot be resumed"` (or `"no conversation was recorded"`).
+   - `!folders.Exists(workingDirectory)` → `not_resumable`, reason `"its folder is gone"` (record unchanged).
+   - under `u.mutex`: skip when the id is in `u.running`, `u.starting` values, the queue or a `u.resuming` set
+     (a concurrent second call); else `domain.Resume()` and `queue.Admit(projectID, true)`:
+     - `AdmissionQueue` → `MarkQueued`, `Enqueue`, stage the record → `queued` (it keeps its resume mark, so
+       `startWaiting` → `launch` continues its session without the task).
+     - admitted → `launch(ctx, domain, false)`; error → `queue.Release`, outcome `failed` with the error text; the
+       record is not written before the program starts, so it stays resumable.
+4. Nothing to consider → empty `Agents`; the CLI/TUI say "no agent to resume".
+5. `inFlight` handled like `Start`. The queued record's resume mark must survive a restart too: a queued record with a
+   `ProgramSessionID` is launched with `Resume = true` (a queued agent that never launched has no session yet).
+   Therefore `LaunchRequest().Resume` = `programSessionID != ""`; `Resume()` itself only changes the status.
+
+`ErrAgentNotResumable` is no longer needed as an RPC error (kept internal or dropped).
 
 ### 3.3 Program Session through the launch path
 
@@ -100,8 +119,12 @@ counts records whose status is queued, starting, running or frozen.
 - `window.AgentDto`: `Resumable bool`, `ExitReason string`. `StatusWord()` unchanged; the tile title of an exited agent
   appends `resumable` (emerald) when `Resumable`, and `cannot be resumed` (dim) when its exit reason is
   `interrupted_by_restart` or `daemon_stopped` but not resumable. Strip cards show the same word.
-- Agents Page `r`: resumable → `DaemonProxy.ResumeAgent`, then refresh; otherwise a notice `<name> cannot be resumed`.
-  Hint `r resume` when the chosen agent is resumable; `r` in `hintsHelpAll`.
+- **Resume offer:** when the Current Project becomes a Project (the Developer chose it in the switcher, which opens it)
+  whose snapshot has agents with `Resumable`, the frame shows a confirm dialog "Resume N agents of <name>? enter
+  resume · esc not now" (once per choosing, not on every refresh). `enter` → `DaemonProxy.ResumeProject`; the result
+  becomes a notice "resumed N · queued M · not resumable: <name> (<reason>), …" (names through `terminaltext`).
+- Project Switcher `ctrl+r`: on the highlighted Project — open it if closed, then the same confirm dialog and result
+  (shown even when N = 0 as "no agent to resume").
 - Project Switcher `ctrl+d`: opens a one-field `FormDomain` titled `Delete project <name>`, with the explanation line
   from PRD §5; `enter` submits only when the value equals the name (otherwise the form says `type <name> to confirm`
   and stays); `esc` cancels. Submit → `DaemonProxy.UnregisterProject`; error → error notice; success → refresh the
@@ -110,12 +133,13 @@ counts records whose status is queued, starting, running or frozen.
 
 ### 3.7 CLI
 
-`cajex agent resume <agent-id>`: exactly one id, else `exactly one agent id is required`; calls `ResumeAgent`, prints
-like `start`. Developer-only (an agent gets "this action is for the Developer only" from the Caller Guard).
+`cajex project resume <project>`: exactly one project, else `exactly one project is required`; calls `ResumeProject`,
+prints one line per agent: `<id> <name> resumed` / `queued #n` / `not resumable: <reason>` / `failed: <error>`, or
+`no agent to resume`. Developer-only (an agent gets "this action is for the Developer only" from the Caller Guard).
 
 ## 4. Depth check
 
-- `AgentUseCase.Resume(id)` is one call; the caller never sequences "check, open, launch".
+- `AgentUseCase.ResumeProject(project)` is one call; the caller never sequences "list, check, order, launch".
 - `IActiveAgentCounter` and `IFolderProxy` are one method each. `IAgentProgramProxy` keeps its two methods; only its
   DTOs grow.
 - The resumable rule lives only in `AgentDomain.IsResumable`; the TUI and CLI read `resumable` from the DTO.
@@ -125,13 +149,12 @@ like `start`. Developer-only (an agent gets "this action is for the Developer on
 1. **Another Resumable program** (OpenCode `--session <id>`, or Codex/Junie/Antigravity which pick their own id):
    flip `Resumable` in the capability table and implement the session in that proxy. For programs that choose their own
    session, the proxy (or a later hook) reports it back into `ProgramSessionID`; the domain rule does not change.
-2. **Auto-resume on Daemon start:** a `--resume-agents on` setting whose job calls `Resume` for every resumable agent
-   when its Project opens — `ProjectOpened` is already the seam.
-3. **Resume a Developer-stopped agent:** widen `IsResumable` only.
+2. **Auto-resume:** a setting that calls `ResumeProject` when a Project opens — `ProjectOpened` is already the seam.
+3. **Resume a Developer-stopped agent:** widen `IsResumable` only. **Per-agent resume:** a filter on the same loop.
 
 ## 6. Security notes
 
-- `ResumeAgent` is not added to `subtreeProcedures` → Developer-only through the Caller Guard (PRD US-02 "An agent may
+- `ResumeProject` is not added to `subtreeProcedures` → Developer-only through the Caller Guard (PRD US-02 "An agent may
   not resume an agent").
 - A resumed agent receives a newly issued Agent Token through its Launch Files; tokens are bound to the agent id and to
   the calling process tree (an old token is only usable from inside the resumed agent's own process tree, which
@@ -151,14 +174,16 @@ like `start`. Developer-only (an agent gets "this action is for the Developer on
 | US-01 Developer-stopped not resumable | `Stop` keeps `ExitReasonStopped` (not `stopping`); `IsResumable` |
 | US-01 ended on its own not resumable | `process_exited`; `IsResumable` |
 | US-01 recorded before this change | empty `ProgramSessionID`; `IsResumable` |
-| US-02 same conversation, same folder, no task | `Resume` → `launch`; claudecode `--resume <id>` without task |
-| US-02 Sub-agent keeps its place | same record (parent, role, depth); new Agent Token in `AgentLaunchPreparer`; Subtree from records |
-| US-02 cannot be resumed refused | `AgentDomain.Resume` → `ErrAgentNotResumable` |
-| US-02 running agent refused | `ErrAgentNotResumable` (status / `u.running`) |
-| US-02 closed Project refused | `Resume` step 2 `ErrProjectNotOpen` |
-| US-02 folder gone refused | `IFolderProxy`; `ErrAgentFolderGone` |
-| US-02 full Project refused | `queue.Admit(…, false)` |
+| US-02 same conversation, same folder, no task | `ResumeProject` → `launch`; claudecode `--resume <id>` without task |
+| US-02 Sub-agent keeps its place | sort by Spawn Depth; same record; new Agent Token in `AgentLaunchPreparer`; Subtree from records |
+| US-02 cannot be resumed skipped | `IsResumable` → `not_resumable` |
+| US-02 folder gone skipped | `IFolderProxy` → `not_resumable` "its folder is gone" |
+| US-02 beyond the cap queued | `queue.Admit(…, true)`; `startWaiting` launches with `Resume` |
+| US-02 closed Project refused | `ResumeProject` step 1 `ErrProjectNotOpen` |
+| US-02 nothing to resume | empty result; CLI/TUI "no agent to resume" |
+| US-02 running agents left alone | only interrupted records are considered |
 | US-02 agent may not resume | Caller Guard (not in `subtreeProcedures`) |
+| US-02 TUI offers resume on open / decline | frame resume offer (§3.6) |
 | US-02 resumable again after next restart | `FixProgramSession` keeps the id; `StopAll` → `daemon_stopped` |
 | US-03 waiting agent starts once Project opened | `StopAll` keeps `queued`; `RecoverAfterRestart` re-enqueue; `ProjectOpened` |
 | US-03 still waits while closed | `RecoverAfterRestart` never starts |
@@ -173,11 +198,11 @@ like `start`. Developer-only (an agent gets "this action is for the Developer on
 
 ## 8. Test notes
 
-- Unit: `AgentDomain` (`IsResumable` table, `Resume`, `FixProgramSession`), `AgentUseCase.Resume` (mocks:
+- Unit: `AgentDomain` (`IsResumable` table, `Resume`, `FixProgramSession`), `AgentUseCase.ResumeProject` (mocks:
   repository, process proxy, project reader, folder proxy, preparer), `StopAll` / `RecoverAfterRestart` reasons and
   queue, `ProjectUseCase.Unregister` (counter mock), claudecode proxy arguments (new / resume / stripped options).
-- Acceptance (public entry points only: Connect-RPC `AgentService.ResumeAgent`, `ListAgents`, `ProjectService.
-  UnregisterProject`, CLI `cajex agent resume`, `cajex project remove`, TUI in a PTY for `r` and `ctrl+d`): use
+- Acceptance (public entry points only: Connect-RPC `AgentService.ResumeProject`, `ListAgents`, `ProjectService.
+  UnregisterProject`, CLI `cajex project resume`, `cajex project remove`, TUI in a PTY for the resume offer, `ctrl+r` and `ctrl+d`): use
   `WithFileDatabase()` so records survive `Stop` / `Kill` + `StartDaemon` on the same home; stand in for Claude Code
   with `--program-path claude-code=<script>` that prints its arguments, so `--session-id <id>` on start and
   `--resume <same id>` (and no task) on resume are observable in the agent's output.

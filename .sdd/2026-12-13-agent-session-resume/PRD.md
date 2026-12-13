@@ -79,69 +79,95 @@ Scenario: An agent recorded before this change is not resumable
   Then "old" is listed as interrupted by the restart and not resumable
 ```
 
-### US-02 — Resume an agent into the same conversation [P0]
-**As the** Developer, **I want** to resume one resumable agent, **so that** it continues the same conversation as the
-same member of its team.
+### US-02 — Resume a Project's agents into their conversations [P0]
+**As the** Developer, **I want** one action that resumes every resumable agent of a Project, **so that** my whole
+team continues the same conversations, each member in the same place of the team.
+
+Owner decision (2026-12-13, replaces the per-agent resume): resume is per Project and manual; there is no per-agent
+resume in this feature.
 
 ```gherkin
-Scenario: Resuming an agent returns to the same conversation in the same folder
-  Given agent "lead" is resumable
-  And its Project is open
-  When the Developer resumes "lead"
+Scenario: Resuming a Project returns each agent to the same conversation in the same folder
+  Given agent "lead" of Project "shop" is resumable
+  And "shop" is open
+  When the Developer resumes Project "shop"
   Then "lead" is running with the same agent identifier, name and folder
   And its Agent Program is told to continue the conversation "lead" had before the restart
   And its first task is not given to it again
+  And the result lists "lead" as resumed
 
 Scenario: A resumed Sub-agent keeps its place in the team
-  Given Sub-agent "coder" of "lead" is resumable
-  And "lead" is running
-  When the Developer resumes "coder"
-  Then "coder" is running with "lead" as its Parent Agent, the same role and the same Spawn Depth
+  Given agent "lead" and its Sub-agent "coder" of Project "shop" are resumable
+  When the Developer resumes Project "shop"
+  Then "lead" is started before "coder"
+  And "coder" is running with "lead" as its Parent Agent, the same role and the same Spawn Depth
   And "coder" can send a message to "lead" and report its result to "lead"
   And "lead" can stop "coder"
 
-Scenario: An agent that cannot be resumed is refused
-  Given agent "rev" is not resumable
-  When the Developer resumes "rev"
-  Then the resume is refused with "agent rev cannot be resumed"
-  And "rev" stays exited
+Scenario: An agent that cannot be resumed is skipped and reported
+  Given agent "lead" of Project "shop" is resumable
+  And agent "rev" of "shop" was interrupted by the restart and runs Junie
+  When the Developer resumes Project "shop"
+  Then "lead" is running
+  And "rev" stays exited, interrupted by the restart
+  And the result lists "rev" as not resumable
 
-Scenario: A running agent is refused
-  Given agent "lead" is running
-  When the Developer resumes "lead"
-  Then the resume is refused with "agent lead cannot be resumed"
+Scenario: An agent whose folder is gone is skipped and reported
+  Given agent "coder" of Project "shop" is resumable
+  And its folder no longer exists
+  When the Developer resumes Project "shop"
+  Then "coder" stays exited and resumable
+  And the result lists "coder" as not resumable because its folder is gone
+
+Scenario: Agents beyond the Concurrency Cap wait in the Spawn Queue
+  Given the Concurrency Cap of Project "shop" is 2
+  And agents "a", "b" and "c" of "shop" are resumable and nothing else of "shop" is live
+  When the Developer resumes Project "shop"
+  Then two of them are running and the third is queued at place 1
+  And when one of the running agents ends, the queued one starts and continues its own conversation
 
 Scenario: A closed Project is refused
-  Given agent "lead" is resumable
-  And its Project is closed
-  When the Developer resumes "lead"
+  Given agent "lead" of Project "shop" is resumable
+  And "shop" is closed
+  When the Developer resumes Project "shop"
   Then the resume is refused with "the project is not open"
   And "lead" stays resumable
 
-Scenario: A folder that is gone is refused
-  Given Sub-agent "coder" is resumable
-  And its folder no longer exists
-  When the Developer resumes "coder"
-  Then the resume is refused with "the agent's folder is gone"
-  And "coder" stays resumable
+Scenario: A Project with nothing to resume
+  Given Project "shop" has no resumable agent
+  When the Developer resumes Project "shop"
+  Then nothing is started
+  And the result says there was no agent to resume
 
-Scenario: A full Project is refused
-  Given agent "lead" is resumable
-  And its Project already has as many live agents as the Concurrency Cap allows
-  When the Developer resumes "lead"
-  Then the resume is refused because the Project is full
-  And "lead" stays resumable
+Scenario: Running agents are left alone
+  Given agent "lead" of Project "shop" is running
+  And agent "coder" of "shop" is resumable
+  When the Developer resumes Project "shop"
+  Then "coder" is running
+  And "lead" is the same running program as before
 
-Scenario: An agent may not resume an agent
-  Given agent "lead" is resumable
-  When an agent asks to resume "lead"
+Scenario: An agent may not resume a Project
+  Given agent "lead" of Project "shop" is resumable
+  When an agent asks to resume Project "shop"
   Then the resume is refused with "this action is for the Developer only"
+
+Scenario: The Terminal UI offers the resume when a Project with resumable agents is opened
+  Given Project "shop" has 2 resumable agents and is closed
+  When the Developer opens "shop" in the Terminal UI
+  Then the Terminal UI asks whether to resume the 2 agents
+  And nothing is resumed until the Developer confirms
+
+Scenario: The Developer declines the offered resume
+  Given the Terminal UI asks whether to resume the agents of Project "shop"
+  When the Developer declines
+  Then the agents stay resumable
+  And the Developer can still resume "shop" later from the Terminal UI
 
 Scenario: A resumed agent is resumable again after the next restart
   Given agent "lead" was resumed and is running
   When the Daemon is stopped and started again
   Then "lead" is resumable
-  And resuming it continues the same conversation as before
+  And resuming its Project continues the same conversation as before
 ```
 
 ### US-03 — Waiting agents survive a restart [P1]
@@ -227,8 +253,11 @@ Scenario: Cancelling changes nothing
   - **Daemon start:** every agent still recorded as starting, running or frozen becomes exited, *interrupted by the
     restart* (as today); every agent recorded as waiting goes back into its Project's Spawn Queue in its original
     order and starts when its Project is open and has room.
-  - **Resume:** Developer only. Refused unless the agent is resumable, its Project is open, its folder exists and its
-    Project has room. A resumed agent keeps its identifier, name, folder, role, Parent Agent, Spawn Depth, Agent
+  - **Resume a Project:** Developer only; the Project must be open. Every resumable agent of the Project is resumed,
+    parents before their Sub-agents (lower Spawn Depth first, then oldest first). Guardrails apply: an agent beyond the
+    Concurrency Cap waits in the Spawn Queue and resumes by itself when a place frees. An interrupted agent that cannot
+    be resumed (program not Resumable, no Program Session, or its folder is gone) is skipped and reported with the
+    reason; it stays as it is. Running, frozen and waiting agents are left alone. A resumed agent keeps its identifier, name, folder, role, Parent Agent, Spawn Depth, Agent
     Program, model and Permission Level; it gets new Launch Files and a new Agent Token, so its team tools and its
     place in its parent's Agent Subtree work again. Its first task is not given again. Its Exit Code and Exit Reason
     are cleared.
@@ -237,9 +266,10 @@ Scenario: Cancelling changes nothing
     forgotten; its folder, repositories, worktrees and branches are never touched. The command line's
     `project remove` follows the same rules.
 - **Edge Cases:**
-  - The Developer resumes the same agent twice at once: one resume succeeds, the other is refused as not resumable.
-  - The program cannot be started on resume (e.g. it was uninstalled): the resume is refused with the start error and
-    the agent stays resumable.
+  - The Developer resumes the same Project twice at once: every agent is resumed once; the second action reports
+    nothing to resume (or only what the first had not reached yet).
+  - The program of one agent cannot be started on resume (e.g. it was uninstalled): that agent is reported as not
+    resumed with the start error and stays resumable; the others go on.
   - The Daemon is stopped while a resumed agent runs: it is resumable again.
 
 ---
@@ -247,20 +277,24 @@ Scenario: Cancelling changes nothing
 ## 5. UI/UX Design & Interaction
 
 - **Agents Page:** an exited, resumable agent's tile and strip card say "resumable"; an agent interrupted by the
-  restart (or ended by the Daemon stop) that cannot be resumed says "cannot be resumed". Key `r` on a resumable agent
-  resumes it; on any other agent the page shows a short notice why it cannot be resumed. `r` appears in the key hints
-  when the chosen agent is resumable and in the help.
+  restart (or ended by the Daemon stop) that cannot be resumed says "cannot be resumed". There is no per-agent resume.
+- **Resume offer:** when the Developer makes a Project with resumable agents the Current Project (opening it), the
+  Terminal UI asks "Resume N agents of <name>? enter resume · esc not now". `enter` resumes the Project; `esc` leaves
+  everything as it is. The result is shown as a notice: "resumed N · queued M · not resumable: <name> (<reason>), …".
+- **Resume action on the Project:** `ctrl+r` on the highlighted Project in the Project Switcher (it opens the Project
+  first when closed) shows the same confirmation and result. Listed in the switcher's key hints.
 - **Project Switcher:** `ctrl+d` on the highlighted Project opens a confirmation form: "Delete project <name>? Its
   agents and messages are forgotten; its folder and worktrees stay. Type the name to confirm." `enter` is accepted
   only when the typed text equals the name exactly; `esc` cancels. A refusal is shown as the error notice; on success
   the Project leaves the list (and, when it was the Current Project, the window switches to no Project / the next one).
-- **Command line:** `cajex agent resume <agent-id>` prints the resumed agent as `cajex agent start` does.
+- **Command line:** `cajex project resume <project>` prints one line per agent: `resumed`, `queued #n` or
+  `not resumable: <reason>`, and "no agent to resume" when there is none.
 
 ---
 
 ## 6. Non-Functional Requirements
 
-- **Security:** resume and delete are Developer-only actions (refused for an Agent's Call with "this action is for
+- **Security:** resuming a Project and deleting a Project are Developer-only actions (refused for an Agent's Call with "this action is for
   the Developer only"); the Agent Token of a resumed agent is newly issued and the old one stays refused; the
   conversation identifier is not a secret but is never shown in the Terminal UI.
 - **Compatibility:** a store created before this change keeps working; its agents simply have no Program Session.

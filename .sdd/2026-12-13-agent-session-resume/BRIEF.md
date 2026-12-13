@@ -13,8 +13,11 @@ Terminal UI, and deleting a Project must not leave its agents behind.
 - After the Daemon was stopped or the machine restarted, every agent that was active (starting, running or frozen)
   and runs a Resumable program is shown as **resumable**. Agents of other programs stay "interrupted" and the Terminal
   UI says they cannot be resumed.
-- Resuming is manual: the Developer resumes one agent at a time, from the Terminal UI or from the command line.
-  Nothing is resumed on its own.
+- Resuming is manual and per Project: one action resumes every resumable agent of a Project, parents before their
+  Sub-agents, from the Terminal UI or from the command line. Agents beyond the Project's limit wait in the Spawn
+  Queue and start by themselves. Agents that cannot be resumed are skipped and reported. When the Developer opens a
+  Project that has resumable agents, the Terminal UI offers the resume and waits for the Developer's confirmation.
+  Nothing is resumed on its own, and there is no per-agent resume.
 - A resumed agent is the same agent: same name, same folder, same role, same parent, same place in the agent tree; it
   returns to the same conversation and does not get its first task again. Its team tools work again, and its parent
   and its own Sub-agents keep acting on it as before.
@@ -42,18 +45,20 @@ Each example lists **only** the data that affects the behavior — nothing more.
 | 6 (boundary)  | agent "lead" on Claude Code had already finished on its own | the Daemon starts again | "lead" stays ended, not resumable |
 | 7 (boundary)  | agent "old" was recorded before this change (no conversation remembered) | the Daemon starts again | "old" is interrupted, cannot be resumed |
 
-### Rule: resuming an agent
+### Rule: resuming a Project (owner decision 2026-12-13: per Project, not per agent)
 | # | Given (only relevant data) | When | Then |
 |---|---|---|---|
-| 1 (happy)     | "lead" is resumable; its Project is open | the Developer resumes "lead" | "lead" runs again in the same folder, back in the same conversation, without its first task repeated |
-| 2 (happy)     | Sub-agent "coder" of "lead" is resumable | the Developer resumes "coder" | "coder" is still "lead"'s Sub-agent; it can message and report to "lead"; "lead" can stop it |
-| 3 (exception) | "rev" cannot be resumed | the Developer resumes "rev" | refused: "rev cannot be resumed" |
-| 4 (exception) | "lead" is running | the Developer resumes "lead" | refused: it is not resumable |
-| 5 (exception) | "lead" is resumable; its Project is closed | the Developer resumes "lead" | refused: open the Project first |
-| 6 (exception) | "coder" is resumable; its folder was deleted | the Developer resumes "coder" | refused: its folder is gone |
-| 7 (boundary)  | "lead" is resumable; its Project already has as many agents running as allowed | the Developer resumes "lead" | refused: the Project is full |
-| 8 (exception) | "lead" is resumable | an agent asks to resume "lead" | refused: this action is for the Developer only |
-| 9 (boundary)  | "lead" was resumed, then the Daemon is stopped again | the Daemon starts again | "lead" is resumable again, to the same conversation |
+| 1 (happy)     | "lead" of "shop" is resumable; "shop" is open | the Developer resumes "shop" | "lead" runs again in the same folder, back in the same conversation, without its first task repeated |
+| 2 (happy)     | "lead" and its Sub-agent "coder" are resumable | the Developer resumes "shop" | "lead" starts before "coder"; "coder" is still "lead"'s Sub-agent and can message and report to it |
+| 3 (exception) | "rev" (Junie) was interrupted | the Developer resumes "shop" | "rev" is skipped and reported "not resumable"; it stays interrupted |
+| 4 (exception) | "coder" is resumable; its folder was deleted | the Developer resumes "shop" | "coder" is skipped and reported "its folder is gone" |
+| 5 (boundary)  | 3 resumable agents; the Project allows 2 live agents | the Developer resumes "shop" | 2 run, the 3rd waits in the Spawn Queue and starts by itself later |
+| 6 (exception) | "shop" is closed | the Developer resumes "shop" | refused: open the Project first |
+| 7 (boundary)  | "shop" has no resumable agent | the Developer resumes "shop" | nothing starts; "no agent to resume" |
+| 8 (exception) | — | an agent asks to resume "shop" | refused: this action is for the Developer only |
+| 9 (happy)     | "shop" has 2 resumable agents | the Developer opens "shop" in the Terminal UI | the Terminal UI asks whether to resume them; nothing happens until the Developer confirms |
+| 10 (boundary) | the Terminal UI offers the resume | the Developer declines | the agents stay resumable |
+| 11 (boundary) | "lead" was resumed, then the Daemon is stopped again | the Daemon starts again | "lead" is resumable again, to the same conversation |
 
 ### Rule: agents waiting in the Spawn Queue survive a restart
 | # | Given (only relevant data) | When | Then |
@@ -75,6 +80,7 @@ Each example lists **only** the data that affects the behavior — nothing more.
 
 ## Out of Scope
 - Resuming agents on their own when the Daemon starts (follow-up).
+- Resuming a single agent (follow-up).
 - Keeping an agent's screen output across a restart.
 - Resuming agents of Codex, OpenCode, Junie and Antigravity (see Context: follow-up per program).
 - Resuming an agent the Developer stopped, or one that ended on its own.
@@ -95,8 +101,7 @@ Judgement calls made by main-agent in the autonomous run (owner away), for the o
    the Developer stopping it. From now on an agent ended because the Daemon stopped is recorded as ended by the Daemon
    stop, so it is resumable; one the Developer stopped is not.
 3. **Waiting agents start when their Project is opened**, because after a restart no Project is open.
-4. **A resumed agent counts toward the Project's limit like an agent the Developer starts:** when the Project is full
-   it is refused, not queued.
+4. *(Superseded by the owner's per-Project decision: agents beyond the limit wait in the Spawn Queue.)*
 5. **Deleting closes an open Project first** (its Terminals end, as closing does), instead of refusing it. This also
    changes the command line's "project remove": it no longer asks the Developer to close the Project first.
 6. **"Active" for the delete refusal includes agents waiting in the Spawn Queue**, because they would otherwise start
@@ -104,10 +109,16 @@ Judgement calls made by main-agent in the autonomous run (owner away), for the o
 7. **Deleting a Project also forgets its messages and its agents' worktree links** (not the worktrees), so nothing of
    the Project is left orphaned.
 8. **A resumed agent keeps the program, model and permission level it was recorded with**; changing them is not offered.
-9. Extra settings the Developer gave a waiting agent's start that are not recorded (private settings are never stored)
+9. **The Terminal UI's resume action lives on the Project in the Project Switcher (`ctrl+r`)** and the offer appears
+   when the Developer opens a Project with resumable agents; the command line is `project resume`.
+10. Extra settings the Developer gave a waiting agent's start that are not recorded (private settings are never stored)
    are not given again when it starts after a restart.
 
 ## Context / Background
+- **Owner decision change (2026-12-13, during implementation):** resume is per Project, not per agent; still manual;
+  parents before Sub-agents; guardrails apply (beyond the limit → Spawn Queue); non-resumable agents are skipped and
+  reported; the Terminal UI offers the resume when a Project with resumable agents is opened and never resumes
+  without confirmation; no per-agent resume in this feature.
 - Owner decisions (2026-12-13): remember each agent's conversation at start, with a per-program "Resumable"
   capability; resume is manual from the Terminal UI and the command line; same agent identity, tree position and team
   tools; waiting agents go back to the Spawn Queue; delete a Project in the Terminal UI with typed-name confirmation,
