@@ -46,6 +46,19 @@ func (m *MockAgentRepository) FindActive(ctx context.Context) ([]Agent, error) {
 	return args.Get(0).([]Agent), args.Error(1)
 }
 
+func (m *MockAgentRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
+}
+
+// MockFolderProxy is a testify mock of IFolderProxy.
+type MockFolderProxy struct {
+	mock.Mock
+}
+
+func (m *MockFolderProxy) Exists(folder string) bool {
+	return m.Called(folder).Bool(0)
+}
+
 // MockProcessProxy is a testify mock of IProcessProxy.
 type MockProcessProxy struct {
 	mock.Mock

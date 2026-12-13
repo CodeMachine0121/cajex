@@ -191,6 +191,32 @@ func TestServeDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
 	require.Equal(t, 0, code, listErr)
 	assert.Contains(t, stdout, "exited")
 	assert.Contains(t, stdout, "143")
+	assert.Contains(t, stdout, "resumable")
+
+	// Resume the agent via the CLI after opening its project.
+	var openOut, openErr strings.Builder
+	require.Equal(t, 0, runProject([]string{"open", "p1", "--home", home}, &openOut, &openErr), openErr.String())
+	fields := strings.Fields(strings.Split(strings.TrimSpace(stdout), "\n")[1])
+	agentID := fields[0]
+	code, resumedOut, resumeErr := runAgentCommand("resume", "--home", home, agentID)
+	require.Equal(t, 0, code, resumeErr)
+	assert.Equal(t, agentID+"\n", resumedOut)
+}
+
+func TestRunAgent_ResumeUsageAndRefusals(t *testing.T) {
+	code, _, stderr := runAgentCommand("resume")
+	assert.Equal(t, 2, code)
+	assert.Contains(t, stderr, "exactly one agent id is required")
+
+	code, _, stderr = runAgentCommand("resume", "a1", "a2")
+	assert.Equal(t, 2, code)
+	assert.Contains(t, stderr, "exactly one agent id is required")
+
+	home := startTestDaemon(t)
+	code, stdout, stderr := runAgentCommand("resume", "--home", home, "no-such-agent")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "cajex agent: agent not found\n", stderr)
 }
 
 func TestAgentLine(t *testing.T) {
@@ -203,6 +229,7 @@ func TestAgentLine(t *testing.T) {
 		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-", "-", "claude-code", "auto", "-", "-"}},
 		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3", "-", "claude-code", "auto", "-", "-"}},
 		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted", "-", "claude-code", "auto", "-", "-"}},
+		{name: "daemon stopped and resumable", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED, Resumable: true}, expected: []string{"a", "p", "n", "exited", "daemon", "stopped", "-", "claude-code", "auto", "-", "resumable"}},
 		{name: "a program that could not start", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_START_FAILED}, expected: []string{"a", "p", "n", "exited", "start", "failed", "-", "claude-code", "auto", "-", "-"}},
 		{name: "queued shows its place in line", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, QueuePosition: 2}, expected: []string{"a", "p", "n", "queued", "-", "#2", "claude-code", "auto", "-", "-"}},
 		{name: "frozen is named", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_FROZEN}, expected: []string{"a", "p", "n", "frozen", "-", "-", "claude-code", "auto", "-", "-"}},

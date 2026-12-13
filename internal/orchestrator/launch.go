@@ -42,7 +42,7 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 		AgentID: dto.AgentID, Token: token, CajexProgram: p.settings.ProgramPath, CajexHome: p.settings.HomeDirectory,
 		AgentFilesFolder: filepath.Join(p.settings.AgentFilesDirectory, dto.AgentID), WorkingDirectory: dto.WorkingDirectory,
 		Environment: dto.Environment, Options: dto.Arguments, Model: dto.Model, PermissionLevel: dto.PermissionLevel, Task: dto.Task,
-		TrustFolders: p.settings.TrustFolders,
+		TrustFolders: p.settings.TrustFolders, ProgramSessionID: dto.ProgramSessionID, Resume: dto.Resume,
 	})
 	if err != nil {
 		return agent.LaunchAdditionsDto{}, err
@@ -53,7 +53,11 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 	}
 	environment[agent.EnvironmentToken] = token
 	environment[EnvironmentHome] = p.settings.HomeDirectory
-	return agent.LaunchAdditionsDto{Environment: environment, Arguments: programAdditions.Arguments}, nil
+	return agent.LaunchAdditionsDto{
+		Environment:      environment,
+		Arguments:        programAdditions.Arguments,
+		ProgramSessionID: programAdditions.ProgramSessionID,
+	}, nil
 }
 
 // Release lets the agent's program's proxy undo what it left outside the agent's files, then removes the folder holding

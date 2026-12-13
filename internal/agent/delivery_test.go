@@ -42,7 +42,9 @@ func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
 	preparer := new(MockAgentLaunchPreparer)
 	preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
 	preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-	return Deps{AgentRepository: repository, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer, ProgramChooser: newChooser()}
+	folders := new(MockFolderProxy)
+	folders.On("Exists", mock.Anything).Return(true).Maybe()
+	return Deps{AgentRepository: repository, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer, ProgramChooser: newChooser(), FolderProxy: folders}
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -359,6 +361,7 @@ func TestToProtoAgent_CarriesTheGuardrailStates(t *testing.T) {
 		{name: "queued with its place in line", dto: AgentDto{Status: AgentStatusQueued, QueuePosition: 2}, status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, position: 2},
 		{name: "frozen", dto: AgentDto{Status: AgentStatusFrozen}, status: agentv1.AgentStatus_AGENT_STATUS_FROZEN},
 		{name: "could not start", dto: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonStartFailed}, status: agentv1.AgentStatus_AGENT_STATUS_EXITED, reason: agentv1.ExitReason_EXIT_REASON_START_FAILED},
+		{name: "daemon stopped", dto: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonDaemonStopped, Resumable: true}, status: agentv1.AgentStatus_AGENT_STATUS_EXITED, reason: agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -367,8 +370,45 @@ func TestToProtoAgent_CarriesTheGuardrailStates(t *testing.T) {
 			assert.Equal(t, tt.status, message.GetStatus())
 			assert.Equal(t, tt.reason, message.GetExitReason())
 			assert.Equal(t, tt.position, message.GetQueuePosition())
+			assert.Equal(t, tt.dto.Resumable, message.GetResumable())
 		})
 	}
+}
+
+func TestHandler_ResumeAgent(t *testing.T) {
+	t.Run("Success: resumes a resumable agent and returns its running proto", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		process := newScriptedProcess(0)
+		defer process.end()
+		updated := make(chan Agent, 2)
+		fixture.repository.On("FindByID", mock.Anything, "a1").Return(&Agent{
+			ID: "a1", ProjectID: "p1", Name: "lead", WorkingDirectory: "/work", Command: "/bin/claude",
+			Program: "claude-code", PermissionLevel: "auto", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1",
+		}, nil)
+		fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			updated <- *args.Get(1).(*Agent)
+		}).Return(nil)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+
+		resumed, err := fixture.client.ResumeAgent(context.Background(), connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: "a1"}))
+
+		require.NoError(t, err)
+		assert.Equal(t, "a1", resumed.Msg.GetAgent().GetAgentId())
+		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, resumed.Msg.GetAgent().GetStatus())
+		assert.False(t, resumed.Msg.GetAgent().GetResumable())
+		<-updated
+	})
+	t.Run("Fail: non-resumable agent maps to FailedPrecondition", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.repository.On("FindByID", mock.Anything, "rev").Return(&Agent{
+			ID: "rev", ProjectID: "p1", Name: "rev", Program: "junie", Status: "exited", ExitReason: "daemon_stopped",
+		}, nil)
+
+		_, err := fixture.client.ResumeAgent(context.Background(), connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: "rev"}))
+
+		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+		assert.ErrorContains(t, err, "agent rev cannot be resumed")
+	})
 }
 
 func TestHandler_FreezeAndThaw(t *testing.T) {

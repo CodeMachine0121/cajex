@@ -41,6 +41,9 @@ const (
 	AgentServiceGetAgentProcedure = "/cajex.agent.v1.AgentService/GetAgent"
 	// AgentServiceStopAgentProcedure is the fully-qualified name of the AgentService's StopAgent RPC.
 	AgentServiceStopAgentProcedure = "/cajex.agent.v1.AgentService/StopAgent"
+	// AgentServiceResumeAgentProcedure is the fully-qualified name of the AgentService's ResumeAgent
+	// RPC.
+	AgentServiceResumeAgentProcedure = "/cajex.agent.v1.AgentService/ResumeAgent"
 	// AgentServiceSendInputProcedure is the fully-qualified name of the AgentService's SendInput RPC.
 	AgentServiceSendInputProcedure = "/cajex.agent.v1.AgentService/SendInput"
 	// AgentServiceResizeAgentProcedure is the fully-qualified name of the AgentService's ResizeAgent
@@ -63,6 +66,7 @@ type AgentServiceClient interface {
 	ListAgents(context.Context, *connect.Request[v1.ListAgentsRequest]) (*connect.Response[v1.ListAgentsResponse], error)
 	GetAgent(context.Context, *connect.Request[v1.GetAgentRequest]) (*connect.Response[v1.GetAgentResponse], error)
 	StopAgent(context.Context, *connect.Request[v1.StopAgentRequest]) (*connect.Response[v1.StopAgentResponse], error)
+	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)
 	SendInput(context.Context, *connect.Request[v1.SendInputRequest]) (*connect.Response[v1.SendInputResponse], error)
 	ResizeAgent(context.Context, *connect.Request[v1.ResizeAgentRequest]) (*connect.Response[v1.ResizeAgentResponse], error)
 	StreamOutput(context.Context, *connect.Request[v1.StreamOutputRequest]) (*connect.ServerStreamForClient[v1.StreamOutputResponse], error)
@@ -105,6 +109,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("StopAgent")),
 			connect.WithClientOptions(opts...),
 		),
+		resumeAgent: connect.NewClient[v1.ResumeAgentRequest, v1.ResumeAgentResponse](
+			httpClient,
+			baseURL+AgentServiceResumeAgentProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ResumeAgent")),
+			connect.WithClientOptions(opts...),
+		),
 		sendInput: connect.NewClient[v1.SendInputRequest, v1.SendInputResponse](
 			httpClient,
 			baseURL+AgentServiceSendInputProcedure,
@@ -144,6 +154,7 @@ type agentServiceClient struct {
 	listAgents     *connect.Client[v1.ListAgentsRequest, v1.ListAgentsResponse]
 	getAgent       *connect.Client[v1.GetAgentRequest, v1.GetAgentResponse]
 	stopAgent      *connect.Client[v1.StopAgentRequest, v1.StopAgentResponse]
+	resumeAgent    *connect.Client[v1.ResumeAgentRequest, v1.ResumeAgentResponse]
 	sendInput      *connect.Client[v1.SendInputRequest, v1.SendInputResponse]
 	resizeAgent    *connect.Client[v1.ResizeAgentRequest, v1.ResizeAgentResponse]
 	streamOutput   *connect.Client[v1.StreamOutputRequest, v1.StreamOutputResponse]
@@ -169,6 +180,11 @@ func (c *agentServiceClient) GetAgent(ctx context.Context, req *connect.Request[
 // StopAgent calls cajex.agent.v1.AgentService.StopAgent.
 func (c *agentServiceClient) StopAgent(ctx context.Context, req *connect.Request[v1.StopAgentRequest]) (*connect.Response[v1.StopAgentResponse], error) {
 	return c.stopAgent.CallUnary(ctx, req)
+}
+
+// ResumeAgent calls cajex.agent.v1.AgentService.ResumeAgent.
+func (c *agentServiceClient) ResumeAgent(ctx context.Context, req *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error) {
+	return c.resumeAgent.CallUnary(ctx, req)
 }
 
 // SendInput calls cajex.agent.v1.AgentService.SendInput.
@@ -202,6 +218,7 @@ type AgentServiceHandler interface {
 	ListAgents(context.Context, *connect.Request[v1.ListAgentsRequest]) (*connect.Response[v1.ListAgentsResponse], error)
 	GetAgent(context.Context, *connect.Request[v1.GetAgentRequest]) (*connect.Response[v1.GetAgentResponse], error)
 	StopAgent(context.Context, *connect.Request[v1.StopAgentRequest]) (*connect.Response[v1.StopAgentResponse], error)
+	ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error)
 	SendInput(context.Context, *connect.Request[v1.SendInputRequest]) (*connect.Response[v1.SendInputResponse], error)
 	ResizeAgent(context.Context, *connect.Request[v1.ResizeAgentRequest]) (*connect.Response[v1.ResizeAgentResponse], error)
 	StreamOutput(context.Context, *connect.Request[v1.StreamOutputRequest], *connect.ServerStream[v1.StreamOutputResponse]) error
@@ -238,6 +255,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		AgentServiceStopAgentProcedure,
 		svc.StopAgent,
 		connect.WithSchema(agentServiceMethods.ByName("StopAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceResumeAgentHandler := connect.NewUnaryHandler(
+		AgentServiceResumeAgentProcedure,
+		svc.ResumeAgent,
+		connect.WithSchema(agentServiceMethods.ByName("ResumeAgent")),
 		connect.WithHandlerOptions(opts...),
 	)
 	agentServiceSendInputHandler := connect.NewUnaryHandler(
@@ -280,6 +303,8 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceGetAgentHandler.ServeHTTP(w, r)
 		case AgentServiceStopAgentProcedure:
 			agentServiceStopAgentHandler.ServeHTTP(w, r)
+		case AgentServiceResumeAgentProcedure:
+			agentServiceResumeAgentHandler.ServeHTTP(w, r)
 		case AgentServiceSendInputProcedure:
 			agentServiceSendInputHandler.ServeHTTP(w, r)
 		case AgentServiceResizeAgentProcedure:
@@ -313,6 +338,10 @@ func (UnimplementedAgentServiceHandler) GetAgent(context.Context, *connect.Reque
 
 func (UnimplementedAgentServiceHandler) StopAgent(context.Context, *connect.Request[v1.StopAgentRequest]) (*connect.Response[v1.StopAgentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.StopAgent is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ResumeAgent(context.Context, *connect.Request[v1.ResumeAgentRequest]) (*connect.Response[v1.ResumeAgentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.ResumeAgent is not implemented"))
 }
 
 func (UnimplementedAgentServiceHandler) SendInput(context.Context, *connect.Request[v1.SendInputRequest]) (*connect.Response[v1.SendInputResponse], error) {

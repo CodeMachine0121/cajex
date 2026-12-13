@@ -31,6 +31,7 @@ var protoExitReasons = map[ExitReason]agentv1.ExitReason{
 	ExitReasonStopped:              agentv1.ExitReason_EXIT_REASON_STOPPED,
 	ExitReasonInterruptedByRestart: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART,
 	ExitReasonStartFailed:          agentv1.ExitReason_EXIT_REASON_START_FAILED,
+	ExitReasonDaemonStopped:        agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED,
 }
 
 // Deps is everything Register needs from the composition root.
@@ -40,6 +41,7 @@ type Deps struct {
 	ProjectReader   IProjectReader
 	LaunchPreparer  IAgentLaunchPreparer
 	ProgramChooser  IAgentProgramChooser
+	FolderProxy     IFolderProxy
 	// ConcurrencyCap is the most live agents a project may have; 0 for no limit.
 	ConcurrencyCap int
 }
@@ -75,6 +77,7 @@ func (dto AgentDto) ToProto() *agentv1.Agent {
 		TurnReminder:       dto.TurnReminder,
 		UnsupportedProgram: dto.UnsupportedProgram,
 		Model:              dto.Model,
+		Resumable:          dto.Resumable,
 	}
 	if dto.ExitCode != nil {
 		code := int32(*dto.ExitCode)
@@ -200,6 +203,15 @@ func (h *Handler) StopAgent(ctx context.Context, request *connect.Request[agentv
 	return connect.NewResponse(&agentv1.StopAgentResponse{Agent: dto.ToProto()}), nil
 }
 
+// ResumeAgent resumes an exited resumable agent into its previous conversation; Developer-only (not in subtreeProcedures).
+func (h *Handler) ResumeAgent(ctx context.Context, request *connect.Request[agentv1.ResumeAgentRequest]) (*connect.Response[agentv1.ResumeAgentResponse], error) {
+	dto, err := h.useCase.Resume(ctx, request.Msg.GetAgentId())
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&agentv1.ResumeAgentResponse{Agent: dto.ToProto()}), nil
+}
+
 // SendInput types into an agent.
 func (h *Handler) SendInput(ctx context.Context, request *connect.Request[agentv1.SendInputRequest]) (*connect.Response[agentv1.SendInputResponse], error) {
 	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
@@ -259,11 +271,11 @@ func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[age
 	}
 }
 
-// Register recovers interrupted agents, mounts the agent service and returns the use case it builds
+// Register recovers agents after a restart, mounts the agent service and returns the use case it builds
 // (its StopAll is the hook that stops every running agent).
 func Register(mux *http.ServeMux, deps Deps) (*AgentUseCase, error) {
-	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, deps.ProgramChooser, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
-	if err := useCase.RecoverInterrupted(context.Background()); err != nil {
+	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, deps.ProgramChooser, deps.FolderProxy, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
+	if err := useCase.RecoverAfterRestart(context.Background()); err != nil {
 		return nil, err
 	}
 	path, handler := agentv1connect.NewAgentServiceHandler(NewHandler(useCase),

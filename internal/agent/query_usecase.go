@@ -141,9 +141,10 @@ func (u *AgentUseCase) ProjectAgentsOf(ctx context.Context, agentID string) ([]a
 	return nodes, nil
 }
 
-// RecoverInterrupted marks every agent recorded as queued, starting, running or frozen as interrupted by a restart
-// and removes the launch files it left behind.
-func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
+// RecoverAfterRestart restores agent state after a Daemon restart: every agent recorded as starting, running or frozen
+// becomes exited (interrupted by the restart) and its launch files are removed; every agent recorded as queued is put
+// back into its project's Spawn Queue in record order, ready to start once its project opens.
+func (u *AgentUseCase) RecoverAfterRestart(ctx context.Context) error {
 	records, err := u.repository.FindActive(ctx)
 	if err != nil {
 		return err
@@ -151,6 +152,12 @@ func (u *AgentUseCase) RecoverInterrupted(ctx context.Context) error {
 	now := time.Now()
 	for index := range records {
 		domain := records[index].ToDomain()
+		if domain.IsQueued() {
+			u.mutex.Lock()
+			u.queue.Enqueue(domain.ProjectID(), domain)
+			u.mutex.Unlock()
+			continue
+		}
 		domain.MarkInterrupted(now)
 		record := domain.ToEntity()
 		if err := u.repository.Update(ctx, &record); err != nil {

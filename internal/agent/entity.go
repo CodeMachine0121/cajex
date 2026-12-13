@@ -33,6 +33,9 @@ type Agent struct {
 	PermissionLevel string
 	// Task is the first message a Sub-agent was given; empty for a Root Agent.
 	Task string
+	// ProgramSessionID is the Agent Program's conversation identifier fixed at the first launch; empty for programs
+	// that are not Resumable or for records created before session resume.
+	ProgramSessionID string
 }
 
 // ToDomain turns the record into the agent's business model. An agent recorded before Agent Programs were known is
@@ -52,6 +55,8 @@ func (a *Agent) ToDomain() *AgentDomain {
 		unsupportedProgram: unsupported,
 		permissionLevel:    agentprogram.PermissionLevel(a.PermissionLevel),
 		task:               a.Task,
+		programSessionID:   a.ProgramSessionID,
+		size:               DefaultTerminalSize,
 		id:                 a.ID,
 		projectID:          a.ProjectID,
 		name:               a.Name,

@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
-	"slices"
 	"sync"
 	"time"
 )
@@ -15,6 +13,10 @@ import (
 // or just taken out of its line, and not live yet) is stopped as soon as it is live. Stopping an exited agent changes
 // nothing.
 func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
+	return u.stop(ctx, id, false)
+}
+
+func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (AgentDto, error) {
 	live, found := u.liveAgent(id)
 	giveUp := time.After(u.stopGracePeriod)
 	for !found {
@@ -23,7 +25,7 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 		// launching, so one that is neither now was neither when its record was read.
 		u.mutex.Lock()
 		live, found = u.running[id]
-		launching := slices.Contains(slices.Collect(maps.Values(u.starting)), id)
+		launching := u.isStartingLocked(id)
 		u.mutex.Unlock()
 		if found {
 			break
@@ -78,7 +80,7 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 		}
 		live, found = u.liveAgent(id)
 	}
-	if !live.requestStop() {
+	if !live.requestStop(daemonStop) {
 		// The program already ended on its own; only its output is still being collected.
 		select {
 		case <-live.done:
@@ -108,19 +110,14 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 	return u.Get(context.WithoutCancel(ctx), id)
 }
 
-// StopAll stops every agent concurrently and waits for all of them, including the ones whose start was in progress;
-// agents still waiting in a Spawn Queue end as stopped without ever starting.
+// StopAll stops every running agent concurrently (recording them as ended by the Daemon stop, so resumable ones stay
+// resumable) and waits for all of them, including those whose start was in progress; agents waiting in a Spawn Queue
+// are drained from memory only so their records stay queued for the next start.
 func (u *AgentUseCase) StopAll(ctx context.Context) {
 	u.mutex.Lock()
 	u.stopping = true
-	now := time.Now()
-	drained := []stagedRecord{}
-	for _, waiting := range u.queue.DrainAll() {
-		waiting.MarkStoppedWhileQueued(now)
-		drained = append(drained, u.records.stage(waiting, false))
-	}
+	u.queue.DrainAll()
 	u.mutex.Unlock()
-	u.records.writeAll(ctx, drained, "record queued agent stop")
 	u.inFlight.Wait()
 
 	u.mutex.Lock()
@@ -135,7 +132,7 @@ func (u *AgentUseCase) StopAll(ctx context.Context) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			if _, err := u.Stop(ctx, id); err != nil {
+			if _, err := u.stop(ctx, id, true); err != nil {
 				slog.Error("stop agent", "agent", id, "error", err)
 			}
 		}()

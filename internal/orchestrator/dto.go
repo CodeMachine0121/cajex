@@ -107,13 +107,18 @@ type ProgramLaunchDto struct {
 	Task string
 	// TrustFolders asks the proxy to mark the working directory trusted when its program asks about folder trust.
 	TrustFolders bool
+	// ProgramSessionID is the remembered conversation identifier of a Resumable program; empty on first launch.
+	ProgramSessionID string
+	// Resume is true when continuing ProgramSessionID without repeating Task.
+	Resume bool
 }
 
 // ProgramLaunchAdditionsDto is what a proxy makes of the start: the program's whole argument list (the agent's options
-// in the program's frame) and settings overlaid on the environment.
+// in the program's frame), settings overlaid on the environment and, for a Resumable program, its ProgramSessionID.
 type ProgramLaunchAdditionsDto struct {
-	Arguments   []string
-	Environment map[string]string
+	Arguments        []string
+	Environment      map[string]string
+	ProgramSessionID string
 }
 
 // GuardrailLimitsVo are the two limits the orchestrator enforces; 0 means no limit.

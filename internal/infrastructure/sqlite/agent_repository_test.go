@@ -28,12 +28,14 @@ func TestAgentRepository_CreateAndFindByID(t *testing.T) {
 	repository := newAgentRepository(t)
 	created := record("a1", "p1", time.Now().Truncate(time.Millisecond), "running")
 	created.Model = "opus"
+	created.ProgramSessionID = "sess-123"
 	require.NoError(t, repository.Create(context.Background(), created))
 
 	found, err := repository.FindByID(context.Background(), "a1")
 	require.NoError(t, err)
 	assert.Equal(t, "p1", found.ProjectID)
 	assert.Equal(t, "opus", found.Model)
+	assert.Equal(t, "sess-123", found.ProgramSessionID)
 	assert.Equal(t, []string{"30"}, found.Arguments)
 	assert.Equal(t, "running", found.Status)
 
@@ -114,4 +116,25 @@ func TestAgentRepository_FindActive(t *testing.T) {
 		ids = append(ids, each.ID)
 	}
 	assert.Equal(t, []string{"queued", "running", "frozen", "starting"}, ids, "oldest first")
+}
+
+func TestAgentRepository_DeleteByProject(t *testing.T) {
+	ctx := context.Background()
+	repository := newAgentRepository(t)
+	now := time.Now()
+	require.NoError(t, repository.Create(ctx, record("a1", "p1", now, "exited")))
+	require.NoError(t, repository.Create(ctx, record("a2", "p1", now.Add(time.Second), "exited")))
+	require.NoError(t, repository.Create(ctx, record("b1", "p2", now, "running")))
+
+	assert.ErrorIs(t, repository.DeleteByProject(ctx, ""), ErrEmptyIdentifier)
+	require.NoError(t, repository.DeleteByProject(ctx, "p1"))
+	require.NoError(t, repository.DeleteByProject(ctx, "p-empty"))
+
+	p1, err := repository.FindAll(ctx, "p1")
+	require.NoError(t, err)
+	assert.Empty(t, p1)
+	p2, err := repository.FindAll(ctx, "p2")
+	require.NoError(t, err)
+	require.Len(t, p2, 1)
+	assert.Equal(t, "b1", p2[0].ID)
 }

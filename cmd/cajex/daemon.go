@@ -241,11 +241,14 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	agentUseCase, err := agent.Register(mux, agent.Deps{
 		AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy(),
 		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer, ProgramChooser: programUseCase,
-		ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
+		FolderProxy: filesystem.NewFolderProxy(), ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
 	})
 	if err != nil {
 		return servedFeatures{}, err
 	}
+	projectUseCase.UseActiveAgentCounter(agentUseCase)
+	projectUseCase.AddOpenListener(agentUseCase)
+	projectUseCase.AddUnregisterListener(agentUseCase)
 
 	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
 	if err != nil {
@@ -284,6 +287,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 
 	worktreeUseCase.AddRemovalListener(orchestratorUseCase)
 	projectUseCase.AddRegisterListener(worktreeUseCase)
+	projectUseCase.AddUnregisterListener(orchestratorUseCase)
 
 	shellRepository, err := sqlite.NewShellRepository(store)
 	if err != nil {

@@ -22,6 +22,7 @@ const (
 const (
 	programRunning int32 = iota
 	programStopRequested
+	programDaemonStopRequested
 	programEnded
 )
 
@@ -30,23 +31,36 @@ type runningAgent struct {
 	domain     *AgentDomain
 	process    IRunningProcess
 	scrollback *ScrollbackDomain
-	// programState moves running → stop requested, or running → ended; a program that ended on its own is never
-	// counted as stopped, and a stop that reached a running program always is.
+	// programState moves running → stop requested (or daemon stop requested), or running → ended; a program that ended
+	// on its own is never counted as stopped, and a stop that reached a running program always keeps its kind.
 	programState atomic.Int32
 	// done is closed once the exit has been recorded.
 	done chan struct{}
 }
 
-// requestStop reports whether the program was still running when the stop reached it.
-func (r *runningAgent) requestStop() bool {
-	r.programState.CompareAndSwap(programRunning, programStopRequested)
-	return r.programState.Load() == programStopRequested
+// requestStop reports whether the program was still running when the stop reached it; daemonStop distinguishes a
+// Daemon stop from a Developer or spawner stop.
+func (r *runningAgent) requestStop(daemonStop bool) bool {
+	target := programStopRequested
+	if daemonStop {
+		target = programDaemonStopRequested
+	}
+	r.programState.CompareAndSwap(programRunning, target)
+	state := r.programState.Load()
+	return state == programStopRequested || state == programDaemonStopRequested
 }
 
-// markProgramEnded records that the program ended and reports whether a stop had reached it first.
-func (r *runningAgent) markProgramEnded() (stopped bool) {
+// markProgramEnded records that the program ended and returns the ExitReason for how it ended.
+func (r *runningAgent) markProgramEnded() ExitReason {
 	r.programState.CompareAndSwap(programRunning, programEnded)
-	return r.programState.Load() == programStopRequested
+	switch r.programState.Load() {
+	case programDaemonStopRequested:
+		return ExitReasonDaemonStopped
+	case programStopRequested:
+		return ExitReasonStopped
+	default:
+		return ExitReasonProcessExited
+	}
 }
 
 // isProgramRunning reports whether the program can still take input.
@@ -63,13 +77,16 @@ type AgentUseCase struct {
 	projects           IProjectReader
 	preparer           IAgentLaunchPreparer
 	chooser            IAgentProgramChooser
+	folders            IFolderProxy
 	stopGracePeriod    time.Duration
 	scrollbackCapacity int
 	queue              *SpawnQueueDomain
 	mutex              sync.Mutex
 	running            map[string]*runningAgent
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
-	starting     map[int]string
+	starting map[int]string
+	// resuming tracks agents currently in the middle of Resume so concurrent double-resumes are refused.
+	resuming     map[string]struct{}
 	endedOutputs *EndedOutputsDomain
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
@@ -81,7 +98,7 @@ type AgentUseCase struct {
 // a polite stop waits before forcing the end; concurrencyCap is the most live agents a project may have (0 for no
 // limit).
 func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
-	chooser IAgentProgramChooser, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
+	chooser IAgentProgramChooser, folders IFolderProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
 	return &AgentUseCase{
 		records:            newOrderedRecords(repository),
 		repository:         repository,
@@ -89,13 +106,26 @@ func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects 
 		projects:           projects,
 		preparer:           preparer,
 		chooser:            chooser,
+		folders:            folders,
 		stopGracePeriod:    stopGracePeriod,
 		scrollbackCapacity: scrollbackCapacity,
 		queue:              NewSpawnQueueDomain(concurrencyCap),
 		running:            map[string]*runningAgent{},
 		starting:           map[int]string{},
+		resuming:           map[string]struct{}{},
 		endedOutputs:       NewEndedOutputsDomain(KeptEndedOutputCount),
 	}
+}
+
+// isStartingLocked reports whether an agent with id is currently between process start and entering u.running.
+// The caller must hold u.mutex.
+func (u *AgentUseCase) isStartingLocked(id string) bool {
+	for _, startingID := range u.starting {
+		if startingID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // Start runs an Agent Program as a new agent of a registered, open project, or queues it when the project is full and
@@ -185,6 +215,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	if err != nil {
 		return AgentDto{}, err
 	}
+	domain.FixProgramSession(additions.ProgramSessionID)
 	defer func() {
 		if err != nil {
 			// The launch files hold the agent's token: a launch that fails after they were made must not leave them.
@@ -254,10 +285,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	// watcher's stream ends, and before Stop or StopAll return.
 	go func() {
 		code := live.process.Wait()
-		reason := ExitReasonProcessExited
-		if live.markProgramEnded() {
-			reason = ExitReasonStopped
-		}
+		reason := live.markProgramEnded()
 		projectID := live.domain.ProjectID()
 		// The place is free as soon as the program is over; collecting its last output must not delay the next one.
 		u.mutex.Lock()

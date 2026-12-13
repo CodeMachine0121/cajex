@@ -60,6 +60,20 @@ func (q *SpawnQueueDomain) Admit(projectID string, queueWhenFull bool) (Admissio
 	return AdmissionStart, nil
 }
 
+// AdmitUnlessFull admits an agent only when the project is not frozen and has room under its concurrency cap;
+// a full project is refused with ErrProjectFull instead of queued.
+func (q *SpawnQueueDomain) AdmitUnlessFull(projectID string) error {
+	book := q.book(projectID)
+	if book.frozen {
+		return ErrProjectFrozen
+	}
+	if !q.hasRoom(book) {
+		return ErrProjectFull
+	}
+	book.live++
+	return nil
+}
+
 // Enqueue puts the agent at the end of its project's line and returns its 1-based position.
 func (q *SpawnQueueDomain) Enqueue(projectID string, agent *AgentDomain) int {
 	book := q.book(projectID)

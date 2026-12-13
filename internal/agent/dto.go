@@ -72,6 +72,8 @@ type AgentDto struct {
 	TurnReminder bool
 	// UnsupportedProgram marks an agent recorded before this change that ran no supported Agent Program.
 	UnsupportedProgram bool
+	// Resumable is true when the Developer may resume this agent into its previous conversation.
+	Resumable bool
 }
 
 // ProcessSpecDto is what the process proxy needs to start a program.
@@ -101,12 +103,18 @@ type LaunchDto struct {
 	WorkingDirectory string
 	// Environment is the agent's own extra settings, which its program sees on top of the Daemon's environment.
 	Environment map[string]string
+	// ProgramSessionID is the remembered conversation identifier of a Resumable Agent Program; empty on first launch.
+	ProgramSessionID string
+	// Resume is true when relaunching an agent into its remembered ProgramSessionID without repeating its task.
+	Resume bool
 }
 
 // LaunchAdditionsDto is what the launch preparer makes of a start: settings overlaid on the agent's environment and
 // the program's whole argument list (the agent's own options in its program's frame: launch files, model, level,
-// task). Additions are never stored with the agent.
+// task). Additions are never stored with the agent, except ProgramSessionID when fixed by a Resumable proxy.
 type LaunchAdditionsDto struct {
 	Environment map[string]string
 	Arguments   []string
+	// ProgramSessionID is the conversation identifier fixed or continued by a Resumable proxy; empty for others.
+	ProgramSessionID string
 }

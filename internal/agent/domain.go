@@ -28,7 +28,10 @@ var (
 	ErrWatcherTooSlow          = domainerror.New(domainerror.ResourceExhausted, "watcher fell behind and was disconnected")
 	ErrDaemonStopping          = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
 	ErrProjectFrozen           = domainerror.New(domainerror.FailedPrecondition, "project is frozen")
+	ErrProjectFull             = domainerror.New(domainerror.ResourceExhausted, "project is full")
 	ErrFreezeTargetRequired    = domainerror.New(domainerror.InvalidArgument, "name a project or all projects")
+	ErrAgentNotResumable       = domainerror.New(domainerror.FailedPrecondition, "agent cannot be resumed")
+	ErrAgentFolderGone         = domainerror.New(domainerror.FailedPrecondition, "the agent's folder is gone")
 )
 
 const (
@@ -65,6 +68,7 @@ const (
 	ExitReasonStopped              ExitReason = "stopped"
 	ExitReasonInterruptedByRestart ExitReason = "interrupted_by_restart"
 	ExitReasonStartFailed          ExitReason = "start_failed"
+	ExitReasonDaemonStopped        ExitReason = "daemon_stopped"
 )
 
 // TerminalSizeVo is a terminal size in columns and rows.
@@ -108,6 +112,10 @@ type AgentDomain struct {
 	unsupportedProgram bool
 	permissionLevel    agentprogram.PermissionLevel
 	task               string
+	programSessionID   string
+	// resuming is true only while a resumed agent is being launched, so its program continues its Program Session
+	// without receiving its first task again.
+	resuming bool
 }
 
 // NewAgentDomain validates the request, takes the checked launch (program, options, model, level), fills in the
@@ -160,6 +168,7 @@ func (a *AgentDomain) LaunchRequest() LaunchDto {
 	return LaunchDto{
 		AgentID: a.id, ProjectID: a.projectID, SpawnDepth: a.spawnDepth, Program: a.program, Model: a.model,
 		PermissionLevel: a.permissionLevel, Task: a.task, Arguments: slices.Clone(a.arguments), WorkingDirectory: a.workingDirectory, Environment: maps.Clone(a.environment),
+		ProgramSessionID: a.programSessionID, Resume: a.resuming,
 	}
 }
 
@@ -186,6 +195,52 @@ func (a *AgentDomain) ID() string {
 // ProjectID is the identifier of the project the agent belongs to.
 func (a *AgentDomain) ProjectID() string {
 	return a.projectID
+}
+
+// WorkingDirectory is the folder the agent runs in.
+func (a *AgentDomain) WorkingDirectory() string {
+	return a.workingDirectory
+}
+
+// IsActive reports whether the agent has not exited (queued, starting, running or frozen).
+func (a *AgentDomain) IsActive() bool {
+	return a.status == AgentStatusQueued || a.status == AgentStatusStarting ||
+		a.status == AgentStatusRunning || a.status == AgentStatusFrozen
+}
+
+// IsResumable reports whether the Developer may resume this agent: exited due to a restart or Daemon stop, running a
+// Resumable Agent Program, with a remembered Program Session.
+func (a *AgentDomain) IsResumable() bool {
+	return a.status == AgentStatusExited &&
+		(a.exitReason == ExitReasonInterruptedByRestart || a.exitReason == ExitReasonDaemonStopped) &&
+		!a.unsupportedProgram &&
+		a.program.Capabilities().Resumable &&
+		a.programSessionID != ""
+}
+
+// FixProgramSession records the Program Session fixed at the first launch; an already fixed session never changes.
+func (a *AgentDomain) FixProgramSession(id string) {
+	if a.programSessionID == "" && id != "" {
+		a.programSessionID = id
+	}
+}
+
+// Resume turns a resumable agent back into a starting one: clears exit code, exit reason and exit time, and marks it
+// so its launch continues its Program Session without repeating its first task.
+func (a *AgentDomain) Resume() error {
+	if !a.IsResumable() {
+		return a.notResumableError()
+	}
+	a.status = AgentStatusStarting
+	a.exitCode = nil
+	a.exitReason = ""
+	a.exitedAt = nil
+	a.resuming = true
+	return nil
+}
+
+func (a *AgentDomain) notResumableError() error {
+	return ErrAgentNotResumable.Reworded(fmt.Sprintf("agent %s cannot be resumed", a.name))
 }
 
 // MarkQueued records that the agent waits in its project's Spawn Queue.
@@ -282,6 +337,7 @@ func (a *AgentDomain) ToEntity() Agent {
 		Program:          a.recordedProgram(),
 		PermissionLevel:  string(a.permissionLevel),
 		Task:             a.task,
+		ProgramSessionID: a.programSessionID,
 	}
 }
 
@@ -307,6 +363,7 @@ func (a *AgentDomain) ToDto() AgentDto {
 		PermissionLevel:    a.permissionLevel,
 		TurnReminder:       !a.unsupportedProgram && a.program.Capabilities().TurnReminder,
 		UnsupportedProgram: a.unsupportedProgram,
+		Resumable:          a.IsResumable(),
 	}
 }
 

@@ -19,6 +19,7 @@ func TestAgentLaunchPreparer_Prepare(t *testing.T) {
 		AgentID: "a1", ProjectID: "p1", SpawnDepth: 1, Program: agentprogram.AgentProgramCodex, Model: "gpt-5.5",
 		PermissionLevel: agentprogram.PermissionLevelApproveEdits, Task: "review it", Arguments: []string{"--search"},
 		WorkingDirectory: "/work/blog", Environment: map[string]string{"OWN": "yes"},
+		ProgramSessionID: "sess-1", Resume: true,
 	}
 	tests := []struct {
 		name          string
@@ -45,7 +46,7 @@ func TestAgentLaunchPreparer_Prepare(t *testing.T) {
 				programEnvironment, expectedEnvironment = nil, map[string]string{}
 			}
 			proxy.On("Prepare", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { given = args.Get(1).(ProgramLaunchDto) }).
-				Return(ProgramLaunchAdditionsDto{Arguments: []string{"-c", "x", "--search", "-m", "gpt-5.5"}, Environment: programEnvironment}, tt.proxyError).Maybe()
+				Return(ProgramLaunchAdditionsDto{Arguments: []string{"-c", "x", "--search", "-m", "gpt-5.5"}, Environment: programEnvironment, ProgramSessionID: "sess-out"}, tt.proxyError).Maybe()
 			settings := LaunchSettingsVo{ProgramPath: "/opt/cajex", HomeDirectory: "/home/.cajex", AgentFilesDirectory: "/home/.cajex/agents", TrustFolders: tt.trustFolders}
 			preparer := NewAgentLaunchPreparer(key, new(MockPrivateFileProxy), map[agentprogram.AgentProgramKind]IAgentProgramProxy{
 				agentprogram.AgentProgramCodex: proxy,
@@ -63,8 +64,10 @@ func TestAgentLaunchPreparer_Prepare(t *testing.T) {
 				AgentID: "a1", Token: token, CajexProgram: "/opt/cajex", CajexHome: "/home/.cajex", AgentFilesFolder: "/home/.cajex/agents/a1",
 				WorkingDirectory: "/work/blog", Environment: map[string]string{"OWN": "yes"}, Options: []string{"--search"}, Model: "gpt-5.5",
 				PermissionLevel: agentprogram.PermissionLevelApproveEdits, Task: "review it", TrustFolders: tt.trustFolders,
+				ProgramSessionID: "sess-1", Resume: true,
 			}, given)
 			assert.Equal(t, []string{"-c", "x", "--search", "-m", "gpt-5.5"}, additions.Arguments)
+			assert.Equal(t, "sess-out", additions.ProgramSessionID)
 			expectedEnvironment["CAJEX_AGENT_TOKEN"], expectedEnvironment["CAJEX_HOME"] = token, "/home/.cajex"
 			assert.Equal(t, expectedEnvironment, additions.Environment, "the token and the home win over anything the proxy sets")
 			claims, verifyErr := key.Verify(token, now.Add(6*24*time.Hour))

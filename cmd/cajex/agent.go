@@ -29,10 +29,11 @@ commands:
         <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
         approve_everything
-  list  [--project <project>] [--home <dir>]
-        <project>: a project id or name; an unknown project is refused
-  stop  [--home <dir>] <id>
-  logs  [--home <dir>] <id>
+  list   [--project <project>] [--home <dir>]
+         <project>: a project id or name; an unknown project is refused
+  stop   [--home <dir>] <id>
+  resume [--home <dir>] <id>
+  logs   [--home <dir>] <id>
 `
 
 var statusNames = map[agentv1.AgentStatus]string{
@@ -59,7 +60,7 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 	}
 	name, rest := args[0], args[1:]
 	switch name {
-	case "start", "list", "stop", "logs":
+	case "start", "list", "stop", "resume", "logs":
 	default:
 		_, _ = fmt.Fprintf(stderr, "cajex agent: unknown command %q\n\n%s", name, agentUsage)
 		return 2
@@ -81,7 +82,7 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "cajex agent start: --project and --dir are required")
 		return 2
 	}
-	if (name == "stop" || name == "logs") && len(positional) != 1 {
+	if (name == "stop" || name == "resume" || name == "logs") && len(positional) != 1 {
 		_, _ = fmt.Fprintf(stderr, "cajex agent %s: exactly one agent id is required\n\n%s", name, agentUsage)
 		return 2
 	}
@@ -103,6 +104,8 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 		err = command.list(*project)
 	case "stop":
 		err = command.stop(positional[0])
+	case "resume":
+		err = command.resume(positional[0])
 	case "logs":
 		err = command.logs(positional[0])
 	}
@@ -167,6 +170,15 @@ func (c *agentCommand) stop(id string) error {
 	return table.Flush()
 }
 
+func (c *agentCommand) resume(id string) error {
+	response, err := c.client.ResumeAgent(context.Background(), connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: id}))
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(c.stdout, response.Msg.GetAgent().GetAgentId())
+	return nil
+}
+
 func (c *agentCommand) logs(id string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -195,6 +207,8 @@ func agentLine(listed *agentv1.Agent) string {
 		exit = fmt.Sprint(listed.GetExitCode())
 	case listed.GetExitReason() == agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART:
 		exit = "interrupted"
+	case listed.GetExitReason() == agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED:
+		exit = "daemon stopped"
 	case listed.GetExitReason() == agentv1.ExitReason_EXIT_REASON_START_FAILED:
 		exit = "start failed"
 	}
@@ -204,6 +218,8 @@ func agentLine(listed *agentv1.Agent) string {
 	}
 	note := "-"
 	switch {
+	case listed.GetResumable():
+		note = "resumable"
 	case listed.GetUnsupportedProgram():
 		note = "unsupported program"
 	case !listed.GetTurnReminder():

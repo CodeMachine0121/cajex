@@ -275,22 +275,21 @@ func TestAgentUseCase_Stop_QueuedAgentThatCannotBeRecorded(t *testing.T) {
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Return(nil).Maybe()
 }
 
-func TestAgentUseCase_StopAll_EndsQueuedAgentsWithoutStartingThem(t *testing.T) {
+func TestAgentUseCase_StopAll_KeepsQueuedRecordsAndMarksRunningDaemonStopped(t *testing.T) {
 	fixture := newFixtureWithCap(t, 1)
-	_, queued, process := startQueued(t, fixture)
+	running, queued, process := startQueued(t, fixture)
 	process.endsOn(ProcessSignalTerminate)
 	process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
 	fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
 
 	fixture.useCase.StopAll(context.Background())
 
-	records := map[string]Agent{}
-	for range 2 {
-		record := fixture.nextUpdate(t)
-		records[record.ID] = record
-	}
-	assert.Equal(t, "stopped", records[queued.ID].ExitReason)
-	assert.Equal(t, "exited", records[queued.ID].Status)
+	record := fixture.nextUpdate(t)
+	assert.Equal(t, running.ID, record.ID)
+	assert.Equal(t, "daemon_stopped", record.ExitReason)
+	assert.Equal(t, "exited", record.Status)
+	assert.Empty(t, fixture.updates, "queued agent record is left untouched as queued")
+	assert.Equal(t, 0, fixture.useCase.queue.Position("p1", queued.ID), "queued agent is drained from memory")
 	fixture.proxy.AssertNumberOfCalls(t, "Start", 1)
 }
 

@@ -17,7 +17,7 @@ i=0
 while [ "$i" -lt "$n" ]; do
   a=$1; shift; i=$((i+1))
   case "$a" in
-    --mcp-config|--settings|--permission-mode|--model) shift; i=$((i+1)) ;;
+    --mcp-config|--settings|--permission-mode|--model|--session-id|--resume) shift; i=$((i+1)) ;;
     --) while [ "$i" -lt "$n" ]; do shift; i=$((i+1)); done ;;
     *) set -- "$@" "$a" ;;
   esac

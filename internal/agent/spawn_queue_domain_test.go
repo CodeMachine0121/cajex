@@ -163,4 +163,21 @@ func TestSpawnQueueDomain(t *testing.T) {
 		assert.Equal(t, 0, queue.Position("shop", "h2"))
 		assert.Empty(t, queue.DrainAll())
 	})
+	t.Run("AdmitUnlessFull refuses a full or frozen project instead of queueing", func(t *testing.T) {
+		queue := NewSpawnQueueDomain(1)
+		require.NoError(t, queue.AdmitUnlessFull("shop"))
+		assert.ErrorIs(t, queue.AdmitUnlessFull("shop"), ErrProjectFull)
+
+		queue.Release("shop")
+		queue.Freeze("shop")
+		assert.ErrorIs(t, queue.AdmitUnlessFull("shop"), ErrProjectFrozen)
+
+		queue.Thaw("shop")
+		assert.NoError(t, queue.AdmitUnlessFull("shop"))
+
+		unlimited := NewSpawnQueueDomain(0)
+		for range 3 {
+			assert.NoError(t, unlimited.AdmitUnlessFull("shop"))
+		}
+	})
 }

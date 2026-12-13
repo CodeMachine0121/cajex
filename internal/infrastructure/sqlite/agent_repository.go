@@ -48,7 +48,7 @@ func (r *AgentRepository) FindByID(ctx context.Context, id string) (*agent.Agent
 
 // FindAll lists agents oldest first; an empty projectID lists every project.
 func (r *AgentRepository) FindAll(ctx context.Context, projectID string) ([]agent.Agent, error) {
-	query := r.db.WithContext(ctx).Order("created_at ASC")
+	query := r.db.WithContext(ctx).Order("created_at ASC").Order("id ASC")
 	if projectID != "" {
 		query = query.Where("project_id = ?", projectID)
 	}
@@ -62,11 +62,19 @@ func (r *AgentRepository) FindAll(ctx context.Context, projectID string) ([]agen
 // FindActive lists the agents recorded as queued, starting, running or frozen, oldest first.
 func (r *AgentRepository) FindActive(ctx context.Context) ([]agent.Agent, error) {
 	var records []agent.Agent
-	err := r.db.WithContext(ctx).Order("created_at ASC").
+	err := r.db.WithContext(ctx).Order("created_at ASC").Order("id ASC").
 		Where("status IN ?", []string{
 			string(agent.AgentStatusQueued), string(agent.AgentStatusStarting),
 			string(agent.AgentStatusRunning), string(agent.AgentStatusFrozen),
 		}).
 		Find(&records).Error
 	return records, err
+}
+
+// DeleteByProject deletes every agent record of the project; a project without agents is fine.
+func (r *AgentRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	if projectID == "" {
+		return ErrEmptyIdentifier
+	}
+	return r.db.WithContext(ctx).Where("project_id = ?", projectID).Delete(&agent.Agent{}).Error
 }

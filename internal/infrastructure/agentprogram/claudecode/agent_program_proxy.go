@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
+
+	"github.com/google/uuid"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
@@ -29,6 +32,8 @@ const (
 	settingsFileName        = "settings.json"
 	modelOption             = "--model"
 	permissionModeOption    = "--permission-mode"
+	sessionIDOption         = "--session-id"
+	resumeOption            = "--resume"
 	// hookProtocol names Claude Code's hook protocol to "cajex inbox --hook".
 	hookProtocol = "claude-code"
 )
@@ -109,13 +114,15 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 
 	arguments := []string{"--mcp-config", mcpConfigPath, "--settings", settingsPath}
-	// The level is Cajex's to set: a mode or a permission bypass the options name gives way to it.
-	// So do tools allowed without asking and other settings files (which may also change permissions and would replace
-	// the hooks), and a bare "--" that would make Cajex's options the task.
+	// The level and conversation session are Cajex's to set: modes, permission bypasses, settings files, session flags
+	// and a bare "--" in the Developer's options give way to them.
 	options := launch.Options(dto.Options).BeforeEndOfOptions().
-		Without(permissionModeOption, "--settings", "--permission-prompt-tool").
+		Without(permissionModeOption, "--settings", "--permission-prompt-tool", sessionIDOption, resumeOption).
 		WithoutLists("--allowedTools", "--allowed-tools").
-		WithoutSwitches("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions")
+		WithoutSwitches("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--continue", "--fork-session")
+	if len(options) > 0 && strings.HasPrefix(options[0], "-") {
+		options = options.Without("-r").WithoutSwitches("-c")
+	}
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}
@@ -123,15 +130,24 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if dto.Model != "" {
 		arguments = append(arguments, modelOption, dto.Model)
 	}
-	if dto.Task != "" {
-		arguments = append(arguments, "--", dto.Task)
+	sessionID := dto.ProgramSessionID
+	if dto.Resume {
+		arguments = append(arguments, resumeOption, sessionID)
+	} else {
+		if sessionID == "" {
+			sessionID = uuid.NewString()
+		}
+		arguments = append(arguments, sessionIDOption, sessionID)
+		if dto.Task != "" {
+			arguments = append(arguments, "--", dto.Task)
+		}
 	}
 	if dto.TrustFolders {
 		if err := p.trust(dto.WorkingDirectory, dto.Environment); err != nil {
 			slog.Warn("trust the agent's folder in Claude Code", "agent", dto.AgentID, "folder", dto.WorkingDirectory, "error", err)
 		}
 	}
-	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
+	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, ProgramSessionID: sessionID}, nil
 }
 
 // trust marks exactly the folder (its links resolved, as Claude Code sees it) trusted in the config file the agent will

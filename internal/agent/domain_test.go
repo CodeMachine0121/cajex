@@ -264,3 +264,81 @@ func TestAgentDomain_WorksIn(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentDomain_Resumable(t *testing.T) {
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		record   Agent
+		expected bool
+	}{
+		{name: "resumable after restart on Claude Code", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-1"}, expected: true},
+		{name: "resumable after daemon stop on Claude Code", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1"}, expected: true},
+		{name: "not resumable when Developer stopped it", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "exited", ExitReason: "stopped", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when process ended on its own", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "exited", ExitReason: "process_exited", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when start failed", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "exited", ExitReason: "start_failed", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when still running", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "running", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when queued", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "queued", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when frozen", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "frozen", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when program is not Resumable", record: Agent{ID: "a1", Name: "rev", Program: "junie", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when program is unsupported", record: Agent{ID: "a1", Name: "old", Command: "/bin/bash", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "not resumable when ProgramSessionID is empty (old record)", record: Agent{ID: "a1", Name: "old", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart"}, expected: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain := tt.record.ToDomain()
+			assert.Equal(t, tt.expected, domain.IsResumable())
+			assert.Equal(t, tt.expected, domain.ToDto().Resumable)
+		})
+	}
+
+	t.Run("FixProgramSession records once and never changes", func(t *testing.T) {
+		domain, err := NewAgentDomain(StartAgentDto{ProjectID: "p1"}, codexLaunch, now)
+		require.NoError(t, err)
+		domain.FixProgramSession("")
+		assert.Empty(t, domain.ToEntity().ProgramSessionID)
+		domain.FixProgramSession("sess-first")
+		domain.FixProgramSession("sess-second")
+		assert.Equal(t, "sess-first", domain.ToEntity().ProgramSessionID)
+	})
+
+	t.Run("Resume transitions a resumable agent to starting, clears exit fields and sets LaunchRequest Resume", func(t *testing.T) {
+		code := 143
+		domain := (&Agent{
+			ID: "a1", ProjectID: "p1", Name: "lead", WorkingDirectory: "/work/shop",
+			Program: "claude-code", PermissionLevel: "auto", Status: "exited",
+			ExitCode: &code, ExitReason: "daemon_stopped", ExitedAt: &now,
+			ProgramSessionID: "sess-1", Task: "initial task",
+		}).ToDomain()
+
+		err := domain.Resume()
+
+		require.NoError(t, err)
+		dto := domain.ToDto()
+		assert.Equal(t, AgentStatusStarting, dto.Status)
+		assert.Nil(t, dto.ExitCode)
+		assert.Empty(t, dto.ExitReason)
+		assert.Nil(t, dto.ExitedAt)
+		assert.False(t, dto.Resumable)
+		launch := domain.LaunchRequest()
+		assert.True(t, launch.Resume)
+		assert.Equal(t, "sess-1", launch.ProgramSessionID)
+		assert.Equal(t, DefaultTerminalSize, domain.ProcessSpecWith(LaunchAdditionsDto{}).Size)
+	})
+
+	t.Run("Resume refuses a non-resumable agent naming it", func(t *testing.T) {
+		domain := (&Agent{ID: "a1", Name: "rev", Program: "junie", Status: "exited", ExitReason: "daemon_stopped"}).ToDomain()
+
+		err := domain.Resume()
+
+		assert.ErrorIs(t, err, ErrAgentNotResumable)
+		assert.EqualError(t, err, "agent rev cannot be resumed")
+	})
+
+	t.Run("IsActive distinguishes active statuses from exited", func(t *testing.T) {
+		for _, status := range []AgentStatus{AgentStatusQueued, AgentStatusStarting, AgentStatusRunning, AgentStatusFrozen} {
+			assert.True(t, (&Agent{Status: string(status)}).ToDomain().IsActive(), "%s", status)
+		}
+		assert.False(t, (&Agent{Status: string(AgentStatusExited)}).ToDomain().IsActive())
+	})
+}

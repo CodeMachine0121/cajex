@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -74,36 +75,45 @@ func captureWarnings(t *testing.T) *bytes.Buffer {
 
 func TestAgentProgramProxy_Prepare(t *testing.T) {
 	tests := []struct {
-		name              string
-		options           []string
-		level             agentprogram.PermissionLevel
-		model             string
-		task              string
-		expectedArguments []string
+		name             string
+		options          []string
+		level            agentprogram.PermissionLevel
+		model            string
+		task             string
+		expectedBeforeID []string
+		expectedAfterID  []string
 	}{
-		{name: "Success: ask every time is Claude Code's default mode", level: agentprogram.PermissionLevelAskEveryTime, expectedArguments: []string{"--permission-mode", "default"}},
+		{name: "Success: ask every time is Claude Code's default mode", level: agentprogram.PermissionLevelAskEveryTime, expectedBeforeID: []string{"--permission-mode", "default"}},
 		{name: "Success: approve edits accepts edits; a mode the options name gives way", level: agentprogram.PermissionLevelApproveEdits,
-			options: []string{"--verbose", "--permission-mode", "plan"}, expectedArguments: []string{"--verbose", "--permission-mode", "acceptEdits"}},
-		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expectedArguments: []string{"--permission-mode", "auto"}},
+			options: []string{"--verbose", "--permission-mode", "plan"}, expectedBeforeID: []string{"--verbose", "--permission-mode", "acceptEdits"}},
+		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expectedBeforeID: []string{"--permission-mode", "auto"}},
 		{name: "Success: a permission bypass in the options never loosens the level", level: agentprogram.PermissionLevelAskEveryTime,
-			options:           []string{"--dangerously-skip-permissions", "--verbose", "--allow-dangerously-skip-permissions"},
-			expectedArguments: []string{"--verbose", "--permission-mode", "default"}},
+			options:          []string{"--dangerously-skip-permissions", "--verbose", "--allow-dangerously-skip-permissions"},
+			expectedBeforeID: []string{"--verbose", "--permission-mode", "default"}},
 		{name: "Success: tools allowed without asking, other settings and a bare -- in the options give way", level: agentprogram.PermissionLevelAskEveryTime,
-			options:           []string{"--allowedTools", "Bash", "Edit", "--settings", "/mine.json", "--permission-prompt-tool", "x", "--effort", "high", "--", "--dangerously-skip-permissions"},
-			expectedArguments: []string{"--effort", "high", "--permission-mode", "default"}},
-		{name: "Success: approve everything bypasses permissions", level: agentprogram.PermissionLevelApproveEverything, expectedArguments: []string{"--permission-mode", "bypassPermissions"}},
+			options:          []string{"--allowedTools", "Bash", "Edit", "--settings", "/mine.json", "--permission-prompt-tool", "x", "--effort", "high", "--", "--dangerously-skip-permissions"},
+			expectedBeforeID: []string{"--effort", "high", "--permission-mode", "default"}},
+		{name: "Success: session flags in the options give way to Cajex's session", level: agentprogram.PermissionLevelAuto,
+			options:          []string{"--session-id", "old-1", "--resume", "old-2", "-r", "old-3", "-rattached", "--continue", "-c", "--fork-session", "--verbose"},
+			expectedBeforeID: []string{"--verbose", "--permission-mode", "auto"}},
+		{name: "Success: short flags after a positional command word (such as sh -c) are preserved", level: agentprogram.PermissionLevelAuto,
+			options:          []string{"sh", "-c", "echo hi"},
+			expectedBeforeID: []string{"sh", "-c", "echo hi", "--permission-mode", "auto"}},
+		{name: "Success: approve everything bypasses permissions", level: agentprogram.PermissionLevelApproveEverything, expectedBeforeID: []string{"--permission-mode", "bypassPermissions"}},
 		{
 			name: "Success: a chosen model replaces the options' model, the task is a message", level: agentprogram.PermissionLevelAuto,
 			options: []string{"--model", "sonnet", "--model=haiku", "--verbose"}, model: "opus", task: "add login",
-			expectedArguments: []string{"--verbose", "--permission-mode", "auto", "--model", "opus", "--", "add login"},
+			expectedBeforeID: []string{"--verbose", "--permission-mode", "auto", "--model", "opus"},
+			expectedAfterID:  []string{"--", "add login"},
 		},
 		{
 			name: "Success: no model chosen keeps the options' model", level: agentprogram.PermissionLevelAuto, options: []string{"--model", "sonnet"},
-			expectedArguments: []string{"--model", "sonnet", "--permission-mode", "auto"},
+			expectedBeforeID: []string{"--model", "sonnet", "--permission-mode", "auto"},
 		},
 		{
 			name: "Success: a task that looks like an option stays a message", level: agentprogram.PermissionLevelAuto, task: "--dangerously-skip-permissions",
-			expectedArguments: []string{"--permission-mode", "auto", "--", "--dangerously-skip-permissions"},
+			expectedBeforeID: []string{"--permission-mode", "auto"},
+			expectedAfterID:  []string{"--", "--dangerously-skip-permissions"},
 		},
 	}
 	for _, tt := range tests {
@@ -116,8 +126,14 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			additions, err := proxy.Prepare(context.Background(), launch)
 
 			require.NoError(t, err)
+			parsed, err := uuid.Parse(additions.ProgramSessionID)
+			require.NoError(t, err, "a new launch fixes a UUID v4 session id")
+			assert.Equal(t, uuid.Version(4), parsed.Version())
 			mcpConfig, settings := filepath.Join(r.agentFiles, "mcp.json"), filepath.Join(r.agentFiles, "settings.json")
-			assert.Equal(t, append([]string{"--mcp-config", mcpConfig, "--settings", settings}, tt.expectedArguments...), additions.Arguments)
+			expected := append([]string{"--mcp-config", mcpConfig, "--settings", settings}, tt.expectedBeforeID...)
+			expected = append(expected, "--session-id", additions.ProgramSessionID)
+			expected = append(expected, tt.expectedAfterID...)
+			assert.Equal(t, expected, additions.Arguments)
 			assert.Empty(t, additions.Environment)
 			bridge, err := os.ReadFile(mcpConfig) // #nosec G304 -- the test's own file
 			require.NoError(t, err)
@@ -134,6 +150,28 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Success: resume passes --resume with the remembered session, strips session options and omits the first task", func(t *testing.T) {
+		r := newRig(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), r.configDirectory, "")
+		launch := r.launch(r.work, nil)
+		launch.TrustFolders = false
+		launch.Options = []string{"--verbose", "--session-id=other", "--continue", "-c", "--fork-session", "--resume", "other"}
+		launch.Model = "opus"
+		launch.Task = "first task that must not repeat"
+		launch.ProgramSessionID = "11111111-2222-4333-8444-555555555555"
+		launch.Resume = true
+
+		additions, err := proxy.Prepare(context.Background(), launch)
+
+		require.NoError(t, err)
+		assert.Equal(t, "11111111-2222-4333-8444-555555555555", additions.ProgramSessionID)
+		mcpConfig, settings := filepath.Join(r.agentFiles, "mcp.json"), filepath.Join(r.agentFiles, "settings.json")
+		assert.Equal(t, []string{
+			"--mcp-config", mcpConfig, "--settings", settings,
+			"--verbose", "--permission-mode", "auto", "--model", "opus",
+			"--resume", "11111111-2222-4333-8444-555555555555",
+		}, additions.Arguments)
+	})
 	t.Run("Fail: a bridge file that cannot be written fails the launch", func(t *testing.T) {
 		r := newRig(t)
 		require.NoError(t, os.MkdirAll(filepath.Dir(r.agentFiles), 0o700))

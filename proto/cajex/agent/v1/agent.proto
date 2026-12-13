@@ -7,6 +7,7 @@ service AgentService {
   rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
   rpc GetAgent(GetAgentRequest) returns (GetAgentResponse);
   rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
+  rpc ResumeAgent(ResumeAgentRequest) returns (ResumeAgentResponse);
   rpc SendInput(SendInputRequest) returns (SendInputResponse);
   rpc ResizeAgent(ResizeAgentRequest) returns (ResizeAgentResponse);
   rpc StreamOutput(StreamOutputRequest) returns (stream StreamOutputResponse);
@@ -54,6 +55,8 @@ message Agent {
   bool unsupported_program = 19;
   // The model the spawning agent chose; empty when none was chosen.
   string model = 20;
+  // True when the Developer may resume this agent into its previous conversation.
+  bool resumable = 21;
 }
 
 enum AgentStatus {
@@ -71,6 +74,7 @@ enum ExitReason {
   EXIT_REASON_STOPPED = 2;
   EXIT_REASON_INTERRUPTED_BY_RESTART = 3;
   EXIT_REASON_START_FAILED = 4;
+  EXIT_REASON_DAEMON_STOPPED = 5;
 }
 
 message StartAgentRequest {
@@ -120,6 +124,14 @@ message StopAgentRequest {
 }
 
 message StopAgentResponse {
+  Agent agent = 1;
+}
+
+message ResumeAgentRequest {
+  string agent_id = 1;
+}
+
+message ResumeAgentResponse {
   Agent agent = 1;
 }
 

@@ -17,6 +17,13 @@ type IAgentRepository interface {
 	FindAll(ctx context.Context, projectID string) ([]Agent, error)
 	// FindActive lists the agents recorded as queued, starting, running or frozen, oldest first.
 	FindActive(ctx context.Context) ([]Agent, error)
+	// DeleteByProject removes every agent record of the project; a project without agents is fine.
+	DeleteByProject(ctx context.Context, projectID string) error
+}
+
+// IFolderProxy checks folders on disk.
+type IFolderProxy interface {
+	Exists(folder string) bool
 }
 
 // ProcessSignal is a request to end or interrupt a process group.
