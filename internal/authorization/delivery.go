@@ -114,6 +114,17 @@ func ContextWithCaller(ctx context.Context, caller CallerVo) context.Context {
 	return context.WithValue(ctx, callerContextKey{}, caller)
 }
 
+// ContextWithLineage attaches a connection's process lineage to ctx.
+func ContextWithLineage(ctx context.Context, lineage ProcessLineageVo) context.Context {
+	return context.WithValue(ctx, lineageContextKey{}, lineage)
+}
+
+// LineageFromContext returns the process lineage recorded for the connection, or the zero value when unknown.
+func LineageFromContext(ctx context.Context) ProcessLineageVo {
+	lineage, _ := ctx.Value(lineageContextKey{}).(ProcessLineageVo)
+	return lineage
+}
+
 // ContextWithReach is the context of a request let through to a Subtree Action, whose handler checks its target with
 // the reach use case.
 func ContextWithReach(ctx context.Context, reach *ReachUseCase) context.Context {

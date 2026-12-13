@@ -145,6 +145,40 @@ func TestProcessTreeProxy_Lineage(t *testing.T) {
 		require.GreaterOrEqual(t, len(lineage.AncestorIDs), 2)
 		assert.Equal(t, shell.Process.Pid, lineage.AncestorIDs[0])
 		assert.Equal(t, os.Getpid(), lineage.AncestorIDs[1])
+		require.GreaterOrEqual(t, len(lineage.Ancestors), 2)
+		assert.Equal(t, shell.Process.Pid, lineage.Ancestors[0].ProcessID)
+		assert.Equal(t, os.Getpid(), lineage.Ancestors[1].ProcessID)
+		resolvedSelf, err := filepath.EvalSymlinks(testBinary)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Clean(resolvedSelf), lineage.Ancestors[1].Executable)
+		assert.NotEqual(t, lineage.Ancestors[0].Executable, lineage.Ancestors[1].Executable)
+	})
+	t.Run("a script stand-in matches a nested copy of itself while a hook shell does not", func(t *testing.T) {
+		socketPath, accepted := socketPair(t)
+		testBinary, err := os.Executable()
+		require.NoError(t, err)
+		scriptPath := filepath.Join(t.TempDir(), "standin")
+		script := "#!/bin/sh\nif [ \"$1\" = \"nested\" ]; then\n  /bin/sh -c '\"$0\" -test.run=\"^TestHelperDial$\"; true' \"" + testBinary + "\"\nelse\n  \"$0\" nested\nfi\n"
+		require.NoError(t, os.WriteFile(scriptPath, []byte(script), 0o700)) // #nosec G306 -- test executable
+
+		outer := exec.Command(scriptPath) // #nosec G204 -- test script
+		outer.Env = append(os.Environ(), dialEnvironment+"="+socketPath)
+		stdin, err := outer.StdinPipe()
+		require.NoError(t, err)
+		require.NoError(t, outer.Start())
+		t.Cleanup(func() {
+			_ = stdin.Close()
+			_ = outer.Wait()
+		})
+
+		lineage := proxy.Lineage(acceptedConn(t, accepted))
+
+		require.True(t, lineage.Known)
+		require.GreaterOrEqual(t, len(lineage.Ancestors), 3)
+		// Ancestors[0] is /bin/sh -c ..., Ancestors[1] is nested standin, Ancestors[2] is outer standin.
+		assert.Equal(t, outer.Process.Pid, lineage.Ancestors[2].ProcessID)
+		assert.NotEqual(t, lineage.Ancestors[0].Executable, lineage.Ancestors[2].Executable, "hook shell sh -c must not match script stand-in")
+		assert.Equal(t, lineage.Ancestors[1].Executable, lineage.Ancestors[2].Executable, "nested copy of the script must match outer script")
 	})
 	t.Run("a peer that hung up is unknown", func(t *testing.T) {
 		socketPath, accepted := socketPair(t)

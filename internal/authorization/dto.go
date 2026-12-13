@@ -74,6 +74,12 @@ type CutWorktreeVo struct {
 	CheckoutPath string
 }
 
+// ProcessAncestorVo is one ancestor of a calling process, with its resolved executable identity (empty when unknown).
+type ProcessAncestorVo struct {
+	ProcessID  int
+	Executable string
+}
+
 // ProcessLineageVo is what the operating system tells about the process at the other end of a connection.
 type ProcessLineageVo struct {
 	ProcessID      int
@@ -81,6 +87,8 @@ type ProcessLineageVo struct {
 	SessionID      int
 	// AncestorIDs are the parent, the parent's parent and so on.
 	AncestorIDs []int
+	// Ancestors lists the same parent chain nearest first with each ancestor's executable identity.
+	Ancestors []ProcessAncestorVo
 	// Known is false when the process could not be identified.
 	Known bool
 }
