@@ -7,7 +7,7 @@ Run `cajex` with no arguments (or `cajex <command>` with no action) for the full
 |---|---|
 | `cajex daemon start\|stop` | Start the daemon in the background, or stop it gracefully |
 | `cajex tui` | Open the terminal UI (starts the daemon when none is running) |
-| `cajex project add\|list\|repos\|open\|close\|remove` | Manage registered projects and see their repositories |
+| `cajex project add\|list\|repos\|open\|close\|resume\|remove` | Manage registered projects and see their repositories |
 | `cajex worktree create\|list\|remove\|merge\|diff\|changes\|viewed` | Manage git worktrees and review their changes |
 | `cajex agent start\|list\|stop\|logs` | Manage agents |
 | `cajex attach <agent>` | Attach your terminal to an agent |
@@ -88,7 +88,8 @@ cajex project <action> [--home <dir>]
   repos <project>                list the project's repositories (place, folder)
   open <project>                 open a project (identifier or name)
   close <project>                close a project (its agents keep running)
-  remove <project>               unregister a closed project
+  resume <project>               resume every resumable agent of an open project (after a Daemon stop or restart)
+  remove <project>               unregister a project (closes it if open; refuses while agents are active)
 ```
 
 ## worktree

@@ -1,7 +1,8 @@
 # TUI key bindings
 
 Open the terminal UI with `cajex tui` (it starts the daemon when none is running). It has three pages: Agents,
-Terminals and Review.
+Terminals and Review. When you open a project whose agents were interrupted by a Daemon stop or a restart and can be
+resumed, the TUI asks whether to resume them (`enter` resume, `esc` not now).
 
 The bottom line always shows the keys that work where you are; press `?` for the full list of the current page.
 On a Mac the page keys read `opt+1-3`.
@@ -12,7 +13,7 @@ On a Mac the page keys read `opt+1-3`.
 |---|---|
 | `alt+1` / `alt+2` / `alt+3` | Agents / Terminals / Review page |
 | `ctrl+k` | Command palette |
-| `ctrl+p` | Switch or add a project |
+| `ctrl+p` | Switch or add a project; in the switcher `ctrl+r` resumes the highlighted project's agents and `ctrl+d` deletes it (type its name to confirm) |
 | `?` | Show keys |
 | `q`, `ctrl+c` | Quit |
 | `ctrl+g` | While typing into an agent: back to Cajex |
