@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
 )
 
@@ -32,6 +33,7 @@ var (
 	ErrFreezeTargetRequired    = domainerror.New(domainerror.InvalidArgument, "name a project or all projects")
 	ErrAgentNotResumable       = domainerror.New(domainerror.FailedPrecondition, "agent cannot be resumed")
 	ErrProgramSessionInvalid   = domainerror.New(domainerror.InvalidArgument, "program session id is not valid")
+	ErrReportOriginNotProgram  = domainerror.New(domainerror.PermissionDenied, "the report does not come from the agent's own program")
 )
 
 const (
@@ -311,6 +313,42 @@ func (a *AgentDomain) ReportProgramSession(id ProgramSessionIDVo, seq, lastSeq i
 	}
 	a.programSessionID = id.value
 	return true
+}
+
+// VerifyHookOrigin checks that a hook call came from this agent's own Agent Program process (agentProcessID):
+// (a) a named hook protocol must match the agent's Agent Program (and inside an agent's work, a protocol is required);
+// (b) inside an agent's work, agentProcessID must be the caller itself or the nearest ancestor of the caller that runs
+// the same executable as agentProcessID, so a nested copy of the same program or another program run beneath the agent
+// is refused with ErrReportOriginNotProgram.
+func (a *AgentDomain) VerifyHookOrigin(origin HookOriginVo, agentProcessID int) error {
+	if origin.Protocol != "" && agentprogram.AgentProgramKind(origin.Protocol) != a.program {
+		return ErrReportOriginNotProgram
+	}
+	if !origin.FromAgentWork {
+		return nil
+	}
+	if origin.Protocol == "" {
+		return ErrReportOriginNotProgram
+	}
+	if origin.CallerProcessID == agentProcessID && agentProcessID > 0 {
+		return nil
+	}
+	agentIndex := slices.IndexFunc(origin.Ancestors, func(ancestor authorization.ProcessAncestorVo) bool {
+		return ancestor.ProcessID == agentProcessID
+	})
+	if agentIndex < 0 {
+		return ErrReportOriginNotProgram
+	}
+	agentExecutable := origin.Ancestors[agentIndex].Executable
+	if agentExecutable == "" {
+		return ErrReportOriginNotProgram
+	}
+	for _, nearer := range origin.Ancestors[:agentIndex] {
+		if nearer.Executable == agentExecutable {
+			return ErrReportOriginNotProgram
+		}
+	}
+	return nil
 }
 
 // Resume turns a resumable agent back into a starting one: clears exit code, exit reason and exit time.

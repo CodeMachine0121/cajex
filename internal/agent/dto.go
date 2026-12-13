@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 // StartAgentDto is what a client asks for when starting an agent.
@@ -142,9 +143,21 @@ type LaunchAdditionsDto struct {
 	ProgramSessionID string
 }
 
+// HookOriginVo describes the hook protocol and calling process lineage of a hook RPC.
+type HookOriginVo struct {
+	Protocol string
+	// FromAgentWork is true when the call came from inside a live agent's process tree.
+	FromAgentWork bool
+	// CallerProcessID is the UDS peer's process id when known.
+	CallerProcessID int
+	// Ancestors lists the peer's parent chain nearest first, each with its executable identity.
+	Ancestors []authorization.ProcessAncestorVo
+}
+
 // ProgramSessionReportDto is a Session Report naming the conversation a live agent is having now.
 type ProgramSessionReportDto struct {
 	AgentID          string
 	ProgramSessionID string
 	Seq              int64
+	Origin           HookOriginVo
 }

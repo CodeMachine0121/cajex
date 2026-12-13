@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -81,6 +82,7 @@ type ReportResultDto struct {
 type ProgramSessionReportDto struct {
 	ProgramSessionID string
 	Seq              int64
+	Origin           agent.HookOriginVo
 }
 
 // LaunchSettingsVo says where the launch preparer finds the running Cajex program and keeps agent files.

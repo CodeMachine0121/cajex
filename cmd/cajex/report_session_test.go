@@ -21,9 +21,10 @@ import (
 )
 
 type recordedSessionCall struct {
-	token     string
-	sessionID string
-	seq       int64
+	token        string
+	sessionID    string
+	seq          int64
+	hookProtocol string
 }
 
 type standInSessionServer struct {
@@ -44,9 +45,10 @@ func (s *standInSessionServer) ReportProgramSession(ctx context.Context, req *co
 	}
 	s.mutex.Lock()
 	s.calls = append(s.calls, recordedSessionCall{
-		token:     req.Header().Get("Authorization"),
-		sessionID: req.Msg.GetProgramSessionId(),
-		seq:       req.Msg.GetSeq(),
+		token:        req.Header().Get("Authorization"),
+		sessionID:    req.Msg.GetProgramSessionId(),
+		seq:          req.Msg.GetSeq(),
+		hookProtocol: req.Msg.GetHookProtocol(),
 	})
 	err := s.err
 	s.mutex.Unlock()
@@ -180,6 +182,7 @@ func TestRunAgent_ReportSession_Protocols(t *testing.T) {
 			require.Len(t, calls, 1)
 			assert.Equal(t, "Bearer tok-123", calls[0].token)
 			assert.Equal(t, tt.expectedID, calls[0].sessionID)
+			assert.Equal(t, tt.protocol, calls[0].hookProtocol)
 			assert.Positive(t, calls[0].seq)
 		})
 	}

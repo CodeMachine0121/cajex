@@ -88,6 +88,7 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	_, callErr := session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
 		ProgramSessionId: sessionID,
 		Seq:              seq,
+		HookProtocol:     *protocol,
 	}))
 	if callErr != nil {
 		_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", callErr))

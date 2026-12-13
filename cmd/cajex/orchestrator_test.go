@@ -26,9 +26,9 @@ type teamRig struct {
 	key         orchestrator.AgentTokenKeyDomain
 }
 
-func newTeamRig(t *testing.T) *teamRig {
+func newTeamRig(t *testing.T, extraDaemonArgs ...string) *teamRig {
 	t.Helper()
-	home := startTestDaemon(t, "--program-models", "claude-code=opus")
+	home := startTestDaemon(t, append([]string{"--program-models", "claude-code=opus"}, extraDaemonArgs...)...)
 	projectID := openProject(t, home, "shop")
 	// The root agent works in the Project Folder, where its Sub-agents' worktrees are cut from.
 	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", projectFolderOf(t, home, "shop"), "--", "claude", "sleep", "300")
@@ -218,16 +218,25 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 }
 
 func TestRunInbox(t *testing.T) {
-	rig := newTeamRig(t)
+	t.Setenv("HOME", t.TempDir())
+	sleepProgram := filepath.Join(t.TempDir(), "sleeper")
+	require.NoError(t, os.WriteFile(sleepProgram, []byte("#!/bin/sh\nexec sleep 300\n"), 0o700)) // #nosec G306 -- test executable
+	rig := newTeamRig(t, "--program-path", "codex="+sleepProgram, "--program-path", "antigravity="+sleepProgram)
 	root := rig.tokenOf(rig.rootAgentID, 0)
-	spawned := rig.orchestrate(t, root, "spawn", "--name", "Worker", "--role", "coder", "--task", "add login")
-	require.Equal(t, 0, spawned.code, spawned.stderr)
-	workerID := strings.Split(strings.TrimSpace(spawned.stdout), "\t")[0]
-	worker := rig.tokenOf(workerID, 1)
-	deliver := func(body string) {
-		sent := rig.orchestrate(t, root, "send", workerID, body)
+	spawnWorker := func(name, program string) (string, string) {
+		spawned := rig.orchestrate(t, root, "spawn", "--name", name, "--role", "coder", "--task", "add login", "--workspace", "project_folder", "--program", program)
+		require.Equal(t, 0, spawned.code, spawned.stderr)
+		id := strings.Split(strings.TrimSpace(spawned.stdout), "\t")[0]
+		return id, rig.tokenOf(id, 1)
+	}
+	workerID, worker := spawnWorker("Worker", "claude-code")
+	codexID, codexToken := spawnWorker("CodexWorker", "codex")
+	antigravityID, antigravityToken := spawnWorker("AntigravityWorker", "antigravity")
+	deliverTo := func(targetID, body string) {
+		sent := rig.orchestrate(t, root, "send", targetID, body)
 		require.Equal(t, 0, sent.code, sent.stderr)
 	}
+	deliver := func(body string) { deliverTo(workerID, body) }
 
 	t.Run("hook: unread messages are shown when a turn begins and marked read", func(t *testing.T) {
 		deliver("use JWT")
@@ -282,6 +291,8 @@ func TestRunInbox(t *testing.T) {
 	})
 	protocols := []struct {
 		name           string
+		agentID        string
+		token          string
 		args           []string
 		input          string
 		unread         bool
@@ -290,27 +301,27 @@ func TestRunInbox(t *testing.T) {
 		expectedStdout string
 		expectedUnread bool
 	}{
-		{name: "Claude Code named: a turn shows the message", args: []string{"--hook", "claude-code"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
-		{name: "Codex: a turn shows the message", args: []string{"--hook", "codex"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
-		{name: "Codex: a stop is blocked with the message", args: []string{"--hook=codex"}, input: `{"hook_event_name":"Stop","stop_hook_active":false}`, unread: true, expectedJSON: `"decision":"block"`},
-		{name: "Antigravity: the turn's first model call gets the message as a system message", args: []string{"--hook", "antigravity"},
+		{name: "Claude Code named: a turn shows the message", agentID: workerID, token: worker, args: []string{"--hook", "claude-code"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
+		{name: "Codex: a turn shows the message", agentID: codexID, token: codexToken, args: []string{"--hook", "codex"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
+		{name: "Codex: a stop is blocked with the message", agentID: codexID, token: codexToken, args: []string{"--hook=codex"}, input: `{"hook_event_name":"Stop","stop_hook_active":false}`, unread: true, expectedJSON: `"decision":"block"`},
+		{name: "Antigravity: the turn's first model call gets the message as a system message", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"PreInvocation","invocationNum":0}`, unread: true, expectedJSON: `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message(s)`},
-		{name: "Antigravity: a later model call reads nothing", args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: a later model call reads nothing", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"PreInvocation","invocationNum":3}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
-		{name: "Antigravity: a stop is continued with the message", args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: a stop is continued with the message", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"Stop","continuationActive":false}`, unread: true, expectedJSON: `{"decision":"continue","reason":"[cajex] 1 unread message(s)`},
-		{name: "Antigravity: a stop a Stop hook caused reads nothing", args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: a stop a Stop hook caused reads nothing", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"Stop","continuationActive":true}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
-		{name: "Antigravity: nothing unread is an empty answer", args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: nothing unread is an empty answer", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"Stop","continuationActive":false}`, expectedStdout: "{}\n"},
 	}
 	for _, tt := range protocols {
 		t.Run("hook protocol: "+tt.name, func(t *testing.T) {
 			if tt.unread {
-				deliver("proto")
+				deliverTo(tt.agentID, "proto")
 			}
 
-			answered := rig.inbox(t, worker, tt.input, tt.args...)
+			answered := rig.inbox(t, tt.token, tt.input, tt.args...)
 
 			assert.Equal(t, 0, answered.code, answered.stderr)
 			switch {
@@ -323,7 +334,7 @@ func TestRunInbox(t *testing.T) {
 			default:
 				assert.Equal(t, tt.expectedStdout, answered.stdout)
 			}
-			left := rig.inbox(t, worker, "")
+			left := rig.inbox(t, tt.token, "")
 			if tt.expectedUnread {
 				assert.Contains(t, left.stdout, "proto", "the message stays unread for the next turn")
 			} else {
@@ -331,6 +342,16 @@ func TestRunInbox(t *testing.T) {
 			}
 		})
 	}
+	t.Run("hook protocol: a mismatched program hook is refused and leaves messages unread", func(t *testing.T) {
+		deliver("keep-me")
+
+		refused := rig.inbox(t, worker, `{"hookEventName":"PreInvocation","invocationNum":0}`, "--hook", "antigravity")
+
+		assert.Equal(t, 0, refused.code)
+		assert.Equal(t, "{}\n", refused.stdout)
+		assert.Contains(t, refused.stderr, "the report does not come from the agent's own program")
+		assert.Contains(t, rig.inbox(t, worker, "").stdout, "keep-me")
+	})
 	t.Run("hook protocol: Antigravity is told nothing to say when the hook fails, even without a token", func(t *testing.T) {
 		missing := rig.inbox(t, "", `{"hookEventName":"Stop"}`, "--hook", "antigravity")
 		refused := rig.inbox(t, "not-a-token", `{"hookEventName":"PreInvocation","invocationNum":0}`, "--hook", "antigravity")

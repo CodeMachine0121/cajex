@@ -94,7 +94,10 @@ message SendMessageResponse {
   string message_id = 1;
 }
 
-message ReadInboxRequest {}
+message ReadInboxRequest {
+  // Optional hook protocol (claude-code, codex, antigravity) when called by a Turn Reminder hook.
+  string hook_protocol = 1;
+}
 
 message ReadInboxResponse {
   repeated InboxMessage messages = 1;
@@ -134,6 +137,8 @@ message ReportResultResponse {
 message ReportProgramSessionRequest {
   string program_session_id = 1;
   int64 seq = 2;
+  // Hook protocol (claude-code, codex, antigravity, opencode) of the reporting hook.
+  string hook_protocol = 3;
 }
 
 message ReportProgramSessionResponse {

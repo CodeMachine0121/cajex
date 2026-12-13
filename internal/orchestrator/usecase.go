@@ -323,8 +323,14 @@ func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentToken
 	return message.ID(), nil
 }
 
-// ReadInbox hands out the caller's unread messages oldest first and marks them read.
-func (u *OrchestratorUseCase) ReadInbox(ctx context.Context, claims AgentTokenClaimsVo) ([]InboxMessageDto, error) {
+// ReadInbox hands out the caller's unread messages oldest first and marks them read. When called from a program hook
+// (origin.Protocol non-empty), the hook origin is verified before any message is marked read.
+func (u *OrchestratorUseCase) ReadInbox(ctx context.Context, claims AgentTokenClaimsVo, origin agent.HookOriginVo) ([]InboxMessageDto, error) {
+	if origin.Protocol != "" {
+		if err := u.agents.VerifyHookOrigin(claims.AgentID, origin); err != nil {
+			return nil, err
+		}
+	}
 	records, err := u.messages.TakeUnread(ctx, claims.ProjectID, claims.AgentID, u.clock())
 	if err != nil {
 		return nil, err
@@ -387,6 +393,7 @@ func (u *OrchestratorUseCase) ReportProgramSession(ctx context.Context, claims A
 		AgentID:          claims.AgentID,
 		ProgramSessionID: dto.ProgramSessionID,
 		Seq:              dto.Seq,
+		Origin:           dto.Origin,
 	})
 }
 

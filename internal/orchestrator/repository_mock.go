@@ -177,6 +177,10 @@ func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
 	return m.Called(projectID).Bool(0)
 }
 
+func (m *MockAgentRunner) VerifyHookOrigin(agentID string, origin agent.HookOriginVo) error {
+	return m.Called(agentID, origin).Error(0)
+}
+
 // MockProgramSessionRecorder is a testify mock of IProgramSessionRecorder.
 type MockProgramSessionRecorder struct {
 	mock.Mock

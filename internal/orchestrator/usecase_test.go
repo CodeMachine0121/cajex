@@ -1034,7 +1034,7 @@ func TestOrchestratorUseCase_ReadInbox(t *testing.T) {
 			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "b", CreatedAt: sentAt},
 		}, nil)
 
-		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller)
+		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller, agent.HookOriginVo{})
 
 		require.NoError(t, err)
 		require.Len(t, inbox, 2)
@@ -1046,16 +1046,39 @@ func TestOrchestratorUseCase_ReadInbox(t *testing.T) {
 		fixture := newUseCaseFixture(t)
 		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, nil)
 
-		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller)
+		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller, agent.HookOriginVo{})
 
 		require.NoError(t, err)
 		assert.Empty(t, inbox)
+	})
+	t.Run("Success: a hook inbox read verifies origin before reading", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		origin := agent.HookOriginVo{Protocol: "antigravity", FromAgentWork: true}
+		fixture.agents.On("VerifyHookOrigin", "h1", origin).Return(nil).Once()
+		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, nil).Once()
+
+		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller, origin)
+
+		require.NoError(t, err)
+		assert.Empty(t, inbox)
+		fixture.assertExpectations(t)
+	})
+	t.Run("Fail: a hook inbox read from a foreign or nested program is refused without marking messages read", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		origin := agent.HookOriginVo{Protocol: "antigravity", FromAgentWork: true}
+		fixture.agents.On("VerifyHookOrigin", "h1", origin).Return(agent.ErrReportOriginNotProgram).Once()
+
+		_, err := fixture.useCase.ReadInbox(context.Background(), caller, origin)
+
+		assert.ErrorIs(t, err, agent.ErrReportOriginNotProgram)
+		fixture.messages.AssertNotCalled(t, "TakeUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		fixture.assertExpectations(t)
 	})
 	t.Run("Fail: the store cannot be read", func(t *testing.T) {
 		fixture := newUseCaseFixture(t)
 		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, errBoom)
 
-		_, err := fixture.useCase.ReadInbox(context.Background(), caller)
+		_, err := fixture.useCase.ReadInbox(context.Background(), caller, agent.HookOriginVo{})
 
 		assert.ErrorIs(t, err, errBoom)
 	})
@@ -1546,13 +1569,13 @@ func TestOrchestratorUseCase_ReportProgramSession(t *testing.T) {
 	}{
 		{
 			name:             "Success: records session for the token's own agent",
-			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-B", Seq: 7},
+			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-B", Seq: 7, Origin: agent.HookOriginVo{Protocol: "claude-code"}},
 			recorderRecorded: true,
 			expectedRecorded: true,
 		},
 		{
 			name:             "Success: stale report returns recorded false",
-			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-A", Seq: 5},
+			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-A", Seq: 5, Origin: agent.HookOriginVo{Protocol: "claude-code"}},
 			recorderRecorded: false,
 			expectedRecorded: false,
 		},
@@ -1570,6 +1593,7 @@ func TestOrchestratorUseCase_ReportProgramSession(t *testing.T) {
 				AgentID:          "h1",
 				ProgramSessionID: tt.dto.ProgramSessionID,
 				Seq:              tt.dto.Seq,
+				Origin:           tt.dto.Origin,
 			}).Return(tt.recorderRecorded, tt.recorderErr).Once()
 
 			recorded, err := fixture.useCase.ReportProgramSession(context.Background(), claims, tt.dto)

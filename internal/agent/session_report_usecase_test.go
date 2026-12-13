@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 func TestAgentUseCase_RecordProgramSession(t *testing.T) {
@@ -163,5 +164,62 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 		assert.False(t, recorded)
 		assert.ErrorIs(t, err, ErrAgentNotRunning)
 		assert.EqualError(t, err, "agent missing is not running")
+	})
+
+	t.Run("Fail: wrong protocol or nested program is refused without changing session", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.expectCreate()
+		fixture.preparer.ExpectedCalls = nil
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{ProgramSessionID: "session-A"}, nil)
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+		process := newScriptedProcess(0)
+		defer process.end()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
+		})
+		require.NoError(t, err)
+
+		// Wrong protocol (antigravity hook on Claude Code agent)
+		recorded, err := fixture.useCase.RecordProgramSession(context.Background(), ProgramSessionReportDto{
+			AgentID: started.ID, ProgramSessionID: "session-evil", Seq: 5,
+			Origin: HookOriginVo{Protocol: "antigravity", FromAgentWork: true},
+		})
+		assert.False(t, recorded)
+		assert.ErrorIs(t, err, ErrReportOriginNotProgram)
+		assert.Empty(t, fixture.updates)
+
+		// Nested copy of Claude Code nearer than the agent's own pid (1000 from newScriptedProcess)
+		recorded, err = fixture.useCase.RecordProgramSession(context.Background(), ProgramSessionReportDto{
+			AgentID: started.ID, ProgramSessionID: "session-nested", Seq: 6,
+			Origin: HookOriginVo{
+				Protocol:      "claude-code",
+				FromAgentWork: true,
+				Ancestors: []authorization.ProcessAncestorVo{
+					{ProcessID: 2000, Executable: "/bin/claude"},
+					{ProcessID: process.ProcessID(), Executable: "/bin/claude"},
+				},
+			},
+		})
+		assert.False(t, recorded)
+		assert.ErrorIs(t, err, ErrReportOriginNotProgram)
+		assert.Empty(t, fixture.updates)
+
+		// VerifyHookOrigin directly: allows valid origin, refuses nested, refuses non-running
+		assert.NoError(t, fixture.useCase.VerifyHookOrigin(started.ID, HookOriginVo{
+			Protocol:      "claude-code",
+			FromAgentWork: true,
+			Ancestors: []authorization.ProcessAncestorVo{
+				{ProcessID: 1500, Executable: "/bin/sh"},
+				{ProcessID: process.ProcessID(), Executable: "/bin/claude"},
+			},
+		}))
+		assert.ErrorIs(t, fixture.useCase.VerifyHookOrigin(started.ID, HookOriginVo{
+			Protocol: "antigravity",
+		}), ErrReportOriginNotProgram)
+		assert.ErrorIs(t, fixture.useCase.VerifyHookOrigin("missing", HookOriginVo{
+			Protocol: "claude-code",
+		}), ErrAgentNotRunning)
 	})
 }

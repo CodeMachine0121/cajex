@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 func TestNewTerminalSizeVo(t *testing.T) {
@@ -522,6 +523,149 @@ func TestAgentDomain_ReportProgramSession(t *testing.T) {
 			assert.Equal(t, tt.expectedChanged, changed)
 			assert.Equal(t, tt.expectedSession, domain.ToEntity().ProgramSessionID)
 			assert.Equal(t, tt.expectedSession, domain.LaunchRequest().ProgramSessionID)
+		})
+	}
+}
+
+func TestAgentDomain_VerifyHookOrigin(t *testing.T) {
+	tests := []struct {
+		name          string
+		program       string
+		agentPID      int
+		origin        HookOriginVo
+		expectedError error
+	}{
+		{
+			name:     "Success: direct hook child of the agent's own program",
+			program:  "antigravity",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:      "antigravity",
+				FromAgentWork: true,
+				Ancestors: []authorization.ProcessAncestorVo{
+					{ProcessID: 101, Executable: "/bin/sh"},
+					{ProcessID: 100, Executable: "/opt/bin/agy"},
+				},
+			},
+		},
+		{
+			name:     "Success: caller is the agent process itself",
+			program:  "antigravity",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:        "antigravity",
+				FromAgentWork:   true,
+				CallerProcessID: 100,
+			},
+		},
+		{
+			name:     "Success: external caller with matching protocol",
+			program:  "claude-code",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:      "claude-code",
+				FromAgentWork: false,
+			},
+		},
+		{
+			name:     "Success: external caller with empty protocol (direct RPC)",
+			program:  "claude-code",
+			agentPID: 100,
+			origin: HookOriginVo{
+				FromAgentWork: false,
+			},
+		},
+		{
+			name:     "Fail: wrong protocol from inside agent work (Antigravity hook under Claude Code)",
+			program:  "claude-code",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:      "antigravity",
+				FromAgentWork: true,
+				Ancestors: []authorization.ProcessAncestorVo{
+					{ProcessID: 120, Executable: "/opt/bin/agy"},
+					{ProcessID: 100, Executable: "/opt/bin/claude"},
+				},
+			},
+			expectedError: ErrReportOriginNotProgram,
+		},
+		{
+			name:     "Fail: wrong protocol from outside agent work",
+			program:  "claude-code",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:      "antigravity",
+				FromAgentWork: false,
+			},
+			expectedError: ErrReportOriginNotProgram,
+		},
+		{
+			name:     "Fail: empty protocol from inside agent work",
+			program:  "claude-code",
+			agentPID: 100,
+			origin: HookOriginVo{
+				FromAgentWork: true,
+				Ancestors: []authorization.ProcessAncestorVo{
+					{ProcessID: 100, Executable: "/opt/bin/claude"},
+				},
+			},
+			expectedError: ErrReportOriginNotProgram,
+		},
+		{
+			name:     "Fail: nested copy of the same program is nearer than the agent's own program",
+			program:  "antigravity",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:      "antigravity",
+				FromAgentWork: true,
+				Ancestors: []authorization.ProcessAncestorVo{
+					{ProcessID: 121, Executable: "/bin/sh"},
+					{ProcessID: 120, Executable: "/opt/bin/agy"},
+					{ProcessID: 110, Executable: "/bin/sh"},
+					{ProcessID: 100, Executable: "/opt/bin/agy"},
+				},
+			},
+			expectedError: ErrReportOriginNotProgram,
+		},
+		{
+			name:     "Fail: agent pid missing from ancestors (orphaned child in agent session)",
+			program:  "antigravity",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:      "antigravity",
+				FromAgentWork: true,
+				Ancestors: []authorization.ProcessAncestorVo{
+					{ProcessID: 120, Executable: "/opt/bin/agy"},
+				},
+			},
+			expectedError: ErrReportOriginNotProgram,
+		},
+		{
+			name:     "Fail: agent pid executable unknown (fail closed)",
+			program:  "antigravity",
+			agentPID: 100,
+			origin: HookOriginVo{
+				Protocol:      "antigravity",
+				FromAgentWork: true,
+				Ancestors: []authorization.ProcessAncestorVo{
+					{ProcessID: 100, Executable: ""},
+				},
+			},
+			expectedError: ErrReportOriginNotProgram,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain := (&Agent{ID: "a1", Program: tt.program}).ToDomain()
+
+			err := domain.VerifyHookOrigin(tt.origin, tt.agentPID)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				assert.EqualError(t, err, "the report does not come from the agent's own program")
+				return
+			}
+			assert.NoError(t, err)
 		})
 	}
 }

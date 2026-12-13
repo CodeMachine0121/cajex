@@ -133,7 +133,7 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, "{}")
 		return 0
 	}
-	response, err := session.client.ReadInbox(context.Background(), authorize(session, &orchestratorv1.ReadInboxRequest{}))
+	response, err := session.client.ReadInbox(context.Background(), authorize(session, &orchestratorv1.ReadInboxRequest{HookProtocol: hook.protocol}))
 	if err != nil {
 		return fail(session.describeFailure("inbox", err))
 	}

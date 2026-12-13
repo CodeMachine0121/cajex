@@ -10,6 +10,7 @@ import (
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
@@ -139,13 +140,25 @@ func (h *Handler) SendMessage(ctx context.Context, request *connect.Request[orch
 	return connect.NewResponse(&orchestratorv1.SendMessageResponse{MessageId: messageID}), nil
 }
 
+// hookOrigin extracts the hook protocol and calling process lineage from the request context.
+func (h *Handler) hookOrigin(ctx context.Context, protocol string) agent.HookOriginVo {
+	caller := authorization.CallerFromContext(ctx)
+	lineage := authorization.LineageFromContext(ctx)
+	return agent.HookOriginVo{
+		Protocol:        protocol,
+		FromAgentWork:   caller.Source == authorization.CallerSourceAgentWork,
+		CallerProcessID: lineage.ProcessID,
+		Ancestors:       lineage.Ancestors,
+	}
+}
+
 // ReadInbox hands out the caller's unread messages.
 func (h *Handler) ReadInbox(ctx context.Context, request *connect.Request[orchestratorv1.ReadInboxRequest]) (*connect.Response[orchestratorv1.ReadInboxResponse], error) {
 	claims, err := h.authenticate(ctx, request.Header())
 	if err != nil {
 		return nil, err
 	}
-	inbox, err := h.useCase.ReadInbox(ctx, claims)
+	inbox, err := h.useCase.ReadInbox(ctx, claims, h.hookOrigin(ctx, request.Msg.GetHookProtocol()))
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +199,7 @@ func (h *Handler) ReportProgramSession(ctx context.Context, request *connect.Req
 	recorded, err := h.useCase.ReportProgramSession(ctx, claims, ProgramSessionReportDto{
 		ProgramSessionID: request.Msg.GetProgramSessionId(),
 		Seq:              request.Msg.GetSeq(),
+		Origin:           h.hookOrigin(ctx, request.Msg.GetHookProtocol()),
 	})
 	if err != nil {
 		return nil, err

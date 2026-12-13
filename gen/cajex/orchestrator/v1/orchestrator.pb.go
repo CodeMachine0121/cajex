@@ -616,7 +616,9 @@ func (x *SendMessageResponse) GetMessageId() string {
 }
 
 type ReadInboxRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Optional hook protocol (claude-code, codex, antigravity) when called by a Turn Reminder hook.
+	HookProtocol  string `protobuf:"bytes,1,opt,name=hook_protocol,json=hookProtocol,proto3" json:"hook_protocol,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -649,6 +651,13 @@ func (x *ReadInboxRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ReadInboxRequest.ProtoReflect.Descriptor instead.
 func (*ReadInboxRequest) Descriptor() ([]byte, []int) {
 	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ReadInboxRequest) GetHookProtocol() string {
+	if x != nil {
+		return x.HookProtocol
+	}
+	return ""
 }
 
 type ReadInboxResponse struct {
@@ -947,8 +956,10 @@ type ReportProgramSessionRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ProgramSessionId string                 `protobuf:"bytes,1,opt,name=program_session_id,json=programSessionId,proto3" json:"program_session_id,omitempty"`
 	Seq              int64                  `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Hook protocol (claude-code, codex, antigravity, opencode) of the reporting hook.
+	HookProtocol  string `protobuf:"bytes,3,opt,name=hook_protocol,json=hookProtocol,proto3" json:"hook_protocol,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportProgramSessionRequest) Reset() {
@@ -993,6 +1004,13 @@ func (x *ReportProgramSessionRequest) GetSeq() int64 {
 		return x.Seq
 	}
 	return 0
+}
+
+func (x *ReportProgramSessionRequest) GetHookProtocol() string {
+	if x != nil {
+		return x.HookProtocol
+	}
+	return ""
 }
 
 type ReportProgramSessionResponse struct {
@@ -1537,8 +1555,9 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x04body\x18\x02 \x01(\tR\x04body\"4\n" +
 	"\x13SendMessageResponse\x12\x1d\n" +
 	"\n" +
-	"message_id\x18\x01 \x01(\tR\tmessageId\"\x12\n" +
-	"\x10ReadInboxRequest\"T\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\"7\n" +
+	"\x10ReadInboxRequest\x12#\n" +
+	"\rhook_protocol\x18\x01 \x01(\tR\fhookProtocol\"T\n" +
 	"\x11ReadInboxResponse\x12?\n" +
 	"\bmessages\x18\x01 \x03(\v2#.cajex.orchestrator.v1.InboxMessageR\bmessages\"\xef\x01\n" +
 	"\fInboxMessage\x12\x1d\n" +
@@ -1562,10 +1581,11 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12&\n" +
 	"\x0fparent_agent_id\x18\x02 \x01(\tR\rparentAgentId\x126\n" +
-	"\x05stats\x18\x03 \x01(\v2 .cajex.orchestrator.v1.DiffStatsR\x05stats\"]\n" +
+	"\x05stats\x18\x03 \x01(\v2 .cajex.orchestrator.v1.DiffStatsR\x05stats\"\x82\x01\n" +
 	"\x1bReportProgramSessionRequest\x12,\n" +
 	"\x12program_session_id\x18\x01 \x01(\tR\x10programSessionId\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x03R\x03seq\":\n" +
+	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12#\n" +
+	"\rhook_protocol\x18\x03 \x01(\tR\fhookProtocol\":\n" +
 	"\x1cReportProgramSessionResponse\x12\x1a\n" +
 	"\brecorded\x18\x01 \x01(\bR\brecorded\"E\n" +
 	"\x13ListMessagesRequest\x12\x18\n" +

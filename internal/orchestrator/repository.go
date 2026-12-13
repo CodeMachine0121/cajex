@@ -97,6 +97,8 @@ type IAgentRunner interface {
 	HasProgramEnded(agentID string) bool
 	// IsProjectFrozen reports whether the project is frozen, so a spawn can be refused before anything is created.
 	IsProjectFrozen(projectID string) bool
+	// VerifyHookOrigin checks that a hook call came from the agent's own Agent Program process.
+	VerifyHookOrigin(agentID string, origin agent.HookOriginVo) error
 }
 
 // IProgramSessionRecorder records an agent's hook-reported Program Session.

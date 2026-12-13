@@ -261,17 +261,18 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
 			AgentID: "h1", ProgramSessionID: "sess-B", Seq: 7,
+			Origin: agent.HookOriginVo{Protocol: "claude-code"},
 		}).Return(true, nil).Once()
 
 		response, err := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
-			ProgramSessionId: "sess-B", Seq: 7,
+			ProgramSessionId: "sess-B", Seq: 7, HookProtocol: "claude-code",
 		}))
 
 		require.NoError(t, err)
 		assert.True(t, response.Msg.GetRecorded())
 		fixture.sessions.AssertExpectations(t)
 	})
-	t.Run("report-session maps invalid id and not-running errors on the wire", func(t *testing.T) {
+	t.Run("report-session maps invalid id, wrong origin and not-running errors on the wire", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
@@ -280,6 +281,10 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
 			AgentID: "h1", ProgramSessionID: "sess-1", Seq: 2,
 		}).Return(false, agent.ErrAgentNotRunning.Reworded("agent h1 is not running")).Once()
+		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
+			AgentID: "h1", ProgramSessionID: "sess-2", Seq: 3,
+			Origin: agent.HookOriginVo{Protocol: "antigravity"},
+		}).Return(false, agent.ErrReportOriginNotProgram).Once()
 
 		_, invalidErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
 			ProgramSessionId: "--bad", Seq: 1,
@@ -287,11 +292,27 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		_, stoppedErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
 			ProgramSessionId: "sess-1", Seq: 2,
 		}))
+		_, originErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
+			ProgramSessionId: "sess-2", Seq: 3, HookProtocol: "antigravity",
+		}))
 
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(invalidErr))
 		assert.Equal(t, "program session id is not valid", connectMessage(t, invalidErr))
 		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(stoppedErr))
 		assert.Equal(t, "agent h1 is not running", connectMessage(t, stoppedErr))
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(originErr))
+		assert.Equal(t, "the report does not come from the agent's own program", connectMessage(t, originErr))
+	})
+	t.Run("inbox with hook protocol maps origin refusal to permission denied", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
+		fixture.agents.On("VerifyHookOrigin", "h1", agent.HookOriginVo{Protocol: "antigravity"}).
+			Return(agent.ErrReportOriginNotProgram).Once()
+
+		_, err := fixture.client.ReadInbox(ctx, authorized(fixture, &orchestratorv1.ReadInboxRequest{HookProtocol: "antigravity"}))
+
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		assert.Equal(t, "the report does not come from the agent's own program", connectMessage(t, err))
 	})
 	t.Run("a failing use case is refused on every call", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
