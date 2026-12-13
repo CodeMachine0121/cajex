@@ -47,6 +47,9 @@ func TestProcessProxy_Start(t *testing.T) {
 	extras.Environment = map[string]string{"GREETING": "hi"}
 	overridden := spec(t, "sh", "-c", "echo $TERM")
 	overridden.Environment = map[string]string{"TERM": "dumb"}
+	t.Setenv("CAJEX_INHERITED_CLEAR", "outer-value")
+	cleared := spec(t, "sh", "-c", `if [ "${CAJEX_INHERITED_CLEAR+set}" = "set" ]; then echo present; else echo unset; fi`)
+	cleared.Environment = map[string]string{"CAJEX_INHERITED_CLEAR": ""}
 
 	tests := []struct {
 		name           string
@@ -59,6 +62,7 @@ func TestProcessProxy_Start(t *testing.T) {
 		{name: "Success: chosen size is used", spec: sized, expectedOutput: "40 120"},
 		{name: "Success: extra settings and terminal type reach the program", spec: extras, expectedOutput: "hi-xterm-256color"},
 		{name: "Success: extra settings win over the terminal type", spec: overridden, expectedOutput: "dumb"},
+		{name: "Success: empty extra setting removes an inherited variable", spec: cleared, expectedOutput: "unset"},
 		{name: "Fail: missing working directory", spec: missingDirectory, expectedError: agent.ErrWorkingDirectoryMissing},
 		{name: "Fail: unknown program", spec: unknownProgram, expectedError: agent.ErrCannotStart},
 	}

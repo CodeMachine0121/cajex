@@ -18,6 +18,9 @@ const (
 	configOption = "-c"
 	// hookProtocol names Codex's hook protocol to "cajex inbox --hook".
 	hookProtocol = "codex"
+	// threadIDVariable is cleared from every Codex agent's environment so an outer Codex thread inherited from the
+	// Daemon never hides the agent's own session reports.
+	threadIDVariable = "CODEX_THREAD_ID"
 )
 
 // permissionOptions maps each Permission Level to Codex's sandbox and approval options. Ask every time reads freely
@@ -94,14 +97,19 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if dto.Model != "" {
 		arguments = append(arguments, "-m", dto.Model)
 	}
+	environment := map[string]string{threadIDVariable: ""}
 	if dto.Resume {
 		arguments = append(append([]string{"resume"}, arguments...), dto.ProgramSessionID)
-		return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, ProgramSessionID: dto.ProgramSessionID}, nil
+		return orchestrator.ProgramLaunchAdditionsDto{
+			Arguments:        arguments,
+			Environment:      environment,
+			ProgramSessionID: dto.ProgramSessionID,
+		}, nil
 	}
 	if dto.Task != "" {
 		arguments = append(arguments, "--", dto.Task)
 	}
-	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
+	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, Environment: environment}, nil
 }
 
 // Release has nothing to undo: everything the program was given lives in the agent's own files folder or its

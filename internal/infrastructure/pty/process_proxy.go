@@ -51,6 +51,9 @@ func (p *ProcessProxy) Start(spec agent.ProcessSpecDto) (agent.IRunningProcess, 
 	}
 	merged := make([]string, 0, len(keys))
 	for _, key := range keys {
+		if value, overridden := spec.Environment[key]; overridden && value == "" {
+			continue
+		}
 		merged = append(merged, key+"="+environment[key])
 	}
 

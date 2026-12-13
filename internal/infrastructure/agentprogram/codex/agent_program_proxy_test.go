@@ -74,7 +74,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, append(append([]string{}, frame...), tt.expected...), additions.Arguments)
 			assert.Empty(t, additions.ProgramSessionID, "fresh launch lets Codex choose its own session id")
-			assert.Empty(t, additions.Environment, "the token reaches the bridge from the environment only")
+			assert.Equal(t, map[string]string{"CODEX_THREAD_ID": ""}, additions.Environment, "clears any outer Codex thread id while token stays out of args")
 			assert.NotContains(t, additions.Arguments, "token-1")
 		})
 	}
@@ -91,6 +91,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		expected = append(expected, trust...)
 		expected = append(expected, "--search", "--approve-for-me", "-m", "gpt-5.5", "0f8fad5b-d9cb-469f-a165-70867728950e")
 		assert.Equal(t, expected, additions.Arguments)
+		assert.Equal(t, map[string]string{"CODEX_THREAD_ID": ""}, additions.Environment)
 		assert.Equal(t, "0f8fad5b-d9cb-469f-a165-70867728950e", additions.ProgramSessionID)
 		assert.NotContains(t, additions.Arguments, "--")
 		assert.NotContains(t, additions.Arguments, "first task must not repeat")
