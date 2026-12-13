@@ -295,7 +295,9 @@ Scenario: Cancelling changes nothing
 ## 6. Non-Functional Requirements
 
 - **Security:** resuming a Project and deleting a Project are Developer-only actions (refused for an Agent's Call with "this action is for
-  the Developer only"); the Agent Token of a resumed agent is newly issued and the old one stays refused; the
+  the Developer only"); the Agent Token of a resumed agent is newly issued; a token issued before the restart becomes usable again only
+  for the same agent while it runs again and only from inside that agent's own process tree (which already holds the new
+  token), so it grants nothing extra (decided in fix round 1, matching ARCH §6); the
   conversation identifier is not a secret but is never shown in the Terminal UI.
 - **Compatibility:** a store created before this change keeps working; its agents simply have no Program Session.
 - **Performance:** Daemon start time is not noticeably changed by re-queueing waiting agents.
