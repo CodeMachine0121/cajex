@@ -225,6 +225,13 @@ func TestRunProject_ResumeUsageAndFormatting(t *testing.T) {
 		{Agent: &agentv1.Agent{AgentId: "a4", Name: "bad"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED, Reason: "cannot start program"},
 	})
 	assert.Equal(t, "a1 lead resumed\na2 coder queued #1\na3 rev not resumable: Junie cannot be resumed\na4 bad failed: cannot start program\n", formatted)
+
+	sanitized := formatResumeProjectOutput([]*agentv1.ResumedAgent{
+		{Agent: &agentv1.Agent{AgentId: "a1", Name: "\x1b]52;c;aGk=\x07evil\x1b[2J"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED},
+		{Agent: &agentv1.Agent{AgentId: "a2", Name: "bad\nname"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED, Reason: "\x1b[31mboom\x1b[0m\nnext"},
+	})
+	assert.Equal(t, "a1 evil resumed\na2 bad name failed: boom next\n", sanitized)
+	assert.NotContains(t, sanitized, "\x1b")
 }
 
 func TestAgentLine(t *testing.T) {
@@ -245,6 +252,8 @@ func TestAgentLine(t *testing.T) {
 			expected: []string{"a", "p", "n", "running", "-", "-", "junie", "approve_edits", "sonnet", "no", "turn", "reminder"}},
 		{name: "an earlier agent on an unsupported program is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "bash", UnsupportedProgram: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code},
 			expected: []string{"a", "p", "n", "exited", "3", "-", "bash", "-", "-", "unsupported", "program"}},
+		{name: "terminal escape sequences in agent name and model are stripped", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "\x1b]52;c;aGk=\x07evil\x1b[2J", Program: "claude-code", PermissionLevel: "auto", Model: "\x1b[31mopus\x1b[0m", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING},
+			expected: []string{"a", "p", "evil", "running", "-", "-", "claude-code", "auto", "opus", "-"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

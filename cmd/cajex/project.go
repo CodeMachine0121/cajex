@@ -18,6 +18,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const projectUsage = `usage: cajex project <action> [--home <dir>]
@@ -171,18 +172,22 @@ func formatResumeProjectOutput(entries []*agentv1.ResumedAgent) string {
 	if len(entries) == 0 {
 		return "no agent to resume\n"
 	}
+	var sanitizer terminaltext.TerminalTextSanitizer
 	var out strings.Builder
 	for _, entry := range entries {
 		listed := entry.GetAgent()
+		id := sanitizer.SanitizeLine(listed.GetAgentId())
+		name := sanitizer.SanitizeLine(listed.GetName())
+		reason := sanitizer.SanitizeLine(entry.GetReason())
 		switch entry.GetOutcome() {
 		case agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED:
-			fmt.Fprintf(&out, "%s %s resumed\n", listed.GetAgentId(), listed.GetName())
+			fmt.Fprintf(&out, "%s %s resumed\n", id, name)
 		case agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED:
-			fmt.Fprintf(&out, "%s %s queued #%d\n", listed.GetAgentId(), listed.GetName(), listed.GetQueuePosition())
+			fmt.Fprintf(&out, "%s %s queued #%d\n", id, name, listed.GetQueuePosition())
 		case agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE:
-			fmt.Fprintf(&out, "%s %s not resumable: %s\n", listed.GetAgentId(), listed.GetName(), entry.GetReason())
+			fmt.Fprintf(&out, "%s %s not resumable: %s\n", id, name, reason)
 		case agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED:
-			fmt.Fprintf(&out, "%s %s failed: %s\n", listed.GetAgentId(), listed.GetName(), entry.GetReason())
+			fmt.Fprintf(&out, "%s %s failed: %s\n", id, name, reason)
 		}
 	}
 	return out.String()

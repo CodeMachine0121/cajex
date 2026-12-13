@@ -20,6 +20,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const agentUsage = `usage: cajex agent <command>
@@ -213,6 +214,9 @@ func agentLine(listed *agentv1.Agent) string {
 	case !listed.GetTurnReminder():
 		note = "no turn reminder"
 	}
-	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(), listed.GetName(), statusNames[listed.GetStatus()],
-		exit, queue, cmp.Or(listed.GetProgram(), "-"), cmp.Or(listed.GetPermissionLevel(), "-"), cmp.Or(listed.GetModel(), "-"), note)
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(),
+		sanitizer.SanitizeLine(listed.GetName()), statusNames[listed.GetStatus()],
+		exit, queue, cmp.Or(listed.GetProgram(), "-"), cmp.Or(listed.GetPermissionLevel(), "-"),
+		cmp.Or(sanitizer.SanitizeLine(listed.GetModel()), "-"), note)
 }
