@@ -71,6 +71,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | TUI fixes: IME cursor positioning for hidden-cursor terminals (Junie) without double cursor; Program Picker keeps preferred permission level (`auto`) across programs without `auto` | [#36](https://github.com/CodeMachine0121/cajex/pull/36) |
 | Tailscale remote access MVP: embedded `tsnet` remote listener with owner-only state directory and strict default-deny RPC allow-list, one-time 6-digit pairing codes (`NNN-NNN`), SHA-256 hashed rotating device tokens, `cajex remote` CLI sub-commands, and dynamic TUI Remote Settings pop-up (`R` / Command Palette) for live toggle, pairing countdown, and paired-device revocation (`.sdd/2026-12-12-tailscale-remote-mvp/`) | [#37](https://github.com/CodeMachine0121/cajex/pull/37) |
 | Remote Settings TUI UX: mouse drag-selection with OSC 52 clipboard copy, `c` shortcut to copy active Endpoint / Login URL, and compact high-contrast Unicode half-block QR code (`cajex://pair?...`) with short-viewport fallback | [#38](https://github.com/CodeMachine0121/cajex/pull/38) |
+| Agent Session Resume: each agent records its Agent Program's conversation (Claude Code `--session-id`, OpenCode `--session ses_…`, Antigravity found in its own conversation list); after a Daemon stop or a restart, formerly active agents of those programs are resumable and the Developer resumes a whole Project at once (`cajex project resume <project>`, `ctrl+r` in the Project Switcher, or the offer when such a Project is opened), parents before Sub-agents, queueing beyond the Concurrency Cap, skipping and reporting the rest; agents waiting in the Spawn Queue wait again in their order. Delete a Project from the TUI (`ctrl+d`, type its name): refused while it has active agents, an open Project is closed first, its agents, messages and agent-worktree links are forgotten, folder and worktrees untouched; `cajex project remove` follows the same rules (`.sdd/2026-12-13-agent-session-resume/`) | [#39](https://github.com/CodeMachine0121/cajex/pull/39) |
 
 ## Try it
 
@@ -187,7 +188,12 @@ Scheduled for agents; none is parked as debt. Product features not yet started (
 checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode support, desktop app) are roadmap, see
 [mvp-plan.md](mvp-plan.md).
 
-None: every follow-up found so far has shipped (TUI rows in #28, the rest in #29 and #30).
+- Session resume for Codex and Junie: both choose their own conversation; add `Resumable` + `DiscoversSession` and a
+  `FindSession` in `internal/infrastructure/agentprogram/{codex,junie}/` (seam: ARCH §3.8 of
+  `.sdd/2026-12-13-agent-session-resume/`).
+- Resume a single agent: a filter on `AgentUseCase.ResumeProject` (`internal/agent/resume_usecase.go`) plus an
+  Agents Page key.
+- Optional automatic resume when a Project opens: a setting that calls `ResumeProject` from `AgentUseCase.ProjectOpened`.
 
 ## Isolation from work
 
