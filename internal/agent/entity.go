@@ -21,10 +21,13 @@ type Agent struct {
 	ExitCode         *int
 	ExitReason       string
 	CreatedAt        time.Time
-	ExitedAt         *time.Time
-	ParentAgentID    string
-	SpawnDepth       int
-	Role             string
+	// QueuedAt is when the agent entered its project's Spawn Queue, used to preserve queue order across a restart;
+	// nil unless the agent is queued.
+	QueuedAt      *time.Time
+	ExitedAt      *time.Time
+	ParentAgentID string
+	SpawnDepth    int
+	Role          string
 	// Model is the model the spawning agent chose for this Sub-agent; empty when it chose none.
 	Model string
 	// Program is the Agent Program's id; empty for an agent recorded before Agent Programs were known.
@@ -67,6 +70,7 @@ func (a *Agent) ToDomain() *AgentDomain {
 		exitCode:           a.ExitCode,
 		exitReason:         ExitReason(a.ExitReason),
 		createdAt:          a.CreatedAt,
+		queuedAt:           a.QueuedAt,
 		exitedAt:           a.ExitedAt,
 		parentAgentID:      a.ParentAgentID,
 		spawnDepth:         a.SpawnDepth,

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -26,6 +27,24 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 		updated := fixture.updateOf(t, "q1", "running")
 		assert.Equal(t, "q1", updated.ID)
 		assert.Equal(t, 1, fixture.useCase.queue.Position("p1", "q2"))
+	})
+
+	t.Run("RecoverAfterRestart preserves queue order by QueuedAt even when an older resumed agent queued later", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		day1 := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+		day2 := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+		yQueuedAt := day2.Add(time.Second)
+		xQueuedAt := day2.Add(2 * time.Second)
+		// FindActive returns created_at ASC so older resumed agent X appears before newer spawned agent Y.
+		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{
+			{ID: "x", ProjectID: "p1", Name: "x", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day1, QueuedAt: &xQueuedAt, ProgramSessionID: "sess-x"},
+			{ID: "y", ProjectID: "p1", Name: "y", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day2, QueuedAt: &yQueuedAt},
+		}, nil)
+
+		require.NoError(t, fixture.useCase.RecoverAfterRestart(context.Background()))
+
+		assert.Equal(t, 1, fixture.useCase.queue.Position("p1", "y"))
+		assert.Equal(t, 2, fixture.useCase.queue.Position("p1", "x"))
 	})
 
 	t.Run("ProjectUnregistered deletes agent records of the project", func(t *testing.T) {
@@ -62,6 +81,33 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, 4, count)
+	})
+
+	t.Run("CountActive counts an in-flight launch before its record is written", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.expectCreate()
+		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		inStart, release := make(chan struct{}), make(chan struct{})
+		process := newScriptedProcess(0)
+		defer fixture.finish(process)
+		fixture.proxy.On("Start", mock.Anything).Run(func(mock.Arguments) {
+			close(inStart)
+			<-release
+		}).Return(process, nil).Once()
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "claude-code"})
+			done <- err
+		}()
+		<-inStart
+
+		count, err := fixture.useCase.CountActive(context.Background(), "p1")
+		close(release)
+		require.NoError(t, <-done)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, count)
 	})
 
 	t.Run("CountActive propagates storage errors", func(t *testing.T) {

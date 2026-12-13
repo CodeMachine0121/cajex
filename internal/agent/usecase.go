@@ -86,7 +86,10 @@ type AgentUseCase struct {
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
 	starting map[int]string
 	// resuming tracks agents currently in the middle of Resume so concurrent double-resumes are refused.
-	resuming     map[string]struct{}
+	resuming map[string]struct{}
+	// lastQueuedAt guarantees strictly increasing QueuedAt timestamps so queue order survives a restart even when two
+	// agents enqueue within the same clock tick.
+	lastQueuedAt time.Time
 	endedOutputs *EndedOutputsDomain
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
@@ -126,6 +129,17 @@ func (u *AgentUseCase) isStartingLocked(id string) bool {
 		}
 	}
 	return false
+}
+
+// nextQueuedAtLocked returns a timestamp strictly after every earlier enqueue, keeping Spawn Queue order across a
+// restart even when agents enqueue within the same clock tick. The caller must hold u.mutex.
+func (u *AgentUseCase) nextQueuedAtLocked() time.Time {
+	now := time.Now()
+	if !now.After(u.lastQueuedAt) {
+		now = u.lastQueuedAt.Add(time.Nanosecond)
+	}
+	u.lastQueuedAt = now
+	return now
 }
 
 // Start runs an Agent Program as a new agent of a registered, open project, or queues it when the project is full and
@@ -179,7 +193,7 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		// The agent is in line before its record is written, so it keeps its place. When the record cannot be written,
 		// an agent still in line leaves it and the start fails; one an exit already took out of the line goes on
 		// starting (its later states are recorded) and is reported as queued.
-		domain.MarkQueued()
+		domain.MarkQueued(u.nextQueuedAtLocked())
 		position := u.queue.Enqueue(project.ProjectID, domain)
 		queued := domain.ToDto()
 		queued.QueuePosition = position
@@ -322,8 +336,9 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	return started, nil
 }
 
-// startWaiting starts the agents at the head of a project's line while it has room and is not frozen. A program that
-// cannot start ends as "start failed" and the next one is tried.
+// startWaiting starts the agents at the head of a project's line while it has room and is not frozen. A fresh agent
+// whose program cannot start ends as "start failed"; a resuming agent whose folder disappeared or whose program cannot
+// start returns to an interrupted, resumable state so the Developer can resume it again later.
 func (u *AgentUseCase) startWaiting(projectID string) {
 	for {
 		u.mutex.Lock()
@@ -339,11 +354,21 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 		u.inFlight.Add(1)
 		u.mutex.Unlock()
 
-		_, err := u.launch(context.Background(), next, false)
+		isResume := next.LaunchRequest().Resume
+		var err error
+		if isResume && !u.folders.Exists(next.WorkingDirectory()) {
+			err = ErrWorkingDirectoryMissing
+		} else {
+			_, err = u.launch(context.Background(), next, false)
+		}
 		if err != nil {
 			u.mutex.Lock()
 			u.queue.Release(projectID)
-			next.MarkStartFailed(time.Now())
+			if isResume {
+				next.MarkInterrupted(time.Now())
+			} else {
+				next.MarkStartFailed(time.Now())
+			}
 			staged := u.records.stage(next, false)
 			u.mutex.Unlock()
 			u.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent start failure")

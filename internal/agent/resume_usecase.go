@@ -108,7 +108,7 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 	}()
 
 	if admission == AdmissionQueue {
-		domain.MarkQueued()
+		domain.MarkQueued(u.nextQueuedAtLocked())
 		position := u.queue.Enqueue(projectID, domain)
 		queued := domain.ToDto()
 		queued.QueuePosition = position

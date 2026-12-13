@@ -126,6 +126,16 @@ func (q *SpawnQueueDomain) Position(projectID, agentID string) int {
 	return index + 1
 }
 
+// LiveOrWaitingCount is how many agents of the project are currently admitted (launching, running or frozen) or waiting
+// in the Spawn Queue.
+func (q *SpawnQueueDomain) LiveOrWaitingCount(projectID string) int {
+	book, found := q.books[projectID]
+	if !found {
+		return 0
+	}
+	return book.live + len(book.waiting)
+}
+
 // Freeze marks the project frozen: it admits nothing and starts nobody from its line.
 func (q *SpawnQueueDomain) Freeze(projectID string) {
 	q.book(projectID).frozen = true

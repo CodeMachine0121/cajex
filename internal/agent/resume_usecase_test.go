@@ -173,6 +173,65 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		}
 	})
 
+	t.Run("Success: a queued resumed agent whose program fails to start stays interrupted and resumable", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		a := resumableRecord("a", "a", "daemon_stopped", 0, baseTime)
+		b := resumableRecord("b", "b", "daemon_stopped", 0, baseTime.Add(time.Second))
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b}, nil)
+
+		pA := newScriptedProcess(0)
+		fixture.proxy.On("Start", mock.Anything).Return(pA, nil).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(nil, ErrCannotStart).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 2)
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[0].Outcome)
+		assert.Equal(t, ResumeOutcomeQueued, result.Agents[1].Outcome)
+
+		// Ending "a" triggers startWaiting for "b", whose Start fails: "b" must stay resumable (not start_failed).
+		pA.end()
+		exitedB := fixture.updateOf(t, "b", "exited")
+		assert.Equal(t, string(ExitReasonInterruptedByRestart), exitedB.ExitReason)
+		assert.Equal(t, "sess-b", exitedB.ProgramSessionID)
+		assert.Nil(t, exitedB.QueuedAt)
+		assert.True(t, exitedB.ToDomain().IsResumable())
+	})
+
+	t.Run("Success: a queued resumed agent whose folder disappears while waiting stays resumable and does not block the next queued agent", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		a := resumableRecord("a", "a", "daemon_stopped", 0, baseTime)
+		b := resumableRecord("b", "b", "daemon_stopped", 0, baseTime.Add(time.Second))
+		b.WorkingDirectory = "/work/disappearing"
+		c := resumableRecord("c", "c", "daemon_stopped", 0, baseTime.Add(2*time.Second))
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b, c}, nil)
+
+		fixture.folders.ExpectedCalls = nil
+		fixture.folders.On("Exists", "/work/shop").Return(true)
+		fixture.folders.On("Exists", "/work/disappearing").Return(true).Once()
+		fixture.folders.On("Exists", "/work/disappearing").Return(false).Once()
+
+		pA, pC := newScriptedProcess(0), newScriptedProcess(0)
+		defer pC.end()
+		fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool { return spec.WorkingDirectory == "/work/shop" })).Return(pA, nil).Once()
+		fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool { return spec.WorkingDirectory == "/work/shop" })).Return(pC, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 3)
+		assert.Equal(t, ResumeOutcomeQueued, result.Agents[1].Outcome)
+		assert.Equal(t, ResumeOutcomeQueued, result.Agents[2].Outcome)
+
+		// End a: when startWaiting checks b's folder it now returns false, so b stays resumable and c starts.
+		pA.end()
+
+		exitedB := fixture.updateOf(t, "b", "exited")
+		assert.Equal(t, string(ExitReasonInterruptedByRestart), exitedB.ExitReason)
+		assert.True(t, exitedB.ToDomain().IsResumable())
+		runningC := fixture.updateOf(t, "c", "running")
+		assert.Equal(t, "c", runningC.ID)
+	})
+
 	t.Run("Success: nothing to resume returns empty list", func(t *testing.T) {
 		fixture := newFixture(t)
 		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil)

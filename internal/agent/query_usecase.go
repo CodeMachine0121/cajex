@@ -143,19 +143,18 @@ func (u *AgentUseCase) ProjectAgentsOf(ctx context.Context, agentID string) ([]a
 
 // RecoverAfterRestart restores agent state after a Daemon restart: every agent recorded as starting, running or frozen
 // becomes exited (interrupted by the restart) and its launch files are removed; every agent recorded as queued is put
-// back into its project's Spawn Queue in record order, ready to start once its project opens.
+// back into its project's Spawn Queue in the order it originally entered the queue, ready to start once its project opens.
 func (u *AgentUseCase) RecoverAfterRestart(ctx context.Context) error {
 	records, err := u.repository.FindActive(ctx)
 	if err != nil {
 		return err
 	}
 	now := time.Now()
+	var waiting []*AgentDomain
 	for index := range records {
 		domain := records[index].ToDomain()
 		if domain.IsQueued() {
-			u.mutex.Lock()
-			u.queue.Enqueue(domain.ProjectID(), domain)
-			u.mutex.Unlock()
+			waiting = append(waiting, domain)
 			continue
 		}
 		domain.MarkInterrupted(now)
@@ -167,6 +166,15 @@ func (u *AgentUseCase) RecoverAfterRestart(ctx context.Context) error {
 			slog.Error("remove agent launch files", "agent", record.ID, "error", err)
 		}
 	}
+	slices.SortFunc(waiting, func(a, b *AgentDomain) int { return a.CompareQueueOrder(b) })
+	u.mutex.Lock()
+	for _, domain := range waiting {
+		u.queue.Enqueue(domain.ProjectID(), domain)
+		if domain.queuedAt != nil && domain.queuedAt.After(u.lastQueuedAt) {
+			u.lastQueuedAt = *domain.queuedAt
+		}
+	}
+	u.mutex.Unlock()
 	return nil
 }
 

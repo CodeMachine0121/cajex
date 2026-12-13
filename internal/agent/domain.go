@@ -101,6 +101,7 @@ type AgentDomain struct {
 	exitCode         *int
 	exitReason       ExitReason
 	createdAt        time.Time
+	queuedAt         *time.Time
 	exitedAt         *time.Time
 	parentAgentID    string
 	spawnDepth       int
@@ -247,6 +248,24 @@ func (a *AgentDomain) CompareResumeOrder(other *AgentDomain) int {
 	return cmp.Compare(a.id, other.id)
 }
 
+func (a *AgentDomain) queueTime() time.Time {
+	if a.queuedAt != nil {
+		return *a.queuedAt
+	}
+	return a.createdAt
+}
+
+// CompareQueueOrder orders waiting agents by when they joined the Spawn Queue, then creation time, then id.
+func (a *AgentDomain) CompareQueueOrder(other *AgentDomain) int {
+	if order := a.queueTime().Compare(other.queueTime()); order != 0 {
+		return order
+	}
+	if order := a.createdAt.Compare(other.createdAt); order != 0 {
+		return order
+	}
+	return cmp.Compare(a.id, other.id)
+}
+
 // FixProgramSession records the Program Session fixed at the first launch; an already fixed session never changes.
 func (a *AgentDomain) FixProgramSession(id string) {
 	if a.programSessionID == "" && id != "" {
@@ -270,9 +289,11 @@ func (a *AgentDomain) notResumableError() error {
 	return ErrAgentNotResumable.Reworded(fmt.Sprintf("agent %s cannot be resumed", a.name))
 }
 
-// MarkQueued records that the agent waits in its project's Spawn Queue.
-func (a *AgentDomain) MarkQueued() {
+// MarkQueued records that the agent waits in its project's Spawn Queue since now.
+func (a *AgentDomain) MarkQueued(now time.Time) {
 	a.status = AgentStatusQueued
+	queuedAt := now
+	a.queuedAt = &queuedAt
 }
 
 // MarkFrozen records that the agent's program is paused.
@@ -300,6 +321,7 @@ func (a *AgentDomain) MarkStoppedWhileQueued(now time.Time) {
 	a.status = AgentStatusExited
 	a.exitCode = nil
 	a.exitReason = ExitReasonStopped
+	a.queuedAt = nil
 	a.exitedAt = &now
 }
 
@@ -308,12 +330,14 @@ func (a *AgentDomain) MarkStartFailed(now time.Time) {
 	a.status = AgentStatusExited
 	a.exitCode = nil
 	a.exitReason = ExitReasonStartFailed
+	a.queuedAt = nil
 	a.exitedAt = &now
 }
 
 // MarkRunning records that the program has started.
 func (a *AgentDomain) MarkRunning() {
 	a.status = AgentStatusRunning
+	a.queuedAt = nil
 }
 
 // MarkExited records the end of the program with its exit code.
@@ -321,6 +345,7 @@ func (a *AgentDomain) MarkExited(code int, reason ExitReason, now time.Time) {
 	a.status = AgentStatusExited
 	a.exitCode = &code
 	a.exitReason = reason
+	a.queuedAt = nil
 	a.exitedAt = &now
 }
 
@@ -329,6 +354,7 @@ func (a *AgentDomain) MarkInterrupted(now time.Time) {
 	a.status = AgentStatusExited
 	a.exitCode = nil
 	a.exitReason = ExitReasonInterruptedByRestart
+	a.queuedAt = nil
 	a.exitedAt = &now
 }
 
@@ -356,6 +382,7 @@ func (a *AgentDomain) ToEntity() Agent {
 		ExitCode:         a.exitCode,
 		ExitReason:       string(a.exitReason),
 		CreatedAt:        a.createdAt,
+		QueuedAt:         a.queuedAt,
 		ExitedAt:         a.exitedAt,
 		ParentAgentID:    a.parentAgentID,
 		SpawnDepth:       a.spawnDepth,

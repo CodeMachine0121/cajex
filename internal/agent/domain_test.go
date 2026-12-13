@@ -208,10 +208,12 @@ func TestAgentDomain_GuardrailStates(t *testing.T) {
 		agent := newAgent(t)
 		assert.Equal(t, "p1", agent.ProjectID())
 
-		agent.MarkQueued()
+		agent.MarkQueued(now)
 		assert.True(t, agent.IsQueued())
+		assert.Equal(t, &now, agent.ToEntity().QueuedAt)
 		agent.MarkRunning()
 		assert.False(t, agent.IsQueued())
+		assert.Nil(t, agent.ToEntity().QueuedAt)
 		agent.MarkFrozen()
 		assert.True(t, agent.IsFrozen())
 		agent.MarkThawed()
@@ -220,7 +222,7 @@ func TestAgentDomain_GuardrailStates(t *testing.T) {
 	})
 	t.Run("A waiting agent that is stopped ended without ever running", func(t *testing.T) {
 		agent := newAgent(t)
-		agent.MarkQueued()
+		agent.MarkQueued(now)
 
 		agent.MarkStoppedWhileQueued(now)
 
@@ -229,16 +231,18 @@ func TestAgentDomain_GuardrailStates(t *testing.T) {
 		assert.Equal(t, ExitReasonStopped, dto.ExitReason)
 		assert.Nil(t, dto.ExitCode)
 		assert.Equal(t, &now, dto.ExitedAt)
+		assert.Nil(t, agent.ToEntity().QueuedAt)
 	})
 	t.Run("A waiting agent whose program cannot start ended as start failed", func(t *testing.T) {
 		agent := newAgent(t)
-		agent.MarkQueued()
+		agent.MarkQueued(now)
 
 		agent.MarkStartFailed(now)
 
 		dto := agent.ToDto()
 		assert.Equal(t, ExitReasonStartFailed, dto.ExitReason)
 		assert.Nil(t, dto.ExitCode)
+		assert.Nil(t, agent.ToEntity().QueuedAt)
 	})
 }
 
@@ -374,5 +378,18 @@ func TestAgentDomain_Resumable(t *testing.T) {
 		assert.Negative(t, parentEarly.CompareResumeOrder(parentLate))
 		assert.Negative(t, parentLate.CompareResumeOrder(child))
 		assert.Negative(t, sameTimeA.CompareResumeOrder(sameTimeB))
+	})
+
+	t.Run("CompareQueueOrder orders by QueuedAt, falling back to CreatedAt then id", func(t *testing.T) {
+		day1 := now
+		day2 := now.Add(24 * time.Hour)
+		qFirst := day2.Add(time.Second)
+		qSecond := day2.Add(2 * time.Second)
+		newerSpawnedFirst := (&Agent{ID: "y", CreatedAt: day2, QueuedAt: &qFirst}).ToDomain()
+		olderResumedSecond := (&Agent{ID: "x", CreatedAt: day1, QueuedAt: &qSecond}).ToDomain()
+		legacyWithoutQueuedAt := (&Agent{ID: "old", CreatedAt: day1}).ToDomain()
+
+		assert.Negative(t, newerSpawnedFirst.CompareQueueOrder(olderResumedSecond))
+		assert.Negative(t, legacyWithoutQueuedAt.CompareQueueOrder(newerSpawnedFirst))
 	})
 }

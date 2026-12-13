@@ -26,9 +26,11 @@ func record(id, project string, createdAt time.Time, status string) *agent.Agent
 
 func TestAgentRepository_CreateAndFindByID(t *testing.T) {
 	repository := newAgentRepository(t)
-	created := record("a1", "p1", time.Now().Truncate(time.Millisecond), "running")
+	queuedAt := time.Now().UTC().Truncate(time.Microsecond)
+	created := record("a1", "p1", time.Now().Truncate(time.Millisecond), "queued")
 	created.Model = "opus"
 	created.ProgramSessionID = "sess-123"
+	created.QueuedAt = &queuedAt
 	require.NoError(t, repository.Create(context.Background(), created))
 
 	found, err := repository.FindByID(context.Background(), "a1")
@@ -36,8 +38,10 @@ func TestAgentRepository_CreateAndFindByID(t *testing.T) {
 	assert.Equal(t, "p1", found.ProjectID)
 	assert.Equal(t, "opus", found.Model)
 	assert.Equal(t, "sess-123", found.ProgramSessionID)
+	require.NotNil(t, found.QueuedAt)
+	assert.True(t, queuedAt.Equal(*found.QueuedAt))
 	assert.Equal(t, []string{"30"}, found.Arguments)
-	assert.Equal(t, "running", found.Status)
+	assert.Equal(t, "queued", found.Status)
 
 	_, err = repository.FindByID(context.Background(), "nope")
 	assert.ErrorIs(t, err, agent.ErrAgentNotFound)
