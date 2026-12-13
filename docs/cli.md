@@ -143,6 +143,9 @@ project's rate-limit warning.
 
 ```text
 cajex inbox                       show the calling agent's unread messages
+cajex agent report-session --hook <claude-code|codex|antigravity|opencode>
+                                  report the agent's Program Session from its program's hook
+                                  (hook input on stdin; never fails the agent)
 cajex orchestrator spawn --name <name> --role <role> --task <task>
         [--workspace new_worktree|shared_worktree|project_folder]
         [--base <branch>] [--share-with <agent-id>] [--program <program>]

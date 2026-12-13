@@ -181,6 +181,12 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   `IWorktreeChangeCounter`; agent → worktree links deleted when their worktree is gone; branches left by older
   clean-ups reclaimed; git revisions after `--end-of-options`; per-hook Daemon stop budgets; agent records written
   outside the lock; oversized files split by responsibility.
+- Hook-reported Program Sessions (`.sdd/2026-12-13-hook-reported-sessions/`): each agent's program reports its
+  current conversation from inside the agent (Claude Code and Codex `SessionStart`, Antigravity `SessionStart` and
+  turn-start `PreInvocation`, an OpenCode plugin) through `cajex agent report-session --hook <program>` with the
+  agent's own token; the newest report wins, only from the agent's own program process. Fixes resuming a Claude Code
+  agent into its conversation from before `/clear`; Antigravity's conversation-list discovery is gone (agents sharing
+  a folder are resumable); Codex is Resumable (`codex resume … <id>`).
 
 ## Open follow-ups
 
@@ -188,9 +194,10 @@ Scheduled for agents; none is parked as debt. Product features not yet started (
 checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode support, desktop app) are roadmap, see
 [mvp-plan.md](mvp-plan.md).
 
-- Session resume for Codex and Junie: both choose their own conversation; add `Resumable` + `DiscoversSession` and a
-  `FindSession` in `internal/infrastructure/agentprogram/{codex,junie}/` (seam: ARCH §3.8 of
-  `.sdd/2026-12-13-agent-session-resume/`).
+- Session resume for Junie: give its proxy (`internal/infrastructure/agentprogram/junie/`) a hook that runs
+  `cajex agent report-session --hook junie`, add a `junie` row to the hook protocol table in
+  `cmd/cajex/report_session.go`, set `Resumable` and its resume form (seam: ARCH §5 of
+  `.sdd/2026-12-13-hook-reported-sessions/`).
 - Resume a single agent: a filter on `AgentUseCase.ResumeProject` (`internal/agent/resume_usecase.go`) plus an
   Agents Page key.
 - Optional automatic resume when a Project opens: a setting that calls `ResumeProject` from `AgentUseCase.ProjectOpened`.
