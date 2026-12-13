@@ -3,7 +3,7 @@
 Contract: PRD.md (v1.0, US-01 … US-04, §4 rules and edge cases, §6 NFR)
 Design map: ARCH.md (§7 Traceability)
 Implementation: `internal/agent`, `internal/project`, `internal/orchestrator`, `internal/infrastructure/{agentprogram/claudecode,filesystem,sqlite}`, `cmd/cajex`, `tui/`
-Evidence: AC-REPORT.md (29/29 PASS at `c5b6d58`); re-run here at HEAD `2757a29`: `go test -tags acceptance -run TestSessionResume ./test/acceptance/` → ok (26.9 s); `go build/vet/test ./...` green.
+Evidence: AC-REPORT.md (29/29 PASS; re-recorded at `980eb95` after fix round 1); round 1 re-ran at HEAD `2757a29`: `go test -tags acceptance -run TestSessionResume ./test/acceptance/` → ok (26.9 s); `go build/vet/test ./...` green.
 Oracle: Acceptance Criteria (29 scenarios) + 6 business rules + 3 edge cases + 5 NFR = 43 clauses
 Reviewer: Claude Opus 5.5 (Claude Code), fresh context; author program Antigravity. Jev: jev-latest.
 
@@ -51,14 +51,14 @@ Test file abbreviation: `SR` = `test/acceptance/session_resume_test.go`.
 | BR-1 | Program Session fixed at first start, kept for life; a resume always continues it | one conversation id per agent, reused on every resume | domain.go:251; claudecode proxy:244 | SR:812 | asserts-oracle | produces-oracle | asserts-oracle 0.72 | produces-oracle 0.84 | ✅ conforms | recheck |
 | BR-2 | Resumable Agent definition | resumable iff exited by restart/Daemon stop, Resumable program, session recorded | domain.go:210-235 | domain_test.go:268 | asserts-oracle | produces-oracle | asserts-oracle 1.00 | produces-oracle 0.95 | ✅ conforms | accept |
 | BR-3 | Daemon stop: ended by the Daemon stop; waiting stay waiting | reason daemon_stopped; queued records unchanged | stop_usecase.go:116-140 | SR:434, SR:852 | asserts-oracle | produces-oracle | asserts-oracle 0.72 | produces-oracle 0.51 | ✅ conforms | escalate (low confidence) |
-| BR-4 | Daemon start: active → interrupted; waiting back in queue **in original order** | queue order after restart = queue order before | query_usecase.go:147-160; sqlite/agent_repository.go:65 | SR:870 | asserts-oracle | **diverges** | asserts-oracle 0.92 | produces-oracle 0.36 | ✅ conforms | escalate (disagree) |
+| BR-4 | Daemon start: active → interrupted; waiting back in queue **in original order** | queue order after restart = queue order before | query_usecase.go:147-180 (sort by CompareQueueOrder); domain.go:259 (QueuedAt, fallback created_at); usecase.go:136 (strictly increasing QueuedAt) | project_listener_usecase_test.go:32; SR:870 | asserts-oracle | produces-oracle | asserts-oracle 0.93 | produces-oracle 0.59 | ✅ conforms | escalate (low confidence) — round 2 |
 | BR-5 | Resume a Project (Developer only, open, parents first, cap, skip+reason, identity kept, new token, no task, exit cleared) | as stated | resume_usecase.go:14-139; domain.go:256 | resume_usecase_test.go:32-130 | asserts-oracle | produces-oracle | asserts-oracle 0.52 | produces-oracle 0.31 | ✅ conforms | escalate (low confidence) |
 | BR-6 | Delete Project (refuse while active, close if open, forget agents/messages/links, disk untouched, CLI same) | as stated | project/usecase.go:216-260; listeners | project/usecase_test.go:158; SR:892-1003 | asserts-oracle | produces-oracle | shallow 0.21 | produces-oracle 0.67 | 🟠 mis-asserted | escalate (disagree) |
 | EC-1 | Same Project resumed twice at once: every agent once | each agent resumed once | resume_usecase.go:76-110 (`resuming` set) | resume_usecase_test.go:267 | asserts-oracle | produces-oracle | asserts-oracle 0.84 | produces-oracle 0.80 | ✅ conforms | recheck |
-| EC-2 | Program cannot be started on resume: reported with start error, **stays resumable** | outcome failed; agent remains resumable (also after waiting in the queue) | resume_usecase.go:131-137 (direct ok); usecase.go:342-349 (queued path → start_failed) | resume_usecase_test.go:186 (direct path only) | shallow | **diverges** | asserts-oracle 0.84 | produces-oracle 0.72 | ✅ conforms | escalate (disagree) |
+| EC-2 | Program cannot be started on resume: reported with start error, **stays resumable** | outcome failed; agent remains resumable (also after waiting in the queue) | resume_usecase.go:130-139 (direct); usecase.go:342-380 (queued: folder re-checked, failure → MarkInterrupted) | resume_usecase_test.go:176, 201 | asserts-oracle | produces-oracle | asserts-oracle 0.63 | produces-oracle 0.41 | ✅ conforms | escalate (low confidence) — round 2 |
 | EC-3 | Daemon stopped while a resumed agent runs: resumable again | resumable | usecase.go:54; domain.go:251 | resume_usecase_test.go:210; SR:812 | asserts-oracle | produces-oracle | asserts-oracle 0.88 | produces-oracle 0.31 | ✅ conforms | escalate (low confidence) |
 | NFR-1 | Resume and Delete Project are Developer-only | agent call refused "this action is for the Developer only" | cmd/cajex/daemon.go:186 | SR:737 (resume only; delete-by-agent not tested) | shallow | produces-oracle | asserts-oracle 0.72 | produces-oracle 0.72 | ✅ conforms | escalate (disagree) |
-| NFR-2 | Resumed agent's token newly issued; **the old one stays refused** | pre-restart token of a resumed agent refused | orchestrator/usecase.go:44-62; token_domain.go:53 (persisted key, no launch binding) | — | no-test | **diverges** | no-test 1.00 | produces-oracle 0.29 | 🟡 partial | escalate (disagree) |
+| NFR-2 | (amended b143f80) Resumed agent's token newly issued; a pre-restart token is usable again only for the same agent while it runs again and only from inside that agent's own process tree, so it grants nothing extra | old token grants nothing the new one does not | orchestrator/usecase.go:44-62; launch.go (new token per launch) | — | no-test | produces-oracle | no-test 1.00 | produces-oracle 0.28 | 🟡 partial | escalate (low confidence) — round 2 |
 | NFR-3 | Conversation id never shown in the TUI | no session id in any TUI view | tui/window/dto.go (no field); tui/client/daemon_proxy.go | — | no-test | produces-oracle | no-test 1.00 | produces-oracle 0.87 | 🟡 partial | accept |
 | NFR-4 | A pre-change store keeps working; agents have no Program Session | old rows load, not resumable | entity.go:36; AutoMigrate | SR:517 | asserts-oracle | produces-oracle | asserts-oracle 0.57 | produces-oracle 0.87 | ✅ conforms | escalate (low confidence) |
 | NFR-5 | Daemon start time not noticeably changed by re-queueing | in-memory O(n) enqueue | query_usecase.go:155 | — | no-test | produces-oracle | not run | not run | 🟡 partial | — |
@@ -96,16 +96,31 @@ Test file abbreviation: `SR` = `test/acceptance/session_resume_test.go`.
 No out-of-scope item (auto resume, Scrollback persistence, other programs resumable, deleting folders/worktrees) is
 implemented.
 
+## Round 2 (HEAD `980eb95`)
+
+Re-audited only the rows the fix round touched (BR-4, EC-2, NFR-2); the rest are unchanged from round 1 and the
+acceptance suite was re-recorded 29/29 green by ac-agent at `980eb95`; unit tests and `golangci-lint run` green here.
+
+- BR-4 now conforms: `QueuedAt` is persisted (GORM AutoMigrate column), strictly increasing within a Daemon run, and
+  re-enqueue sorts by it. A probe (via `go test -overlay`, worktree untouched) confirmed SQLite keeps nanoseconds, so
+  the 1 ns tie-break survives the store.
+- EC-2 now conforms: a queued resumed agent whose folder is gone or whose program fails returns to interrupted and
+  resumable; the next queued agent is tried.
+- NFR-2 was amended in PRD §6 to ARCH §6's rule. Note (shadow recorded before this note): Authenticate also accepts
+  the old token from a caller outside every agent tree (`caller.AgentID == ""`), which the amended wording "only from
+  inside that agent's own process tree" does not mention. Such a caller is the Developer, so "grants nothing extra"
+  holds; the wording is reported as review Nit R2-2.
+
 ## Summary
 
-- Conforms: 35/43 clauses ✅ (81 %) — Status as returned by Jev
-- Violations: none by Jev status; reviewer shadow found divergences in **BR-4, EC-2, NFR-2** (escalated, see review findings R1-2, R1-3, R1-5)
+- Conforms: 37/43 clauses ✅ (86 %) — Status as returned by Jev (round 2: BR-4, EC-2 now conform)
+- Violations: none (round 1 shadow divergences BR-4, EC-2 fixed; NFR-2 settled by spec amendment)
 - Mis-asserted: US02-4, BR-6 (Jev low-confidence; reviewer re-read and disagrees)
 - Partial: NFR-2, NFR-3, NFR-5
 - Gaps: none
 - Unclear: US01-3, US02-2, US03-3 (corroborated green by the acceptance suite)
 - Orphans: 3 (benign)
-- Jev: ran on 42 clauses (NFR-5 not run: no code worth auditing beyond an in-memory loop)
-- Needs James: every `escalate` row above; substantive ones are **EC-2** (disagree; queued resume failure loses
-  resumability), **BR-4** (disagree; queue order after restart), **NFR-2** (disagree; old token accepted again —
-  PRD vs ARCH §6), **US02-4 / BR-6** (disagree; reviewer reads the tests as asserting the oracle)
+- Jev: ran on 42 clauses in round 1, 3 re-run in round 2 (NFR-5 not run)
+- Needs James: every `escalate` row above (mostly low confidence on multi-file paths; Jev agreed with the shadow on
+  all round-2 rows); remaining disagreements: US02-4 / BR-6 (reviewer reads the tests as asserting the oracle), US01-3,
+  US02-2, US03-3 (Jev unclear)

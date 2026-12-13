@@ -55,6 +55,41 @@ None (first round).
 
 ---
 
+## Round 2 — PASS
+
+- Date: 2026-12-13
+- Reviewer: Claude Opus 5.5 (Claude Code, Anthropic) — fresh context relative to the author (Antigravity); same reviewer session as round 1
+- Reviewed: `10afc96..980eb95` (fixes a9fad56, 2ca9246, acbef56; spec b143f80; AC record 980eb95) · working tree clean
+- Files reviewed: 16 (ignored: 3 — `.sdd/**`)
+- Scanners: no SARIF scanner installed · built-in secret check: 0 candidates (round 1 run; this round adds no dependency or credential) · KEV data: 2026-12-13
+- Ceiling: no dependency or SAST scanner ran locally (CI runs `govulncheck`)
+- Build: `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run` (0 issues) green at `980eb95`; AC 29/29 per AC-REPORT.md at `980eb95`.
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Nit | | internal/infrastructure/agentprogram/claudecode/agent_program_proxy.go:122-126 | The proxy keeps `-c` when the Developer's options start with `sh -c` — a branch that exists only because acceptance and CLI tests (test/acceptance/orchestrator_test.go:301, :819, agent_test.go:109, cmd/cajex/agent_test.go:117) start "claude" with `sh -c <script>`. Production code now carries test knowledge, and a real Claude Code agent started with options `sh -c …` keeps a `-c` (continue the folder's latest conversation) next to the `--session-id` Cajex adds. **Answer to the lead: not acceptable; change the stand-in, not the proxy.** E.g. write the script to a file in `t.TempDir()` and pass `sh <file>` (or let the Claude Code stand-in run `$CAJEX_TEST_SCRIPT`), then drop the guard so `-c` is always stripped. | open |
+| R2-2 | Nit | | .sdd/2026-12-13-agent-session-resume/PRD.md §6 (b143f80); ARCH.md §6; BRIEF.md Assumption 11 | The amended rule says a pre-restart token is usable again "only from inside that agent's own process tree". internal/orchestrator/usecase.go:51 only compares when `caller.AgentID != ""`; a process outside every agent tree (the Developer's own shell) presenting the old token is accepted too. No privilege gain (that caller is the Developer), but the spec states something the code does not do. Reword to "only for the same agent, and never from another agent's process tree". (BRIEF numbering also goes 9, 11, 10.) | open |
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open | fixed | cmd/cajex/project.go:175-190 sanitizes id, name and reason with `TerminalTextSanitizer.SanitizeLine` before every line |
+| R1-2 | open | fixed | internal/agent/usecase.go:357-372: a resuming agent (Program Session set) re-checks its folder and, on any start failure, is `MarkInterrupted` (resumable) instead of `start_failed`; the next queued agent is tried. Tests resume_usecase_test.go:176, :201 |
+| R1-3 | open | fixed | `Agent.QueuedAt` persisted (entity.go:24, AutoMigrate); `MarkQueued(now)` under `u.mutex` with strictly increasing `nextQueuedAtLocked` (usecase.go:136); `RecoverAfterRestart` sorts by `CompareQueueOrder` (query_usecase.go:169) and restores `lastQueuedAt`. Probe via `go test -overlay` (worktree untouched): SQLite keeps nanoseconds, so the 1 ns tie-break survives. Test project_listener_usecase_test.go:32 |
+| R1-4 | open | fixed (narrowed) | `CountActive` takes `max(stored, queue live + waiting)` (project_listener_usecase.go:22-38); an admitted launch now counts. A Start still between `projects.Get` and `queue.Admit` is not counted; that window is a few instructions and Developer-only. No lock cycle: `projects.Get` is never called under `u.mutex`. |
+| R1-5 | open | fixed (spec settled) | PRD §6 amended (b143f80) to ARCH §6; wording nit R2-2 |
+| R1-6 | open | fixed, replaced by R2-1 | short `-r`/`-c` now stripped after positional words (test "somefile -c -r old-4"); the new `sh -c` exception is R2-1 |
+| R1-7 | recorded | fixed | cmd/cajex/agent.go:217-221 sanitizes name and model |
+
+### Spec gaps
+
+- PRD §6 / ARCH §6 / BRIEF #11 token wording (R2-2).
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -67,7 +102,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: R1-1, R1-2, R1-3
-- Security findings, all rounds: 1 found · 0 fixed · 0 dismissed (plus 1 pre-existing)
-- Pre-existing recorded: 1
+- Current verdict: PASS (round 2 of max 3) at `980eb95`
+- Open Important: none
+- Open Nit: R2-1 (test special case in the claudecode proxy — reviewer recommends fixing the stand-in), R2-2 (token wording)
+- Security findings, all rounds: 1 found · 1 fixed · 0 dismissed (plus 1 pre-existing, fixed)
+- Pre-existing recorded: 1 (R1-7, fixed in round 2)
