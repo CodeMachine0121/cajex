@@ -64,10 +64,8 @@ type AgentProgramCapabilitiesVo struct {
 	TurnReminder bool
 	// AsksFolderTrust is true for a program that asks whether to trust a folder it has not seen.
 	AsksFolderTrust bool
-	// Resumable is true for a program whose conversation Cajex can fix at start or discover shortly after, and resume later.
+	// Resumable is true for a program whose conversation Cajex can return to when resuming.
 	Resumable bool
-	// DiscoversSession is true for a Resumable program that chooses its own conversation id, so Cajex discovers it after launch.
-	DiscoversSession bool
 }
 
 // capabilities is the capability table: the one place program facts live.
@@ -92,7 +90,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	},
 	AgentProgramAntigravity: {
 		DisplayName: "Antigravity", UsualNames: []string{"agy"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true, Resumable: true, DiscoversSession: true,
+		TurnReminder: true, AsksFolderTrust: true, Resumable: true,
 	},
 }
 

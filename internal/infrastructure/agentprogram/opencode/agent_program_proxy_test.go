@@ -81,10 +81,6 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "ses_AbCdEf0123456789GhIjKlMnOp", additions.ProgramSessionID)
 		assert.Equal(t, []string{"--keep", "--standalone", "--session", "ses_AbCdEf0123456789GhIjKlMnOp"}, additions.Arguments)
-
-		finding, err := proxy.FindSession(context.Background(), orchestrator.ProgramLaunchDto{AgentID: "a1"})
-		require.NoError(t, err)
-		assert.Equal(t, orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, finding)
 	})
 	t.Run("Fail: a launch file that cannot be written fails the launch", func(t *testing.T) {
 		folder := filepath.Join(t.TempDir(), "a1")

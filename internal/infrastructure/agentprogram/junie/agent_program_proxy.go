@@ -77,11 +77,6 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
 }
 
-// FindSession returns not_yet: Junie does not discover its conversation after launch.
-func (p *AgentProgramProxy) FindSession(context.Context, orchestrator.ProgramLaunchDto) (orchestrator.ProgramSessionFindingVo, error) {
-	return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, nil
-}
-
 // Release has nothing to undo: everything the program was given lives in the agent's own files folder or its
 // arguments.
 func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {

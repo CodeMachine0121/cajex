@@ -60,27 +60,6 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 	}, nil
 }
 
-// FindSession asks the agent's program proxy whether a session-discovering program has recorded a conversation for this
-// agent yet; programs that do not discover sessions return not_yet.
-func (p *AgentLaunchPreparer) FindSession(ctx context.Context, dto agent.LaunchDto) (agent.SessionFindingVo, error) {
-	proxy, found := p.proxies[dto.Program]
-	if !found {
-		return agent.SessionFindingVo{Status: agent.SessionDiscoveryNotYet}, nil
-	}
-	finding, err := proxy.FindSession(ctx, ProgramLaunchDto{
-		AgentID:          dto.AgentID,
-		WorkingDirectory: dto.WorkingDirectory,
-		Environment:      dto.Environment,
-	})
-	if err != nil {
-		return agent.SessionFindingVo{}, err
-	}
-	return agent.SessionFindingVo{
-		Status:    agent.SessionDiscoveryStatus(finding.Status),
-		SessionID: finding.SessionID,
-	}, nil
-}
-
 // Release lets the agent's program's proxy undo what it left outside the agent's files, then removes the folder holding
 // the agent's launch files; when the proxy cannot undo its part, the folder (which records it) is kept. An identifier that is not a single folder name is refused so a bad id can never reach
 // outside the agent files folder. An agent of no supported program has nothing but its folder to remove.

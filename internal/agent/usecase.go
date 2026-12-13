@@ -17,10 +17,6 @@ const (
 	drainWindow = time.Second
 	// startRaceInterval is how often Stop looks again for an agent that left the Spawn Queue as it was being stopped.
 	startRaceInterval = 5 * time.Millisecond
-	// defaultSessionDiscoveryInterval is how often Cajex polls a session-discovering program for a new conversation id.
-	defaultSessionDiscoveryInterval = 2 * time.Second
-	// defaultSessionDiscoveryTimeout bounds how long Cajex polls before giving up on discovering a conversation id.
-	defaultSessionDiscoveryTimeout = 10 * time.Minute
 )
 
 const (
@@ -82,11 +78,9 @@ type AgentUseCase struct {
 	preparer                 IAgentLaunchPreparer
 	chooser                  IAgentProgramChooser
 	folders                  IFolderProxy
-	stopGracePeriod          time.Duration
-	scrollbackCapacity       int
-	sessionDiscoveryInterval time.Duration
-	sessionDiscoveryTimeout  time.Duration
-	queue                    *SpawnQueueDomain
+	stopGracePeriod    time.Duration
+	scrollbackCapacity int
+	queue              *SpawnQueueDomain
 	mutex                    sync.Mutex
 	running                  map[string]*runningAgent
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
@@ -116,11 +110,9 @@ func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects 
 		preparer:                 preparer,
 		chooser:                  chooser,
 		folders:                  folders,
-		stopGracePeriod:          stopGracePeriod,
-		scrollbackCapacity:       scrollbackCapacity,
-		sessionDiscoveryInterval: defaultSessionDiscoveryInterval,
-		sessionDiscoveryTimeout:  defaultSessionDiscoveryTimeout,
-		queue:                    NewSpawnQueueDomain(concurrencyCap),
+		stopGracePeriod:    stopGracePeriod,
+		scrollbackCapacity: scrollbackCapacity,
+		queue:              NewSpawnQueueDomain(concurrencyCap),
 		running:                  map[string]*runningAgent{},
 		starting:                 map[int]string{},
 		resuming:                 map[string]struct{}{},
@@ -283,22 +275,10 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		domain.MarkFrozen()
 		frozen = append(frozen, u.records.stage(domain, false))
 	}
-	discover := domain.NeedsSessionDiscovery()
-	launchReq := domain.LaunchRequest()
 	started = domain.ToDto()
 	u.mutex.Unlock()
 	slog.Info("agent started", "agent", started.ID, "program", started.Program, "permission_level", started.PermissionLevel)
 	u.records.writeAll(ctx, frozen, "record agent freeze")
-
-	var cancelDiscovery context.CancelFunc
-	var discoveryDone chan struct{}
-	var discoverySettled atomic.Bool
-	if discover {
-		var discoveryCtx context.Context
-		discoveryCtx, cancelDiscovery = context.WithCancel(context.Background())
-		discoveryDone = make(chan struct{})
-		go u.discoverSession(discoveryCtx, live, launchReq, &discoverySettled, discoveryDone)
-	}
 
 	// The pump copies the program's output into the scrollback until the output ends.
 	pumped := make(chan struct{})
@@ -334,18 +314,6 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		select {
 		case <-pumped:
 		case <-time.After(drainWindow):
-		}
-
-		if cancelDiscovery != nil {
-			cancelDiscovery()
-			<-discoveryDone
-			if !discoverySettled.Load() {
-				if finding, err := u.preparer.FindSession(context.Background(), launchReq); err == nil && finding.Status == SessionDiscoveryFound && finding.SessionID != "" {
-					u.mutex.Lock()
-					live.domain.FixProgramSession(finding.SessionID)
-					u.mutex.Unlock()
-				}
-			}
 		}
 
 		u.mutex.Lock()
@@ -407,49 +375,5 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 			slog.Error("start queued agent", "agent", next.ID(), "error", err)
 		}
 		u.inFlight.Done()
-	}
-}
-
-// discoverSession polls a session-discovering Agent Program until its conversation id is found, marked ambiguous, the
-// agent ends (ctx cancelled), or the discovery timeout expires.
-func (u *AgentUseCase) discoverSession(ctx context.Context, live *runningAgent, launchReq LaunchDto, settled *atomic.Bool, done chan struct{}) {
-	defer close(done)
-	ticker := time.NewTicker(u.sessionDiscoveryInterval)
-	defer ticker.Stop()
-	deadline := time.NewTimer(u.sessionDiscoveryTimeout)
-	defer deadline.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-deadline.C:
-			settled.Store(true)
-			return
-		case <-ticker.C:
-			finding, err := u.preparer.FindSession(ctx, launchReq)
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				slog.Warn("discover agent session", "agent", launchReq.AgentID, "error", err)
-				continue
-			}
-			switch finding.Status {
-			case SessionDiscoveryFound:
-				if finding.SessionID == "" {
-					continue
-				}
-				u.mutex.Lock()
-				live.domain.FixProgramSession(finding.SessionID)
-				staged := u.records.stage(live.domain, false)
-				u.mutex.Unlock()
-				u.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent session")
-				settled.Store(true)
-				return
-			case SessionDiscoveryAmbiguous:
-				settled.Store(true)
-				return
-			}
-		}
 	}
 }

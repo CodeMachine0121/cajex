@@ -192,12 +192,6 @@ func (m *MockAgentProgramProxy) Prepare(ctx context.Context, dto ProgramLaunchDt
 	return additions, args.Error(1)
 }
 
-func (m *MockAgentProgramProxy) FindSession(ctx context.Context, dto ProgramLaunchDto) (ProgramSessionFindingVo, error) {
-	args := m.Called(ctx, dto)
-	finding, _ := args.Get(0).(ProgramSessionFindingVo)
-	return finding, args.Error(1)
-}
-
 // MockAgentProgramChooser is a testify mock of IAgentProgramChooser.
 type MockAgentProgramChooser struct {
 	mock.Mock

@@ -78,8 +78,6 @@ type IProjectReader interface {
 // IAgentLaunchPreparer decides what an agent gets on top of what its starter asked for (its token, its tool set-up).
 type IAgentLaunchPreparer interface {
 	Prepare(ctx context.Context, dto LaunchDto) (LaunchAdditionsDto, error)
-	// FindSession asks a session-discovering program whether the agent has recorded a conversation id yet.
-	FindSession(ctx context.Context, dto LaunchDto) (SessionFindingVo, error)
 	// Release removes whatever Prepare made for the agent (dto is the same agent's launch) once it has ended.
 	Release(ctx context.Context, dto LaunchDto) error
 }

@@ -204,11 +204,6 @@ func (p *AgentProgramProxy) trust(folder string, environment map[string]string) 
 	return nil
 }
 
-// FindSession returns not_yet: Claude Code fixes its session id at launch.
-func (p *AgentProgramProxy) FindSession(context.Context, orchestrator.ProgramLaunchDto) (orchestrator.ProgramSessionFindingVo, error) {
-	return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, nil
-}
-
 // Release has nothing to undo: everything the program was given lives in the agent's own files folder or its
 // arguments.
 func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {
