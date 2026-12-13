@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -519,19 +520,68 @@ func TestAgentProgramProxy_SessionDiscoveryAndResume(t *testing.T) {
 		assert.Equal(t, orchestrator.ProgramSessionAmbiguous, finding1.Status)
 		assert.Empty(t, finding1.SessionID)
 
-		// Because both were claimed as contested, ag2 cannot claim either one.
+		// Because both were claimed as contested and ag2 could own them, ag2 also receives ambiguous immediately.
 		finding2, err := proxy.FindSession(context.Background(), second)
 		require.NoError(t, err)
-		assert.Equal(t, orchestrator.ProgramSessionNotYet, finding2.Status)
+		assert.Equal(t, orchestrator.ProgramSessionAmbiguous, finding2.Status)
 		assert.Empty(t, finding2.SessionID)
 	})
 
-	t.Run("Success: unreadable store logs a warning and returns not_yet", func(t *testing.T) {
-		var logged bytes.Buffer
-		previous := slog.Default()
-		slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-		t.Cleanup(func() { slog.SetDefault(previous) })
+	t.Run("Success: two waiting agents in the same folder whose conversations appear one after the other never swap", func(t *testing.T) {
+		h := newHome(t)
+		db := openSummaryStore(t, h.folder)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
 
+		tester, coder := h.launch(), h.launch()
+		tester.AgentID, tester.TrustFolders = "tester", false
+		coder.AgentID, coder.TrustFolders = "coder", false
+		_, err := proxy.Prepare(context.Background(), tester)
+		require.NoError(t, err)
+		_, err = proxy.Prepare(context.Background(), coder)
+		require.NoError(t, err)
+
+		// Coder's conversation appears first, and tester polls first: must be ambiguous, never handed to tester.
+		insertSummary(t, db, "conv-of-coder", h.work)
+		findingTester, err := proxy.FindSession(context.Background(), tester)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionAmbiguous, findingTester.Status)
+		assert.Empty(t, findingTester.SessionID)
+
+		// Tester's conversation appears next, and coder polls next: coder is already marked ambiguous, never handed tester's.
+		insertSummary(t, db, "conv-of-tester", h.work)
+		findingCoder, err := proxy.FindSession(context.Background(), coder)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionAmbiguous, findingCoder.Status)
+		assert.Empty(t, findingCoder.SessionID)
+	})
+
+	t.Run("Success: two waiting agents in different folders discover their own conversations independently", func(t *testing.T) {
+		h := newHome(t)
+		db := openSummaryStore(t, h.folder)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		folderB := filepath.Join(h.folder, "work-b")
+		require.NoError(t, os.MkdirAll(folderB, 0o700))
+
+		first, second := h.launch(), h.launch()
+		first.AgentID, first.TrustFolders = "ag1", false
+		second.AgentID, second.WorkingDirectory, second.TrustFolders = "ag2", folderB, false
+		_, err := proxy.Prepare(context.Background(), first)
+		require.NoError(t, err)
+		_, err = proxy.Prepare(context.Background(), second)
+		require.NoError(t, err)
+
+		insertSummary(t, db, "conv-a", h.work)
+		finding1, err := proxy.FindSession(context.Background(), first)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionFound, SessionID: "conv-a"}, finding1)
+
+		insertSummary(t, db, "conv-b", folderB)
+		finding2, err := proxy.FindSession(context.Background(), second)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionFound, SessionID: "conv-b"}, finding2)
+	})
+
+	t.Run("Success: store read error at Prepare stores no snapshot and FindSession answers ambiguous immediately", func(t *testing.T) {
 		h := newHome(t)
 		h.write(t, conversationSummariesFile, "not a sqlite database")
 		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
@@ -540,10 +590,63 @@ func TestAgentProgramProxy_SessionDiscoveryAndResume(t *testing.T) {
 		_, err := proxy.Prepare(context.Background(), launch)
 		require.NoError(t, err)
 
+		// Even after the store becomes readable with a pre-existing Developer conversation, FindSession must not claim it.
+		require.NoError(t, os.Remove(h.path(conversationSummariesFile)))
+		db := openSummaryStore(t, h.folder)
+		insertSummary(t, db, "developers-old-conversation", h.work)
+
 		finding, err := proxy.FindSession(context.Background(), launch)
 		require.NoError(t, err)
-		assert.Equal(t, orchestrator.ProgramSessionNotYet, finding.Status)
-		assert.Contains(t, logged.String(), "read Antigravity conversations")
+		assert.Equal(t, orchestrator.ProgramSessionAmbiguous, finding.Status)
+		assert.Empty(t, finding.SessionID)
+	})
+
+	t.Run("Success: empty SQLite store without conversation_summaries table at Prepare counts as empty snapshot", func(t *testing.T) {
+		h := newHome(t)
+		dbPath := h.path(conversationSummariesFile)
+		require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
+		rawDB, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{Logger: logger.Discard})
+		require.NoError(t, err)
+		if sqlDB, err := rawDB.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launch := h.launch()
+		launch.TrustFolders = false
+		_, err = proxy.Prepare(context.Background(), launch)
+		require.NoError(t, err)
+
+		db := openSummaryStore(t, h.folder)
+		insertSummary(t, db, "conv-after-table", h.work)
+
+		finding, err := proxy.FindSession(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionFound, SessionID: "conv-after-table"}, finding)
+	})
+
+	t.Run("Success: unreadable store during FindSession logs once per agent and stays quiet on later polls", func(t *testing.T) {
+		var logged bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		h := newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launch := h.launch()
+		launch.TrustFolders = false
+		_, err := proxy.Prepare(context.Background(), launch)
+		require.NoError(t, err)
+
+		// Corrupt the store after Prepare succeeded (empty snapshot).
+		h.write(t, conversationSummariesFile, "not a sqlite database")
+
+		for range 3 {
+			finding, err := proxy.FindSession(context.Background(), launch)
+			require.NoError(t, err)
+			assert.Equal(t, orchestrator.ProgramSessionNotYet, finding.Status)
+		}
+		assert.Equal(t, 1, strings.Count(logged.String(), "read Antigravity conversations"))
 	})
 
 	t.Run("Success: Resume passes --conversation without -i and strips prior resume flags", func(t *testing.T) {

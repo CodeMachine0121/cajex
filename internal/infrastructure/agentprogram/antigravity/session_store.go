@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -27,7 +28,8 @@ func (conversationSummary) TableName() string {
 }
 
 // readConversationSummaries opens Antigravity's SQLite store read-only and returns every recorded summary. A missing
-// store file is treated as an empty list without error.
+// store file or a missing conversation_summaries table is treated as an empty list without error; any other read error
+// (unreadable, corrupt or busy store) is returned.
 func readConversationSummaries(ctx context.Context, dbPath string) ([]conversationSummary, error) {
 	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -48,6 +50,9 @@ func readConversationSummaries(ctx context.Context, dbPath string) ([]conversati
 
 	var rows []conversationSummary
 	if err := db.WithContext(ctx).Select("conversation_id", "workspace_uris").Find(&rows).Error; err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return rows, nil
