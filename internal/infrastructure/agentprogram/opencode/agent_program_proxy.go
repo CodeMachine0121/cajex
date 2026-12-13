@@ -4,8 +4,12 @@ package opencode
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"fmt"
+	"math/big"
 	"path/filepath"
+	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
@@ -15,7 +19,11 @@ import (
 const (
 	configFileName = "opencode.json"
 	// configVariable names the configuration file OpenCode loads for this run on top of the Developer's own.
-	configVariable = "OPENCODE_CONFIG"
+	configVariable  = "OPENCODE_CONFIG"
+	sessionOption   = "--session"
+	sessionPrefix   = "ses_"
+	sessionIDLength = 26
+	sessionAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
 
 // permissionRules maps the levels OpenCode offers below approve everything to its permission rules; approve
@@ -64,26 +72,60 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if err := p.files.WriteFile(configPath, content); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, err
 	}
-	// The level is Cajex's to set: --auto in the options gives way to it, and a chosen model to any model they name.
-	// OpenCode's parser was not seen to refuse one-dash long options, so both spellings go; a bare "--" would make
-	// Cajex's options text.
-	options := launch.Options(dto.Options).BeforeEndOfOptions().WithoutGoFlags(nil, []string{"auto"})
+	// The level and session are Cajex's to set: --auto and session flags in the options give way to them, and a chosen
+	// model to any model they name. OpenCode's parser was not seen to refuse one-dash long options, so both spellings
+	// go; a bare "--" would make Cajex's options text.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().
+		WithoutGoFlags([]string{"session"}, []string{"auto", "continue", "c", "fork"}).
+		Without("-s")
 	if dto.Model != "" {
 		options = options.WithoutGoFlags([]string{"model"}, nil).Without("-m")
+	}
+	sessionID := dto.ProgramSessionID
+	if !dto.Resume && sessionID == "" {
+		var err error
+		sessionID, err = newSessionID()
+		if err != nil {
+			return orchestrator.ProgramLaunchAdditionsDto{}, err
+		}
 	}
 	arguments := append([]string{}, options...)
 	if dto.PermissionLevel == agentprogram.PermissionLevelApproveEverything {
 		arguments = append(arguments, "--auto")
 	}
-	arguments = append(arguments, "--standalone")
-	if dto.Task != "" {
+	arguments = append(arguments, "--standalone", sessionOption, sessionID)
+	if !dto.Resume && dto.Task != "" {
 		arguments = append(arguments, "--prompt="+dto.Task)
 	}
-	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, Environment: map[string]string{configVariable: configPath}}, nil
+	return orchestrator.ProgramLaunchAdditionsDto{
+		Arguments:        arguments,
+		Environment:      map[string]string{configVariable: configPath},
+		ProgramSessionID: sessionID,
+	}, nil
+}
+
+// FindSession returns not_yet: OpenCode fixes its session id at launch.
+func (p *AgentProgramProxy) FindSession(context.Context, orchestrator.ProgramLaunchDto) (orchestrator.ProgramSessionFindingVo, error) {
+	return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, nil
 }
 
 // Release has nothing to undo: everything the program was given lives in the agent's own files folder or its
 // arguments.
 func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {
 	return nil
+}
+
+func newSessionID() (string, error) {
+	limit := big.NewInt(int64(len(sessionAlphabet)))
+	var out strings.Builder
+	out.Grow(len(sessionPrefix) + sessionIDLength)
+	out.WriteString(sessionPrefix)
+	for range sessionIDLength {
+		index, err := rand.Int(rand.Reader, limit)
+		if err != nil {
+			return "", fmt.Errorf("generate opencode session id: %w", err)
+		}
+		out.WriteByte(sessionAlphabet[index.Int64()])
+	}
+	return out.String(), nil
 }

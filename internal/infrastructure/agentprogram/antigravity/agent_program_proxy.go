@@ -24,18 +24,19 @@ import (
 )
 
 const (
-	homeVariable      = "HOME"
-	mcpServersKey     = "mcpServers"
-	hookName          = "cajex"
-	trustedFoldersKey = "trustedWorkspaces"
-	modelOption       = "--model"
-	hookProtocol      = "antigravity"
-	configFolder      = ".gemini/config"
-	cliSettingsFile   = ".gemini/antigravity-cli/settings.json"
-	mcpConfigFileName = "mcp_config.json"
-	hooksFileName     = "hooks.json"
-	promptOption      = "-i="
-	trustMarkFileName = "antigravity-trusted.json"
+	homeVariable       = "HOME"
+	mcpServersKey      = "mcpServers"
+	hookName           = "cajex"
+	trustedFoldersKey  = "trustedWorkspaces"
+	modelOption        = "--model"
+	conversationOption = "--conversation"
+	hookProtocol       = "antigravity"
+	configFolder       = ".gemini/config"
+	cliSettingsFile    = ".gemini/antigravity-cli/settings.json"
+	mcpConfigFileName  = "mcp_config.json"
+	hooksFileName      = "hooks.json"
+	promptOption       = "-i="
+	trustMarkFileName  = "antigravity-trusted.json"
 	// failedTrustMarkFileName keeps the mark of an agent whose trust could not be taken back, for the Developer.
 	failedTrustMarkFileName = "antigravity-trusted.not-released.json"
 	hookTimeoutSeconds      = 30
@@ -73,8 +74,12 @@ type hookEntry struct {
 type AgentProgramProxy struct {
 	files    orchestrator.IPrivateFileProxy
 	userHome string
-	// mutex serialises the edits of the global files.
+	// mutex serialises the edits of the global files and guards snapshots and claimed.
 	mutex sync.Mutex
+	// snapshots records the conversation ids already in Antigravity's store when each live agent started.
+	snapshots map[string]map[string]struct{}
+	// claimed holds conversation ids already handed to an agent or marked contested during this Daemon run.
+	claimed map[string]struct{}
 }
 
 // trustMarkVo records, in the agent's own files folder, the folder the agent's start relied on being trusted and
@@ -89,7 +94,12 @@ type trustMarkVo struct {
 // NewAgentProgramProxy keeps the user's home folder, where Antigravity keeps its files unless the agent's own
 // environment moves HOME.
 func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, userHome string) *AgentProgramProxy {
-	return &AgentProgramProxy{files: files, userHome: userHome}
+	return &AgentProgramProxy{
+		files:     files,
+		userHome:  userHome,
+		snapshots: map[string]map[string]struct{}{},
+		claimed:   map[string]struct{}{},
+	}
 }
 
 // Prepare makes sure the global MCP file runs the bridge ("<cajex> mcp", the agent's token reaching it from the
@@ -97,7 +107,7 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, userHome string)
 // the global hooks file shows unread messages before a turn's first model call and when the agent is about to stop;
 // with folder trust on, it lists the starting folder in trustedWorkspaces. Hooks and trust that cannot be written are
 // only logged. The options are framed: "<options> <level> [--model <model>] [-i=<task>]".
-func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
+func (p *AgentProgramProxy) Prepare(ctx context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	home, err := p.homeOf(dto.Environment)
 	if err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, err
@@ -174,11 +184,27 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		}
 	}
 
-	// The level is Cajex's to set: a mode, a permission bypass or session settings (which may set the agent mode) in the
-	// options give way to it. Antigravity parses with Go's flag package, so one dash or two, and "=value", all count;
-	// a bare "--" would make everything after it the task.
+	if !dto.Resume {
+		snapshot := map[string]struct{}{}
+		if rows, readErr := readConversationSummaries(ctx, filepath.Join(home, conversationSummariesFile)); readErr == nil {
+			for _, row := range rows {
+				if row.ConversationID != "" {
+					snapshot[row.ConversationID] = struct{}{}
+				}
+			}
+		}
+		if p.snapshots == nil {
+			p.snapshots = map[string]map[string]struct{}{}
+		}
+		p.snapshots[dto.AgentID] = snapshot
+	}
+
+	// The level and session are Cajex's to set: a mode, a permission bypass, session settings (which may set the agent
+	// mode) or conversation resume flags in the options give way to them. Antigravity parses with Go's flag package, so
+	// one dash or two, and "=value", all count; a bare "--" would make everything after it the task.
 	options := launch.Options(dto.Options).BeforeEndOfOptions().
-		WithoutGoFlags([]string{"mode", "settings"}, []string{"dangerously-skip-permissions", "approve-for-me"})
+		WithoutGoFlags([]string{"mode", "settings", "conversation", "resume", "r"}, []string{"dangerously-skip-permissions", "approve-for-me", "continue", "c"}).
+		Without("-r")
 	if dto.Model != "" {
 		options = options.WithoutGoFlags([]string{strings.TrimPrefix(modelOption, "--")}, nil)
 	}
@@ -186,20 +212,82 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if dto.Model != "" {
 		arguments = append(arguments, modelOption, dto.Model)
 	}
+	if dto.Resume {
+		arguments = append(arguments, conversationOption, dto.ProgramSessionID)
+		return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, ProgramSessionID: dto.ProgramSessionID}, nil
+	}
 	if dto.Task != "" {
 		arguments = append(arguments, promptOption+dto.Task)
 	}
 	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments}, nil
 }
 
+// FindSession reads Antigravity's conversation store read-only and looks for a single new unclaimed conversation whose
+// workspace_uris match dto.WorkingDirectory. Zero candidates → not_yet; one → claimed and found; more than one → all
+// claimed as contested and ambiguous. Any read error is logged and reported as not_yet.
+func (p *AgentProgramProxy) FindSession(ctx context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramSessionFindingVo, error) {
+	home, err := p.homeOf(dto.Environment)
+	if err != nil {
+		slog.Warn("find Antigravity conversation", "agent", dto.AgentID, "error", err)
+		return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, nil
+	}
+	rows, err := readConversationSummaries(ctx, filepath.Join(home, conversationSummariesFile))
+	if err != nil {
+		slog.Warn("read Antigravity conversations", "agent", dto.AgentID, "error", err)
+		return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, nil
+	}
+
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if p.claimed == nil {
+		p.claimed = map[string]struct{}{}
+	}
+	snapshot := p.snapshots[dto.AgentID]
+	seen := map[string]struct{}{}
+	var candidates []string
+	for _, row := range rows {
+		id := row.ConversationID
+		if id == "" || !matchesWorkspace(row.WorkspaceURIs, dto.WorkingDirectory) {
+			continue
+		}
+		if _, preExisting := snapshot[id]; preExisting {
+			continue
+		}
+		if _, alreadyClaimed := p.claimed[id]; alreadyClaimed {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		candidates = append(candidates, id)
+	}
+	switch len(candidates) {
+	case 0:
+		return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, nil
+	case 1:
+		p.claimed[candidates[0]] = struct{}{}
+		delete(p.snapshots, dto.AgentID)
+		return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionFound, SessionID: candidates[0]}, nil
+	default:
+		for _, id := range candidates {
+			p.claimed[id] = struct{}{}
+		}
+		delete(p.snapshots, dto.AgentID)
+		return orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionAmbiguous}, nil
+	}
+}
+
 // Release takes the agent's folder back out of Antigravity's trusted folder list when Cajex put it there and no other
 // running agent's start relied on Cajex's entry; a folder the Developer trusted is left alone. Its own mark goes
 // before the lock is let go, so agents ending together see each other gone; taking the entry back also clears the
 // marks kept for agents that could not. When the entry cannot be taken back, the mark is kept under another name (no
-// longer counted as a running agent's) and the error returned.
+// longer counted as a running agent's) and the error returned. The agent's conversation snapshot is always forgotten;
+// claimed conversation ids stay claimed for the Daemon run.
 func (p *AgentProgramProxy) Release(_ context.Context, dto orchestrator.ProgramLaunchDto) error {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
+	delete(p.snapshots, dto.AgentID)
 	markPath := filepath.Join(dto.AgentFilesFolder, trustMarkFileName)
 	content, err := os.ReadFile(markPath) // #nosec G304 -- the agent's own files folder
 	if errors.Is(err, fs.ErrNotExist) {

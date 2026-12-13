@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/settingsfile"
@@ -399,4 +403,163 @@ func must(content []byte, err error) []byte {
 		panic(err)
 	}
 	return content
+}
+
+func openSummaryStore(t *testing.T, homeFolder string) *gorm.DB {
+	t.Helper()
+	dbPath := filepath.Join(homeFolder, conversationSummariesFile)
+	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{Logger: logger.Discard})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&conversationSummary{}))
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db
+}
+
+func insertSummary(t *testing.T, db *gorm.DB, id string, folders ...string) {
+	t.Helper()
+	uris := make([]string, 0, len(folders))
+	for _, folder := range folders {
+		uris = append(uris, (&url.URL{Scheme: "file", Path: folder}).String())
+	}
+	encoded, err := json.Marshal(uris)
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&conversationSummary{ConversationID: id, WorkspaceURIs: string(encoded)}).Error)
+}
+
+func TestAgentProgramProxy_SessionDiscoveryAndResume(t *testing.T) {
+	t.Run("Success: Prepare snapshots existing conversations and FindSession claims a single new matching one", func(t *testing.T) {
+		h := newHome(t)
+		db := openSummaryStore(t, h.folder)
+		insertSummary(t, db, "conv-old", h.work)
+		insertSummary(t, db, "conv-other", "/some/other/dir")
+
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launch := h.launch()
+		launch.TrustFolders = false
+		additions, err := proxy.Prepare(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Empty(t, additions.ProgramSessionID)
+
+		// Before Antigravity records a new conversation, FindSession reports not_yet.
+		finding, err := proxy.FindSession(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionNotYet}, finding)
+
+		// Another folder's new conversation is ignored.
+		insertSummary(t, db, "conv-elsewhere", "/some/other/dir")
+		finding, err = proxy.FindSession(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionNotYet, finding.Status)
+
+		// One new conversation for the agent's folder is discovered and claimed.
+		insertSummary(t, db, "conv-new-1", h.work)
+		finding, err = proxy.FindSession(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionFound, SessionID: "conv-new-1"}, finding)
+
+		// Release forgets the snapshot, while the claimed id stays claimed for a second agent.
+		require.NoError(t, proxy.Release(context.Background(), launch))
+		second := h.launch()
+		second.AgentID = "a2"
+		second.TrustFolders = false
+		_, err = proxy.Prepare(context.Background(), second)
+		require.NoError(t, err)
+		finding, err = proxy.FindSession(context.Background(), second)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionNotYet, finding.Status)
+	})
+
+	t.Run("Success: missing store file at Prepare produces empty snapshot and discovers once created", func(t *testing.T) {
+		h := newHome(t)
+		workWithSpace := filepath.Join(h.folder, "my project")
+		require.NoError(t, os.MkdirAll(workWithSpace, 0o700))
+
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launch := h.launch()
+		launch.WorkingDirectory = workWithSpace
+		launch.TrustFolders = false
+		_, err := proxy.Prepare(context.Background(), launch)
+		require.NoError(t, err)
+
+		finding, err := proxy.FindSession(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionNotYet, finding.Status)
+
+		db := openSummaryStore(t, h.folder)
+		insertSummary(t, db, "conv-space", workWithSpace)
+
+		finding, err = proxy.FindSession(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionFindingVo{Status: orchestrator.ProgramSessionFound, SessionID: "conv-space"}, finding)
+	})
+
+	t.Run("Success: two indistinguishable conversations in the same folder mark both contested and ambiguous", func(t *testing.T) {
+		h := newHome(t)
+		db := openSummaryStore(t, h.folder)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+
+		first, second := h.launch(), h.launch()
+		first.AgentID, first.TrustFolders = "ag1", false
+		second.AgentID, second.TrustFolders = "ag2", false
+		_, err := proxy.Prepare(context.Background(), first)
+		require.NoError(t, err)
+		_, err = proxy.Prepare(context.Background(), second)
+		require.NoError(t, err)
+
+		insertSummary(t, db, "conv-1", h.work)
+		insertSummary(t, db, "conv-2", h.work)
+
+		finding1, err := proxy.FindSession(context.Background(), first)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionAmbiguous, finding1.Status)
+		assert.Empty(t, finding1.SessionID)
+
+		// Because both were claimed as contested, ag2 cannot claim either one.
+		finding2, err := proxy.FindSession(context.Background(), second)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionNotYet, finding2.Status)
+		assert.Empty(t, finding2.SessionID)
+	})
+
+	t.Run("Success: unreadable store logs a warning and returns not_yet", func(t *testing.T) {
+		var logged bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		h := newHome(t)
+		h.write(t, conversationSummariesFile, "not a sqlite database")
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launch := h.launch()
+		launch.TrustFolders = false
+		_, err := proxy.Prepare(context.Background(), launch)
+		require.NoError(t, err)
+
+		finding, err := proxy.FindSession(context.Background(), launch)
+		require.NoError(t, err)
+		assert.Equal(t, orchestrator.ProgramSessionNotYet, finding.Status)
+		assert.Contains(t, logged.String(), "read Antigravity conversations")
+	})
+
+	t.Run("Success: Resume passes --conversation without -i and strips prior resume flags", func(t *testing.T) {
+		h := newHome(t)
+		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), h.folder)
+		launch := h.launch()
+		launch.TrustFolders = false
+		launch.Options = []string{"--keep", "--conversation", "old-1", "-conversation=old-2", "--resume", "old-3", "-r", "old-4", "-rattached", "--continue", "-c"}
+		launch.Task = "initial task"
+		launch.ProgramSessionID = "conv-resumed-1"
+		launch.Resume = true
+
+		additions, err := proxy.Prepare(context.Background(), launch)
+
+		require.NoError(t, err)
+		assert.Equal(t, "conv-resumed-1", additions.ProgramSessionID)
+		assert.Equal(t, []string{"--keep", "--mode", "auto", "--conversation", "conv-resumed-1"}, additions.Arguments)
+	})
 }
