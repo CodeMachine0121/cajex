@@ -69,7 +69,7 @@ func openProject(t *testing.T, home, name string) string {
 
 func runAgentCommand(args ...string) (int, string, string) {
 	var stdout, stderr lockedBuffer
-	code := runAgent(args, &stdout, &stderr)
+	code := runAgent(args, strings.NewReader(""), &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
 }
 

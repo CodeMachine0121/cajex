@@ -47,7 +47,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "worktree":
 		return runWorktree(args[1:], stdout, stderr)
 	case "agent":
-		return runAgent(args[1:], stdout, stderr)
+		return runAgent(args[1:], os.Stdin, stdout, stderr)
 	case "mcp":
 		return runMcp(args[1:], os.Stdin, stdout, stderr)
 	case "inbox":

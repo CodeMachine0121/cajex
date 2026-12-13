@@ -53,12 +53,15 @@ type agentCommand struct {
 }
 
 // runAgent dispatches the agent sub-command and returns the process exit code.
-func runAgent(args []string, stdout, stderr io.Writer) int {
+func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, agentUsage)
 		return 2
 	}
 	name, rest := args[0], args[1:]
+	if name == "report-session" {
+		return runReportSession(rest, stdin, stdout, stderr)
+	}
 	switch name {
 	case "start", "list", "stop", "logs":
 	default:

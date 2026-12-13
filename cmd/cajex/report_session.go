@@ -1,0 +1,104 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/internal/agent"
+)
+
+const (
+	reportSessionUsage      = "usage: cajex agent report-session [--home <folder>] --hook <claude-code|codex|antigravity|opencode>\n"
+	hookProtocolOpenCode    = "opencode"
+	codexThreadIDVariable   = "CODEX_THREAD_ID"
+	reportSessionRPCTimeout = 1800 * time.Millisecond
+)
+
+// sessionHookInput is the union of fields the four Agent Programs' session hooks pass on stdin.
+type sessionHookInput struct {
+	SessionID        string `json:"session_id"`
+	AgentID          string `json:"agent_id"`
+	ConversationID   string `json:"conversationId"`
+	EventNameCamel   string `json:"hookEventName"`
+	InvocationNumber int    `json:"invocationNum"`
+	OpenCodeSession  string `json:"sessionID"`
+}
+
+// runReportSession parses a program hook's JSON input on stdin and reports the agent's current Program Session to the
+// Daemon using the caller's Agent Token. Hook failures go to stderr and exit 0 so reporting never disturbs the agent;
+// Antigravity always receives "{}" on stdout. Only a bad invocation (unknown protocol, bad flag, stray args) exits 2.
+func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	seq := time.Now().UnixNano()
+	flags := flag.NewFlagSet("cajex agent report-session", flag.ContinueOnError)
+	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	protocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity or opencode")
+	positionals, err := parseInterspersed(flags, args)
+	known := *protocol == hookProtocolClaudeCode || *protocol == hookProtocolCodex ||
+		*protocol == hookProtocolAntigravity || *protocol == hookProtocolOpenCode
+	if err != nil || len(positionals) != 0 || !known {
+		_, _ = io.WriteString(stderr, reportSessionUsage)
+		return 2
+	}
+	if *protocol == hookProtocolAntigravity {
+		defer func() { _, _ = fmt.Fprintln(stdout, "{}") }()
+	}
+	session := newOrchestratorSession(*chosenHome)
+	if session.token == "" {
+		_, _ = fmt.Fprintf(stderr, "cajex agent report-session: %s is not set\n", agent.EnvironmentToken)
+		return 0
+	}
+	input := sessionHookInput{}
+	if err := json.NewDecoder(stdin).Decode(&input); err != nil {
+		if !errors.Is(err, io.EOF) {
+			_, _ = fmt.Fprintf(stderr, "cajex agent report-session: cannot read hook input: %v\n", err)
+		}
+		return 0
+	}
+	sessionID := reportedSessionID(*protocol, input, os.Getenv(codexThreadIDVariable))
+	if sessionID == "" {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), reportSessionRPCTimeout)
+	defer cancel()
+	_, callErr := session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
+		ProgramSessionId: sessionID,
+		Seq:              seq,
+	}))
+	if callErr != nil {
+		_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", callErr))
+	}
+	return 0
+}
+
+// reportedSessionID extracts the Program Session id for protocol from input, returning empty when the payload should
+// be skipped (Claude Code sub-agent, nested Codex thread, Antigravity non-first PreInvocation) or carries no id.
+func reportedSessionID(protocol string, input sessionHookInput, codexThreadID string) string {
+	switch protocol {
+	case hookProtocolClaudeCode:
+		if strings.TrimSpace(input.AgentID) != "" {
+			return ""
+		}
+		return strings.TrimSpace(input.SessionID)
+	case hookProtocolCodex:
+		id := strings.TrimSpace(input.SessionID)
+		if codexThreadID != "" && codexThreadID != id {
+			return ""
+		}
+		return id
+	case hookProtocolAntigravity:
+		if input.EventNameCamel == "PreInvocation" && input.InvocationNumber > 0 {
+			return ""
+		}
+		return strings.TrimSpace(input.ConversationID)
+	default: // hookProtocolOpenCode (protocol is validated by runReportSession)
+		return strings.TrimSpace(input.OpenCodeSession)
+	}
+}
