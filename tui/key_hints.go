@@ -9,7 +9,8 @@ import (
 
 // The hints of every place, in the order the bottom line shows them.
 var (
-	hintsProjectSwitcher = []page.KeyHintVo{{Key: "enter", Label: "choose"}, {Key: "ctrl+d", Label: "delete"}, {Key: "esc", Label: "close"}}
+	hintsProjectSwitcher = []page.KeyHintVo{{Key: "enter", Label: "choose"}, {Key: "ctrl+r", Label: "resume"}, {Key: "ctrl+d", Label: "delete"}, {Key: "esc", Label: "close"}}
+	hintsResumeConfirm   = []page.KeyHintVo{{Key: "enter", Label: "resume"}, {Key: "esc", Label: "not now"}}
 	hintsPalette         = []page.KeyHintVo{{Key: "enter", Label: "run"}, {Key: "esc", Label: "close"}}
 	hintsForm            = []page.KeyHintVo{{Key: "tab", Label: "next field"}, {Key: "enter", Label: "submit"}, {Key: "esc", Label: "cancel"}}
 	hintsClose           = []page.KeyHintVo{{Key: "esc", Label: "close"}}

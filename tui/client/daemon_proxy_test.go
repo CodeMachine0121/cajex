@@ -87,9 +87,10 @@ func (m *mockAgentClient) StopAgent(ctx context.Context, request *connect.Reques
 	return nil, args.Error(0)
 }
 
-func (m *mockAgentClient) ResumeAgent(ctx context.Context, request *connect.Request[agentv1.ResumeAgentRequest]) (*connect.Response[agentv1.ResumeAgentResponse], error) {
-	args := m.Called(ctx, request.Msg.GetAgentId())
-	return nil, args.Error(0)
+func (m *mockAgentClient) ResumeProject(ctx context.Context, request *connect.Request[agentv1.ResumeProjectRequest]) (*connect.Response[agentv1.ResumeProjectResponse], error) {
+	args := m.Called(ctx, request.Msg.GetProject())
+	response, _ := args.Get(0).(*connect.Response[agentv1.ResumeProjectResponse])
+	return response, args.Error(1)
 }
 
 func (m *mockAgentClient) StreamOutput(ctx context.Context, request *connect.Request[agentv1.StreamOutputRequest]) (*connect.ServerStreamForClient[agentv1.StreamOutputResponse], error) {
@@ -497,14 +498,28 @@ func TestDaemonProxy_ListAgentPrograms(t *testing.T) {
 	})
 }
 
-func TestDaemonProxy_ResumeAgentAndUnregisterProject(t *testing.T) {
-	t.Run("ResumeAgent forwards the agent id and maps errors", func(t *testing.T) {
+func TestDaemonProxy_ResumeProjectAndUnregisterProject(t *testing.T) {
+	t.Run("ResumeProject forwards the project id, maps outcomes and maps errors", func(t *testing.T) {
 		proxy, _, agents, _ := newProxyWithMocks()
-		agents.On("ResumeAgent", mock.Anything, "a1").Return(nil).Once()
-		agents.On("ResumeAgent", mock.Anything, "a2").Return(connect.NewError(connect.CodeFailedPrecondition, errors.New("agent a2 cannot be resumed"))).Once()
+		agents.On("ResumeProject", mock.Anything, "p1").Return(connect.NewResponse(&agentv1.ResumeProjectResponse{
+			Agents: []*agentv1.ResumedAgent{
+				{Agent: &agentv1.Agent{AgentId: "a1", Name: "lead"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED},
+				{Agent: &agentv1.Agent{AgentId: "a2", Name: "coder", QueuePosition: 1}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED},
+				{Agent: &agentv1.Agent{AgentId: "a3", Name: "rev"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, Reason: "Junie cannot be resumed"},
+			},
+		}), nil).Once()
+		agents.On("ResumeProject", mock.Anything, "p2").Return(nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the project is not open"))).Once()
 
-		assert.NoError(t, proxy.ResumeAgent(context.Background(), "a1"))
-		assert.EqualError(t, proxy.ResumeAgent(context.Background(), "a2"), "agent a2 cannot be resumed")
+		got, err := proxy.ResumeProject(context.Background(), "p1")
+		require.NoError(t, err)
+		assert.Equal(t, window.ResumeProjectDto{Agents: []window.ResumedAgentDto{
+			{AgentID: "a1", Name: "lead", Outcome: window.ResumeOutcomeResumed},
+			{AgentID: "a2", Name: "coder", Outcome: window.ResumeOutcomeQueued, QueuePosition: 1},
+			{AgentID: "a3", Name: "rev", Outcome: window.ResumeOutcomeNotResumable, Reason: "Junie cannot be resumed"},
+		}}, got)
+
+		_, err = proxy.ResumeProject(context.Background(), "p2")
+		assert.EqualError(t, err, "the project is not open")
 		agents.AssertExpectations(t)
 	})
 	t.Run("UnregisterProject forwards the project id and maps errors", func(t *testing.T) {

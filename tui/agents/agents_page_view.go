@@ -132,11 +132,7 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 		}
 		bottomText = canvas.StyleAmber.Render(fmt.Sprintf(" ZOOMED · %d more %s · z to restore ", others, noun))
 	case exited && tile.AgentID == p.focusedID:
-		if agent.Resumable {
-			bottomText = canvas.StyleEmerald.Render(" r resume ") + canvas.StyleMuted.Render("· x close ")
-		} else {
-			bottomText = canvas.StyleMuted.Render(" x close ")
-		}
+		bottomText = canvas.StyleMuted.Render(" x close ")
 	}
 	bottomText = ansi.Truncate(bottomText, max(inner-1, 0), "…")
 	bottom := border.Render("└"+strings.Repeat("─", max(inner-1-ansi.StringWidth(bottomText), 0))) + bottomText + border.Render("─┘")

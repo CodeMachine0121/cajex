@@ -293,3 +293,86 @@ func (m MessageDto) RecipientDisplayName() string {
 	var sanitizer terminaltext.TerminalTextSanitizer
 	return sanitizer.SanitizeLine(m.RecipientName)
 }
+
+// ResumeOutcome says how resuming one agent of a Project ended.
+type ResumeOutcome string
+
+const (
+	ResumeOutcomeResumed      ResumeOutcome = "resumed"
+	ResumeOutcomeQueued       ResumeOutcome = "queued"
+	ResumeOutcomeNotResumable ResumeOutcome = "not_resumable"
+	ResumeOutcomeFailed       ResumeOutcome = "failed"
+)
+
+// ResumedAgentDto is one agent handled by ResumeProject.
+type ResumedAgentDto struct {
+	AgentID       string
+	Name          string
+	Outcome       ResumeOutcome
+	QueuePosition int
+	Reason        string
+}
+
+// DisplayName is the agent's name made safe to draw.
+func (a ResumedAgentDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(a.Name)
+}
+
+// DisplayReason is the refusal or failure reason made safe to draw.
+func (a ResumedAgentDto) DisplayReason() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(a.Reason)
+}
+
+// ResumeProjectDto is the result of resuming a Project's interrupted agents.
+type ResumeProjectDto struct {
+	Agents []ResumedAgentDto
+}
+
+// Notice summarises the resume result as one safe bottom-line notice:
+// "resumed N · queued M · not resumable: <name> (<reason>), …" or "no agent to resume".
+func (r ResumeProjectDto) Notice() string {
+	if len(r.Agents) == 0 {
+		return "no agent to resume"
+	}
+	resumed, queued := 0, 0
+	var notResumable, failed []string
+	for _, entry := range r.Agents {
+		switch entry.Outcome {
+		case ResumeOutcomeResumed:
+			resumed++
+		case ResumeOutcomeQueued:
+			queued++
+		case ResumeOutcomeNotResumable:
+			notResumable = append(notResumable, entry.labelWithReason())
+		case ResumeOutcomeFailed:
+			failed = append(failed, entry.labelWithReason())
+		}
+	}
+	parts := make([]string, 0, 4)
+	if resumed > 0 {
+		parts = append(parts, fmt.Sprintf("resumed %d", resumed))
+	}
+	if queued > 0 {
+		parts = append(parts, fmt.Sprintf("queued %d", queued))
+	}
+	if len(notResumable) > 0 {
+		parts = append(parts, "not resumable: "+strings.Join(notResumable, ", "))
+	}
+	if len(failed) > 0 {
+		parts = append(parts, "failed: "+strings.Join(failed, ", "))
+	}
+	if len(parts) == 0 {
+		return "no agent to resume"
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (a ResumedAgentDto) labelWithReason() string {
+	name, reason := a.DisplayName(), a.DisplayReason()
+	if reason == "" {
+		return name
+	}
+	return fmt.Sprintf("%s (%s)", name, reason)
+}

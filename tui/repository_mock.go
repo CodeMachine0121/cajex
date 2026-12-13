@@ -36,6 +36,12 @@ func (m *MockWindowProxy) UnregisterProject(ctx context.Context, projectID strin
 	return m.Called(ctx, projectID).Error(0)
 }
 
+func (m *MockWindowProxy) ResumeProject(ctx context.Context, projectID string) (window.ResumeProjectDto, error) {
+	args := m.Called(ctx, projectID)
+	result, _ := args.Get(0).(window.ResumeProjectDto)
+	return result, args.Error(1)
+}
+
 func (m *MockWindowProxy) StartAgent(ctx context.Context, request window.StartAgentDto) error {
 	return m.Called(ctx, request).Error(0)
 }

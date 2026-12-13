@@ -17,10 +17,6 @@ func (m *MockAgentProxy) StopAgent(ctx context.Context, agentID string) error {
 	return m.Called(ctx, agentID).Error(0)
 }
 
-func (m *MockAgentProxy) ResumeAgent(ctx context.Context, agentID string) error {
-	return m.Called(ctx, agentID).Error(0)
-}
-
 func (m *MockAgentProxy) StreamOutput(ctx context.Context, agentID string, onOutput func([]byte)) error {
 	return m.Called(ctx, agentID, onOutput).Error(0)
 }

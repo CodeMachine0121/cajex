@@ -9,7 +9,6 @@ import (
 // IAgentProxy follows, types into, sizes and stops the agents the Agents page shows, and counts their worktrees' changes.
 type IAgentProxy interface {
 	StopAgent(ctx context.Context, agentID string) error
-	ResumeAgent(ctx context.Context, agentID string) error
 	// StreamOutput calls onOutput for every chunk until the stream ends, ctx is cancelled or an error occurs.
 	StreamOutput(ctx context.Context, agentID string, onOutput func([]byte)) error
 	// SendInput types data into the agent's terminal.

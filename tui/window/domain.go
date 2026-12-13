@@ -139,6 +139,17 @@ func (w *WindowDomain) LiveAgentCount() int {
 	return count
 }
 
+// ResumableAgentCount counts how many agents of the given project are currently resumable.
+func (w *WindowDomain) ResumableAgentCount(projectID string) int {
+	count := 0
+	for _, agent := range w.snapshot.Agents {
+		if agent.ProjectID == projectID && agent.Resumable {
+			count++
+		}
+	}
+	return count
+}
+
 // AgentsOfCurrent lists the current project's agents, oldest first; agents started in the same millisecond keep the
 // Daemon's order.
 func (w *WindowDomain) AgentsOfCurrent() []AgentDto {

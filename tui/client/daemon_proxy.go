@@ -41,6 +41,13 @@ var agentExitReasons = map[agentv1.ExitReason]string{
 	agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED:         window.ExitReasonDaemonStopped,
 }
 
+var resumeOutcomes = map[agentv1.ResumeOutcome]window.ResumeOutcome{
+	agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED:       window.ResumeOutcomeResumed,
+	agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED:        window.ResumeOutcomeQueued,
+	agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE: window.ResumeOutcomeNotResumable,
+	agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED:        window.ResumeOutcomeFailed,
+}
+
 // DaemonProxy reaches the Daemon over Connect. It is the one way the window talks to the Daemon: it implements every
 // capability the window's parts ask for (the window snapshot, agents, changes, terminals), turning the Daemon's messages into
 // their DTOs and its failures into errors they recognise (see rpcerror.FromClient).
@@ -232,9 +239,23 @@ func (p *DaemonProxy) StopAgent(ctx context.Context, agentID string) error {
 	return rpcerror.FromClient(err)
 }
 
-func (p *DaemonProxy) ResumeAgent(ctx context.Context, agentID string) error {
-	_, err := p.agents.ResumeAgent(ctx, connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: agentID}))
-	return rpcerror.FromClient(err)
+func (p *DaemonProxy) ResumeProject(ctx context.Context, projectID string) (window.ResumeProjectDto, error) {
+	response, err := p.agents.ResumeProject(ctx, connect.NewRequest(&agentv1.ResumeProjectRequest{Project: projectID}))
+	if err != nil {
+		return window.ResumeProjectDto{}, rpcerror.FromClient(err)
+	}
+	entries := make([]window.ResumedAgentDto, 0, len(response.Msg.GetAgents()))
+	for _, entry := range response.Msg.GetAgents() {
+		listed := entry.GetAgent()
+		entries = append(entries, window.ResumedAgentDto{
+			AgentID:       listed.GetAgentId(),
+			Name:          listed.GetName(),
+			Outcome:       resumeOutcomes[entry.GetOutcome()],
+			QueuePosition: int(listed.GetQueuePosition()),
+			Reason:        entry.GetReason(),
+		})
+	}
+	return window.ResumeProjectDto{Agents: entries}, nil
 }
 
 func (p *DaemonProxy) Freeze(ctx context.Context, projectID string) error {

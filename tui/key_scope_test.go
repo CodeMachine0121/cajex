@@ -81,6 +81,8 @@ func TestKeyScopeDomain_Resolve(t *testing.T) {
 		{"ctrl+g belongs to the overlay in a form", FocusForm, ctrlG, KeyTargetVo{Kind: TargetOverlay}},
 		{"ctrl+c quits from the palette", FocusPalette, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
 		{"ctrl+c quits from a form", FocusForm, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
+		{"enter belongs to the resume confirm overlay", FocusResumeConfirm, enter, KeyTargetVo{Kind: TargetOverlay}},
+		{"ctrl+c quits from the resume confirm overlay", FocusResumeConfirm, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}},
 
 		{"ctrl+k replaces the key list with the palette", FocusKeyList, ctrlK, KeyTargetVo{Kind: TargetGlobal, Action: GlobalPalette}},
 		{"ctrl+p replaces the messages panel with the project switcher", FocusMessages, ctrlP, KeyTargetVo{Kind: TargetGlobal, Action: GlobalProjects}},

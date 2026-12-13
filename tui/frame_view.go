@@ -99,6 +99,8 @@ func (m *Model) renderBottomLine(width int) string {
 		hints = renderHints(hintsProjectSwitcher, true)
 	case FocusForm:
 		hints = renderHints(hintsForm, true)
+	case FocusResumeConfirm:
+		hints = renderHints(hintsResumeConfirm, true)
 	case FocusKeyList, FocusMessages:
 		hints = renderHints(hintsClose, true)
 	case FocusRemoteSettings:
@@ -182,6 +184,8 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceOver(page, m.renderSwitcher(width), width, height, canvas.Centred)
 	case overlayForm:
 		return canvas.PlaceOver(page, m.renderForm(width), width, height, canvas.Centred)
+	case overlayResumeConfirm:
+		return canvas.PlaceOver(page, m.renderResumeConfirm(width), width, height, canvas.Centred)
 	case overlayProgramPicker:
 		return canvas.PlaceOver(page, m.renderProgramPicker(width), width, height, canvas.Centred)
 	case overlayKeys:
@@ -263,6 +267,22 @@ func (m *Model) renderForm(width int) []string {
 	}
 	lines = append(lines, renderHints(hintsForm, false))
 	return canvas.Pane(m.form.Title(), lines, boxWidth, len(lines)+2, true)
+}
+
+func (m *Model) renderResumeConfirm(width int) []string {
+	boxWidth := min(overlayWidth, width-2)
+	inner := max(boxWidth-2, 1)
+	noun := "agents"
+	if m.resumeCount == 1 {
+		noun = "agent"
+	}
+	prompt := fmt.Sprintf("Resume %d %s of %s?", m.resumeCount, noun, m.resumeTarget.DisplayName())
+	var lines []string
+	for _, line := range strings.Split(ansi.Wrap(prompt, inner, ""), "\n") {
+		lines = append(lines, canvas.StyleTextBold.Render(line))
+	}
+	lines = append(lines, "", renderHints(hintsResumeConfirm, false))
+	return canvas.Pane("Resume project", lines, boxWidth, len(lines)+2, true)
 }
 
 // renderProgramPicker lists the Agent Programs (installed ones in normal colour, the others dimmed and marked not

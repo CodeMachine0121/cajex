@@ -55,7 +55,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 			}
 			return programsLoadedMsg{programs: programs}
 		}
-	case page.ActionStopAgent, page.ActionResumeAgent, page.ActionZoom, page.ActionReviewChanges, page.ActionMergeWorktree:
+	case page.ActionStopAgent, page.ActionZoom, page.ActionReviewChanges, page.ActionMergeWorktree:
 		cmd, handled := m.page().RunAction(id)
 		if !handled {
 			return m.setStatus("open the Agents page first", page.LevelWarning)
@@ -103,20 +103,76 @@ func (m *Model) runAction(id string) tea.Cmd {
 	return nil
 }
 
-// chooseProject makes the chosen project current, opening it first when it is closed.
+// chooseProject makes the chosen project current, opening it first when it is closed, and offers to resume its
+// resumable agents once open.
 func (m *Model) chooseProject(row SwitcherRowVo) tea.Cmd {
 	m.overlay = overlayNone
 	if row.IsAdd {
 		return m.runAction(page.ActionAddProject)
 	}
-	m.window.SetCurrentProject(row.Project.ProjectID)
-	m.messages = nil
-	changed := m.broadcast(page.SnapshotChangedMsg{})
+	changed := m.selectProject(row.Project)
 	if row.Project.Open {
+		if count := m.window.ResumableAgentCount(row.Project.ProjectID); count > 0 {
+			m.openResumeConfirm(row.Project, count)
+		}
 		return tea.Batch(changed, m.refresh())
 	}
-	daemon, project := m.cfg.WindowProxy, row.Project
-	return tea.Batch(changed, m.call("opened project "+project.DisplayName(), func(ctx context.Context) error { return daemon.OpenProject(ctx, project.ProjectID) }))
+	return tea.Batch(changed, m.openProjectForResume(row.Project, false))
+}
+
+// requestResumeProject handles ctrl+r on a highlighted Project in the switcher: opens it if closed, then asks to
+// confirm when it has resumable agents (or reports the result / "no agent to resume" right away when it has none).
+func (m *Model) requestResumeProject(row SwitcherRowVo) tea.Cmd {
+	if row.IsAdd {
+		return nil
+	}
+	m.overlay = overlayNone
+	changed := m.selectProject(row.Project)
+	if !row.Project.Open {
+		return tea.Batch(changed, m.openProjectForResume(row.Project, true))
+	}
+	if count := m.window.ResumableAgentCount(row.Project.ProjectID); count > 0 {
+		m.openResumeConfirm(row.Project, count)
+		return tea.Batch(changed, m.refresh())
+	}
+	return tea.Batch(changed, m.resumeProject(row.Project))
+}
+
+func (m *Model) selectProject(project window.ProjectDto) tea.Cmd {
+	m.window.SetCurrentProject(project.ProjectID)
+	m.messages = nil
+	return m.broadcast(page.SnapshotChangedMsg{})
+}
+
+func (m *Model) openProjectForResume(project window.ProjectDto, explicitResume bool) tea.Cmd {
+	daemon := m.cfg.WindowProxy
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
+		defer cancel()
+		if err := daemon.OpenProject(ctx, project.ProjectID); err != nil {
+			return page.ActionFailedMsg{Err: err}
+		}
+		return projectOpenedMsg{project: project, explicitResume: explicitResume}
+	}
+}
+
+func (m *Model) openResumeConfirm(project window.ProjectDto, count int) {
+	m.overlay = overlayResumeConfirm
+	m.resumeTarget = project
+	m.resumeCount = count
+}
+
+func (m *Model) resumeProject(project window.ProjectDto) tea.Cmd {
+	daemon := m.cfg.WindowProxy
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), resumeTimeout)
+		defer cancel()
+		result, err := daemon.ResumeProject(ctx, project.ProjectID)
+		if err != nil {
+			return page.ActionFailedMsg{Err: err}
+		}
+		return page.ActionDoneMsg{Text: result.Notice()}
+	}
 }
 
 // confirmProgram takes the picker's program and level to the Start agent form; a program that is not installed keeps

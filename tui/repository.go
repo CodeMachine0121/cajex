@@ -22,6 +22,7 @@ type IWindowProxy interface {
 	OpenProject(ctx context.Context, projectID string) error
 	CloseProject(ctx context.Context, projectID string) error
 	UnregisterProject(ctx context.Context, projectID string) error
+	ResumeProject(ctx context.Context, projectID string) (window.ResumeProjectDto, error)
 	StartAgent(ctx context.Context, request window.StartAgentDto) error
 	// ListAgentPrograms lists the supported Agent Programs in picker order, with whether each is installed.
 	ListAgentPrograms(ctx context.Context) ([]window.AgentProgramDto, error)

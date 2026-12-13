@@ -20,6 +20,8 @@ const (
 	mergeTimeout = 25 * time.Second
 	// remoteToggleTimeout bounds starting/stopping the embedded Tailscale node at runtime.
 	remoteToggleTimeout = 15 * time.Second
+	// resumeTimeout bounds resuming all interrupted agents of a project.
+	resumeTimeout = 15 * time.Second
 	// chromeHeight is the top bar and the bottom line: everything of the window that is not the page.
 	chromeHeight = 2
 	// topBarHeight is the rows above the page.
@@ -39,6 +41,10 @@ type (
 	}
 	refreshFailedMsg struct{ err error }
 	statusExpiredMsg struct{ sequence int }
+	projectOpenedMsg struct {
+		project        window.ProjectDto
+		explicitResume bool
+	}
 )
 
 type overlayKind int
@@ -48,6 +54,7 @@ const (
 	overlayPalette
 	overlaySwitcher
 	overlayForm
+	overlayResumeConfirm
 	overlayKeys
 	overlayMessages
 	overlayProgramPicker
@@ -71,6 +78,8 @@ type Model struct {
 	form           *FormDomain
 	formAction     string
 	deleteTarget   window.ProjectDto
+	resumeTarget   window.ProjectDto
+	resumeCount    int
 	programPicker  *ProgramPickerDomain
 	remoteSettings *RemoteSettingsDomain
 	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
@@ -191,6 +200,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.setStatus(msg.statusText, page.LevelSuccess)
 	case page.ActionDoneMsg:
 		return m, tea.Batch(m.setStatus(msg.Text, page.LevelSuccess), m.refresh())
+	case projectOpenedMsg:
+		opened := m.setStatus("opened project "+msg.project.DisplayName(), page.LevelSuccess)
+		if count := m.window.ResumableAgentCount(msg.project.ProjectID); count > 0 {
+			m.openResumeConfirm(msg.project, count)
+			return m, tea.Batch(opened, m.refresh())
+		}
+		if msg.explicitResume {
+			return m, tea.Batch(m.resumeProject(msg.project), m.refresh())
+		}
+		return m, tea.Batch(opened, m.refresh())
 	case page.ActionFailedMsg:
 		reason := msg.Err.Error()
 		if errors.Is(msg.Err, ErrDaemonUnreachable) {
@@ -266,6 +285,8 @@ func (m *Model) focus() FocusVo {
 		return FocusProjectSwitcher
 	case m.overlay == overlayForm, m.overlay == overlayProgramPicker:
 		return FocusForm
+	case m.overlay == overlayResumeConfirm:
+		return FocusResumeConfirm
 	case m.overlay == overlayKeys:
 		return FocusKeyList
 	case m.overlay == overlayMessages:

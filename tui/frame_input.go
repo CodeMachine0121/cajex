@@ -171,6 +171,8 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.switcher.Move(1)
 		case "enter":
 			return m.chooseProject(m.switcher.Chosen())
+		case "ctrl+r":
+			return m.requestResumeProject(m.switcher.Chosen())
 		case "ctrl+d":
 			return m.openDeleteProject(m.switcher.Chosen())
 		default:
@@ -189,6 +191,14 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.submitForm()
 		default:
 			m.form.Press(msg)
+		}
+	case overlayResumeConfirm:
+		switch key {
+		case "esc":
+			m.overlay = overlayNone
+		case "enter":
+			m.overlay = overlayNone
+			return m.resumeProject(m.resumeTarget)
 		}
 	case overlayProgramPicker:
 		switch key {

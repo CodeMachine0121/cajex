@@ -74,3 +74,37 @@ func TestMergeOutcomeDto_Summary(t *testing.T) {
 		})
 	}
 }
+
+func TestResumeProjectDto_Notice(t *testing.T) {
+	tests := []struct {
+		name     string
+		result   ResumeProjectDto
+		expected string
+	}{
+		{name: "Empty result says no agent to resume", result: ResumeProjectDto{}, expected: "no agent to resume"},
+		{
+			name: "Resumed only",
+			result: ResumeProjectDto{Agents: []ResumedAgentDto{
+				{AgentID: "a1", Name: "lead", Outcome: ResumeOutcomeResumed},
+				{AgentID: "a2", Name: "coder", Outcome: ResumeOutcomeResumed},
+			}},
+			expected: "resumed 2",
+		},
+		{
+			name: "Mixed resumed, queued, not resumable and failed with sanitized text",
+			result: ResumeProjectDto{Agents: []ResumedAgentDto{
+				{AgentID: "a1", Name: "lead", Outcome: ResumeOutcomeResumed},
+				{AgentID: "a2", Name: "coder", Outcome: ResumeOutcomeQueued, QueuePosition: 1},
+				{AgentID: "a3", Name: "rev\x1b[2J", Outcome: ResumeOutcomeNotResumable, Reason: "Junie cannot be resumed"},
+				{AgentID: "a4", Name: "gone", Outcome: ResumeOutcomeNotResumable, Reason: "its folder is gone"},
+				{AgentID: "a5", Name: "bad", Outcome: ResumeOutcomeFailed, Reason: "cannot start\nnow"},
+			}},
+			expected: "resumed 1 · queued 1 · not resumable: rev (Junie cannot be resumed), gone (its folder is gone) · failed: bad (cannot start now)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.result.Notice())
+		})
+	}
+}

@@ -212,7 +212,7 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 		assert.Equal(t, " enter type · z zoom · d review changes · x stop · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		h.press("ctrl+p")
 
-		assert.Equal(t, " enter choose · ctrl+d delete · esc close", h.bottomLine())
+		assert.Equal(t, " enter choose · ctrl+r resume · ctrl+d delete · esc close", h.bottomLine())
 		assert.NotContains(t, h.bottomLine(), "zoom")
 		h.press("esc")
 		h.press("ctrl+k")
@@ -397,6 +397,72 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 
 		h.press("ctrl+p", "down", "down", "down", "ctrl+d")
 		assert.NotContains(t, h.screen(), "Delete project")
+	})
+	t.Run("Opening a closed project with resumable agents offers resume, waits for confirmation, and reports result", func(t *testing.T) {
+		h := newHarness(t)
+		resumableA := window.AgentDto{AgentID: "a1", ProjectID: "p3", Name: "lead", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
+		resumableB := window.AgentDto{AgentID: "a2", ProjectID: "p3", Name: "coder", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
+		snapshot := window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{resumableA, resumableB}}
+		h.show(snapshot)
+		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
+		h.daemon.On("Snapshot", mock.Anything, "p3").Return(window.WindowSnapshotDto{
+			ProjectID: "p3",
+			Projects:  []window.ProjectDto{alphaProject, beta, {ProjectID: "p3", Name: "gamma", RootPath: "/gamma", Open: true}},
+			Agents:    []window.AgentDto{resumableA, resumableB},
+		}, nil)
+
+		// Choose closed project gamma in the switcher: opens it and offers to resume its 2 agents.
+		h.press("ctrl+p", "down", "down", "enter")
+		h.daemon.AssertCalled(t, "OpenProject", mock.Anything, "p3")
+		h.daemon.AssertNotCalled(t, "ResumeProject", mock.Anything, mock.Anything)
+		assert.Contains(t, h.screen(), "Resume 2 agents of gamma?")
+		assert.Contains(t, h.screen(), "enter resume · esc not now")
+		assert.Contains(t, h.bottomLine(), "enter resume · esc not now")
+
+		// Declining leaves everything as it is.
+		h.press("esc")
+		assert.NotContains(t, h.screen(), "Resume 2 agents of gamma?")
+		h.daemon.AssertNotCalled(t, "ResumeProject", mock.Anything, mock.Anything)
+
+		// Later, ctrl+r on gamma in the switcher offers the confirm dialog again; enter confirms and shows the notice.
+		h.daemon.On("ResumeProject", mock.Anything, "p3").Return(window.ResumeProjectDto{Agents: []window.ResumedAgentDto{
+			{AgentID: "a1", Name: "lead", Outcome: window.ResumeOutcomeResumed},
+			{AgentID: "a2", Name: "coder", Outcome: window.ResumeOutcomeQueued, QueuePosition: 1},
+			{AgentID: "a3", Name: "rev", Outcome: window.ResumeOutcomeNotResumable, Reason: "Junie cannot be resumed"},
+		}}, nil).Once()
+		h.press("ctrl+p", "ctrl+r")
+		assert.Contains(t, h.screen(), "Resume 2 agents of gamma?")
+		h.press("enter")
+
+		h.daemon.AssertCalled(t, "ResumeProject", mock.Anything, "p3")
+		assert.Contains(t, h.bottomLine(), "resumed 1 · queued 1 · not resumable: rev (Junie cannot be resumed)")
+	})
+	t.Run("ctrl+r on a closed project with no resumable agents opens it and reports no agent to resume", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(two())
+		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
+		h.daemon.On("ResumeProject", mock.Anything, "p3").Return(window.ResumeProjectDto{}, nil).Once()
+		h.daemon.On("Snapshot", mock.Anything, "p3").Return(two(), nil)
+
+		h.press("ctrl+p", "down", "down", "ctrl+r")
+
+		h.daemon.AssertCalled(t, "OpenProject", mock.Anything, "p3")
+		h.daemon.AssertCalled(t, "ResumeProject", mock.Anything, "p3")
+		assert.Contains(t, h.bottomLine(), "no agent to resume")
+	})
+	t.Run("Single resumable agent uses singular wording and ctrl+r on Add project does nothing", func(t *testing.T) {
+		h := newHarness(t)
+		one := window.AgentDto{AgentID: "a1", ProjectID: "p1", Name: "lead", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
+		h.show(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{one}})
+
+		h.press("ctrl+p", "down", "down", "down", "ctrl+r")
+		assert.NotContains(t, h.screen(), "Resume ")
+		h.daemon.AssertNotCalled(t, "ResumeProject", mock.Anything, mock.Anything)
+
+		h.press("up", "up", "up", "ctrl+r")
+		assert.Contains(t, h.screen(), "Resume 1 agent of alpha?")
 	})
 }
 
