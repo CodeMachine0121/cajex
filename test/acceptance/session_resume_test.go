@@ -50,7 +50,7 @@ const (
 	keyCtrlR = "\x12"
 )
 
-// sessionStandIn stands in for Claude Code and Junie. Every launch is recorded in a new folder
+// sessionStandIn stands in for every Agent Program (claude, junie, opencode, agy, codex on the Daemon's PATH). Every launch is recorded in a new folder
 // $CAJEX_DUMP_DIR/<its folder's name>/run-<n>/ (n counts from 1): its arguments (one per line), its Agent Token, its
 // process id and, last, a "ready" marker; the launch is also appended to $CAJEX_DUMP_DIR/launches (one
 // "<folder name> run-<n>" line per launch, in launch order). Then it waits, or ends at once when told to end by itself.
@@ -77,10 +77,11 @@ exec sleep 300
 // resumeRig is a Daemon on a file record store whose home, environment and flags are kept, so it can be stopped,
 // killed and started again on the same records. Claude Code and Junie are the session stand-in.
 type resumeRig struct {
-	home  string
-	dump  string
-	env   []string
-	flags []string
+	home     string
+	userHome string
+	dump     string
+	env      []string
+	flags    []string
 
 	daemon   *Daemon
 	agents   agentv1connect.AgentServiceClient
@@ -102,17 +103,20 @@ type launchRecord struct {
 func newResumeRig(t *testing.T, flags ...string) *resumeRig {
 	t.Helper()
 	bin, dump := NewTempHome(t), NewTempHome(t)
-	for _, name := range []string{"claude", "junie"} {
+	for _, name := range []string{"claude", "junie", "opencode", "agy", "codex"} {
 		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte(sessionStandIn), 0o700)) // #nosec G306 -- a program the test runs
 	}
+	userHome := NewTempHome(t)
 	r := &resumeRig{
-		home: NewTempHome(t),
-		dump: dump,
+		home:     NewTempHome(t),
+		userHome: userHome,
+		dump:     dump,
 		env: []string{
 			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"CAJEX_DUMP_DIR=" + dump,
 			"CLAUDE_CONFIG_DIR=" + NewTempHome(t),
 			"SHELL=/bin/sh",
+			"HOME=" + userHome,
 		},
 		flags: flags,
 		repos: map[string]string{},
@@ -217,8 +221,14 @@ func (r *resumeRig) lead(t *testing.T, project string) agentHandle {
 // spawn has the caller spawn a Sub-agent (its own worktree) with the task; it does not wait for it to start.
 func (r *resumeRig) spawn(t *testing.T, caller agentHandle, name, task string) *orchestratorv1.TeamAgent {
 	t.Helper()
+	return r.spawnOnProgram(t, caller, name, task, "")
+}
+
+// spawnOnProgram spawns a Sub-agent on the Agent Program ("" is the default); it does not wait for it to start.
+func (r *resumeRig) spawnOnProgram(t *testing.T, caller agentHandle, name, task, program string) *orchestratorv1.TeamAgent {
+	t.Helper()
 	res, err := r.orch.SpawnAgent(agentCtx(), bearer(caller.Token, &orchestratorv1.SpawnAgentRequest{
-		Name: name, Role: "coder", TaskPrompt: task,
+		Name: name, Role: "coder", TaskPrompt: task, Program: program,
 	}))
 	require.NoError(t, err)
 	return res.Msg.GetAgent()
@@ -883,6 +893,154 @@ func TestSessionResume_US03_WaitingAgentsSurviveARestart(t *testing.T) {
 		assert.Equal(t, uint32(1), listedA.GetQueuePosition())
 		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_QUEUED, listedB.GetStatus())
 		assert.Equal(t, uint32(2), listedB.GetQueuePosition())
+	})
+}
+
+// ---- US-05 -------------------------------------------------------------------------------------
+
+// sessionDiscoveryWait is how long the tests give the Daemon to find a conversation Antigravity recorded: Cajex looks
+// every 2 s (ARCH §3.8) and the outcome cannot be observed before a restart, so the test waits a few rounds.
+const sessionDiscoveryWait = 5 * time.Second
+
+// antigravityConversation is one row of Antigravity's own conversation store, as the test (acting as Antigravity)
+// writes it: only the two columns Cajex reads.
+type antigravityConversation struct {
+	ConversationID string `gorm:"column:conversation_id"`
+	WorkspaceURIs  string `gorm:"column:workspace_uris"`
+}
+
+func (antigravityConversation) TableName() string { return "conversation_summaries" }
+
+// recordAntigravityConversation acts as Antigravity: it records a conversation for the folders in its store under the
+// rig's home.
+func (r *resumeRig) recordAntigravityConversation(t *testing.T, conversationID string, folders ...string) {
+	t.Helper()
+	database := filepath.Join(r.userHome, ".gemini", "antigravity-cli", "conversation_summaries.db")
+	require.NoError(t, os.MkdirAll(filepath.Dir(database), 0o700))
+	store, err := gorm.Open(sqlite.Open(database), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, store.AutoMigrate(&antigravityConversation{}))
+	uris := make([]string, 0, len(folders))
+	for _, folder := range folders {
+		uris = append(uris, `"file://`+realPath(t, folder)+`"`)
+	}
+	require.NoError(t, store.Create(&antigravityConversation{ConversationID: conversationID, WorkspaceURIs: "[" + strings.Join(uris, ",") + "]"}).Error)
+	sqlDB, err := store.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+}
+
+// optionValue is the value after option in the arguments; it fails the test when the option is missing.
+func optionValue(t *testing.T, launch launchRecord, option string) string {
+	t.Helper()
+	at := indexOf(launch.Arguments, option)
+	require.GreaterOrEqual(t, at, 0, "option %s is missing; arguments: %v", option, launch.Arguments)
+	require.Less(t, at+1, len(launch.Arguments), "arguments: %v", launch.Arguments)
+	return launch.Arguments[at+1]
+}
+
+// requireNoTask checks the launch carries neither the task nor the option that gives a program its task.
+func requireNoTask(t *testing.T, launch launchRecord, taskOption, task string) {
+	t.Helper()
+	for _, argument := range launch.Arguments {
+		assert.False(t, strings.HasPrefix(argument, taskOption), "a resume is given no task; arguments: %v", launch.Arguments)
+	}
+	assert.NotContains(t, strings.Join(launch.Arguments, "\n"), task, "the first task is not given again")
+}
+
+func TestSessionResume_US05_OpenCodeAndAntigravityAreResumable(t *testing.T) {
+	t.Run("An OpenCode agent continues its conversation", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		lead := r.lead(t, "shop")
+		team := r.spawnOnProgram(t, lead, "oc", "build-the-cart", "opencode")
+		first := r.waitLaunch(t, team.GetWorkingDirectory(), 1)
+		session := optionValue(t, first, "--session")
+		require.NotEmpty(t, session, "OpenCode is started on a conversation Cajex names")
+		r.stopAndStart(t)
+		r.open(t, "shop")
+
+		result := r.resumeProject(t, "shop")
+
+		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED, outcomeOf(t, result, team.GetAgentId()).GetOutcome())
+		r.waitStatus(t, team.GetAgentId(), agentv1.AgentStatus_AGENT_STATUS_RUNNING)
+		again := r.waitLaunch(t, team.GetWorkingDirectory(), 2)
+		assert.Equal(t, session, optionValue(t, again, "--session"), "OpenCode continues the same conversation")
+		requireNoTask(t, again, "--prompt", "build-the-cart")
+	})
+
+	t.Run("An Antigravity agent whose conversation was found continues it", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		r.recordAntigravityConversation(t, "conversation-elsewhere", NewTempHome(t))
+		lead := r.lead(t, "shop")
+		team := r.spawnOnProgram(t, lead, "ag", "build-the-cart", "antigravity")
+		r.waitLaunch(t, team.GetWorkingDirectory(), 1)
+		r.recordAntigravityConversation(t, "conversation-of-ag", team.GetWorkingDirectory())
+		time.Sleep(sessionDiscoveryWait)
+		r.stopAndStart(t)
+		require.True(t, r.mustListed(t, team.GetAgentId()).GetResumable(), "ag is resumable once its conversation was found")
+		r.open(t, "shop")
+
+		result := r.resumeProject(t, "shop")
+
+		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED, outcomeOf(t, result, team.GetAgentId()).GetOutcome())
+		r.waitStatus(t, team.GetAgentId(), agentv1.AgentStatus_AGENT_STATUS_RUNNING)
+		again := r.waitLaunch(t, team.GetWorkingDirectory(), 2)
+		assert.Equal(t, "conversation-of-ag", optionValue(t, again, "--conversation"), "Antigravity continues that conversation")
+		requireNoTask(t, again, "-i=", "build-the-cart")
+	})
+
+	t.Run("An Antigravity agent whose conversation was not found cannot be resumed", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		r.recordAntigravityConversation(t, "conversation-elsewhere", NewTempHome(t))
+		ag := r.root(t, "shop", "ag", NewTempHome(t), "antigravity")
+		time.Sleep(sessionDiscoveryWait)
+
+		r.stopAndStart(t)
+
+		listed := r.mustListed(t, ag.ID)
+		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, listed.GetStatus())
+		assert.False(t, listed.GetResumable())
+		r.open(t, "shop")
+		entry := outcomeOf(t, r.resumeProject(t, "shop"), ag.ID)
+		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, entry.GetOutcome())
+		assert.False(t, r.launched(ag.Directory, 2), "ag's program is not started again")
+	})
+
+	t.Run("Two Antigravity agents whose conversations cannot be told apart cannot be resumed", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		folder := NewTempHome(t)
+		ag1 := r.root(t, "shop", "ag1", folder, "antigravity")
+		res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			ProjectId: r.ids["shop"], Name: "ag2", WorkingDirectory: folder, Command: "antigravity",
+		}))
+		require.NoError(t, err)
+		ag2 := res.Msg.GetAgent().GetAgentId()
+		r.waitLaunch(t, folder, 2)
+		r.recordAntigravityConversation(t, "conversation-one", folder)
+		r.recordAntigravityConversation(t, "conversation-two", folder)
+		time.Sleep(sessionDiscoveryWait)
+
+		r.stopAndStart(t)
+
+		assert.False(t, r.mustListed(t, ag1.ID).GetResumable(), "ag1 is not resumable")
+		assert.False(t, r.mustListed(t, ag2).GetResumable(), "ag2 is not resumable")
+	})
+
+	t.Run("A Codex agent cannot be resumed", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		cx := r.root(t, "shop", "cx", NewTempHome(t), "codex")
+		r.waitStatus(t, cx.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
+
+		r.stopAndStart(t)
+
+		listed := r.mustListed(t, cx.ID)
+		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, listed.GetStatus())
+		assert.False(t, listed.GetResumable())
 	})
 }
 

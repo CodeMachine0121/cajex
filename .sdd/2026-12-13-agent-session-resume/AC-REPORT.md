@@ -1,13 +1,13 @@
 # AC Report — Agent Session Resume and Delete Project
 
-**Result: PASS — 29 / 29 scenarios pass** (implementation HEAD `f963624`, after fix round 2, 2026-12-13, macOS).
+**Result: PASS — 34 / 34 scenarios pass** (implementation HEAD `34ab1c5`, with US-05, 2026-12-13, macOS).
 
-History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29 pass, whole suite `ok` (389 s); round 2 at `f963624` — 29 / 29 pass, whole suite `ok` (389 s).
+History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29 pass, whole suite `ok` (389 s); round 2 at `f963624` — 29 / 29 pass, whole suite `ok` (389 s); US-05 added at `34ab1c5` — 34 / 34 pass, whole suite `ok` (406 s).
 
 - Suite: `test/acceptance/session_resume_test.go` (build tag `acceptance`), one subtest per Gherkin scenario of
-  `PRD.md` US-01 … US-04, written from the spec only (black-box).
+  `PRD.md` US-01 … US-05, written from the spec only (black-box).
 - Commands: `go test -tags acceptance -run TestSessionResume -v ./test/acceptance/` (26 s) and the whole suite
-  `go test -tags acceptance ./test/acceptance/...` → `ok` (389 s at `f963624`), so no other acceptance test regressed.
+  `go test -tags acceptance ./test/acceptance/...` → `ok` (406 s at `34ab1c5`), so no other acceptance test regressed.
 - Entry points driven: Connect-RPC (`AgentService.ResumeProject`, `ListAgents`, `GetAgent`, `StopAgent`,
   `FreezeProjects`, `ProjectService.UnregisterProject`, orchestrator and shell services), CLI (`cajex project resume`,
   `cajex project remove`), Terminal UI (`tui.New` with a terminal emulator: resume offer, switcher `ctrl+r` / `ctrl+d`).
@@ -48,6 +48,11 @@ History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29
 | US04 | An open Project with no active agent is closed and deleted | PASS |
 | US04 | Resumable agents are forgotten with their Project | PASS |
 | US04 | Cancelling changes nothing | PASS |
+| US05 | An OpenCode agent continues its conversation | PASS |
+| US05 | An Antigravity agent whose conversation was found continues it | PASS |
+| US05 | An Antigravity agent whose conversation was not found cannot be resumed | PASS |
+| US05 | Two Antigravity agents whose conversations cannot be told apart cannot be resumed | PASS |
+| US05 | A Codex agent cannot be resumed | PASS |
 
 ## Test changes outside the new suite (spec changes, not code bugs)
 
@@ -60,6 +65,12 @@ History: round 0 at `c5b6d58` — 29 / 29 pass; round 1 at `acbef56` — 29 / 29
 - Round 2 (review Nit R2-1): the Claude Code proxy now strips `-c` from an agent's options, so stand-ins that ran a
   script as `sh -c <script>` (`shRequest` in `agent_test.go`, two sites in `orchestrator_test.go`) now write the script
   to a file under the suite's script folder (`ScriptDir`, made by `TestMain`) and run `sh <file>`.
+
+- US-05: the rig puts stand-ins for `opencode`, `agy` and `codex` on the Daemon's PATH and gives each Daemon its own
+  HOME. The test acts as Antigravity's store: it writes `<HOME>/.gemini/antigravity-cli/conversation_summaries.db`
+  (`conversation_id`, `workspace_uris` as a JSON array of `file://` URIs) after the agent starts. Whether Cajex found a
+  conversation cannot be seen before a restart, so these scenarios wait 5 s (Cajex looks every 2 s) before stopping the
+  Daemon.
 
 ## Notes
 
