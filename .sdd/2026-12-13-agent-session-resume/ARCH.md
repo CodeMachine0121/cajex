@@ -43,7 +43,7 @@ exit recording and queue accounting exactly like a started one.
 | `tui/client`, `tui/window`, `tui/agents`, `tui/` frame | `ResumeProject`, `UnregisterProject` on the Daemon Proxy; `window.AgentDto.Resumable`, `ExitReason`; tile/card words; resume offer on opening a Project; Project Switcher `ctrl+r` (resume) and `ctrl+d` (delete, typed-name confirmation) | US-01 #4, US-02, US-04 |
 | `docs/`, `.sdd/UL-MAP.md`, `.sdd/REVIEW.md` | progress entry, help text, `cajex project resume` in the CLI docs | — |
 
-**Deliberately not touched:** Codex and Junie proxies; the Caller Guard and `subtreeProcedures` (a new RPC is Developer-only by default — keep
+**Deliberately not touched:** Codex and Junie proxies (amended: both changed later for resume); the Caller Guard and `subtreeProcedures` (a new RPC is Developer-only by default — keep
 it out of `subtreeProcedures`); `AgentTokenKeyDomain` (a resumed agent simply gets a newly issued token); Scrollback
 (no persistence); worktree GC (it forgets only worktrees whose folder is gone).
 
@@ -194,7 +194,8 @@ own UUID; its store `<home>/.gemini/antigravity-cli/conversation_summaries.db`, 
 
 1. **Another Resumable program** (Codex, Junie): flip `Resumable` (and `DiscoversSession` when it chooses its own id)
    in the capability table and implement `Prepare`/`FindSession` in that proxy; the domain rule and the discovery loop
-   do not change.
+   do not change. (Superseded: discovery and `FindSession` were removed by `.sdd/2026-12-13-hook-reported-sessions/`;
+   Codex and Junie took that feature's §5 seam, a session hook in the proxy.)
 2. **Auto-resume:** a setting that calls `ResumeProject` when a Project opens — `ProjectOpened` is already the seam.
 3. **Resume a Developer-stopped agent:** widen `IsResumable` only. **Per-agent resume:** a filter on the same loop.
 

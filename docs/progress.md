@@ -186,10 +186,10 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   outside the lock; oversized files split by responsibility.
 - Hook-reported Program Sessions (`.sdd/2026-12-13-hook-reported-sessions/`): each agent's program reports its
   current conversation from inside the agent (Claude Code and Codex `SessionStart`, Antigravity `SessionStart` and
-  turn-start `PreInvocation`, an OpenCode plugin) through `cajex agent report-session --hook <program>` with the
+  turn-start `PreInvocation`, an OpenCode plugin, and since then Junie `SessionStart`) through `cajex agent report-session --hook <program>` with the
   agent's own token; the newest report wins, only from the agent's own program process. Fixes resuming a Claude Code
   agent into its conversation from before `/clear`; Antigravity's conversation-list discovery is gone (agents sharing
-  a folder are resumable); Codex is Resumable (`codex resume … <id>`).
+  a folder are resumable); Codex is Resumable (`codex resume … <id>`), then Junie (`--session-id=<id> --resume`).
 
 ## Open follow-ups
 

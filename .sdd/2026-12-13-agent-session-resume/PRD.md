@@ -19,7 +19,7 @@
   - Agents that were waiting in the Spawn Queue wait again and start once their Project is open.
   - The Developer deletes a Project from the Terminal UI with a typed-name confirmation; nothing of its agents is left.
 - **Out of Scope:** automatic resume on Daemon start; keeping Scrollback across a restart; resuming agents of Codex
-  and Junie; resuming an agent the Developer stopped or one that ended on its own; deleting a
+  and Junie (amended: both resumable since, see §3 Background); resuming an agent the Developer stopped or one that ended on its own; deleting a
   Project's folder or worktrees.
 
 ---

@@ -84,6 +84,9 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if err := p.files.WriteFile(filepath.Join(mcpFolder, mcpFileName), content); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, err
 	}
+	// Junie runs the hook with "/bin/sh -c" under its own launcher, a bash process: the command must stay one simple
+	// command, which sh replaces itself with, or a shell running as bash would stand nearer than the launcher and the
+	// Daemon would refuse the report as not coming from the agent's program.
 	config, _ := json.Marshal(configFile{Hooks: map[string][]hookGroup{"SessionStart": {{
 		When: hookCondition{Scope: topLevelScope},
 		Hooks: []hookCommand{{

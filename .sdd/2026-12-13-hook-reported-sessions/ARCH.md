@@ -25,7 +25,7 @@ protocol parser. Antigravity's session discovery (snapshot, `FindSession`, polli
 | `internal/agent/domain.go` | `ProgramSessionIDVo` check (§3.1); `AgentDomain.ReportProgramSession(id string, seq int64) (changed bool, err error)`; `FixProgramSession` stays for the launch-fixed id; **remove** `NeedsSessionDiscovery` | US-01, US-04 |
 | `internal/agent/usecase.go` | `runningAgent.lastReportSeq int64` (guarded by `u.mutex`, zero at each launch); **remove** `discoverSession`, its goroutine, `cancelDiscovery`, the final `FindSession`, `sessionDiscoveryInterval/Timeout` and their options | US-02 removal |
 | `internal/agent/repository.go`, `dto.go`, mocks | **remove** `IAgentLaunchPreparer.FindSession`, `SessionFindingVo`, `SessionDiscoveryStatus` | US-02 removal |
-| `internal/agentprogram/domain.go` | **remove** `DiscoversSession`; `Resumable: true` for Codex; Junie stays false; comments on `Resumable` say "reports its session" | US-03 |
+| `internal/agentprogram/domain.go` | **remove** `DiscoversSession`; `Resumable: true` for Codex; Junie stays false (amended: Junie true since the Junie session resume change, §5); comments on `Resumable` say "reports its session" | US-03 |
 | `internal/orchestrator/launch.go`, `dto.go`, `repository.go` | **remove** `AgentLaunchPreparer.FindSession`, `IAgentProgramProxy.FindSession`, `ProgramSessionFindingVo/Status` | US-02 removal |
 | `internal/infrastructure/agentprogram/launch/cajex_program.go` | `CajexProgram.SessionHookCommand(protocol)` → `'<cajex>' agent report-session --hook <protocol>` (same quoting as `HookCommand`) | all |
 | `.../claudecode` | settings file gains `"SessionStart": [{hooks:[{type:command, command: SessionHookCommand("claude-code")}]}]` (no matcher: every source); `--session-id` at launch and `--resume <id>` unchanged; remove `FindSession` | US-01, US-05 |
@@ -37,8 +37,8 @@ protocol parser. Antigravity's session discovery (snapshot, `FindSession`, polli
 | `docs/`, `.sdd/UL-MAP.md`, `.sdd/REVIEW.md` | Program Session / Resumable rows rewritten; new term Session Report; CLI doc line; progress entry | — |
 
 **Deliberately not touched:** `ResumeProject` and its order/queue rules; the Caller Guard lists (OrchestratorService
-is already an agent service, so the new RPC is allowed to token callers and nothing else is widened); Junie's proxy;
-the TUI (it reads `resumable` as before).
+is already an agent service, so the new RPC is allowed to token callers and nothing else is widened); Junie's proxy
+(amended: changed later, §5); the TUI (it reads `resumable` as before).
 
 ## 3. Components
 
@@ -139,7 +139,9 @@ Taken for Junie (branch `feat/junie-session-resume`): the junie proxy writes an 
 `--config-location=<file>`, and resumes with `--session-id=<id> --resume` (no `--prompt`); session choices in the
 Developer's options (`--session-id`, `--resume`, `--fork-session`) give way. Checked on Junie 26.12.1: the hook gets
 `{"hook_event_name":"SessionStart","session_id":"session-…","source":"startup|resume|clear",…}` on stdin and runs
-under `/bin/sh -c`, so the origin rule (§3.7) holds although Junie's launcher stays a `bash` parent.
+under `/bin/sh -c`. Junie's launcher stays a `bash` parent of the Junie binary, and on macOS a `/bin/sh` that does not
+`exec` runs as `/bin/bash`, so the origin rule (§3.7) holds only because the hook is a single simple command, which
+`/bin/sh -c` replaces itself with. `SessionHookCommand` must stay one simple command (the junie proxy test pins it).
 
 1. **Junie** (or another program): add a hook in its proxy that runs `SessionHookCommand("<protocol>")`, a row in
    §3.3, `Resumable: true`, and its resume form. Nothing else changes.
@@ -150,10 +152,12 @@ under `/bin/sh -c`, so the origin rule (§3.7) holds although Junie's launcher s
 - `ReportProgramSession` sits in `OrchestratorService` (an agent service): token required, the agent id comes only
   from the token claims; a missing/invalid token → unauthenticated (as `ReadInbox`).
 - The id check (§3.1) keeps a reported value from being an option on resume (`--resume <id>`, `--conversation <id>`,
-  `--session <id>`, `codex resume … <id>`); it is still passed as its own argv element.
+  `--session <id>`, `codex resume … <id>`, Junie's `--session-id=<id> --resume`); it is still passed as its own argv
+  element.
 - A report only for a live agent; seq guards stale reports; same id → no write (no write amplification per turn).
 - Hooks are written only where Cajex writes today: Claude Code's per-agent `--settings` file, Codex `-c` overrides for
-  the run, the `cajex` entry of Antigravity's global hooks file (already Cajex's), OpenCode's per-agent config.
+  the run, the `cajex` entry of Antigravity's global hooks file (already Cajex's), OpenCode's per-agent config, Junie's
+  per-agent `junie-config.json` (read through `--config-location`).
 
 ## 7. Traceability
 
