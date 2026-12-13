@@ -133,6 +133,12 @@ func (m *MockAgentLaunchPreparer) Prepare(ctx context.Context, dto LaunchDto) (L
 	return additions, args.Error(1)
 }
 
+func (m *MockAgentLaunchPreparer) FindSession(ctx context.Context, dto LaunchDto) (SessionFindingVo, error) {
+	args := m.Called(ctx, dto)
+	finding, _ := args.Get(0).(SessionFindingVo)
+	return finding, args.Error(1)
+}
+
 func (m *MockAgentLaunchPreparer) Release(ctx context.Context, dto LaunchDto) error {
 	return m.Called(ctx, dto).Error(0)
 }

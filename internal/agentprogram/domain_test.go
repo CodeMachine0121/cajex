@@ -31,8 +31,14 @@ func TestNewAgentProgramKind(t *testing.T) {
 }
 
 func TestAgentProgramCapabilities_Resumable(t *testing.T) {
-	assert.True(t, AgentProgramClaudeCode.Capabilities().Resumable)
-	for _, kind := range []AgentProgramKind{AgentProgramCodex, AgentProgramOpenCode, AgentProgramJunie, AgentProgramAntigravity} {
+	for _, kind := range []AgentProgramKind{AgentProgramClaudeCode, AgentProgramOpenCode, AgentProgramAntigravity} {
+		assert.True(t, kind.Capabilities().Resumable, "%s should be resumable", kind)
+	}
+	for _, kind := range []AgentProgramKind{AgentProgramCodex, AgentProgramJunie} {
 		assert.False(t, kind.Capabilities().Resumable, "%s should not be resumable", kind)
+	}
+	assert.True(t, AgentProgramAntigravity.Capabilities().DiscoversSession)
+	for _, kind := range []AgentProgramKind{AgentProgramClaudeCode, AgentProgramCodex, AgentProgramOpenCode, AgentProgramJunie} {
+		assert.False(t, kind.Capabilities().DiscoversSession, "%s should not discover its session", kind)
 	}
 }

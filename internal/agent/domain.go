@@ -222,6 +222,11 @@ func (a *AgentDomain) IsResumable() bool {
 		a.programSessionID != ""
 }
 
+// NeedsSessionDiscovery reports whether the agent's program chooses its own conversation id and none has been fixed yet.
+func (a *AgentDomain) NeedsSessionDiscovery() bool {
+	return !a.unsupportedProgram && a.program.Capabilities().DiscoversSession && a.programSessionID == ""
+}
+
 // NotResumableReason explains why an interrupted agent cannot be resumed; empty when it is resumable.
 func (a *AgentDomain) NotResumableReason() string {
 	if a.IsResumable() {

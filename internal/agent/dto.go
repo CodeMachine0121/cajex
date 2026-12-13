@@ -141,3 +141,18 @@ type LaunchAdditionsDto struct {
 	// ProgramSessionID is the conversation identifier fixed or continued by a Resumable proxy; empty for others.
 	ProgramSessionID string
 }
+
+// SessionDiscoveryStatus is what a session-discovering Agent Program reports when asked for an agent's session.
+type SessionDiscoveryStatus string
+
+const (
+	SessionDiscoveryNotYet    SessionDiscoveryStatus = "not_yet"
+	SessionDiscoveryFound     SessionDiscoveryStatus = "found"
+	SessionDiscoveryAmbiguous SessionDiscoveryStatus = "ambiguous"
+)
+
+// SessionFindingVo is the answer of IAgentLaunchPreparer.FindSession.
+type SessionFindingVo struct {
+	Status    SessionDiscoveryStatus
+	SessionID string
+}

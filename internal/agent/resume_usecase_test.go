@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
@@ -400,4 +401,157 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 			assert.Empty(t, fixture.updates)
 		})
 	}
+}
+
+func TestAgentUseCase_SessionDiscovery(t *testing.T) {
+	antigravityLaunch := agentprogram.ProgramLaunchVo{
+		Kind: agentprogram.AgentProgramAntigravity, Executable: "/bin/agy", PermissionLevel: agentprogram.PermissionLevelAuto,
+	}
+
+	t.Run("Success: polls FindSession until found and persists ProgramSessionID", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.sessionDiscoveryInterval = 10 * time.Millisecond
+		fixture.useCase.sessionDiscoveryTimeout = time.Second
+		fixture.expectCreate()
+		fixture.preparer.ExpectedCalls = nil
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
+		fixture.preparer.On("FindSession", mock.Anything, mock.Anything).Return(SessionFindingVo{Status: SessionDiscoveryNotYet}, nil).Once()
+		fixture.preparer.On("FindSession", mock.Anything, mock.Anything).Return(SessionFindingVo{Status: SessionDiscoveryFound, SessionID: "conv-ag-1"}, nil).Once()
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+		process := newScriptedProcess(143)
+		process.endsOn(ProcessSignalTerminate)
+		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "ag", WorkingDirectory: "/work/shop", Launch: &antigravityLaunch,
+		})
+		require.NoError(t, err)
+
+		discovered := fixture.updateOf(t, started.ID, "running")
+		assert.Equal(t, "conv-ag-1", discovered.ProgramSessionID)
+
+		fixture.repository.On("FindByID", mock.Anything, started.ID).Return(&discovered, nil).Maybe()
+		fixture.useCase.StopAll(context.Background())
+
+		exited := fixture.updateOf(t, started.ID, "exited")
+		assert.Equal(t, "daemon_stopped", exited.ExitReason)
+		assert.Equal(t, "conv-ag-1", exited.ProgramSessionID)
+		assert.True(t, exited.ToDomain().IsResumable())
+	})
+
+	t.Run("Success: stops polling on ambiguous and leaves agent not resumable", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.sessionDiscoveryInterval = 10 * time.Millisecond
+		fixture.useCase.sessionDiscoveryTimeout = time.Second
+		fixture.expectCreate()
+		fixture.preparer.ExpectedCalls = nil
+		called := make(chan struct{}, 2)
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
+		fixture.preparer.On("FindSession", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
+			select {
+			case called <- struct{}{}:
+			default:
+			}
+		}).Return(SessionFindingVo{Status: SessionDiscoveryAmbiguous}, nil).Once()
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+		process := newScriptedProcess(143)
+		process.endsOn(ProcessSignalTerminate)
+		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "ag", WorkingDirectory: "/work/shop", Launch: &antigravityLaunch,
+		})
+		require.NoError(t, err)
+		<-called
+		time.Sleep(30 * time.Millisecond)
+
+		fixture.repository.On("FindByID", mock.Anything, started.ID).Return(&Agent{ID: started.ID, ProjectID: "p1", Program: "antigravity", Status: "exited", ExitReason: "daemon_stopped"}, nil).Maybe()
+		fixture.useCase.StopAll(context.Background())
+
+		exited := fixture.updateOf(t, started.ID, "exited")
+		assert.Empty(t, exited.ProgramSessionID)
+		assert.False(t, exited.ToDomain().IsResumable())
+		fixture.preparer.AssertNumberOfCalls(t, "FindSession", 1)
+	})
+
+	t.Run("Success: stops polling on timeout and leaves agent not resumable", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.sessionDiscoveryInterval = 15 * time.Millisecond
+		fixture.useCase.sessionDiscoveryTimeout = 40 * time.Millisecond
+		fixture.expectCreate()
+		fixture.preparer.ExpectedCalls = nil
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
+		fixture.preparer.On("FindSession", mock.Anything, mock.Anything).Return(SessionFindingVo{Status: SessionDiscoveryNotYet}, nil).Maybe()
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+		process := newScriptedProcess(143)
+		process.endsOn(ProcessSignalTerminate)
+		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "ag", WorkingDirectory: "/work/shop", Launch: &antigravityLaunch,
+		})
+		require.NoError(t, err)
+		time.Sleep(70 * time.Millisecond)
+
+		fixture.repository.On("FindByID", mock.Anything, started.ID).Return(&Agent{ID: started.ID, ProjectID: "p1", Program: "antigravity", Status: "exited", ExitReason: "daemon_stopped"}, nil).Maybe()
+		fixture.useCase.StopAll(context.Background())
+
+		exited := fixture.updateOf(t, started.ID, "exited")
+		assert.Empty(t, exited.ProgramSessionID)
+		assert.False(t, exited.ToDomain().IsResumable())
+	})
+
+	t.Run("Success: final check before exit captures a conversation recorded before the first poll tick", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.sessionDiscoveryInterval = time.Hour
+		fixture.useCase.sessionDiscoveryTimeout = time.Hour
+		fixture.expectCreate()
+		fixture.preparer.ExpectedCalls = nil
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil)
+		fixture.preparer.On("FindSession", mock.Anything, mock.Anything).Return(SessionFindingVo{Status: SessionDiscoveryFound, SessionID: "conv-fast"}, nil).Once()
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+		process := newScriptedProcess(143)
+		process.endsOn(ProcessSignalTerminate)
+		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "ag", WorkingDirectory: "/work/shop", Launch: &antigravityLaunch,
+		})
+		require.NoError(t, err)
+		fixture.repository.On("FindByID", mock.Anything, started.ID).Return(&Agent{ID: started.ID, ProjectID: "p1", Program: "antigravity", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "conv-fast"}, nil).Maybe()
+
+		fixture.useCase.StopAll(context.Background())
+
+		exited := fixture.updateOf(t, started.ID, "exited")
+		assert.Equal(t, "conv-fast", exited.ProgramSessionID)
+		assert.True(t, exited.ToDomain().IsResumable())
+	})
+
+	t.Run("Success: resumed Antigravity agent already has a session and never polls FindSession", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.sessionDiscoveryInterval = 10 * time.Millisecond
+		record := resumableRecord("ag-1", "ag", "daemon_stopped", 0, time.Now())
+		record.Program = "antigravity"
+		record.Command = "/bin/agy"
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{record}, nil)
+		process := newScriptedProcess(0)
+		defer process.end()
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 1)
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[0].Outcome)
+		time.Sleep(30 * time.Millisecond)
+		fixture.preparer.AssertNotCalled(t, "FindSession", mock.Anything, mock.Anything)
+	})
 }

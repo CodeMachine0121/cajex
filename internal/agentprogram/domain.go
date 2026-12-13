@@ -64,8 +64,10 @@ type AgentProgramCapabilitiesVo struct {
 	TurnReminder bool
 	// AsksFolderTrust is true for a program that asks whether to trust a folder it has not seen.
 	AsksFolderTrust bool
-	// Resumable is true for a program whose conversation Cajex can fix at start and resume later.
+	// Resumable is true for a program whose conversation Cajex can fix at start or discover shortly after, and resume later.
 	Resumable bool
+	// DiscoversSession is true for a Resumable program that chooses its own conversation id, so Cajex discovers it after launch.
+	DiscoversSession bool
 }
 
 // capabilities is the capability table: the one place program facts live.
@@ -81,7 +83,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramOpenCode: {
 		DisplayName: "OpenCode", UsualNames: []string{"opencode", "opencode-cli"},
 		OfferedLevels: []PermissionLevel{PermissionLevelAskEveryTime, PermissionLevelApproveEdits, PermissionLevelApproveEverything},
-		TurnReminder:  false, AsksFolderTrust: false,
+		TurnReminder:  false, AsksFolderTrust: false, Resumable: true,
 	},
 	AgentProgramJunie: {
 		DisplayName: "Junie", UsualNames: []string{"junie"},
@@ -90,7 +92,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	},
 	AgentProgramAntigravity: {
 		DisplayName: "Antigravity", UsualNames: []string{"agy"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true,
+		TurnReminder: true, AsksFolderTrust: true, Resumable: true, DiscoversSession: true,
 	},
 }
 

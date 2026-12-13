@@ -130,3 +130,35 @@ func TestAgentLaunchPreparer_Release(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentLaunchPreparer_FindSession(t *testing.T) {
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	settings := LaunchSettingsVo{ProgramPath: "/opt/cajex", HomeDirectory: "/home/.cajex", AgentFilesDirectory: "/home/.cajex/agents"}
+
+	t.Run("Success: forwards FindSession to the program proxy", func(t *testing.T) {
+		proxy := new(MockAgentProgramProxy)
+		proxy.On("FindSession", mock.Anything, ProgramLaunchDto{
+			AgentID: "a1", WorkingDirectory: "/work/shop", Environment: map[string]string{"HOME": "/home/dev"},
+		}).Return(ProgramSessionFindingVo{Status: ProgramSessionFound, SessionID: "conv-123"}, nil).Once()
+		preparer := NewAgentLaunchPreparer(newTestKey(t), new(MockPrivateFileProxy), map[agentprogram.AgentProgramKind]IAgentProgramProxy{
+			agentprogram.AgentProgramAntigravity: proxy,
+		}, settings, func() time.Time { return now })
+
+		finding, err := preparer.FindSession(context.Background(), agent.LaunchDto{
+			AgentID: "a1", Program: agentprogram.AgentProgramAntigravity, WorkingDirectory: "/work/shop", Environment: map[string]string{"HOME": "/home/dev"},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, agent.SessionFindingVo{Status: agent.SessionDiscoveryFound, SessionID: "conv-123"}, finding)
+		proxy.AssertExpectations(t)
+	})
+
+	t.Run("Success: unknown program returns not_yet", func(t *testing.T) {
+		preparer := NewAgentLaunchPreparer(newTestKey(t), new(MockPrivateFileProxy), map[agentprogram.AgentProgramKind]IAgentProgramProxy{}, settings, func() time.Time { return now })
+
+		finding, err := preparer.FindSession(context.Background(), agent.LaunchDto{AgentID: "a1", Program: "bash"})
+
+		require.NoError(t, err)
+		assert.Equal(t, agent.SessionFindingVo{Status: agent.SessionDiscoveryNotYet}, finding)
+	})
+}

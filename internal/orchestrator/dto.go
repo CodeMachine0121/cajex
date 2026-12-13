@@ -121,6 +121,21 @@ type ProgramLaunchAdditionsDto struct {
 	ProgramSessionID string
 }
 
+// ProgramSessionFindingStatus is what an Agent Program proxy reports when asked for an agent's discovered session.
+type ProgramSessionFindingStatus string
+
+const (
+	ProgramSessionNotYet    ProgramSessionFindingStatus = "not_yet"
+	ProgramSessionFound     ProgramSessionFindingStatus = "found"
+	ProgramSessionAmbiguous ProgramSessionFindingStatus = "ambiguous"
+)
+
+// ProgramSessionFindingVo is the answer of IAgentProgramProxy.FindSession.
+type ProgramSessionFindingVo struct {
+	Status    ProgramSessionFindingStatus
+	SessionID string
+}
+
 // GuardrailLimitsVo are the two limits the orchestrator enforces; 0 means no limit.
 type GuardrailLimitsVo struct {
 	MaxSpawnDepth        int
