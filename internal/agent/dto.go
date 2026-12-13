@@ -141,3 +141,10 @@ type LaunchAdditionsDto struct {
 	// ProgramSessionID is the conversation identifier fixed or continued by a Resumable proxy; empty for others.
 	ProgramSessionID string
 }
+
+// ProgramSessionReportDto is a Session Report naming the conversation a live agent is having now.
+type ProgramSessionReportDto struct {
+	AgentID          string
+	ProgramSessionID string
+	Seq              int64
+}

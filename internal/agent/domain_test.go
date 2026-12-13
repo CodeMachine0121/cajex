@@ -393,3 +393,135 @@ func TestAgentDomain_Resumable(t *testing.T) {
 		assert.Negative(t, legacyWithoutQueuedAt.CompareQueueOrder(newerSpawnedFirst))
 	})
 }
+
+func TestNewProgramSessionIDVo(t *testing.T) {
+	tests := []struct {
+		name          string
+		raw           string
+		expectedError error
+	}{
+		{name: "Success: UUID", raw: "0f8fad5b-d9cb-469f-a165-70867728950e"},
+		{name: "Success: OpenCode session id", raw: "ses_01JABCDEFGHJKMNPQRSTVWXYZ0"},
+		{name: "Success: single letter", raw: "a"},
+		{name: "Success: single digit", raw: "0"},
+		{name: "Success: punctuation allowed after first character", raw: "A1.b_2:c-3"},
+		{name: "Success: maximum length 128", raw: "a" + strings.Repeat("b", 127)},
+		{name: "Fail: empty", raw: "", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: too long 129", raw: "a" + strings.Repeat("b", 128), expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: option-like leading dash", raw: "--dangerously-skip-permissions", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: leading dot", raw: ".hidden", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: leading underscore", raw: "_internal", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: leading colon", raw: ":colon", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: space inside", raw: "abc def", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: newline inside", raw: "abc\ndef", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: shell metacharacter", raw: "abc;rm", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: slash inside", raw: "abc/def", expectedError: ErrProgramSessionInvalid},
+		{name: "Fail: non-ASCII character", raw: "abcé", expectedError: ErrProgramSessionInvalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vo, err := NewProgramSessionIDVo(tt.raw)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				assert.EqualError(t, err, "program session id is not valid")
+				assert.Empty(t, vo.String())
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.raw, vo.String())
+		})
+	}
+}
+
+func TestAgentDomain_ReportProgramSession(t *testing.T) {
+	sessionA, err := NewProgramSessionIDVo("session-A")
+	require.NoError(t, err)
+	sessionB, err := NewProgramSessionIDVo("session-B")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name            string
+		record          Agent
+		reported        ProgramSessionIDVo
+		seq             int64
+		lastSeq         int64
+		expectedChanged bool
+		expectedSession string
+	}{
+		{
+			name:            "Success: newer seq replaces initial session",
+			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-A"},
+			reported:        sessionB,
+			seq:             10,
+			lastSeq:         0,
+			expectedChanged: true,
+			expectedSession: "session-B",
+		},
+		{
+			name:            "Success: newer seq sets session when none was fixed",
+			record:          Agent{ID: "a1", Program: "antigravity"},
+			reported:        sessionB,
+			seq:             7,
+			lastSeq:         0,
+			expectedChanged: true,
+			expectedSession: "session-B",
+		},
+		{
+			name:            "Success: older seq is ignored and keeps current session",
+			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-B"},
+			reported:        sessionA,
+			seq:             5,
+			lastSeq:         7,
+			expectedChanged: false,
+			expectedSession: "session-B",
+		},
+		{
+			name:            "Success: equal seq is ignored",
+			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-B"},
+			reported:        sessionA,
+			seq:             7,
+			lastSeq:         7,
+			expectedChanged: false,
+			expectedSession: "session-B",
+		},
+		{
+			name:            "Success: same session with newer seq changes nothing",
+			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-B"},
+			reported:        sessionB,
+			seq:             12,
+			lastSeq:         7,
+			expectedChanged: false,
+			expectedSession: "session-B",
+		},
+		{
+			name:            "Success: non-resumable program ignores report",
+			record:          Agent{ID: "a1", Program: "junie"},
+			reported:        sessionB,
+			seq:             10,
+			lastSeq:         0,
+			expectedChanged: false,
+			expectedSession: "",
+		},
+		{
+			name:            "Success: unsupported program ignores report",
+			record:          Agent{ID: "a1", Command: "/bin/bash"},
+			reported:        sessionB,
+			seq:             10,
+			lastSeq:         0,
+			expectedChanged: false,
+			expectedSession: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain := tt.record.ToDomain()
+
+			changed := domain.ReportProgramSession(tt.reported, tt.seq, tt.lastSeq)
+
+			assert.Equal(t, tt.expectedChanged, changed)
+			assert.Equal(t, tt.expectedSession, domain.ToEntity().ProgramSessionID)
+			assert.Equal(t, tt.expectedSession, domain.LaunchRequest().ProgramSessionID)
+		})
+	}
+}

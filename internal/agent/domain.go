@@ -31,6 +31,7 @@ var (
 	ErrProjectFrozen           = domainerror.New(domainerror.FailedPrecondition, "project is frozen")
 	ErrFreezeTargetRequired    = domainerror.New(domainerror.InvalidArgument, "name a project or all projects")
 	ErrAgentNotResumable       = domainerror.New(domainerror.FailedPrecondition, "agent cannot be resumed")
+	ErrProgramSessionInvalid   = domainerror.New(domainerror.InvalidArgument, "program session id is not valid")
 )
 
 const (
@@ -44,8 +45,9 @@ const (
 
 	minimumTerminalSide = 1
 	maximumTerminalSide = 1000
-	watcherBufferChunks = 256
-	agentIdentityBytes  = 6
+	watcherBufferChunks           = 256
+	agentIdentityBytes            = 6
+	maximumProgramSessionIDLength = 128
 )
 
 // AgentStatus is the life stage of an agent: queued (waiting for a place), starting, running (or frozen), then exited (final).
@@ -85,6 +87,33 @@ func NewTerminalSizeVo(columns, rows uint32) (TerminalSizeVo, error) {
 		return TerminalSizeVo{}, ErrInvalidTerminalSize
 	}
 	return TerminalSizeVo{Columns: columns, Rows: rows}, nil
+}
+
+// ProgramSessionIDVo is a conversation id a program reported: 1–128 ASCII chars, [A-Za-z0-9] first, then [A-Za-z0-9._:-].
+type ProgramSessionIDVo struct {
+	value string
+}
+
+// NewProgramSessionIDVo validates a reported Program Session id; anything that could look like a flag or is empty/too
+// long is refused with ErrProgramSessionInvalid.
+func NewProgramSessionIDVo(raw string) (ProgramSessionIDVo, error) {
+	if len(raw) == 0 || len(raw) > maximumProgramSessionIDLength {
+		return ProgramSessionIDVo{}, ErrProgramSessionInvalid
+	}
+	for index := range len(raw) {
+		ch := raw[index]
+		alnum := ('A' <= ch && ch <= 'Z') || ('a' <= ch && ch <= 'z') || ('0' <= ch && ch <= '9')
+		extra := index > 0 && (ch == '.' || ch == '_' || ch == ':' || ch == '-')
+		if !alnum && !extra {
+			return ProgramSessionIDVo{}, ErrProgramSessionInvalid
+		}
+	}
+	return ProgramSessionIDVo{value: raw}, nil
+}
+
+// String is the validated conversation id.
+func (v ProgramSessionIDVo) String() string {
+	return v.value
 }
 
 // AgentDomain is one agent and the rules of its life.
@@ -271,6 +300,17 @@ func (a *AgentDomain) FixProgramSession(id string) {
 	if a.programSessionID == "" && id != "" {
 		a.programSessionID = id
 	}
+}
+
+// ReportProgramSession takes a reported session when seq is newer than lastSeq (kept by the caller for the live
+// agent). It returns changed=true only when the id differs from the current one; an older or equal seq is ignored
+// (changed=false). Unsupported and non-Resumable programs ignore the report.
+func (a *AgentDomain) ReportProgramSession(id ProgramSessionIDVo, seq, lastSeq int64) (changed bool) {
+	if a.unsupportedProgram || !a.program.Capabilities().Resumable || seq <= lastSeq || a.programSessionID == id.value {
+		return false
+	}
+	a.programSessionID = id.value
+	return true
 }
 
 // Resume turns a resumable agent back into a starting one: clears exit code, exit reason and exit time.

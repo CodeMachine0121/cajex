@@ -34,6 +34,8 @@ type runningAgent struct {
 	// programState moves running → stop requested (or daemon stop requested), or running → ended; a program that ended
 	// on its own is never counted as stopped, and a stop that reached a running program always keeps its kind.
 	programState atomic.Int32
+	// lastReportSeq is the highest Session Report sequence taken during this launch (guarded by AgentUseCase.mutex).
+	lastReportSeq int64
 	// done is closed once the exit has been recorded.
 	done chan struct{}
 }
