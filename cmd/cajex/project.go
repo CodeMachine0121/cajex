@@ -8,9 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"connectrpc.com/connect"
 
+	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	projectv1 "github.com/CodeMachine0121/cajex/gen/cajex/project/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/project/v1/projectv1connect"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
@@ -25,11 +28,12 @@ actions:
   repos <project>                list the project's repositories (place, folder)
   open <project>                 open a project (identifier or name)
   close <project>                close a project (its agents keep running)
+  resume <project>               resume every resumable agent of an open project
   remove <project>               unregister a project (closes it if open; refuses while agents are active)
 `
 
 // projectActionArguments is how many positional arguments each action takes.
-var projectActionArguments = map[string]int{"add": 1, "list": 0, "repos": 1, "open": 1, "close": 1, "remove": 1}
+var projectActionArguments = map[string]int{"add": 1, "list": 0, "repos": 1, "open": 1, "close": 1, "resume": 1, "remove": 1}
 
 // runProject runs one `cajex project` action against the daemon and returns the exit code.
 func runProject(args []string, stdout, stderr io.Writer) int {
@@ -63,6 +67,10 @@ func runProject(args []string, stdout, stderr io.Writer) int {
 	}
 	nameGiven := false
 	flags.Visit(func(f *flag.Flag) { nameGiven = nameGiven || f.Name == "name" })
+	if action == "resume" && len(positional) != wanted {
+		_, _ = fmt.Fprintf(stderr, "cajex project resume: exactly one project is required\n\n%s", projectUsage)
+		return 2
+	}
 	if len(positional) != wanted || (nameGiven && action != "add") {
 		_, _ = io.WriteString(stderr, projectUsage)
 		return 2
@@ -70,10 +78,12 @@ func runProject(args []string, stdout, stderr io.Writer) int {
 
 	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
 	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
-	client := projectv1connect.NewProjectServiceClient(uds.NewHTTPClient(socketPath), "http://cajex")
+	httpClient := uds.NewHTTPClient(socketPath)
+	projectClient := projectv1connect.NewProjectServiceClient(httpClient, "http://cajex")
+	agentClient := agentv1connect.NewAgentServiceClient(httpClient, "http://cajex")
 	ctx := context.Background()
 
-	output, err := runProjectAction(ctx, client, action, positional, chosenName, nameGiven)
+	output, err := runProjectAction(ctx, projectClient, agentClient, action, positional, chosenName, nameGiven)
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			_, _ = fmt.Fprintf(stderr, "cajex project: cannot reach the cajex daemon at %s\n", socketPath)
@@ -90,7 +100,7 @@ func runProject(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runProjectAction(ctx context.Context, client projectv1connect.ProjectServiceClient, action string, positional []string, chosenName *string, nameGiven bool) (string, error) {
+func runProjectAction(ctx context.Context, client projectv1connect.ProjectServiceClient, agents agentv1connect.AgentServiceClient, action string, positional []string, chosenName *string, nameGiven bool) (string, error) {
 	switch action {
 	case "add":
 		folder, err := filepath.Abs(positional[0])
@@ -143,10 +153,37 @@ func runProjectAction(ctx context.Context, client projectv1connect.ProjectServic
 			return "", err
 		}
 		return fmt.Sprintf("closed %s\n", response.Msg.GetProject().GetName()), nil
+	case "resume":
+		response, err := agents.ResumeProject(ctx, connect.NewRequest(&agentv1.ResumeProjectRequest{Project: positional[0]}))
+		if err != nil {
+			return "", err
+		}
+		return formatResumeProjectOutput(response.Msg.GetAgents()), nil
 	default:
 		if _, err := client.UnregisterProject(ctx, connect.NewRequest(&projectv1.UnregisterProjectRequest{Project: positional[0]})); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("removed %s\n", positional[0]), nil
 	}
+}
+
+func formatResumeProjectOutput(entries []*agentv1.ResumedAgent) string {
+	if len(entries) == 0 {
+		return "no agent to resume\n"
+	}
+	var out strings.Builder
+	for _, entry := range entries {
+		listed := entry.GetAgent()
+		switch entry.GetOutcome() {
+		case agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED:
+			fmt.Fprintf(&out, "%s %s resumed\n", listed.GetAgentId(), listed.GetName())
+		case agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED:
+			fmt.Fprintf(&out, "%s %s queued #%d\n", listed.GetAgentId(), listed.GetName(), listed.GetQueuePosition())
+		case agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE:
+			fmt.Fprintf(&out, "%s %s not resumable: %s\n", listed.GetAgentId(), listed.GetName(), entry.GetReason())
+		case agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED:
+			fmt.Fprintf(&out, "%s %s failed: %s\n", listed.GetAgentId(), listed.GetName(), entry.GetReason())
+		}
+	}
+	return out.String()
 }

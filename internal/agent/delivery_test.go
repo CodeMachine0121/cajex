@@ -38,6 +38,7 @@ func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
 	for _, reference := range []string{"p2", "docs"} {
 		projects.On("Get", mock.Anything, reference).Return(project.ProjectDto{ProjectID: "p2", Name: "docs", IsOpen: true}, nil).Maybe()
 	}
+	projects.On("Get", mock.Anything, "closed").Return(project.ProjectDto{ProjectID: "p3", Name: "closed", IsOpen: false}, nil).Maybe()
 	projects.On("Get", mock.Anything, "ghost").Return(project.ProjectDto{}, project.ErrProjectNotFound).Maybe()
 	preparer := new(MockAgentLaunchPreparer)
 	preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
@@ -375,39 +376,46 @@ func TestToProtoAgent_CarriesTheGuardrailStates(t *testing.T) {
 	}
 }
 
-func TestHandler_ResumeAgent(t *testing.T) {
-	t.Run("Success: resumes a resumable agent and returns its running proto", func(t *testing.T) {
+func TestHandler_ResumeProject(t *testing.T) {
+	t.Run("Success: resumes resumable agents and reports non-resumable ones", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		process := newScriptedProcess(0)
 		defer process.end()
 		updated := make(chan Agent, 2)
-		fixture.repository.On("FindByID", mock.Anything, "a1").Return(&Agent{
-			ID: "a1", ProjectID: "p1", Name: "lead", WorkingDirectory: "/work", Command: "/bin/claude",
-			Program: "claude-code", PermissionLevel: "auto", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1",
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+			{
+				ID: "a1", ProjectID: "p1", Name: "lead", WorkingDirectory: "/work", Command: "/bin/claude",
+				Program: "claude-code", PermissionLevel: "auto", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1",
+			},
+			{
+				ID: "rev", ProjectID: "p1", Name: "rev", WorkingDirectory: "/work",
+				Program: "junie", Status: "exited", ExitReason: "interrupted_by_restart",
+			},
 		}, nil)
 		fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 			updated <- *args.Get(1).(*Agent)
 		}).Return(nil)
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
 
-		resumed, err := fixture.client.ResumeAgent(context.Background(), connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: "a1"}))
+		resumed, err := fixture.client.ResumeProject(context.Background(), connect.NewRequest(&agentv1.ResumeProjectRequest{Project: "shop"}))
 
 		require.NoError(t, err)
-		assert.Equal(t, "a1", resumed.Msg.GetAgent().GetAgentId())
-		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, resumed.Msg.GetAgent().GetStatus())
-		assert.False(t, resumed.Msg.GetAgent().GetResumable())
+		require.Len(t, resumed.Msg.GetAgents(), 2)
+		assert.Equal(t, "a1", resumed.Msg.GetAgents()[0].GetAgent().GetAgentId())
+		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED, resumed.Msg.GetAgents()[0].GetOutcome())
+		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, resumed.Msg.GetAgents()[0].GetAgent().GetStatus())
+		assert.Equal(t, "rev", resumed.Msg.GetAgents()[1].GetAgent().GetAgentId())
+		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, resumed.Msg.GetAgents()[1].GetOutcome())
+		assert.Equal(t, "Junie cannot be resumed", resumed.Msg.GetAgents()[1].GetReason())
 		<-updated
 	})
-	t.Run("Fail: non-resumable agent maps to FailedPrecondition", func(t *testing.T) {
+	t.Run("Fail: closed project maps to FailedPrecondition", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
-		fixture.repository.On("FindByID", mock.Anything, "rev").Return(&Agent{
-			ID: "rev", ProjectID: "p1", Name: "rev", Program: "junie", Status: "exited", ExitReason: "daemon_stopped",
-		}, nil)
 
-		_, err := fixture.client.ResumeAgent(context.Background(), connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: "rev"}))
+		_, err := fixture.client.ResumeProject(context.Background(), connect.NewRequest(&agentv1.ResumeProjectRequest{Project: "closed"}))
 
 		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-		assert.ErrorContains(t, err, "agent rev cannot be resumed")
+		assert.ErrorContains(t, err, "the project is not open")
 	})
 }
 

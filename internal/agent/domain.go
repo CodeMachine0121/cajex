@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -28,10 +29,8 @@ var (
 	ErrWatcherTooSlow          = domainerror.New(domainerror.ResourceExhausted, "watcher fell behind and was disconnected")
 	ErrDaemonStopping          = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
 	ErrProjectFrozen           = domainerror.New(domainerror.FailedPrecondition, "project is frozen")
-	ErrProjectFull             = domainerror.New(domainerror.ResourceExhausted, "project is full")
 	ErrFreezeTargetRequired    = domainerror.New(domainerror.InvalidArgument, "name a project or all projects")
 	ErrAgentNotResumable       = domainerror.New(domainerror.FailedPrecondition, "agent cannot be resumed")
-	ErrAgentFolderGone         = domainerror.New(domainerror.FailedPrecondition, "the agent's folder is gone")
 )
 
 const (
@@ -113,9 +112,6 @@ type AgentDomain struct {
 	permissionLevel    agentprogram.PermissionLevel
 	task               string
 	programSessionID   string
-	// resuming is true only while a resumed agent is being launched, so its program continues its Program Session
-	// without receiving its first task again.
-	resuming bool
 }
 
 // NewAgentDomain validates the request, takes the checked launch (program, options, model, level), fills in the
@@ -163,12 +159,14 @@ func (a *AgentDomain) AssignProject(projectID string) {
 	a.projectID = projectID
 }
 
-// LaunchRequest is what the launch preparer needs to know about this agent.
+// LaunchRequest is what the launch preparer needs to know about this agent. An agent that already fixed a Program
+// Session (so it has launched before and is now resuming, directly or after waiting in the queue) launches with
+// Resume=true so its program continues that conversation without repeating its first task.
 func (a *AgentDomain) LaunchRequest() LaunchDto {
 	return LaunchDto{
 		AgentID: a.id, ProjectID: a.projectID, SpawnDepth: a.spawnDepth, Program: a.program, Model: a.model,
 		PermissionLevel: a.permissionLevel, Task: a.task, Arguments: slices.Clone(a.arguments), WorkingDirectory: a.workingDirectory, Environment: maps.Clone(a.environment),
-		ProgramSessionID: a.programSessionID, Resume: a.resuming,
+		ProgramSessionID: a.programSessionID, Resume: a.programSessionID != "",
 	}
 }
 
@@ -208,14 +206,45 @@ func (a *AgentDomain) IsActive() bool {
 		a.status == AgentStatusRunning || a.status == AgentStatusFrozen
 }
 
+// IsInterrupted reports whether the agent exited because of a restart or Daemon stop.
+func (a *AgentDomain) IsInterrupted() bool {
+	return a.status == AgentStatusExited &&
+		(a.exitReason == ExitReasonInterruptedByRestart || a.exitReason == ExitReasonDaemonStopped)
+}
+
 // IsResumable reports whether the Developer may resume this agent: exited due to a restart or Daemon stop, running a
 // Resumable Agent Program, with a remembered Program Session.
 func (a *AgentDomain) IsResumable() bool {
-	return a.status == AgentStatusExited &&
-		(a.exitReason == ExitReasonInterruptedByRestart || a.exitReason == ExitReasonDaemonStopped) &&
+	return a.IsInterrupted() &&
 		!a.unsupportedProgram &&
 		a.program.Capabilities().Resumable &&
 		a.programSessionID != ""
+}
+
+// NotResumableReason explains why an interrupted agent cannot be resumed; empty when it is resumable.
+func (a *AgentDomain) NotResumableReason() string {
+	if a.IsResumable() {
+		return ""
+	}
+	if a.unsupportedProgram || !a.program.Capabilities().Resumable {
+		name := cmp.Or(a.program.DisplayName(), string(a.program), "this program")
+		return name + " cannot be resumed"
+	}
+	if a.programSessionID == "" {
+		return "no conversation was recorded"
+	}
+	return "cannot be resumed"
+}
+
+// CompareResumeOrder orders parents before Sub-agents (lower Spawn Depth first), then oldest first, then by id.
+func (a *AgentDomain) CompareResumeOrder(other *AgentDomain) int {
+	if order := cmp.Compare(a.spawnDepth, other.spawnDepth); order != 0 {
+		return order
+	}
+	if order := a.createdAt.Compare(other.createdAt); order != 0 {
+		return order
+	}
+	return cmp.Compare(a.id, other.id)
 }
 
 // FixProgramSession records the Program Session fixed at the first launch; an already fixed session never changes.
@@ -225,8 +254,7 @@ func (a *AgentDomain) FixProgramSession(id string) {
 	}
 }
 
-// Resume turns a resumable agent back into a starting one: clears exit code, exit reason and exit time, and marks it
-// so its launch continues its Program Session without repeating its first task.
+// Resume turns a resumable agent back into a starting one: clears exit code, exit reason and exit time.
 func (a *AgentDomain) Resume() error {
 	if !a.IsResumable() {
 		return a.notResumableError()
@@ -235,7 +263,6 @@ func (a *AgentDomain) Resume() error {
 	a.exitCode = nil
 	a.exitReason = ""
 	a.exitedAt = nil
-	a.resuming = true
 	return nil
 }
 

@@ -45,6 +45,29 @@ type FreezeResultDto struct {
 	AgentCount int
 }
 
+// ResumeOutcome says how resuming one interrupted agent of a Project ended.
+type ResumeOutcome string
+
+const (
+	ResumeOutcomeResumed      ResumeOutcome = "resumed"
+	ResumeOutcomeQueued       ResumeOutcome = "queued"
+	ResumeOutcomeNotResumable ResumeOutcome = "not_resumable"
+	ResumeOutcomeFailed       ResumeOutcome = "failed"
+)
+
+// ResumedAgentDto is one agent handled by ResumeProject.
+type ResumedAgentDto struct {
+	Agent   AgentDto
+	Outcome ResumeOutcome
+	// Reason explains why the agent was not resumable or failed to start; empty for resumed and queued.
+	Reason string
+}
+
+// ResumeProjectDto lists every interrupted agent ResumeProject considered, in the order handled.
+type ResumeProjectDto struct {
+	Agents []ResumedAgentDto
+}
+
 // AgentDto is the agent as clients see it.
 type AgentDto struct {
 	ID               string

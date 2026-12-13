@@ -137,6 +137,61 @@ func (ExitReason) EnumDescriptor() ([]byte, []int) {
 	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{1}
 }
 
+type ResumeOutcome int32
+
+const (
+	ResumeOutcome_RESUME_OUTCOME_UNSPECIFIED   ResumeOutcome = 0
+	ResumeOutcome_RESUME_OUTCOME_RESUMED       ResumeOutcome = 1
+	ResumeOutcome_RESUME_OUTCOME_QUEUED        ResumeOutcome = 2
+	ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE ResumeOutcome = 3
+	ResumeOutcome_RESUME_OUTCOME_FAILED        ResumeOutcome = 4
+)
+
+// Enum value maps for ResumeOutcome.
+var (
+	ResumeOutcome_name = map[int32]string{
+		0: "RESUME_OUTCOME_UNSPECIFIED",
+		1: "RESUME_OUTCOME_RESUMED",
+		2: "RESUME_OUTCOME_QUEUED",
+		3: "RESUME_OUTCOME_NOT_RESUMABLE",
+		4: "RESUME_OUTCOME_FAILED",
+	}
+	ResumeOutcome_value = map[string]int32{
+		"RESUME_OUTCOME_UNSPECIFIED":   0,
+		"RESUME_OUTCOME_RESUMED":       1,
+		"RESUME_OUTCOME_QUEUED":        2,
+		"RESUME_OUTCOME_NOT_RESUMABLE": 3,
+		"RESUME_OUTCOME_FAILED":        4,
+	}
+)
+
+func (x ResumeOutcome) Enum() *ResumeOutcome {
+	p := new(ResumeOutcome)
+	*p = x
+	return p
+}
+
+func (x ResumeOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ResumeOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_cajex_agent_v1_agent_proto_enumTypes[2].Descriptor()
+}
+
+func (ResumeOutcome) Type() protoreflect.EnumType {
+	return &file_cajex_agent_v1_agent_proto_enumTypes[2]
+}
+
+func (x ResumeOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ResumeOutcome.Descriptor instead.
+func (ResumeOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+}
+
 type TerminalSize struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Columns       uint32                 `protobuf:"varint,1,opt,name=columns,proto3" json:"columns,omitempty"`
@@ -834,27 +889,28 @@ func (x *StopAgentResponse) GetAgent() *Agent {
 	return nil
 }
 
-type ResumeAgentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+type ResumeProjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project to resume, by identifier or name; it must be registered and open.
+	Project       string `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ResumeAgentRequest) Reset() {
-	*x = ResumeAgentRequest{}
+func (x *ResumeProjectRequest) Reset() {
+	*x = ResumeProjectRequest{}
 	mi := &file_cajex_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ResumeAgentRequest) String() string {
+func (x *ResumeProjectRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ResumeAgentRequest) ProtoMessage() {}
+func (*ResumeProjectRequest) ProtoMessage() {}
 
-func (x *ResumeAgentRequest) ProtoReflect() protoreflect.Message {
+func (x *ResumeProjectRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_cajex_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -866,39 +922,42 @@ func (x *ResumeAgentRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ResumeAgentRequest.ProtoReflect.Descriptor instead.
-func (*ResumeAgentRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use ResumeProjectRequest.ProtoReflect.Descriptor instead.
+func (*ResumeProjectRequest) Descriptor() ([]byte, []int) {
 	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *ResumeAgentRequest) GetAgentId() string {
+func (x *ResumeProjectRequest) GetProject() string {
 	if x != nil {
-		return x.AgentId
+		return x.Project
 	}
 	return ""
 }
 
-type ResumeAgentResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Agent         *Agent                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+type ResumedAgent struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Agent   *Agent                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	Outcome ResumeOutcome          `protobuf:"varint,2,opt,name=outcome,proto3,enum=cajex.agent.v1.ResumeOutcome" json:"outcome,omitempty"`
+	// Explains why an agent was not resumable or failed to start.
+	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ResumeAgentResponse) Reset() {
-	*x = ResumeAgentResponse{}
+func (x *ResumedAgent) Reset() {
+	*x = ResumedAgent{}
 	mi := &file_cajex_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ResumeAgentResponse) String() string {
+func (x *ResumedAgent) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ResumeAgentResponse) ProtoMessage() {}
+func (*ResumedAgent) ProtoMessage() {}
 
-func (x *ResumeAgentResponse) ProtoReflect() protoreflect.Message {
+func (x *ResumedAgent) ProtoReflect() protoreflect.Message {
 	mi := &file_cajex_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -910,14 +969,72 @@ func (x *ResumeAgentResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ResumeAgentResponse.ProtoReflect.Descriptor instead.
-func (*ResumeAgentResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use ResumedAgent.ProtoReflect.Descriptor instead.
+func (*ResumedAgent) Descriptor() ([]byte, []int) {
 	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *ResumeAgentResponse) GetAgent() *Agent {
+func (x *ResumedAgent) GetAgent() *Agent {
 	if x != nil {
 		return x.Agent
+	}
+	return nil
+}
+
+func (x *ResumedAgent) GetOutcome() ResumeOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return ResumeOutcome_RESUME_OUTCOME_UNSPECIFIED
+}
+
+func (x *ResumedAgent) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type ResumeProjectResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Agents        []*ResumedAgent        `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResumeProjectResponse) Reset() {
+	*x = ResumeProjectResponse{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeProjectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeProjectResponse) ProtoMessage() {}
+
+func (x *ResumeProjectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeProjectResponse.ProtoReflect.Descriptor instead.
+func (*ResumeProjectResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ResumeProjectResponse) GetAgents() []*ResumedAgent {
+	if x != nil {
+		return x.Agents
 	}
 	return nil
 }
@@ -932,7 +1049,7 @@ type SendInputRequest struct {
 
 func (x *SendInputRequest) Reset() {
 	*x = SendInputRequest{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -944,7 +1061,7 @@ func (x *SendInputRequest) String() string {
 func (*SendInputRequest) ProtoMessage() {}
 
 func (x *SendInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -957,7 +1074,7 @@ func (x *SendInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendInputRequest.ProtoReflect.Descriptor instead.
 func (*SendInputRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SendInputRequest) GetAgentId() string {
@@ -982,7 +1099,7 @@ type SendInputResponse struct {
 
 func (x *SendInputResponse) Reset() {
 	*x = SendInputResponse{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -994,7 +1111,7 @@ func (x *SendInputResponse) String() string {
 func (*SendInputResponse) ProtoMessage() {}
 
 func (x *SendInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1007,7 +1124,7 @@ func (x *SendInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendInputResponse.ProtoReflect.Descriptor instead.
 func (*SendInputResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 type ResizeAgentRequest struct {
@@ -1020,7 +1137,7 @@ type ResizeAgentRequest struct {
 
 func (x *ResizeAgentRequest) Reset() {
 	*x = ResizeAgentRequest{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1032,7 +1149,7 @@ func (x *ResizeAgentRequest) String() string {
 func (*ResizeAgentRequest) ProtoMessage() {}
 
 func (x *ResizeAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1045,7 +1162,7 @@ func (x *ResizeAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeAgentRequest.ProtoReflect.Descriptor instead.
 func (*ResizeAgentRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ResizeAgentRequest) GetAgentId() string {
@@ -1070,7 +1187,7 @@ type ResizeAgentResponse struct {
 
 func (x *ResizeAgentResponse) Reset() {
 	*x = ResizeAgentResponse{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1082,7 +1199,7 @@ func (x *ResizeAgentResponse) String() string {
 func (*ResizeAgentResponse) ProtoMessage() {}
 
 func (x *ResizeAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1095,7 +1212,7 @@ func (x *ResizeAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeAgentResponse.ProtoReflect.Descriptor instead.
 func (*ResizeAgentResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 type StreamOutputRequest struct {
@@ -1107,7 +1224,7 @@ type StreamOutputRequest struct {
 
 func (x *StreamOutputRequest) Reset() {
 	*x = StreamOutputRequest{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1236,7 @@ func (x *StreamOutputRequest) String() string {
 func (*StreamOutputRequest) ProtoMessage() {}
 
 func (x *StreamOutputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1249,7 @@ func (x *StreamOutputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamOutputRequest.ProtoReflect.Descriptor instead.
 func (*StreamOutputRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *StreamOutputRequest) GetAgentId() string {
@@ -1151,7 +1268,7 @@ type StreamOutputResponse struct {
 
 func (x *StreamOutputResponse) Reset() {
 	*x = StreamOutputResponse{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1163,7 +1280,7 @@ func (x *StreamOutputResponse) String() string {
 func (*StreamOutputResponse) ProtoMessage() {}
 
 func (x *StreamOutputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1176,7 +1293,7 @@ func (x *StreamOutputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamOutputResponse.ProtoReflect.Descriptor instead.
 func (*StreamOutputResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *StreamOutputResponse) GetData() []byte {
@@ -1197,7 +1314,7 @@ type FreezeProjectsRequest struct {
 
 func (x *FreezeProjectsRequest) Reset() {
 	*x = FreezeProjectsRequest{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1209,7 +1326,7 @@ func (x *FreezeProjectsRequest) String() string {
 func (*FreezeProjectsRequest) ProtoMessage() {}
 
 func (x *FreezeProjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1222,7 +1339,7 @@ func (x *FreezeProjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezeProjectsRequest.ProtoReflect.Descriptor instead.
 func (*FreezeProjectsRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *FreezeProjectsRequest) GetProject() string {
@@ -1249,7 +1366,7 @@ type FreezeProjectsResponse struct {
 
 func (x *FreezeProjectsResponse) Reset() {
 	*x = FreezeProjectsResponse{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1261,7 +1378,7 @@ func (x *FreezeProjectsResponse) String() string {
 func (*FreezeProjectsResponse) ProtoMessage() {}
 
 func (x *FreezeProjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1274,7 +1391,7 @@ func (x *FreezeProjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezeProjectsResponse.ProtoReflect.Descriptor instead.
 func (*FreezeProjectsResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *FreezeProjectsResponse) GetProjectIds() []string {
@@ -1301,7 +1418,7 @@ type ThawProjectsRequest struct {
 
 func (x *ThawProjectsRequest) Reset() {
 	*x = ThawProjectsRequest{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1313,7 +1430,7 @@ func (x *ThawProjectsRequest) String() string {
 func (*ThawProjectsRequest) ProtoMessage() {}
 
 func (x *ThawProjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1326,7 +1443,7 @@ func (x *ThawProjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThawProjectsRequest.ProtoReflect.Descriptor instead.
 func (*ThawProjectsRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ThawProjectsRequest) GetProject() string {
@@ -1353,7 +1470,7 @@ type ThawProjectsResponse struct {
 
 func (x *ThawProjectsResponse) Reset() {
 	*x = ThawProjectsResponse{}
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1365,7 +1482,7 @@ func (x *ThawProjectsResponse) String() string {
 func (*ThawProjectsResponse) ProtoMessage() {}
 
 func (x *ThawProjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1378,7 +1495,7 @@ func (x *ThawProjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThawProjectsResponse.ProtoReflect.Descriptor instead.
 func (*ThawProjectsResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{21}
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ThawProjectsResponse) GetProjectIds() []string {
@@ -1459,11 +1576,15 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x10StopAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"@\n" +
 	"\x11StopAgentResponse\x12+\n" +
-	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\"/\n" +
-	"\x12ResumeAgentRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"B\n" +
-	"\x13ResumeAgentResponse\x12+\n" +
-	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\"A\n" +
+	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\"0\n" +
+	"\x14ResumeProjectRequest\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\"\x8c\x01\n" +
+	"\fResumedAgent\x12+\n" +
+	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\x127\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1d.cajex.agent.v1.ResumeOutcomeR\aoutcome\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"M\n" +
+	"\x15ResumeProjectResponse\x124\n" +
+	"\x06agents\x18\x01 \x03(\v2\x1c.cajex.agent.v1.ResumedAgentR\x06agents\"A\n" +
 	"\x10SendInputRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"\x13\n" +
@@ -1506,15 +1627,21 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x13EXIT_REASON_STOPPED\x10\x02\x12&\n" +
 	"\"EXIT_REASON_INTERRUPTED_BY_RESTART\x10\x03\x12\x1c\n" +
 	"\x18EXIT_REASON_START_FAILED\x10\x04\x12\x1e\n" +
-	"\x1aEXIT_REASON_DAEMON_STOPPED\x10\x052\xf4\x06\n" +
+	"\x1aEXIT_REASON_DAEMON_STOPPED\x10\x05*\xa3\x01\n" +
+	"\rResumeOutcome\x12\x1e\n" +
+	"\x1aRESUME_OUTCOME_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16RESUME_OUTCOME_RESUMED\x10\x01\x12\x19\n" +
+	"\x15RESUME_OUTCOME_QUEUED\x10\x02\x12 \n" +
+	"\x1cRESUME_OUTCOME_NOT_RESUMABLE\x10\x03\x12\x19\n" +
+	"\x15RESUME_OUTCOME_FAILED\x10\x042\xfa\x06\n" +
 	"\fAgentService\x12S\n" +
 	"\n" +
 	"StartAgent\x12!.cajex.agent.v1.StartAgentRequest\x1a\".cajex.agent.v1.StartAgentResponse\x12S\n" +
 	"\n" +
 	"ListAgents\x12!.cajex.agent.v1.ListAgentsRequest\x1a\".cajex.agent.v1.ListAgentsResponse\x12M\n" +
 	"\bGetAgent\x12\x1f.cajex.agent.v1.GetAgentRequest\x1a .cajex.agent.v1.GetAgentResponse\x12P\n" +
-	"\tStopAgent\x12 .cajex.agent.v1.StopAgentRequest\x1a!.cajex.agent.v1.StopAgentResponse\x12V\n" +
-	"\vResumeAgent\x12\".cajex.agent.v1.ResumeAgentRequest\x1a#.cajex.agent.v1.ResumeAgentResponse\x12P\n" +
+	"\tStopAgent\x12 .cajex.agent.v1.StopAgentRequest\x1a!.cajex.agent.v1.StopAgentResponse\x12\\\n" +
+	"\rResumeProject\x12$.cajex.agent.v1.ResumeProjectRequest\x1a%.cajex.agent.v1.ResumeProjectResponse\x12P\n" +
 	"\tSendInput\x12 .cajex.agent.v1.SendInputRequest\x1a!.cajex.agent.v1.SendInputResponse\x12V\n" +
 	"\vResizeAgent\x12\".cajex.agent.v1.ResizeAgentRequest\x1a#.cajex.agent.v1.ResizeAgentResponse\x12[\n" +
 	"\fStreamOutput\x12#.cajex.agent.v1.StreamOutputRequest\x1a$.cajex.agent.v1.StreamOutputResponse0\x01\x12_\n" +
@@ -1535,71 +1662,75 @@ func file_cajex_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_cajex_agent_v1_agent_proto_rawDescData
 }
 
-var file_cajex_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_cajex_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_cajex_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_cajex_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_cajex_agent_v1_agent_proto_goTypes = []any{
 	(AgentStatus)(0),               // 0: cajex.agent.v1.AgentStatus
 	(ExitReason)(0),                // 1: cajex.agent.v1.ExitReason
-	(*TerminalSize)(nil),           // 2: cajex.agent.v1.TerminalSize
-	(*Agent)(nil),                  // 3: cajex.agent.v1.Agent
-	(*StartAgentRequest)(nil),      // 4: cajex.agent.v1.StartAgentRequest
-	(*StartAgentResponse)(nil),     // 5: cajex.agent.v1.StartAgentResponse
-	(*ListAgentsRequest)(nil),      // 6: cajex.agent.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),     // 7: cajex.agent.v1.ListAgentsResponse
-	(*GetAgentRequest)(nil),        // 8: cajex.agent.v1.GetAgentRequest
-	(*GetAgentResponse)(nil),       // 9: cajex.agent.v1.GetAgentResponse
-	(*StopAgentRequest)(nil),       // 10: cajex.agent.v1.StopAgentRequest
-	(*StopAgentResponse)(nil),      // 11: cajex.agent.v1.StopAgentResponse
-	(*ResumeAgentRequest)(nil),     // 12: cajex.agent.v1.ResumeAgentRequest
-	(*ResumeAgentResponse)(nil),    // 13: cajex.agent.v1.ResumeAgentResponse
-	(*SendInputRequest)(nil),       // 14: cajex.agent.v1.SendInputRequest
-	(*SendInputResponse)(nil),      // 15: cajex.agent.v1.SendInputResponse
-	(*ResizeAgentRequest)(nil),     // 16: cajex.agent.v1.ResizeAgentRequest
-	(*ResizeAgentResponse)(nil),    // 17: cajex.agent.v1.ResizeAgentResponse
-	(*StreamOutputRequest)(nil),    // 18: cajex.agent.v1.StreamOutputRequest
-	(*StreamOutputResponse)(nil),   // 19: cajex.agent.v1.StreamOutputResponse
-	(*FreezeProjectsRequest)(nil),  // 20: cajex.agent.v1.FreezeProjectsRequest
-	(*FreezeProjectsResponse)(nil), // 21: cajex.agent.v1.FreezeProjectsResponse
-	(*ThawProjectsRequest)(nil),    // 22: cajex.agent.v1.ThawProjectsRequest
-	(*ThawProjectsResponse)(nil),   // 23: cajex.agent.v1.ThawProjectsResponse
-	nil,                            // 24: cajex.agent.v1.StartAgentRequest.EnvEntry
+	(ResumeOutcome)(0),             // 2: cajex.agent.v1.ResumeOutcome
+	(*TerminalSize)(nil),           // 3: cajex.agent.v1.TerminalSize
+	(*Agent)(nil),                  // 4: cajex.agent.v1.Agent
+	(*StartAgentRequest)(nil),      // 5: cajex.agent.v1.StartAgentRequest
+	(*StartAgentResponse)(nil),     // 6: cajex.agent.v1.StartAgentResponse
+	(*ListAgentsRequest)(nil),      // 7: cajex.agent.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),     // 8: cajex.agent.v1.ListAgentsResponse
+	(*GetAgentRequest)(nil),        // 9: cajex.agent.v1.GetAgentRequest
+	(*GetAgentResponse)(nil),       // 10: cajex.agent.v1.GetAgentResponse
+	(*StopAgentRequest)(nil),       // 11: cajex.agent.v1.StopAgentRequest
+	(*StopAgentResponse)(nil),      // 12: cajex.agent.v1.StopAgentResponse
+	(*ResumeProjectRequest)(nil),   // 13: cajex.agent.v1.ResumeProjectRequest
+	(*ResumedAgent)(nil),           // 14: cajex.agent.v1.ResumedAgent
+	(*ResumeProjectResponse)(nil),  // 15: cajex.agent.v1.ResumeProjectResponse
+	(*SendInputRequest)(nil),       // 16: cajex.agent.v1.SendInputRequest
+	(*SendInputResponse)(nil),      // 17: cajex.agent.v1.SendInputResponse
+	(*ResizeAgentRequest)(nil),     // 18: cajex.agent.v1.ResizeAgentRequest
+	(*ResizeAgentResponse)(nil),    // 19: cajex.agent.v1.ResizeAgentResponse
+	(*StreamOutputRequest)(nil),    // 20: cajex.agent.v1.StreamOutputRequest
+	(*StreamOutputResponse)(nil),   // 21: cajex.agent.v1.StreamOutputResponse
+	(*FreezeProjectsRequest)(nil),  // 22: cajex.agent.v1.FreezeProjectsRequest
+	(*FreezeProjectsResponse)(nil), // 23: cajex.agent.v1.FreezeProjectsResponse
+	(*ThawProjectsRequest)(nil),    // 24: cajex.agent.v1.ThawProjectsRequest
+	(*ThawProjectsResponse)(nil),   // 25: cajex.agent.v1.ThawProjectsResponse
+	nil,                            // 26: cajex.agent.v1.StartAgentRequest.EnvEntry
 }
 var file_cajex_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: cajex.agent.v1.Agent.status:type_name -> cajex.agent.v1.AgentStatus
 	1,  // 1: cajex.agent.v1.Agent.exit_reason:type_name -> cajex.agent.v1.ExitReason
-	24, // 2: cajex.agent.v1.StartAgentRequest.env:type_name -> cajex.agent.v1.StartAgentRequest.EnvEntry
-	2,  // 3: cajex.agent.v1.StartAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
-	3,  // 4: cajex.agent.v1.StartAgentResponse.agent:type_name -> cajex.agent.v1.Agent
-	3,  // 5: cajex.agent.v1.ListAgentsResponse.agents:type_name -> cajex.agent.v1.Agent
-	3,  // 6: cajex.agent.v1.GetAgentResponse.agent:type_name -> cajex.agent.v1.Agent
-	3,  // 7: cajex.agent.v1.StopAgentResponse.agent:type_name -> cajex.agent.v1.Agent
-	3,  // 8: cajex.agent.v1.ResumeAgentResponse.agent:type_name -> cajex.agent.v1.Agent
-	2,  // 9: cajex.agent.v1.ResizeAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
-	4,  // 10: cajex.agent.v1.AgentService.StartAgent:input_type -> cajex.agent.v1.StartAgentRequest
-	6,  // 11: cajex.agent.v1.AgentService.ListAgents:input_type -> cajex.agent.v1.ListAgentsRequest
-	8,  // 12: cajex.agent.v1.AgentService.GetAgent:input_type -> cajex.agent.v1.GetAgentRequest
-	10, // 13: cajex.agent.v1.AgentService.StopAgent:input_type -> cajex.agent.v1.StopAgentRequest
-	12, // 14: cajex.agent.v1.AgentService.ResumeAgent:input_type -> cajex.agent.v1.ResumeAgentRequest
-	14, // 15: cajex.agent.v1.AgentService.SendInput:input_type -> cajex.agent.v1.SendInputRequest
-	16, // 16: cajex.agent.v1.AgentService.ResizeAgent:input_type -> cajex.agent.v1.ResizeAgentRequest
-	18, // 17: cajex.agent.v1.AgentService.StreamOutput:input_type -> cajex.agent.v1.StreamOutputRequest
-	20, // 18: cajex.agent.v1.AgentService.FreezeProjects:input_type -> cajex.agent.v1.FreezeProjectsRequest
-	22, // 19: cajex.agent.v1.AgentService.ThawProjects:input_type -> cajex.agent.v1.ThawProjectsRequest
-	5,  // 20: cajex.agent.v1.AgentService.StartAgent:output_type -> cajex.agent.v1.StartAgentResponse
-	7,  // 21: cajex.agent.v1.AgentService.ListAgents:output_type -> cajex.agent.v1.ListAgentsResponse
-	9,  // 22: cajex.agent.v1.AgentService.GetAgent:output_type -> cajex.agent.v1.GetAgentResponse
-	11, // 23: cajex.agent.v1.AgentService.StopAgent:output_type -> cajex.agent.v1.StopAgentResponse
-	13, // 24: cajex.agent.v1.AgentService.ResumeAgent:output_type -> cajex.agent.v1.ResumeAgentResponse
-	15, // 25: cajex.agent.v1.AgentService.SendInput:output_type -> cajex.agent.v1.SendInputResponse
-	17, // 26: cajex.agent.v1.AgentService.ResizeAgent:output_type -> cajex.agent.v1.ResizeAgentResponse
-	19, // 27: cajex.agent.v1.AgentService.StreamOutput:output_type -> cajex.agent.v1.StreamOutputResponse
-	21, // 28: cajex.agent.v1.AgentService.FreezeProjects:output_type -> cajex.agent.v1.FreezeProjectsResponse
-	23, // 29: cajex.agent.v1.AgentService.ThawProjects:output_type -> cajex.agent.v1.ThawProjectsResponse
-	20, // [20:30] is the sub-list for method output_type
-	10, // [10:20] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	26, // 2: cajex.agent.v1.StartAgentRequest.env:type_name -> cajex.agent.v1.StartAgentRequest.EnvEntry
+	3,  // 3: cajex.agent.v1.StartAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
+	4,  // 4: cajex.agent.v1.StartAgentResponse.agent:type_name -> cajex.agent.v1.Agent
+	4,  // 5: cajex.agent.v1.ListAgentsResponse.agents:type_name -> cajex.agent.v1.Agent
+	4,  // 6: cajex.agent.v1.GetAgentResponse.agent:type_name -> cajex.agent.v1.Agent
+	4,  // 7: cajex.agent.v1.StopAgentResponse.agent:type_name -> cajex.agent.v1.Agent
+	4,  // 8: cajex.agent.v1.ResumedAgent.agent:type_name -> cajex.agent.v1.Agent
+	2,  // 9: cajex.agent.v1.ResumedAgent.outcome:type_name -> cajex.agent.v1.ResumeOutcome
+	14, // 10: cajex.agent.v1.ResumeProjectResponse.agents:type_name -> cajex.agent.v1.ResumedAgent
+	3,  // 11: cajex.agent.v1.ResizeAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
+	5,  // 12: cajex.agent.v1.AgentService.StartAgent:input_type -> cajex.agent.v1.StartAgentRequest
+	7,  // 13: cajex.agent.v1.AgentService.ListAgents:input_type -> cajex.agent.v1.ListAgentsRequest
+	9,  // 14: cajex.agent.v1.AgentService.GetAgent:input_type -> cajex.agent.v1.GetAgentRequest
+	11, // 15: cajex.agent.v1.AgentService.StopAgent:input_type -> cajex.agent.v1.StopAgentRequest
+	13, // 16: cajex.agent.v1.AgentService.ResumeProject:input_type -> cajex.agent.v1.ResumeProjectRequest
+	16, // 17: cajex.agent.v1.AgentService.SendInput:input_type -> cajex.agent.v1.SendInputRequest
+	18, // 18: cajex.agent.v1.AgentService.ResizeAgent:input_type -> cajex.agent.v1.ResizeAgentRequest
+	20, // 19: cajex.agent.v1.AgentService.StreamOutput:input_type -> cajex.agent.v1.StreamOutputRequest
+	22, // 20: cajex.agent.v1.AgentService.FreezeProjects:input_type -> cajex.agent.v1.FreezeProjectsRequest
+	24, // 21: cajex.agent.v1.AgentService.ThawProjects:input_type -> cajex.agent.v1.ThawProjectsRequest
+	6,  // 22: cajex.agent.v1.AgentService.StartAgent:output_type -> cajex.agent.v1.StartAgentResponse
+	8,  // 23: cajex.agent.v1.AgentService.ListAgents:output_type -> cajex.agent.v1.ListAgentsResponse
+	10, // 24: cajex.agent.v1.AgentService.GetAgent:output_type -> cajex.agent.v1.GetAgentResponse
+	12, // 25: cajex.agent.v1.AgentService.StopAgent:output_type -> cajex.agent.v1.StopAgentResponse
+	15, // 26: cajex.agent.v1.AgentService.ResumeProject:output_type -> cajex.agent.v1.ResumeProjectResponse
+	17, // 27: cajex.agent.v1.AgentService.SendInput:output_type -> cajex.agent.v1.SendInputResponse
+	19, // 28: cajex.agent.v1.AgentService.ResizeAgent:output_type -> cajex.agent.v1.ResizeAgentResponse
+	21, // 29: cajex.agent.v1.AgentService.StreamOutput:output_type -> cajex.agent.v1.StreamOutputResponse
+	23, // 30: cajex.agent.v1.AgentService.FreezeProjects:output_type -> cajex.agent.v1.FreezeProjectsResponse
+	25, // 31: cajex.agent.v1.AgentService.ThawProjects:output_type -> cajex.agent.v1.ThawProjectsResponse
+	22, // [22:32] is the sub-list for method output_type
+	12, // [12:22] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_cajex_agent_v1_agent_proto_init() }
@@ -1613,8 +1744,8 @@ func file_cajex_agent_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cajex_agent_v1_agent_proto_rawDesc), len(file_cajex_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   23,
+			NumEnums:      3,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

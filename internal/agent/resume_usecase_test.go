@@ -13,70 +13,211 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
-func resumableRecord(id, name, reason string) *Agent {
-	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+func resumableRecord(id, name, reason string, depth int, createdAt time.Time) Agent {
 	code := 143
-	return &Agent{
+	exitedAt := createdAt.Add(time.Minute)
+	return Agent{
 		ID: id, ProjectID: "p1", Name: name, WorkingDirectory: "/work/shop",
 		Command: "/bin/claude", Arguments: []string{"--verbose"},
-		Status: "exited", ExitCode: &code, ExitReason: reason, ExitedAt: &now,
-		ParentAgentID: "lead", SpawnDepth: 1, Role: "coder", Model: "opus",
+		Status: "exited", ExitCode: &code, ExitReason: reason, CreatedAt: createdAt, ExitedAt: &exitedAt,
+		SpawnDepth: depth, Role: "coder", Model: "opus",
 		Program: "claude-code", PermissionLevel: "auto", Task: "initial task",
-		ProgramSessionID: "sess-abc",
+		ProgramSessionID: "sess-" + id,
 	}
 }
 
-func TestAgentUseCase_Resume(t *testing.T) {
-	t.Run("Success: resumes a resumable agent into the same conversation keeping its identity and lineage", func(t *testing.T) {
-		fixture := newFixture(t)
-		record := resumableRecord("a1", "coder", "daemon_stopped")
-		fixture.repository.On("FindByID", mock.Anything, "a1").Return(record, nil)
-		fixture.preparer.ExpectedCalls = nil
-		var seenLaunch LaunchDto
-		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-			seenLaunch = args.Get(1).(LaunchDto)
-		}).Return(LaunchAdditionsDto{Arguments: []string{"--resume", "sess-abc"}, ProgramSessionID: "sess-abc"}, nil)
-		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-		process := newScriptedProcess(0)
-		defer process.end()
-		fixture.proxy.On("Start", mock.MatchedBy(func(spec ProcessSpecDto) bool {
-			return spec.Command == "/bin/claude" && spec.WorkingDirectory == "/work/shop" && spec.Size == DefaultTerminalSize
-		})).Return(process, nil).Once()
+func TestAgentUseCase_ResumeProject(t *testing.T) {
+	baseTime := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 
-		resumed, err := fixture.useCase.Resume(context.Background(), "a1")
+	t.Run("Success: resumes parents before Sub-agents, keeping identity, lineage and session", func(t *testing.T) {
+		fixture := newFixture(t)
+		parent := resumableRecord("a-lead", "lead", "daemon_stopped", 0, baseTime.Add(time.Second))
+		parent.Role = ""
+		child := resumableRecord("a-coder", "coder", "interrupted_by_restart", 1, baseTime)
+		child.ParentAgentID = "a-lead"
+		// Child appears first in repository order to prove depth sorting puts parent first.
+		fixture.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{child, parent}, nil)
+
+		fixture.preparer.ExpectedCalls = nil
+		var launchOrder []string
+		var seenLaunches []LaunchDto
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			launch := args.Get(1).(LaunchDto)
+			launchOrder = append(launchOrder, launch.AgentID)
+			seenLaunches = append(seenLaunches, launch)
+		}).Return(LaunchAdditionsDto{Arguments: []string{"--resume"}}, nil)
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+		pLead := newScriptedProcess(0)
+		pCoder := newScriptedProcess(0)
+		defer pLead.end()
+		defer pCoder.end()
+		fixture.proxy.On("Start", mock.Anything).Return(pLead, nil).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(pCoder, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "shop")
 
 		require.NoError(t, err)
-		assert.Equal(t, "a1", resumed.ID)
-		assert.Equal(t, "coder", resumed.Name)
-		assert.Equal(t, "/work/shop", resumed.WorkingDirectory)
-		assert.Equal(t, "lead", resumed.ParentAgentID)
-		assert.Equal(t, 1, resumed.SpawnDepth)
-		assert.Equal(t, "coder", resumed.Role)
-		assert.Equal(t, "opus", resumed.Model)
-		assert.Equal(t, AgentStatusRunning, resumed.Status)
-		assert.Nil(t, resumed.ExitCode)
-		assert.Empty(t, resumed.ExitReason)
-		assert.Nil(t, resumed.ExitedAt)
-		assert.True(t, seenLaunch.Resume)
-		assert.Equal(t, "sess-abc", seenLaunch.ProgramSessionID)
+		require.Len(t, result.Agents, 2)
+		assert.Equal(t, []string{"a-lead", "a-coder"}, launchOrder)
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[0].Outcome)
+		assert.Equal(t, "a-lead", result.Agents[0].Agent.ID)
+		assert.Equal(t, AgentStatusRunning, result.Agents[0].Agent.Status)
+		assert.Nil(t, result.Agents[0].Agent.ExitCode)
+		assert.Empty(t, result.Agents[0].Agent.ExitReason)
+
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[1].Outcome)
+		assert.Equal(t, "a-coder", result.Agents[1].Agent.ID)
+		assert.Equal(t, "a-lead", result.Agents[1].Agent.ParentAgentID)
+		assert.Equal(t, 1, result.Agents[1].Agent.SpawnDepth)
+		assert.Equal(t, "coder", result.Agents[1].Agent.Role)
+		assert.Equal(t, "opus", result.Agents[1].Agent.Model)
+
+		for _, launch := range seenLaunches {
+			assert.True(t, launch.Resume)
+			assert.Equal(t, "sess-"+launch.AgentID, launch.ProgramSessionID)
+		}
+		fixture.nextUpdate(t)
+		fixture.nextUpdate(t)
+	})
+
+	t.Run("Success: skips non-resumable and missing-folder agents with reasons and leaves non-interrupted agents alone", func(t *testing.T) {
+		fixture := newFixture(t)
+		lead := resumableRecord("a-lead", "lead", "daemon_stopped", 0, baseTime)
+		junie := Agent{ID: "a-rev", ProjectID: "p1", Name: "rev", WorkingDirectory: "/work/shop", Program: "junie", Status: "exited", ExitReason: "interrupted_by_restart", CreatedAt: baseTime.Add(time.Second)}
+		old := Agent{ID: "a-old", ProjectID: "p1", Name: "old", WorkingDirectory: "/work/shop", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart", CreatedAt: baseTime.Add(2 * time.Second)}
+		gone := resumableRecord("a-gone", "gone", "daemon_stopped", 0, baseTime.Add(3*time.Second))
+		gone.WorkingDirectory = "/work/deleted"
+		stopped := resumableRecord("a-stop", "stopped", "stopped", 0, baseTime.Add(4*time.Second))
+		ended := resumableRecord("a-end", "ended", "process_exited", 0, baseTime.Add(5*time.Second))
+		running := Agent{ID: "a-run", ProjectID: "p1", Name: "running", Program: "claude-code", Status: "running", CreatedAt: baseTime.Add(6 * time.Second)}
+
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{lead, junie, old, gone, stopped, ended, running}, nil)
+		fixture.folders.ExpectedCalls = nil
+		fixture.folders.On("Exists", "/work/shop").Return(true)
+		fixture.folders.On("Exists", "/work/deleted").Return(false)
+
+		pLead := newScriptedProcess(0)
+		defer pLead.end()
+		fixture.proxy.On("Start", mock.Anything).Return(pLead, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 4)
+		assert.Equal(t, ResumedAgentDto{Agent: result.Agents[0].Agent, Outcome: ResumeOutcomeResumed}, result.Agents[0])
+		assert.Equal(t, "a-lead", result.Agents[0].Agent.ID)
+
+		assert.Equal(t, "a-rev", result.Agents[1].Agent.ID)
+		assert.Equal(t, ResumeOutcomeNotResumable, result.Agents[1].Outcome)
+		assert.Equal(t, "Junie cannot be resumed", result.Agents[1].Reason)
+
+		assert.Equal(t, "a-old", result.Agents[2].Agent.ID)
+		assert.Equal(t, ResumeOutcomeNotResumable, result.Agents[2].Outcome)
+		assert.Equal(t, "no conversation was recorded", result.Agents[2].Reason)
+
+		assert.Equal(t, "a-gone", result.Agents[3].Agent.ID)
+		assert.Equal(t, ResumeOutcomeNotResumable, result.Agents[3].Outcome)
+		assert.Equal(t, "its folder is gone", result.Agents[3].Reason)
+		assert.True(t, result.Agents[3].Agent.Resumable)
 
 		updated := fixture.nextUpdate(t)
-		assert.Equal(t, "running", updated.Status)
-		assert.Equal(t, "sess-abc", updated.ProgramSessionID)
-		assert.Nil(t, updated.ExitCode)
-		assert.Empty(t, updated.ExitReason)
+		assert.Equal(t, "a-lead", updated.ID)
+		assert.Empty(t, fixture.updates)
+	})
+
+	t.Run("Success: agents beyond concurrency cap wait in the Spawn Queue and resume their session when a slot frees", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 2)
+		a := resumableRecord("a", "a", "daemon_stopped", 0, baseTime)
+		b := resumableRecord("b", "b", "daemon_stopped", 0, baseTime.Add(time.Second))
+		c := resumableRecord("c", "c", "daemon_stopped", 0, baseTime.Add(2*time.Second))
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b, c}, nil)
+
+		fixture.preparer.ExpectedCalls = nil
+		launched := make(chan LaunchDto, 3)
+		fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			launched <- args.Get(1).(LaunchDto)
+		}).Return(LaunchAdditionsDto{}, nil)
+		fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+		pA, pB, pC := newScriptedProcess(0), newScriptedProcess(0), newScriptedProcess(0)
+		defer pB.end()
+		defer pC.end()
+		fixture.proxy.On("Start", mock.Anything).Return(pA, nil).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(pB, nil).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(pC, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 3)
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[0].Outcome)
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[1].Outcome)
+		assert.Equal(t, ResumeOutcomeQueued, result.Agents[2].Outcome)
+		assert.Equal(t, AgentStatusQueued, result.Agents[2].Agent.Status)
+		assert.Equal(t, 1, result.Agents[2].Agent.QueuePosition)
+
+		<-launched
+		<-launched
+
+		// Ending "a" frees a slot so queued "c" launches with Resume=true and its ProgramSessionID.
+		pA.end()
+		select {
+		case third := <-launched:
+			assert.Equal(t, "c", third.AgentID)
+			assert.True(t, third.Resume)
+			assert.Equal(t, "sess-c", third.ProgramSessionID)
+		case <-time.After(2 * time.Second):
+			t.Fatal("queued resumed agent c did not start after slot freed")
+		}
+	})
+
+	t.Run("Success: nothing to resume returns empty list", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil)
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Agents)
+	})
+
+	t.Run("Success: a start failure reports failed, leaves the agent resumable and continues with the rest", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		a := resumableRecord("a", "broken", "daemon_stopped", 0, baseTime)
+		b := resumableRecord("b", "healthy", "daemon_stopped", 0, baseTime.Add(time.Second))
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b}, nil)
+
+		pB := newScriptedProcess(0)
+		defer pB.end()
+		fixture.proxy.On("Start", mock.Anything).Return(nil, ErrCannotStart).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(pB, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 2)
+		assert.Equal(t, ResumeOutcomeFailed, result.Agents[0].Outcome)
+		assert.Contains(t, result.Agents[0].Reason, ErrCannotStart.Error())
+		assert.True(t, result.Agents[0].Agent.Resumable)
+
+		// Because a's slot was released on failure, b started immediately instead of queueing.
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[1].Outcome)
+		assert.Equal(t, "b", result.Agents[1].Agent.ID)
 	})
 
 	t.Run("Success: a resumed agent stopped by StopAll is resumable again with the same session", func(t *testing.T) {
 		fixture := newFixture(t)
-		record := resumableRecord("a1", "lead", "interrupted_by_restart")
-		fixture.repository.On("FindByID", mock.Anything, "a1").Return(record, nil)
+		record := resumableRecord("a1", "lead", "interrupted_by_restart", 0, baseTime)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{record}, nil)
+		fixture.repository.On("FindByID", mock.Anything, "a1").Return(&record, nil).Maybe()
 		process := newScriptedProcess(143)
 		process.endsOn(ProcessSignalTerminate)
 		process.On("Signal", ProcessSignalKill).Return(nil).Maybe()
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 
-		_, err := fixture.useCase.Resume(context.Background(), "a1")
+		_, err := fixture.useCase.ResumeProject(context.Background(), "p1")
 		require.NoError(t, err)
 		fixture.nextUpdate(t) // running
 
@@ -85,7 +226,7 @@ func TestAgentUseCase_Resume(t *testing.T) {
 		exited := fixture.nextUpdate(t)
 		assert.Equal(t, "exited", exited.Status)
 		assert.Equal(t, "daemon_stopped", exited.ExitReason)
-		assert.Equal(t, "sess-abc", exited.ProgramSessionID)
+		assert.Equal(t, "sess-a1", exited.ProgramSessionID)
 		assert.True(t, exited.ToDomain().IsResumable())
 	})
 
@@ -108,127 +249,24 @@ func TestAgentUseCase_Resume(t *testing.T) {
 		assert.Equal(t, "sess-new", created.ProgramSessionID)
 	})
 
-	refusals := []struct {
-		name          string
-		cap           int
-		setup         func(t *testing.T, f *useCaseFixture) func()
-		expectedError error
-		expectedText  string
-	}{
-		{
-			name: "Fail: unknown agent",
-			setup: func(_ *testing.T, f *useCaseFixture) func() {
-				f.repository.On("FindByID", mock.Anything, "a1").Return(nil, ErrAgentNotFound)
-				return nil
-			},
-			expectedError: ErrAgentNotFound,
-		},
-		{
-			name: "Fail: non-resumable program",
-			setup: func(_ *testing.T, f *useCaseFixture) func() {
-				f.repository.On("FindByID", mock.Anything, "a1").Return(&Agent{
-					ID: "a1", ProjectID: "p1", Name: "rev", Program: "junie", Status: "exited", ExitReason: "daemon_stopped",
-				}, nil)
-				return nil
-			},
-			expectedError: ErrAgentNotResumable, expectedText: "agent rev cannot be resumed",
-		},
-		{
-			name: "Fail: already running agent",
-			setup: func(t *testing.T, f *useCaseFixture) func() {
-				p := newScriptedProcess(0)
-				started := f.startAgent(t, "lead", p, false)
-				f.repository.On("FindByID", mock.Anything, started.ID).Return(&Agent{
-					ID: started.ID, ProjectID: "p1", Name: "lead", Program: "claude-code", Status: "running", ProgramSessionID: "sess-1",
-				}, nil)
-				// Also override a1 lookup via closure? Instead test via running record directly on a1:
-				f.repository.On("FindByID", mock.Anything, "a1").Return(&Agent{
-					ID: "a1", ProjectID: "p1", Name: "lead", Program: "claude-code", Status: "running", ProgramSessionID: "sess-1",
-				}, nil)
-				return p.end
-			},
-			expectedError: ErrAgentNotResumable, expectedText: "agent lead cannot be resumed",
-		},
-		{
-			name: "Fail: closed project",
-			setup: func(_ *testing.T, f *useCaseFixture) func() {
-				f.repository.On("FindByID", mock.Anything, "a1").Return(resumableRecord("a1", "lead", "daemon_stopped"), nil)
-				f.projects.ExpectedCalls = nil
-				f.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: false}, nil)
-				return nil
-			},
-			expectedError: ErrProjectNotOpen, expectedText: "the project is not open",
-		},
-		{
-			name: "Fail: folder is gone",
-			setup: func(_ *testing.T, f *useCaseFixture) func() {
-				f.repository.On("FindByID", mock.Anything, "a1").Return(resumableRecord("a1", "coder", "daemon_stopped"), nil)
-				f.folders.ExpectedCalls = nil
-				f.folders.On("Exists", "/work/shop").Return(false)
-				return nil
-			},
-			expectedError: ErrAgentFolderGone, expectedText: "the agent's folder is gone",
-		},
-		{
-			name: "Fail: project is full",
-			cap:  1,
-			setup: func(t *testing.T, f *useCaseFixture) func() {
-				p := newScriptedProcess(0)
-				f.startAgent(t, "other", p, true)
-				f.repository.On("FindByID", mock.Anything, "a1").Return(resumableRecord("a1", "lead", "daemon_stopped"), nil)
-				return p.end
-			},
-			expectedError: ErrProjectFull,
-		},
-		{
-			name: "Fail: project is frozen",
-			setup: func(t *testing.T, f *useCaseFixture) func() {
-				_, err := f.useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
-				require.NoError(t, err)
-				f.repository.On("FindByID", mock.Anything, "a1").Return(resumableRecord("a1", "lead", "daemon_stopped"), nil)
-				return nil
-			},
-			expectedError: ErrProjectFrozen,
-		},
-		{
-			name: "Fail: daemon is stopping",
-			setup: func(_ *testing.T, f *useCaseFixture) func() {
-				f.useCase.StopAll(context.Background())
-				return nil
-			},
-			expectedError: ErrDaemonStopping,
-		},
-		{
-			name: "Fail: program cannot start leaves agent resumable and frees slot",
-			cap:  1,
-			setup: func(_ *testing.T, f *useCaseFixture) func() {
-				f.repository.On("FindByID", mock.Anything, "a1").Return(resumableRecord("a1", "lead", "daemon_stopped"), nil)
-				f.proxy.On("Start", mock.Anything).Return(nil, ErrCannotStart)
-				return nil
-			},
-			expectedError: ErrCannotStart,
-		},
-	}
-	for _, tt := range refusals {
-		t.Run(tt.name, func(t *testing.T) {
-			fixture := newFixtureWithCap(t, tt.cap)
-			if cleanup := tt.setup(t, fixture); cleanup != nil {
-				defer cleanup()
-			}
-
-			_, err := fixture.useCase.Resume(context.Background(), "a1")
-
-			assert.ErrorIs(t, err, tt.expectedError)
-			if tt.expectedText != "" {
-				assert.EqualError(t, err, tt.expectedText)
-			}
-			assert.Empty(t, fixture.updates, "a refused or failed resume never writes to the record")
-		})
-	}
-
-	t.Run("Fail: concurrent double resume accepts one and refuses the other", func(t *testing.T) {
+	t.Run("Success: frozen project reports failed without touching records", func(t *testing.T) {
 		fixture := newFixture(t)
-		fixture.repository.On("FindByID", mock.Anything, "a1").Return(resumableRecord("a1", "lead", "daemon_stopped"), nil)
+		_, err := fixture.useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
+		require.NoError(t, err)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{resumableRecord("a1", "lead", "daemon_stopped", 0, baseTime)}, nil)
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 1)
+		assert.Equal(t, ResumeOutcomeFailed, result.Agents[0].Outcome)
+		assert.Equal(t, ErrProjectFrozen.Error(), result.Agents[0].Reason)
+		assert.Empty(t, fixture.updates)
+	})
+
+	t.Run("Success: concurrent double ResumeProject resumes each agent once", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{resumableRecord("a1", "lead", "daemon_stopped", 0, baseTime)}, nil)
 		inStart, release := make(chan struct{}), make(chan struct{})
 		process := newScriptedProcess(0)
 		defer process.end()
@@ -237,21 +275,70 @@ func TestAgentUseCase_Resume(t *testing.T) {
 			<-release
 		}).Return(process, nil).Once()
 
+		var firstResult, secondResult ResumeProjectDto
 		var firstErr, secondErr error
 		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, firstErr = fixture.useCase.Resume(context.Background(), "a1")
+			firstResult, firstErr = fixture.useCase.ResumeProject(context.Background(), "p1")
 		}()
 		<-inStart
 
-		_, secondErr = fixture.useCase.Resume(context.Background(), "a1")
+		secondResult, secondErr = fixture.useCase.ResumeProject(context.Background(), "p1")
 		close(release)
 		wg.Wait()
 
 		require.NoError(t, firstErr)
-		assert.ErrorIs(t, secondErr, ErrAgentNotResumable)
-		assert.EqualError(t, secondErr, "agent lead cannot be resumed")
+		require.NoError(t, secondErr)
+		assert.Len(t, firstResult.Agents, 1)
+		assert.Empty(t, secondResult.Agents)
 	})
+
+	refusals := []struct {
+		name          string
+		ref           string
+		setup         func(f *useCaseFixture)
+		expectedError error
+		expectedText  string
+	}{
+		{
+			name:          "Fail: empty project reference",
+			ref:           "",
+			setup:         func(*useCaseFixture) {},
+			expectedError: ErrProjectRequired,
+		},
+		{
+			name: "Fail: closed project",
+			ref:  "shop",
+			setup: func(f *useCaseFixture) {
+				f.projects.ExpectedCalls = nil
+				f.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: false}, nil)
+			},
+			expectedError: ErrProjectNotOpen,
+			expectedText:  "the project is not open",
+		},
+		{
+			name: "Fail: daemon is stopping",
+			ref:  "shop",
+			setup: func(f *useCaseFixture) {
+				f.useCase.StopAll(context.Background())
+			},
+			expectedError: ErrDaemonStopping,
+		},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			tt.setup(fixture)
+
+			_, err := fixture.useCase.ResumeProject(context.Background(), tt.ref)
+
+			assert.ErrorIs(t, err, tt.expectedError)
+			if tt.expectedText != "" {
+				assert.EqualError(t, err, tt.expectedText)
+			}
+			assert.Empty(t, fixture.updates)
+		})
+	}
 }

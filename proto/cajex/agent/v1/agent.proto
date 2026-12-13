@@ -7,7 +7,7 @@ service AgentService {
   rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
   rpc GetAgent(GetAgentRequest) returns (GetAgentResponse);
   rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
-  rpc ResumeAgent(ResumeAgentRequest) returns (ResumeAgentResponse);
+  rpc ResumeProject(ResumeProjectRequest) returns (ResumeProjectResponse);
   rpc SendInput(SendInputRequest) returns (SendInputResponse);
   rpc ResizeAgent(ResizeAgentRequest) returns (ResizeAgentResponse);
   rpc StreamOutput(StreamOutputRequest) returns (stream StreamOutputResponse);
@@ -127,12 +127,28 @@ message StopAgentResponse {
   Agent agent = 1;
 }
 
-message ResumeAgentRequest {
-  string agent_id = 1;
+enum ResumeOutcome {
+  RESUME_OUTCOME_UNSPECIFIED = 0;
+  RESUME_OUTCOME_RESUMED = 1;
+  RESUME_OUTCOME_QUEUED = 2;
+  RESUME_OUTCOME_NOT_RESUMABLE = 3;
+  RESUME_OUTCOME_FAILED = 4;
 }
 
-message ResumeAgentResponse {
+message ResumeProjectRequest {
+  // The project to resume, by identifier or name; it must be registered and open.
+  string project = 1;
+}
+
+message ResumedAgent {
   Agent agent = 1;
+  ResumeOutcome outcome = 2;
+  // Explains why an agent was not resumable or failed to start.
+  string reason = 3;
+}
+
+message ResumeProjectResponse {
+  repeated ResumedAgent agents = 1;
 }
 
 message SendInputRequest {

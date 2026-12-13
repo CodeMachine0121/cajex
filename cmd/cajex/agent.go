@@ -32,7 +32,6 @@ commands:
   list   [--project <project>] [--home <dir>]
          <project>: a project id or name; an unknown project is refused
   stop   [--home <dir>] <id>
-  resume [--home <dir>] <id>
   logs   [--home <dir>] <id>
 `
 
@@ -60,7 +59,7 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 	}
 	name, rest := args[0], args[1:]
 	switch name {
-	case "start", "list", "stop", "resume", "logs":
+	case "start", "list", "stop", "logs":
 	default:
 		_, _ = fmt.Fprintf(stderr, "cajex agent: unknown command %q\n\n%s", name, agentUsage)
 		return 2
@@ -82,7 +81,7 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "cajex agent start: --project and --dir are required")
 		return 2
 	}
-	if (name == "stop" || name == "resume" || name == "logs") && len(positional) != 1 {
+	if (name == "stop" || name == "logs") && len(positional) != 1 {
 		_, _ = fmt.Fprintf(stderr, "cajex agent %s: exactly one agent id is required\n\n%s", name, agentUsage)
 		return 2
 	}
@@ -104,8 +103,6 @@ func runAgent(args []string, stdout, stderr io.Writer) int {
 		err = command.list(*project)
 	case "stop":
 		err = command.stop(positional[0])
-	case "resume":
-		err = command.resume(positional[0])
 	case "logs":
 		err = command.logs(positional[0])
 	}
@@ -168,15 +165,6 @@ func (c *agentCommand) stop(id string) error {
 	table := tabwriter.NewWriter(c.stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, agentLine(response.Msg.GetAgent()))
 	return table.Flush()
-}
-
-func (c *agentCommand) resume(id string) error {
-	response, err := c.client.ResumeAgent(context.Background(), connect.NewRequest(&agentv1.ResumeAgentRequest{AgentId: id}))
-	if err != nil {
-		return err
-	}
-	_, _ = fmt.Fprintln(c.stdout, response.Msg.GetAgent().GetAgentId())
-	return nil
 }
 
 func (c *agentCommand) logs(id string) error {

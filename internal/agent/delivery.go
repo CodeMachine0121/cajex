@@ -34,6 +34,13 @@ var protoExitReasons = map[ExitReason]agentv1.ExitReason{
 	ExitReasonDaemonStopped:        agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED,
 }
 
+var protoResumeOutcomes = map[ResumeOutcome]agentv1.ResumeOutcome{
+	ResumeOutcomeResumed:      agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED,
+	ResumeOutcomeQueued:       agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED,
+	ResumeOutcomeNotResumable: agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE,
+	ResumeOutcomeFailed:       agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED,
+}
+
 // Deps is everything Register needs from the composition root.
 type Deps struct {
 	AgentRepository IAgentRepository
@@ -87,6 +94,24 @@ func (dto AgentDto) ToProto() *agentv1.Agent {
 		message.ExitedAtUnixMilli = dto.ExitedAt.UnixMilli()
 	}
 	return message
+}
+
+// ToProto turns one resumed-agent outcome into the wire message.
+func (dto ResumedAgentDto) ToProto() *agentv1.ResumedAgent {
+	return &agentv1.ResumedAgent{
+		Agent:   dto.Agent.ToProto(),
+		Outcome: protoResumeOutcomes[dto.Outcome],
+		Reason:  dto.Reason,
+	}
+}
+
+// ToProto turns the project resume result into the wire response.
+func (dto ResumeProjectDto) ToProto() *agentv1.ResumeProjectResponse {
+	agents := make([]*agentv1.ResumedAgent, 0, len(dto.Agents))
+	for _, entry := range dto.Agents {
+		agents = append(agents, entry.ToProto())
+	}
+	return &agentv1.ResumeProjectResponse{Agents: agents}
 }
 
 // toTerminalSize validates a wire size; an absent size is invalid.
@@ -203,13 +228,13 @@ func (h *Handler) StopAgent(ctx context.Context, request *connect.Request[agentv
 	return connect.NewResponse(&agentv1.StopAgentResponse{Agent: dto.ToProto()}), nil
 }
 
-// ResumeAgent resumes an exited resumable agent into its previous conversation; Developer-only (not in subtreeProcedures).
-func (h *Handler) ResumeAgent(ctx context.Context, request *connect.Request[agentv1.ResumeAgentRequest]) (*connect.Response[agentv1.ResumeAgentResponse], error) {
-	dto, err := h.useCase.Resume(ctx, request.Msg.GetAgentId())
+// ResumeProject resumes every Resumable Agent of an open Project; Developer-only (not in subtreeProcedures).
+func (h *Handler) ResumeProject(ctx context.Context, request *connect.Request[agentv1.ResumeProjectRequest]) (*connect.Response[agentv1.ResumeProjectResponse], error) {
+	result, err := h.useCase.ResumeProject(ctx, request.Msg.GetProject())
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.ResumeAgentResponse{Agent: dto.ToProto()}), nil
+	return connect.NewResponse(result.ToProto()), nil
 }
 
 // SendInput types into an agent.

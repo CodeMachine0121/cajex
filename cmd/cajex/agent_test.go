@@ -193,30 +193,38 @@ func TestServeDaemon_StopsItsAgentsBeforeExiting(t *testing.T) {
 	assert.Contains(t, stdout, "143")
 	assert.Contains(t, stdout, "resumable")
 
-	// Resume the agent via the CLI after opening its project.
+	// Resume the project via the CLI after opening it.
 	var openOut, openErr strings.Builder
 	require.Equal(t, 0, runProject([]string{"open", "p1", "--home", home}, &openOut, &openErr), openErr.String())
 	fields := strings.Fields(strings.Split(strings.TrimSpace(stdout), "\n")[1])
 	agentID := fields[0]
-	code, resumedOut, resumeErr := runAgentCommand("resume", "--home", home, agentID)
-	require.Equal(t, 0, code, resumeErr)
-	assert.Equal(t, agentID+"\n", resumedOut)
+	var resumeOut, resumeErr strings.Builder
+	require.Equal(t, 0, runProject([]string{"resume", "p1", "--home", home}, &resumeOut, &resumeErr), resumeErr.String())
+	assert.Equal(t, agentID+" claude resumed\n", resumeOut.String())
+
+	// Calling resume again when nothing is resumable prints "no agent to resume".
+	var secondOut, secondErr strings.Builder
+	require.Equal(t, 0, runProject([]string{"resume", "p1", "--home", home}, &secondOut, &secondErr), secondErr.String())
+	assert.Equal(t, "no agent to resume\n", secondOut.String())
 }
 
-func TestRunAgent_ResumeUsageAndRefusals(t *testing.T) {
-	code, _, stderr := runAgentCommand("resume")
-	assert.Equal(t, 2, code)
-	assert.Contains(t, stderr, "exactly one agent id is required")
+func TestRunProject_ResumeUsageAndFormatting(t *testing.T) {
+	var stdout, stderr strings.Builder
+	assert.Equal(t, 2, runProject([]string{"resume"}, &stdout, &stderr))
+	assert.Contains(t, stderr.String(), "exactly one project is required")
 
-	code, _, stderr = runAgentCommand("resume", "a1", "a2")
-	assert.Equal(t, 2, code)
-	assert.Contains(t, stderr, "exactly one agent id is required")
+	stderr.Reset()
+	assert.Equal(t, 2, runProject([]string{"resume", "a", "b"}, &stdout, &stderr))
+	assert.Contains(t, stderr.String(), "exactly one project is required")
 
-	home := startTestDaemon(t)
-	code, stdout, stderr := runAgentCommand("resume", "--home", home, "no-such-agent")
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stdout)
-	assert.Equal(t, "cajex agent: agent not found\n", stderr)
+	assert.Equal(t, "no agent to resume\n", formatResumeProjectOutput(nil))
+	formatted := formatResumeProjectOutput([]*agentv1.ResumedAgent{
+		{Agent: &agentv1.Agent{AgentId: "a1", Name: "lead"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED},
+		{Agent: &agentv1.Agent{AgentId: "a2", Name: "coder", QueuePosition: 1}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED},
+		{Agent: &agentv1.Agent{AgentId: "a3", Name: "rev"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, Reason: "Junie cannot be resumed"},
+		{Agent: &agentv1.Agent{AgentId: "a4", Name: "bad"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED, Reason: "cannot start program"},
+	})
+	assert.Equal(t, "a1 lead resumed\na2 coder queued #1\na3 rev not resumable: Junie cannot be resumed\na4 bad failed: cannot start program\n", formatted)
 }
 
 func TestAgentLine(t *testing.T) {

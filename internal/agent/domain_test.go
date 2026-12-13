@@ -341,4 +341,38 @@ func TestAgentDomain_Resumable(t *testing.T) {
 		}
 		assert.False(t, (&Agent{Status: string(AgentStatusExited)}).ToDomain().IsActive())
 	})
+
+	t.Run("NotResumableReason names the program or missing conversation", func(t *testing.T) {
+		junie := (&Agent{ID: "a1", Program: "junie", Status: "exited", ExitReason: "daemon_stopped"}).ToDomain()
+		old := (&Agent{ID: "a2", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart"}).ToDomain()
+		unsupported := (&Agent{ID: "a3", Command: "/bin/bash", Status: "exited", ExitReason: "interrupted_by_restart"}).ToDomain()
+		resumable := (&Agent{ID: "a4", Program: "claude-code", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1"}).ToDomain()
+
+		assert.Equal(t, "Junie cannot be resumed", junie.NotResumableReason())
+		assert.Equal(t, "no conversation was recorded", old.NotResumableReason())
+		assert.Equal(t, "bash cannot be resumed", unsupported.NotResumableReason())
+		assert.Empty(t, resumable.NotResumableReason())
+	})
+
+	t.Run("Queued agent with a ProgramSessionID still launches with Resume true", func(t *testing.T) {
+		queuedResume := (&Agent{ID: "a1", Program: "claude-code", Status: "queued", ProgramSessionID: "sess-1"}).ToDomain()
+		queuedFresh := (&Agent{ID: "a2", Program: "claude-code", Status: "queued"}).ToDomain()
+
+		assert.True(t, queuedResume.LaunchRequest().Resume)
+		assert.False(t, queuedFresh.LaunchRequest().Resume)
+	})
+
+	t.Run("CompareResumeOrder puts parents before Sub-agents, then oldest first, then by id", func(t *testing.T) {
+		t1 := now
+		t2 := now.Add(time.Second)
+		parentEarly := (&Agent{ID: "a", SpawnDepth: 0, CreatedAt: t1}).ToDomain()
+		parentLate := (&Agent{ID: "b", SpawnDepth: 0, CreatedAt: t2}).ToDomain()
+		child := (&Agent{ID: "0", SpawnDepth: 1, CreatedAt: t1}).ToDomain()
+		sameTimeA := (&Agent{ID: "a", SpawnDepth: 1, CreatedAt: t2}).ToDomain()
+		sameTimeB := (&Agent{ID: "b", SpawnDepth: 1, CreatedAt: t2}).ToDomain()
+
+		assert.Negative(t, parentEarly.CompareResumeOrder(parentLate))
+		assert.Negative(t, parentLate.CompareResumeOrder(child))
+		assert.Negative(t, sameTimeA.CompareResumeOrder(sameTimeB))
+	})
 }
