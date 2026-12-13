@@ -4,7 +4,7 @@ Contract: PRD.md (v1.0, US-01 … US-04, §4 rules and edge cases, §6 NFR)
 Design map: ARCH.md (§7 Traceability)
 Implementation: `internal/agent`, `internal/project`, `internal/orchestrator`, `internal/infrastructure/{agentprogram/claudecode,filesystem,sqlite}`, `cmd/cajex`, `tui/`
 Evidence: AC-REPORT.md (29/29 PASS; re-recorded at `980eb95` after fix round 1); round 1 re-ran at HEAD `2757a29`: `go test -tags acceptance -run TestSessionResume ./test/acceptance/` → ok (26.9 s); `go build/vet/test ./...` green.
-Oracle: Acceptance Criteria (34 scenarios, incl. US-05 since round 3) + 6 business rules + 3 edge cases + 5 NFR = 48 clauses
+Oracle: Acceptance Criteria (36 scenarios, incl. US-05 since round 3) + 6 business rules + 3 edge cases + 5 NFR = 50 clauses
 Reviewer: Claude Opus 5.5 (Claude Code), fresh context; author program Antigravity. Jev: jev-latest.
 
 **Ceiling:** static conformance audit. Oracles were derived from the PRD before the code was read; test and code were
@@ -53,7 +53,9 @@ Test file abbreviation: `SR` = `test/acceptance/session_resume_test.go`.
 | US05-3 | An Antigravity agent whose conversation was not found cannot be resumed | exited, not resumable; resume reports not resumable | no session → IsResumable false | SR:994 | asserts-oracle | produces-oracle | asserts-oracle 0.99 | produces-oracle 0.27 | ✅ conforms | escalate (low confidence) |
 | US05-4 | Two Antigravity agents whose conversations cannot be told apart cannot be resumed | neither resumable | FindSession ambiguous, both claimed as contested | SR:1012 | asserts-oracle | produces-oracle | asserts-oracle 0.96 | produces-oracle 0.51 | ✅ conforms | escalate (low confidence) |
 | US05-5 | A Codex agent cannot be resumed | exited, not resumable | agentprogram/domain.go capability `Resumable=false` | SR:1033 | asserts-oracle | produces-oracle | asserts-oracle 1.00 | produces-oracle 0.67 | ✅ conforms | recheck |
-| BR-1 | (amended b9516f1) Program Session fixed at start (Claude Code, OpenCode) or found shortly after (Antigravity: exactly one new conversation for the folder after the start, unclaimed); kept for life; a resume always continues it | one conversation id per agent; an Antigravity agent gets one only when exactly one new conversation appeared for its folder after its start | domain.go:251; claudecode proxy; opencode/agent_program_proxy.go:63-132; antigravity/agent_program_proxy.go:187-285; agent/usecase.go:286, :415 | SR:812; antigravity/agent_program_proxy_test.go:433 | asserts-oracle | **diverges** | asserts-oracle 0.80 | produces-oracle 0.72 | ✅ conforms | escalate (disagree) — round 3 |
+| US05-6 | Two Antigravity agents in one folder are never handed each other's conversation | neither tester nor coder resumable | FindSession contender rule → ambiguous for both | SR:1033 | asserts-oracle | produces-oracle | asserts-oracle 0.93 | produces-oracle 0.80 | ✅ conforms | recheck |
+| US05-7 | An Antigravity agent whose conversation list could not be read at the start cannot be resumed | ag exited, not resumable | Prepare stores no entry on a read error; FindSession → ambiguous | SR:1055 | asserts-oracle | produces-oracle | asserts-oracle 0.88 | produces-oracle 0.68 | ✅ conforms | recheck |
+| BR-1 | (amended f5d13e7) Program Session fixed at start (Claude Code, OpenCode) or found after (Antigravity: the one new conversation for the folder after the agent started, and the agent is the only waiting Antigravity agent in that folder that started before it appeared; unreadable list at start → none); kept for life; a resume always continues it | one conversation id per agent; never a wrong one | domain.go:251; opencode proxy:63-132; antigravity/agent_program_proxy.go:193-340; session_store.go:30-60; agent/usecase.go:286, :415 | SR:812, SR:1012-1072; antigravity/agent_program_proxy_test.go:433 | asserts-oracle | produces-oracle | asserts-oracle 0.80 | produces-oracle 0.76 | ✅ conforms | recheck — round 4 |
 | BR-2 | Resumable Agent definition | resumable iff exited by restart/Daemon stop, Resumable program, session recorded | domain.go:210-235 | domain_test.go:268 | asserts-oracle | produces-oracle | asserts-oracle 1.00 | produces-oracle 0.95 | ✅ conforms | accept |
 | BR-3 | Daemon stop: ended by the Daemon stop; waiting stay waiting | reason daemon_stopped; queued records unchanged | stop_usecase.go:116-140 | SR:434, SR:852 | asserts-oracle | produces-oracle | asserts-oracle 0.72 | produces-oracle 0.51 | ✅ conforms | escalate (low confidence) |
 | BR-4 | Daemon start: active → interrupted; waiting back in queue **in original order** | queue order after restart = queue order before | query_usecase.go:147-180 (sort by CompareQueueOrder); domain.go:259 (QueuedAt, fallback created_at); usecase.go:136 (strictly increasing QueuedAt) | project_listener_usecase_test.go:32; SR:870 | asserts-oracle | produces-oracle | asserts-oracle 0.93 | produces-oracle 0.59 | ✅ conforms | escalate (low confidence) — round 2 |
@@ -131,15 +133,21 @@ Audited the new US-05 scenarios and the amended BR-1; re-checked NFR-2 wording (
     ("exactly one new … no other agent claimed it"), so the rule itself needs tightening (spec gap).
 - NFR-2 wording now matches the code ("never from another agent's process tree"); BRIEF numbering fixed.
 
+## Round 4 (HEAD `ef3e4cc`; US-05 scope round 1, BRIEF Assumption 12)
+
+Audited the two new US-05 scenarios and the amended BR-1 (f5d13e7). AC-REPORT.md records 36/36 at `6c50800`; build,
+vet, unit tests and `golangci-lint run` green here. The round-3 probes (overlay, worktree untouched) now answer
+`ambiguous` for both shared-folder agents and for the agent whose snapshot failed, so the BR-1 divergence is gone.
+
 ## Summary
 
-- Conforms: 42/48 clauses ✅ (88 %) — Status as returned by Jev (round 3 adds US05-1 … US05-5)
-- Violations: none by Jev status; reviewer shadow divergence on **BR-1** (escalated; review R3-1, R3-2)
+- Conforms: 45/50 clauses ✅ (90 %) — Status as returned by Jev (round 4 adds US05-6, US05-7; BR-1 agreed)
+- Violations: none
 - Mis-asserted: US02-4, BR-6 (Jev low-confidence; reviewer re-read and disagrees)
 - Partial: NFR-2, NFR-3, NFR-5
 - Gaps: none
 - Unclear: US01-3, US02-2, US03-3 (corroborated green by the acceptance suite)
 - Orphans: 3 (benign)
-- Jev: ran on 42 clauses in round 1, 3 in round 2, 6 in round 3 (NFR-5 not run)
-- Needs James: every `escalate` row; substantive: **BR-1** (disagree — Antigravity conversation can be given to the
-  wrong agent), US02-4 / BR-6 (reviewer reads the tests as asserting the oracle), US01-3, US02-2, US03-3 (Jev unclear)
+- Jev: ran on 42 / 3 / 6 / 3 clauses in rounds 1–4 (NFR-5 not run)
+- Needs James: the `escalate` rows (low confidence on multi-file paths, Jev agreeing with the shadow) and the
+  disagreements US02-4 / BR-6 / US01-3 / US02-2 / US03-3, all corroborated by the green acceptance suite

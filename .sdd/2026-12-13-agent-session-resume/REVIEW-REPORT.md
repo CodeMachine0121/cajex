@@ -140,6 +140,44 @@ wording; BRIEF numbering) are fixed.
 
 ---
 
+## Round 4 — PASS (US-05 scope round 1)
+
+- Date: 2026-12-13
+- Reviewer: Claude Opus 5.5 (Claude Code, Anthropic) — fresh context relative to the author (Antigravity); same reviewer session as rounds 1–3
+- Round numbering: main-agent restarts the count for the owner-added US-05 scope (BRIEF Assumption 12); this is round 1 of that scope
+- Reviewed: `c3c461d..ef3e4cc` (f5d13e7, 6c50800, ef3e4cc) · working tree clean
+- Files reviewed: 4 (ignored: 3 — `.sdd/**`)
+- Scanners: none installed · no new dependency · KEV data: 2026-12-13
+- Build: `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run` (0 issues) green at `ef3e4cc`; AC 36/36 per AC-REPORT.md at `6c50800`.
+- Probes: the round-3 overlay probes now return `ambiguous` for both shared-folder agents (R3-1) and for the agent whose snapshot read failed (R3-2).
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R4-1 | Nit | | internal/infrastructure/agentprogram/antigravity/session_store.go:53 | A missing `conversation_summaries` table is recognised by matching the driver's error text `"no such table"`. If a driver upgrade rewords it, a store without the table becomes a read error and every Antigravity agent started then is not resumable (fails safe, but silently). Check the table with GORM's `Migrator().HasTable` before the select instead. | open |
+
+Checked and not reported: `FindSession` re-reads the agent's entry under the mutex after the unlocked store read, so a
+`Release` in between answers `ambiguous` instead of touching a deleted entry; contender state (`ambiguous`, `loggedErr`)
+is only changed under the mutex; contenders are matched on the same home and canonical folder; an agent whose 10-minute
+discovery timed out stays a contender until it ends, which keeps a later agent in that folder from taking a
+conversation that may still be the first one's (fail safe, as PRD BR-1 now requires); the read-error warning is logged
+once per agent (R3-3).
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R3-1 | open | fixed | antigravity/agent_program_proxy.go: a candidate is handed out only when no other waiting agent in the same home and folder lacks it in its snapshot; otherwise all candidates are claimed as contested and every contender is marked ambiguous. Probe: both agents `ambiguous`. AC SR:1033, proxy tests in ef3e4cc |
+| R3-2 | open | fixed | `Prepare` stores no entry when the snapshot read fails (a missing file or table is still an empty snapshot); `FindSession` answers `ambiguous` for an agent without an entry. Probe: `ambiguous`. AC SR:1055 |
+| R3-3 | open | fixed | read error logged once per agent (`loggedErr`) |
+
+### Spec gaps
+
+None new; f5d13e7 added the rule and two scenarios the round-3 spec gaps asked for.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -152,11 +190,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 3 of max 3) at `cdea325`
-- Open Important: R3-1, R3-2 (both new in round 3, from the owner's scope change to OpenCode/Antigravity)
-- Open Nit: R3-3
+- Current verdict: PASS (round 4 overall; round 1 of the US-05 scope per BRIEF Assumption 12) at `ef3e4cc`
+- Open Important: none
+- Open Nit: R4-1 (`"no such table"` string match)
 - Security findings, all rounds: 1 found · 1 fixed · 0 dismissed (plus 1 pre-existing, fixed)
 - Pre-existing recorded: 1 (R1-7, fixed in round 2)
-- Round limit: this was round 3. Per the review skill a 4th round is ESCALATED to a human. R3-1/R3-2 come from new
-  scope (US-05), not from recurring fixes; whether to review the fix as a fresh round 1 of the US-05 scope or escalate
-  is the owner's / main-agent's call.
