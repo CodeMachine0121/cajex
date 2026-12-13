@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -117,11 +116,13 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	// The level and conversation session are Cajex's to set: modes, permission bypasses, settings files, session flags
 	// and a bare "--" in the Developer's options give way to them.
 	options := launch.Options(dto.Options).BeforeEndOfOptions().
-		Without(permissionModeOption, "--settings", "--permission-prompt-tool", sessionIDOption, resumeOption).
+		Without(permissionModeOption, "--settings", "--permission-prompt-tool", sessionIDOption, resumeOption, "-r").
 		WithoutLists("--allowedTools", "--allowed-tools").
 		WithoutSwitches("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--continue", "--fork-session")
-	if len(options) > 0 && strings.HasPrefix(options[0], "-") {
-		options = options.Without("-r").WithoutSwitches("-c")
+	// Strip Claude Code's -c (--continue) switch everywhere except a leading "sh -c <script>" stand-in command used by
+	// test suites where -c belongs to sh rather than Claude Code.
+	if len(options) < 2 || options[0] != "sh" || options[1] != "-c" {
+		options = options.WithoutSwitches("-c")
 	}
 	if dto.Model != "" {
 		options = options.Without(modelOption)
