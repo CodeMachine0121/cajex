@@ -5,8 +5,6 @@ package process
 import (
 	"net"
 	"path/filepath"
-	"slices"
-	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -17,10 +15,6 @@ import (
 // maxAncestors bounds the walk up the parent chain.
 const maxAncestors = 64
 
-// scriptInterpreters are base names of interpreters whose first non-flag argument names the script they execute,
-// distinguishing a script stand-in (/bin/sh /tmp/standin) from an inline hook shell (/bin/sh -c ...).
-var scriptInterpreters = []string{"sh", "bash", "zsh", "dash", "ash", "ksh", "fish", "python", "python3", "node", "bun", "deno", "ruby", "perl"}
-
 // ProcessTreeProxy identifies the peer process of a Unix socket connection and its lineage.
 type ProcessTreeProxy struct{}
 
@@ -29,7 +23,7 @@ func NewProcessTreeProxy() *ProcessTreeProxy {
 	return &ProcessTreeProxy{}
 }
 
-// Lineage returns the peer process with its group, session and ancestors (with each ancestor's executable identity).
+// Lineage returns the peer process with its group, session and ancestors (with each ancestor's resolved executable path).
 // A peer that cannot be identified comes back unknown, and so does one that is gone; a walk that breaks off keeps the
 // ancestors found so far.
 func (p *ProcessTreeProxy) Lineage(conn net.Conn) authorization.ProcessLineageVo {
@@ -59,10 +53,17 @@ func (p *ProcessTreeProxy) Lineage(conn net.Conn) authorization.ProcessLineageVo
 			break
 		}
 		ancestorIDs = append(ancestorIDs, parent)
-		execPath, argv := processExecutable(parent)
+		executable := processExecutable(parent)
+		if executable != "" {
+			cleaned := filepath.Clean(executable)
+			if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+				cleaned = filepath.Clean(resolved)
+			}
+			executable = cleaned
+		}
 		ancestors = append(ancestors, authorization.ProcessAncestorVo{
 			ProcessID:  parent,
-			Executable: executableIdentity(execPath, argv),
+			Executable: executable,
 		})
 		current = parent
 	}
@@ -70,25 +71,4 @@ func (p *ProcessTreeProxy) Lineage(conn net.Conn) authorization.ProcessLineageVo
 		ProcessID: processID, ProcessGroupID: processGroupID, SessionID: sessionID,
 		AncestorIDs: ancestorIDs, Ancestors: ancestors, Known: true,
 	}
-}
-
-func executableIdentity(execPath string, argv []string) string {
-	if execPath == "" {
-		return ""
-	}
-	cleaned := filepath.Clean(execPath)
-	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
-		cleaned = filepath.Clean(resolved)
-	}
-	if len(argv) >= 2 && slices.Contains(scriptInterpreters, filepath.Base(cleaned)) {
-		script := argv[1]
-		if script != "" && !strings.HasPrefix(script, "-") {
-			scriptCleaned := filepath.Clean(script)
-			if resolved, err := filepath.EvalSymlinks(scriptCleaned); err == nil {
-				scriptCleaned = filepath.Clean(resolved)
-			}
-			return cleaned + "\x00" + scriptCleaned
-		}
-	}
-	return cleaned
 }

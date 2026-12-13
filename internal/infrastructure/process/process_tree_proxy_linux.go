@@ -1,7 +1,6 @@
 package process
 
 import (
-	"bytes"
 	"os"
 	"strconv"
 	"strings"
@@ -33,26 +32,11 @@ func parentProcessID(processID int) (int, error) {
 	return strconv.Atoi(fields[1])
 }
 
-// processExecutable reads the executable path and up to the first two argv entries from /proc/<pid>.
-func processExecutable(processID int) (string, []string) {
-	prefix := "/proc/" + strconv.Itoa(processID)
-	execPath, err := os.Readlink(prefix + "/exe")
+// processExecutable reads the executable image path from /proc/<pid>/exe.
+func processExecutable(processID int) string {
+	execPath, err := os.Readlink("/proc/" + strconv.Itoa(processID) + "/exe")
 	if err != nil {
-		return "", nil
+		return ""
 	}
-	cmdline, err := os.ReadFile(prefix + "/cmdline") // #nosec G304 -- reading kernel procfs entry for an ancestor pid
-	if err != nil {
-		return execPath, nil
-	}
-	argv := make([]string, 0, 2)
-	for len(argv) < 2 && len(cmdline) > 0 {
-		next := bytes.IndexByte(cmdline, 0)
-		if next < 0 {
-			argv = append(argv, string(cmdline))
-			break
-		}
-		argv = append(argv, string(cmdline[:next]))
-		cmdline = cmdline[next+1:]
-	}
-	return execPath, argv
+	return execPath
 }

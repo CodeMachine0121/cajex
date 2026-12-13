@@ -153,12 +153,12 @@ func TestProcessTreeProxy_Lineage(t *testing.T) {
 		assert.Equal(t, filepath.Clean(resolvedSelf), lineage.Ancestors[1].Executable)
 		assert.NotEqual(t, lineage.Ancestors[0].Executable, lineage.Ancestors[1].Executable)
 	})
-	t.Run("a script stand-in matches a nested copy of itself while a hook shell does not", func(t *testing.T) {
+	t.Run("a second /bin/sh beneath a #!/bin/sh program has the same executable as the program", func(t *testing.T) {
 		socketPath, accepted := socketPair(t)
 		testBinary, err := os.Executable()
 		require.NoError(t, err)
 		scriptPath := filepath.Join(t.TempDir(), "standin")
-		script := "#!/bin/sh\nif [ \"$1\" = \"nested\" ]; then\n  /bin/sh -c '\"$0\" -test.run=\"^TestHelperDial$\"; true' \"" + testBinary + "\"\nelse\n  \"$0\" nested\nfi\n"
+		script := "#!/bin/sh\n/bin/sh -c '\"$0\" -test.run=\"^TestHelperDial$\"; status=$?; exit $status' \"" + testBinary + "\"\n"
 		require.NoError(t, os.WriteFile(scriptPath, []byte(script), 0o700)) // #nosec G306 -- test executable
 
 		outer := exec.Command(scriptPath) // #nosec G204 -- test script
@@ -174,11 +174,12 @@ func TestProcessTreeProxy_Lineage(t *testing.T) {
 		lineage := proxy.Lineage(acceptedConn(t, accepted))
 
 		require.True(t, lineage.Known)
-		require.GreaterOrEqual(t, len(lineage.Ancestors), 3)
-		// Ancestors[0] is /bin/sh -c ..., Ancestors[1] is nested standin, Ancestors[2] is outer standin.
-		assert.Equal(t, outer.Process.Pid, lineage.Ancestors[2].ProcessID)
-		assert.NotEqual(t, lineage.Ancestors[0].Executable, lineage.Ancestors[2].Executable, "hook shell sh -c must not match script stand-in")
-		assert.Equal(t, lineage.Ancestors[1].Executable, lineage.Ancestors[2].Executable, "nested copy of the script must match outer script")
+		require.GreaterOrEqual(t, len(lineage.Ancestors), 2)
+		// Ancestors[0] is the inner /bin/sh -c ..., Ancestors[1] is the outer #!/bin/sh standin.
+		assert.Equal(t, outer.Process.Pid, lineage.Ancestors[1].ProcessID)
+		assert.NotEqual(t, outer.Process.Pid, lineage.Ancestors[0].ProcessID)
+		assert.NotEmpty(t, lineage.Ancestors[0].Executable)
+		assert.Equal(t, lineage.Ancestors[0].Executable, lineage.Ancestors[1].Executable, "the inner shell runs the same OS executable image as the outer script")
 	})
 	t.Run("a peer that hung up is unknown", func(t *testing.T) {
 		socketPath, accepted := socketPair(t)
