@@ -54,8 +54,9 @@ const (
 
 // sessionStandIn stands in for every Agent Program (claude, junie, opencode, agy, codex on the Daemon's PATH). Every launch is recorded in a new folder
 // $CAJEX_DUMP_DIR/<its folder's name>/run-<n>/ (n counts from 1): its arguments (one per line), its Agent Token, its
-// process id and, last, a "ready" marker; the launch is also appended to $CAJEX_DUMP_DIR/launches (one
-// "<folder name> run-<n>" line per launch, in launch order). Then it ends at once when told to end by itself, or waits.
+// process id and, last, a "ready" marker; as soon as the folder is made, before "ready", the launch is appended to
+// $CAJEX_DUMP_DIR/launches (one "<folder name> run-<n>" line per launch, in launch order), so a test that saw "ready"
+// always finds the launch there. Then it ends at once when told to end by itself, or waits.
 //
 // Hooks run beneath the program, as a real program runs them (session_report_test.go):
 //   - before anything else, when $CAJEX_DUMP_DIR/at-start/<folder name>.cmd exists (once: it is renamed when used), it
@@ -84,12 +85,12 @@ mkdir -p "$d"
 n=1
 while ! mkdir "$d/run-$n" 2>/dev/null; do n=$((n+1)); done
 r="$d/run-$n"
+printf '%s run-%s\n' "$(basename "$PWD")" "$n" >> "$CAJEX_DUMP_DIR/launches"
 : > "$r/args"
 for a in "$@"; do printf '%s\n' "$a" >> "$r/args"; done
 printf '%s' "$CAJEX_AGENT_TOKEN" > "$r/token"
 printf '%s' "$$" > "$r/pid"
 touch "$r/ready"
-printf '%s run-%s\n' "$(basename "$PWD")" "$n" >> "$CAJEX_DUMP_DIR/launches"
 case "$*" in
   *` + endByItself + `*) exit 0 ;;
 esac
