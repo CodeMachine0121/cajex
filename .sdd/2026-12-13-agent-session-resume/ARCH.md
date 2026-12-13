@@ -157,8 +157,8 @@ prints one line per agent: `<id> <name> resumed` / `queued #n` / `not resumable:
 - `ResumeProject` is not added to `subtreeProcedures` → Developer-only through the Caller Guard (PRD US-02 "An agent may
   not resume an agent").
 - A resumed agent receives a newly issued Agent Token through its Launch Files; tokens are bound to the agent id and to
-  the calling process tree (an old token is only usable from inside the resumed agent's own process tree, which
-  already holds a valid one). Launch Files are removed on every end, as today.
+  the calling process tree (an old token acts only as the same resumed agent and is refused from another agent's
+  tree; a caller outside every agent tree, such as the Developer, gains nothing by holding it). Launch Files are removed on every end, as today.
 - Session ids are passed as separate arguments (`--session-id`, `<uuid>`), never concatenated; the task stays after
   `--`, and is absent on resume.
 - Deleting removes rows with GORM `Delete` by `project_id`; nothing on disk is touched.

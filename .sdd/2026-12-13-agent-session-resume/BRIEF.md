@@ -111,10 +111,10 @@ Judgement calls made by main-agent in the autonomous run (owner away), for the o
 8. **A resumed agent keeps the program, model and permission level it was recorded with**; changing them is not offered.
 9. **The Terminal UI's resume action lives on the Project in the Project Switcher (`ctrl+r`)** and the offer appears
    when the Developer opens a Project with resumable agents; the command line is `project resume`.
-11. **A pre-restart Agent Token of a resumed agent is not separately revoked** (fix round 1, review R1-5): it is
-   bound to the same agent and checked against the caller's process tree, so it grants nothing the new token does not.
 10. Extra settings the Developer gave a waiting agent's start that are not recorded (private settings are never stored)
    are not given again when it starts after a restart.
+11. **A pre-restart Agent Token of a resumed agent is not separately revoked** (fix round 1, review R1-5): it is
+   bound to the same agent and refused from another agent's process tree, so it grants nothing the new token does not.
 
 ## Context / Background
 - **Owner decision change (2026-12-13, during implementation):** resume is per Project, not per agent; still manual;
