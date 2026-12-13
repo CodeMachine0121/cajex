@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 )
@@ -20,6 +22,11 @@ const (
 	hookProtocolOpenCode    = "opencode"
 	codexThreadIDVariable   = "CODEX_THREAD_ID"
 	reportSessionRPCTimeout = 1800 * time.Millisecond
+)
+
+var (
+	reportSessionRetryInterval = 200 * time.Millisecond
+	reportSessionRetryWindow   = 5 * time.Second
 )
 
 // sessionHookInput is the union of fields the four Agent Programs' session hooks pass on stdin.
@@ -83,15 +90,27 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	if sessionID == "" {
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), reportSessionRPCTimeout)
-	defer cancel()
-	_, callErr := session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
-		ProgramSessionId: sessionID,
-		Seq:              seq,
-		HookProtocol:     *protocol,
-	}))
-	if callErr != nil {
-		_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", callErr))
+	deadline := time.Now().Add(reportSessionRetryWindow)
+	var callErr error
+	for {
+		attemptTimeout := min(reportSessionRPCTimeout, max(time.Until(deadline), time.Millisecond))
+		ctx, cancel := context.WithTimeout(context.Background(), attemptTimeout)
+		_, callErr = session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
+			ProgramSessionId: sessionID,
+			Seq:              seq,
+			HookProtocol:     *protocol,
+		}))
+		cancel()
+		if callErr == nil {
+			return 0
+		}
+		code := connect.CodeOf(callErr)
+		retryable := code == connect.CodeUnauthenticated || code == connect.CodeNotFound || code == connect.CodeFailedPrecondition
+		if !retryable || time.Until(deadline) <= reportSessionRetryInterval {
+			break
+		}
+		time.Sleep(reportSessionRetryInterval)
 	}
+	_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", callErr))
 	return 0
 }

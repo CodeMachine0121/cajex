@@ -29,10 +29,11 @@ type recordedSessionCall struct {
 
 type standInSessionServer struct {
 	orchestratorv1connect.UnimplementedOrchestratorServiceHandler
-	mutex sync.Mutex
-	calls []recordedSessionCall
-	err   error
-	block <-chan struct{}
+	mutex  sync.Mutex
+	calls  []recordedSessionCall
+	err    error
+	errSeq []error
+	block  <-chan struct{}
 }
 
 func (s *standInSessionServer) ReportProgramSession(ctx context.Context, req *connect.Request[orchestratorv1.ReportProgramSessionRequest]) (*connect.Response[orchestratorv1.ReportProgramSessionResponse], error) {
@@ -44,6 +45,7 @@ func (s *standInSessionServer) ReportProgramSession(ctx context.Context, req *co
 		}
 	}
 	s.mutex.Lock()
+	attempt := len(s.calls)
 	s.calls = append(s.calls, recordedSessionCall{
 		token:        req.Header().Get("Authorization"),
 		sessionID:    req.Msg.GetProgramSessionId(),
@@ -51,6 +53,9 @@ func (s *standInSessionServer) ReportProgramSession(ctx context.Context, req *co
 		hookProtocol: req.Msg.GetHookProtocol(),
 	})
 	err := s.err
+	if attempt < len(s.errSeq) {
+		err = s.errSeq[attempt]
+	}
 	s.mutex.Unlock()
 	if err != nil {
 		return nil, err
@@ -290,5 +295,69 @@ func TestRunAgent_ReportSession_FailuresNeverDisturbAgent(t *testing.T) {
 		assert.Equal(t, "{}\n", stdout.String())
 		assert.NotEmpty(t, stderr.String())
 		assert.Less(t, elapsed, 2*time.Second+500*time.Millisecond)
+	})
+
+	t.Run("retries Unauthenticated, NotFound and FailedPrecondition until accepted with the same seq", func(t *testing.T) {
+		origInterval, origWindow := reportSessionRetryInterval, reportSessionRetryWindow
+		reportSessionRetryInterval = 10 * time.Millisecond
+		reportSessionRetryWindow = time.Second
+		t.Cleanup(func() {
+			reportSessionRetryInterval, reportSessionRetryWindow = origInterval, origWindow
+		})
+
+		server := &standInSessionServer{errSeq: []error{
+			connect.NewError(connect.CodeUnauthenticated, assert.AnError),
+			connect.NewError(connect.CodeNotFound, assert.AnError),
+			connect.NewError(connect.CodeFailedPrecondition, assert.AnError),
+			nil,
+		}}
+		home := startStandInSessionDaemon(t, server)
+		t.Setenv("CAJEX_AGENT_TOKEN", "tok-1")
+
+		var stdout, stderr bytes.Buffer
+		code := runAgent([]string{"report-session", "--hook", "codex", "--home", home}, strings.NewReader(`{"session_id":"codex-first"}`), &stdout, &stderr)
+
+		assert.Equal(t, 0, code)
+		assert.Empty(t, stdout.String())
+		assert.Empty(t, stderr.String())
+		calls := server.recorded()
+		require.Len(t, calls, 4)
+		for _, call := range calls {
+			assert.Equal(t, "codex-first", call.sessionID)
+			assert.Equal(t, "codex", call.hookProtocol)
+			assert.Equal(t, calls[0].seq, call.seq, "retries keep the original start-time seq")
+		}
+	})
+
+	t.Run("gives up with exit 0 after retry window expires and never retries non-transient refusals", func(t *testing.T) {
+		origInterval, origWindow := reportSessionRetryInterval, reportSessionRetryWindow
+		reportSessionRetryInterval = 15 * time.Millisecond
+		reportSessionRetryWindow = 60 * time.Millisecond
+		t.Cleanup(func() {
+			reportSessionRetryInterval, reportSessionRetryWindow = origInterval, origWindow
+		})
+
+		// Exhausted retries on FailedPrecondition
+		retryServer := &standInSessionServer{err: connect.NewError(connect.CodeFailedPrecondition, assert.AnError)}
+		retryHome := startStandInSessionDaemon(t, retryServer)
+		t.Setenv("CAJEX_AGENT_TOKEN", "tok-1")
+
+		var stdout, stderr bytes.Buffer
+		code := runAgent([]string{"report-session", "--hook", "antigravity", "--home", retryHome}, strings.NewReader(`{"conversationId":"conv-late"}`), &stdout, &stderr)
+
+		assert.Equal(t, 0, code)
+		assert.Equal(t, "{}\n", stdout.String())
+		assert.GreaterOrEqual(t, len(retryServer.recorded()), 2)
+
+		// PermissionDenied is never retried
+		deniedServer := &standInSessionServer{err: connect.NewError(connect.CodePermissionDenied, assert.AnError)}
+		deniedHome := startStandInSessionDaemon(t, deniedServer)
+		stdout.Reset()
+		stderr.Reset()
+		code = runAgent([]string{"report-session", "--hook", "antigravity", "--home", deniedHome}, strings.NewReader(`{"conversationId":"conv-nested"}`), &stdout, &stderr)
+
+		assert.Equal(t, 0, code)
+		assert.Equal(t, "{}\n", stdout.String())
+		assert.Len(t, deniedServer.recorded(), 1)
 	})
 }
