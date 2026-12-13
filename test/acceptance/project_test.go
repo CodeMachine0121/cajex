@@ -445,18 +445,18 @@ func TestProject_Remove(t *testing.T) {
 		assert.Empty(t, gitOutput(t, repo, "status", "--porcelain"))
 	})
 
-	t.Run("An open Project cannot be removed", func(t *testing.T) {
+	t.Run("An open Project with no active agent is closed and removed", func(t *testing.T) {
 		_, c := startProjectDaemon(t)
-		mustRegister(t, c, newNamedRepo(t, "shop"), nil)
+		repo := newNamedRepo(t, "shop")
+		mustRegister(t, c, repo, nil)
 		_, err := openProject(c, "shop")
 		require.NoError(t, err)
 
 		err = unregisterProject(c, "shop")
 
-		requireRefusal(t, err, connect.CodeFailedPrecondition, "close the project first")
-		listed := findByName(listProjects(t, c), "shop")
-		require.NotNil(t, listed)
-		assert.True(t, listed.GetOpen())
+		require.NoError(t, err)
+		assert.Nil(t, findByName(listProjects(t, c), "shop"))
+		assert.DirExists(t, repo, "the Project's folder stays")
 	})
 
 	t.Run("Removing an unknown Project is refused", func(t *testing.T) {
@@ -591,15 +591,12 @@ func TestProject_CommandLine(t *testing.T) {
 	})
 
 	t.Run("The command line reports a refusal and ends unsuccessfully", func(t *testing.T) {
-		d, c := startProjectDaemon(t)
-		mustRegister(t, c, newNamedRepo(t, "shop"), nil)
-		_, err := openProject(c, "shop")
-		require.NoError(t, err)
+		d, _ := startProjectDaemon(t)
 
-		res := RunCLI(t, cliEnv(d), "project", "remove", "shop")
+		res := RunCLI(t, cliEnv(d), "project", "remove", "ghost")
 
 		assert.NotEqual(t, 0, res.ExitCode)
-		assert.Contains(t, res.Stderr, "close the project first")
+		assert.Contains(t, res.Stderr, "project not found")
 	})
 
 	t.Run("The command line says when the Daemon cannot be reached", func(t *testing.T) {

@@ -68,8 +68,8 @@ func isolateUserFiles(dir string) (func(), error) {
 	}, nil
 }
 
-// standInFramingThen drops what Cajex frames a Claude Code launch with (launch files, level, model and, after "--",
-// the task) and runs what is left, so an agent started as "claude sleep 30" runs "sleep 30"; with nothing left, or only
+// standInFramingThen drops what Cajex frames a Claude Code launch with (launch files, level, model, conversation and,
+// after "--", the task) and runs what is left, so an agent started as "claude sleep 30" runs "sleep 30"; with nothing left, or only
 // the Developer's extra options, it runs idle instead.
 func standInFramingThen(idle string) string {
 	return `n=$#
@@ -77,7 +77,7 @@ i=0
 while [ "$i" -lt "$n" ]; do
   a=$1; shift; i=$((i+1))
   case "$a" in
-    --mcp-config|--settings|--permission-mode|--model) shift; i=$((i+1)) ;;
+    --mcp-config|--settings|--permission-mode|--model|--session-id|--resume) shift; i=$((i+1)) ;;
     --) while [ "$i" -lt "$n" ]; do shift; i=$((i+1)); done ;;
     *) set -- "$@" "$a" ;;
   esac

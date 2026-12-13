@@ -1,0 +1,63 @@
+# AC Report — Agent Session Resume and Delete Project
+
+**Result: PASS — 29 / 29 scenarios pass** (implementation HEAD `c5b6d58`, 2026-12-13, macOS).
+
+- Suite: `test/acceptance/session_resume_test.go` (build tag `acceptance`), one subtest per Gherkin scenario of
+  `PRD.md` US-01 … US-04, written from the spec only (black-box).
+- Commands: `go test -tags acceptance -run TestSessionResume -v ./test/acceptance/` (26 s) and the whole suite
+  `go test -tags acceptance ./test/acceptance/...` → `ok` (389 s), so no other acceptance test regressed.
+- Entry points driven: Connect-RPC (`AgentService.ResumeProject`, `ListAgents`, `GetAgent`, `StopAgent`,
+  `FreezeProjects`, `ProjectService.UnregisterProject`, orchestrator and shell services), CLI (`cajex project resume`,
+  `cajex project remove`), Terminal UI (`tui.New` with a terminal emulator: resume offer, switcher `ctrl+r` / `ctrl+d`).
+- Each scenario runs a real Daemon on a file record store, stopped (`cajex daemon stop`) or killed (SIGKILL) and started
+  again on the same home. Claude Code and Junie are stand-ins that record each launch's arguments, Agent Token and pid,
+  so `--session-id <id>` on the first launch and `--resume <same id>` without a task on a resume are observed.
+
+## Scenarios
+
+| Story | Scenario | Result |
+|---|---|---|
+| US01 | A running agent is resumable after the Daemon is stopped and started again | PASS |
+| US01 | A running agent is resumable after the Daemon went away without stopping | PASS |
+| US01 | A frozen agent is resumable after a restart | PASS |
+| US01 | An agent of a program that cannot resume stays interrupted | PASS |
+| US01 | An agent the Developer stopped is not resumable | PASS |
+| US01 | An agent that ended on its own is not resumable | PASS |
+| US01 | An agent recorded before this change is not resumable | PASS |
+| US02 | Resuming a Project returns each agent to the same conversation in the same folder | PASS |
+| US02 | A resumed Sub-agent keeps its place in the team | PASS |
+| US02 | An agent that cannot be resumed is skipped and reported | PASS |
+| US02 | An agent whose folder is gone is skipped and reported | PASS |
+| US02 | Agents beyond the Concurrency Cap wait in the Spawn Queue | PASS |
+| US02 | A closed Project is refused | PASS |
+| US02 | A Project with nothing to resume | PASS |
+| US02 | Running agents are left alone | PASS |
+| US02 | An agent may not resume a Project | PASS |
+| US02 | The Terminal UI offers the resume when a Project with resumable agents is opened | PASS |
+| US02 | The Developer declines the offered resume | PASS |
+| US02 | A resumed agent is resumable again after the next restart | PASS |
+| US03 | A waiting agent starts once its Project is opened after a restart | PASS |
+| US03 | A waiting agent still waits while its Project is closed | PASS |
+| US03 | Waiting agents keep their order | PASS |
+| US04 | Deleting a Project forgets it and its agents | PASS |
+| US04 | A wrong name cannot confirm | PASS |
+| US04 | A Project with a running agent is not deleted | PASS |
+| US04 | A Project with a waiting agent is not deleted | PASS |
+| US04 | An open Project with no active agent is closed and deleted | PASS |
+| US04 | Resumable agents are forgotten with their Project | PASS |
+| US04 | Cancelling changes nothing | PASS |
+
+## Test changes outside the new suite (spec changes, not code bugs)
+
+- `test/acceptance/main_test.go`: the Claude Code stand-in also drops `--session-id <id>` and `--resume <id>`, which
+  Cajex now adds to every Claude Code launch.
+- `test/acceptance/project_test.go`: "An open Project cannot be removed" became "An open Project with no active agent is
+  closed and removed" (PRD US-04); the CLI refusal example now removes an unknown Project ("project not found") instead
+  of an open one.
+
+## Notes
+
+- One test mistake was fixed during the run: the "recorded before this change" scenario first dropped the
+  `program_session_id` column, which panics in the SQLite migrator; it now empties that column for the agent, which is
+  how a pre-change row reads after `AutoMigrate` adds the column.
+- No scenario failed because of the implementation; no code bug to report.
