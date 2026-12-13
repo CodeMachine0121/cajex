@@ -44,3 +44,9 @@ type IProjectRegisterListener interface {
 type IProjectUnregisterListener interface {
 	ProjectUnregistered(ctx context.Context, projectID string)
 }
+
+// IActiveAgentCounter counts a Project's active agents (queued, starting, running or frozen) so a Project with live
+// or waiting agents is never forgotten.
+type IActiveAgentCounter interface {
+	CountActive(ctx context.Context, projectID string) (int, error)
+}

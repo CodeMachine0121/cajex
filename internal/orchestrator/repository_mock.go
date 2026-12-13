@@ -33,6 +33,10 @@ func (m *MockMessageRepository) ListByProject(ctx context.Context, projectID str
 	return records, args.Error(1)
 }
 
+func (m *MockMessageRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
+}
+
 // MockAgentWorktreeRepository is a testify mock of IAgentWorktreeRepository.
 type MockAgentWorktreeRepository struct {
 	mock.Mock
@@ -63,6 +67,10 @@ func (m *MockAgentWorktreeRepository) ListByProject(ctx context.Context, project
 // MockPrivateFileProxy is a testify mock of IPrivateFileProxy.
 func (m *MockAgentWorktreeRepository) DeleteByWorktreeID(ctx context.Context, worktreeID string) error {
 	return m.Called(ctx, worktreeID).Error(0)
+}
+
+func (m *MockAgentWorktreeRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
 }
 
 type MockPrivateFileProxy struct {

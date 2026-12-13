@@ -231,6 +231,18 @@ func (u *OrchestratorUseCase) WorktreeRemoved(ctx context.Context, worktreeID st
 	}
 }
 
+// ProjectUnregistered forgets the messages, agent-to-worktree links and rate-limit state of a Project that has just
+// been forgotten (project.IProjectUnregisterListener). Failures are only logged.
+func (u *OrchestratorUseCase) ProjectUnregistered(ctx context.Context, projectID string) {
+	if err := u.messages.DeleteByProject(ctx, projectID); err != nil {
+		slog.Error("forget the messages of an unregistered project", "project", projectID, "error", err)
+	}
+	if err := u.links.DeleteByProject(ctx, projectID); err != nil {
+		slog.Error("forget the agent worktree links of an unregistered project", "project", projectID, "error", err)
+	}
+	u.rate.Clear(projectID)
+}
+
 // ListAgents shows the agents of the caller's project, oldest first, each with the Project Repository it works in: its
 // worktree's, else the one holding its folder, else none.
 func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenClaimsVo) ([]TeamAgentDto, error) {

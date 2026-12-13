@@ -84,10 +84,6 @@ func TestRunProject_AgainstADaemon(t *testing.T) {
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "id-shop\tshop\topen\t/w/shop\n", out)
 
-	code, _, errOut = run("remove", "shop")
-	assert.Equal(t, 1, code)
-	assert.Contains(t, errOut, "close the project first")
-
 	code, out, _ = run("close", "id-shop")
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "closed shop\n", out)
@@ -95,6 +91,10 @@ func TestRunProject_AgainstADaemon(t *testing.T) {
 	code, out, _ = run("list")
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "id-shop\tshop\tclosed\t/w/shop\n", out)
+
+	code, out, _ = run("open", "shop")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "opened shop\n", out)
 
 	code, out, _ = run("remove", "shop")
 	assert.Equal(t, 0, code)

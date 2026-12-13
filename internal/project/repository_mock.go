@@ -98,3 +98,13 @@ type MockProjectRegisterListener struct {
 func (m *MockProjectRegisterListener) ProjectRegistered(ctx context.Context, projectID string) {
 	m.Called(ctx, projectID)
 }
+
+// MockActiveAgentCounter is a testify mock of IActiveAgentCounter.
+type MockActiveAgentCounter struct {
+	mock.Mock
+}
+
+func (m *MockActiveAgentCounter) CountActive(ctx context.Context, projectID string) (int, error) {
+	args := m.Called(ctx, projectID)
+	return args.Int(0), args.Error(1)
+}

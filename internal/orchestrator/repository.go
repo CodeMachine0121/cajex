@@ -18,6 +18,8 @@ type IMessageRepository interface {
 	TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]Message, error)
 	// ListByProject returns the newest limit messages of the project, oldest first, without marking anything read.
 	ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error)
+	// DeleteByProject removes every message of the project; a project without messages is fine.
+	DeleteByProject(ctx context.Context, projectID string) error
 }
 
 // IAgentWorktreeRepository stores which worktree each spawned agent works in; several agents may share one.
@@ -30,6 +32,8 @@ type IAgentWorktreeRepository interface {
 	ListByProject(ctx context.Context, projectID string) ([]AgentWorktree, error)
 	// DeleteByWorktreeID deletes the links of every agent that worked in the worktree.
 	DeleteByWorktreeID(ctx context.Context, worktreeID string) error
+	// DeleteByProject deletes the links of every agent of the project; a project without links is fine.
+	DeleteByProject(ctx context.Context, projectID string) error
 }
 
 // IPrivateFileProxy writes files only their owner can read.

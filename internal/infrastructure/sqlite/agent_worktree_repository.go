@@ -78,3 +78,11 @@ func (r *AgentWorktreeRepository) DeleteByWorktreeID(ctx context.Context, worktr
 	}
 	return r.db.WithContext(ctx).Where("worktree_id = ?", worktreeID).Delete(&orchestrator.AgentWorktree{}).Error
 }
+
+// DeleteByProject deletes the links of every agent of the project; a project without links is fine.
+func (r *AgentWorktreeRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	if projectID == "" {
+		return ErrEmptyIdentifier
+	}
+	return r.db.WithContext(ctx).Where("project_id = ?", projectID).Delete(&orchestrator.AgentWorktree{}).Error
+}

@@ -90,6 +90,7 @@ func TestAgentWorktreeRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		{"finding the cut link of no worktree", func() error { _, err := repository.FindCutByWorktreeID(ctx, ""); return err }},
 		{"listing the links of no project", func() error { _, err := repository.ListByProject(ctx, ""); return err }},
 		{"deleting the links of no worktree", func() error { return repository.DeleteByWorktreeID(ctx, "") }},
+		{"deleting the links of no project", func() error { return repository.DeleteByProject(ctx, "") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,5 +125,17 @@ func TestAgentWorktreeRepository_DeleteByWorktreeID(t *testing.T) {
 	})
 	t.Run("a worktree without links is fine", func(t *testing.T) {
 		assert.NoError(t, repository.DeleteByWorktreeID(ctx, "wt-unknown"))
+	})
+	t.Run("deleting by project forgets every link of that project and leaves other projects alone", func(t *testing.T) {
+		require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "x1", ProjectID: "p2", WorktreeID: "wt-3", CreatedAt: start}))
+		require.NoError(t, repository.DeleteByProject(ctx, "p1"))
+
+		p1, err := repository.ListByProject(ctx, "p1")
+		require.NoError(t, err)
+		assert.Empty(t, p1)
+		p2, err := repository.ListByProject(ctx, "p2")
+		require.NoError(t, err)
+		require.Len(t, p2, 1)
+		assert.Equal(t, "x1", p2[0].AgentID)
 	})
 }

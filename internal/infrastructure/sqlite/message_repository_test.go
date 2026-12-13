@@ -145,6 +145,7 @@ func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		{"taking with no project", func() error { _, err := repository.TakeUnread(ctx, "", "c1", time.Now()); return err }},
 		{"taking for no recipient", func() error { _, err := repository.TakeUnread(ctx, "p1", "", time.Now()); return err }},
 		{"listing no project", func() error { _, err := repository.ListByProject(ctx, "", 10); return err }},
+		{"deleting no project", func() error { return repository.DeleteByProject(ctx, "") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -159,4 +160,22 @@ func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, taken, 1)
 	})
+}
+
+func TestMessageRepository_DeleteByProject(t *testing.T) {
+	ctx := context.Background()
+	repository := newMessageRepository(t)
+	start := time.Now()
+	require.NoError(t, repository.Create(ctx, message("m1", "p1", "h1", "a", start)))
+	require.NoError(t, repository.Create(ctx, message("m2", "p2", "b1", "b", start)))
+
+	require.NoError(t, repository.DeleteByProject(ctx, "p1"))
+
+	p1, err := repository.ListByProject(ctx, "p1", 10)
+	require.NoError(t, err)
+	assert.Empty(t, p1)
+	p2, err := repository.ListByProject(ctx, "p2", 10)
+	require.NoError(t, err)
+	require.Len(t, p2, 1)
+	assert.Equal(t, "m2", p2[0].ID)
 }

@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ type ProjectUseCase struct {
 	openListeners       []IProjectOpenListener
 	registerListeners   []IProjectRegisterListener
 	unregisterListeners []IProjectUnregisterListener
+	activeAgents        IActiveAgentCounter
 }
 
 // NewProjectUseCase creates the use case; the registry is owned by it alone. worktreeHome is the folder worktrees are
@@ -174,6 +176,13 @@ func (u *ProjectUseCase) AddCloseListener(listener IProjectCloseListener) {
 	u.listeners = append(u.listeners, listener)
 }
 
+// UseActiveAgentCounter sets the counter checked before a Project is forgotten; only the composition root calls it.
+func (u *ProjectUseCase) UseActiveAgentCounter(counter IActiveAgentCounter) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.activeAgents = counter
+}
+
 // Close drops the Project's context and tells the close listeners; closing a closed Project changes nothing.
 func (u *ProjectUseCase) Close(ctx context.Context, reference string) (ProjectDto, error) {
 	dto, listeners, wasOpen, err := u.closeContext(ctx, reference)
@@ -201,34 +210,49 @@ func (u *ProjectUseCase) closeContext(ctx context.Context, reference string) (Pr
 	return u.withBranch(ctx, domain.ToDto(nil)), append([]IProjectCloseListener(nil), u.listeners...), wasOpen, nil
 }
 
-// Unregister forgets a closed Project and tells the unregister listeners; the folder on disk and the Project's worktrees
-// are never touched.
+// Unregister forgets a Project and tells its listeners: refused while any agent of the Project is active; an open
+// Project is closed first (telling the close listeners) before the unregister listeners run. The folder on disk and
+// the Project's worktrees are never touched.
 func (u *ProjectUseCase) Unregister(ctx context.Context, reference string) error {
-	projectID, listeners, err := u.unregisterRecord(ctx, reference)
+	projectID, wasOpen, closeListeners, unregisterListeners, err := u.unregisterRecord(ctx, reference)
 	if err != nil {
 		return err
 	}
-	for _, listener := range listeners {
+	if wasOpen {
+		for _, listener := range closeListeners {
+			listener.ProjectClosed(ctx, projectID)
+		}
+	}
+	for _, listener := range unregisterListeners {
 		listener.ProjectUnregistered(ctx, projectID)
 	}
 	return nil
 }
 
-// unregisterRecord deletes the Project's record and returns its identifier and the listeners to tell.
-func (u *ProjectUseCase) unregisterRecord(ctx context.Context, reference string) (string, []IProjectUnregisterListener, error) {
+// unregisterRecord checks for active agents, deletes the Project's record, closes its context when open and returns
+// its identifier with the listeners to tell.
+func (u *ProjectUseCase) unregisterRecord(ctx context.Context, reference string) (string, bool, []IProjectCloseListener, []IProjectUnregisterListener, error) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	domain, err := u.resolve(ctx, reference)
 	if err != nil {
-		return "", nil, err
+		return "", false, nil, nil, err
 	}
-	if _, ok := u.registry.Get(domain.ProjectID); ok {
-		return "", nil, ErrProjectOpen
+	if u.activeAgents != nil {
+		active, err := u.activeAgents.CountActive(ctx, domain.ProjectID)
+		if err != nil {
+			return "", false, nil, nil, err
+		}
+		if active > 0 {
+			return "", false, nil, nil, ErrProjectHasActiveAgents.Reworded(fmt.Sprintf("project %s still has active agents; stop them first", domain.Name))
+		}
 	}
 	if err := u.repository.Delete(ctx, domain.ProjectID); err != nil {
-		return "", nil, err
+		return "", false, nil, nil, err
 	}
-	return domain.ProjectID, append([]IProjectUnregisterListener(nil), u.unregisterListeners...), nil
+	_, wasOpen := u.registry.Get(domain.ProjectID)
+	u.registry.Close(domain.ProjectID)
+	return domain.ProjectID, wasOpen, append([]IProjectCloseListener(nil), u.listeners...), append([]IProjectUnregisterListener(nil), u.unregisterListeners...), nil
 }
 
 func (u *ProjectUseCase) show(ctx context.Context, domain ProjectDomain) ProjectDto {

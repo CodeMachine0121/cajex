@@ -27,7 +27,11 @@ func TestHandler_MapsRequestsAndRefusals(t *testing.T) {
 	proxy.On("TopLevel", mock.Anything, "/w/shop").Return("/w/shop", nil)
 	proxy.On("CurrentBranch", mock.Anything, "/w/shop").Return("main", nil)
 	mux := http.NewServeMux()
-	Register(mux, Deps{ProjectRepository: repository, RepositoryProxy: proxy})
+	useCase := Register(mux, Deps{ProjectRepository: repository, RepositoryProxy: proxy})
+	counter := new(MockActiveAgentCounter)
+	counter.On("CountActive", mock.Anything, "id-shop").Return(1, nil).Once()
+	counter.On("CountActive", mock.Anything, "id-shop").Return(0, nil)
+	useCase.UseActiveAgentCounter(counter)
 	server := httptest.NewUnstartedServer(mux)
 	server.EnableHTTP2 = true
 	server.StartTLS()

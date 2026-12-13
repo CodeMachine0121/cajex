@@ -232,21 +232,59 @@ func TestProjectUseCase_OpenCloseListUnregister(t *testing.T) {
 		})
 	}
 
-	t.Run("an open project cannot be removed, a closed one can", func(t *testing.T) {
+	t.Run("an open project with no active agents is closed and removed, a closed one is removed directly", func(t *testing.T) {
 		f := newFixture()
+		counter := new(MockActiveAgentCounter)
+		counter.On("CountActive", mock.Anything, "id-shop").Return(0, nil)
+		f.useCase.UseActiveAgentCounter(counter)
+		closeListener := new(MockProjectCloseListener)
+		closeListener.On("ProjectClosed", mock.Anything, "id-shop").Return().Once()
+		f.useCase.AddCloseListener(closeListener)
 		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
 		f.proxy.On("ResolveFolder", mock.Anything, "/w/shop").Return("/w/shop", nil)
 		f.repository.On("Delete", mock.Anything, "id-shop").Return(nil)
 
 		_, err := f.useCase.Open(ctx, "id-shop")
-		assert.NoError(t, err)
-		assert.ErrorIs(t, f.useCase.Unregister(ctx, "id-shop"), ErrProjectOpen)
-		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
-
-		_, err = f.useCase.Close(ctx, "id-shop")
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.NoError(t, f.useCase.Unregister(ctx, "id-shop"))
 		f.repository.AssertCalled(t, "Delete", mock.Anything, "id-shop")
+		closeListener.AssertNumberOfCalls(t, "ProjectClosed", 1)
+
+		assert.NoError(t, f.useCase.Unregister(ctx, "id-shop"))
+		closeListener.AssertNumberOfCalls(t, "ProjectClosed", 1)
+	})
+
+	t.Run("a project with active agents cannot be removed", func(t *testing.T) {
+		f := newFixture()
+		counter := new(MockActiveAgentCounter)
+		counter.On("CountActive", mock.Anything, "id-shop").Return(2, nil)
+		f.useCase.UseActiveAgentCounter(counter)
+		closeListener := new(MockProjectCloseListener)
+		f.useCase.AddCloseListener(closeListener)
+		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+		f.proxy.On("ResolveFolder", mock.Anything, "/w/shop").Return("/w/shop", nil)
+		_, err := f.useCase.Open(ctx, "id-shop")
+		require.NoError(t, err)
+
+		err = f.useCase.Unregister(ctx, "id-shop")
+
+		assert.ErrorIs(t, err, ErrProjectHasActiveAgents)
+		assert.EqualError(t, err, "project shop still has active agents; stop them first")
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+		closeListener.AssertNotCalled(t, "ProjectClosed", mock.Anything, mock.Anything)
+	})
+
+	t.Run("a failing active-agent count prevents removal", func(t *testing.T) {
+		f := newFixture()
+		counter := new(MockActiveAgentCounter)
+		counter.On("CountActive", mock.Anything, "id-shop").Return(0, errBoom)
+		f.useCase.UseActiveAgentCounter(counter)
+		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
+
+		err := f.useCase.Unregister(ctx, "id-shop")
+
+		assert.ErrorIs(t, err, errBoom)
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 	})
 
 	t.Run("listing shows open state per project in the stored order", func(t *testing.T) {
@@ -455,11 +493,20 @@ func TestProjectUseCase_UnregisterTellsListeners(t *testing.T) {
 			},
 		},
 		{
-			name: "Fail: an open project is not forgotten and tells nobody", expectedErr: ErrProjectOpen,
+			name: "Success: forgetting an open project closes it and tells both close and unregister listeners", expectedCalls: 1,
 			setup: func(f useCaseFixture) {
 				f.proxy.On("ResolveFolder", mock.Anything, "/w/shop").Return("/w/shop", nil)
+				f.repository.On("Delete", mock.Anything, "id-shop").Return(nil)
 				_, err := f.useCase.Open(ctx, "id-shop")
 				require.NoError(t, err)
+			},
+		},
+		{
+			name: "Fail: a project with active agents is not forgotten and tells nobody", expectedErr: ErrProjectHasActiveAgents,
+			setup: func(f useCaseFixture) {
+				counter := new(MockActiveAgentCounter)
+				counter.On("CountActive", mock.Anything, "id-shop").Return(1, nil)
+				f.useCase.UseActiveAgentCounter(counter)
 			},
 		},
 		{

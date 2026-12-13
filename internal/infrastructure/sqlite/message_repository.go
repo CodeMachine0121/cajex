@@ -75,3 +75,11 @@ func (r *MessageRepository) ListByProject(ctx context.Context, projectID string,
 	slices.Reverse(records)
 	return records, nil
 }
+
+// DeleteByProject deletes every message of the project; a project without messages is fine.
+func (r *MessageRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	if projectID == "" {
+		return ErrEmptyIdentifier
+	}
+	return r.db.WithContext(ctx).Where("project_id = ?", projectID).Delete(&orchestrator.Message{}).Error
+}

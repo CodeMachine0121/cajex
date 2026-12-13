@@ -25,7 +25,7 @@ actions:
   repos <project>                list the project's repositories (place, folder)
   open <project>                 open a project (identifier or name)
   close <project>                close a project (its agents keep running)
-  remove <project>               unregister a closed project
+  remove <project>               unregister a project (closes it if open; refuses while agents are active)
 `
 
 // projectActionArguments is how many positional arguments each action takes.

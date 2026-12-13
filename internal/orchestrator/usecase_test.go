@@ -1507,3 +1507,27 @@ func TestOrchestratorUseCase_SpawnAgent_ProgramChoice(t *testing.T) {
 		})
 	}
 }
+
+func TestOrchestratorUseCase_ProjectUnregistered(t *testing.T) {
+	t.Run("deletes messages and agent worktree links of the forgotten project", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		fixture.messages.On("DeleteByProject", mock.Anything, "p1").Return(nil).Once()
+		fixture.links.On("DeleteByProject", mock.Anything, "p1").Return(nil).Once()
+
+		fixture.useCase.ProjectUnregistered(context.Background(), "p1")
+
+		fixture.messages.AssertExpectations(t)
+		fixture.links.AssertExpectations(t)
+	})
+	t.Run("storage errors are logged and do not abort cleanup", func(t *testing.T) {
+		fixture := newUseCaseFixture(t)
+		fixture.messages.On("DeleteByProject", mock.Anything, "p1").Return(errBoom).Once()
+		fixture.links.On("DeleteByProject", mock.Anything, "p1").Return(errBoom).Once()
+
+		assert.NotPanics(t, func() {
+			fixture.useCase.ProjectUnregistered(context.Background(), "p1")
+		})
+		fixture.messages.AssertExpectations(t)
+		fixture.links.AssertExpectations(t)
+	})
+}
