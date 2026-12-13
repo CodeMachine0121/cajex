@@ -3,7 +3,7 @@
 **Project:** Cajex
 **Bounded Context:** Local multi-project agent orchestration (control plane Daemon + clients)
 **Maintainer:** the Cajex agents (the owner delegated all wording and terminology decisions to them on 2026-12-10)
-**Last Updated:** 2026-12-11
+**Last Updated:** 2026-12-13
 
 **Status values** (from the ubiquitous-language-mapping skill): `Archeology` = found in code, meaning not yet verified;
 `Confirmed` = verified; `To Be Deleted` = retired, kept as history. Because the owner delegated the vocabulary to the
@@ -56,6 +56,9 @@ next agent that verifies it.
 | Degraded Agent | `turn_reminder = false` on `Agent` / `TeamAgent` (capability `TurnReminder`) | no turn reminder | An agent whose Agent Program cannot receive Turn Reminders: still in the team, marked in the team list and on its tile; it sees messages only by reading its Inbox. | Confirmed |
 | Unsupported Program (history) | `unsupported_program` on `Agent`; derived in `agent.Agent.ToDomain` from a record with no program | unsupported program | An ended agent recorded before this change that ran a program now refused: still listed with its program name and this mark; cannot be started again. | Confirmed |
 | Folder Trust | each `IAgentProgramProxy` (`--folder-trust on\|off`, `CAJEX_FOLDER_TRUST`) | — | Before an agent starts in a folder, the Daemon marks exactly that folder trusted for every Agent Program that asks: Claude Code (`.claude.json`, backup `.claude.json.cajex-backup`), Antigravity (`trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`, backup kept), Codex (`-c projects=…`, that run only), Junie (`--trust-project`, that run only). A folder already trusted, or a missing or unreadable file, is left alone and only warned about. On by default. OpenCode never asks. | Confirmed |
+| Program Session | `program_session_id` on `Agent` (fixed by the program's `IAgentProgramProxy` at first launch) | — | The conversation of its Agent Program an agent has, fixed when the agent first starts and kept for its whole life; a resume continues it. Only agents of a Resumable Agent Program have one. Never shown in the Terminal UI. | Archeology |
+| Resumable (Agent Program) | `AgentProgramCapabilitiesVo.Resumable` | — | An Agent Program Cajex can start on a chosen conversation and later return to. Claude Code only (2026-12-13); Codex, OpenCode, Junie and Antigravity are follow-ups. | Archeology |
+| Resumable Agent | `resumable` on `Agent` (derived in `AgentDomain.IsResumable`) | resumable · cannot be resumed | An exited agent ended by the restart or by the Daemon stop, of a Resumable Agent Program, with a Program Session. The Developer resumes it (`r` on the Agents Page, `cajex agent resume <id>`, RPC `ResumeAgent`): same id, name, folder, role, parent, Spawn Depth, program, model and level; new Launch Files and Agent Token; task not given again. Refused unless its Project is open, its folder exists and the Project has room. | Archeology |
 | Launch Files | each `IAgentProgramProxy` → `<home>/agents/<agent_id>/` | — | Owner-only per-agent files written at start (Claude Code: Bridge and hooks; Junie: Bridge; OpenCode: Bridge, permission rules, model), some holding the Agent Token; removed when the agent ends or is found interrupted. | Confirmed |
 
 ### Agent Workspace and worktrees
@@ -226,7 +229,8 @@ next agent that verifies it.
 | List a project's repositories | `ProjectService.ListProjectRepositories` / `cajex project repos` | Developer (window on a slow cadence, CLI) | Read-only Project Repositories, ordered by Repository Place | Searched on every call |
 | Take over a branch | `WorktreeUseCase.Create` with a `branch` that exists | Developer (`cajex worktree create --branch`), or a `new_worktree` spawn naming an existing branch | Worktree on the existing branch; nothing new started | Refused while the branch is in use elsewhere ("<branch> is in use in <folder>"); a branch only on the shared remote becomes a local branch following it |
 | Open / close a project | `OpenProject` / `CloseProject` / `cajex project open\|close` | Developer (Project Switcher, CLI) | Project Context created / dropped; Terminals end on close | |
-| Unregister a project | `UnregisterProject` / `cajex project remove` | Developer | Cajex forgets the Project; the repository is untouched | Refused while the Project is open |
+| Unregister a project | `UnregisterProject` / `cajex project remove` / `ctrl+d` in the Project Switcher ("Delete project", typed-name confirmation) | Developer | Cajex closes the Project if open (its Terminals end) and forgets it with its agents, messages and agent-worktree links; the folder, repositories, worktrees and branches are untouched | Refused while the Project has an agent starting, running, frozen or queued ("stop them first"); since 2026-12-13 no longer refused for being open |
+| Resume an agent | `ResumeAgent` / `cajex agent resume <id>` / `r` on the Agents Page | Developer | A Resumable Agent runs again on its Program Session | Refused when not resumable, Project closed, folder gone or Project full; Developer only |
 | Start an agent | `AgentService.StartAgent` / `cajex agent start` / `s` | Developer | Root Agent in a PTY with its Agent Token and Launch Files | Any folder (`--dir`); never queued |
 | Spawn a sub-agent | `cajex_spawn_agent` / `cajex orchestrator spawn` | An agent | Sub-agent in the chosen Agent Workspace, or queued, or refused (Max Spawn Depth, frozen Project) | Task passed after `--` |
 | Send a message | `cajex_send_message` / `cajex orchestrator send` | An agent | Message in the target's Inbox | Same Project only; rate-limited |
@@ -287,8 +291,9 @@ next agent that verifies it.
 | Agent Status | `frozen` | FROZEN | Paused by the Kill Switch (`SIGSTOP`) |
 | Agent Status | `exited` | EXIT n | Program ended; see Exit Reason |
 | Exit Reason | `process_exited` | — | The program ended by itself |
-| Exit Reason | `stopped` | — | The Developer stopped it |
-| Exit Reason | `interrupted_by_restart` | — | The Daemon that owned it went away |
+| Exit Reason | `stopped` | — | The Developer (or a spawner on its Agent Subtree) stopped it |
+| Exit Reason | `interrupted_by_restart` | — | The Daemon that owned it went away without stopping it (found on the next start) |
+| Exit Reason | `daemon_stopped` | — | The Daemon stopped it because the Daemon itself was stopping (since 2026-12-13; before, `stopped`) |
 | Exit Reason | `start_failed` | — | A queued Sub-agent whose program could not be started |
 | Agent Role | `architect` / `coder` / `reviewer` / `tester` / `researcher` | Role | Recorded purpose of a Sub-agent |
 | Agent Workspace | `new_worktree` | new worktree | A worktree of its own, of the repository at `place` (default: where the spawner works), on `branch` (started from `base_branch`, taken over, or made up under `cajex/`). Default |
