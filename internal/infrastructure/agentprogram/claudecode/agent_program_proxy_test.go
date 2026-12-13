@@ -99,9 +99,6 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		{name: "Success: short session flags after a positional argument are still stripped", level: agentprogram.PermissionLevelAuto,
 			options:          []string{"somefile", "-c", "-r", "old-4"},
 			expectedBeforeID: []string{"somefile", "--permission-mode", "auto"}},
-		{name: "Success: leading sh -c test stand-in command keeps its -c switch", level: agentprogram.PermissionLevelAuto,
-			options:          []string{"sh", "-c", "echo hi"},
-			expectedBeforeID: []string{"sh", "-c", "echo hi", "--permission-mode", "auto"}},
 		{name: "Success: approve everything bypasses permissions", level: agentprogram.PermissionLevelApproveEverything, expectedBeforeID: []string{"--permission-mode", "bypassPermissions"}},
 		{
 			name: "Success: a chosen model replaces the options' model, the task is a message", level: agentprogram.PermissionLevelAuto,

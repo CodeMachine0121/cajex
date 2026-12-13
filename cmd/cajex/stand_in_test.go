@@ -34,3 +34,12 @@ func standInProgram(t *testing.T) []string {
 	require.NoError(t, os.WriteFile(program, []byte(standInScript), 0o700)) // #nosec G306 -- a program the test runs
 	return []string{"--program-path", "claude-code=" + program}
 }
+
+// writeTestScript writes a shell script into t.TempDir() so tests run "sh <script>" without passing "-c", which
+// Claude Code's proxy strips as its own "--continue" switch.
+func writeTestScript(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "script.sh")
+	require.NoError(t, os.WriteFile(path, []byte(body+"\n"), 0o600))
+	return path
+}

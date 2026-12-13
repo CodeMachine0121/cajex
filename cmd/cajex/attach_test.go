@@ -168,7 +168,7 @@ func TestRunAttach_Session(t *testing.T) {
 		assert.Regexp(t, agentID+`\s+\S+\s+claude\s+running`, stdout)
 	})
 	t.Run("the agent takes the size of the window, and again when it changes", func(t *testing.T) {
-		agentID := startAgentIn(t, home, "sh", "-c", "while read l; do stty size; done")
+		agentID := startAgentIn(t, home, "sh", writeTestScript(t, "while read l; do stty size; done"))
 		screen := newTerminalScreen(t)
 		require.NoError(t, pty.Setsize(screen.master, &pty.Winsize{Cols: 100, Rows: 30}))
 		var stderr lockedBuffer
@@ -183,7 +183,7 @@ func TestRunAttach_Session(t *testing.T) {
 		assert.Equal(t, 0, waitForExit(t, exit))
 	})
 	t.Run("an agent that exits ends attach with its exit code", func(t *testing.T) {
-		agentID := startAgentIn(t, home, "sh", "-c", "read l; exit 3")
+		agentID := startAgentIn(t, home, "sh", writeTestScript(t, "read l; exit 3"))
 		screen := newTerminalScreen(t)
 		var stderr lockedBuffer
 		exit := attachInBackground(screen, home, agentID, &stderr)
@@ -194,7 +194,7 @@ func TestRunAttach_Session(t *testing.T) {
 		assert.Equal(t, "\r\nagent "+agentID+" exited with code 3\n", stderr.String())
 	})
 	t.Run("an agent that exited earlier still shows its output", func(t *testing.T) {
-		agentID := startAgentIn(t, home, "sh", "-c", "echo bye")
+		agentID := startAgentIn(t, home, "sh", writeTestScript(t, "echo bye"))
 		require.Eventually(t, func() bool {
 			_, stdout, _ := runAgentCommand("list", "--home", home)
 			return strings.Contains(stdout, agentID) && strings.Contains(stdout, "exited")

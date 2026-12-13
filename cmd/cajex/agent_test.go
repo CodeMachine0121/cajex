@@ -114,7 +114,8 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 	openProject(t, home, "p1")
 	secondProjectID := openProject(t, home, "p2")
 
-	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--name", "talker", "--", "claude", "sh", "-c", "echo hello; sleep 1; echo world")
+	talkerScript := writeTestScript(t, "echo hello; sleep 1; echo world")
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "p1", "--dir", folder, "--name", "talker", "--", "claude", "sh", talkerScript)
 	require.Equal(t, 0, code, stderr)
 	talker := strings.TrimSpace(stdout)
 	assert.Len(t, talker, 12)

@@ -118,12 +118,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	options := launch.Options(dto.Options).BeforeEndOfOptions().
 		Without(permissionModeOption, "--settings", "--permission-prompt-tool", sessionIDOption, resumeOption, "-r").
 		WithoutLists("--allowedTools", "--allowed-tools").
-		WithoutSwitches("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--continue", "--fork-session")
-	// Strip Claude Code's -c (--continue) switch everywhere except a leading "sh -c <script>" stand-in command used by
-	// test suites where -c belongs to sh rather than Claude Code.
-	if len(options) < 2 || options[0] != "sh" || options[1] != "-c" {
-		options = options.WithoutSwitches("-c")
-	}
+		WithoutSwitches("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--continue", "-c", "--fork-session")
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}
