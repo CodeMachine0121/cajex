@@ -40,10 +40,11 @@ func NewAgentProgramProxy() *AgentProgramProxy {
 }
 
 // Prepare frames the agent's options: the bridge (run "<cajex> mcp", passing the agent's token and the Cajex Home
-// through from the environment, never on the command line), the turn-reminder hooks on UserPromptSubmit and Stop
-// (allowed to run without Codex's hook review), with folder trust on the starting folder trusted, then the options,
-// the level, the model (replacing any the options name) and "-- <task>". Codex's dotted keys cannot quote a folder
-// name, so the trusted folder is given as a whole "projects" table.
+// through from the environment, never on the command line), the session-reporting hook on SessionStart and turn-reminder
+// hooks on UserPromptSubmit and Stop (allowed to run without Codex's hook review), with folder trust on the starting
+// folder trusted, then the options, the level, the model (replacing any the options name) and either "-- <task>" on a
+// fresh launch or "resume <framed> <session id>" on resume. Codex's dotted keys cannot quote a folder name, so the
+// trusted folder is given as a whole "projects" table.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	// toml writes a string as a TOML basic string: JSON's escapes (\" \\ \uXXXX) are TOML's too.
 	toml := func(text string) string {

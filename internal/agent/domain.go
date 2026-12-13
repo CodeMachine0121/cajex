@@ -43,8 +43,8 @@ const (
 	// KeptEndedOutputCount is how many of the most recently ended agents keep their output for a later watch.
 	KeptEndedOutputCount = 20
 
-	minimumTerminalSide = 1
-	maximumTerminalSide = 1000
+	minimumTerminalSide           = 1
+	maximumTerminalSide           = 1000
 	watcherBufferChunks           = 256
 	agentIdentityBytes            = 6
 	maximumProgramSessionIDLength = 128

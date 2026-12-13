@@ -86,7 +86,8 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, configDirectory,
 }
 
 // Prepare writes the agent's two owner-only launch files — the bridge to load with the agent's token, and the hooks
-// that show unread messages when a turn begins and when the agent is about to stop — and frames the agent's options:
+// that report the agent's Program Session on SessionStart and show unread messages when a turn begins and when the
+// agent is about to stop — and frames the agent's options:
 // "--mcp-config <file> --settings <file> <options> --permission-mode <mode> [--model <model>] [-- <task>]". The level
 // replaces any mode the options name, and a chosen model any model they name. The end-of-options marker keeps a task that starts with "-" a message.
 // With folder trust on, the starting folder is first marked trusted in Claude Code's user config; a folder that cannot

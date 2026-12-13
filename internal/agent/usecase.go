@@ -73,18 +73,18 @@ func (r *runningAgent) isProgramRunning() bool {
 // AgentUseCase starts, stops, lists and watches agents. Its mutex guards the live bookkeeping and the agents' states;
 // records are written after it is released, in each agent's own order (orderedRecords).
 type AgentUseCase struct {
-	records                  *orderedRecords
-	repository               IAgentRepository
-	proxy                    IProcessProxy
-	projects                 IProjectReader
-	preparer                 IAgentLaunchPreparer
-	chooser                  IAgentProgramChooser
-	folders                  IFolderProxy
+	records            *orderedRecords
+	repository         IAgentRepository
+	proxy              IProcessProxy
+	projects           IProjectReader
+	preparer           IAgentLaunchPreparer
+	chooser            IAgentProgramChooser
+	folders            IFolderProxy
 	stopGracePeriod    time.Duration
 	scrollbackCapacity int
 	queue              *SpawnQueueDomain
-	mutex                    sync.Mutex
-	running                  map[string]*runningAgent
+	mutex              sync.Mutex
+	running            map[string]*runningAgent
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
 	starting map[int]string
 	// resuming tracks agents currently in the middle of Resume so concurrent double-resumes are refused.
@@ -105,20 +105,20 @@ type AgentUseCase struct {
 func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
 	chooser IAgentProgramChooser, folders IFolderProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
 	return &AgentUseCase{
-		records:                  newOrderedRecords(repository),
-		repository:               repository,
-		proxy:                    proxy,
-		projects:                 projects,
-		preparer:                 preparer,
-		chooser:                  chooser,
-		folders:                  folders,
+		records:            newOrderedRecords(repository),
+		repository:         repository,
+		proxy:              proxy,
+		projects:           projects,
+		preparer:           preparer,
+		chooser:            chooser,
+		folders:            folders,
 		stopGracePeriod:    stopGracePeriod,
 		scrollbackCapacity: scrollbackCapacity,
 		queue:              NewSpawnQueueDomain(concurrencyCap),
-		running:                  map[string]*runningAgent{},
-		starting:                 map[int]string{},
-		resuming:                 map[string]struct{}{},
-		endedOutputs:             NewEndedOutputsDomain(KeptEndedOutputCount),
+		running:            map[string]*runningAgent{},
+		starting:           map[int]string{},
+		resuming:           map[string]struct{}{},
+		endedOutputs:       NewEndedOutputsDomain(KeptEndedOutputCount),
 	}
 }
 

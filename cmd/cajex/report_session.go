@@ -62,7 +62,24 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		}
 		return 0
 	}
-	sessionID := reportedSessionID(*protocol, input, os.Getenv(codexThreadIDVariable))
+	var sessionID string
+	switch *protocol {
+	case hookProtocolClaudeCode:
+		if strings.TrimSpace(input.AgentID) == "" {
+			sessionID = strings.TrimSpace(input.SessionID)
+		}
+	case hookProtocolCodex:
+		id := strings.TrimSpace(input.SessionID)
+		if threadID := os.Getenv(codexThreadIDVariable); threadID == "" || threadID == id {
+			sessionID = id
+		}
+	case hookProtocolAntigravity:
+		if input.EventNameCamel != "PreInvocation" || input.InvocationNumber == 0 {
+			sessionID = strings.TrimSpace(input.ConversationID)
+		}
+	case hookProtocolOpenCode:
+		sessionID = strings.TrimSpace(input.OpenCodeSession)
+	}
 	if sessionID == "" {
 		return 0
 	}
@@ -76,29 +93,4 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", callErr))
 	}
 	return 0
-}
-
-// reportedSessionID extracts the Program Session id for protocol from input, returning empty when the payload should
-// be skipped (Claude Code sub-agent, nested Codex thread, Antigravity non-first PreInvocation) or carries no id.
-func reportedSessionID(protocol string, input sessionHookInput, codexThreadID string) string {
-	switch protocol {
-	case hookProtocolClaudeCode:
-		if strings.TrimSpace(input.AgentID) != "" {
-			return ""
-		}
-		return strings.TrimSpace(input.SessionID)
-	case hookProtocolCodex:
-		id := strings.TrimSpace(input.SessionID)
-		if codexThreadID != "" && codexThreadID != id {
-			return ""
-		}
-		return id
-	case hookProtocolAntigravity:
-		if input.EventNameCamel == "PreInvocation" && input.InvocationNumber > 0 {
-			return ""
-		}
-		return strings.TrimSpace(input.ConversationID)
-	default: // hookProtocolOpenCode (protocol is validated by runReportSession)
-		return strings.TrimSpace(input.OpenCodeSession)
-	}
 }

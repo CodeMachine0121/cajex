@@ -15,7 +15,7 @@ func (u *AgentUseCase) RecordProgramSession(ctx context.Context, dto ProgramSess
 	}
 	u.mutex.Lock()
 	live, found := u.running[dto.AgentID]
-	if !found || !live.isProgramRunning() || live.domain.IsExited() {
+	if !found || !live.isProgramRunning() {
 		u.mutex.Unlock()
 		return false, ErrAgentNotRunning.Reworded(fmt.Sprintf("agent %s is not running", dto.AgentID))
 	}

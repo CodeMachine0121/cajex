@@ -49,7 +49,8 @@ type config struct {
 }
 
 // AgentProgramProxy implements orchestrator.IAgentProgramProxy for OpenCode, which cannot receive Turn Reminders: its
-// agents are Degraded Agents and get no hook. OpenCode never asks about folder trust.
+// agents are Degraded Agents and get no inbox hook, only the per-agent session plugin. OpenCode never asks about folder
+// trust.
 type AgentProgramProxy struct {
 	files orchestrator.IPrivateFileProxy
 }

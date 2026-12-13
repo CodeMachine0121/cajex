@@ -77,7 +77,7 @@ func startStandInSessionDaemon(t *testing.T, server *standInSessionServer) strin
 	}()
 	t.Cleanup(func() {
 		cancel()
-		<-done
+		assert.NoError(t, <-done)
 		_ = listener.Close()
 	})
 	return home
@@ -104,10 +104,10 @@ func TestRunAgent_ReportSession_Protocols(t *testing.T) {
 			input:    `{"hook_event_name":"SessionStart","session_id":"sub-session","agent_id":"sub-1"}`,
 		},
 		{
-			name:          "Codex SessionStart reports session_id when CODEX_THREAD_ID is unset",
-			protocol:      "codex",
-			input:         `{"hook_event_name":"SessionStart","session_id":"codex-sess-1"}`,
-			expectedID:    "codex-sess-1",
+			name:       "Codex SessionStart reports session_id when CODEX_THREAD_ID is unset",
+			protocol:   "codex",
+			input:      `{"hook_event_name":"SessionStart","session_id":"codex-sess-1"}`,
+			expectedID: "codex-sess-1",
 		},
 		{
 			name:          "Codex SessionStart reports session_id when CODEX_THREAD_ID matches",
