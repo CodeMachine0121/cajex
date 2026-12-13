@@ -178,6 +178,31 @@ None new; f5d13e7 added the rule and two scenarios the round-3 spec gaps asked f
 
 ---
 
+## Round 5 — PASS (US-05 scope round 2)
+
+- Date: 2026-12-13
+- Reviewer: Claude Opus 5.5 (Claude Code, Anthropic) — fresh context relative to the author (Antigravity); same reviewer session as rounds 1–4
+- Reviewed: `8672c61..d25a54c` (d25a54c only; `session_store.go`) · working tree clean
+- Files reviewed: 1 (ignored: 0)
+- Scanners: none installed · no new dependency
+- Build: `go build ./...`, `go vet`, `go test` and `golangci-lint run` on the antigravity package green at `d25a54c`; the round-3 overlay probes still answer `ambiguous` for both shared-folder agents and for the failed snapshot. Acceptance re-run is in progress by ac-agent (not yet recorded in AC-REPORT.md at review time).
+
+### Findings
+
+None.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R4-1 | open | fixed | session_store.go:50-56: `Migrator().GetTables()` runs first, so an unreadable or corrupt store is still returned as an error (`HasTable` alone would hide it as "no table" and reopen R3-2); `HasTable(&conversationSummary{})` then decides "no table → empty list" without matching driver text. Both only read `sqlite_master`; the connection stays `mode=ro`. |
+
+### Spec gaps
+
+None.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -190,8 +215,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 4 overall; round 1 of the US-05 scope per BRIEF Assumption 12) at `ef3e4cc`
+- Current verdict: PASS (round 5 overall; round 2 of the US-05 scope per BRIEF Assumption 12) at `d25a54c`
 - Open Important: none
-- Open Nit: R4-1 (`"no such table"` string match)
+- Open Nit: none
 - Security findings, all rounds: 1 found · 1 fixed · 0 dismissed (plus 1 pre-existing, fixed)
 - Pre-existing recorded: 1 (R1-7, fixed in round 2)
