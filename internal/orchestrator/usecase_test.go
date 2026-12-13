@@ -29,6 +29,7 @@ type useCaseFixture struct {
 	worktrees *MockWorktreeProvisioner
 	counter   *MockWorktreeChangeCounter
 	agents    *MockAgentRunner
+	sessions  *MockProgramSessionRecorder
 	messages  *MockMessageRepository
 	links     *MockAgentWorktreeRepository
 	chooser   *MockAgentProgramChooser
@@ -44,12 +45,12 @@ func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCas
 	t.Helper()
 	fixture := &useCaseFixture{
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter),
-		agents: new(MockAgentRunner), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
+		agents: new(MockAgentRunner), sessions: new(MockProgramSessionRecorder), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
 	fixture.chooser.On("Choose", mock.Anything).Return(claudeLaunch, nil).Maybe()
 	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.counter, fixture.agents,
-		fixture.messages, fixture.links, fixture.chooser, limits, func() time.Time { return now })
+		fixture.sessions, fixture.messages, fixture.links, fixture.chooser, limits, func() time.Time { return now })
 	return fixture
 }
 
@@ -65,6 +66,7 @@ func (f *useCaseFixture) assertExpectations(t *testing.T) {
 	f.worktrees.AssertExpectations(t)
 	f.counter.AssertExpectations(t)
 	f.agents.AssertExpectations(t)
+	f.sessions.AssertExpectations(t)
 	f.messages.AssertExpectations(t)
 	f.links.AssertExpectations(t)
 }
@@ -1530,4 +1532,55 @@ func TestOrchestratorUseCase_ProjectUnregistered(t *testing.T) {
 		fixture.messages.AssertExpectations(t)
 		fixture.links.AssertExpectations(t)
 	})
+}
+
+func TestOrchestratorUseCase_ReportProgramSession(t *testing.T) {
+	claims := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1}
+	tests := []struct {
+		name             string
+		dto              ProgramSessionReportDto
+		recorderRecorded bool
+		recorderErr      error
+		expectedRecorded bool
+		expectedErr      error
+	}{
+		{
+			name:             "Success: records session for the token's own agent",
+			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-B", Seq: 7},
+			recorderRecorded: true,
+			expectedRecorded: true,
+		},
+		{
+			name:             "Success: stale report returns recorded false",
+			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-A", Seq: 5},
+			recorderRecorded: false,
+			expectedRecorded: false,
+		},
+		{
+			name:        "Fail: invalid session error propagates",
+			dto:         ProgramSessionReportDto{ProgramSessionID: "--bad", Seq: 7},
+			recorderErr: agent.ErrProgramSessionInvalid,
+			expectedErr: agent.ErrProgramSessionInvalid,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
+				AgentID:          "h1",
+				ProgramSessionID: tt.dto.ProgramSessionID,
+				Seq:              tt.dto.Seq,
+			}).Return(tt.recorderRecorded, tt.recorderErr).Once()
+
+			recorded, err := fixture.useCase.ReportProgramSession(context.Background(), claims, tt.dto)
+
+			if tt.expectedErr != nil {
+				assert.ErrorIs(t, err, tt.expectedErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.expectedRecorded, recorded)
+			fixture.assertExpectations(t)
+		})
+	}
 }

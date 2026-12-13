@@ -23,6 +23,7 @@ type OrchestratorUseCase struct {
 	worktrees IWorktreeProvisioner
 	counter   IWorktreeChangeCounter
 	agents    IAgentRunner
+	sessions  IProgramSessionRecorder
 	messages  IMessageRepository
 	links     IAgentWorktreeRepository
 	chooser   IAgentProgramChooser
@@ -33,9 +34,9 @@ type OrchestratorUseCase struct {
 
 // NewOrchestratorUseCase creates the use case; limits are the guardrails it enforces and clock tells the current time.
 func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, worktrees IWorktreeProvisioner, counter IWorktreeChangeCounter, agents IAgentRunner,
-	messages IMessageRepository, links IAgentWorktreeRepository, chooser IAgentProgramChooser, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
+	sessions IProgramSessionRecorder, messages IMessageRepository, links IAgentWorktreeRepository, chooser IAgentProgramChooser, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
 	return &OrchestratorUseCase{
-		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents,
+		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents, sessions: sessions,
 		messages: messages, links: links, chooser: chooser,
 		depth: NewSpawnDepthLimitDomain(limits.MaxSpawnDepth), rate: NewMessageRateDomain(limits.MessageRatePerMinute), clock: clock,
 	}
@@ -377,6 +378,16 @@ func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentToke
 		return ReportResultDto{}, err
 	}
 	return ReportResultDto{MessageID: message.ID(), ParentAgentID: caller.ParentAgentID, Stats: stats}, nil
+}
+
+// ReportProgramSession records the Program Session reported for the caller's own agent; an agent can only report its
+// own conversation, because AgentID comes solely from the verified Agent Token claims.
+func (u *OrchestratorUseCase) ReportProgramSession(ctx context.Context, claims AgentTokenClaimsVo, dto ProgramSessionReportDto) (bool, error) {
+	return u.sessions.RecordProgramSession(ctx, agent.ProgramSessionReportDto{
+		AgentID:          claims.AgentID,
+		ProgramSessionID: dto.ProgramSessionID,
+		Seq:              dto.Seq,
+	})
 }
 
 // ListProjectMessages shows the Developer a project's newest limit messages oldest first, with the names of their

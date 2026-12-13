@@ -28,6 +28,7 @@ type deliveryFixture struct {
 	worktrees     *MockWorktreeProvisioner
 	counter       *MockWorktreeChangeCounter
 	agents        *MockAgentRunner
+	sessions      *MockProgramSessionRecorder
 	messages      *MockMessageRepository
 	links         *MockAgentWorktreeRepository
 	chooser       *MockAgentProgramChooser
@@ -38,7 +39,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	key := newTestKey(t)
 	fixture := &deliveryFixture{
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter), agents: new(MockAgentRunner),
-		messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
+		sessions: new(MockProgramSessionRecorder), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
 		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
@@ -47,7 +48,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	mux := http.NewServeMux()
 	Register(mux, Deps{
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeProvisioner: fixture.worktrees, WorktreeChangeCounter: fixture.counter, AgentRunner: fixture.agents,
-		MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, ProgramChooser: fixture.chooser,
+		ProgramSessionRecorder: fixture.sessions, MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, ProgramChooser: fixture.chooser,
 		Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
 	server := httptest.NewServer(mux)
@@ -106,6 +107,12 @@ func TestHandler_EveryCallNeedsAValidAgentToken(t *testing.T) {
 			request := connect.NewRequest(&orchestratorv1.ReportResultRequest{Summary: "done"})
 			request.Header()["Authorization"] = header.Values("Authorization")
 			_, err := fixture.client.ReportResult(ctx, request)
+			return err
+		},
+		"report-session": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.ReportProgramSessionRequest{ProgramSessionId: "sess-1", Seq: 1})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.ReportProgramSession(ctx, request)
 			return err
 		},
 	}
@@ -248,6 +255,43 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		assert.Equal(t, uint32(3), response.Msg.GetStats().GetInsertions())
 		assert.Equal(t, uint32(2), response.Msg.GetStats().GetDeletions())
 		assert.NotEmpty(t, response.Msg.GetMessageId())
+	})
+	t.Run("report-session", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
+		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
+			AgentID: "h1", ProgramSessionID: "sess-B", Seq: 7,
+		}).Return(true, nil).Once()
+
+		response, err := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
+			ProgramSessionId: "sess-B", Seq: 7,
+		}))
+
+		require.NoError(t, err)
+		assert.True(t, response.Msg.GetRecorded())
+		fixture.sessions.AssertExpectations(t)
+	})
+	t.Run("report-session maps invalid id and not-running errors on the wire", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
+		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
+			AgentID: "h1", ProgramSessionID: "--bad", Seq: 1,
+		}).Return(false, agent.ErrProgramSessionInvalid).Once()
+		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
+			AgentID: "h1", ProgramSessionID: "sess-1", Seq: 2,
+		}).Return(false, agent.ErrAgentNotRunning.Reworded("agent h1 is not running")).Once()
+
+		_, invalidErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
+			ProgramSessionId: "--bad", Seq: 1,
+		}))
+		_, stoppedErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
+			ProgramSessionId: "sess-1", Seq: 2,
+		}))
+
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(invalidErr))
+		assert.Equal(t, "program session id is not valid", connectMessage(t, invalidErr))
+		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(stoppedErr))
+		assert.Equal(t, "agent h1 is not running", connectMessage(t, stoppedErr))
 	})
 	t.Run("a failing use case is refused on every call", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

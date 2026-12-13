@@ -77,6 +77,12 @@ type ReportResultDto struct {
 	Stats         worktree.DiffStatsDto
 }
 
+// ProgramSessionReportDto is the Session Report an agent sends for its own conversation.
+type ProgramSessionReportDto struct {
+	ProgramSessionID string
+	Seq              int64
+}
+
 // LaunchSettingsVo says where the launch preparer finds the running Cajex program and keeps agent files.
 type LaunchSettingsVo struct {
 	ProgramPath         string

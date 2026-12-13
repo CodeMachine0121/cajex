@@ -50,6 +50,9 @@ const (
 	// OrchestratorServiceReportResultProcedure is the fully-qualified name of the OrchestratorService's
 	// ReportResult RPC.
 	OrchestratorServiceReportResultProcedure = "/cajex.orchestrator.v1.OrchestratorService/ReportResult"
+	// OrchestratorServiceReportProgramSessionProcedure is the fully-qualified name of the
+	// OrchestratorService's ReportProgramSession RPC.
+	OrchestratorServiceReportProgramSessionProcedure = "/cajex.orchestrator.v1.OrchestratorService/ReportProgramSession"
 	// MessageServiceListMessagesProcedure is the fully-qualified name of the MessageService's
 	// ListMessages RPC.
 	MessageServiceListMessagesProcedure = "/cajex.orchestrator.v1.MessageService/ListMessages"
@@ -68,6 +71,7 @@ type OrchestratorServiceClient interface {
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	ReadInbox(context.Context, *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error)
 	ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error)
+	ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error)
 }
 
 // NewOrchestratorServiceClient constructs a client for the
@@ -111,16 +115,23 @@ func NewOrchestratorServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(orchestratorServiceMethods.ByName("ReportResult")),
 			connect.WithClientOptions(opts...),
 		),
+		reportProgramSession: connect.NewClient[v1.ReportProgramSessionRequest, v1.ReportProgramSessionResponse](
+			httpClient,
+			baseURL+OrchestratorServiceReportProgramSessionProcedure,
+			connect.WithSchema(orchestratorServiceMethods.ByName("ReportProgramSession")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // orchestratorServiceClient implements OrchestratorServiceClient.
 type orchestratorServiceClient struct {
-	spawnAgent   *connect.Client[v1.SpawnAgentRequest, v1.SpawnAgentResponse]
-	listAgents   *connect.Client[v1.ListAgentsRequest, v1.ListAgentsResponse]
-	sendMessage  *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
-	readInbox    *connect.Client[v1.ReadInboxRequest, v1.ReadInboxResponse]
-	reportResult *connect.Client[v1.ReportResultRequest, v1.ReportResultResponse]
+	spawnAgent           *connect.Client[v1.SpawnAgentRequest, v1.SpawnAgentResponse]
+	listAgents           *connect.Client[v1.ListAgentsRequest, v1.ListAgentsResponse]
+	sendMessage          *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
+	readInbox            *connect.Client[v1.ReadInboxRequest, v1.ReadInboxResponse]
+	reportResult         *connect.Client[v1.ReportResultRequest, v1.ReportResultResponse]
+	reportProgramSession *connect.Client[v1.ReportProgramSessionRequest, v1.ReportProgramSessionResponse]
 }
 
 // SpawnAgent calls cajex.orchestrator.v1.OrchestratorService.SpawnAgent.
@@ -148,6 +159,11 @@ func (c *orchestratorServiceClient) ReportResult(ctx context.Context, req *conne
 	return c.reportResult.CallUnary(ctx, req)
 }
 
+// ReportProgramSession calls cajex.orchestrator.v1.OrchestratorService.ReportProgramSession.
+func (c *orchestratorServiceClient) ReportProgramSession(ctx context.Context, req *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error) {
+	return c.reportProgramSession.CallUnary(ctx, req)
+}
+
 // OrchestratorServiceHandler is an implementation of the cajex.orchestrator.v1.OrchestratorService
 // service.
 type OrchestratorServiceHandler interface {
@@ -156,6 +172,7 @@ type OrchestratorServiceHandler interface {
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	ReadInbox(context.Context, *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error)
 	ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error)
+	ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error)
 }
 
 // NewOrchestratorServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -195,6 +212,12 @@ func NewOrchestratorServiceHandler(svc OrchestratorServiceHandler, opts ...conne
 		connect.WithSchema(orchestratorServiceMethods.ByName("ReportResult")),
 		connect.WithHandlerOptions(opts...),
 	)
+	orchestratorServiceReportProgramSessionHandler := connect.NewUnaryHandler(
+		OrchestratorServiceReportProgramSessionProcedure,
+		svc.ReportProgramSession,
+		connect.WithSchema(orchestratorServiceMethods.ByName("ReportProgramSession")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/cajex.orchestrator.v1.OrchestratorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case OrchestratorServiceSpawnAgentProcedure:
@@ -207,6 +230,8 @@ func NewOrchestratorServiceHandler(svc OrchestratorServiceHandler, opts ...conne
 			orchestratorServiceReadInboxHandler.ServeHTTP(w, r)
 		case OrchestratorServiceReportResultProcedure:
 			orchestratorServiceReportResultHandler.ServeHTTP(w, r)
+		case OrchestratorServiceReportProgramSessionProcedure:
+			orchestratorServiceReportProgramSessionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -234,6 +259,10 @@ func (UnimplementedOrchestratorServiceHandler) ReadInbox(context.Context, *conne
 
 func (UnimplementedOrchestratorServiceHandler) ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.ReportResult is not implemented"))
+}
+
+func (UnimplementedOrchestratorServiceHandler) ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.ReportProgramSession is not implemented"))
 }
 
 // MessageServiceClient is a client for the cajex.orchestrator.v1.MessageService service.

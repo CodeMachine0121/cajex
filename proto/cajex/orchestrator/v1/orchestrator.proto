@@ -9,6 +9,7 @@ service OrchestratorService {
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   rpc ReadInbox(ReadInboxRequest) returns (ReadInboxResponse);
   rpc ReportResult(ReportResultRequest) returns (ReportResultResponse);
+  rpc ReportProgramSession(ReportProgramSessionRequest) returns (ReportProgramSessionResponse);
 }
 
 message TeamAgent {
@@ -128,6 +129,15 @@ message ReportResultResponse {
   string message_id = 1;
   string parent_agent_id = 2;
   DiffStats stats = 3;
+}
+
+message ReportProgramSessionRequest {
+  string program_session_id = 1;
+  int64 seq = 2;
+}
+
+message ReportProgramSessionResponse {
+  bool recorded = 1;
 }
 
 // Served to the Developer on the owner-only socket; no agent token is involved.

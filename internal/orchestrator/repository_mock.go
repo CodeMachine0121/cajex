@@ -177,6 +177,16 @@ func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
 	return m.Called(projectID).Bool(0)
 }
 
+// MockProgramSessionRecorder is a testify mock of IProgramSessionRecorder.
+type MockProgramSessionRecorder struct {
+	mock.Mock
+}
+
+func (m *MockProgramSessionRecorder) RecordProgramSession(ctx context.Context, dto agent.ProgramSessionReportDto) (bool, error) {
+	args := m.Called(ctx, dto)
+	return args.Bool(0), args.Error(1)
+}
+
 // MockAgentProgramProxy is a testify mock of IAgentProgramProxy.
 type MockAgentProgramProxy struct {
 	mock.Mock

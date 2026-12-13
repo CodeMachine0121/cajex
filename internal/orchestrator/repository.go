@@ -98,3 +98,8 @@ type IAgentRunner interface {
 	// IsProjectFrozen reports whether the project is frozen, so a spawn can be refused before anything is created.
 	IsProjectFrozen(projectID string) bool
 }
+
+// IProgramSessionRecorder records an agent's hook-reported Program Session.
+type IProgramSessionRecorder interface {
+	RecordProgramSession(ctx context.Context, dto agent.ProgramSessionReportDto) (bool, error)
+}

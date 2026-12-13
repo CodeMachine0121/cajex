@@ -23,6 +23,7 @@ type Deps struct {
 	WorktreeProvisioner     IWorktreeProvisioner
 	WorktreeChangeCounter   IWorktreeChangeCounter
 	AgentRunner             IAgentRunner
+	ProgramSessionRecorder  IProgramSessionRecorder
 	MessageRepository       IMessageRepository
 	AgentWorktreeRepository IAgentWorktreeRepository
 	ProgramChooser          IAgentProgramChooser
@@ -176,12 +177,28 @@ func (h *Handler) ReportResult(ctx context.Context, request *connect.Request[orc
 	}), nil
 }
 
+// ReportProgramSession records the Program Session reported by the caller's own program hook.
+func (h *Handler) ReportProgramSession(ctx context.Context, request *connect.Request[orchestratorv1.ReportProgramSessionRequest]) (*connect.Response[orchestratorv1.ReportProgramSessionResponse], error) {
+	claims, err := h.authenticate(ctx, request.Header())
+	if err != nil {
+		return nil, err
+	}
+	recorded, err := h.useCase.ReportProgramSession(ctx, claims, ProgramSessionReportDto{
+		ProgramSessionID: request.Msg.GetProgramSessionId(),
+		Seq:              request.Msg.GetSeq(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orchestratorv1.ReportProgramSessionResponse{Recorded: recorded}), nil
+}
+
 // Register mounts the orchestrator service (for agents) and the message service (for the Developer) on the mux and
 // returns the use case, which tells the authorization guard whose Agent Token a call carries and whom a worktree was
 // cut for.
 func Register(mux *http.ServeMux, deps Deps) *OrchestratorUseCase {
 	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeProvisioner, deps.WorktreeChangeCounter, deps.AgentRunner,
-		deps.MessageRepository, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.Limits, time.Now)
+		deps.ProgramSessionRecorder, deps.MessageRepository, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.Limits, time.Now)
 	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
 	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase), interceptors)
 	mux.Handle(path, handler)
