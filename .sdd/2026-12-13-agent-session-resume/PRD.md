@@ -274,6 +274,18 @@ Scenario: Two Antigravity agents whose conversations cannot be told apart cannot
   When the Daemon is stopped and started again
   Then neither "ag1" nor "ag2" is resumable
 
+Scenario: Two Antigravity agents in one folder are never handed each other's conversation
+  Given agents "tester" and "coder" of Project "shop" run Antigravity in the same folder and both are running
+  And Antigravity recorded one new conversation for that folder after both started
+  When the Daemon is stopped and started again
+  Then neither "tester" nor "coder" is resumable
+
+Scenario: An Antigravity agent whose conversation list could not be read at the start cannot be resumed
+  Given Antigravity's list of conversations cannot be read when agent "ag" of Project "shop" starts
+  And Antigravity later records a new conversation for the folder of "ag"
+  When the Daemon is stopped and started again
+  Then "ag" is listed as exited and not resumable
+
 Scenario: A Codex agent cannot be resumed
   Given agent "cx" of Project "shop" runs Codex and is running
   When the Daemon is stopped and started again
@@ -287,9 +299,11 @@ Scenario: A Codex agent cannot be resumed
 - **Core Business Rules:**
   - **Program Session:** when an agent of a Resumable Agent Program starts, Cajex fixes which conversation of that
     program it has (Claude Code, OpenCode) or finds it out shortly after the start (Antigravity, which chooses its own)
-    and records it with the agent for its whole life. An Antigravity conversation is found only when exactly one new
-    conversation for the agent's folder appears after the start and no other agent claimed it; otherwise the agent has
-    no Program Session and cannot be resumed. A resume always continues that conversation.
+    and records it with the agent for its whole life. An Antigravity conversation is given to an agent only when it is
+    the one new conversation for the agent's folder that appeared after the agent started, and the agent is the only
+    Antigravity agent still waiting for its conversation in that folder that started before it appeared; otherwise
+    every such agent is left without a Program Session and cannot be resumed (a wrong conversation is worse than
+    none). When Cajex cannot read Antigravity's list at the start, the agent cannot be resumed. A resume always continues that conversation.
   - **Resumable Agent:** an exited agent whose Exit Reason is *interrupted by the restart* or *ended by the Daemon
     stop*, whose Agent Program is Resumable and which has a recorded Program Session. Nothing else is resumable.
   - **Daemon stop:** agents the Daemon stops because it is stopping end with Exit Reason *ended by the Daemon stop*

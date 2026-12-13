@@ -162,9 +162,15 @@ own UUID; its store `<home>/.gemini/antigravity-cli/conversation_summaries.db`, 
   `AgentLaunchPreparer.FindSession(ctx, agent.LaunchDto)` passes it through (`IAgentLaunchPreparer` gains the method).
 - Antigravity's `FindSession`: candidates = ids now in the table whose `workspace_uris` contains the agent's working
   directory (links resolved, compared as a `file://` URI), minus the snapshot, minus ids the proxy already handed to
-  another agent in this Daemon run (a `claimed` set under the proxy's mutex). Exactly one → claim it, `found`. None →
-  `not_yet`. More than one → claim all of them as contested and answer `ambiguous` (so a second agent starting in the
-  same folder at the same moment is ambiguous too). Read the store read-only (`mode=ro`), through GORM with a model
+  another agent in this Daemon run (a `claimed` set under the proxy's mutex). None → `not_yet`. A candidate may go to
+  this agent only if **no other agent still waiting for its conversation in the same folder could own it** (one whose
+  snapshot does not contain it). Exactly one candidate and this agent its only possible owner → claim it, `found`.
+  Otherwise (several candidates, or another waiting agent of that folder could own the candidate) → mark the
+  candidates contested and answer `ambiguous` to **every** waiting agent of that folder that could own one (review
+  R3-1: never swap conversations between agents sharing a worktree).
+- A store read error at `Prepare` stores **no** snapshot (a missing file or table still means an empty snapshot);
+  `FindSession` for an agent without a snapshot answers `ambiguous` (not discoverable) at once (review R3-2). A read
+  error in `FindSession` is logged once per agent, then answered `not_yet` silently (review R3-3). Read the store read-only (`mode=ro`), through GORM with a model
   struct for the two columns (no SQL strings); any read error → `not_yet` with a log line.
 - **Agent use case:** after `launch` registers the agent, when `DiscoversSession` and `ProgramSessionID == ""`, a
   goroutine asks `FindSession` every 2 s until `found` (then, under `u.mutex`, `FixProgramSession` + stage and write the
@@ -239,6 +245,8 @@ own UUID; its store `<home>/.gemini/antigravity-cli/conversation_summaries.db`, 
 | US-05 Antigravity found conversation continues | antigravity `Prepare` snapshot + `FindSession` found; discovery loop → `FixProgramSession`; `--conversation <id>` on resume |
 | US-05 Antigravity conversation not found | `FindSession` `not_yet` until end/timeout → no session → not resumable |
 | US-05 two Antigravity agents indistinguishable | `FindSession` `ambiguous` (contested claim) for both |
+| US-05 two agents in one folder never swapped | `FindSession` possible-owner rule → `ambiguous` for both |
+| US-05 store unreadable at start | no snapshot → `ambiguous` |
 | US-05 Codex cannot be resumed | capability `Resumable=false` |
 
 ## 8. Test notes

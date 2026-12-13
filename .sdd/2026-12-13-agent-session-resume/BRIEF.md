@@ -120,6 +120,10 @@ Judgement calls made by main-agent in the autonomous run (owner away), for the o
 8. **A resumed agent keeps the program, model and permission level it was recorded with**; changing them is not offered.
 9. **The Terminal UI's resume action lives on the Project in the Project Switcher (`ctrl+r`)** and the offer appears
    when the Developer opens a Project with resumable agents; the command line is `project resume`.
+12. **Review rounds for the US-05 scope restart at 1** (round 3 of the original scope passed review; the findings of
+   round 3 come from the new scope the owner added, not from repeated failures).
+13. **Antigravity agents sharing a folder are not resumable when their conversations cannot be told apart** (review
+   R3-1): a wrong conversation is worse than none, so a shared-worktree Antigravity team often cannot be resumed.
 10. Extra settings the Developer gave a waiting agent's start that are not recorded (private settings are never stored)
    are not given again when it starts after a restart.
 11. **A pre-restart Agent Token of a resumed agent is not separately revoked** (fix round 1, review R1-5): it is
