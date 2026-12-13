@@ -40,6 +40,8 @@ import (
 const (
 	// endByItself, given as an extra option of an agent, makes the stand-in program end on its own (exit 0).
 	endByItself = "end-by-itself"
+	// standInHookCopy, as the first argument, makes the stand-in a second copy of the program that only runs a command.
+	standInHookCopy = "hook-copy"
 
 	notResumable     = "cannot be resumed"
 	projectNotOpen   = "the project is not open"
@@ -62,7 +64,14 @@ const (
 //     records hook-<k>.out, .err, .code, then hook-<k>.done.
 //
 // The command line is eval'ed in the program's own shell, so a plain command is a direct child of the program process.
+// Run as "<program> ` + standInHookCopy + ` <command line>", the stand-in is only a second copy of the program: it runs
+// the command line beneath itself and exits with its status, recording nothing.
 const sessionStandIn = `#!/bin/sh
+if [ "$1" = ` + standInHookCopy + ` ]; then
+  eval "$2"
+  status=$?
+  exit $status
+fi
 s="$CAJEX_DUMP_DIR/at-start/$(basename "$PWD")"
 if [ -f "$s.cmd" ]; then
   mv "$s.cmd" "$s.cmd.used"

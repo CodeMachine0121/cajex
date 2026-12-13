@@ -101,3 +101,16 @@ session_report_test.go:788: ag keeps conversation C
 
 Verdict: code bug — the Daemon accepts a report whose nearest same-executable ancestor is not the agent's program
 process (PRD US-05, ARCH §3.7 rule (b)).
+
+### Round 2 addendum — second copy is the program itself (REVIEW-REPORT R2-1)
+
+Main-agent ruled the round-2 failure a **test bug**: a program's identity is its executable plus, for an interpreter,
+its script, so a bare `/bin/sh -c` beneath the `#!/bin/sh` stand-in is not a second copy of the program. The test now
+starts the stand-in program itself (`agy hook-copy '<command>'`, found on the agent's PATH) beneath the agent; that copy
+runs the hook / curl beneath itself and exits. The assertions are unchanged (refused, `ag` keeps C). If the copy could
+not be started the report would never be made and the test fails on the hook's exit status, so a pass is not vacuous.
+
+**Command:** `go test -tags acceptance ./test/acceptance/ -run TestSessionReport_US05 -count=1 -v` on HEAD 4636f03 plus
+the working tree (imple-agent's uncommitted `internal/infrastructure/process` changes were present).
+**Result:** PASS — all 12 US-05 scenarios (13 subtest results), including "A report from a second copy of the agent's
+own program run beneath it is refused". With the rest of the suite passing in round 2, all 29 PRD scenarios pass.

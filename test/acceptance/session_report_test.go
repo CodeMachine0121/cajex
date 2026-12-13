@@ -81,11 +81,10 @@ func reportSessionCommand(protocol string, extraEnv ...string) string {
 	return "env " + strings.Join(quoted, " ") + " " + command
 }
 
-// beneathAnotherCopy runs the command line under another shell — the stand-in's own executable — beneath the program.
-// The shell keeps running after the command (it still has to exit with its status), so it does not exec the command in
-// its own place and stays a process between the program and the command.
-func beneathAnotherCopy(command string) string {
-	return "/bin/sh -c " + shellQuote(command+"; status=$?; exit $status")
+// beneathAnotherCopy runs the command line under a second copy of the agent's program — the same stand-in program,
+// found on the program's PATH — started beneath the program.
+func beneathAnotherCopy(program, command string) string {
+	return shellQuote(program) + " " + standInHookCopy + " " + shellQuote(command)
 }
 
 // latestRun is the number of the program's newest launch in dir.
@@ -234,12 +233,12 @@ func parseSessionReport(t *testing.T, status int, payload []byte) sessionReport 
 // Token, as the session hook of the protocol does but with a chosen sequence.
 func (r *resumeRig) reportRPCInAgent(t *testing.T, agent agentHandle, protocol, session string, seq int64) sessionReport {
 	t.Helper()
-	return r.reportRPCBeneath(t, agent.Directory, r.latestRun(t, agent.Directory), protocol, session, seq, false)
+	return r.reportRPCBeneath(t, agent.Directory, r.latestRun(t, agent.Directory), protocol, session, seq, "")
 }
 
 // reportRPCBeneath calls ReportProgramSession with curl run beneath launch n of the program in dir, with the program's
-// Agent Token; nested runs curl under another copy of the program's executable.
-func (r *resumeRig) reportRPCBeneath(t *testing.T, dir string, n int, protocol, session string, seq int64, nested bool) sessionReport {
+// Agent Token; with nestedUnder set, curl runs under a second copy of that program instead.
+func (r *resumeRig) reportRPCBeneath(t *testing.T, dir string, n int, protocol, session string, seq int64, nestedUnder string) sessionReport {
 	t.Helper()
 	run := r.runDir(dir, n)
 	answer := filepath.Join(run, "answer-"+strconv.FormatInt(time.Now().UnixNano(), 10))
@@ -248,8 +247,8 @@ func (r *resumeRig) reportRPCBeneath(t *testing.T, dir string, n int, protocol, 
 		` -H "Authorization: Bearer $CAJEX_AGENT_TOKEN"` +
 		" --data-binary @- -o " + shellQuote(answer) + " -w '%{http_code}' " +
 		shellQuote("http://cajex"+reportProgramSessionPath)
-	if nested {
-		command = beneathAnotherCopy(command)
+	if nestedUnder != "" {
+		command = beneathAnotherCopy(nestedUnder, command)
 	}
 	result := r.runBeneath(t, dir, n, command, string(reportBody(t, protocol, session, seq)))
 	require.Equal(t, 0, result.ExitCode, "curl: %s", result.Stderr)
@@ -780,8 +779,8 @@ func TestSessionReport_US05_ReportingNeverDisturbsTheAgent(t *testing.T) {
 		ag := r.root(t, "shop", "ag", NewTempHome(t), "antigravity")
 		requireHookAnswersEmptyObject(t, r.reportInAgent(t, ag, "antigravity", antigravityHookInput(conversationC)))
 
-		hook := r.runBeneath(t, ag.Directory, 1, beneathAnotherCopy(reportSessionCommand("antigravity")), antigravityHookInput(conversationN))
-		report := r.reportRPCBeneath(t, ag.Directory, 1, "antigravity", conversationN, time.Now().UnixNano(), true)
+		hook := r.runBeneath(t, ag.Directory, 1, beneathAnotherCopy("agy", reportSessionCommand("antigravity")), antigravityHookInput(conversationN))
+		report := r.reportRPCBeneath(t, ag.Directory, 1, "antigravity", conversationN, time.Now().UnixNano(), "agy")
 
 		requireHookAnswersEmptyObject(t, hook)
 		assert.True(t, report.failed(), "the report is refused")
