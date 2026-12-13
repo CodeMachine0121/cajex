@@ -47,6 +47,35 @@ None (round 1).
 - A Session Report must come from the agent's own Agent Program process, not from any program run beneath it that inherits its token (R1-2). PRD US-05 covers Claude Code sub-agents and nested Codex only; it states nothing for nested Antigravity / OpenCode / a different program under the agent.
 - A program's first report, made as the program starts, must not be lost because the Daemon has not finished registering the agent (R1-1). PRD US-01/US-03 assume the first report is taken.
 
+## Round 2 — BLOCKED (acceptance red; code clean)
+
+- Date: 2026-12-13
+- Reviewer: review-agent, Claude Opus 5.5 (author: Antigravity agent)
+- Reviewed: `13be4bf..cd56b8b` (code fixes `db8b8d5..9b4b5ca`, docs `a406346`, `2b8e048`, acceptance `cd56b8b`) · Reviewed HEAD cd56b8b
+- Checks: `go build ./...`, `go vet ./...`, `go test ./internal/... ./cmd/...` green; `golangci-lint run` 0 issues. Acceptance from `AC-REPORT.md` round 2: 28/29 PRD scenarios pass.
+- Ceiling: the origin rule's executable identity was checked against a real Claude Code process tree on this machine (one `claude` process, tool/hook shells as children, so its own hooks pass rule (b)); Codex and OpenCode are not installed and their process layouts are unverified.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | Important | fixed | `cmd/cajex/report_session.go:93-115` retries `Unauthenticated` / `NotFound` / `FailedPrecondition` every 200 ms within 5 s; `Unavailable` / `DeadlineExceeded` / `InvalidArgument` / `PermissionDenied` are not retried, so an unreachable or silent Daemon still ends within 2 s (NFR-1). Both refusals of the start window (`ErrAgentTokenInvalid` before the record write, `ErrAgentNotRunning` before `u.running`) are retryable. Unit tests `cmd/cajex/report_session_test.go:295-360`. |
+| R1-2 | Important | fixed | Protocol now on the request (`proto … hook_protocol = 3`); `AgentDomain.VerifyHookOrigin` (`internal/agent/domain.go:318-352`) refuses a protocol other than the agent's program (kinds and protocol names are the same strings, `internal/agentprogram/domain.go:29-33`) and, inside agent work, a caller whose nearest same-identity ancestor is not the agent's program pid. Lineage reaches the handler through the connection context the Caller Guard already sets (`internal/authorization/delivery.go:44`). A Claude Code agent running `agy` → protocol `antigravity` ≠ `claude-code` → PermissionDenied, not retried. |
+| R1-3 | Nit | fixed | `codex/agent_program_proxy.go:100-112` sets `CODEX_THREAD_ID` to empty; `pty/process_proxy.go:54-56` drops an inherited variable overridden with an empty value (the only other proxy Environment, OpenCode's `OPENCODE_CONFIG`, is never empty). |
+| R1-4 | Nit | fixed | `docs/progress.md` entry + Junie follow-up via the hook seam; `docs/cli.md` and `agentUsage` list `report-session`; UL-MAP Launch Files row; `docs/tech-stack.md`. |
+| R1-5 | Pre-existing | fixed | `cajex inbox --hook <protocol>` sends the protocol (`cmd/cajex/inbox.go:136`); `OrchestratorUseCase.ReadInbox` verifies the origin before taking unread messages. Plain `cajex inbox` (no protocol, the teammate polling loop) is unaffected — confirmed live: this agent's own loop read its inbox after the change. |
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Important | test | `test/acceptance/session_report_test.go:87-89` (`beneathAnotherCopy`), `:777-791` | The failing acceptance scenario "A report from a second copy of the agent's own program run beneath it is refused" does not run a second copy of the agent's program. The Antigravity stand-in is a `#!/bin/sh` script, so its program process is `/bin/sh <stand-in path>` and its identity is shell + script (`process_tree_proxy.go:74-94`); the "second copy" is `/bin/sh -c '<cmd>; …'`, an inline shell, identity shell only — a different program, exactly like every hook shell between a program and its hooks. Rule (b) rightly accepts it: treating any `sh -c` as a copy of a shell-script program would refuse every hook of that program. A real nested copy (`agy` under `agy`, or the stand-in script run again beneath itself, e.g. `/bin/sh <stand-in path> …` or the path directly) has the same identity and is refused (`domain.go:340-347`; unit case `internal/agent/domain_test.go:615`). The scenario stays red until the test runs the stand-in itself as the second copy. Per the escalation rule this is a test-vs-spec call for main-agent; the reviewer's reading is: **code conforms, test mis-models the Given**. | open |
+| R2-2 | Nit | test | `test/acceptance/session_report_test.go:793-804` | "The first report made as the program starts is not lost" passed before the fix too (AC-REPORT round 2 says the start race cannot be forced from outside), so it does not discriminate the R1-1 fix; the retry is pinned only by the unit tests. Acceptable as is; note it so nobody counts the scenario as proof of the fix. | recorded |
+
+### Spec gaps
+
+None new. The PRD amendment (`a406346`) now states both round-1 gaps.
+
 ---
 
 ## Dismissals
@@ -61,7 +90,7 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: R1-1, R1-2
+- Current verdict: BLOCKED (round 2 of max 3) — production code clean; one acceptance test (R2-1) mis-models its scenario
+- Open Important: R2-1 (test)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
-- Pre-existing recorded: 1
+- Pre-existing recorded: 1 (R1-5, fixed in round 2)

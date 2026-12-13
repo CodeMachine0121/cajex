@@ -93,3 +93,39 @@ No orphan implements a PRD Out-of-Scope item (Junie, OpenCode Turn Reminders, TU
 **Contract verdict (review-agent):** no violation and no real gap; every disagreement is Jev against a shadow verdict
 that was re-read and held. The contract is met for the scenarios as written; the escalated rows are for James's
 spot-check, not a fix loop.
+
+---
+
+## Round 2 — PRD amendment a406346 (4 new US-05 scenarios + 1 NFR), HEAD cd56b8b
+
+Evidence: AC-REPORT.md round 2 (28/29 PASS). Oracles written from the amended PRD before reading the new code/tests.
+The 26 round-1 clauses were re-run by ac-agent from beneath the program (all PASS); their verdicts above stand.
+
+| ID | Clause | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Jev test | Jev code | Status | Route |
+|----|--------|------------------------|------|------|------------|------------|----------|----------|--------|-------|
+| US05-5 | A report from another program run beneath the agent is refused | Refused; resume continues A | `internal/agent/domain.go:318-352` (protocol ≠ program) | `session_report_test.go:762-775` | asserts-oracle | produces-oracle | asserts-oracle 0.91 | produces-oracle 0.84 | ✅ conforms | recheck (mid confidence) |
+| US05-6 | A report from a second copy of the agent's own program run beneath it is refused | Refused; ag keeps C | `domain.go:340-347`, `internal/infrastructure/process/process_tree_proxy.go:74-94` | `session_report_test.go:777-791`, `:87-89` — **FAILS** (AC-REPORT round 2) | mis-asserted | produces-oracle | asserts-oracle 0.97 | produces-oracle 0.85 | ✅ conforms | escalate (disagree) |
+| US05-7 | The first report made as the program starts is not lost | Codex resumes X | `cmd/cajex/report_session.go:93-115` | `session_report_test.go:793-804`; unit `cmd/cajex/report_session_test.go:295-360` | shallow | produces-oracle | asserts-oracle 0.89 | produces-oracle 0.39 | ✅ conforms | escalate (disagree) |
+| US05-8 | An outer Codex thread in the Daemon's environment does not hide a Codex agent's reports | Report recorded; agent resumable into X | `codex/agent_program_proxy.go:100-112`, `pty/process_proxy.go:54-56` | `session_report_test.go:806-817` | asserts-oracle | produces-oracle | asserts-oracle 0.56 | produces-oracle 0.31 | ✅ conforms | escalate (low confidence) |
+| NFR-4 | A report made while the Daemon is still registering a just-started agent is retried by the hook for up to 5 seconds | Retries within 5 s, then gives up silently | `report_session.go:93-115` | unit `report_session_test.go:295-360` | asserts-oracle | produces-oracle | shallow 0.15 | produces-oracle 0.28 | 🟠 mis-asserted | escalate (disagree) |
+
+### Round 2 notes
+
+- **US05-6.** Jev scored the script `conforms`, but the test is red on the real run, so that status cannot stand as
+  evidence. Shadow verdict: the code produces the oracle for a real second copy (same executable identity nearer than
+  the agent's pid → PermissionDenied). The test's "second copy" is `/bin/sh -c '…'`, which is not a copy of the
+  `#!/bin/sh` stand-in program (identity shell + script). That makes the test **mis-asserted**: it fails because it
+  doesn't model the Given, not because the code is wrong. Fix the test by running the stand-in script itself beneath
+  the agent (REVIEW-REPORT R2-1). Main-agent decides, per the escalation rule.
+- **US05-7.** The Given ("while the Daemon is still registering") cannot be forced from outside, so the acceptance
+  test passes with or without the retry (shallow). The retry is pinned by the unit tests (NFR-4).
+- **NFR-4.** Re-read the unit tests: they pin retrying a transient refusal until success, giving up once the window
+  ends, and never retrying a non-transient refusal. The shadow verdict asserts-oracle stands against Jev's shallow 0.15.
+
+### Round 2 summary
+
+- New clauses: 5 · conforms by shadow: 5 (code); test issues: US05-6 (mis-modelled, red), US05-7 (non-discriminating)
+- Violations: none · Gaps: none
+- Needs James: US05-6, US05-7, NFR-4 (disagree), US05-8 (low confidence)
+- **Contract verdict (review-agent):** the code meets the amended PRD. US05-6 stays red until its test runs a real
+  second copy of the stand-in.
