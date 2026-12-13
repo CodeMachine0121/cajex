@@ -279,7 +279,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	orchestratorUseCase := orchestrator.Register(mux, orchestrator.Deps{
 		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeProvisioner: worktreeUseCase, WorktreeChangeCounter: worktreeUseCase, AgentRunner: agentUseCase,
-		MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, ProgramChooser: programUseCase,
+		ProgramSessionRecorder: agentUseCase, MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, ProgramChooser: programUseCase,
 		Limits: orchestrator.GuardrailLimitsVo{
 			MaxSpawnDepth: settings.Guardrails.MaxSpawnDepth(), MessageRatePerMinute: settings.Guardrails.MessageRatePerMinute(),
 		},
