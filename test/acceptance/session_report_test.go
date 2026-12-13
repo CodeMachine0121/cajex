@@ -177,6 +177,13 @@ func antigravityHookInput(conversation string) string {
 	return `{"hookEventName":"SessionStart","conversationId":"` + conversation + `"}`
 }
 
+// junieSessionX is a session id in the form Junie names its sessions.
+const junieSessionX = "session-261213-203444-nthi"
+
+func junieHookInput(session string) string {
+	return `{"hook_event_name":"SessionStart","source":"startup","session_id":"` + session + `","project_path":"/work/shop"}`
+}
+
 func openCodeHookInput(session string) string {
 	return `{"sessionID":"` + session + `"}`
 }
@@ -327,6 +334,31 @@ func requireCodexResumes(t *testing.T, launch launchRecord, session, task string
 	if task != "" {
 		assert.NotContains(t, strings.Join(launch.Arguments, "\n"), task, "the first task is not given again")
 	}
+}
+
+// requireJunieResumes checks the launch is "--session-id=<session> --resume" without a task.
+func requireJunieResumes(t *testing.T, launch launchRecord, session, task string) {
+	t.Helper()
+	assert.Contains(t, launch.Arguments, "--session-id="+session, "Junie is told the session; arguments: %v", launch.Arguments)
+	assert.Contains(t, launch.Arguments, "--resume", "Junie is told to resume; arguments: %v", launch.Arguments)
+	for _, argument := range launch.Arguments {
+		assert.False(t, strings.HasPrefix(argument, "--prompt"), "a resume is given no task; arguments: %v", launch.Arguments)
+	}
+	assert.NotContains(t, strings.Join(launch.Arguments, "\n"), task, "the first task is not given again")
+}
+
+// junieConfig is the configuration file Cajex gave a Junie agent (its --config-location).
+func junieConfig(t *testing.T, launch launchRecord) string {
+	t.Helper()
+	for _, argument := range launch.Arguments {
+		if path, found := strings.CutPrefix(argument, "--config-location="); found {
+			content, err := os.ReadFile(path) // #nosec G304 -- the configuration file the Daemon wrote for the agent
+			require.NoError(t, err, "the agent's configuration file is readable while it runs")
+			return string(content)
+		}
+	}
+	require.Fail(t, "Junie is given no configuration file", "arguments: %v", launch.Arguments)
+	return ""
 }
 
 // claudeSessionHooks is the SessionStart hook commands in the launch settings Cajex gave a Claude Code agent.
@@ -559,7 +591,7 @@ func TestSessionReport_US02_AntigravityAgentsReportTheirConversation(t *testing.
 
 // ---- US-03 -----------------------------------------------------------------------------------------
 
-func TestSessionReport_US03_CodexAgentsAreResumable(t *testing.T) {
+func TestSessionReport_US03_CodexAndJunieAgentsAreResumable(t *testing.T) {
 	t.Run("A Codex agent that reported its session is resumed into it", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
@@ -587,7 +619,23 @@ func TestSessionReport_US03_CodexAgentsAreResumable(t *testing.T) {
 		requireNotResumable(t, r.mustListed(t, cx.ID))
 	})
 
-	t.Run("Junie stays not resumable", func(t *testing.T) {
+	t.Run("A Junie agent that reported its session is resumed into it", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		lead := r.lead(t, "shop")
+		team := r.spawnOnProgram(t, lead, "jn", "build-the-cart", "junie")
+		first := r.waitLaunch(t, team.GetWorkingDirectory(), 1)
+		jn := agentHandle{ID: team.GetAgentId(), Name: "jn", Directory: team.GetWorkingDirectory(), Token: first.Token}
+		assert.Contains(t, junieConfig(t, first), "report-session --hook junie", "Junie is given the session hook")
+		requireHookQuiet(t, r.reportInAgent(t, jn, "junie", junieHookInput(junieSessionX)))
+
+		again := r.restartAndResume(t, "shop", jn, 2)
+
+		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, r.get(t, jn.ID).GetStatus(), "jn is running")
+		requireJunieResumes(t, again, junieSessionX, "build-the-cart")
+	})
+
+	t.Run("A Junie agent that never reported cannot be resumed", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
 		jn := r.root(t, "shop", "jn", NewTempHome(t), "junie")

@@ -521,7 +521,7 @@ func TestSessionResume_US01_FormerlyActiveAgentsAreResumable(t *testing.T) {
 		requireResumable(t, r.mustListed(t, lead.ID))
 	})
 
-	t.Run("An agent of a program that cannot resume stays interrupted", func(t *testing.T) {
+	t.Run("An agent that never recorded a conversation stays interrupted", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
 		rev := r.root(t, "shop", "rev", r.repos["shop"], "junie")
@@ -645,7 +645,7 @@ func TestSessionResume_US02_ResumeAProject(t *testing.T) {
 		r.waitStatus(t, coder.ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
 	})
 
-	t.Run("An agent that cannot be resumed is skipped and reported", func(t *testing.T) {
+	t.Run("An agent that never recorded a conversation is skipped and reported", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
 		lead := r.lead(t, "shop")
@@ -663,7 +663,7 @@ func TestSessionResume_US02_ResumeAProject(t *testing.T) {
 		assert.False(t, r.launched(rev.Directory, 2), "rev's program is not started again")
 		entry := outcomeOf(t, result, rev.ID)
 		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, entry.GetOutcome())
-		assert.Contains(t, entry.GetReason(), notResumable)
+		assert.Equal(t, "no conversation was recorded", entry.GetReason())
 	})
 
 	t.Run("An agent whose folder is gone is skipped and reported", func(t *testing.T) {
