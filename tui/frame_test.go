@@ -429,14 +429,14 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h.daemon.On("ResumeProject", mock.Anything, "p3").Return(window.ResumeProjectDto{Agents: []window.ResumedAgentDto{
 			{AgentID: "a1", Name: "lead", Outcome: window.ResumeOutcomeResumed},
 			{AgentID: "a2", Name: "coder", Outcome: window.ResumeOutcomeQueued, QueuePosition: 1},
-			{AgentID: "a3", Name: "rev", Outcome: window.ResumeOutcomeNotResumable, Reason: "Junie cannot be resumed"},
+			{AgentID: "a3", Name: "rev", Outcome: window.ResumeOutcomeNotResumable, Reason: "aider cannot be resumed"},
 		}}, nil).Once()
 		h.press("ctrl+p", "ctrl+r")
 		assert.Contains(t, h.screen(), "Resume 2 agents of gamma?")
 		h.press("enter")
 
 		h.daemon.AssertCalled(t, "ResumeProject", mock.Anything, "p3")
-		assert.Contains(t, h.bottomLine(), "resumed 1 · queued 1 · not resumable: rev (Junie cannot be resumed)")
+		assert.Contains(t, h.bottomLine(), "resumed 1 · queued 1 · not resumable: rev (aider cannot be resumed)")
 	})
 	t.Run("ctrl+r on a closed project with no resumable agents opens it and reports no agent to resume", func(t *testing.T) {
 		h := newHarness(t)

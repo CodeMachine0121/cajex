@@ -1,4 +1,5 @@
-// Package junie is Junie's Agent Program proxy. It is the only code that knows Junie's flags and its MCP file.
+// Package junie is Junie's Agent Program proxy. It is the only code that knows Junie's flags, its MCP file and its
+// configuration file.
 package junie
 
 import (
@@ -15,8 +16,16 @@ import (
 const (
 	mcpFolderName   = "mcp"
 	mcpFileName     = "mcp.json"
+	configFileName  = "junie-config.json"
 	modelOption     = "--model"
 	braveModeOption = "--brave"
+	sessionIDOption = "--session-id"
+	resumeOption    = "--resume"
+	// hookProtocol names Junie's hook protocol to "cajex agent report-session --hook".
+	hookProtocol       = "junie"
+	hookTimeoutSeconds = 30
+	// topLevelScope is Junie's hook condition for the session the agent runs, not a sub-agent Junie starts inside it.
+	topLevelScope = "top_level"
 )
 
 type server struct {
@@ -29,8 +38,27 @@ type mcpConfig struct {
 	McpServers map[string]server `json:"mcpServers"`
 }
 
-// AgentProgramProxy implements orchestrator.IAgentProgramProxy for Junie, whose hooks are not generally available:
-// its agents are Degraded Agents and get no hook.
+type hookCommand struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+	Timeout int    `json:"timeout"`
+}
+
+type hookCondition struct {
+	Scope string `json:"scope"`
+}
+
+type hookGroup struct {
+	When  hookCondition `json:"when"`
+	Hooks []hookCommand `json:"hooks"`
+}
+
+type configFile struct {
+	Hooks map[string][]hookGroup `json:"hooks"`
+}
+
+// AgentProgramProxy implements orchestrator.IAgentProgramProxy for Junie. Its agents report their Program Session
+// through a SessionStart hook; they get no Turn Reminders (Degraded Agents) and read their Inbox themselves.
 type AgentProgramProxy struct {
 	files orchestrator.IPrivateFileProxy
 }
@@ -40,10 +68,12 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 	return &AgentProgramProxy{files: files}
 }
 
-// Prepare writes the agent's owner-only MCP file (the bridge with the agent's token) into a folder of its own and
-// frames the options: "--mcp-location=<folder> [--trust-project] <options> [--brave] [--model=<model>]
-// [--prompt=<task>]". Junie's default edits inside the project without asking (approve edits); Brave Mode approves
-// everything. With folder trust on, --trust-project trusts the project for this run only.
+// Prepare writes the agent's two owner-only launch files — the MCP file (the bridge with the agent's token) in a folder
+// of its own, and a configuration file whose SessionStart hook, for the top-level session only, reports the agent's
+// Program Session — and frames the options: "--mcp-location=<folder> --config-location=<file> [--trust-project]
+// <options> [--brave] [--model=<model>] [--prompt=<task> | --session-id=<id> --resume]". Junie's default edits inside
+// the project without asking (approve edits); Brave Mode approves everything. With folder trust on, --trust-project
+// trusts the project for this run only. Junie names its session itself; a resume continues the reported one.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	// A struct of strings always encodes, so there is no failure to report.
 	content, _ := json.Marshal(mcpConfig{McpServers: map[string]server{orchestrator.BridgeName: {
@@ -54,13 +84,26 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if err := p.files.WriteFile(filepath.Join(mcpFolder, mcpFileName), content); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, err
 	}
-	arguments := []string{"--mcp-location=" + mcpFolder}
+	config, _ := json.Marshal(configFile{Hooks: map[string][]hookGroup{"SessionStart": {{
+		When: hookCondition{Scope: topLevelScope},
+		Hooks: []hookCommand{{
+			Type: "command", Command: launch.CajexProgram(dto.CajexProgram).SessionHookCommand(hookProtocol),
+			Timeout: hookTimeoutSeconds,
+		}},
+	}}}})
+	configPath := filepath.Join(dto.AgentFilesFolder, configFileName)
+	if err := p.files.WriteFile(configPath, config); err != nil {
+		return orchestrator.ProgramLaunchAdditionsDto{}, err
+	}
+	arguments := []string{"--mcp-location=" + mcpFolder, "--config-location=" + configPath}
 	if dto.TrustFolders {
 		arguments = append(arguments, "--trust-project")
 	}
-	// The level is Cajex's to set: Brave Mode in the options gives way to it. Junie reads long options with two dashes
-	// only ("-brave" is refused), and a bare "--" would make everything after it the task.
-	options := launch.Options(dto.Options).BeforeEndOfOptions().WithoutSwitches(braveModeOption)
+	// The level and the session are Cajex's to set: Brave Mode and session choices in the options give way to them.
+	// Junie reads long options with two dashes only ("-brave" is refused), and a bare "--" would make everything after
+	// it the task.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().Without(sessionIDOption).
+		WithoutSwitches(braveModeOption, resumeOption, "--fork-session")
 	if dto.Model != "" {
 		options = options.Without(modelOption)
 	}
@@ -70,6 +113,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 	if dto.Model != "" {
 		arguments = append(arguments, modelOption+"="+dto.Model)
+	}
+	if dto.Resume {
+		arguments = append(arguments, sessionIDOption+"="+dto.ProgramSessionID, resumeOption)
+		return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, ProgramSessionID: dto.ProgramSessionID}, nil
 	}
 	if dto.Task != "" {
 		arguments = append(arguments, "--prompt="+dto.Task)

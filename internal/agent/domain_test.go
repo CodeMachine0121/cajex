@@ -285,7 +285,7 @@ func TestAgentDomain_Resumable(t *testing.T) {
 		{name: "not resumable when still running", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "running", ProgramSessionID: "sess-1"}, expected: false},
 		{name: "not resumable when queued", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "queued", ProgramSessionID: "sess-1"}, expected: false},
 		{name: "not resumable when frozen", record: Agent{ID: "a1", Name: "lead", Program: "claude-code", Status: "frozen", ProgramSessionID: "sess-1"}, expected: false},
-		{name: "not resumable when program is not Resumable", record: Agent{ID: "a1", Name: "rev", Program: "junie", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1"}, expected: false},
+		{name: "resumable when Junie reported its session", record: Agent{ID: "a1", Name: "rev", Program: "junie", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "session-261213-203444-nthi"}, expected: true},
 		{name: "not resumable when program is unsupported", record: Agent{ID: "a1", Name: "old", Command: "/bin/bash", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-1"}, expected: false},
 		{name: "not resumable when ProgramSessionID is empty (old record)", record: Agent{ID: "a1", Name: "old", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart"}, expected: false},
 	}
@@ -348,12 +348,10 @@ func TestAgentDomain_Resumable(t *testing.T) {
 	})
 
 	t.Run("NotResumableReason names the program or missing conversation", func(t *testing.T) {
-		junie := (&Agent{ID: "a1", Program: "junie", Status: "exited", ExitReason: "daemon_stopped"}).ToDomain()
 		old := (&Agent{ID: "a2", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart"}).ToDomain()
 		unsupported := (&Agent{ID: "a3", Command: "/bin/bash", Status: "exited", ExitReason: "interrupted_by_restart"}).ToDomain()
 		resumable := (&Agent{ID: "a4", Program: "claude-code", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1"}).ToDomain()
 
-		assert.Equal(t, "Junie cannot be resumed", junie.NotResumableReason())
 		assert.Equal(t, "no conversation was recorded", old.NotResumableReason())
 		assert.Equal(t, "bash cannot be resumed", unsupported.NotResumableReason())
 		assert.Empty(t, resumable.NotResumableReason())
@@ -496,13 +494,13 @@ func TestAgentDomain_ReportProgramSession(t *testing.T) {
 			expectedSession: "session-B",
 		},
 		{
-			name:            "Success: non-resumable program ignores report",
+			name:            "Success: Junie takes a report",
 			record:          Agent{ID: "a1", Program: "junie"},
 			reported:        sessionB,
 			seq:             10,
 			lastSeq:         0,
-			expectedChanged: false,
-			expectedSession: "",
+			expectedChanged: true,
+			expectedSession: "session-B",
 		},
 		{
 			name:            "Success: unsupported program ignores report",

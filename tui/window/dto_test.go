@@ -95,11 +95,11 @@ func TestResumeProjectDto_Notice(t *testing.T) {
 			result: ResumeProjectDto{Agents: []ResumedAgentDto{
 				{AgentID: "a1", Name: "lead", Outcome: ResumeOutcomeResumed},
 				{AgentID: "a2", Name: "coder", Outcome: ResumeOutcomeQueued, QueuePosition: 1},
-				{AgentID: "a3", Name: "rev\x1b[2J", Outcome: ResumeOutcomeNotResumable, Reason: "Junie cannot be resumed"},
+				{AgentID: "a3", Name: "rev\x1b[2J", Outcome: ResumeOutcomeNotResumable, Reason: "aider cannot be resumed"},
 				{AgentID: "a4", Name: "gone", Outcome: ResumeOutcomeNotResumable, Reason: "its folder is gone"},
 				{AgentID: "a5", Name: "bad", Outcome: ResumeOutcomeFailed, Reason: "cannot start\nnow"},
 			}},
-			expected: "resumed 1 · queued 1 · not resumable: rev (Junie cannot be resumed), gone (its folder is gone) · failed: bad (cannot start now)",
+			expected: "resumed 1 · queued 1 · not resumable: rev (aider cannot be resumed), gone (its folder is gone) · failed: bad (cannot start now)",
 		},
 	}
 	for _, tt := range tests {

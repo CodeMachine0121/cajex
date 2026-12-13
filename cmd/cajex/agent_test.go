@@ -222,10 +222,10 @@ func TestRunProject_ResumeUsageAndFormatting(t *testing.T) {
 	formatted := formatResumeProjectOutput([]*agentv1.ResumedAgent{
 		{Agent: &agentv1.Agent{AgentId: "a1", Name: "lead"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED},
 		{Agent: &agentv1.Agent{AgentId: "a2", Name: "coder", QueuePosition: 1}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED},
-		{Agent: &agentv1.Agent{AgentId: "a3", Name: "rev"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, Reason: "Junie cannot be resumed"},
+		{Agent: &agentv1.Agent{AgentId: "a3", Name: "rev"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, Reason: "aider cannot be resumed"},
 		{Agent: &agentv1.Agent{AgentId: "a4", Name: "bad"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_FAILED, Reason: "cannot start program"},
 	})
-	assert.Equal(t, "a1 lead resumed\na2 coder queued #1\na3 rev not resumable: Junie cannot be resumed\na4 bad failed: cannot start program\n", formatted)
+	assert.Equal(t, "a1 lead resumed\na2 coder queued #1\na3 rev not resumable: aider cannot be resumed\na4 bad failed: cannot start program\n", formatted)
 
 	sanitized := formatResumeProjectOutput([]*agentv1.ResumedAgent{
 		{Agent: &agentv1.Agent{AgentId: "a1", Name: "\x1b]52;c;aGk=\x07evil\x1b[2J"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED},

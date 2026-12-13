@@ -156,6 +156,17 @@ func TestRunAgent_ReportSession_Protocols(t *testing.T) {
 			expectedID: "ses_01JABCDEFGHJKMNPQRSTVWXYZ0",
 		},
 		{
+			name:       "Junie SessionStart reports session_id and prints nothing",
+			protocol:   "junie",
+			input:      `{"hook_event_name":"SessionStart","session_id":"session-261213-203444-nthi","cwd":"/home/.junie","project_path":"/work/shop","source":"resume"}`,
+			expectedID: "session-261213-203444-nthi",
+		},
+		{
+			name:     "Junie without a session id reports nothing",
+			protocol: "junie",
+			input:    `{"hook_event_name":"SessionStart","source":"startup"}`,
+		},
+		{
 			name:     "Empty session id reports nothing",
 			protocol: "claude-code",
 			input:    `{"hook_event_name":"SessionStart"}`,
@@ -199,7 +210,7 @@ func TestRunAgent_ReportSession_UsageErrors(t *testing.T) {
 		args []string
 	}{
 		{name: "missing --hook", args: []string{"report-session"}},
-		{name: "unknown protocol", args: []string{"report-session", "--hook", "junie"}},
+		{name: "unknown protocol", args: []string{"report-session", "--hook", "aider"}},
 		{name: "unknown protocol with =", args: []string{"report-session", "--hook=aider"}},
 		{name: "extra positional argument", args: []string{"report-session", "--hook", "codex", "extra"}},
 		{name: "bad flag", args: []string{"report-session", "--nope"}},
@@ -222,7 +233,7 @@ func TestRunAgent_ReportSession_FailuresNeverDisturbAgent(t *testing.T) {
 		t.Setenv("CAJEX_AGENT_TOKEN", "")
 		home := filepath.Join(shortHome(t), "nothing")
 
-		for _, protocol := range []string{"claude-code", "codex", "opencode", "antigravity"} {
+		for _, protocol := range []string{"claude-code", "codex", "opencode", "junie", "antigravity"} {
 			var stdout, stderr bytes.Buffer
 			code := runAgent([]string{"report-session", "--hook", protocol, "--home", home}, strings.NewReader(`{"session_id":"s1","conversationId":"c1","sessionID":"o1"}`), &stdout, &stderr)
 
@@ -240,7 +251,7 @@ func TestRunAgent_ReportSession_FailuresNeverDisturbAgent(t *testing.T) {
 		t.Setenv("CAJEX_AGENT_TOKEN", "tok-1")
 		home := filepath.Join(shortHome(t), "nothing")
 
-		for _, protocol := range []string{"claude-code", "codex", "opencode", "antigravity"} {
+		for _, protocol := range []string{"claude-code", "codex", "opencode", "junie", "antigravity"} {
 			var stdout, stderr bytes.Buffer
 			code := runAgent([]string{"report-session", "--hook", protocol, "--home", home}, strings.NewReader(`{"session_id":"s1","conversationId":"c1","sessionID":"o1"}`), &stdout, &stderr)
 

@@ -505,7 +505,7 @@ func TestDaemonProxy_ResumeProjectAndUnregisterProject(t *testing.T) {
 			Agents: []*agentv1.ResumedAgent{
 				{Agent: &agentv1.Agent{AgentId: "a1", Name: "lead"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_RESUMED},
 				{Agent: &agentv1.Agent{AgentId: "a2", Name: "coder", QueuePosition: 1}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_QUEUED},
-				{Agent: &agentv1.Agent{AgentId: "a3", Name: "rev"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, Reason: "Junie cannot be resumed"},
+				{Agent: &agentv1.Agent{AgentId: "a3", Name: "rev"}, Outcome: agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, Reason: "aider cannot be resumed"},
 			},
 		}), nil).Once()
 		agents.On("ResumeProject", mock.Anything, "p2").Return(nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the project is not open"))).Once()
@@ -515,7 +515,7 @@ func TestDaemonProxy_ResumeProjectAndUnregisterProject(t *testing.T) {
 		assert.Equal(t, window.ResumeProjectDto{Agents: []window.ResumedAgentDto{
 			{AgentID: "a1", Name: "lead", Outcome: window.ResumeOutcomeResumed},
 			{AgentID: "a2", Name: "coder", Outcome: window.ResumeOutcomeQueued, QueuePosition: 1},
-			{AgentID: "a3", Name: "rev", Outcome: window.ResumeOutcomeNotResumable, Reason: "Junie cannot be resumed"},
+			{AgentID: "a3", Name: "rev", Outcome: window.ResumeOutcomeNotResumable, Reason: "aider cannot be resumed"},
 		}}, got)
 
 		_, err = proxy.ResumeProject(context.Background(), "p2")

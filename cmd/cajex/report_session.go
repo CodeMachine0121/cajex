@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	reportSessionUsage      = "usage: cajex agent report-session [--home <folder>] --hook <claude-code|codex|antigravity|opencode>\n"
+	reportSessionUsage      = "usage: cajex agent report-session [--home <folder>] --hook <claude-code|codex|antigravity|opencode|junie>\n"
 	hookProtocolOpenCode    = "opencode"
+	hookProtocolJunie       = "junie"
 	codexThreadIDVariable   = "CODEX_THREAD_ID"
 	reportSessionRPCTimeout = 1800 * time.Millisecond
 )
@@ -29,7 +30,7 @@ var (
 	reportSessionRetryWindow   = 5 * time.Second
 )
 
-// sessionHookInput is the union of fields the four Agent Programs' session hooks pass on stdin.
+// sessionHookInput is the union of fields the five Agent Programs' session hooks pass on stdin.
 type sessionHookInput struct {
 	SessionID        string `json:"session_id"`
 	AgentID          string `json:"agent_id"`
@@ -46,10 +47,10 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	seq := time.Now().UnixNano()
 	flags := flag.NewFlagSet("cajex agent report-session", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
-	protocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity or opencode")
+	protocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity, opencode or junie")
 	positionals, err := parseInterspersed(flags, args)
 	known := *protocol == hookProtocolClaudeCode || *protocol == hookProtocolCodex ||
-		*protocol == hookProtocolAntigravity || *protocol == hookProtocolOpenCode
+		*protocol == hookProtocolAntigravity || *protocol == hookProtocolOpenCode || *protocol == hookProtocolJunie
 	if err != nil || len(positionals) != 0 || !known {
 		_, _ = io.WriteString(stderr, reportSessionUsage)
 		return 2
@@ -86,6 +87,9 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		}
 	case hookProtocolOpenCode:
 		sessionID = strings.TrimSpace(input.OpenCodeSession)
+	case hookProtocolJunie:
+		// The hook runs for the top-level session only (its "when" condition), so every report is the agent's own.
+		sessionID = strings.TrimSpace(input.SessionID)
 	}
 	if sessionID == "" {
 		return 0

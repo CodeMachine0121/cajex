@@ -86,7 +86,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramJunie: {
 		DisplayName: "Junie", UsualNames: []string{"junie"},
 		OfferedLevels: []PermissionLevel{PermissionLevelApproveEdits, PermissionLevelApproveEverything},
-		TurnReminder:  false, AsksFolderTrust: true,
+		TurnReminder:  false, AsksFolderTrust: true, Resumable: true,
 	},
 	AgentProgramAntigravity: {
 		DisplayName: "Antigravity", UsualNames: []string{"agy"}, OfferedLevels: permissionLevelOrder,

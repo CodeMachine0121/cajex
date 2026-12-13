@@ -34,7 +34,7 @@ commands:
          <project>: a project id or name; an unknown project is refused
   stop   [--home <dir>] <id>
   logs   [--home <dir>] <id>
-  report-session --hook <claude-code|codex|antigravity|opencode> [--home <dir>]
+  report-session --hook <claude-code|codex|antigravity|opencode|junie> [--home <dir>]
          hook use; reports the agent's current Program Session as the agent holding $CAJEX_AGENT_TOKEN
 `
 

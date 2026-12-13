@@ -31,8 +31,7 @@ func TestNewAgentProgramKind(t *testing.T) {
 }
 
 func TestAgentProgramCapabilities_Resumable(t *testing.T) {
-	for _, kind := range []AgentProgramKind{AgentProgramClaudeCode, AgentProgramCodex, AgentProgramOpenCode, AgentProgramAntigravity} {
-		assert.True(t, kind.Capabilities().Resumable, "%s should be resumable", kind)
+	for _, kind := range AgentProgramKinds {
+		assert.True(t, kind.Capabilities().Resumable, "every supported program is resumable: %s", kind)
 	}
-	assert.False(t, AgentProgramJunie.Capabilities().Resumable, "junie should not be resumable")
 }

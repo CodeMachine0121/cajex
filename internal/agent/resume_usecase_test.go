@@ -85,7 +85,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 	t.Run("Success: skips non-resumable and missing-folder agents with reasons and leaves non-interrupted agents alone", func(t *testing.T) {
 		fixture := newFixture(t)
 		lead := resumableRecord("a-lead", "lead", "daemon_stopped", 0, baseTime)
-		junie := Agent{ID: "a-rev", ProjectID: "p1", Name: "rev", WorkingDirectory: "/work/shop", Program: "junie", Status: "exited", ExitReason: "interrupted_by_restart", CreatedAt: baseTime.Add(time.Second)}
+		retired := Agent{ID: "a-rev", ProjectID: "p1", Name: "rev", WorkingDirectory: "/work/shop", Command: "/opt/aider", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-2", CreatedAt: baseTime.Add(time.Second)}
 		old := Agent{ID: "a-old", ProjectID: "p1", Name: "old", WorkingDirectory: "/work/shop", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart", CreatedAt: baseTime.Add(2 * time.Second)}
 		gone := resumableRecord("a-gone", "gone", "daemon_stopped", 0, baseTime.Add(3*time.Second))
 		gone.WorkingDirectory = "/work/deleted"
@@ -93,7 +93,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		ended := resumableRecord("a-end", "ended", "process_exited", 0, baseTime.Add(5*time.Second))
 		running := Agent{ID: "a-run", ProjectID: "p1", Name: "running", Program: "claude-code", Status: "running", CreatedAt: baseTime.Add(6 * time.Second)}
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{lead, junie, old, gone, stopped, ended, running}, nil)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{lead, retired, old, gone, stopped, ended, running}, nil)
 		fixture.folders.ExpectedCalls = nil
 		fixture.folders.On("Exists", "/work/shop").Return(true)
 		fixture.folders.On("Exists", "/work/deleted").Return(false)
@@ -111,7 +111,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 
 		assert.Equal(t, "a-rev", result.Agents[1].Agent.ID)
 		assert.Equal(t, ResumeOutcomeNotResumable, result.Agents[1].Outcome)
-		assert.Equal(t, "Junie cannot be resumed", result.Agents[1].Reason)
+		assert.Equal(t, "aider cannot be resumed", result.Agents[1].Reason)
 
 		assert.Equal(t, "a-old", result.Agents[2].Agent.ID)
 		assert.Equal(t, ResumeOutcomeNotResumable, result.Agents[2].Outcome)

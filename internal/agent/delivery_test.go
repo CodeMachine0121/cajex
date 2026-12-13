@@ -389,7 +389,7 @@ func TestHandler_ResumeProject(t *testing.T) {
 			},
 			{
 				ID: "rev", ProjectID: "p1", Name: "rev", WorkingDirectory: "/work",
-				Program: "junie", Status: "exited", ExitReason: "interrupted_by_restart",
+				Command: "/opt/aider", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-2",
 			},
 		}, nil)
 		fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
@@ -406,7 +406,7 @@ func TestHandler_ResumeProject(t *testing.T) {
 		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_RUNNING, resumed.Msg.GetAgents()[0].GetAgent().GetStatus())
 		assert.Equal(t, "rev", resumed.Msg.GetAgents()[1].GetAgent().GetAgentId())
 		assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, resumed.Msg.GetAgents()[1].GetOutcome())
-		assert.Equal(t, "Junie cannot be resumed", resumed.Msg.GetAgents()[1].GetReason())
+		assert.Equal(t, "aider cannot be resumed", resumed.Msg.GetAgents()[1].GetReason())
 		<-updated
 	})
 	t.Run("Fail: closed project maps to FailedPrecondition", func(t *testing.T) {
