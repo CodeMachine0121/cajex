@@ -104,8 +104,9 @@ process (PRD US-05, ARCH §3.7 rule (b)).
 
 ### Round 2 addendum — second copy is the program itself (REVIEW-REPORT R2-1)
 
-Main-agent ruled the round-2 failure a **test bug**: a program's identity is its executable plus, for an interpreter,
-its script, so a bare `/bin/sh -c` beneath the `#!/bin/sh` stand-in is not a second copy of the program. The test now
+Main-agent ruled the round-2 failure a **test bug** in the test's intent: the faithful second copy is the program
+itself. Since 6f54a2c a program's identity is its **executable image path** only, so a bare `/bin/sh -c` beneath the
+`#!/bin/sh` stand-in also counts as a second copy and is refused as well. The test now
 starts the stand-in program itself (`agy hook-copy '<command>'`, found on the agent's PATH) beneath the agent; that copy
 runs the hook / curl beneath itself and exits. The assertions are unchanged (refused, `ag` keeps C). If the copy could
 not be started the report would never be made and the test fails on the hook's exit status, so a pass is not vacuous.

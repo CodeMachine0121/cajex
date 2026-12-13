@@ -42,7 +42,12 @@ programs by name.
   for Cajex there (your file as it was before Cajex's first change is kept as `*.cajex-backup`); in your own `agy`
   sessions it does nothing. A folder Cajex adds to Antigravity's trusted folders is taken out again when its agent
   ends.
+- **Session Reports and Turn Reminders come only from the agent's own program process.** The Daemon takes a hook's
+  call only when the nearest process above the hook that runs the same executable is the program the Daemon started.
+  A program started through a wrapper script that does not `exec` the program (`--program-path <program>=<script>`)
+  runs as a shell, and so does every hook shell beneath it, so its Session Reports and Turn Reminders are refused
+  without a word and its agents cannot be resumed. End such a wrapper with `exec <program> "$@"`.
 - **OpenCode and Junie** get no Turn Reminders: they see messages only when they read their Inbox.
 - **Codex** is supported from its documentation and source only: it has not been run on a real installation yet, so
   its Permission Level mapping (`approve_edits` is `-s workspace-write -a on-request`, the closest Codex offers), folder
-  trust and Turn Reminders are unverified at runtime.
+  trust, Turn Reminders, its `SessionStart` Session Report and `codex resume <id>` are unverified at runtime.
