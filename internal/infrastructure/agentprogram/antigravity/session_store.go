@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -48,11 +47,15 @@ func readConversationSummaries(ctx context.Context, dbPath string) ([]conversati
 	defer func() { _ = sqlDB.Close() }()
 	sqlDB.SetMaxOpenConns(1)
 
+	scoped := db.WithContext(ctx)
+	if _, err := scoped.Migrator().GetTables(); err != nil {
+		return nil, err
+	}
+	if !scoped.Migrator().HasTable(&conversationSummary{}) {
+		return nil, nil
+	}
 	var rows []conversationSummary
-	if err := db.WithContext(ctx).Select("conversation_id", "workspace_uris").Find(&rows).Error; err != nil {
-		if strings.Contains(err.Error(), "no such table") {
-			return nil, nil
-		}
+	if err := scoped.Select("conversation_id", "workspace_uris").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
