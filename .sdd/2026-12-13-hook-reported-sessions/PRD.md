@@ -19,7 +19,7 @@
     Token); the Daemon keeps the newest report.
   - Resume continues the last reported session (fallback: the one fixed at launch).
   - Antigravity's conversation-list guess and its "cannot tell apart" rule are gone; Codex is Resumable.
-- **Out of Scope:** Junie; Turn Reminders for OpenCode; showing the session in the Terminal UI; any change to how or
+- **Out of Scope:** Junie (done right after, see US-03's amendment); Turn Reminders for OpenCode; showing the session in the Terminal UI; any change to how or
   when a Project is resumed.
 
 ---
@@ -36,7 +36,7 @@
 ## 3. User Stories & Acceptance Criteria
 
 Background for every scenario: Claude Code, OpenCode, Antigravity and Codex are Resumable Agent Programs; Junie is
-not. "Reports session X" means the agent's program runs the hook Cajex installed for it, which tells the Daemon X with
+not (amended: Junie is Resumable too since the Junie session resume change, see US-03). "Reports session X" means the agent's program runs the hook Cajex installed for it, which tells the Daemon X with
 the agent's own Agent Token (public entry point: `cajex agent report-session --hook <program>` with the program's hook
 input on stdin, or the `OrchestratorService.ReportProgramSession` call it makes).
 
@@ -137,11 +137,23 @@ Scenario: A Codex agent that never reported cannot be resumed
   When the Daemon is stopped and started again
   Then "cx" is listed as exited and not resumable
 
-Scenario: Junie stays not resumable
-  Given agent "jn" of Project "shop" runs Junie and is running
+Scenario: A Junie agent that reported its session is resumed into it
+  Given agent "jn" of Project "shop" runs Junie and reports session X
+  When the Daemon is stopped and started again
+  And the Developer resumes Project "shop"
+  Then "jn" is running
+  And Junie is told to resume session X
+  And its first task is not given to it again
+
+Scenario: A Junie agent that never reported cannot be resumed
+  Given agent "jn" of Project "shop" runs Junie and never reported a session
   When the Daemon is stopped and started again
   Then "jn" is listed as exited and not resumable
 ```
+
+**Amendment (Junie session resume, branch `feat/junie-session-resume`):** the scenario "Junie stays not resumable" is
+replaced by the two Junie scenarios above, which follow the owner's rule that every supported Agent Program is
+Resumable.
 
 ### US-04 — Reports are the agent's own, newest wins [P0]
 **As the** Developer, **I want** only an agent itself to set its session, and never with an older report, **so that**

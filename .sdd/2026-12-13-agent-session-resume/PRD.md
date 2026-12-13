@@ -36,7 +36,10 @@
 ## 3. User Stories & Acceptance Criteria
 
 Background for every scenario: Claude Code, OpenCode and Antigravity are Resumable Agent Programs; Junie and Codex are
-not (owner decision change 2, 2026-12-13).
+not (owner decision change 2, 2026-12-13). **Amended later the same day:** Codex became Resumable with
+`.sdd/2026-12-13-hook-reported-sessions/` and Junie with the Junie session resume change (branch
+`feat/junie-session-resume`), so every supported program is Resumable. The two "cannot be resumed" scenarios below now
+use a Junie agent that never reported a conversation.
 
 ### US-01 — Formerly active agents are resumable after a restart [P0]
 **As the** Developer, **I want** the agents that were active when the Daemon went away to be shown as resumable,
@@ -58,8 +61,8 @@ Scenario: A frozen agent is resumable after a restart
   When the Daemon is stopped and started again
   Then "lead" is listed as resumable
 
-Scenario: An agent of a program that cannot resume stays interrupted
-  Given agent "rev" runs Junie and is running
+Scenario: An agent that never recorded a conversation stays interrupted
+  Given agent "rev" runs Junie, is running and never reported a conversation
   When the Daemon is stopped and started again
   Then "rev" is listed as exited and not resumable
   And the Terminal UI shows "cannot be resumed" on its tile
@@ -105,9 +108,9 @@ Scenario: A resumed Sub-agent keeps its place in the team
   And "coder" can send a message to "lead" and report its result to "lead"
   And "lead" can stop "coder"
 
-Scenario: An agent that cannot be resumed is skipped and reported
+Scenario: An agent that never recorded a conversation is skipped and reported
   Given agent "lead" of Project "shop" is resumable
-  And agent "rev" of "shop" was interrupted by the restart and runs Junie
+  And agent "rev" of "shop" was interrupted by the restart, runs Junie and never reported a conversation
   When the Developer resumes Project "shop"
   Then "lead" is running
   And "rev" stays exited, interrupted by the restart

@@ -82,6 +82,7 @@ process start, calls `ReportProgramSession` with a 2 s timeout. Never fails the 
 | `codex` | `session_id` | env `CODEX_THREAD_ID` set and different from `session_id` (a nested Codex) | nothing |
 | `antigravity` | `conversationId` | `hookEventName == "PreInvocation"` and `invocationNum > 0` (report once per turn) | always `{}` |
 | `opencode` | `sessionID` (written by the plugin) | — (the plugin filters child sessions) | nothing |
+| `junie` (added later) | `session_id` | — (the hook's `"when": {"scope": "top_level"}` keeps Junie's sub-agents out) | nothing |
 
 No token, no id, or an unknown protocol → nothing reported (unknown protocol: usage, exit 2; Antigravity still `{}`).
 
@@ -133,6 +134,13 @@ The cajex path is embedded as a JSON string literal (`json.Marshal`), never conc
 
 ## 5. Axis of change
 
+Taken for Junie (branch `feat/junie-session-resume`): the junie proxy writes an owner-only `junie-config.json` whose
+`SessionStart` hook (top-level scope only, timeout 30 s) runs `SessionHookCommand("junie")`, passes it with
+`--config-location=<file>`, and resumes with `--session-id=<id> --resume` (no `--prompt`); session choices in the
+Developer's options (`--session-id`, `--resume`, `--fork-session`) give way. Checked on Junie 26.12.1: the hook gets
+`{"hook_event_name":"SessionStart","session_id":"session-…","source":"startup|resume|clear",…}` on stdin and runs
+under `/bin/sh -c`, so the origin rule (§3.7) holds although Junie's launcher stays a `bash` parent.
+
 1. **Junie** (or another program): add a hook in its proxy that runs `SessionHookCommand("<protocol>")`, a row in
    §3.3, `Resumable: true`, and its resume form. Nothing else changes.
 2. **Show the session in the TUI**: `AgentDto` already carries the record; add a field.
@@ -163,7 +171,7 @@ The cajex path is embedded as a JSON string literal (`json.Marshal`), never conc
 | US-02 hook prints `{}` | CLI `antigravity` stdout rule |
 | US-03 Codex reported → resumed | codex SessionStart hook; `Resumable: true`; `codex resume … <id>` |
 | US-03 Codex never reported | `IsResumable` |
-| US-03 Junie | capability unchanged |
+| US-03 Junie (amended) | junie proxy: `junie-config.json` SessionStart hook via `--config-location`; CLI `junie`; `Resumable: true`; resume `--session-id=<id> --resume` |
 | US-04 older seq ignored / same id no change | `RecordProgramSession` seq rule; `ReportProgramSession` changed flag |
 | US-04 no token | `Handler.authenticate` |
 | US-04 invalid id | `ProgramSessionIDVo` |

@@ -46,7 +46,9 @@ programs by name.
   call only when the nearest process above the hook that runs the same executable is the program the Daemon started.
   A program started through a wrapper script that does not `exec` the program (`--program-path <program>=<script>`)
   runs as a shell, and so does every hook shell beneath it, so its Session Reports and Turn Reminders are refused
-  without a word and its agents cannot be resumed. End such a wrapper with `exec <program> "$@"`.
+  without a word and its agents cannot be resumed. End such a wrapper with `exec <program> "$@"`. Junie's own launcher
+  (`~/.local/bin/junie`) stays a `bash` parent of the Junie binary; that works because Junie runs its hooks with
+  `/bin/sh -c`, which hands over to the single `cajex` command, so no other `bash` stands between them.
 - **OpenCode and Junie** get no Turn Reminders: they see messages only when they read their Inbox.
 - **Codex** is supported from its documentation and source only: it has not been run on a real installation yet, so
   its Permission Level mapping (`approve_edits` is `-s workspace-write -a on-request`, the closest Codex offers), folder

@@ -166,8 +166,11 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   overridden beyond what the level's own flags set.
 - Global settings files Cajex edits (Claude Code, Antigravity) keep your content from before Cajex's first change as
   `*.cajex-backup`; later changes never replace that backup.
-- Junie and OpenCode get no Turn Reminders yet (Junie's hooks are Early Access; OpenCode would need a plugin): their
-  agents are marked `no turn reminder` and see messages when they read their Inbox.
+- Junie and OpenCode get no Turn Reminders yet (Junie's hooks now work, see Open follow-ups; OpenCode would need a
+  plugin): their agents are marked `no turn reminder` and see messages when they read their Inbox.
+- Every supported Agent Program is Resumable (owner's rule, 2026-12-13). Junie reports its session through a
+  `SessionStart` hook limited to its top-level session (`"when": {"scope": "top_level"}`), so a sub-agent Junie starts
+  inside the agent never replaces the agent's own conversation; a resume is `--session-id=<id> --resume`.
 - Vocabulary and review policy are owned by the agents (`.sdd/UL-MAP.md`, `.sdd/REVIEW.md`).
 
 ## Plan changes
@@ -194,10 +197,10 @@ Scheduled for agents; none is parked as debt. Product features not yet started (
 checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode support, desktop app) are roadmap, see
 [mvp-plan.md](mvp-plan.md).
 
-- Session resume for Junie: give its proxy (`internal/infrastructure/agentprogram/junie/`) a hook that runs
-  `cajex agent report-session --hook junie`, add a `junie` row to the hook protocol table in
-  `cmd/cajex/report_session.go`, set `Resumable` and its resume form (seam: ARCH §5 of
-  `.sdd/2026-12-13-hook-reported-sessions/`).
+- Turn Reminders for Junie: Junie 26.12.1 runs `UserPromptSubmit` and `Stop` hooks from the same `--config-location`
+  file (checked on a real installation), so `cajex inbox --hook junie` could join `junie-config.json`
+  (`internal/infrastructure/agentprogram/junie/`) and Junie agents stop being Degraded Agents. Needs the Stop hook's
+  answer format checked against Junie and a `junie` row in `cmd/cajex/inbox.go`.
 - Resume a single agent: a filter on `AgentUseCase.ResumeProject` (`internal/agent/resume_usecase.go`) plus an
   Agents Page key.
 - Optional automatic resume when a Project opens: a setting that calls `ResumeProject` from `AgentUseCase.ProjectOpened`.
