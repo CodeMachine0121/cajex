@@ -53,8 +53,23 @@ const (
 // sessionStandIn stands in for every Agent Program (claude, junie, opencode, agy, codex on the Daemon's PATH). Every launch is recorded in a new folder
 // $CAJEX_DUMP_DIR/<its folder's name>/run-<n>/ (n counts from 1): its arguments (one per line), its Agent Token, its
 // process id and, last, a "ready" marker; the launch is also appended to $CAJEX_DUMP_DIR/launches (one
-// "<folder name> run-<n>" line per launch, in launch order). Then it waits, or ends at once when told to end by itself.
+// "<folder name> run-<n>" line per launch, in launch order). Then it ends at once when told to end by itself, or waits.
+//
+// Hooks run beneath the program, as a real program runs them (session_report_test.go):
+//   - before anything else, when $CAJEX_DUMP_DIR/at-start/<folder name>.cmd exists (once: it is renamed when used), it
+//     runs that command line with <name>.in on stdin and records <name>.out, .err and .code;
+//   - while it waits, for every run-<n>/hook-<k>.go marker it runs hook-<k>.cmd with hook-<k>.in on stdin and
+//     records hook-<k>.out, .err, .code, then hook-<k>.done.
+//
+// The command line is eval'ed in the program's own shell, so a plain command is a direct child of the program process.
 const sessionStandIn = `#!/bin/sh
+s="$CAJEX_DUMP_DIR/at-start/$(basename "$PWD")"
+if [ -f "$s.cmd" ]; then
+  mv "$s.cmd" "$s.cmd.used"
+  cmd=$(cat "$s.cmd.used")
+  eval "$cmd" < "$s.in" > "$s.out" 2> "$s.err"
+  printf '%s' "$?" > "$s.code"
+fi
 d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
 mkdir -p "$d"
 n=1
@@ -69,7 +84,18 @@ printf '%s run-%s\n' "$(basename "$PWD")" "$n" >> "$CAJEX_DUMP_DIR/launches"
 case "$*" in
   *` + endByItself + `*) exit 0 ;;
 esac
-exec sleep 300
+while :; do
+  for g in "$r"/hook-*.go; do
+    [ -f "$g" ] || continue
+    h=${g%.go}
+    rm -f "$g"
+    cmd=$(cat "$h.cmd")
+    eval "$cmd" < "$h.in" > "$h.out" 2> "$h.err"
+    printf '%s' "$?" > "$h.code"
+    touch "$h.done"
+  done
+  sleep 0.1
+done
 `
 
 // ---- rig ---------------------------------------------------------------------------------------
@@ -102,6 +128,12 @@ type launchRecord struct {
 
 func newResumeRig(t *testing.T, flags ...string) *resumeRig {
 	t.Helper()
+	return newResumeRigWithEnv(t, nil, flags...)
+}
+
+// newResumeRigWithEnv is newResumeRig with extra variables in the Daemon's environment.
+func newResumeRigWithEnv(t *testing.T, extraEnv []string, flags ...string) *resumeRig {
+	t.Helper()
 	bin, dump := NewTempHome(t), NewTempHome(t)
 	for _, name := range []string{"claude", "junie", "opencode", "agy", "codex"} {
 		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte(sessionStandIn), 0o700)) // #nosec G306 -- a program the test runs
@@ -122,6 +154,7 @@ func newResumeRig(t *testing.T, flags ...string) *resumeRig {
 		repos: map[string]string{},
 		ids:   map[string]string{},
 	}
+	r.env = append(r.env, extraEnv...)
 	// Registered first, so it runs last: whatever a killed Daemon left running is gone after the test.
 	t.Cleanup(func() { r.killRecordedPrograms() })
 	r.start(t)

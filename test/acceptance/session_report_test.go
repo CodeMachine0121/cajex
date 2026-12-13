@@ -7,11 +7,13 @@ package acceptance
 //
 // Black-box: the rig of session_resume_test.go (a Daemon on a file record store, stopped / killed and started again on
 // the same home; every Agent Program is the session stand-in on the Daemon's PATH, which records the arguments and the
-// Agent Token of every launch). "<agent> reports session X" is the agent's hook: "cajex agent report-session --hook
-// <protocol>" run with the agent's own Agent Token and the program's hook input on stdin — for Claude Code the very
-// command Cajex wrote into the agent's launch settings. Reports with a chosen sequence, without a token or with a bad
-// id go to OrchestratorService.ReportProgramSession directly, in the Connect protocol's JSON form (so the suite builds
-// before the generated client exists). What a resume continues is read from the resumed launch's arguments.
+// Agent Token of every launch). "<agent> reports session X" is the agent's hook, run beneath the agent's program as the
+// program runs it: the stand-in runs "cajex agent report-session --hook <protocol>" with the program's hook input on
+// stdin in its own environment (its Agent Token and Cajex Home) — for Claude Code the very command Cajex wrote into the
+// agent's launch settings. Reports with a chosen sequence go to OrchestratorService.ReportProgramSession from beneath the
+// program too (curl on the Daemon's socket, Connect protocol JSON); reports without a token, for an agent that has ended
+// or against a Daemon that is not there are made from the test itself. What a resume continues is read from the resumed
+// launch's arguments.
 
 import (
 	"bytes"
@@ -20,8 +22,8 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,6 +44,7 @@ const (
 	conversationC  = "0c1d2e3f-4051-4627-8839-4a5b6c7d8e9f"
 	conversationC1 = "1d2e3f40-5162-4738-994a-5b6c7d8e9fa0"
 	conversationC2 = "2e3f4051-6273-4849-aa5b-6c7d8e9fa0b1"
+	conversationN  = "5162738a-95a6-4b7c-8d8e-9fa0b1c2d3e4"
 
 	codexSessionX = "3f405162-7384-495a-bb6c-7d8e9fa0b1c2"
 	codexThreadT  = "40516273-8495-4a6b-8c7d-8e9fa0b1c2d3"
@@ -50,31 +53,103 @@ const (
 
 	sessionIDNotValid = "program session id is not valid"
 
-	// sessionHookLimit is how long a session hook may take (PRD: 2 s) plus a margin for starting the binary.
+	// sessionHookLimit is how long a session hook may take when the Daemon is not there (PRD: 2 s) plus a margin for
+	// starting the binary.
 	sessionHookLimit = 4 * time.Second
+
+	// hookRunWait is how long a hook run beneath the program may take: a report the Daemon is not ready for is retried
+	// for up to 5 s (PRD §4).
+	hookRunWait = 12 * time.Second
 
 	// conversationListWait gives a Daemon that wrongly still reads Antigravity's conversation list the time it used to
 	// take to find a conversation there.
 	conversationListWait = 5 * time.Second
 )
 
-// ---- reporting -----------------------------------------------------------------------------------
+// ---- hooks run beneath the program -------------------------------------------------------------------
 
-// reportViaHook runs "cajex agent report-session --hook <protocol>" with the hook input on stdin, as the program's
-// hook does inside the agent: with the agent's Agent Token and the Cajex Home in its environment.
-func (r *resumeRig) reportViaHook(t *testing.T, token, protocol, input string, extraEnv ...string) CLIResult {
-	t.Helper()
-	env := append([]string{"CAJEX_HOME=" + r.home, "CAJEX_AGENT_TOKEN=" + token}, extraEnv...)
-	return runHook(t, env, input, "agent", "report-session", "--hook", protocol)
+// reportSessionCommand is the command line of the session hook for the protocol, with extra environment first.
+func reportSessionCommand(protocol string, extraEnv ...string) string {
+	command := shellQuote(BinaryPath) + " agent report-session --hook " + shellQuote(protocol)
+	if len(extraEnv) == 0 {
+		return command
+	}
+	quoted := make([]string, 0, len(extraEnv))
+	for _, kv := range extraEnv {
+		quoted = append(quoted, shellQuote(kv))
+	}
+	return "env " + strings.Join(quoted, " ") + " " + command
 }
 
-// runHook runs the cajex binary with stdin and checks it ends within the hook limit.
-func runHook(t *testing.T, env []string, stdin string, args ...string) CLIResult {
+// beneathAnotherCopy runs the command line under another shell — the stand-in's own executable — beneath the program.
+// The shell keeps running after the command (it still has to exit with its status), so it does not exec the command in
+// its own place and stays a process between the program and the command.
+func beneathAnotherCopy(command string) string {
+	return "/bin/sh -c " + shellQuote(command+"; status=$?; exit $status")
+}
+
+// latestRun is the number of the program's newest launch in dir.
+func (r *resumeRig) latestRun(t *testing.T, dir string) int {
 	t.Helper()
-	started := time.Now()
-	result := runCLIStdin(t, env, stdin, args...)
-	assert.Less(t, time.Since(started), sessionHookLimit, "a session hook ends within 2 seconds: %v", args)
-	return result
+	runs, err := filepath.Glob(filepath.Join(r.dump, filepath.Base(dir), "run-*"))
+	require.NoError(t, err)
+	latest := 0
+	for _, run := range runs {
+		if n, convErr := strconv.Atoi(strings.TrimPrefix(filepath.Base(run), "run-")); convErr == nil && n > latest {
+			latest = n
+		}
+	}
+	require.Positive(t, latest, "the program in %s has been launched", dir)
+	return latest
+}
+
+// runBeneath has launch n of the program in dir run the command line with stdin, beneath itself, and returns how it
+// ended.
+func (r *resumeRig) runBeneath(t *testing.T, dir string, n int, command, stdin string) CLIResult {
+	t.Helper()
+	run := r.runDir(dir, n)
+	hook := filepath.Join(run, "hook-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+	require.NoError(t, os.WriteFile(hook+".cmd", []byte(command), 0o600))
+	require.NoError(t, os.WriteFile(hook+".in", []byte(stdin), 0o600))
+	require.NoError(t, os.WriteFile(hook+".go", nil, 0o600))
+	pollUntil(t, hookRunWait, "the program in "+dir+" to run "+command, func() bool {
+		_, err := os.Stat(hook + ".done")
+		return err == nil
+	})
+	code, err := strconv.Atoi(readDumpFile(t, run, filepath.Base(hook)+".code"))
+	require.NoError(t, err)
+	return CLIResult{
+		ExitCode: code,
+		Stdout:   readDumpFile(t, run, filepath.Base(hook)+".out"),
+		Stderr:   readDumpFile(t, run, filepath.Base(hook)+".err"),
+	}
+}
+
+// reportInAgent has the agent's program (its newest launch) run its session hook for the protocol.
+func (r *resumeRig) reportInAgent(t *testing.T, agent agentHandle, protocol, input string, extraEnv ...string) CLIResult {
+	t.Helper()
+	return r.runBeneath(t, agent.Directory, r.latestRun(t, agent.Directory), reportSessionCommand(protocol, extraEnv...), input)
+}
+
+// reportAtStart makes the next program started in dir run its session hook for the protocol first thing, before it
+// does anything else.
+func (r *resumeRig) reportAtStart(t *testing.T, dir, protocol, input string) {
+	t.Helper()
+	atStart := filepath.Join(r.dump, "at-start")
+	require.NoError(t, os.MkdirAll(atStart, 0o700))
+	base := filepath.Join(atStart, filepath.Base(dir))
+	require.NoError(t, os.WriteFile(base+".in", []byte(input), 0o600))
+	require.NoError(t, os.WriteFile(base+".cmd", []byte(reportSessionCommand(protocol)), 0o600))
+}
+
+// atStartReport is how the hook the program ran first thing in dir ended.
+func (r *resumeRig) atStartReport(t *testing.T, dir string) CLIResult {
+	t.Helper()
+	atStart := filepath.Join(r.dump, "at-start")
+	base := filepath.Base(dir)
+	code, err := strconv.Atoi(readDumpFile(t, atStart, base+".code"))
+	require.NoError(t, err)
+	return CLIResult{ExitCode: code, Stdout: readDumpFile(t, atStart, base+".out"), Stderr: readDumpFile(t, atStart, base+".err")}
 }
 
 // requireHookQuiet checks the hook ended successfully, printing nothing on stdout.
@@ -108,10 +183,14 @@ func openCodeHookInput(session string) string {
 }
 
 // reportClaudeCode has a Claude Code agent report the session through its hook.
-func (r *resumeRig) reportClaudeCode(t *testing.T, token, session string) {
+func (r *resumeRig) reportClaudeCode(t *testing.T, agent agentHandle, session string) {
 	t.Helper()
-	requireHookQuiet(t, r.reportViaHook(t, token, "claude-code", claudeCodeHookInput(session)))
+	requireHookQuiet(t, r.reportInAgent(t, agent, "claude-code", claudeCodeHookInput(session)))
 }
+
+// ---- OrchestratorService.ReportProgramSession --------------------------------------------------------
+
+const reportProgramSessionPath = "/cajex.orchestrator.v1.OrchestratorService/ReportProgramSession"
 
 // sessionReport is what OrchestratorService.ReportProgramSession answered.
 type sessionReport struct {
@@ -122,15 +201,73 @@ type sessionReport struct {
 
 func (s sessionReport) failed() bool { return s.Code != 0 }
 
-// reportDirect calls OrchestratorService.ReportProgramSession (Connect protocol, JSON) with the token ("" sends none).
-func (r *resumeRig) reportDirect(t *testing.T, token, session string, seq int64) sessionReport {
+func reportBody(t *testing.T, protocol, session string, seq int64) []byte {
 	t.Helper()
-	body, err := json.Marshal(map[string]string{"programSessionId": session, "seq": strconv.FormatInt(seq, 10)})
+	body, err := json.Marshal(map[string]string{
+		"programSessionId": session, "seq": strconv.FormatInt(seq, 10), "hookProtocol": protocol,
+	})
 	require.NoError(t, err)
+	return body
+}
+
+// parseSessionReport reads a Connect unary JSON answer.
+func parseSessionReport(t *testing.T, status int, payload []byte) sessionReport {
+	t.Helper()
+	if status == http.StatusOK {
+		var ok struct {
+			Recorded bool `json:"recorded"`
+		}
+		require.NoError(t, json.Unmarshal(payload, &ok), "answer: %s", payload)
+		return sessionReport{Recorded: ok.Recorded}
+	}
+	var failure struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &failure), "HTTP %d: %s", status, payload)
+	var code connect.Code
+	require.NoError(t, code.UnmarshalText([]byte(failure.Code)), "HTTP %d: %s", status, payload)
+	return sessionReport{Code: code, Message: failure.Message}
+}
+
+// reportRPCInAgent has the agent's program (its newest launch) call ReportProgramSession itself, with its own Agent
+// Token, as the session hook of the protocol does but with a chosen sequence.
+func (r *resumeRig) reportRPCInAgent(t *testing.T, agent agentHandle, protocol, session string, seq int64) sessionReport {
+	t.Helper()
+	return r.reportRPCBeneath(t, agent.Directory, r.latestRun(t, agent.Directory), protocol, session, seq, false)
+}
+
+// reportRPCBeneath calls ReportProgramSession with curl run beneath launch n of the program in dir, with the program's
+// Agent Token; nested runs curl under another copy of the program's executable.
+func (r *resumeRig) reportRPCBeneath(t *testing.T, dir string, n int, protocol, session string, seq int64, nested bool) sessionReport {
+	t.Helper()
+	run := r.runDir(dir, n)
+	answer := filepath.Join(run, "answer-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+	command := "curl -sS --max-time 10 --unix-socket " + shellQuote(r.daemon.SocketPath) +
+		` -H 'Content-Type: application/json' -H 'Connect-Protocol-Version: 1'` +
+		` -H "Authorization: Bearer $CAJEX_AGENT_TOKEN"` +
+		" --data-binary @- -o " + shellQuote(answer) + " -w '%{http_code}' " +
+		shellQuote("http://cajex"+reportProgramSessionPath)
+	if nested {
+		command = beneathAnotherCopy(command)
+	}
+	result := r.runBeneath(t, dir, n, command, string(reportBody(t, protocol, session, seq)))
+	require.Equal(t, 0, result.ExitCode, "curl: %s", result.Stderr)
+	status, err := strconv.Atoi(strings.TrimSpace(result.Stdout))
+	require.NoError(t, err, "curl printed %q", result.Stdout)
+	payload, err := os.ReadFile(answer) // #nosec G304 -- the answer file this test named
+	require.NoError(t, err)
+	return parseSessionReport(t, status, payload)
+}
+
+// reportFromOutside calls ReportProgramSession from the test itself (no program beneath it) with the token ("" sends
+// none).
+func (r *resumeRig) reportFromOutside(t *testing.T, token, protocol, session string, seq int64) sessionReport {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		r.daemon.BaseURL+"/cajex.orchestrator.v1.OrchestratorService/ReportProgramSession", bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.daemon.BaseURL+reportProgramSessionPath,
+		bytes.NewReader(reportBody(t, protocol, session, seq)))
 	require.NoError(t, err)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Connect-Protocol-Version", "1")
@@ -142,21 +279,16 @@ func (r *resumeRig) reportDirect(t *testing.T, token, session string, seq int64)
 	defer func() { _ = response.Body.Close() }()
 	payload, err := io.ReadAll(response.Body)
 	require.NoError(t, err)
-	if response.StatusCode == http.StatusOK {
-		var ok struct {
-			Recorded bool `json:"recorded"`
-		}
-		require.NoError(t, json.Unmarshal(payload, &ok), "answer: %s", payload)
-		return sessionReport{Recorded: ok.Recorded}
-	}
-	var failure struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	}
-	require.NoError(t, json.Unmarshal(payload, &failure), "HTTP %d: %s", response.StatusCode, payload)
-	var code connect.Code
-	require.NoError(t, code.UnmarshalText([]byte(failure.Code)), "HTTP %d: %s", response.StatusCode, payload)
-	return sessionReport{Code: code, Message: failure.Message}
+	return parseSessionReport(t, response.StatusCode, payload)
+}
+
+// runHookOutside runs the cajex binary from the test itself with stdin and checks it ends within the hook limit.
+func runHookOutside(t *testing.T, env []string, stdin string, args ...string) CLIResult {
+	t.Helper()
+	started := time.Now()
+	result := runCLIStdin(t, env, stdin, args...)
+	assert.Less(t, time.Since(started), sessionHookLimit, "a session hook ends within 2 seconds: %v", args)
+	return result
 }
 
 // ---- resuming --------------------------------------------------------------------------------------
@@ -217,22 +349,6 @@ func claudeSessionHooks(t *testing.T, launch launchRecord) []string {
 	return commands
 }
 
-// runInstalledHook runs a hook command the way the program runs it: through the shell, in the agent's environment.
-func (r *resumeRig) runInstalledHook(t *testing.T, command, token, input string) CLIResult {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
-	cmd.Env = cleanEnv([]string{"CAJEX_HOME=" + r.home, "CAJEX_AGENT_TOKEN=" + token})
-	cmd.Stdin = strings.NewReader(input)
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	require.NoError(t, ctx.Err(), "hook %q timed out", command)
-	return CLIResult{ExitCode: exitCodeOf(err), Stdout: stdout.String(), Stderr: stderr.String()}
-}
-
 // envValue is the value of name in the rig's environment.
 func (r *resumeRig) envValue(name string) string {
 	for _, kv := range r.env {
@@ -272,7 +388,7 @@ func TestSessionReport_US01_TheLastReportedSessionIsResumed(t *testing.T) {
 		sessionA := sessionOf(t, first)
 		hooks := claudeSessionHooks(t, first)
 		require.NotEmpty(t, hooks, "Claude Code is given a SessionStart hook")
-		requireHookQuiet(t, r.runInstalledHook(t, hooks[0], coder.Token, claudeCodeHookInput(sessionB)))
+		requireHookQuiet(t, r.runBeneath(t, coder.Directory, 1, hooks[0], claudeCodeHookInput(sessionB)))
 
 		again := r.restartAndResume(t, "shop", coder, 2)
 
@@ -298,7 +414,7 @@ func TestSessionReport_US01_TheLastReportedSessionIsResumed(t *testing.T) {
 		first := r.waitLaunch(t, oc.Directory, 1)
 		sessionA := optionValue(t, first, "--session")
 		require.NotEqual(t, openCodeSessionB, sessionA)
-		requireHookQuiet(t, r.reportViaHook(t, oc.Token, "opencode", openCodeHookInput(openCodeSessionB)))
+		requireHookQuiet(t, r.reportInAgent(t, oc, "opencode", openCodeHookInput(openCodeSessionB)))
 
 		again := r.restartAndResume(t, "shop", oc, 2)
 
@@ -309,7 +425,7 @@ func TestSessionReport_US01_TheLastReportedSessionIsResumed(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
 		lead := r.lead(t, "shop")
-		r.reportClaudeCode(t, lead.Token, sessionB)
+		r.reportClaudeCode(t, lead, sessionB)
 
 		r.killAndStart(t)
 		again := r.resumeInto(t, "shop", lead, 2)
@@ -321,11 +437,11 @@ func TestSessionReport_US01_TheLastReportedSessionIsResumed(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
 		lead := r.lead(t, "shop")
-		r.reportClaudeCode(t, lead.Token, sessionB)
+		r.reportClaudeCode(t, lead, sessionB)
 		resumed := r.restartAndResume(t, "shop", lead, 2)
 		requireContinues(t, resumed, sessionB, "")
 		require.NotEmpty(t, resumed.Token, "the resumed agent has an Agent Token")
-		r.reportClaudeCode(t, resumed.Token, sessionC)
+		r.reportClaudeCode(t, lead, sessionC)
 
 		again := r.restartAndResume(t, "shop", lead, 3)
 
@@ -343,7 +459,7 @@ func TestSessionReport_US02_AntigravityAgentsReportTheirConversation(t *testing.
 		team := r.spawnOnProgram(t, lead, "ag", "build-the-cart", "antigravity")
 		first := r.waitLaunch(t, team.GetWorkingDirectory(), 1)
 		ag := agentHandle{ID: team.GetAgentId(), Name: "ag", Directory: team.GetWorkingDirectory(), Token: first.Token}
-		requireHookAnswersEmptyObject(t, r.reportViaHook(t, ag.Token, "antigravity", antigravityHookInput(conversationC)))
+		requireHookAnswersEmptyObject(t, r.reportInAgent(t, ag, "antigravity", antigravityHookInput(conversationC)))
 
 		again := r.restartAndResume(t, "shop", ag, 2)
 
@@ -364,8 +480,8 @@ func TestSessionReport_US02_AntigravityAgentsReportTheirConversation(t *testing.
 		second := r.waitLaunch(t, folder, 2)
 		ag2 := agentHandle{ID: res.Msg.GetAgent().GetAgentId(), Name: "ag2", Directory: folder, Token: second.Token}
 		require.NotEqual(t, ag1.Token, ag2.Token)
-		requireHookAnswersEmptyObject(t, r.reportViaHook(t, ag1.Token, "antigravity", antigravityHookInput(conversationC1)))
-		requireHookAnswersEmptyObject(t, r.reportViaHook(t, ag2.Token, "antigravity", antigravityHookInput(conversationC2)))
+		requireHookAnswersEmptyObject(t, r.runBeneath(t, folder, 1, reportSessionCommand("antigravity"), antigravityHookInput(conversationC1)))
+		requireHookAnswersEmptyObject(t, r.runBeneath(t, folder, 2, reportSessionCommand("antigravity"), antigravityHookInput(conversationC2)))
 		r.stopAndStart(t)
 		r.open(t, "shop")
 
@@ -421,16 +537,23 @@ func TestSessionReport_US02_AntigravityAgentsReportTheirConversation(t *testing.
 		unreachable := []string{"CAJEX_HOME=" + NewTempHome(t), "CAJEX_AGENT_TOKEN=" + ag.Token}
 
 		cases := map[string]CLIResult{
-			"taken":                r.reportViaHook(t, ag.Token, "antigravity", antigravityHookInput(conversationC)),
-			"later turn":           r.reportViaHook(t, ag.Token, "antigravity", `{"hookEventName":"PreInvocation","invocationNum":3,"conversationId":"`+conversationC+`"}`),
-			"refused id":           r.reportViaHook(t, ag.Token, "antigravity", antigravityHookInput("--dangerously-skip-permissions")),
-			"no input":             r.reportViaHook(t, ag.Token, "antigravity", ""),
-			"no Agent Token":       runHook(t, []string{"CAJEX_HOME=" + r.home}, antigravityHookInput(conversationC), "agent", "report-session", "--hook", "antigravity"),
-			"Daemon not reachable": runHook(t, unreachable, antigravityHookInput(conversationC), "agent", "report-session", "--hook", "antigravity"),
+			"taken":      r.reportInAgent(t, ag, "antigravity", antigravityHookInput(conversationC)),
+			"later turn": r.reportInAgent(t, ag, "antigravity", `{"hookEventName":"PreInvocation","invocationNum":3,"conversationId":"`+conversationC+`"}`),
+			"refused id": r.reportInAgent(t, ag, "antigravity", antigravityHookInput("--dangerously-skip-permissions")),
+			"no input":   r.reportInAgent(t, ag, "antigravity", ""),
+			"no Agent Token": runHookOutside(t, []string{"CAJEX_HOME=" + r.home}, antigravityHookInput(conversationC),
+				"agent", "report-session", "--hook", "antigravity"),
+			"Daemon not reachable": runHookOutside(t, unreachable, antigravityHookInput(conversationC),
+				"agent", "report-session", "--hook", "antigravity"),
 		}
 
-		for name, result := range cases {
-			t.Run(name, func(t *testing.T) { requireHookAnswersEmptyObject(t, result) })
+		names := make([]string, 0, len(cases))
+		for name := range cases {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			t.Run(name, func(t *testing.T) { requireHookAnswersEmptyObject(t, cases[name]) })
 		}
 	})
 }
@@ -446,7 +569,7 @@ func TestSessionReport_US03_CodexAgentsAreResumable(t *testing.T) {
 		first := r.waitLaunch(t, team.GetWorkingDirectory(), 1)
 		cx := agentHandle{ID: team.GetAgentId(), Name: "cx", Directory: team.GetWorkingDirectory(), Token: first.Token}
 		assert.Contains(t, strings.Join(first.Arguments, "\n"), "report-session --hook codex", "Codex is given the session hook")
-		requireHookQuiet(t, r.reportViaHook(t, cx.Token, "codex", codexHookInput(codexSessionX), "CODEX_THREAD_ID="+codexSessionX))
+		requireHookQuiet(t, r.reportInAgent(t, cx, "codex", codexHookInput(codexSessionX), "CODEX_THREAD_ID="+codexSessionX))
 
 		again := r.restartAndResume(t, "shop", cx, 2)
 
@@ -485,11 +608,11 @@ func TestSessionReport_US04_ReportsAreTheAgentsOwnNewestWins(t *testing.T) {
 		r.project(t, "shop")
 		lead := r.lead(t, "shop")
 		sessionA := sessionOf(t, r.waitLaunch(t, lead.Directory, 1))
-		newer := r.reportDirect(t, lead.Token, sessionB, 7)
+		newer := r.reportRPCInAgent(t, lead, "claude-code", sessionB, 7)
 		require.False(t, newer.failed(), "the report of B is taken: %v %s", newer.Code, newer.Message)
 		require.True(t, newer.Recorded)
 
-		older := r.reportDirect(t, lead.Token, sessionA, 5)
+		older := r.reportRPCInAgent(t, lead, "claude-code", sessionA, 5)
 
 		assert.False(t, older.failed(), "an older report is not an error: %v %s", older.Code, older.Message)
 		assert.False(t, older.Recorded, "the report is not recorded")
@@ -500,10 +623,10 @@ func TestSessionReport_US04_ReportsAreTheAgentsOwnNewestWins(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
 		lead := r.lead(t, "shop")
-		first := r.reportDirect(t, lead.Token, sessionB, 7)
+		first := r.reportRPCInAgent(t, lead, "claude-code", sessionB, 7)
 		require.False(t, first.failed(), "%v %s", first.Code, first.Message)
 
-		repeated := r.reportDirect(t, lead.Token, sessionB, 9)
+		repeated := r.reportRPCInAgent(t, lead, "claude-code", sessionB, 9)
 
 		assert.False(t, repeated.failed(), "%v %s", repeated.Code, repeated.Message)
 		requireContinues(t, r.restartAndResume(t, "shop", lead, 2), sessionB, "")
@@ -515,8 +638,8 @@ func TestSessionReport_US04_ReportsAreTheAgentsOwnNewestWins(t *testing.T) {
 		lead := r.lead(t, "shop")
 		sessionA := sessionOf(t, r.waitLaunch(t, lead.Directory, 1))
 
-		report := r.reportDirect(t, "", sessionB, time.Now().UnixNano())
-		cli := runHook(t, []string{"CAJEX_HOME=" + r.home}, claudeCodeHookInput(sessionB), "agent", "report-session", "--hook", "claude-code")
+		report := r.reportFromOutside(t, "", "claude-code", sessionB, time.Now().UnixNano())
+		cli := runHookOutside(t, []string{"CAJEX_HOME=" + r.home}, claudeCodeHookInput(sessionB), "agent", "report-session", "--hook", "claude-code")
 
 		assert.Equal(t, connect.CodeUnauthenticated, report.Code, "refused as unauthenticated: %s", report.Message)
 		requireHookQuiet(t, cli)
@@ -529,7 +652,7 @@ func TestSessionReport_US04_ReportsAreTheAgentsOwnNewestWins(t *testing.T) {
 		lead := r.lead(t, "shop")
 		sessionA := sessionOf(t, r.waitLaunch(t, lead.Directory, 1))
 
-		report := r.reportDirect(t, lead.Token, "--dangerously-skip-permissions", time.Now().UnixNano())
+		report := r.reportRPCInAgent(t, lead, "claude-code", "--dangerously-skip-permissions", time.Now().UnixNano())
 
 		assert.Equal(t, connect.CodeInvalidArgument, report.Code, "refused as an invalid argument: %s", report.Message)
 		assert.Contains(t, report.Message, sessionIDNotValid)
@@ -546,7 +669,7 @@ func TestSessionReport_US04_ReportsAreTheAgentsOwnNewestWins(t *testing.T) {
 				lead := r.lead(t, "shop")
 				r.waitStatus(t, lead.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
 
-				report := r.reportDirect(t, lead.Token, id, time.Now().UnixNano())
+				report := r.reportRPCInAgent(t, lead, "claude-code", id, time.Now().UnixNano())
 
 				assert.False(t, report.failed(), "the report is taken: %v %s", report.Code, report.Message)
 				assert.True(t, report.Recorded, "the report is recorded")
@@ -562,7 +685,7 @@ func TestSessionReport_US04_ReportsAreTheAgentsOwnNewestWins(t *testing.T) {
 		r.stopAndStart(t)
 		requireResumable(t, r.mustListed(t, lead.ID))
 
-		report := r.reportDirect(t, lead.Token, sessionB, time.Now().UnixNano())
+		report := r.reportFromOutside(t, lead.Token, "claude-code", sessionB, time.Now().UnixNano())
 
 		assert.True(t, report.failed(), "the report is refused")
 		assert.False(t, report.Recorded)
@@ -575,7 +698,7 @@ func TestSessionReport_US04_ReportsAreTheAgentsOwnNewestWins(t *testing.T) {
 		lead := r.lead(t, "shop")
 		r.stopAgent(t, lead.ID)
 
-		report := r.reportDirect(t, lead.Token, sessionB, time.Now().UnixNano())
+		report := r.reportFromOutside(t, lead.Token, "claude-code", sessionB, time.Now().UnixNano())
 
 		assert.True(t, report.failed(), "the report is refused")
 		assert.False(t, report.Recorded)
@@ -588,13 +711,17 @@ func TestSessionReport_US05_ReportingNeverDisturbsTheAgent(t *testing.T) {
 	t.Run("The Daemon cannot be reached", func(t *testing.T) {
 		env := []string{"CAJEX_HOME=" + NewTempHome(t), "CAJEX_AGENT_TOKEN=some-agent-token"}
 
-		for protocol, input := range map[string]string{"claude-code": claudeCodeHookInput(sessionB), "codex": codexHookInput(codexSessionX)} {
+		for _, protocol := range []string{"claude-code", "codex"} {
+			input := claudeCodeHookInput(sessionB)
+			if protocol == "codex" {
+				input = codexHookInput(codexSessionX)
+			}
 			t.Run(protocol, func(t *testing.T) {
-				requireHookQuiet(t, runHook(t, env, input, "agent", "report-session", "--hook", protocol))
+				requireHookQuiet(t, runHookOutside(t, env, input, "agent", "report-session", "--hook", protocol))
 			})
 		}
 		t.Run("antigravity", func(t *testing.T) {
-			requireHookAnswersEmptyObject(t, runHook(t, env, antigravityHookInput(conversationC), "agent", "report-session", "--hook", "antigravity"))
+			requireHookAnswersEmptyObject(t, runHookOutside(t, env, antigravityHookInput(conversationC), "agent", "report-session", "--hook", "antigravity"))
 		})
 	})
 
@@ -604,7 +731,7 @@ func TestSessionReport_US05_ReportingNeverDisturbsTheAgent(t *testing.T) {
 		lead := r.lead(t, "shop")
 		sessionA := sessionOf(t, r.waitLaunch(t, lead.Directory, 1))
 
-		requireHookQuiet(t, r.reportViaHook(t, lead.Token, "claude-code",
+		requireHookQuiet(t, r.reportInAgent(t, lead, "claude-code",
 			`{"hook_event_name":"SessionStart","source":"startup","session_id":"`+sessionS+`","agent_id":"a1b2c3","agent_type":"Explore"}`))
 
 		requireContinues(t, r.restartAndResume(t, "shop", lead, 2), sessionA, "")
@@ -614,9 +741,9 @@ func TestSessionReport_US05_ReportingNeverDisturbsTheAgent(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
 		cx := r.root(t, "shop", "cx", NewTempHome(t), "codex")
-		requireHookQuiet(t, r.reportViaHook(t, cx.Token, "codex", codexHookInput(codexSessionX)))
+		requireHookQuiet(t, r.reportInAgent(t, cx, "codex", codexHookInput(codexSessionX)))
 
-		requireHookQuiet(t, r.reportViaHook(t, cx.Token, "codex", codexHookInput(sessionS), "CODEX_THREAD_ID="+codexThreadT))
+		requireHookQuiet(t, r.reportInAgent(t, cx, "codex", codexHookInput(sessionS), "CODEX_THREAD_ID="+codexThreadT))
 
 		requireCodexResumes(t, r.restartAndResume(t, "shop", cx, 2), codexSessionX, "")
 	})
@@ -626,10 +753,66 @@ func TestSessionReport_US05_ReportingNeverDisturbsTheAgent(t *testing.T) {
 		r.project(t, "shop")
 		cx := r.root(t, "shop", "cx", NewTempHome(t), "codex")
 
-		requireHookQuiet(t, r.reportViaHook(t, cx.Token, "codex", codexHookInput(sessionS), "CODEX_THREAD_ID="+codexThreadT))
+		requireHookQuiet(t, r.reportInAgent(t, cx, "codex", codexHookInput(sessionS), "CODEX_THREAD_ID="+codexThreadT))
 
 		r.stopAndStart(t)
 		requireNotResumable(t, r.mustListed(t, cx.ID))
+	})
+
+	t.Run("A report from another program run beneath the agent is refused", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		lead := r.lead(t, "shop")
+		sessionA := sessionOf(t, r.waitLaunch(t, lead.Directory, 1))
+
+		hook := r.reportInAgent(t, lead, "antigravity", antigravityHookInput(sessionS))
+		report := r.reportRPCInAgent(t, lead, "antigravity", sessionS, time.Now().UnixNano())
+
+		requireHookAnswersEmptyObject(t, hook)
+		assert.True(t, report.failed(), "the report is refused")
+		assert.False(t, report.Recorded)
+		requireContinues(t, r.restartAndResume(t, "shop", lead, 2), sessionA, "")
+	})
+
+	t.Run("A report from a second copy of the agent's own program run beneath it is refused", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		ag := r.root(t, "shop", "ag", NewTempHome(t), "antigravity")
+		requireHookAnswersEmptyObject(t, r.reportInAgent(t, ag, "antigravity", antigravityHookInput(conversationC)))
+
+		hook := r.runBeneath(t, ag.Directory, 1, beneathAnotherCopy(reportSessionCommand("antigravity")), antigravityHookInput(conversationN))
+		report := r.reportRPCBeneath(t, ag.Directory, 1, "antigravity", conversationN, time.Now().UnixNano(), true)
+
+		requireHookAnswersEmptyObject(t, hook)
+		assert.True(t, report.failed(), "the report is refused")
+		assert.False(t, report.Recorded)
+		again := r.restartAndResume(t, "shop", ag, 2)
+		assert.Equal(t, conversationC, optionValue(t, again, "--conversation"), "ag keeps conversation C")
+	})
+
+	t.Run("The first report made as the program starts is not lost", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		folder := NewTempHome(t)
+		r.reportAtStart(t, folder, "codex", codexHookInput(codexSessionX))
+		cx := r.root(t, "shop", "cx", folder, "codex")
+		requireHookQuiet(t, r.atStartReport(t, folder))
+
+		again := r.restartAndResume(t, "shop", cx, 2)
+
+		requireCodexResumes(t, again, codexSessionX, "")
+	})
+
+	t.Run("An outer Codex thread in the Daemon's environment does not hide a Codex agent's reports", func(t *testing.T) {
+		r := newResumeRigWithEnv(t, []string{"CODEX_THREAD_ID=" + codexThreadT})
+		r.project(t, "shop")
+		cx := r.root(t, "shop", "cx", NewTempHome(t), "codex")
+
+		requireHookQuiet(t, r.reportInAgent(t, cx, "codex", codexHookInput(codexSessionX)))
+
+		r.stopAndStart(t)
+		requireResumable(t, r.mustListed(t, cx.ID))
+		requireCodexResumes(t, r.resumeInto(t, "shop", cx, 2), codexSessionX, "")
 	})
 
 	t.Run("Hooks are installed only where Cajex installs launch files today", func(t *testing.T) {

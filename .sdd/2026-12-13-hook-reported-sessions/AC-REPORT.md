@@ -1,5 +1,7 @@
 # AC Report — Hook-reported Program Sessions
 
+> Round 1 below; **round 2** (PRD amendment a406346, fix round 1 at 9b4b5ca) at the end.
+
 **HEAD under test:** 83c8a71 (implementation) + the acceptance tests of this commit
 **Command:** `go test -tags acceptance ./test/acceptance/... -count=1 -v` (whole suite, macOS)
 **Result:** PASS — 929 test/subtest results passed, 0 failed (409 s). All 25 PRD scenarios pass.
@@ -50,3 +52,52 @@ are removed — this PRD reverses them (US-02, US-03). The OpenCode scenario sta
   entry point; covered by unit tests only.
 - Real Claude Code / Codex / Antigravity / OpenCode binaries are not run; stand-ins check the launch arguments and
   the hook command, not the programs' own hook execution (e.g. the OpenCode plugin JS is not executed).
+
+---
+
+## Round 2 — PRD amendment a406346, fix round 1 (HEAD 9b4b5ca)
+
+**Command:** `go test -tags acceptance ./test/acceptance/... -count=1 -v` (whole suite, macOS)
+**Result:** FAIL — 931 test/subtest results passed, 1 scenario failed (423 s). 28 of 29 PRD scenarios pass.
+
+### Test changes in this round
+
+- Reports now come from **beneath the agent's program**, as the new origin rule requires: the session stand-in
+  (`session_resume_test.go`) stays a shell loop instead of `exec sleep`, and runs hook command lines the test drops in
+  its run folder with `eval`, so a plain command is a direct child of the program process. Reports with a chosen
+  sequence use `curl --unix-socket` on the Daemon's socket, run the same way, with `hookProtocol` in the body. Only the
+  no-token, ended-agent and unreachable-Daemon cases are still made from the test process.
+- Four new US-05 scenarios (below).
+- Test fix during this round: the "second copy" scenario first ran `/bin/sh -c '<one command>'`; a shell given a
+  single command execs it in its own place, so no second copy stayed in the process tree. It now runs
+  `/bin/sh -c '<command>; status=$?; exit $status'`, which keeps the second shell between the program and the report.
+
+| Story | Scenario | Result |
+|---|---|---|
+| US-01 … US-05 | the 25 round-1 scenarios (+2 extras), now reporting from beneath the program | PASS |
+| US-05 | A report from another program run beneath the agent is refused | PASS |
+| US-05 | A report from a second copy of the agent's own program run beneath it is refused | **FAIL** |
+| US-05 | The first report made as the program starts is not lost | PASS (also passed before the fix: the start race cannot be forced from outside) |
+| US-05 | An outer Codex thread in the Daemon's environment does not hide a Codex agent's reports | PASS |
+
+### Failure: a second copy of the agent's own program run beneath it is refused
+
+Setup: Antigravity agent `ag` (stand-in, a `#!/bin/sh` script) reports conversation C from directly beneath its
+program — accepted. Then the program runs `/bin/sh -c '<cajex> agent report-session --hook antigravity; status=$?; exit
+$status'` with conversation N (and the same via curl, hookProtocol `antigravity`, under the same kind of shell), with
+the token of `ag`.
+
+Process tree (checked on this machine with the same construction): program pid P runs `/bin/bash` (macOS `/bin/sh`)
+→ the second shell runs `/bin/bash` too → `cajex` / `curl`. The nearest ancestor of the caller running the program's
+executable is the second shell, not P.
+
+```
+session_report_test.go:785: Should be true   — the report is refused        (curl report beneath the second copy: accepted)
+session_report_test.go:786: Should be false  — Recorded                      (it was recorded)
+session_report_test.go:788: ag keeps conversation C
+    expected: "0c1d2e3f-4051-4627-8839-4a5b6c7d8e9f"   (C)
+    actual  : "5162738a-95a6-4b7c-8d8e-9fa0b1c2d3e4"   (N — resumed into the second copy's conversation)
+```
+
+Verdict: code bug — the Daemon accepts a report whose nearest same-executable ancestor is not the agent's program
+process (PRD US-05, ARCH §3.7 rule (b)).
