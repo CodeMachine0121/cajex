@@ -677,3 +677,96 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		assert.Less(t, elapsed, 150*time.Millisecond, "stubborn agents should stop in parallel")
 	})
 }
+
+func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
+	baseTime := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	closedAt := baseTime.Add(2 * time.Minute)
+
+	t.Run("Success: List and Get mark agents on a closed Board as not Resumable while open-Board agents stay Resumable", func(t *testing.T) {
+		fixture := newFixture(t)
+		closedAgent := resumableRecord("a-closed", "search-lead", "daemon_stopped", 0, baseTime)
+		closedAgent.BoardID = "brd-closed"
+		openAgent := resumableRecord("a-open", "billing-lead", "daemon_stopped", 0, baseTime.Add(time.Second))
+		openAgent.BoardID = "brd-open"
+		mainAgent := resumableRecord("a-main", "main-lead", "daemon_stopped", 0, baseTime.Add(2*time.Second))
+
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent, mainAgent}, nil)
+		fixture.repository.On("FindByID", mock.Anything, "a-closed").Return(&closedAgent, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed", "brd-open"}).Return([]Board{
+			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
+			{ID: "brd-open", ProjectID: "p1", Name: "billing", NameKey: "billing"},
+		}, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
+			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
+		}, nil)
+
+		listed, err := fixture.useCase.List(context.Background(), "p1")
+		require.NoError(t, err)
+		require.Len(t, listed, 3)
+		assert.False(t, listed[0].Resumable)
+		assert.Equal(t, "search", listed[0].BoardName)
+		assert.True(t, listed[1].Resumable)
+		assert.Equal(t, "billing", listed[1].BoardName)
+		assert.True(t, listed[2].Resumable)
+		assert.Equal(t, MainBoardName, listed[2].BoardName)
+
+		got, err := fixture.useCase.Get(context.Background(), "a-closed")
+		require.NoError(t, err)
+		assert.False(t, got.Resumable)
+		assert.Equal(t, "search", got.BoardName)
+	})
+
+	t.Run("Success: ResumeProject skips agents on closed Boards without launching them and resumes open-Board agents", func(t *testing.T) {
+		fixture := newFixture(t)
+		closedAgent := resumableRecord("a-closed", "search-lead", "daemon_stopped", 0, baseTime)
+		closedAgent.BoardID = "brd-closed"
+		openAgent := resumableRecord("a-open", "billing-lead", "daemon_stopped", 0, baseTime.Add(time.Second))
+		openAgent.BoardID = "brd-open"
+
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent}, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
+			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
+		}, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-open"}).Return([]Board{
+			{ID: "brd-open", ProjectID: "p1", Name: "billing", NameKey: "billing"},
+		}, nil)
+
+		pOpen := newScriptedProcess(0)
+		defer pOpen.end()
+		fixture.proxy.On("Start", mock.Anything).Return(pOpen, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		require.Len(t, result.Agents, 1)
+		assert.Equal(t, "a-open", result.Agents[0].Agent.ID)
+		assert.Equal(t, ResumeOutcomeResumed, result.Agents[0].Outcome)
+		assert.Equal(t, "billing", result.Agents[0].Agent.BoardName)
+		fixture.proxy.AssertNumberOfCalls(t, "Start", 1)
+		fixture.nextUpdate(t)
+	})
+
+	t.Run("Success: ResumeProject skips an agent whose Board closes mid-launch", func(t *testing.T) {
+		fixture := newFixture(t)
+		racer := resumableRecord("a-race", "search-lead", "daemon_stopped", 0, baseTime)
+		racer.BoardID = "brd-race"
+		openBoard := Board{ID: "brd-race", ProjectID: "p1", Name: "search", NameKey: "search"}
+		closedBoard := openBoard
+		closedBoard.ClosedAt = &closedAt
+
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{racer}, nil)
+		// First FindByIDs (top of resumeOne) sees the Board open; second (commitBoardLocked in launch) sees it closed.
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{openBoard}, nil).Once()
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
+
+		process := newScriptedProcess(137)
+		process.endsOn(ProcessSignalKill)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+
+		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Agents)
+		process.AssertCalled(t, "Signal", ProcessSignalKill)
+	})
+}

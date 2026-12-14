@@ -302,7 +302,8 @@ func (u *AgentUseCase) createBoardLocked(ctx context.Context, projectID string, 
 	return board.ToDto(), nil
 }
 
-// attachBoardNames fills BoardName on every AgentDto from one FindByIDs query (none when all agents are on Main).
+// attachBoardNames fills BoardName on every AgentDto from one FindByIDs query (none when all agents are on Main),
+// and clears Resumable for any agent whose Board is closed.
 func (u *AgentUseCase) attachBoardNames(ctx context.Context, dtos []AgentDto) error {
 	ids := []string{}
 	for index := range dtos {
@@ -321,13 +322,17 @@ func (u *AgentUseCase) attachBoardNames(ctx context.Context, dtos []AgentDto) er
 	if err != nil {
 		return err
 	}
-	names := make(map[string]string, len(records))
+	boardsByID := make(map[string]Board, len(records))
 	for index := range records {
-		names[records[index].ID] = records[index].Name
+		boardsByID[records[index].ID] = records[index]
 	}
 	for index := range dtos {
 		if dtos[index].BoardID != "" {
-			dtos[index].BoardName = names[dtos[index].BoardID]
+			board, found := boardsByID[dtos[index].BoardID]
+			dtos[index].BoardName = board.Name
+			if !found || board.ClosedAt != nil {
+				dtos[index].Resumable = false
+			}
 		}
 	}
 	return nil
