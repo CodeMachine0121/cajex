@@ -200,7 +200,7 @@ flowchart TD
   `rpc ListBoards(ListBoardsRequest { string project_id = 1; bool include_closed = 2; }) returns (ListBoardsResponse { repeated Board boards = 1; })`
   — `project_id` takes an id or a name; empty = the calling agent's own Project.
   `rpc OpenBoard(OpenBoardRequest { string project_id = 1; string name = 2; }) returns (OpenBoardResponse { Board board = 1; })`.
-  `rpc CloseBoard(CloseBoardRequest { string project_id = 1; string name = 2; }) returns (CloseBoardResponse { repeated string stopped_agent_ids = 1; })`.
+  `rpc CloseBoard(CloseBoardRequest { string project_id = 1; string name = 2; string board_id = 3; /* wins over name; the window closes by id */ }) returns (CloseBoardResponse { repeated string stopped_agent_ids = 1; })`.
   `Agent`: `string board_id = 22; string board_name = 23;` (21 is `resumable`, added on main). `StartAgentRequest`: `string board = 9;`.
 - `orchestrator.proto`: `SpawnAgentRequest.board = 12`; `TeamAgent.board = 18` (Board name).
 - CLI: `cajex board list|open <name>|close <name> [--project <p>]`; `cajex agent start --board <name>`; `cajex agent list`
