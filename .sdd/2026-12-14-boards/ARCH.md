@@ -190,3 +190,26 @@ flowchart TD
   `cajex orchestrator spawn --board`.
 - TUI: the window's public entry point `tui.New(tui.Config{...})` run by a `tea.Program` against the real Daemon, as
   `test/acceptance/workspace_test.go` already does (US-03 window, US-04, US-05, US-06 window).
+
+---
+
+## 8. Agreed wire names (binding for imple-agent and ac-agent)
+
+- `agent.proto`: `message Board { string board_id = 1; string project_id = 2; string name = 3; int64 created_at_unix_milli = 4; }`
+  (Main: `board_id` `""`, name `Main`).
+  `rpc ListBoards(ListBoardsRequest { string project_id = 1; bool include_closed = 2; }) returns (ListBoardsResponse { repeated Board boards = 1; })`
+  — `project_id` takes an id or a name; empty = the calling agent's own Project.
+  `rpc OpenBoard(OpenBoardRequest { string project_id = 1; string name = 2; }) returns (OpenBoardResponse { Board board = 1; })`.
+  `rpc CloseBoard(CloseBoardRequest { string project_id = 1; string name = 2; }) returns (CloseBoardResponse { repeated string stopped_agent_ids = 1; })`.
+  `Agent`: `string board_id = 21; string board_name = 22;`. `StartAgentRequest`: `string board = 9;`.
+- `orchestrator.proto`: `SpawnAgentRequest.board = 12`; `TeamAgent.board = 18` (Board name).
+- CLI: `cajex board list|open <name>|close <name> [--project <p>]`; `cajex agent start --board <name>`; `cajex agent list`
+  has a `BOARD` column; `cajex orchestrator spawn --board <name>`.
+- MCP: `cajex_spawn_agent` argument `board`; each `cajex_list_agents` item carries `board`.
+- TUI: the tab row is screen line 1 (right under the top bar), tabs separated by two spaces, e.g. `Main 2  search ✓`.
+  Command Palette (`ctrl+k`) entries: `Go to board: <name>`, `Open board` (a one-field form, `enter` submits),
+  `Close board` (confirm overlay; `y`/`enter` yes, `n`/`esc` no; its text contains `live agent`).
+- **Going to an agent from a message** (US-05): the Messages View (`v` on the Agents Page) gains a highlighted row:
+  `up`/`down` (or `k`/`j`) move it, `enter` closes the view and goes to the message's **sender** on the Agents Page:
+  its Board is shown and the agent is focused. This is the new gesture; a `PageSwitchMsg` whose target names an agent
+  does the same from other pages.
