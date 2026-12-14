@@ -1817,8 +1817,11 @@ func (x *OpenBoardResponse) GetBoard() *Board {
 type CloseBoardRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project, by identifier or name; optional for an agent caller (defaults to its own Project).
-	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// Board name (matched case-insensitively); ignored when board_id is set.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Optional: close this exact open Board by identifier instead of by name.
+	BoardId       string `protobuf:"bytes,3,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1863,6 +1866,13 @@ func (x *CloseBoardRequest) GetProjectId() string {
 func (x *CloseBoardRequest) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *CloseBoardRequest) GetBoardId() string {
+	if x != nil {
+		return x.BoardId
 	}
 	return ""
 }
@@ -2034,11 +2044,12 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"@\n" +
 	"\x11OpenBoardResponse\x12+\n" +
-	"\x05board\x18\x01 \x01(\v2\x15.cajex.agent.v1.BoardR\x05board\"F\n" +
+	"\x05board\x18\x01 \x01(\v2\x15.cajex.agent.v1.BoardR\x05board\"a\n" +
 	"\x11CloseBoardRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"@\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
+	"\bboard_id\x18\x03 \x01(\tR\aboardId\"@\n" +
 	"\x12CloseBoardResponse\x12*\n" +
 	"\x11stopped_agent_ids\x18\x01 \x03(\tR\x0fstoppedAgentIds*\xab\x01\n" +
 	"\vAgentStatus\x12\x1c\n" +

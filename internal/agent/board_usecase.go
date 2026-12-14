@@ -6,10 +6,20 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
+
+// boardPlanVo captures the Board an in-flight Start intends to join so the Board is verified open (or created) only
+// when the agent commits under boardMutex.
+type boardPlanVo struct {
+	boardID         string
+	boardName       string
+	name            BoardNameVo
+	createIfMissing bool
+}
 
 // ListBoards lists the Project's Boards: Main first, then persisted Boards in the order they were opened.
 func (u *AgentUseCase) ListBoards(ctx context.Context, dto ListBoardsDto) ([]BoardDto, error) {
@@ -55,32 +65,53 @@ func (u *AgentUseCase) OpenBoard(ctx context.Context, dto OpenBoardDto) (BoardDt
 	return u.createBoardLocked(ctx, dto.ProjectID, name)
 }
 
-// CloseBoard closes an open Board and stops every agent on it that has not ended (queued ones included). Main cannot
-// be closed. For an agent caller, every agent ever on the Board must be in its Agent Subtree, or nothing changes. When
-// the caller itself is on the Board, it is stopped last after closerStopDelay so this call is answered first.
+// CloseBoard closes an open Board (by BoardID when set, else by Name) and stops every agent on it that has not ended
+// (queued ones included) in parallel on a context detached from the caller. Main cannot be closed. For an agent caller,
+// the Board must have at least one agent and every agent ever on it must be in its Agent Subtree, or nothing changes.
+// When the caller itself is on the Board, it is stopped last after closerStopDelay so this call is answered first.
 func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (CloseBoardResultDto, error) {
 	if dto.ProjectID == "" {
 		return CloseBoardResultDto{}, ErrProjectRequired
 	}
-	name, err := NewBoardNameVo(dto.Name)
-	if err != nil {
-		return CloseBoardResultDto{}, err
-	}
-	if name.IsMain() {
-		return CloseBoardResultDto{}, ErrMainBoardNotClosable
+	var targetName BoardNameVo
+	if dto.BoardID == "" {
+		var err error
+		targetName, err = NewBoardNameVo(dto.Name)
+		if err != nil {
+			return CloseBoardResultDto{}, err
+		}
+		if targetName.IsMain() {
+			return CloseBoardResultDto{}, ErrMainBoardNotClosable
+		}
 	}
 
 	u.boardMutex.Lock()
-	record, err := u.boards.FindOpenByKey(ctx, dto.ProjectID, name.Key())
-	if err != nil {
-		u.boardMutex.Unlock()
-		return CloseBoardResultDto{}, err
+	var record *Board
+	var err error
+	if dto.BoardID != "" {
+		record, err = u.findOpenBoardLocked(ctx, dto.BoardID)
+		if errors.Is(err, ErrBoardClosed) || (err == nil && record.ProjectID != dto.ProjectID) {
+			u.boardMutex.Unlock()
+			return CloseBoardResultDto{}, ErrBoardNotFound
+		}
+		if err != nil {
+			u.boardMutex.Unlock()
+			return CloseBoardResultDto{}, err
+		}
+	} else {
+		record, err = u.boards.FindOpenByKey(ctx, dto.ProjectID, targetName.Key())
+		if err != nil {
+			u.boardMutex.Unlock()
+			return CloseBoardResultDto{}, err
+		}
 	}
+
 	agents, err := u.repository.FindAll(ctx, dto.ProjectID)
 	if err != nil {
 		u.boardMutex.Unlock()
 		return CloseBoardResultDto{}, err
 	}
+	memberCount := 0
 	otherToStop := []string{}
 	callerOnBoard := false
 	for index := range agents {
@@ -88,6 +119,7 @@ func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (Close
 		if member.BoardID != record.ID {
 			continue
 		}
+		memberCount++
 		if !dto.Reach.IncludesAgent(member.ID) {
 			u.boardMutex.Unlock()
 			return CloseBoardResultDto{}, authorization.ErrOutsideReach
@@ -101,6 +133,12 @@ func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (Close
 			otherToStop = append(otherToStop, member.ID)
 		}
 	}
+	// An agent may not close an empty Board (only the Developer reaches everything).
+	if memberCount == 0 && !dto.Reach.IncludesAgent("") {
+		u.boardMutex.Unlock()
+		return CloseBoardResultDto{}, authorization.ErrOutsideReach
+	}
+
 	board := record.ToDomain()
 	if err := board.Close(time.Now()); err != nil {
 		u.boardMutex.Unlock()
@@ -113,13 +151,27 @@ func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (Close
 	}
 	u.boardMutex.Unlock()
 
+	// Every stop runs to completion on a detached context and in parallel so a caller timeout or a stubborn agent
+	// never leaves another member running or queued on the closed Board.
+	stopCtx := context.WithoutCancel(ctx)
+	stoppedFlags := make([]bool, len(otherToStop))
+	var group sync.WaitGroup
+	for index, agentID := range otherToStop {
+		group.Go(func() {
+			if _, stopErr := u.Stop(stopCtx, agentID); stopErr != nil {
+				slog.Error("stop agent while closing board", "board", record.Name, "agent", agentID, "error", stopErr)
+				return
+			}
+			stoppedFlags[index] = true
+		})
+	}
+	group.Wait()
+
 	stoppedIDs := make([]string, 0, len(otherToStop)+1)
-	for _, agentID := range otherToStop {
-		if _, err := u.Stop(ctx, agentID); err != nil {
-			slog.Error("stop agent while closing board", "board", record.Name, "agent", agentID, "error", err)
-			continue
+	for index, agentID := range otherToStop {
+		if stoppedFlags[index] {
+			stoppedIDs = append(stoppedIDs, agentID)
 		}
-		stoppedIDs = append(stoppedIDs, agentID)
 	}
 	if callerOnBoard {
 		stoppedIDs = append(stoppedIDs, dto.CallerAgentID)
@@ -127,56 +179,101 @@ func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (Close
 		callerID := dto.CallerAgentID
 		go func() {
 			time.Sleep(delay)
-			if _, err := u.Stop(context.Background(), callerID); err != nil {
-				slog.Error("stop board closer", "board", record.Name, "agent", callerID, "error", err)
+			if _, stopErr := u.Stop(context.Background(), callerID); stopErr != nil {
+				slog.Error("stop board closer", "board", record.Name, "agent", callerID, "error", stopErr)
 			}
 		}()
 	}
 	return CloseBoardResultDto{StoppedAgentIDs: stoppedIDs}, nil
 }
 
-// resolveBoard picks or opens the Board for a new agent. Non-blank names join an open Board (case-insensitively) or
-// open a new one; "main" picks Main. Blank names inherit the parent agent's Board, or Main for a Root Agent.
-func (u *AgentUseCase) resolveBoard(ctx context.Context, projectID, rawName, parentAgentID string) (string, string, error) {
+// planBoard validates and resolves the intended Board without creating a new Board yet, so a start that fails or is
+// refused never opens a Board. A parent whose Board is already closed is refused immediately with ErrBoardClosed.
+func (u *AgentUseCase) planBoard(ctx context.Context, projectID, rawName, parentAgentID string) (boardPlanVo, error) {
 	if strings.TrimSpace(rawName) == "" {
 		if parentAgentID == "" {
-			return "", MainBoardName, nil
+			return boardPlanVo{boardName: MainBoardName}, nil
 		}
+		u.boardMutex.Lock()
+		defer u.boardMutex.Unlock()
 		parent, err := u.repository.FindByID(ctx, parentAgentID)
 		if err != nil {
-			return "", "", err
+			return boardPlanVo{}, err
 		}
 		if parent.BoardID == "" {
-			return "", MainBoardName, nil
+			return boardPlanVo{boardName: MainBoardName}, nil
 		}
-		names, err := u.boardNamesByID(ctx, []string{parent.BoardID})
+		board, err := u.findOpenBoardLocked(ctx, parent.BoardID)
 		if err != nil {
-			return "", "", err
+			return boardPlanVo{}, err
 		}
-		return parent.BoardID, names[parent.BoardID], nil
+		return boardPlanVo{boardID: board.ID, boardName: board.Name}, nil
 	}
+
 	name, err := NewBoardNameVo(rawName)
 	if err != nil {
-		return "", "", err
+		return boardPlanVo{}, err
 	}
 	if name.IsMain() {
-		return "", MainBoardName, nil
+		return boardPlanVo{boardName: MainBoardName}, nil
 	}
+
 	u.boardMutex.Lock()
 	defer u.boardMutex.Unlock()
-
 	existing, err := u.boards.FindOpenByKey(ctx, projectID, name.Key())
 	switch {
 	case err == nil:
-		return existing.ID, existing.Name, nil
-	case !errors.Is(err, ErrBoardNotFound):
-		return "", "", err
+		return boardPlanVo{boardID: existing.ID, boardName: existing.Name}, nil
+	case errors.Is(err, ErrBoardNotFound):
+		return boardPlanVo{name: name, createIfMissing: true}, nil
+	default:
+		return boardPlanVo{}, err
 	}
-	created, err := u.createBoardLocked(ctx, projectID, name)
+}
+
+// commitBoardLocked verifies that a planned Board is still open (refusing with ErrBoardClosed if it was closed while
+// the agent was starting), or creates a new Board if the plan named one that did not exist. Caller must hold boardMutex.
+func (u *AgentUseCase) commitBoardLocked(ctx context.Context, projectID string, plan boardPlanVo) (string, string, error) {
+	if plan.boardID != "" {
+		board, err := u.findOpenBoardLocked(ctx, plan.boardID)
+		if err != nil {
+			return "", "", err
+		}
+		return board.ID, board.Name, nil
+	}
+	if plan.createIfMissing {
+		existing, err := u.boards.FindOpenByKey(ctx, projectID, plan.name.Key())
+		switch {
+		case err == nil:
+			return existing.ID, existing.Name, nil
+		case !errors.Is(err, ErrBoardNotFound):
+			return "", "", err
+		}
+		created, err := u.createBoardLocked(ctx, projectID, plan.name)
+		if err != nil {
+			return "", "", err
+		}
+		return created.ID, created.Name, nil
+	}
+	return "", MainBoardName, nil
+}
+
+// findOpenBoardLocked looks up a Board by id and returns ErrBoardClosed when it is closed or missing. Caller must hold
+// u.boardMutex.
+func (u *AgentUseCase) findOpenBoardLocked(ctx context.Context, boardID string) (*Board, error) {
+	records, err := u.boards.FindByIDs(ctx, []string{boardID})
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	return created.ID, created.Name, nil
+	for index := range records {
+		if records[index].ID == boardID {
+			if records[index].ClosedAt != nil {
+				return nil, ErrBoardClosed
+			}
+			return &records[index], nil
+		}
+	}
+	return nil, ErrBoardClosed
 }
 
 // createBoardLocked creates and persists a new Board; caller must hold u.boardMutex.
@@ -207,9 +304,13 @@ func (u *AgentUseCase) attachBoardNames(ctx context.Context, dtos []AgentDto) er
 	if len(ids) == 0 {
 		return nil
 	}
-	names, err := u.boardNamesByID(ctx, ids)
+	records, err := u.boards.FindByIDs(ctx, ids)
 	if err != nil {
 		return err
+	}
+	names := make(map[string]string, len(records))
+	for index := range records {
+		names[records[index].ID] = records[index].Name
 	}
 	for index := range dtos {
 		if dtos[index].BoardID != "" {
@@ -217,16 +318,4 @@ func (u *AgentUseCase) attachBoardNames(ctx context.Context, dtos []AgentDto) er
 		}
 	}
 	return nil
-}
-
-func (u *AgentUseCase) boardNamesByID(ctx context.Context, ids []string) (map[string]string, error) {
-	records, err := u.boards.FindByIDs(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	names := make(map[string]string, len(records))
-	for index := range records {
-		names[records[index].ID] = records[index].Name
-	}
-	return names, nil
 }

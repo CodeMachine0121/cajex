@@ -155,7 +155,9 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 
 	t.Run("Success: naming an existing Board joins it case-insensitively", func(t *testing.T) {
 		fixture := newFixture(t)
-		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}, nil)
+		existing := &Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(existing, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{*existing}, nil)
 		fixture.expectCreate()
 		process := newScriptedProcess(0)
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
@@ -234,6 +236,61 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 
 		assert.ErrorIs(t, err, ErrBoardNameNotAFolderName)
 		fixture.boards.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+		fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+
+	t.Run("Fail: a refused start (frozen project or launch failure) opens no Board", func(t *testing.T) {
+		fixture := newFixture(t)
+		_, err := fixture.useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
+		require.NoError(t, err)
+
+		// Frozen project refuses start before creating a Board.
+		_, err = fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "blocked", Board: "never-opened"})
+		assert.ErrorIs(t, err, ErrProjectFrozen)
+		fixture.boards.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+
+		// Launch failure -> proxy.Start fails; Board must NOT be created.
+		fixture2 := newFixture(t)
+		fixture2.boards.On("FindOpenByKey", mock.Anything, "p1", "launch-fail").Return(nil, ErrBoardNotFound)
+		fixture2.proxy.On("Start", mock.Anything).Return(nil, ErrCannotStart).Once()
+		_, err = fixture2.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "broken", Board: "launch-fail"})
+		assert.ErrorIs(t, err, ErrCannotStart)
+		fixture2.boards.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+
+	t.Run("Fail: spawning without a Board when parent's Board is closed is refused with ErrBoardClosed", func(t *testing.T) {
+		fixture := newFixture(t)
+		closedAt := time.Now()
+		fixture.repository.On("FindByID", mock.Anything, "lead").Return(&Agent{ID: "lead", ProjectID: "p1", BoardID: "brd-closed"}, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
+			{ID: "brd-closed", ProjectID: "p1", Name: "boards", NameKey: "boards", ClosedAt: &closedAt},
+		}, nil)
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "late-worker", ParentAgentID: "lead"})
+
+		assert.ErrorIs(t, err, ErrBoardClosed)
+		fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+		fixture.proxy.AssertNotCalled(t, "Start", mock.Anything)
+	})
+
+	t.Run("Fail: Board closed while agent process is starting kills process and refuses with ErrBoardClosed", func(t *testing.T) {
+		fixture := newFixture(t)
+		board := Board{ID: "brd-race", ProjectID: "p1", Name: "boards", NameKey: "boards"}
+		closedAt := time.Now()
+		closedBoard := board
+		closedBoard.ClosedAt = &closedAt
+
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&board, nil).Once()
+		process := newScriptedProcess(137)
+		process.endsOn(ProcessSignalKill)
+		// When proxy.Start runs, simulate CloseBoard having closed brd-race before commitBoardLocked runs.
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "racer", Board: "boards"})
+
+		assert.ErrorIs(t, err, ErrBoardClosed)
+		process.AssertCalled(t, "Signal", ProcessSignalKill)
 		fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
 	})
 }
@@ -372,5 +429,106 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 
 		fixture.repository.On("FindByID", mock.Anything, firstAgent.ID).Return(&Agent{ID: firstAgent.ID, ProjectID: "p1", Status: "exited"}, nil).Maybe()
 		fixture.useCase.StopAll(context.Background())
+	})
+
+	t.Run("Fail: an agent may not close an empty Board; the Developer may", func(t *testing.T) {
+		fixture := newFixture(t)
+		release := &Board{ID: "brd-empty", ProjectID: "p1", Name: "release", NameKey: "release"}
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "release").Return(release, nil)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+			{ID: "lead", ProjectID: "p1", BoardID: "", Status: "running"},
+		}, nil)
+		agentReach := authorization.NewReachDomain("lead", []authorization.AgentNodeVo{{AgentID: "lead", ProjectID: "p1"}})
+
+		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{
+			ProjectID: "p1", Name: "release", Reach: agentReach, CallerAgentID: "lead",
+		})
+		assert.ErrorIs(t, err, authorization.ErrOutsideReach)
+		fixture.boards.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+
+		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool {
+			return b.ID == "brd-empty" && b.ClosedAt != nil
+		})).Return(nil).Once()
+		_, err = fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{
+			ProjectID: "p1", Name: "release", Reach: developerReach(),
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("Success: closing by BoardID ignores a newly opened Board with the same name", func(t *testing.T) {
+		fixture := newFixture(t)
+		closedAt := time.Now()
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-old"}).Return([]Board{
+			{ID: "brd-old", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
+		}, nil).Once()
+
+		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{
+			ProjectID: "p1", BoardID: "brd-old", Reach: developerReach(),
+		})
+		assert.ErrorIs(t, err, ErrBoardNotFound)
+		fixture.boards.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+
+		openBoard := Board{ID: "brd-new", ProjectID: "p1", Name: "search", NameKey: "search"}
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-new"}).Return([]Board{openBoard}, nil).Once()
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil).Once()
+		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool {
+			return b.ID == "brd-new" && b.ClosedAt != nil
+		})).Return(nil).Once()
+
+		_, err = fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{
+			ProjectID: "p1", BoardID: "brd-new", Reach: developerReach(),
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("Success: stops run in parallel and complete even when caller context is canceled", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.stopGracePeriod = 80 * time.Millisecond
+		fixture.expectCreate()
+
+		board := &Board{ID: "brd-p", ProjectID: "p1", Name: "parallel", NameKey: "parallel"}
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "parallel").Return(board, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-p"}).Return([]Board{*board}, nil).Maybe()
+
+		// Two stubborn processes that ignore SIGTERM and only exit on SIGKILL (each waits stopGracePeriod).
+		p1 := newScriptedProcess(137)
+		p1.On("Signal", ProcessSignalTerminate).Return(nil)
+		p1.endsOn(ProcessSignalKill)
+		p2 := newScriptedProcess(137)
+		p2.On("Signal", ProcessSignalTerminate).Return(nil)
+		p2.endsOn(ProcessSignalKill)
+		fixture.proxy.On("Start", mock.Anything).Return(p1, nil).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(p2, nil).Once()
+
+		a1, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "s1", Board: "parallel"})
+		require.NoError(t, err)
+		a2, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "s2", Board: "parallel"})
+		require.NoError(t, err)
+
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+			{ID: a1.ID, ProjectID: "p1", BoardID: "brd-p", Status: "running"},
+			{ID: a2.ID, ProjectID: "p1", BoardID: "brd-p", Status: "running"},
+		}, nil)
+		fixture.repository.On("FindByID", mock.Anything, a1.ID).Return(&Agent{ID: a1.ID, ProjectID: "p1", BoardID: "brd-p", Status: "exited"}, nil)
+		fixture.repository.On("FindByID", mock.Anything, a2.ID).Return(&Agent{ID: a2.ID, ProjectID: "p1", BoardID: "brd-p", Status: "exited"}, nil)
+
+		// Cancel the caller context right after Update persists the close: stops must still run to completion via WithoutCancel.
+		ctx, cancel := context.WithCancel(context.Background())
+		fixture.boards.On("Update", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
+			cancel()
+		}).Return(nil).Once()
+
+		startedAt := time.Now()
+		result, err := fixture.useCase.CloseBoard(ctx, CloseBoardDto{
+			ProjectID: "p1", Name: "parallel", Reach: developerReach(),
+		})
+		elapsed := time.Since(startedAt)
+
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{a1.ID, a2.ID}, result.StoppedAgentIDs)
+		p1.AssertCalled(t, "Signal", ProcessSignalKill)
+		p2.AssertCalled(t, "Signal", ProcessSignalKill)
+		// Parallel stops take ~1*80ms, well below 2*80ms sequential + overhead.
+		assert.Less(t, elapsed, 150*time.Millisecond, "stubborn agents should stop in parallel")
 	})
 }

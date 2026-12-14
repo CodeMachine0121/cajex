@@ -26,6 +26,7 @@ var (
 	ErrBoardNameTaken          = domainerror.New(domainerror.AlreadyExists, "board name already taken")
 	ErrBoardNotFound           = domainerror.New(domainerror.NotFound, "board not found")
 	ErrMainBoardNotClosable    = domainerror.New(domainerror.FailedPrecondition, "the Main board cannot be closed")
+	ErrBoardClosed             = domainerror.New(domainerror.FailedPrecondition, "board is closed")
 )
 
 // BoardNameVo is a validated, normalised Board name.

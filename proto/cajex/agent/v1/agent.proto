@@ -239,7 +239,10 @@ message OpenBoardResponse {
 message CloseBoardRequest {
   // The project, by identifier or name; optional for an agent caller (defaults to its own Project).
   string project_id = 1;
+  // Board name (matched case-insensitively); ignored when board_id is set.
   string name = 2;
+  // Optional: close this exact open Board by identifier instead of by name.
+  string board_id = 3;
 }
 
 message CloseBoardResponse {

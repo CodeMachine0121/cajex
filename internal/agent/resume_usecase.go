@@ -128,7 +128,7 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 	}
 	u.mutex.Unlock()
 
-	started, err := u.launch(ctx, domain, false)
+	started, err := u.launch(ctx, domain, false, boardPlanVo{boardID: domain.BoardID()})
 	if err != nil {
 		u.mutex.Lock()
 		u.queue.Release(projectID)

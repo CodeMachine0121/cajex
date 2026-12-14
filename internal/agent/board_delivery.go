@@ -105,6 +105,7 @@ func (h *Handler) CloseBoard(ctx context.Context, request *connect.Request[agent
 	result, err := h.useCase.CloseBoard(ctx, CloseBoardDto{
 		ProjectID:     projectID,
 		Name:          request.Msg.GetName(),
+		BoardID:       request.Msg.GetBoardId(),
 		Reach:         reach,
 		CallerAgentID: caller.AgentID,
 	})

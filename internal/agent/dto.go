@@ -127,10 +127,11 @@ type OpenBoardDto struct {
 	Name      string
 }
 
-// CloseBoardDto asks to close a Board in a Project.
+// CloseBoardDto asks to close a Board in a Project, by BoardID when set else by Name.
 type CloseBoardDto struct {
 	ProjectID     string
 	Name          string
+	BoardID       string
 	Reach         authorization.ReachDomain
 	CallerAgentID string
 }
