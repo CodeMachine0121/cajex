@@ -39,6 +39,8 @@ type Agent struct {
 	// ProgramSessionID is the Agent Program's conversation identifier fixed at the first launch; empty for programs
 	// that are not Resumable or for records created before session resume.
 	ProgramSessionID string
+	// BoardID is the Board the agent is on; empty means the Main Board.
+	BoardID string `gorm:"index"`
 }
 
 // ToDomain turns the record into the agent's business model. An agent recorded before Agent Programs were known is
@@ -76,6 +78,7 @@ func (a *Agent) ToDomain() *AgentDomain {
 		spawnDepth:         a.SpawnDepth,
 		role:               a.Role,
 		model:              a.Model,
+		boardID:            a.BoardID,
 	}
 }
 

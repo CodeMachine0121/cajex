@@ -29,6 +29,9 @@ func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, 
 	for index := range records {
 		dtos = append(dtos, u.withQueuePosition(records[index].ToDomain().ToDto()))
 	}
+	if err := u.attachBoardNames(ctx, dtos); err != nil {
+		return nil, err
+	}
 	return dtos, nil
 }
 
@@ -55,7 +58,11 @@ func (u *AgentUseCase) Get(ctx context.Context, id string) (AgentDto, error) {
 	if err != nil {
 		return AgentDto{}, err
 	}
-	return u.withQueuePosition(record.ToDomain().ToDto()), nil
+	dtos := []AgentDto{u.withQueuePosition(record.ToDomain().ToDto())}
+	if err := u.attachBoardNames(ctx, dtos); err != nil {
+		return AgentDto{}, err
+	}
+	return dtos[0], nil
 }
 
 // Watch returns the recent output and a watcher for what comes next. Watching one of the most recently ended agents

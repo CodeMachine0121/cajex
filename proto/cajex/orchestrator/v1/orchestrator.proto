@@ -41,6 +41,8 @@ message TeamAgent {
   string permission_level = 16;
   // False for a Degraded Agent: it sees messages only when it reads its Inbox.
   bool turn_reminder = 17;
+  // The name of the Board the agent is on ("Main" for the Main Board).
+  string board = 18;
 }
 
 message SpawnAgentRequest {
@@ -73,6 +75,8 @@ message SpawnAgentRequest {
   // the caller's own. Empty is the program's highest offered level that is above none of auto, the Highest Permission
   // Level and the caller's own (when the program offers none that low, its lowest, which is then refused as too high).
   string permission_level = 11;
+  // Optional: name of the Board the new agent joins, opened when it does not exist; empty joins the caller's own Board.
+  string board = 12;
 }
 
 message SpawnAgentResponse {

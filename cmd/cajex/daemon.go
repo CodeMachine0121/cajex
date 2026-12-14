@@ -169,6 +169,9 @@ var remoteAllowedProcedures = []string{
 	agentv1connect.AgentServiceStreamOutputProcedure,
 	agentv1connect.AgentServiceFreezeProjectsProcedure,
 	agentv1connect.AgentServiceThawProjectsProcedure,
+	agentv1connect.AgentServiceListBoardsProcedure,
+	agentv1connect.AgentServiceOpenBoardProcedure,
+	agentv1connect.AgentServiceCloseBoardProcedure,
 	worktreev1connect.WorktreeServiceListWorktreesProcedure,
 	worktreev1connect.WorktreeServiceDiffWorktreeProcedure,
 	worktreev1connect.WorktreeServiceMergeWorktreeProcedure,
@@ -187,6 +190,7 @@ var subtreeProcedures = []string{
 	agentv1connect.AgentServiceGetAgentProcedure, agentv1connect.AgentServiceListAgentsProcedure,
 	agentv1connect.AgentServiceStopAgentProcedure, agentv1connect.AgentServiceSendInputProcedure,
 	agentv1connect.AgentServiceResizeAgentProcedure, agentv1connect.AgentServiceStreamOutputProcedure,
+	agentv1connect.AgentServiceListBoardsProcedure, agentv1connect.AgentServiceCloseBoardProcedure,
 	worktreev1connect.WorktreeServiceMergeWorktreeProcedure, worktreev1connect.WorktreeServiceRemoveWorktreeProcedure,
 	worktreev1connect.WorktreeServiceDiffWorktreeProcedure,
 	changev1connect.ChangeServiceListChangesProcedure, changev1connect.ChangeServiceGetFileChangeProcedure,
@@ -238,8 +242,12 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
+	boardRepository, err := sqlite.NewBoardRepository(store)
+	if err != nil {
+		return servedFeatures{}, err
+	}
 	agentUseCase, err := agent.Register(mux, agent.Deps{
-		AgentRepository: agentRepository, ProcessProxy: pty.NewProcessProxy(),
+		AgentRepository: agentRepository, BoardRepository: boardRepository, ProcessProxy: pty.NewProcessProxy(),
 		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer, ProgramChooser: programUseCase,
 		FolderProxy: filesystem.NewFolderProxy(), ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
 	})

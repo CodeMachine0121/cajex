@@ -281,7 +281,11 @@ type Agent struct {
 	// The model the spawning agent chose; empty when none was chosen.
 	Model string `protobuf:"bytes,20,opt,name=model,proto3" json:"model,omitempty"`
 	// True when the Developer may resume this agent into its previous conversation.
-	Resumable     bool `protobuf:"varint,21,opt,name=resumable,proto3" json:"resumable,omitempty"`
+	Resumable bool `protobuf:"varint,21,opt,name=resumable,proto3" json:"resumable,omitempty"`
+	// The Board the agent is on; empty for the Main Board.
+	BoardId string `protobuf:"bytes,22,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
+	// The name of the Board the agent is on ("Main" for the Main Board).
+	BoardName     string `protobuf:"bytes,23,opt,name=board_name,json=boardName,proto3" json:"board_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -463,6 +467,20 @@ func (x *Agent) GetResumable() bool {
 	return false
 }
 
+func (x *Agent) GetBoardId() string {
+	if x != nil {
+		return x.BoardId
+	}
+	return ""
+}
+
+func (x *Agent) GetBoardName() string {
+	if x != nil {
+		return x.BoardName
+	}
+	return ""
+}
+
 type StartAgentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project, by identifier or name; it must be registered and open.
@@ -480,8 +498,10 @@ type StartAgentRequest struct {
 	// ask_every_time, approve_edits, auto or approve_everything, one the program offers; empty is the program's highest
 	// offered level that is not above auto (its lowest when it offers none that low). A Root Agent's level is not capped.
 	PermissionLevel string `protobuf:"bytes,8,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Optional: name of the Board the agent joins, opened when it does not exist; blank puts a Root Agent on Main.
+	Board         string `protobuf:"bytes,9,opt,name=board,proto3" json:"board,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartAgentRequest) Reset() {
@@ -566,6 +586,13 @@ func (x *StartAgentRequest) GetSize() *TerminalSize {
 func (x *StartAgentRequest) GetPermissionLevel() string {
 	if x != nil {
 		return x.PermissionLevel
+	}
+	return ""
+}
+
+func (x *StartAgentRequest) GetBoard() string {
+	if x != nil {
+		return x.Board
 	}
 	return ""
 }
@@ -1512,6 +1539,378 @@ func (x *ThawProjectsResponse) GetAgentCount() uint32 {
 	return 0
 }
 
+// Board is a named group of agents inside one Project. The Main Board has an empty board_id and is never closed.
+type Board struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty for the Main Board.
+	BoardId            string `protobuf:"bytes,1,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
+	ProjectId          string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name               string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	CreatedAtUnixMilli int64  `protobuf:"varint,4,opt,name=created_at_unix_milli,json=createdAtUnixMilli,proto3" json:"created_at_unix_milli,omitempty"`
+	// Zero while the Board is open.
+	ClosedAtUnixMilli int64 `protobuf:"varint,5,opt,name=closed_at_unix_milli,json=closedAtUnixMilli,proto3" json:"closed_at_unix_milli,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *Board) Reset() {
+	*x = Board{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Board) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Board) ProtoMessage() {}
+
+func (x *Board) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Board.ProtoReflect.Descriptor instead.
+func (*Board) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *Board) GetBoardId() string {
+	if x != nil {
+		return x.BoardId
+	}
+	return ""
+}
+
+func (x *Board) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *Board) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Board) GetCreatedAtUnixMilli() int64 {
+	if x != nil {
+		return x.CreatedAtUnixMilli
+	}
+	return 0
+}
+
+func (x *Board) GetClosedAtUnixMilli() int64 {
+	if x != nil {
+		return x.ClosedAtUnixMilli
+	}
+	return 0
+}
+
+type ListBoardsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project, by identifier or name; optional for an agent caller (defaults to its own Project).
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// When true, closed Boards are also returned.
+	IncludeClosed bool `protobuf:"varint,2,opt,name=include_closed,json=includeClosed,proto3" json:"include_closed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListBoardsRequest) Reset() {
+	*x = ListBoardsRequest{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListBoardsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListBoardsRequest) ProtoMessage() {}
+
+func (x *ListBoardsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListBoardsRequest.ProtoReflect.Descriptor instead.
+func (*ListBoardsRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ListBoardsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ListBoardsRequest) GetIncludeClosed() bool {
+	if x != nil {
+		return x.IncludeClosed
+	}
+	return false
+}
+
+type ListBoardsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Main first, then Boards in the order they were opened.
+	Boards        []*Board `protobuf:"bytes,1,rep,name=boards,proto3" json:"boards,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListBoardsResponse) Reset() {
+	*x = ListBoardsResponse{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListBoardsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListBoardsResponse) ProtoMessage() {}
+
+func (x *ListBoardsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListBoardsResponse.ProtoReflect.Descriptor instead.
+func (*ListBoardsResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ListBoardsResponse) GetBoards() []*Board {
+	if x != nil {
+		return x.Boards
+	}
+	return nil
+}
+
+type OpenBoardRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project, by identifier or name.
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenBoardRequest) Reset() {
+	*x = OpenBoardRequest{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenBoardRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenBoardRequest) ProtoMessage() {}
+
+func (x *OpenBoardRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenBoardRequest.ProtoReflect.Descriptor instead.
+func (*OpenBoardRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *OpenBoardRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *OpenBoardRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type OpenBoardResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Board         *Board                 `protobuf:"bytes,1,opt,name=board,proto3" json:"board,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenBoardResponse) Reset() {
+	*x = OpenBoardResponse{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenBoardResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenBoardResponse) ProtoMessage() {}
+
+func (x *OpenBoardResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenBoardResponse.ProtoReflect.Descriptor instead.
+func (*OpenBoardResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *OpenBoardResponse) GetBoard() *Board {
+	if x != nil {
+		return x.Board
+	}
+	return nil
+}
+
+type CloseBoardRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project, by identifier or name; optional for an agent caller (defaults to its own Project).
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CloseBoardRequest) Reset() {
+	*x = CloseBoardRequest{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CloseBoardRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CloseBoardRequest) ProtoMessage() {}
+
+func (x *CloseBoardRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CloseBoardRequest.ProtoReflect.Descriptor instead.
+func (*CloseBoardRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *CloseBoardRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *CloseBoardRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type CloseBoardResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	StoppedAgentIds []string               `protobuf:"bytes,1,rep,name=stopped_agent_ids,json=stoppedAgentIds,proto3" json:"stopped_agent_ids,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CloseBoardResponse) Reset() {
+	*x = CloseBoardResponse{}
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CloseBoardResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CloseBoardResponse) ProtoMessage() {}
+
+func (x *CloseBoardResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_agent_v1_agent_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CloseBoardResponse.ProtoReflect.Descriptor instead.
+func (*CloseBoardResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_agent_v1_agent_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *CloseBoardResponse) GetStoppedAgentIds() []string {
+	if x != nil {
+		return x.StoppedAgentIds
+	}
+	return nil
+}
+
 var File_cajex_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_cajex_agent_v1_agent_proto_rawDesc = "" +
@@ -1519,7 +1918,7 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x1acajex/agent/v1/agent.proto\x12\x0ecajex.agent.v1\"<\n" +
 	"\fTerminalSize\x12\x18\n" +
 	"\acolumns\x18\x01 \x01(\rR\acolumns\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"\x89\x06\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xc3\x06\n" +
 	"\x05Agent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -1545,9 +1944,12 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\rturn_reminder\x18\x12 \x01(\bR\fturnReminder\x12/\n" +
 	"\x13unsupported_program\x18\x13 \x01(\bR\x12unsupportedProgram\x12\x14\n" +
 	"\x05model\x18\x14 \x01(\tR\x05model\x12\x1c\n" +
-	"\tresumable\x18\x15 \x01(\bR\tresumableB\f\n" +
+	"\tresumable\x18\x15 \x01(\bR\tresumable\x12\x19\n" +
+	"\bboard_id\x18\x16 \x01(\tR\aboardId\x12\x1d\n" +
 	"\n" +
-	"_exit_code\"\xf4\x02\n" +
+	"board_name\x18\x17 \x01(\tR\tboardNameB\f\n" +
+	"\n" +
+	"_exit_code\"\x8a\x03\n" +
 	"\x11StartAgentRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -1557,7 +1959,8 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x04args\x18\x05 \x03(\tR\x04args\x12<\n" +
 	"\x03env\x18\x06 \x03(\v2*.cajex.agent.v1.StartAgentRequest.EnvEntryR\x03env\x120\n" +
 	"\x04size\x18\a \x01(\v2\x1c.cajex.agent.v1.TerminalSizeR\x04size\x12)\n" +
-	"\x10permission_level\x18\b \x01(\tR\x0fpermissionLevel\x1a6\n" +
+	"\x10permission_level\x18\b \x01(\tR\x0fpermissionLevel\x12\x14\n" +
+	"\x05board\x18\t \x01(\tR\x05board\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"A\n" +
@@ -1612,7 +2015,32 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\vproject_ids\x18\x01 \x03(\tR\n" +
 	"projectIds\x12\x1f\n" +
 	"\vagent_count\x18\x02 \x01(\rR\n" +
-	"agentCount*\xab\x01\n" +
+	"agentCount\"\xb9\x01\n" +
+	"\x05Board\x12\x19\n" +
+	"\bboard_id\x18\x01 \x01(\tR\aboardId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x121\n" +
+	"\x15created_at_unix_milli\x18\x04 \x01(\x03R\x12createdAtUnixMilli\x12/\n" +
+	"\x14closed_at_unix_milli\x18\x05 \x01(\x03R\x11closedAtUnixMilli\"Y\n" +
+	"\x11ListBoardsRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12%\n" +
+	"\x0einclude_closed\x18\x02 \x01(\bR\rincludeClosed\"C\n" +
+	"\x12ListBoardsResponse\x12-\n" +
+	"\x06boards\x18\x01 \x03(\v2\x15.cajex.agent.v1.BoardR\x06boards\"E\n" +
+	"\x10OpenBoardRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"@\n" +
+	"\x11OpenBoardResponse\x12+\n" +
+	"\x05board\x18\x01 \x01(\v2\x15.cajex.agent.v1.BoardR\x05board\"F\n" +
+	"\x11CloseBoardRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"@\n" +
+	"\x12CloseBoardResponse\x12*\n" +
+	"\x11stopped_agent_ids\x18\x01 \x03(\tR\x0fstoppedAgentIds*\xab\x01\n" +
 	"\vAgentStatus\x12\x1c\n" +
 	"\x18AGENT_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15AGENT_STATUS_STARTING\x10\x01\x12\x18\n" +
@@ -1633,7 +2061,7 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x16RESUME_OUTCOME_RESUMED\x10\x01\x12\x19\n" +
 	"\x15RESUME_OUTCOME_QUEUED\x10\x02\x12 \n" +
 	"\x1cRESUME_OUTCOME_NOT_RESUMABLE\x10\x03\x12\x19\n" +
-	"\x15RESUME_OUTCOME_FAILED\x10\x042\xfa\x06\n" +
+	"\x15RESUME_OUTCOME_FAILED\x10\x042\xf6\b\n" +
 	"\fAgentService\x12S\n" +
 	"\n" +
 	"StartAgent\x12!.cajex.agent.v1.StartAgentRequest\x1a\".cajex.agent.v1.StartAgentResponse\x12S\n" +
@@ -1646,7 +2074,12 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\vResizeAgent\x12\".cajex.agent.v1.ResizeAgentRequest\x1a#.cajex.agent.v1.ResizeAgentResponse\x12[\n" +
 	"\fStreamOutput\x12#.cajex.agent.v1.StreamOutputRequest\x1a$.cajex.agent.v1.StreamOutputResponse0\x01\x12_\n" +
 	"\x0eFreezeProjects\x12%.cajex.agent.v1.FreezeProjectsRequest\x1a&.cajex.agent.v1.FreezeProjectsResponse\x12Y\n" +
-	"\fThawProjects\x12#.cajex.agent.v1.ThawProjectsRequest\x1a$.cajex.agent.v1.ThawProjectsResponseB\xb7\x01\n" +
+	"\fThawProjects\x12#.cajex.agent.v1.ThawProjectsRequest\x1a$.cajex.agent.v1.ThawProjectsResponse\x12S\n" +
+	"\n" +
+	"ListBoards\x12!.cajex.agent.v1.ListBoardsRequest\x1a\".cajex.agent.v1.ListBoardsResponse\x12P\n" +
+	"\tOpenBoard\x12 .cajex.agent.v1.OpenBoardRequest\x1a!.cajex.agent.v1.OpenBoardResponse\x12S\n" +
+	"\n" +
+	"CloseBoard\x12!.cajex.agent.v1.CloseBoardRequest\x1a\".cajex.agent.v1.CloseBoardResponseB\xb7\x01\n" +
 	"\x12com.cajex.agent.v1B\n" +
 	"AgentProtoP\x01Z;github.com/CodeMachine0121/cajex/gen/cajex/agent/v1;agentv1\xa2\x02\x03CAX\xaa\x02\x0eCajex.Agent.V1\xca\x02\x0eCajex\\Agent\\V1\xe2\x02\x1aCajex\\Agent\\V1\\GPBMetadata\xea\x02\x10Cajex::Agent::V1b\x06proto3"
 
@@ -1663,7 +2096,7 @@ func file_cajex_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_cajex_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_cajex_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_cajex_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_cajex_agent_v1_agent_proto_goTypes = []any{
 	(AgentStatus)(0),               // 0: cajex.agent.v1.AgentStatus
 	(ExitReason)(0),                // 1: cajex.agent.v1.ExitReason
@@ -1691,12 +2124,19 @@ var file_cajex_agent_v1_agent_proto_goTypes = []any{
 	(*FreezeProjectsResponse)(nil), // 23: cajex.agent.v1.FreezeProjectsResponse
 	(*ThawProjectsRequest)(nil),    // 24: cajex.agent.v1.ThawProjectsRequest
 	(*ThawProjectsResponse)(nil),   // 25: cajex.agent.v1.ThawProjectsResponse
-	nil,                            // 26: cajex.agent.v1.StartAgentRequest.EnvEntry
+	(*Board)(nil),                  // 26: cajex.agent.v1.Board
+	(*ListBoardsRequest)(nil),      // 27: cajex.agent.v1.ListBoardsRequest
+	(*ListBoardsResponse)(nil),     // 28: cajex.agent.v1.ListBoardsResponse
+	(*OpenBoardRequest)(nil),       // 29: cajex.agent.v1.OpenBoardRequest
+	(*OpenBoardResponse)(nil),      // 30: cajex.agent.v1.OpenBoardResponse
+	(*CloseBoardRequest)(nil),      // 31: cajex.agent.v1.CloseBoardRequest
+	(*CloseBoardResponse)(nil),     // 32: cajex.agent.v1.CloseBoardResponse
+	nil,                            // 33: cajex.agent.v1.StartAgentRequest.EnvEntry
 }
 var file_cajex_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: cajex.agent.v1.Agent.status:type_name -> cajex.agent.v1.AgentStatus
 	1,  // 1: cajex.agent.v1.Agent.exit_reason:type_name -> cajex.agent.v1.ExitReason
-	26, // 2: cajex.agent.v1.StartAgentRequest.env:type_name -> cajex.agent.v1.StartAgentRequest.EnvEntry
+	33, // 2: cajex.agent.v1.StartAgentRequest.env:type_name -> cajex.agent.v1.StartAgentRequest.EnvEntry
 	3,  // 3: cajex.agent.v1.StartAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
 	4,  // 4: cajex.agent.v1.StartAgentResponse.agent:type_name -> cajex.agent.v1.Agent
 	4,  // 5: cajex.agent.v1.ListAgentsResponse.agents:type_name -> cajex.agent.v1.Agent
@@ -1706,31 +2146,39 @@ var file_cajex_agent_v1_agent_proto_depIdxs = []int32{
 	2,  // 9: cajex.agent.v1.ResumedAgent.outcome:type_name -> cajex.agent.v1.ResumeOutcome
 	14, // 10: cajex.agent.v1.ResumeProjectResponse.agents:type_name -> cajex.agent.v1.ResumedAgent
 	3,  // 11: cajex.agent.v1.ResizeAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
-	5,  // 12: cajex.agent.v1.AgentService.StartAgent:input_type -> cajex.agent.v1.StartAgentRequest
-	7,  // 13: cajex.agent.v1.AgentService.ListAgents:input_type -> cajex.agent.v1.ListAgentsRequest
-	9,  // 14: cajex.agent.v1.AgentService.GetAgent:input_type -> cajex.agent.v1.GetAgentRequest
-	11, // 15: cajex.agent.v1.AgentService.StopAgent:input_type -> cajex.agent.v1.StopAgentRequest
-	13, // 16: cajex.agent.v1.AgentService.ResumeProject:input_type -> cajex.agent.v1.ResumeProjectRequest
-	16, // 17: cajex.agent.v1.AgentService.SendInput:input_type -> cajex.agent.v1.SendInputRequest
-	18, // 18: cajex.agent.v1.AgentService.ResizeAgent:input_type -> cajex.agent.v1.ResizeAgentRequest
-	20, // 19: cajex.agent.v1.AgentService.StreamOutput:input_type -> cajex.agent.v1.StreamOutputRequest
-	22, // 20: cajex.agent.v1.AgentService.FreezeProjects:input_type -> cajex.agent.v1.FreezeProjectsRequest
-	24, // 21: cajex.agent.v1.AgentService.ThawProjects:input_type -> cajex.agent.v1.ThawProjectsRequest
-	6,  // 22: cajex.agent.v1.AgentService.StartAgent:output_type -> cajex.agent.v1.StartAgentResponse
-	8,  // 23: cajex.agent.v1.AgentService.ListAgents:output_type -> cajex.agent.v1.ListAgentsResponse
-	10, // 24: cajex.agent.v1.AgentService.GetAgent:output_type -> cajex.agent.v1.GetAgentResponse
-	12, // 25: cajex.agent.v1.AgentService.StopAgent:output_type -> cajex.agent.v1.StopAgentResponse
-	15, // 26: cajex.agent.v1.AgentService.ResumeProject:output_type -> cajex.agent.v1.ResumeProjectResponse
-	17, // 27: cajex.agent.v1.AgentService.SendInput:output_type -> cajex.agent.v1.SendInputResponse
-	19, // 28: cajex.agent.v1.AgentService.ResizeAgent:output_type -> cajex.agent.v1.ResizeAgentResponse
-	21, // 29: cajex.agent.v1.AgentService.StreamOutput:output_type -> cajex.agent.v1.StreamOutputResponse
-	23, // 30: cajex.agent.v1.AgentService.FreezeProjects:output_type -> cajex.agent.v1.FreezeProjectsResponse
-	25, // 31: cajex.agent.v1.AgentService.ThawProjects:output_type -> cajex.agent.v1.ThawProjectsResponse
-	22, // [22:32] is the sub-list for method output_type
-	12, // [12:22] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	26, // 12: cajex.agent.v1.ListBoardsResponse.boards:type_name -> cajex.agent.v1.Board
+	26, // 13: cajex.agent.v1.OpenBoardResponse.board:type_name -> cajex.agent.v1.Board
+	5,  // 14: cajex.agent.v1.AgentService.StartAgent:input_type -> cajex.agent.v1.StartAgentRequest
+	7,  // 15: cajex.agent.v1.AgentService.ListAgents:input_type -> cajex.agent.v1.ListAgentsRequest
+	9,  // 16: cajex.agent.v1.AgentService.GetAgent:input_type -> cajex.agent.v1.GetAgentRequest
+	11, // 17: cajex.agent.v1.AgentService.StopAgent:input_type -> cajex.agent.v1.StopAgentRequest
+	13, // 18: cajex.agent.v1.AgentService.ResumeProject:input_type -> cajex.agent.v1.ResumeProjectRequest
+	16, // 19: cajex.agent.v1.AgentService.SendInput:input_type -> cajex.agent.v1.SendInputRequest
+	18, // 20: cajex.agent.v1.AgentService.ResizeAgent:input_type -> cajex.agent.v1.ResizeAgentRequest
+	20, // 21: cajex.agent.v1.AgentService.StreamOutput:input_type -> cajex.agent.v1.StreamOutputRequest
+	22, // 22: cajex.agent.v1.AgentService.FreezeProjects:input_type -> cajex.agent.v1.FreezeProjectsRequest
+	24, // 23: cajex.agent.v1.AgentService.ThawProjects:input_type -> cajex.agent.v1.ThawProjectsRequest
+	27, // 24: cajex.agent.v1.AgentService.ListBoards:input_type -> cajex.agent.v1.ListBoardsRequest
+	29, // 25: cajex.agent.v1.AgentService.OpenBoard:input_type -> cajex.agent.v1.OpenBoardRequest
+	31, // 26: cajex.agent.v1.AgentService.CloseBoard:input_type -> cajex.agent.v1.CloseBoardRequest
+	6,  // 27: cajex.agent.v1.AgentService.StartAgent:output_type -> cajex.agent.v1.StartAgentResponse
+	8,  // 28: cajex.agent.v1.AgentService.ListAgents:output_type -> cajex.agent.v1.ListAgentsResponse
+	10, // 29: cajex.agent.v1.AgentService.GetAgent:output_type -> cajex.agent.v1.GetAgentResponse
+	12, // 30: cajex.agent.v1.AgentService.StopAgent:output_type -> cajex.agent.v1.StopAgentResponse
+	15, // 31: cajex.agent.v1.AgentService.ResumeProject:output_type -> cajex.agent.v1.ResumeProjectResponse
+	17, // 32: cajex.agent.v1.AgentService.SendInput:output_type -> cajex.agent.v1.SendInputResponse
+	19, // 33: cajex.agent.v1.AgentService.ResizeAgent:output_type -> cajex.agent.v1.ResizeAgentResponse
+	21, // 34: cajex.agent.v1.AgentService.StreamOutput:output_type -> cajex.agent.v1.StreamOutputResponse
+	23, // 35: cajex.agent.v1.AgentService.FreezeProjects:output_type -> cajex.agent.v1.FreezeProjectsResponse
+	25, // 36: cajex.agent.v1.AgentService.ThawProjects:output_type -> cajex.agent.v1.ThawProjectsResponse
+	28, // 37: cajex.agent.v1.AgentService.ListBoards:output_type -> cajex.agent.v1.ListBoardsResponse
+	30, // 38: cajex.agent.v1.AgentService.OpenBoard:output_type -> cajex.agent.v1.OpenBoardResponse
+	32, // 39: cajex.agent.v1.AgentService.CloseBoard:output_type -> cajex.agent.v1.CloseBoardResponse
+	27, // [27:40] is the sub-list for method output_type
+	14, // [14:27] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_cajex_agent_v1_agent_proto_init() }
@@ -1745,7 +2193,7 @@ func file_cajex_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cajex_agent_v1_agent_proto_rawDesc), len(file_cajex_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   24,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

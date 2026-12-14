@@ -26,6 +26,18 @@ type IFolderProxy interface {
 	Exists(folder string) bool
 }
 
+// IBoardRepository stores Board records.
+type IBoardRepository interface {
+	Create(ctx context.Context, record *Board) error
+	Update(ctx context.Context, record *Board) error
+	// FindOpenByKey returns the open Board of the project with the lower-case key, or ErrBoardNotFound.
+	FindOpenByKey(ctx context.Context, projectID, nameKey string) (*Board, error)
+	// ListByProject lists the project's persisted Boards oldest first; open only unless includeClosed is true.
+	ListByProject(ctx context.Context, projectID string, includeClosed bool) ([]Board, error)
+	// FindByIDs returns the persisted Boards (open or closed) with the given identifiers.
+	FindByIDs(ctx context.Context, ids []string) ([]Board, error)
+}
+
 // ProcessSignal is a request to end or interrupt a process group.
 type ProcessSignal int
 

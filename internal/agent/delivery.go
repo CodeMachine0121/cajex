@@ -16,6 +16,9 @@ import (
 const (
 	replayChunkBytes = 32 * 1024
 	stopGracePeriod  = 5 * time.Second
+	// closerStopDelay is how long CloseBoard waits before stopping a caller that is itself on the closed Board, so its
+	// call is answered first.
+	closerStopDelay = time.Second
 )
 
 var protoStatuses = map[AgentStatus]agentv1.AgentStatus{
@@ -44,6 +47,7 @@ var protoResumeOutcomes = map[ResumeOutcome]agentv1.ResumeOutcome{
 // Deps is everything Register needs from the composition root.
 type Deps struct {
 	AgentRepository IAgentRepository
+	BoardRepository IBoardRepository
 	ProcessProxy    IProcessProxy
 	ProjectReader   IProjectReader
 	LaunchPreparer  IAgentLaunchPreparer
@@ -85,6 +89,8 @@ func (dto AgentDto) ToProto() *agentv1.Agent {
 		UnsupportedProgram: dto.UnsupportedProgram,
 		Model:              dto.Model,
 		Resumable:          dto.Resumable,
+		BoardId:            dto.BoardID,
+		BoardName:          dto.BoardName,
 	}
 	if dto.ExitCode != nil {
 		code := int32(*dto.ExitCode)
@@ -130,6 +136,7 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 		Arguments:        message.GetArgs(),
 		Environment:      message.GetEnv(),
 		PermissionLevel:  message.GetPermissionLevel(),
+		Board:            message.GetBoard(),
 	}
 	if message.GetSize() != nil {
 		size, err := toTerminalSize(message.GetSize())
@@ -299,7 +306,7 @@ func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[age
 // Register recovers agents after a restart, mounts the agent service and returns the use case it builds
 // (its StopAll is the hook that stops every running agent).
 func Register(mux *http.ServeMux, deps Deps) (*AgentUseCase, error) {
-	useCase := NewAgentUseCase(deps.AgentRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, deps.ProgramChooser, deps.FolderProxy, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
+	useCase := NewAgentUseCase(deps.AgentRepository, deps.BoardRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, deps.ProgramChooser, deps.FolderProxy, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
 	if err := useCase.RecoverAfterRestart(context.Background()); err != nil {
 		return nil, err
 	}

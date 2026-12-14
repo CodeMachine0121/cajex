@@ -59,6 +59,43 @@ func (m *MockFolderProxy) Exists(folder string) bool {
 	return m.Called(folder).Bool(0)
 }
 
+// MockBoardRepository is a testify mock of IBoardRepository.
+type MockBoardRepository struct {
+	mock.Mock
+}
+
+func (m *MockBoardRepository) Create(ctx context.Context, record *Board) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockBoardRepository) Update(ctx context.Context, record *Board) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockBoardRepository) FindOpenByKey(ctx context.Context, projectID, nameKey string) (*Board, error) {
+	args := m.Called(ctx, projectID, nameKey)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*Board), args.Error(1)
+}
+
+func (m *MockBoardRepository) ListByProject(ctx context.Context, projectID string, includeClosed bool) ([]Board, error) {
+	args := m.Called(ctx, projectID, includeClosed)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]Board), args.Error(1)
+}
+
+func (m *MockBoardRepository) FindByIDs(ctx context.Context, ids []string) ([]Board, error) {
+	args := m.Called(ctx, ids)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]Board), args.Error(1)
+}
+
 // MockProcessProxy is a testify mock of IProcessProxy.
 type MockProcessProxy struct {
 	mock.Mock

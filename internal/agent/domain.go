@@ -144,6 +144,7 @@ type AgentDomain struct {
 	permissionLevel    agentprogram.PermissionLevel
 	task               string
 	programSessionID   string
+	boardID            string
 }
 
 // NewAgentDomain validates the request, takes the checked launch (program, options, model, level), fills in the
@@ -189,6 +190,16 @@ func NewAgentDomain(dto StartAgentDto, launch agentprogram.ProgramLaunchVo, now 
 // AssignProject records the project the agent belongs to once it has been resolved to its identifier.
 func (a *AgentDomain) AssignProject(projectID string) {
 	a.projectID = projectID
+}
+
+// AssignBoard records the Board the agent belongs to; empty means the Main Board.
+func (a *AgentDomain) AssignBoard(boardID string) {
+	a.boardID = boardID
+}
+
+// BoardID is the identifier of the Board the agent is on; empty for the Main Board.
+func (a *AgentDomain) BoardID() string {
+	return a.boardID
 }
 
 // LaunchRequest is what the launch preparer needs to know about this agent. An agent that already fixed a Program
@@ -470,11 +481,16 @@ func (a *AgentDomain) ToEntity() Agent {
 		PermissionLevel:  string(a.permissionLevel),
 		Task:             a.task,
 		ProgramSessionID: a.programSessionID,
+		BoardID:          a.boardID,
 	}
 }
 
 // ToDto turns the agent into the shape clients see.
 func (a *AgentDomain) ToDto() AgentDto {
+	boardName := ""
+	if a.boardID == "" {
+		boardName = MainBoardName
+	}
 	return AgentDto{
 		ID:                 a.id,
 		ProjectID:          a.projectID,
@@ -496,6 +512,8 @@ func (a *AgentDomain) ToDto() AgentDto {
 		TurnReminder:       !a.unsupportedProgram && a.program.Capabilities().TurnReminder,
 		UnsupportedProgram: a.unsupportedProgram,
 		Resumable:          a.IsResumable(),
+		BoardID:            a.boardID,
+		BoardName:          boardName,
 	}
 }
 

@@ -24,12 +24,13 @@ import (
 type deliveryFixture struct {
 	client     agentv1connect.AgentServiceClient
 	repository *MockAgentRepository
+	boards     *MockBoardRepository
 	proxy      *MockProcessProxy
 	chooser    *MockAgentProgramChooser
 	stopAll    func(context.Context)
 }
 
-func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
+func newDeliveryDeps(repository IAgentRepository, boards IBoardRepository, proxy IProcessProxy) Deps {
 	projects := new(MockProjectReader)
 	// Project p1 is named shop, p2 is named docs; ghost is no project.
 	for _, reference := range []string{"p1", "shop"} {
@@ -45,15 +46,15 @@ func newDeliveryDeps(repository IAgentRepository, proxy IProcessProxy) Deps {
 	preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 	folders := new(MockFolderProxy)
 	folders.On("Exists", mock.Anything).Return(true).Maybe()
-	return Deps{AgentRepository: repository, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer, ProgramChooser: newChooser(), FolderProxy: folders}
+	return Deps{AgentRepository: repository, BoardRepository: boards, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer, ProgramChooser: newChooser(), FolderProxy: folders}
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	t.Helper()
-	fixture := &deliveryFixture{repository: new(MockAgentRepository), proxy: new(MockProcessProxy)}
+	fixture := &deliveryFixture{repository: new(MockAgentRepository), boards: new(MockBoardRepository), proxy: new(MockProcessProxy)}
 	fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
 	mux := http.NewServeMux()
-	deps := newDeliveryDeps(fixture.repository, fixture.proxy)
+	deps := newDeliveryDeps(fixture.repository, fixture.boards, fixture.proxy)
 	fixture.chooser = deps.ProgramChooser.(*MockAgentProgramChooser)
 	useCase, err := Register(mux, deps)
 	require.NoError(t, err)
@@ -71,7 +72,7 @@ func TestRegister_RecoversInterruptedAgentsBeforeServing(t *testing.T) {
 		return record.ID == "a" && record.Status == "exited" && record.ExitReason == "interrupted_by_restart"
 	})).Return(nil)
 
-	useCase, err := Register(http.NewServeMux(), newDeliveryDeps(repository, new(MockProcessProxy)))
+	useCase, err := Register(http.NewServeMux(), newDeliveryDeps(repository, new(MockBoardRepository), new(MockProcessProxy)))
 
 	require.NoError(t, err)
 	assert.NotNil(t, useCase)
@@ -82,7 +83,7 @@ func TestRegister_FailsWhenRecordsCannotBeRecovered(t *testing.T) {
 	repository := new(MockAgentRepository)
 	repository.On("FindActive", mock.Anything).Return(nil, errStorage)
 
-	_, err := Register(http.NewServeMux(), newDeliveryDeps(repository, new(MockProcessProxy)))
+	_, err := Register(http.NewServeMux(), newDeliveryDeps(repository, new(MockBoardRepository), new(MockProcessProxy)))
 
 	assert.ErrorIs(t, err, errStorage)
 }
@@ -487,7 +488,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 		repository := new(MockAgentRepository)
 		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
 		mux := http.NewServeMux()
-		useCase, err := Register(mux, newDeliveryDeps(repository, new(MockProcessProxy)))
+		useCase, err := Register(mux, newDeliveryDeps(repository, new(MockBoardRepository), new(MockProcessProxy)))
 		require.NoError(t, err)
 		tree := new(authorization.MockAgentTreeReader)
 		projectAgents := []authorization.AgentNodeVo{}
@@ -614,7 +615,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 		repository := new(MockAgentRepository)
 		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
 		mux := http.NewServeMux()
-		_, err := Register(mux, newDeliveryDeps(repository, new(MockProcessProxy)))
+		_, err := Register(mux, newDeliveryDeps(repository, new(MockBoardRepository), new(MockProcessProxy)))
 		require.NoError(t, err)
 		server := httptest.NewServer(mux)
 		t.Cleanup(server.Close)

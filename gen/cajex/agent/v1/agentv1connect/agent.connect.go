@@ -58,6 +58,12 @@ const (
 	// AgentServiceThawProjectsProcedure is the fully-qualified name of the AgentService's ThawProjects
 	// RPC.
 	AgentServiceThawProjectsProcedure = "/cajex.agent.v1.AgentService/ThawProjects"
+	// AgentServiceListBoardsProcedure is the fully-qualified name of the AgentService's ListBoards RPC.
+	AgentServiceListBoardsProcedure = "/cajex.agent.v1.AgentService/ListBoards"
+	// AgentServiceOpenBoardProcedure is the fully-qualified name of the AgentService's OpenBoard RPC.
+	AgentServiceOpenBoardProcedure = "/cajex.agent.v1.AgentService/OpenBoard"
+	// AgentServiceCloseBoardProcedure is the fully-qualified name of the AgentService's CloseBoard RPC.
+	AgentServiceCloseBoardProcedure = "/cajex.agent.v1.AgentService/CloseBoard"
 )
 
 // AgentServiceClient is a client for the cajex.agent.v1.AgentService service.
@@ -72,6 +78,9 @@ type AgentServiceClient interface {
 	StreamOutput(context.Context, *connect.Request[v1.StreamOutputRequest]) (*connect.ServerStreamForClient[v1.StreamOutputResponse], error)
 	FreezeProjects(context.Context, *connect.Request[v1.FreezeProjectsRequest]) (*connect.Response[v1.FreezeProjectsResponse], error)
 	ThawProjects(context.Context, *connect.Request[v1.ThawProjectsRequest]) (*connect.Response[v1.ThawProjectsResponse], error)
+	ListBoards(context.Context, *connect.Request[v1.ListBoardsRequest]) (*connect.Response[v1.ListBoardsResponse], error)
+	OpenBoard(context.Context, *connect.Request[v1.OpenBoardRequest]) (*connect.Response[v1.OpenBoardResponse], error)
+	CloseBoard(context.Context, *connect.Request[v1.CloseBoardRequest]) (*connect.Response[v1.CloseBoardResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the cajex.agent.v1.AgentService service. By
@@ -145,6 +154,24 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("ThawProjects")),
 			connect.WithClientOptions(opts...),
 		),
+		listBoards: connect.NewClient[v1.ListBoardsRequest, v1.ListBoardsResponse](
+			httpClient,
+			baseURL+AgentServiceListBoardsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ListBoards")),
+			connect.WithClientOptions(opts...),
+		),
+		openBoard: connect.NewClient[v1.OpenBoardRequest, v1.OpenBoardResponse](
+			httpClient,
+			baseURL+AgentServiceOpenBoardProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("OpenBoard")),
+			connect.WithClientOptions(opts...),
+		),
+		closeBoard: connect.NewClient[v1.CloseBoardRequest, v1.CloseBoardResponse](
+			httpClient,
+			baseURL+AgentServiceCloseBoardProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("CloseBoard")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -160,6 +187,9 @@ type agentServiceClient struct {
 	streamOutput   *connect.Client[v1.StreamOutputRequest, v1.StreamOutputResponse]
 	freezeProjects *connect.Client[v1.FreezeProjectsRequest, v1.FreezeProjectsResponse]
 	thawProjects   *connect.Client[v1.ThawProjectsRequest, v1.ThawProjectsResponse]
+	listBoards     *connect.Client[v1.ListBoardsRequest, v1.ListBoardsResponse]
+	openBoard      *connect.Client[v1.OpenBoardRequest, v1.OpenBoardResponse]
+	closeBoard     *connect.Client[v1.CloseBoardRequest, v1.CloseBoardResponse]
 }
 
 // StartAgent calls cajex.agent.v1.AgentService.StartAgent.
@@ -212,6 +242,21 @@ func (c *agentServiceClient) ThawProjects(ctx context.Context, req *connect.Requ
 	return c.thawProjects.CallUnary(ctx, req)
 }
 
+// ListBoards calls cajex.agent.v1.AgentService.ListBoards.
+func (c *agentServiceClient) ListBoards(ctx context.Context, req *connect.Request[v1.ListBoardsRequest]) (*connect.Response[v1.ListBoardsResponse], error) {
+	return c.listBoards.CallUnary(ctx, req)
+}
+
+// OpenBoard calls cajex.agent.v1.AgentService.OpenBoard.
+func (c *agentServiceClient) OpenBoard(ctx context.Context, req *connect.Request[v1.OpenBoardRequest]) (*connect.Response[v1.OpenBoardResponse], error) {
+	return c.openBoard.CallUnary(ctx, req)
+}
+
+// CloseBoard calls cajex.agent.v1.AgentService.CloseBoard.
+func (c *agentServiceClient) CloseBoard(ctx context.Context, req *connect.Request[v1.CloseBoardRequest]) (*connect.Response[v1.CloseBoardResponse], error) {
+	return c.closeBoard.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the cajex.agent.v1.AgentService service.
 type AgentServiceHandler interface {
 	StartAgent(context.Context, *connect.Request[v1.StartAgentRequest]) (*connect.Response[v1.StartAgentResponse], error)
@@ -224,6 +269,9 @@ type AgentServiceHandler interface {
 	StreamOutput(context.Context, *connect.Request[v1.StreamOutputRequest], *connect.ServerStream[v1.StreamOutputResponse]) error
 	FreezeProjects(context.Context, *connect.Request[v1.FreezeProjectsRequest]) (*connect.Response[v1.FreezeProjectsResponse], error)
 	ThawProjects(context.Context, *connect.Request[v1.ThawProjectsRequest]) (*connect.Response[v1.ThawProjectsResponse], error)
+	ListBoards(context.Context, *connect.Request[v1.ListBoardsRequest]) (*connect.Response[v1.ListBoardsResponse], error)
+	OpenBoard(context.Context, *connect.Request[v1.OpenBoardRequest]) (*connect.Response[v1.OpenBoardResponse], error)
+	CloseBoard(context.Context, *connect.Request[v1.CloseBoardRequest]) (*connect.Response[v1.CloseBoardResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -293,6 +341,24 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("ThawProjects")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceListBoardsHandler := connect.NewUnaryHandler(
+		AgentServiceListBoardsProcedure,
+		svc.ListBoards,
+		connect.WithSchema(agentServiceMethods.ByName("ListBoards")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceOpenBoardHandler := connect.NewUnaryHandler(
+		AgentServiceOpenBoardProcedure,
+		svc.OpenBoard,
+		connect.WithSchema(agentServiceMethods.ByName("OpenBoard")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceCloseBoardHandler := connect.NewUnaryHandler(
+		AgentServiceCloseBoardProcedure,
+		svc.CloseBoard,
+		connect.WithSchema(agentServiceMethods.ByName("CloseBoard")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/cajex.agent.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceStartAgentProcedure:
@@ -315,6 +381,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceFreezeProjectsHandler.ServeHTTP(w, r)
 		case AgentServiceThawProjectsProcedure:
 			agentServiceThawProjectsHandler.ServeHTTP(w, r)
+		case AgentServiceListBoardsProcedure:
+			agentServiceListBoardsHandler.ServeHTTP(w, r)
+		case AgentServiceOpenBoardProcedure:
+			agentServiceOpenBoardHandler.ServeHTTP(w, r)
+		case AgentServiceCloseBoardProcedure:
+			agentServiceCloseBoardHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -362,4 +434,16 @@ func (UnimplementedAgentServiceHandler) FreezeProjects(context.Context, *connect
 
 func (UnimplementedAgentServiceHandler) ThawProjects(context.Context, *connect.Request[v1.ThawProjectsRequest]) (*connect.Response[v1.ThawProjectsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.ThawProjects is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ListBoards(context.Context, *connect.Request[v1.ListBoardsRequest]) (*connect.Response[v1.ListBoardsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.ListBoards is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) OpenBoard(context.Context, *connect.Request[v1.OpenBoardRequest]) (*connect.Response[v1.OpenBoardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.OpenBoard is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) CloseBoard(context.Context, *connect.Request[v1.CloseBoardRequest]) (*connect.Response[v1.CloseBoardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.agent.v1.AgentService.CloseBoard is not implemented"))
 }

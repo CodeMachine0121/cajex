@@ -32,6 +32,8 @@ type StartAgentDto struct {
 	Task string
 	// QueueWhenFull is set only by the orchestrator: a full project makes the agent wait instead of refusing it.
 	QueueWhenFull bool
+	// Board is the optional Board name the agent joins (opened when missing); blank joins the starter's Board or Main.
+	Board string
 }
 
 // FreezeDto names what to freeze or thaw: one project (id or name) or all of them, never both.
@@ -98,6 +100,44 @@ type AgentDto struct {
 	UnsupportedProgram bool
 	// Resumable is true when the Developer may resume this agent into its previous conversation.
 	Resumable bool
+	// BoardID is the Board the agent is on; empty for the Main Board.
+	BoardID string
+	// BoardName is the name of the Board the agent is on ("Main" for the Main Board).
+	BoardName string
+}
+
+// BoardDto is one Board as clients see it.
+type BoardDto struct {
+	ID        string
+	ProjectID string
+	Name      string
+	CreatedAt time.Time
+	ClosedAt  *time.Time
+}
+
+// ListBoardsDto asks for the Boards of one Project.
+type ListBoardsDto struct {
+	ProjectID     string
+	IncludeClosed bool
+}
+
+// OpenBoardDto asks to open a new Board in a Project.
+type OpenBoardDto struct {
+	ProjectID string
+	Name      string
+}
+
+// CloseBoardDto asks to close a Board in a Project.
+type CloseBoardDto struct {
+	ProjectID     string
+	Name          string
+	Reach         authorization.ReachDomain
+	CallerAgentID string
+}
+
+// CloseBoardResultDto reports which agents were stopped when closing a Board.
+type CloseBoardResultDto struct {
+	StoppedAgentIDs []string
 }
 
 // ProcessSpecDto is what the process proxy needs to start a program.

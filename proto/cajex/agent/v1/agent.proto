@@ -13,6 +13,9 @@ service AgentService {
   rpc StreamOutput(StreamOutputRequest) returns (stream StreamOutputResponse);
   rpc FreezeProjects(FreezeProjectsRequest) returns (FreezeProjectsResponse);
   rpc ThawProjects(ThawProjectsRequest) returns (ThawProjectsResponse);
+  rpc ListBoards(ListBoardsRequest) returns (ListBoardsResponse);
+  rpc OpenBoard(OpenBoardRequest) returns (OpenBoardResponse);
+  rpc CloseBoard(CloseBoardRequest) returns (CloseBoardResponse);
 }
 
 message TerminalSize {
@@ -57,6 +60,10 @@ message Agent {
   string model = 20;
   // True when the Developer may resume this agent into its previous conversation.
   bool resumable = 21;
+  // The Board the agent is on; empty for the Main Board.
+  string board_id = 22;
+  // The name of the Board the agent is on ("Main" for the Main Board).
+  string board_name = 23;
 }
 
 enum AgentStatus {
@@ -93,6 +100,8 @@ message StartAgentRequest {
   // ask_every_time, approve_edits, auto or approve_everything, one the program offers; empty is the program's highest
   // offered level that is not above auto (its lowest when it offers none that low). A Root Agent's level is not capped.
   string permission_level = 8;
+  // Optional: name of the Board the agent joins, opened when it does not exist; blank puts a Root Agent on Main.
+  string board = 9;
 }
 
 message StartAgentResponse {
@@ -192,4 +201,47 @@ message ThawProjectsRequest {
 message ThawProjectsResponse {
   repeated string project_ids = 1;
   uint32 agent_count = 2;
+}
+
+// Board is a named group of agents inside one Project. The Main Board has an empty board_id and is never closed.
+message Board {
+  // Empty for the Main Board.
+  string board_id = 1;
+  string project_id = 2;
+  string name = 3;
+  int64 created_at_unix_milli = 4;
+  // Zero while the Board is open.
+  int64 closed_at_unix_milli = 5;
+}
+
+message ListBoardsRequest {
+  // The project, by identifier or name; optional for an agent caller (defaults to its own Project).
+  string project_id = 1;
+  // When true, closed Boards are also returned.
+  bool include_closed = 2;
+}
+
+message ListBoardsResponse {
+  // Main first, then Boards in the order they were opened.
+  repeated Board boards = 1;
+}
+
+message OpenBoardRequest {
+  // The project, by identifier or name.
+  string project_id = 1;
+  string name = 2;
+}
+
+message OpenBoardResponse {
+  Board board = 1;
+}
+
+message CloseBoardRequest {
+  // The project, by identifier or name; optional for an agent caller (defaults to its own Project).
+  string project_id = 1;
+  string name = 2;
+}
+
+message CloseBoardResponse {
+  repeated string stopped_agent_ids = 1;
 }

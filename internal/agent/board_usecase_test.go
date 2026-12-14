@@ -1,0 +1,376 @@
+package agent
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/authorization"
+)
+
+func TestAgentUseCase_ListBoards(t *testing.T) {
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name          string
+		dto           ListBoardsDto
+		mockSetup     func(boards *MockBoardRepository)
+		expectedNames []string
+		expectedError error
+	}{
+		{
+			name: "Success: Main first, then open Boards in creation order",
+			dto:  ListBoardsDto{ProjectID: "p1"},
+			mockSetup: func(boards *MockBoardRepository) {
+				boards.On("ListByProject", mock.Anything, "p1", false).Return([]Board{
+					{ID: "brd-1", ProjectID: "p1", Name: "search", NameKey: "search", CreatedAt: now},
+					{ID: "brd-2", ProjectID: "p1", Name: "billing", NameKey: "billing", CreatedAt: now.Add(time.Second)},
+				}, nil)
+			},
+			expectedNames: []string{"Main", "search", "billing"},
+		},
+		{
+			name:          "Fail: project is required",
+			dto:           ListBoardsDto{},
+			mockSetup:     func(*MockBoardRepository) {},
+			expectedError: ErrProjectRequired,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			tt.mockSetup(fixture.boards)
+
+			listed, err := fixture.useCase.ListBoards(context.Background(), tt.dto)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			names := make([]string, 0, len(listed))
+			for _, board := range listed {
+				names = append(names, board.Name)
+			}
+			assert.Equal(t, tt.expectedNames, names)
+			assert.Empty(t, listed[0].ID)
+			fixture.boards.AssertExpectations(t)
+		})
+	}
+}
+
+func TestAgentUseCase_OpenBoard(t *testing.T) {
+	tests := []struct {
+		name          string
+		dto           OpenBoardDto
+		mockSetup     func(boards *MockBoardRepository)
+		expectedError error
+	}{
+		{
+			name: "Success: opens a new Board",
+			dto:  OpenBoardDto{ProjectID: "p1", Name: "  release  "},
+			mockSetup: func(boards *MockBoardRepository) {
+				boards.On("FindOpenByKey", mock.Anything, "p1", "release").Return(nil, ErrBoardNotFound)
+				boards.On("Create", mock.Anything, mock.MatchedBy(func(b *Board) bool {
+					return b.ProjectID == "p1" && b.Name == "release" && b.NameKey == "release" && b.ID != ""
+				})).Return(nil)
+			},
+		},
+		{
+			name: "Fail: name already taken regardless of letter case",
+			dto:  OpenBoardDto{ProjectID: "p1", Name: "Release"},
+			mockSetup: func(boards *MockBoardRepository) {
+				boards.On("FindOpenByKey", mock.Anything, "p1", "release").Return(&Board{ID: "brd-1", Name: "release", NameKey: "release"}, nil)
+			},
+			expectedError: ErrBoardNameTaken,
+		},
+		{
+			name:          "Fail: opening Main is refused as already taken",
+			dto:           OpenBoardDto{ProjectID: "p1", Name: "main"},
+			mockSetup:     func(*MockBoardRepository) {},
+			expectedError: ErrBoardNameTaken,
+		},
+		{
+			name:          "Fail: blank name",
+			dto:           OpenBoardDto{ProjectID: "p1", Name: "  "},
+			mockSetup:     func(*MockBoardRepository) {},
+			expectedError: ErrBoardNameBlank,
+		},
+		{
+			name:          "Fail: invalid folder name",
+			dto:           OpenBoardDto{ProjectID: "p1", Name: "a/b"},
+			mockSetup:     func(*MockBoardRepository) {},
+			expectedError: ErrBoardNameNotAFolderName,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			tt.mockSetup(fixture.boards)
+
+			opened, err := fixture.useCase.OpenBoard(context.Background(), tt.dto)
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "release", opened.Name)
+			assert.NotEmpty(t, opened.ID)
+			fixture.boards.AssertExpectations(t)
+		})
+	}
+}
+
+func TestAgentUseCase_Start_Boards(t *testing.T) {
+	t.Run("Success: naming a new Board opens it and places the agent on it", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(nil, ErrBoardNotFound)
+		var createdBoard Board
+		fixture.boards.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			createdBoard = *args.Get(1).(*Board)
+		}).Return(nil)
+		var createdAgent Agent
+		fixture.repository.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			createdAgent = *args.Get(1).(*Agent)
+		}).Return(nil)
+		process := newScriptedProcess(0)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "boards-lead", Board: "boards"})
+
+		require.NoError(t, err)
+		assert.Equal(t, createdBoard.ID, started.BoardID)
+		assert.Equal(t, "boards", started.BoardName)
+		assert.Equal(t, createdBoard.ID, createdAgent.BoardID)
+		process.end()
+		fixture.nextUpdate(t)
+		fixture.boards.AssertExpectations(t)
+	})
+
+	t.Run("Success: naming an existing Board joins it case-insensitively", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}, nil)
+		fixture.expectCreate()
+		process := newScriptedProcess(0)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "worker", Board: "  BOARDS "})
+
+		require.NoError(t, err)
+		assert.Equal(t, "brd-1", started.BoardID)
+		assert.Equal(t, "boards", started.BoardName)
+		process.end()
+		fixture.nextUpdate(t)
+		fixture.boards.AssertExpectations(t)
+	})
+
+	t.Run("Success: naming Main places a sub-agent on Main", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.expectCreate()
+		process := newScriptedProcess(0)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", ParentAgentID: "lead", Board: "main"})
+
+		require.NoError(t, err)
+		assert.Empty(t, started.BoardID)
+		assert.Equal(t, MainBoardName, started.BoardName)
+		process.end()
+		fixture.nextUpdate(t)
+	})
+
+	t.Run("Success: blank Board name inherits parent's Board", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.repository.On("FindByID", mock.Anything, "lead").Return(&Agent{ID: "lead", ProjectID: "p1", BoardID: "brd-1"}, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{{ID: "brd-1", Name: "boards"}}, nil)
+		fixture.expectCreate()
+		process := newScriptedProcess(0)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
+
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", ParentAgentID: "lead", Board: "   "})
+
+		require.NoError(t, err)
+		assert.Equal(t, "brd-1", started.BoardID)
+		assert.Equal(t, "boards", started.BoardName)
+		process.end()
+		fixture.nextUpdate(t)
+	})
+
+	t.Run("Success: queued agent is already on its Board", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		fixture.expectCreate()
+		first := newScriptedProcess(0)
+		first.endsOn(ProcessSignalTerminate)
+		fixture.proxy.On("Start", mock.Anything).Return(first, nil).Once()
+		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "first"})
+		require.NoError(t, err)
+
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "search").Return(nil, ErrBoardNotFound)
+		fixture.boards.On("Create", mock.Anything, mock.Anything).Return(nil)
+
+		queued, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "queued-worker", Board: "search", QueueWhenFull: true,
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, AgentStatusQueued, queued.Status)
+		assert.Equal(t, "search", queued.BoardName)
+		assert.NotEmpty(t, queued.BoardID)
+
+		fixture.repository.On("FindByID", mock.Anything, firstAgent.ID).Return(&Agent{ID: firstAgent.ID, ProjectID: "p1", Status: "exited"}, nil).Maybe()
+		fixture.useCase.StopAll(context.Background())
+	})
+
+	t.Run("Fail: invalid Board name refuses before creating anything", func(t *testing.T) {
+		fixture := newFixture(t)
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "worker", Board: "a/b"})
+
+		assert.ErrorIs(t, err, ErrBoardNameNotAFolderName)
+		fixture.boards.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+		fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+}
+
+func TestAgentUseCase_CloseBoard(t *testing.T) {
+	developerReach := func() authorization.ReachDomain {
+		reach, err := authorization.AgentReachFromContext(authorization.ContextWithCaller(context.Background(), authorization.CallerVo{Kind: authorization.CallerKindDeveloper}))
+		require.NoError(t, err)
+		return reach
+	}
+
+	t.Run("Fail: Main cannot be closed", func(t *testing.T) {
+		fixture := newFixture(t)
+
+		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "Main", Reach: developerReach()})
+
+		assert.ErrorIs(t, err, ErrMainBoardNotClosable)
+	})
+
+	t.Run("Fail: unknown Board returns ErrBoardNotFound", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "nowhere").Return(nil, ErrBoardNotFound)
+
+		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "nowhere", Reach: developerReach()})
+
+		assert.ErrorIs(t, err, ErrBoardNotFound)
+	})
+
+	t.Run("Fail: agent cannot close a Board holding an outsider agent", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}, nil)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+			{ID: "lead", ProjectID: "p1", BoardID: "brd-1", Status: "running"},
+			{ID: "outsider", ProjectID: "p1", BoardID: "brd-1", Status: "exited"},
+		}, nil)
+		leadReach := authorization.NewReachDomain("lead", []authorization.AgentNodeVo{
+			{AgentID: "lead", ProjectID: "p1"},
+			{AgentID: "outsider", ProjectID: "p1"},
+		})
+
+		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{
+			ProjectID: "p1", Name: "boards", Reach: leadReach, CallerAgentID: "lead",
+		})
+
+		assert.ErrorIs(t, err, authorization.ErrOutsideReach)
+		fixture.boards.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+	})
+
+	t.Run("Success: closes Board, stops teammates immediately, and stops closer after delay", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.useCase.closerStopDelay = 20 * time.Millisecond
+		fixture.expectCreate()
+
+		board := &Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(board, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{*board}, nil).Maybe()
+
+		leadProcess := newScriptedProcess(143)
+		leadProcess.endsOn(ProcessSignalTerminate)
+		workerProcess := newScriptedProcess(143)
+		workerProcess.endsOn(ProcessSignalTerminate)
+		fixture.proxy.On("Start", mock.Anything).Return(leadProcess, nil).Once()
+		fixture.proxy.On("Start", mock.Anything).Return(workerProcess, nil).Once()
+
+		lead, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "lead", Board: "boards"})
+		require.NoError(t, err)
+		worker, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "worker", ParentAgentID: lead.ID, Board: "boards"})
+		require.NoError(t, err)
+
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+			{ID: lead.ID, ProjectID: "p1", BoardID: "brd-1", Status: "running"},
+			{ID: worker.ID, ProjectID: "p1", ParentAgentID: lead.ID, BoardID: "brd-1", Status: "running"},
+		}, nil)
+		fixture.repository.On("FindByID", mock.Anything, worker.ID).Return(&Agent{ID: worker.ID, ProjectID: "p1", BoardID: "brd-1", Status: "exited"}, nil)
+		fixture.repository.On("FindByID", mock.Anything, lead.ID).Return(&Agent{ID: lead.ID, ProjectID: "p1", BoardID: "brd-1", Status: "exited"}, nil)
+		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool {
+			return b.ID == "brd-1" && b.ClosedAt != nil
+		})).Return(nil)
+
+		leadReach := authorization.NewReachDomain(lead.ID, []authorization.AgentNodeVo{
+			{AgentID: lead.ID, ProjectID: "p1"},
+			{AgentID: worker.ID, ParentAgentID: lead.ID, ProjectID: "p1"},
+		})
+
+		result, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{
+			ProjectID: "p1", Name: "boards", Reach: leadReach, CallerAgentID: lead.ID,
+		})
+
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{worker.ID, lead.ID}, result.StoppedAgentIDs)
+		workerProcess.AssertCalled(t, "Signal", ProcessSignalTerminate)
+
+		// The closer is stopped asynchronously after closerStopDelay.
+		require.Eventually(t, func() bool {
+			return fixture.useCase.HasProgramEnded(lead.ID) || !func() bool { _, ok := fixture.useCase.liveAgent(lead.ID); return ok }()
+		}, 2*time.Second, 5*time.Millisecond)
+		leadProcess.AssertCalled(t, "Signal", ProcessSignalTerminate)
+	})
+
+	t.Run("Success: closing a Board cancels its queued agent", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		fixture.expectCreate()
+
+		first := newScriptedProcess(0)
+		first.endsOn(ProcessSignalTerminate)
+		fixture.proxy.On("Start", mock.Anything).Return(first, nil).Once()
+		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "main-worker"})
+		require.NoError(t, err)
+
+		searchBoard := &Board{ID: "brd-s", ProjectID: "p1", Name: "search", NameKey: "search"}
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "search").Return(searchBoard, nil)
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-s"}).Return([]Board{*searchBoard}, nil).Maybe()
+
+		queued, err := fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "queued-search", Board: "search", QueueWhenFull: true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, AgentStatusQueued, queued.Status)
+
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+			{ID: queued.ID, ProjectID: "p1", BoardID: "brd-s", Status: "queued"},
+		}, nil)
+		fixture.repository.On("FindByID", mock.Anything, queued.ID).Return(&Agent{
+			ID: queued.ID, ProjectID: "p1", BoardID: "brd-s", Status: "queued",
+		}, nil)
+		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool {
+			return b.ID == "brd-s" && b.ClosedAt != nil
+		})).Return(nil)
+
+		result, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{
+			ProjectID: "p1", Name: "search", Reach: developerReach(),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{queued.ID}, result.StoppedAgentIDs)
+		assert.Equal(t, 0, fixture.useCase.queue.Position("p1", queued.ID))
+
+		fixture.repository.On("FindByID", mock.Anything, firstAgent.ID).Return(&Agent{ID: firstAgent.ID, ProjectID: "p1", Status: "exited"}, nil).Maybe()
+		fixture.useCase.StopAll(context.Background())
+	})
+}

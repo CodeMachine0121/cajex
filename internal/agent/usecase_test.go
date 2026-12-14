@@ -86,6 +86,7 @@ func (p *scriptedProcess) endsOn(signal ProcessSignal) {
 type useCaseFixture struct {
 	useCase    *AgentUseCase
 	repository *MockAgentRepository
+	boards     *MockBoardRepository
 	proxy      *MockProcessProxy
 	projects   *MockProjectReader
 	preparer   *MockAgentLaunchPreparer
@@ -116,7 +117,7 @@ func newFixture(t *testing.T) *useCaseFixture {
 func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
 	t.Helper()
 	fixture := &useCaseFixture{
-		repository: new(MockAgentRepository), proxy: new(MockProcessProxy), projects: new(MockProjectReader),
+		repository: new(MockAgentRepository), boards: new(MockBoardRepository), proxy: new(MockProcessProxy), projects: new(MockProjectReader),
 		preparer: new(MockAgentLaunchPreparer), chooser: newChooser(), folders: new(MockFolderProxy), updates: make(chan Agent, 10),
 	}
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
@@ -126,7 +127,7 @@ func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
 	fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
 	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 	fixture.folders.On("Exists", mock.Anything).Return(true).Maybe()
-	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.proxy, fixture.projects, fixture.preparer, fixture.chooser, fixture.folders, testGrace, 1024, concurrencyCap)
+	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.boards, fixture.proxy, fixture.projects, fixture.preparer, fixture.chooser, fixture.folders, testGrace, 1024, concurrencyCap)
 	return fixture
 }
 
@@ -217,6 +218,9 @@ func TestAgentUseCase_Start(t *testing.T) {
 			fixture.repository.On("Create", mock.Anything, mock.Anything).Return(tt.createError).Maybe()
 			process.On("Signal", ProcessSignalKill).Run(func(mock.Arguments) { process.end() }).Return(nil).Maybe()
 
+			if tt.dto.ParentAgentID != "" {
+				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1"}, nil)
+			}
 			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
 
 			if tt.expectedError != nil {
@@ -303,6 +307,9 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 			fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil).Maybe()
 			fixture.proxy.On("Start", mock.Anything).Return(process, nil).Maybe()
 
+			if tt.dto.ParentAgentID != "" {
+				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1"}, nil)
+			}
 			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
 
 			if tt.expectedError != nil {
@@ -376,6 +383,9 @@ func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.
 					record.ParentAgentID == tt.dto.ParentAgentID && record.Task == tt.dto.Task
 			})).Return(nil)
 
+			if tt.dto.ParentAgentID != "" {
+				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1"}, nil)
+			}
 			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
 
 			require.NoError(t, err)
@@ -745,7 +755,7 @@ func TestAgentUseCase_RecoverAfterRestart(t *testing.T) {
 				released = append(released, args.Get(1).(LaunchDto).AgentID)
 			}).Return(tt.releaseError).Maybe()
 			proxy := new(MockProcessProxy)
-			useCase := NewAgentUseCase(repository, proxy, new(MockProjectReader), preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockBoardRepository), proxy, new(MockProjectReader), preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			err := useCase.RecoverAfterRestart(context.Background())
 
@@ -1105,7 +1115,7 @@ func TestAgentUseCase_NamesWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockBoardRepository), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			names, err := useCase.NamesWorkingIn(context.Background(), worktreeFolder)
 
@@ -1144,7 +1154,7 @@ func TestAgentUseCase_LiveAgentIDsWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockBoardRepository), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			ids, err := useCase.LiveAgentIDsWorkingIn(context.Background(), worktreeFolder)
 
@@ -1196,7 +1206,7 @@ func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			tt.mockSetup(repository)
-			useCase := NewAgentUseCase(repository, new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, new(MockBoardRepository), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			nodes, err := useCase.ProjectAgentsOf(context.Background(), "h")
 
@@ -1272,7 +1282,7 @@ func TestAgentUseCase_RecordsAreWrittenOutsideTheLock(t *testing.T) {
 	running := newScriptedProcess(0)
 	running.On("Signal", ProcessSignalPause).Return(nil)
 	proxy.On("Start", mock.Anything).Return(running, nil)
-	useCase := NewAgentUseCase(repository, proxy, projects, preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+	useCase := NewAgentUseCase(repository, new(MockBoardRepository), proxy, projects, preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 	_, err := useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
 	require.NoError(t, err)
 	frozen := make(chan error, 1)

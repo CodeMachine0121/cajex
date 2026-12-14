@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -75,15 +76,18 @@ func (r *runningAgent) isProgramRunning() bool {
 type AgentUseCase struct {
 	records            *orderedRecords
 	repository         IAgentRepository
+	boards             IBoardRepository
 	proxy              IProcessProxy
 	projects           IProjectReader
 	preparer           IAgentLaunchPreparer
 	chooser            IAgentProgramChooser
 	folders            IFolderProxy
 	stopGracePeriod    time.Duration
+	closerStopDelay    time.Duration
 	scrollbackCapacity int
 	queue              *SpawnQueueDomain
 	mutex              sync.Mutex
+	boardMutex         sync.Mutex
 	running            map[string]*runningAgent
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
 	starting map[int]string
@@ -102,17 +106,19 @@ type AgentUseCase struct {
 // NewAgentUseCase creates the use case. chooser checks the Agent Program of a Root Agent; stopGracePeriod is how long
 // a polite stop waits before forcing the end; concurrencyCap is the most live agents a project may have (0 for no
 // limit).
-func NewAgentUseCase(repository IAgentRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
+func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
 	chooser IAgentProgramChooser, folders IFolderProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
 	return &AgentUseCase{
 		records:            newOrderedRecords(repository),
 		repository:         repository,
+		boards:             boards,
 		proxy:              proxy,
 		projects:           projects,
 		preparer:           preparer,
 		chooser:            chooser,
 		folders:            folders,
 		stopGracePeriod:    stopGracePeriod,
+		closerStopDelay:    closerStopDelay,
 		scrollbackCapacity: scrollbackCapacity,
 		queue:              NewSpawnQueueDomain(concurrencyCap),
 		running:            map[string]*runningAgent{},
@@ -150,6 +156,11 @@ func (u *AgentUseCase) nextQueuedAtLocked() time.Time {
 // agent it started: the agent is the Daemon's to stop, and the caller may rely on it (and on what it set up for it)
 // until then.
 func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, error) {
+	if strings.TrimSpace(dto.Board) != "" {
+		if _, err := NewBoardNameVo(dto.Board); err != nil {
+			return AgentDto{}, err
+		}
+	}
 	launch := dto.Launch
 	if launch == nil {
 		chosen, err := u.chooser.Choose(agentprogram.ProgramChoiceDto{Program: dto.Command, PermissionLevel: dto.PermissionLevel, Root: true})
@@ -179,6 +190,14 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		return AgentDto{}, ErrProjectNotOpen
 	}
 	domain.AssignProject(project.ProjectID)
+	if u.IsProjectFrozen(project.ProjectID) {
+		return AgentDto{}, ErrProjectFrozen
+	}
+	boardID, boardName, err := u.resolveBoard(ctx, project.ProjectID, dto.Board, dto.ParentAgentID)
+	if err != nil {
+		return AgentDto{}, err
+	}
+	domain.AssignBoard(boardID)
 
 	u.mutex.Lock()
 	admission, err := u.queue.Admit(project.ProjectID, dto.QueueWhenFull)
@@ -199,6 +218,7 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		position := u.queue.Enqueue(project.ProjectID, domain)
 		queued := domain.ToDto()
 		queued.QueuePosition = position
+		queued.BoardName = boardName
 		staged := u.records.stage(domain, true)
 		u.mutex.Unlock()
 		if err := u.records.write(ctx, staged); err != nil {
@@ -221,6 +241,7 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		u.mutex.Unlock()
 		return AgentDto{}, err
 	}
+	started.BoardName = boardName
 	return started, nil
 }
 

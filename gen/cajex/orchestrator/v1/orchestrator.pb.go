@@ -99,7 +99,9 @@ type TeamAgent struct {
 	// ask_every_time, approve_edits, auto or approve_everything.
 	PermissionLevel string `protobuf:"bytes,16,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
 	// False for a Degraded Agent: it sees messages only when it reads its Inbox.
-	TurnReminder  bool `protobuf:"varint,17,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
+	TurnReminder bool `protobuf:"varint,17,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
+	// The name of the Board the agent is on ("Main" for the Main Board).
+	Board         string `protobuf:"bytes,18,opt,name=board,proto3" json:"board,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -253,6 +255,13 @@ func (x *TeamAgent) GetTurnReminder() bool {
 	return false
 }
 
+func (x *TeamAgent) GetBoard() string {
+	if x != nil {
+		return x.Board
+	}
+	return ""
+}
+
 type SpawnAgentRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -284,8 +293,10 @@ type SpawnAgentRequest struct {
 	// the caller's own. Empty is the program's highest offered level that is above none of auto, the Highest Permission
 	// Level and the caller's own (when the program offers none that low, its lowest, which is then refused as too high).
 	PermissionLevel string `protobuf:"bytes,11,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Optional: name of the Board the new agent joins, opened when it does not exist; empty joins the caller's own Board.
+	Board         string `protobuf:"bytes,12,opt,name=board,proto3" json:"board,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SpawnAgentRequest) Reset() {
@@ -391,6 +402,13 @@ func (x *SpawnAgentRequest) GetProgram() string {
 func (x *SpawnAgentRequest) GetPermissionLevel() string {
 	if x != nil {
 		return x.PermissionLevel
+	}
+	return ""
+}
+
+func (x *SpawnAgentRequest) GetBoard() string {
+	if x != nil {
+		return x.Board
 	}
 	return ""
 }
@@ -1505,7 +1523,7 @@ var File_cajex_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
 
 const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
-	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xb0\x04\n" +
+	"(cajex/orchestrator/v1/orchestrator.proto\x12\x15cajex.orchestrator.v1\"\xc6\x04\n" +
 	"\tTeamAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1529,7 +1547,8 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"repository\x12\x18\n" +
 	"\aprogram\x18\x0f \x01(\tR\aprogram\x12)\n" +
 	"\x10permission_level\x18\x10 \x01(\tR\x0fpermissionLevel\x12#\n" +
-	"\rturn_reminder\x18\x11 \x01(\bR\fturnReminder\"\xd3\x02\n" +
+	"\rturn_reminder\x18\x11 \x01(\bR\fturnReminder\x12\x14\n" +
+	"\x05board\x18\x12 \x01(\tR\x05board\"\xe9\x02\n" +
 	"\x11SpawnAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1f\n" +
@@ -1544,7 +1563,8 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x06branch\x18\t \x01(\tR\x06branch\x12\x18\n" +
 	"\aprogram\x18\n" +
 	" \x01(\tR\aprogram\x12)\n" +
-	"\x10permission_level\x18\v \x01(\tR\x0fpermissionLevel\"L\n" +
+	"\x10permission_level\x18\v \x01(\tR\x0fpermissionLevel\x12\x14\n" +
+	"\x05board\x18\f \x01(\tR\x05board\"L\n" +
 	"\x12SpawnAgentResponse\x126\n" +
 	"\x05agent\x18\x01 \x01(\v2 .cajex.orchestrator.v1.TeamAgentR\x05agent\"\x13\n" +
 	"\x11ListAgentsRequest\"N\n" +
