@@ -344,6 +344,25 @@ Scenario: An agent may not close Main
 Scenario: Closing a Board that does not exist
   When an agent closes the Board "nowhere"
   Then it is refused with "board not found"
+
+Scenario: An agent may not close an empty Board
+  Given the Developer opened the Board "release", which has no agents
+  When an agent closes the Board "release"
+  Then it is refused with "this action is for the Developer only, or for an agent on itself and the agents it started"
+  And "shop" still has the Board "release"
+
+Scenario: No agent joins a Board once it is closed
+  Given "boards-lead" is on the Board "boards"
+  And "boards-lead" has closed the Board "boards" and is waiting to be stopped
+  When "boards-lead" starts a teammate without naming a Board
+  Then the start is refused with "board is closed"
+  And no agent is created
+
+Scenario: An agent being started while its Board closes does not survive the close
+  Given an agent is being started on the Board "boards"
+  When the Board "boards" is closed at the same moment
+  Then either the start is refused with "board is closed", or the new agent is stopped by the close
+  And no agent stays alive or queued on the closed Board "boards"
 ```
 
 ### US-08 — A Board only groups [P0]
@@ -390,7 +409,12 @@ Scenario: The run book names the Board at team start and closes it at wind-down
     Board has at least one agent and every one has ended.
   - Closing a Board: refused for Main; for an agent, refused unless every agent ever on the Board is in its Agent
     Subtree; otherwise every agent not yet ended (queued ones included) is stopped, the Board is removed, and — when
-    the closer is itself on that Board — the closer is stopped last, after it has been answered.
+    the closer is itself on that Board — the closer is stopped last, after it has been answered. An agent may not
+    close an empty Board. Once closed, a Board accepts no agent: a start that would join it is refused with
+    "board is closed", and an agent started at the same moment as the close is stopped by it. Every stop of a close
+    is carried out even when the caller stops waiting.
+  - A refused start opens no Board: naming a new Board in a start that is refused (for any reason) leaves the Boards
+    unchanged.
   - Only the Developer opens a Board directly; an agent opens one only by naming it when starting a teammate.
   - Boards grant nothing: who may stop, message or watch whom is unchanged.
 - **Edge Cases:**

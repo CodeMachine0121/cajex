@@ -99,3 +99,6 @@ Added by main-agent during `/prd` and `/architecture` (autonomous run, 2026-12-1
 - Reuse the Tile Layout's existing group placement for one Board's agents instead of writing a new layout.
 - Board close by an agent goes through the existing Agent Subtree check (`internal/authorization`), not a new rule.
 - Update `.sdd/UL-MAP.md` (Board, Main Board, Open / Close a Board) and `.sdd/PLAYBOOK.md` steps 2 and 8.
+- Review round 1 gaps, decided by main-agent: an agent may not close an empty Board (only the Developer can); a closed
+  Board accepts no new agent ("board is closed"), and a start racing the close is either refused or stopped by it; a
+  refused start opens no Board; the stops of a close finish even if the caller's request times out.
