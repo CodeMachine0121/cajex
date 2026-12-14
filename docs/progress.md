@@ -89,14 +89,14 @@ go build -o cajex ./cmd/cajex
 
 In the Terminal UI: `alt+1-3` (`opt+1-3` on macOS, or click a tab) switch between the **Agents**, **Terminals** and
 **Review** pages · `ctrl+p` projects · `ctrl+k` command palette · `?` all keys · `q` quit.
-Agents page: arrows move · `s` start an agent · `enter` type into it (`ctrl+g` or `ctrl+]` to leave) · `z` zoom ·
-`x` stop / close · `d` review its changes · `v` messages · `f` / `F` freeze one / all · `c` clear a rate-limit warning.
+Agents page: arrows move · `[` / `]` switch Board tabs (or click a tab; `ctrl+k` opens, closes or jumps to a Board) · `s` start an agent on the shown Board · `enter` type into it (`ctrl+g` or `ctrl+]` to leave) · `z` zoom ·
+`x` stop / close · `d` review its changes · `v` messages (`enter` jumps to an agent's Board) · `f` / `F` freeze one / all · `c` clear a rate-limit warning.
 Terminals page: `ctrl+t` open, `ctrl+w` close, `ctrl+←/→` (or `alt+←/→`) switch tabs. Review page: `w` pick a worktree, `j/k`, `n/N`,
 `]/[`, `v` viewed, `s` split / unified, `a/c/u` scope, `i` whitespace, `/` search. Drag with the mouse to copy text.
 
 Agents started by Cajex load the `cajex mcp` Bridge: whatever Agent Program they run they call `cajex_spawn_agent`
-(with `workspace`, for a new worktree `place` — e.g. `frontend` — and `branch`, and `program`, `model`,
-`permission_level`), `cajex_list_agents` (with each agent's repository, program, model, level and whether it gets Turn
+(with `workspace`, `board` — opened when missing, omitted joins your own Board — for a new worktree `place` — e.g. `frontend` — and `branch`, and `program`, `model`,
+`permission_level`), `cajex_list_agents` (with each agent's board, repository, program, model, level and whether it gets Turn
 Reminders), `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`. Unread messages are shown at the start of
 a turn and before the agent stops (Claude Code, Codex, Antigravity); OpenCode and Junie agents see them when they read
 their Inbox. An agent that waits for a teammate polls `cajex inbox`.

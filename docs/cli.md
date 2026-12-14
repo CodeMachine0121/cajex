@@ -10,6 +10,7 @@ Run `cajex` with no arguments (or `cajex <command>` with no action) for the full
 | `cajex project add\|list\|repos\|open\|close\|resume\|remove` | Manage registered projects and see their repositories |
 | `cajex worktree create\|list\|remove\|merge\|diff\|changes\|viewed` | Manage git worktrees and review their changes |
 | `cajex agent start\|list\|stop\|logs` | Manage agents |
+| `cajex board list\|open\|close` | Manage Boards (named groups of agents inside a project) |
 | `cajex attach <agent>` | Attach your terminal to an agent |
 | `cajex freeze` / `cajex thaw` | Kill switch: pause or resume agents |
 | `cajex messages` | List a project's agent messages |
@@ -115,14 +116,27 @@ cajex worktree <action> [flags]
 
 ```text
 cajex agent <command>
-  start --project <project> --dir <path> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+  start --project <project> --dir <path> [--name <name>] [--board <board>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
         <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
-        approve_everything
+        approve_everything; <board>: Board name, opened when missing (default: Main)
   list  [--project <project>] [--home <dir>]
   stop  [--home <dir>] <id>
   logs  [--home <dir>] <id>
 ```
+
+## board
+
+```text
+cajex board <command>
+  list  [--project <project>] [--home <dir>]          list the open Boards of a Project (Main first)
+  open  --project <project> [--home <dir>] <name>     open a new Board in a Project (Developer only)
+  close [--project <project>] [--home <dir>] <name>   close a Board and stop every live or queued agent on it
+```
+
+Every Project always has the `Main` Board, which cannot be closed. Agents may run `cajex board list` and
+`cajex board close <name>` without `--project` (defaults to their own Project); closing by an agent is allowed only
+when every agent on the Board is in its Agent Subtree.
 
 `cajex attach <agent-id> [--home <dir>]` attaches your terminal to an agent; detach with `ctrl+]`.
 
@@ -148,8 +162,8 @@ cajex agent report-session --hook <claude-code|codex|antigravity|opencode|junie>
                                   (hook input on stdin; never fails the agent)
 cajex orchestrator spawn --name <name> --role <role> --task <task>
         [--workspace new_worktree|shared_worktree|project_folder]
-        [--base <branch>] [--share-with <agent-id>] [--program <program>]
-        [--model <model>] [--permission-level <level>]
+        [--base <branch>] [--share-with <agent-id>] [--board <board>]
+        [--program <program>] [--model <model>] [--permission-level <level>]
 cajex orchestrator list           list the agents of your project
 cajex orchestrator send <agent-id> <body>
 cajex orchestrator report <summary>

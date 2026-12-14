@@ -23,7 +23,8 @@ On a Mac the page keys read `opt+1-3`.
 
 | Key | Action |
 |---|---|
-| `s` | Start an agent |
+| `s` | Start an agent (on the shown Board) |
+| `[` / `]` | Previous / next Board tab (or click a tab, or `ctrl+k` → "Go to board: …") |
 | `enter` | Type into the selected agent |
 | `z` | Zoom / restore |
 | `x` | Stop the agent |
