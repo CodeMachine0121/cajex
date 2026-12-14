@@ -105,6 +105,35 @@ business rule about refused starts opening no Board).
 
 ---
 
+## Round 3 — PASS
+
+- Date: 2026-12-14
+- Reviewer: Claude Opus 5.5 (Anthropic), review-agent. It did not write the code, which is by the antigravity author.
+- Reviewed: `e2d56b0..9f7cd25` (fix-round diff only) · 7 files, of which 2 are tests
+- Checks: `go build ./...`, `go vet` and `go test -race` on `internal/agent/...` and `internal/infrastructure/sqlite/...`
+  pass. No scanner was run: there is no dependency change. The acceptance suite is ac-agent's (AC-REPORT Round 3).
+
+### Earlier findings re-checked this round
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| R2-1 | fixed | internal/agent/usecase.go:185-191: the queued path re-checks `u.stopping` under `u.mutex` right before `Enqueue`, so a `StopAll` cannot drain the lines between the check and the enqueue. On `stopping` the start is refused with `ErrDaemonStopping` and a Board created for it is rolled back. |
+| R2-2 | fixed | `commitBoardLocked` now returns `createdBoardID` (board_usecase.go:238-261). `rollbackBoardLocked` deletes that Board (`context.WithoutCancel`) on every failure after it was created: daemon stopping and a failed queued-record write (usecase.go:186-190, 205-208), and a failed launch-record write (usecase.go:281). A queued agent an exit already took out of the line keeps its Board, as it should, because the agent goes on starting. Creation, rollback and every other start or close all run under `boardMutex`, so no other agent can join a Board between its creation and its rollback. |
+| R2-3 | fixed | usecase.go:249-258: the pid goes into `u.starting` as soon as the process exists, before `boardMutex` is taken, and is removed by `defer` on every return, including the `ErrBoardClosed` kill path. `Stop` on such an agent waits while it is launching, then sees it recorded or not found. No lock order changes: `u.mutex` is taken and released on its own, and `boardMutex` is still always taken before `u.mutex`. |
+
+### Findings
+
+None. Bug pass: lock order, the rollback / commit atomicity and the `defer` cleanup were traced. Security pass:
+`Delete` uses the parameterised GORM `Where("id = ?", …)` form, the same as the other repositories, with no string
+building. An early-registered pid gives the new process no more reach than before: reach still comes from recorded
+agents, so an unrecorded agent's calls fail closed.
+
+### Spec gaps
+
+None.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -117,8 +146,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 2 of max 3, reviewed head a2be941)
+- Current verdict: PASS (round 3 of max 3, reviewed head 9f7cd25)
 - Open Important: none (R1-1, R1-2 fixed in round 2)
-- Open Nit: R2-1, R2-2, R2-3
+- Open Nit: none (R2-1, R2-2, R2-3 fixed in round 3)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0

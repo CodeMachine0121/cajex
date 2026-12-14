@@ -174,3 +174,21 @@ the spec, and its test passes again in AC-REPORT Round 2.
   conforms, 3 partial (BR-5, NFR-1, NFR-3: no direct test, code conforms).
 - Needs James: AC-51, BR-7 (low Jev confidence, agreeing), plus the Round 1 list.
 - **Contract verdict Round 2: conforms** (no gap, no violation, no mis-asserted test by the reviewer's audit).
+
+---
+
+## Round 3 — after `9f7cd25` (fix), `6879a5e` (AC)
+
+Contract: PRD.md unchanged since `6c8186d`, so there are no new or changed clauses. Evidence: AC-REPORT.md Round 3.
+The full acceptance suite passes 922/922; the Boards suite passes 53/53 at `9f7cd25`, with no test changed.
+
+The only code change is on the start path: a Board created by a refused start is rolled back, the queued path
+re-checks Daemon stopping, and the starting pid is registered earlier. Re-traced against the oracles it touches:
+
+| ID | Effect of the round 3 change | Status |
+|----|------------------------------|--------|
+| BR-10 | A refused start opens no Board. This now also holds when the record write fails or the Daemon is stopping (`rollbackBoardLocked`). It is tested by the new cases in `board_usecase_test.go`. | ✅ conforms |
+| AC-50..52, BR-7 | The close and race paths are unchanged. The commit and rollback for a start both run under `boardMutex`. | ✅ conforms |
+| every other clause | No code path changed. All tests are green again in AC Round 3. | unchanged (see Rounds 1–2) |
+
+**Contract verdict Round 3: conforms.** Jev was not re-run because no clause or oracle changed.
