@@ -60,8 +60,12 @@ func (p *PaletteDomain) SetBoards(boards []window.BoardDto) {
 	p.Filter(p.query)
 }
 
-// Filter keeps the actions whose title contains every word of the query, ignoring case, and highlights the first.
+// Filter keeps the actions whose title contains every word of the query, ignoring case. A new query highlights the
+// first match; re-applying the same query (a key that does not edit it, or a Board list refresh) keeps the highlighted
+// action while it still matches, so a background refresh never moves the highlight.
 func (p *PaletteDomain) Filter(query string) {
+	highlighted, hasHighlight := p.Chosen()
+	keepHighlight := hasHighlight && query == p.query
 	p.query = query
 	words := strings.Fields(strings.ToLower(query))
 	p.matches = nil
@@ -89,6 +93,9 @@ func (p *PaletteDomain) Filter(query string) {
 		if matched {
 			p.matches = append(p.matches, action)
 		}
+	}
+	if keepHighlight {
+		p.cursor = max(slices.IndexFunc(p.matches, func(match ActionVo) bool { return match.ID == highlighted.ID }), 0)
 	}
 }
 

@@ -75,3 +75,34 @@ func TestPaletteDomain_SetBoards(t *testing.T) {
 	assert.Equal(t, "Go to board: billing", matches[0].Title)
 	assert.Equal(t, page.ActionGoToBoardPrefix+"b1", matches[0].ID)
 }
+
+func TestPaletteDomain_KeepsHighlight(t *testing.T) {
+	boards := []window.BoardDto{{ID: "", Name: "Main"}, {ID: "b1", Name: "billing"}}
+	tests := []struct {
+		name     string
+		query    string
+		moves    int
+		reapply  func(palette *PaletteDomain)
+		expected string
+	}{
+		{"A Board list refresh keeps the highlighted action", "", 3, func(p *PaletteDomain) { p.SetBoards(boards) }, page.ActionFreezeProject},
+		{"A refresh keeps the highlight on a filtered list", "board", 1, func(p *PaletteDomain) { p.SetBoards(boards) }, page.ActionCloseBoard},
+		{"Re-applying the same query keeps the highlight", "agent", 1, func(p *PaletteDomain) { p.Filter("agent") }, page.ActionStopAgent},
+		{"A new query highlights the first match", "agent", 1, func(p *PaletteDomain) { p.Filter("agent s") }, page.ActionStartAgent},
+		{"A highlight that no longer matches falls back to the first", "", 1, func(p *PaletteDomain) { p.Filter("quit") }, page.ActionQuit},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			palette := NewPaletteDomain()
+			palette.SetBoards(boards)
+			palette.Filter(tt.query)
+			palette.Move(tt.moves)
+
+			tt.reapply(palette)
+
+			chosen, found := palette.Chosen()
+			assert.True(t, found)
+			assert.Equal(t, tt.expected, chosen.ID)
+		})
+	}
+}

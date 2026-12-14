@@ -232,6 +232,19 @@ Scenario: Choosing an action runs it and closes the palette
   Then the palette is closed
   And the rail shows "beta" marked open
 
+Scenario: A refresh does not move the highlighted action
+  Given the palette is open
+  And the Developer types "new"
+  And the Developer moves the highlight down to the second match
+  When the window refreshes
+  Then the second match is still highlighted
+
+Scenario: Typing highlights the first match again
+  Given the palette is open
+  And the Developer has moved the highlight down to the fourth action
+  When the Developer types "agent"
+  Then the first match is highlighted
+
 Scenario: Text matching nothing
   Given the palette is open
   When the Developer types "zzzz"

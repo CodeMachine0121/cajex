@@ -125,8 +125,8 @@ func (m *Model) runGlobal(action string) tea.Cmd {
 		m.overlay = overlayPalette
 		m.paletteInput = textinput.New()
 		m.paletteInput.Focus()
+		m.palette = NewPaletteDomain()
 		m.palette.SetBoards(m.window.BoardsOfCurrent())
-		m.palette.Filter("")
 	case GlobalProjects:
 		return m.runAction(page.ActionSwitchProject)
 	case GlobalKeys:
