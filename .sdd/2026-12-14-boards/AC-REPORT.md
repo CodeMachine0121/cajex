@@ -188,3 +188,11 @@ How the other two are driven:
   spawned onto "search", ends by a clean Daemon stop and is resumable (precondition); the Developer closes "search";
   then `Agent.resumable` is false, `ResumeProject("shop")` lists it as `NOT_RESUMABLE` or not at all, and its program
   is not launched a second time.
+
+### Round 4 re-run after the fix
+
+- **Implementation HEAD:** `9323730` (fix(tui): do not warn on Board tabs for cleanly daemon-stopped agents).
+- **Command:** `go test -tags acceptance ./test/acceptance/ -run 'TestBoards_US04_OneTabPerBoard/(An_agent_ended_by_a_clean_Daemon_stop_is_not_a_failure|A_tab_warns_when_one_of_its_agents_is_frozen_or_failed)' -count=1 -v`
+- **Result:** both pass — "An agent ended by a clean Daemon stop is not a failure" PASS; the warning outline PASS 4/4
+  (frozen, exit code ≠ 0, could not be started, cut off when the Daemon crashed). Boards now **55/55 scenarios pass**
+  (the other 53 passed on `43f2c57`; this fix touches only the tab summary).
