@@ -132,3 +132,14 @@ How the new scenarios are driven:
   legitimately opens a new Board of that name, so the check is by Board identifier, not name.
 
 Failures: none.
+
+---
+
+## Round 3 — full suite after the start-path fix
+
+- **Implementation HEAD:** `9f7cd25` (fix(agent): roll back newly created Boards on failed start and register starting
+  pid early). No test changed in this round.
+- **Command:** `go test -tags acceptance ./test/acceptance/... -count=1 -v`
+- **Result:** full acceptance suite **922/922 pass** (448 s, macOS); Boards **53/53 scenarios pass** (69 test results).
+
+Failures: none.
