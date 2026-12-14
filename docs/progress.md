@@ -3,14 +3,15 @@
 What has shipped, what was decided along the way, and what is scheduled next. Plan of record: [mvp-plan.md](mvp-plan.md);
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
-**Status (2026-12-12):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
-**v1.1.0 released (2026-12-12).**
+**Status (2026-12-14):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
+**v1.2.0 released (2026-12-14).**
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on macOS and Linux.
 
 ## Releases
 
 | Version | Date | Commit | Notes |
 |---|---|---|---|
+| [v1.2.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.2.0) | 2026-12-14 | `825ea6d` (after #42) | Minor release: Boards (named groups of agents, one Agents Page tab per Board, `board` on `cajex_spawn_agent`, `cajex board list|open|close`), resuming a project's agents after a restart, hook-reported program sessions, Junie session resume, and deleting projects from the TUI. `go install github.com/CodeMachine0121/cajex/cmd/cajex@v1.2.0` checked from a clean GOPATH; `cajex version` prints `cajex v1.2.0` |
 | [v1.1.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.1.0) | 2026-12-12 | `fcff833` (after #38) | Minor release: embedded Tailscale (`tsnet`) remote listener with strict default-deny allow-list, 6-digit one-time pairing codes, hashed rotating device tokens, dynamic TUI Remote Settings pop-up (`R` / Command Palette) with live toggle, paired-device revocation, mouse drag-selection (`c` to copy URL), and scannable pairing QR code |
 | [v1.0.1](https://github.com/CodeMachine0121/cajex/releases/tag/v1.0.1) | 2026-12-11 | `f08ac6d` (after #36) | Patch release: IME cursor positioning for terminals that hide their hardware cursor (Junie) while keeping DECTCEM hidden, and preserving the Program Picker's preferred permission level (`auto`) when moving past OpenCode/Junie to Antigravity |
 | [v1.0.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.0.0) | 2026-12-11 | `eca4c4b` (after #34) | First release: five Agent Programs, projects and worktrees, agent teams, TUI, guardrails and kill switch, background daemon. `go install github.com/CodeMachine0121/cajex/cmd/cajex@v1.0.0` checked from a clean GOPATH; `cajex version` prints `cajex v1.0.0`. Breaking for pre-release builds: the `--spawn-*` and `--claude-folder-trust` flags are replaced (see [agent-programs.md](agent-programs.md)) |
@@ -74,6 +75,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Agent Session Resume: each agent records its Agent Program's conversation (Claude Code `--session-id`, OpenCode `--session ses_…`, Antigravity found in its own conversation list); after a Daemon stop or a restart, formerly active agents of those programs are resumable and the Developer resumes a whole Project at once (`cajex project resume <project>`, `ctrl+r` in the Project Switcher, or the offer when such a Project is opened), parents before Sub-agents, queueing beyond the Concurrency Cap, skipping and reporting the rest; agents waiting in the Spawn Queue wait again in their order. Delete a Project from the TUI (`ctrl+d`, type its name): refused while it has active agents, an open Project is closed first, its agents, messages and agent-worktree links are forgotten, folder and worktrees untouched; `cajex project remove` follows the same rules (`.sdd/2026-12-13-agent-session-resume/`) | [#39](https://github.com/CodeMachine0121/cajex/pull/39) |
 | Hook-reported Program Sessions: each agent's program reports its current conversation from inside the agent through `cajex agent report-session --hook <program>` with the agent's own token, only from the agent's own program process; the newest report wins. Resuming a Claude Code agent after `/clear` continues the new conversation; Antigravity no longer guesses from its conversation list; Codex is Resumable (`.sdd/2026-12-13-hook-reported-sessions/`) | [#40](https://github.com/CodeMachine0121/cajex/pull/40) |
 | Junie session resume: a `SessionStart` hook in a per-agent `junie-config.json` (`--config-location`, top-level session only) reports Junie's session and a resume is `--session-id=<id> --resume`, so every supported Agent Program is resumable. Checked end to end on Junie 26.12.1 | [#41](https://github.com/CodeMachine0121/cajex/pull/41) |
+| Boards: a Board is a named group of a Project's agents (Main always exists and cannot be closed); `board` on `cajex_spawn_agent` opens or joins one and teammates inherit their spawner's Board; the Agents Page shows one tab per Board (live count, warning, ✓; `[` / `]`, click, `ctrl+k`); closing a Board confirms and stops its agents, by the Developer or by an agent whose Agent Subtree holds every agent on it; `cajex board list|open|close`, `cajex agent start --board`; PLAYBOOK steps 2 and 8 use Boards (`.sdd/2026-12-14-boards/`) | [#42](https://github.com/CodeMachine0121/cajex/pull/42) |
 
 ## Try it
 
