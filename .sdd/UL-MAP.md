@@ -3,7 +3,7 @@
 **Project:** Cajex
 **Bounded Context:** Local multi-project agent orchestration (control plane Daemon + clients)
 **Maintainer:** the Cajex agents (the owner delegated all wording and terminology decisions to them on 2026-12-10)
-**Last Updated:** 2026-12-13
+**Last Updated:** 2026-12-14
 
 **Status values** (from the ubiquitous-language-mapping skill): `Archeology` = found in code, meaning not yet verified;
 `Confirmed` = verified; `To Be Deleted` = retired, kept as history. Because the owner delegated the vocabulary to the
@@ -38,6 +38,9 @@ next agent that verifies it.
 | Root Agent | `Agent` with `spawn_depth = 0` | `root` (tile title) | An agent the Developer started (`cajex agent start`, `s` on the Agents Page), not spawned by another agent. Never waits in the Spawn Queue but counts toward the Concurrency Cap. | Confirmed |
 | Sub-agent | `Agent` with `parent_agent_id` set | — | An agent spawned by another agent of the same Project through `cajex_spawn_agent`. | Confirmed |
 | Parent Agent | `parent_agent_id` | — | The agent that spawned a Sub-agent; receives its Result Report. | Confirmed |
+| Board | `agent.Board` / `BoardDomain` / `BoardDto` (`ListBoards`, `cajex board`) | board | A named group of agents inside one Project, for one piece of work. Every agent is on exactly one Board for its whole life (`Agent.BoardID`). Name rules as the Display Name; compared without surrounding spaces and letter case; unique among a Project's open Boards. Grants nothing and is tied to no worktree. Kept after closing so closed agents still name it. | Archeology |
+| Main Board | Board with id `""` (`BoardDomain.IsMain`) | Main | The Board every Project always has, first in order, never closed, not stored. Agents started before Boards, and Root Agents started without a Board, are on it. | Archeology |
+| Board Tab | `tui/agents.BoardTabsDomain` / `BoardTabVo` | `<name> N` · `<name> ✓` | One tab per open Board in a row under the top bar of the Agents Page, in opening order; shows the Board's Live Agent count (✓ once it has agents and all ended) and the warning colour when one is frozen or failed (non-zero exit by itself, start failed, interrupted by restart). | Archeology |
 | Spawn Depth | `spawn_depth` | Depth | Distance from the Root Agent (root = 0). | Confirmed |
 | Agent Role | `orchestrator.AgentRole` (`role`) | Role | The purpose the spawner gives a Sub-agent: `architect`, `coder`, `reviewer`, `tester`, `researcher`. Recorded and listed; it does not change what the agent program runs. | Confirmed |
 | Agent Status | `agent.AgentStatus` | START / RUN / QUEUE #n / FROZEN / EXIT n | Lifecycle state of an agent (values in §4). | Confirmed |
@@ -234,6 +237,8 @@ next agent that verifies it.
 | Resume a Project | `ResumeProject` / `cajex project resume <project>` / `ctrl+r` in the Project Switcher, and the offer when a Project with Resumable Agents is opened in the TUI | Developer | Every Resumable Agent of the Project runs again on its Program Session, parents before Sub-agents; beyond the Concurrency Cap they wait in the Spawn Queue; others are reported `not resumable` with a reason | Refused when the Project is closed; Developer only; never automatic |
 | Start an agent | `AgentService.StartAgent` / `cajex agent start` / `s` | Developer | Root Agent in a PTY with its Agent Token and Launch Files | Any folder (`--dir`); never queued |
 | Spawn a sub-agent | `cajex_spawn_agent` / `cajex orchestrator spawn` | An agent | Sub-agent in the chosen Agent Workspace, or queued, or refused (Max Spawn Depth, frozen Project) | Task passed after `--` |
+| Open a Board | `AgentUseCase.OpenBoard` / `cajex board open` / Command Palette "Open board"; or naming a new Board in `board` on `cajex_spawn_agent`, `cajex agent start --board` | Developer; an agent only by naming it when starting a teammate | A new open Board after the others | Refused when the name is blank, not usable as a folder name or taken |
+| Close a Board | `AgentUseCase.CloseBoard` / `cajex board close` / Command Palette "Close board" | Developer, or an agent whose Agent Subtree holds every agent ever on the Board | Every not-ended agent on it stopped (queued ones never start), Board closed; a closer on the Board is stopped last, after it is answered | Main cannot be closed; window asks to confirm |
 | Send a message | `cajex_send_message` / `cajex orchestrator send` | An agent | Message in the target's Inbox | Same Project only; rate-limited |
 | Read inbox | `cajex_read_inbox` / `cajex inbox` | An agent, its Turn Reminder or its polling loop | Messages marked read | |
 | List agents | `cajex_list_agents` / `cajex orchestrator list` | An agent | Read-only list of the caller's Project | |

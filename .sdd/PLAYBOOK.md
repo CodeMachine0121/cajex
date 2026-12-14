@@ -76,7 +76,9 @@ the foreground, and do not end your turn without either a running loop or `cajex
    terminal, shell, key names and Daemon are domain vocabulary (see UL-MAP); keep them.
 
 2. **Start the team** with `cajex_spawn_agent` (role, name, task prompt, workspace). You (main-agent) work in a
-   `new_worktree` of your own, cut from `main`. Teammates join your worktree, so the whole feature lands on one branch:
+   `new_worktree` of your own, cut from `main`, on a **Board** named after the feature (your spawner names it with
+   `board` on `cajex_spawn_agent`; check with `cajex_list_agents`). Teammates join your Board by default — do not pass
+   `board` for them. Teammates join your worktree, so the whole feature lands on one branch:
    - `<slug>-imple` — `role: coder`, `workspace: shared_worktree`, `share_with_agent_id: <your own agent id>`.
    - `<slug>-ac` — `role: tester`, same shared worktree.
    - `<slug>-review` — `role: reviewer`, same shared worktree, `model` other than the author's, spawned in step 4
@@ -127,6 +129,9 @@ the foreground, and do not end your turn without either a running loop or `cajex
    `cajex_report_result`. Once a teammate has reported, stop it (`cajex agent stop <agent_id>`) and remove the
    worktree its spawn cut (`cajex worktree remove <worktree_id>`; `cajex_list_agents` names each agent's worktree).
    A worktree an agent still works in is refused (Worktree In Use); your own worktree is removed by whoever spawned you.
+   Then do step 9 (`cajex_report_result`) and, **as your very last action**, close your Board
+   (`"$CAJEX" board close <board>`): it stops anything still alive on it and then stops you. If you cannot close it
+   (an agent you did not start is on it), say so in your report and let your spawner close it.
 
 9. **Report** — end with `cajex_report_result`: `DONE` or `BLOCKED <reason>`, the PR URL, the merged `main` commit,
    what a user can now try (exact commands), assumptions worth the owner's review, and follow-ups for other agents.
