@@ -75,6 +75,16 @@ func (m *MockWindowProxy) MergeWorktree(ctx context.Context, worktreeID string) 
 	return args.Get(0).(window.MergeOutcomeDto), args.Error(1)
 }
 
+func (m *MockWindowProxy) OpenBoard(ctx context.Context, projectID, name string) (window.BoardDto, error) {
+	args := m.Called(ctx, projectID, name)
+	board, _ := args.Get(0).(window.BoardDto)
+	return board, args.Error(1)
+}
+
+func (m *MockWindowProxy) CloseBoard(ctx context.Context, projectID, name string) error {
+	return m.Called(ctx, projectID, name).Error(0)
+}
+
 // MockRemoteProxy is a testify mock of IRemoteProxy.
 type MockRemoteProxy struct {
 	mock.Mock

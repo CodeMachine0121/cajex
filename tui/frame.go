@@ -35,6 +35,9 @@ type (
 	programsLoadedMsg struct {
 		programs []window.AgentProgramDto
 	}
+	boardOpenedMsg struct {
+		board window.BoardDto
+	}
 	snapshotMsg struct {
 		snapshot window.WindowSnapshotDto
 		messages []window.MessageDto
@@ -55,6 +58,7 @@ const (
 	overlaySwitcher
 	overlayForm
 	overlayResumeConfirm
+	overlayConfirm
 	overlayKeys
 	overlayMessages
 	overlayProgramPicker
@@ -80,14 +84,16 @@ type Model struct {
 	deleteTarget   window.ProjectDto
 	resumeTarget   window.ProjectDto
 	resumeCount    int
+	confirm        *ConfirmDomain
 	programPicker  *ProgramPickerDomain
 	remoteSettings *RemoteSettingsDomain
 	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
 	remoteSelection *screen.TextSelectionDomain
 	// startProgram and startLevel are the picker's choice the Start agent form starts.
-	startProgram window.AgentProgramDto
-	startLevel   string
-	messages     []window.MessageDto
+	startProgram  window.AgentProgramDto
+	startLevel    string
+	messages      []window.MessageDto
+	messageCursor int
 
 	width, height int
 	loaded        bool
@@ -139,7 +145,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.refreshing, m.away, m.loaded = false, false, true
 		m.window.Apply(msg.snapshot)
+		m.palette.SetBoards(m.window.BoardsOfCurrent())
 		m.messages = msg.messages
+		if len(m.messages) == 0 {
+			m.messageCursor = 0
+		} else if m.messageCursor < 0 || m.messageCursor >= len(m.messages) {
+			m.messageCursor = len(m.messages) - 1
+		}
 		return m, tea.Batch(m.afterRefresh(), m.broadcast(page.SnapshotChangedMsg{}))
 	case refreshFailedMsg:
 		m.refreshing, m.loaded = false, true
@@ -152,6 +164,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.overlay = overlayProgramPicker
 		m.programPicker = NewProgramPickerDomain(msg.programs)
 		return m, nil
+	case boardOpenedMsg:
+		m.window.AddBoard(msg.board)
+		m.palette.SetBoards(m.window.BoardsOfCurrent())
+		var cmds []tea.Cmd
+		if m.current != 0 {
+			cmds = append(cmds, m.switchPage(0, page.TargetVo{}))
+		}
+		if owner, ok := m.pages[0].(IBoardOwner); ok {
+			cmds = append(cmds, owner.AddAndShowBoard(msg.board))
+		}
+		cmds = append(cmds, m.setStatus("opened board "+msg.board.DisplayName(), page.LevelSuccess), m.refresh())
+		return m, tea.Batch(cmds...)
 	case remoteLoadedMsg:
 		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
 			return m, nil
@@ -287,6 +311,8 @@ func (m *Model) focus() FocusVo {
 		return FocusForm
 	case m.overlay == overlayResumeConfirm:
 		return FocusResumeConfirm
+	case m.overlay == overlayConfirm:
+		return FocusConfirm
 	case m.overlay == overlayKeys:
 		return FocusKeyList
 	case m.overlay == overlayMessages:

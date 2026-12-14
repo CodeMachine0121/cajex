@@ -58,9 +58,11 @@ func FrameCmd(id string) tea.Cmd {
 	return func() tea.Msg { return FrameActionMsg{ID: id} }
 }
 
-// TargetVo says why a page was opened: the worktree and agent the Developer was looking at. The zero value is a plain
+// TargetVo says why a page was opened: the worktree, agent or Board the Developer asked for. The zero value is a plain
 // page switch.
 type TargetVo struct {
-	WorktreeID string
-	AgentID    string
+	WorktreeID  string
+	AgentID     string
+	BoardID     string
+	SelectBoard bool
 }

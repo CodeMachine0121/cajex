@@ -121,11 +121,12 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 	for _, listed := range listedAgents.Msg.GetAgents() {
 		agent := window.AgentDto{
 			AgentID: listed.GetAgentId(), ProjectID: listed.GetProjectId(), ParentAgentID: listed.GetParentAgentId(), Name: listed.GetName(),
-			Status: agentStatuses[listed.GetStatus()], CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
-			QueuePosition: int(listed.GetQueuePosition()), WorkingDirectory: listed.GetWorkingDirectory(),
+			Status: agentStatuses[listed.GetStatus()], ExitReason: agentExitReasons[listed.GetExitReason()],
+			CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
+			QueuePosition:      int(listed.GetQueuePosition()), WorkingDirectory: listed.GetWorkingDirectory(),
 			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(), NoTurnReminder: !listed.GetTurnReminder(),
 			UnsupportedProgram: listed.GetUnsupportedProgram(), Resumable: listed.GetResumable(),
-			ExitReason: agentExitReasons[listed.GetExitReason()],
+			BoardID: listed.GetBoardId(), BoardName: listed.GetBoardName(),
 		}
 		if listed.ExitCode != nil {
 			code := int(listed.GetExitCode())
@@ -135,6 +136,16 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 	}
 	if projectID == "" {
 		return snapshot, nil
+	}
+	listedBoards, err := p.agents.ListBoards(ctx, connect.NewRequest(&agentv1.ListBoardsRequest{ProjectId: projectID}))
+	if err != nil {
+		if translated := rpcerror.FromClient(err); errors.Is(translated, rpcerror.ErrUnreachable) {
+			return window.WindowSnapshotDto{}, translated
+		}
+	} else {
+		for _, listed := range listedBoards.Msg.GetBoards() {
+			snapshot.Boards = append(snapshot.Boards, window.BoardDto{ID: listed.GetBoardId(), Name: listed.GetName()})
+		}
 	}
 	listedWorktrees, err := p.worktrees.ListWorktrees(ctx, connect.NewRequest(&worktreev1.ListWorktreesRequest{Project: projectID}))
 	if err != nil {
@@ -213,7 +224,25 @@ func (p *DaemonProxy) UnregisterProject(ctx context.Context, projectID string) e
 func (p *DaemonProxy) StartAgent(ctx context.Context, request window.StartAgentDto) error {
 	_, err := p.agents.StartAgent(ctx, connect.NewRequest(&agentv1.StartAgentRequest{
 		ProjectId: request.ProjectID, WorkingDirectory: request.WorkingDirectory, Command: request.Command, Args: request.Args,
-		PermissionLevel: request.PermissionLevel,
+		PermissionLevel: request.PermissionLevel, Board: request.Board,
+	}))
+	return rpcerror.FromClient(err)
+}
+
+func (p *DaemonProxy) OpenBoard(ctx context.Context, projectID, name string) (window.BoardDto, error) {
+	response, err := p.agents.OpenBoard(ctx, connect.NewRequest(&agentv1.OpenBoardRequest{
+		ProjectId: projectID, Name: name,
+	}))
+	if err != nil {
+		return window.BoardDto{}, rpcerror.FromClient(err)
+	}
+	board := response.Msg.GetBoard()
+	return window.BoardDto{ID: board.GetBoardId(), Name: board.GetName()}, nil
+}
+
+func (p *DaemonProxy) CloseBoard(ctx context.Context, projectID, name string) error {
+	_, err := p.agents.CloseBoard(ctx, connect.NewRequest(&agentv1.CloseBoardRequest{
+		ProjectId: projectID, Name: name,
 	}))
 	return rpcerror.FromClient(err)
 }
@@ -276,7 +305,8 @@ func (p *DaemonProxy) ListMessages(ctx context.Context, projectID string) ([]win
 	messages := make([]window.MessageDto, 0, len(response.Msg.GetMessages()))
 	for _, listed := range response.Msg.GetMessages() {
 		messages = append(messages, window.MessageDto{
-			SenderName: listed.GetSenderName(), RecipientName: listed.GetRecipientName(),
+			SenderAgentID: listed.GetSenderAgentId(), SenderName: listed.GetSenderName(),
+			RecipientAgentID: listed.GetRecipientAgentId(), RecipientName: listed.GetRecipientName(),
 			IsReport: listed.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
 			Body:     listed.GetBody(), SentAtUnixMilli: listed.GetSentAtUnixMilli(),
 		})

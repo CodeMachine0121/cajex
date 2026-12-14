@@ -63,12 +63,12 @@ func TestAgentsPage_Tiles(t *testing.T) {
 
 		row, column, found := h.where("● r RUN · main")
 		require.True(t, found)
-		assert.Equal(t, 1, row, "the tile starts right under the top bar")
+		assert.Equal(t, 2, row, "the tile starts right under the Board tab row")
 		assert.Equal(t, 3, column)
 		lines := h.lines()
-		assert.True(t, strings.HasSuffix(lines[1], " root ─┐"))
+		assert.True(t, strings.HasSuffix(lines[2], " root ─┐"))
 		assert.True(t, strings.HasPrefix(lines[44], "└"), "the tile reaches the row above the bottom line")
-		assert.Equal(t, 160, len([]rune(lines[1])))
+		assert.Equal(t, 160, len([]rune(lines[2])))
 	})
 	t.Run("A root and the two agents it started: root left, the others stacked right in start order", func(t *testing.T) {
 		h := newHarness(t)
@@ -78,13 +78,13 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		rootRow, rootColumn, _ := h.where("● r RUN")
 		aRow, aColumn, _ := h.where("● a RUN")
 		bRow, bColumn, _ := h.where("● b RUN")
-		assert.Equal(t, 1, rootRow)
+		assert.Equal(t, 2, rootRow)
 		assert.Equal(t, 3, rootColumn)
 		assert.Equal(t, 81+3, aColumn)
 		assert.Equal(t, 81+3, bColumn)
-		assert.Equal(t, 1, aRow)
-		assert.Equal(t, 23, bRow)
-		for _, row := range []int{1, 10, 44 - 1} {
+		assert.Equal(t, 2, aRow)
+		assert.Equal(t, 24, bRow)
+		for _, row := range []int{2, 10, 44 - 1} {
 			cells := []rune(h.lines()[row])
 			assert.Equal(t, " ", string(cells[80]), "row %d: one blank column between the tiles side by side", row)
 			assert.NotEqual(t, " ", string(cells[79]), "row %d: the root's right border", row)
@@ -146,9 +146,9 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		aRow, aColumn, _ := h.where("● a RUN")
 		r2Row, r2Column, _ := h.where("● r2 RUN")
 		bRow, bColumn, _ := h.where("● b RUN")
-		assert.Equal(t, [2]int{1, 3}, [2]int{r1Row, r1Column})
+		assert.Equal(t, [2]int{2, 3}, [2]int{r1Row, r1Column})
 		assert.Equal(t, [2]int{23, 3}, [2]int{aRow, aColumn})
-		assert.Equal(t, [2]int{1, 84}, [2]int{r2Row, r2Column})
+		assert.Equal(t, [2]int{2, 84}, [2]int{r2Row, r2Column})
 		assert.Equal(t, [2]int{23, 84}, [2]int{bRow, bColumn})
 		assert.Equal(t, 2, strings.Count(h.screen(), " root ─┐"), "both roots are labelled root")
 	})
@@ -173,7 +173,7 @@ func TestAgentsPage_Tiles(t *testing.T) {
 			assert.LessOrEqual(t, len([]rune(line)), 160)
 		}
 		assert.Len(t, h.lines(), 46)
-		assert.True(t, strings.HasPrefix(h.lines()[1], "┌"))
+		assert.True(t, strings.HasPrefix(h.lines()[2], "┌"))
 	})
 	t.Run("The queued agent's tile says it waits", func(t *testing.T) {
 		h := newHarness(t)
@@ -291,7 +291,7 @@ func TestAgentsPage_Focus(t *testing.T) {
 		h.press("enter")
 		assert.Contains(t, h.screen(), "TYPING")
 		row, _, _ := h.where("TYPING")
-		assert.Equal(t, 23, row, "focus went right to a, then down to b")
+		assert.Equal(t, 24, row, "focus went right to a, then down to b")
 	})
 	t.Run("hjkl move too", func(t *testing.T) {
 		h := newHarness(t)
@@ -300,10 +300,10 @@ func TestAgentsPage_Focus(t *testing.T) {
 		h.press("l", "j", "enter")
 
 		row, _, _ := h.where("TYPING")
-		assert.Equal(t, 23, row)
+		assert.Equal(t, 24, row)
 		h.press("ctrl+g", "h", "k", "enter")
 		row, column, _ := h.where("TYPING")
-		assert.Equal(t, [2]int{1, 100}, [2]int{row, column - (column - 100)}, "back on the root")
+		assert.Equal(t, [2]int{2, 100}, [2]int{row, column - (column - 100)}, "back on the root")
 	})
 	t.Run("Focus stays on the same agent when the layout changes", func(t *testing.T) {
 		h := newHarness(t)
@@ -490,7 +490,7 @@ func TestAgentsPage_Typing(t *testing.T) {
 
 		h.press("enter")
 
-		assert.Contains(t, h.lines()[1], "TYPING · ctrl+g to leave")
+		assert.Contains(t, h.lines()[2], "TYPING · ctrl+g to leave")
 		assert.Equal(t, " Every key goes to r. ctrl+g back to Cajex", h.bottomLine())
 		h.typeText("hello")
 		h.press("enter")
@@ -678,15 +678,15 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 
 		h.show(team())
 
-		assert.True(t, resized(h, "r", 158, 42))
+		assert.True(t, resized(h, "r", 158, 41))
 	})
 	t.Run("Agents side by side get half the width", func(t *testing.T) {
 		h := newHarness(t)
 
 		h.show(team("a"))
 
-		assert.True(t, resized(h, "r", 78, 42))
-		assert.True(t, resized(h, "a", 77, 42))
+		assert.True(t, resized(h, "r", 78, 41))
+		assert.True(t, resized(h, "a", 77, 41))
 	})
 	t.Run("A zoomed agent gets the zoomed size and its tile size back", func(t *testing.T) {
 		h := newHarness(t)
@@ -694,7 +694,7 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 		h.press("right")
 
 		h.press("z")
-		assert.Equal(t, [2]int{158, 42}, lastSize(h, "a"))
+		assert.Equal(t, [2]int{158, 41}, lastSize(h, "a"))
 		h.press("z")
 
 		assert.Equal(t, [2]int{77, 20}, lastSize(h, "a"))
@@ -705,7 +705,7 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 
 		h.resize(120, 40)
 
-		assert.Equal(t, [2]int{118, 36}, lastSize(h, "r"))
+		assert.Equal(t, [2]int{118, 35}, lastSize(h, "r"))
 	})
 	t.Run("An agent is never resized when its size did not change", func(t *testing.T) {
 		h := newHarness(t)
@@ -729,8 +729,8 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 	t.Run("A resize the Daemon refused is tried again on the next refresh", func(t *testing.T) {
 		h := newHarness(t)
 		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "ResizeAgent")
-		h.agents.On("ResizeAgent", mock.Anything, "r", 158, 42).Return(errors.New("agent is not running")).Once()
-		h.agents.On("ResizeAgent", mock.Anything, "r", 158, 42).Return(nil)
+		h.agents.On("ResizeAgent", mock.Anything, "r", 158, 41).Return(errors.New("agent is not running")).Once()
+		h.agents.On("ResizeAgent", mock.Anything, "r", 158, 41).Return(nil)
 
 		h.show(team())
 		h.show(team())
@@ -806,7 +806,7 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 		h.press("right")
 
 		assert.Contains(t, h.screen(), " x close ─┘")
-		assert.Equal(t, " x close · d review changes · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " x close · d review changes · [ ] board · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})
 	t.Run("x closes a finished tile and the other tile fills the page", func(t *testing.T) {
 		h := newHarness(t)
@@ -815,9 +815,9 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 
 		assert.NotContains(t, h.screen(), "○ u")
 		row, column, _ := h.where("● r RUN")
-		assert.Equal(t, [2]int{1, 3}, [2]int{row, column})
-		assert.True(t, strings.HasSuffix(h.lines()[1], " root ─┐"))
-		assert.Equal(t, 160, len([]rune(h.lines()[1])))
+		assert.Equal(t, [2]int{2, 3}, [2]int{row, column})
+		assert.True(t, strings.HasSuffix(h.lines()[2], " root ─┐"))
+		assert.Equal(t, 160, len([]rune(h.lines()[2])))
 		h.show(ending(0, "u"))
 		assert.NotContains(t, h.screen(), "○ u", "a closed tile stays closed across refreshes")
 	})
@@ -1023,7 +1023,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith())
 
-		assert.Equal(t, " s start · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " s start · [ ] board · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})
 	t.Run("d on an agent with a worktree shows the Review page aimed at it", func(t *testing.T) {
 		h := newHarness(t)

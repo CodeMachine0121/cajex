@@ -57,9 +57,18 @@ func (p *AgentsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	}
 }
 
-// HandleMousePress starts selecting text in the tile's screen under the pointer, or hands the press to its agent's
-// program when that program takes the mouse and Shift is not held.
+// HandleMousePress switches Board on a click on the tab row, starts selecting text in the tile's screen under the
+// pointer, or hands the press to its agent's program when that program takes the mouse and Shift is not held.
 func (p *AgentsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
+	if p.tabs.HasBoards() && press.Y == 0 {
+		p.mouse.Reset()
+		if press.Button == tea.MouseLeft {
+			if boardID, hit := p.tabs.At(press.X); hit {
+				return p.ShowBoard(boardID)
+			}
+		}
+		return nil
+	}
 	pane, found := p.paneAt(press.X, press.Y)
 	if !found || !pane.Area.Contains(press.X, press.Y) {
 		p.mouse.Reset()

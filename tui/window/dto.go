@@ -33,6 +33,18 @@ const (
 	ExitReasonDaemonStopped        = "daemon_stopped"
 )
 
+// BoardDto is one open Board of the current project; ID is empty for the Main Board.
+type BoardDto struct {
+	ID   string
+	Name string
+}
+
+// DisplayName is the Board's name made safe to draw.
+func (b BoardDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(b.Name)
+}
+
 // ProjectDto is one registered project.
 type ProjectDto struct {
 	ProjectID string
@@ -51,6 +63,7 @@ type AgentDto struct {
 	Name               string
 	Status             AgentStatus
 	ExitCode           *int
+	ExitReason         string
 	CreatedAtUnixMilli int64
 	// QueuePosition is the 1-based place in the project's Spawn Queue; 0 unless the agent is queued.
 	QueuePosition int
@@ -64,8 +77,10 @@ type AgentDto struct {
 	UnsupportedProgram bool
 	// Resumable is true when the Developer may resume this agent into its previous conversation.
 	Resumable bool
-	// ExitReason says why an exited agent ended; empty while it has not exited.
-	ExitReason string
+	// BoardID is the Board the agent is on; empty for the Main Board.
+	BoardID string
+	// BoardName is the name of the Board the agent is on.
+	BoardName string
 }
 
 // EndedByRestart reports whether the agent exited because of a Daemon restart or Daemon stop.
@@ -87,6 +102,30 @@ func (a AgentDto) ResumeLabel() string {
 		return "cannot be resumed"
 	}
 	return ""
+}
+
+// IsLive reports whether the agent is starting, running or frozen.
+func (a AgentDto) IsLive() bool {
+	return a.Status == AgentStatusStarting || a.Status == AgentStatusRunning || a.Status == AgentStatusFrozen
+}
+
+// HasBoardWarning reports whether the agent puts its Board tab in the warning colour: frozen, failed exit (not
+// stopped), failed to start, or interrupted by a Daemon restart.
+func (a AgentDto) HasBoardWarning() bool {
+	if a.Status == AgentStatusFrozen {
+		return true
+	}
+	if a.Status != AgentStatusExited {
+		return false
+	}
+	switch a.ExitReason {
+	case ExitReasonStopped:
+		return false
+	case ExitReasonStartFailed, ExitReasonInterruptedByRestart:
+		return true
+	default:
+		return a.ExitCode != nil && *a.ExitCode != 0
+	}
 }
 
 // Note is what the tile title adds about the agent's program: "no turn reminder" for a Degraded Agent, "unsupported
@@ -174,6 +213,7 @@ type WindowSnapshotDto struct {
 	ProjectID string
 	Projects  []ProjectDto
 	Agents    []AgentDto
+	Boards    []BoardDto
 	Worktrees []WorktreeDto
 	// Repositories are the project's repositories, ordered by place; the Daemon searches for them on a slow cadence.
 	Repositories []RepositoryDto
@@ -193,11 +233,13 @@ type RateLimitWarningDto struct {
 
 // MessageDto is one message or result report between two agents of a project.
 type MessageDto struct {
-	SenderName      string
-	RecipientName   string
-	IsReport        bool
-	Body            string
-	SentAtUnixMilli int64
+	SenderAgentID    string
+	SenderName       string
+	RecipientAgentID string
+	RecipientName    string
+	IsReport         bool
+	Body             string
+	SentAtUnixMilli  int64
 }
 
 // BodyLines is the message text made safe and wrapped to the width: control and escape sequences an agent put in
@@ -222,6 +264,8 @@ type StartAgentDto struct {
 	Args    []string
 	// PermissionLevel is the Root Agent's level.
 	PermissionLevel string
+	// Board is the optional Board name the new agent joins.
+	Board string
 }
 
 // AgentProgramDto is one supported Agent Program as the picker shows it.

@@ -209,7 +209,7 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
 
-		assert.Equal(t, " enter type · z zoom · d review changes · x stop · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " enter type · z zoom · d review changes · x stop · [ ] board · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		h.press("ctrl+p")
 
 		assert.Equal(t, " enter choose · ctrl+r resume · ctrl+d delete · esc close", h.bottomLine())
@@ -602,7 +602,7 @@ func TestModel_Messages(t *testing.T) {
 		assert.Contains(t, h.screen(), "use JWT")
 		assert.Contains(t, h.screen(), "report")
 		assert.NotContains(t, h.raw(), "\x1b[2J", "text an agent put in a message never repaints the window")
-		assert.Equal(t, " esc close", h.bottomLine())
+		assert.Equal(t, " ↑↓ select · enter go to agent · esc close", h.bottomLine())
 		h.press("esc")
 		assert.NotContains(t, h.screen(), "Messages ·")
 		assert.Contains(t, h.screen(), "● a RUN", "the tiles show again")

@@ -13,9 +13,10 @@ import (
 var (
 	hintsStrip   = []page.KeyHintVo{{Key: "enter", Label: "swap in"}, {Key: "tab", Label: "next"}, {Key: "esc", Label: "back"}}
 	hintsMove    = page.KeyHintVo{Key: "←↑↓→", Label: "move"}
-	hintsStart   = []page.KeyHintVo{{Key: "s", Label: "start"}}
+	hintsBoard   = page.KeyHintVo{Key: "[ ]", Label: "board"}
+	hintsStart   = []page.KeyHintVo{{Key: "s", Label: "start"}, hintsBoard}
 	hintsHelpAll = []page.KeyHintVo{
-		{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "x", Label: "stop"}, {Key: "s", Label: "start"}, {Key: "d", Label: "review changes"}, {Key: "f", Label: "freeze project"},
+		{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "x", Label: "stop"}, {Key: "s", Label: "start"}, hintsBoard, {Key: "d", Label: "review changes"}, {Key: "f", Label: "freeze project"},
 		{Key: "F", Label: "freeze all"}, {Key: "v", Label: "messages"}, {Key: "c", Label: "clear warning"}, {Key: "tab", Label: "strip"}, hintsMove,
 		page.HintSelectText, page.HintSelectOverMouseProgram,
 	}
@@ -54,6 +55,14 @@ func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		return p.review()
 	case "s":
 		return page.FrameCmd(page.ActionStartAgent)
+	case "[":
+		p.tabs.Previous()
+		p.stripIndex = -1
+		return p.sync()
+	case "]":
+		p.tabs.Next()
+		p.stripIndex = -1
+		return p.sync()
 	case "f":
 		return page.FrameCmd(page.ActionFreezeProject)
 	case "F", "shift+f":
@@ -191,11 +200,11 @@ func (p *AgentsPage) KeyHints() []page.KeyHintVo {
 	case !focused:
 		return hintsStart
 	case agent.Status == window.AgentStatusExited:
-		return []page.KeyHintVo{{Key: "x", Label: "close"}, {Key: "d", Label: "review changes"}, hintsMove}
+		return []page.KeyHintVo{{Key: "x", Label: "close"}, {Key: "d", Label: "review changes"}, hintsBoard, hintsMove}
 	case p.lastLayout.Zoomed:
 		return []page.KeyHintVo{{Key: "z", Label: "restore"}, {Key: "enter", Label: "type"}, {Key: "x", Label: "stop"}}
 	default:
-		hints := []page.KeyHintVo{{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "d", Label: "review changes"}, {Key: "x", Label: "stop"}, hintsMove}
+		hints := []page.KeyHintVo{{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "d", Label: "review changes"}, {Key: "x", Label: "stop"}, hintsBoard, hintsMove}
 		if _, flagged := p.window.Warning(project.ProjectID); flagged {
 			hints = append(hints, page.KeyHintVo{Key: "c", Label: "clear warning"})
 		}

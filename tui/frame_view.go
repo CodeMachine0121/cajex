@@ -101,8 +101,16 @@ func (m *Model) renderBottomLine(width int) string {
 		hints = renderHints(hintsForm, true)
 	case FocusResumeConfirm:
 		hints = renderHints(hintsResumeConfirm, true)
-	case FocusKeyList, FocusMessages:
+	case FocusConfirm:
+		hints = renderHints(hintsConfirm, true)
+	case FocusKeyList:
 		hints = renderHints(hintsClose, true)
+	case FocusMessages:
+		if len(m.messages) > 0 {
+			hints = renderHints(hintsMessages, true)
+		} else {
+			hints = renderHints(hintsClose, true)
+		}
 	case FocusRemoteSettings:
 		hints = renderHints(hintsRemoteSettings, true)
 	case FocusTyping:
@@ -186,6 +194,8 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceOver(page, m.renderForm(width), width, height, canvas.Centred)
 	case overlayResumeConfirm:
 		return canvas.PlaceOver(page, m.renderResumeConfirm(width), width, height, canvas.Centred)
+	case overlayConfirm:
+		return canvas.PlaceOver(page, m.renderConfirm(width), width, height, canvas.Centred)
 	case overlayProgramPicker:
 		return canvas.PlaceOver(page, m.renderProgramPicker(width), width, height, canvas.Centred)
 	case overlayKeys:
@@ -307,6 +317,23 @@ func (m *Model) renderProgramPicker(width int) []string {
 	return canvas.Pane("Start agent", lines, boxWidth, len(lines)+2, true)
 }
 
+func (m *Model) renderConfirm(width int) []string {
+	boxWidth := min(overlayWidth, width-2)
+	question := ""
+	title := "Confirm"
+	if m.confirm != nil {
+		title = m.confirm.Title()
+		question = m.confirm.Question()
+	}
+	wrapped := strings.Split(ansi.Wrap(question, max(boxWidth-4, 1), ""), "\n")
+	lines := make([]string, 0, len(wrapped)+2)
+	for _, line := range wrapped {
+		lines = append(lines, " "+canvas.StyleText.Render(line))
+	}
+	lines = append(lines, "", " "+renderHints(hintsConfirm, false))
+	return canvas.Pane(title, lines, boxWidth, len(lines)+2, true)
+}
+
 func (m *Model) renderKeyList(width int) []string {
 	boxWidth := min(overlayWidth, width-2)
 	lines := []string{canvas.StyleMuted.Render(strings.ToUpper(m.page().Title()) + " PAGE")}
@@ -320,7 +347,7 @@ func (m *Model) renderKeyList(width int) []string {
 	return canvas.Pane("Keys", lines, boxWidth, len(lines)+2, true)
 }
 
-// renderMessages is the project's messages as a panel over the page, the newest at the bottom.
+// renderMessages is the project's messages as a panel over the page, highlighting the selected message.
 func (m *Model) renderMessages(width, height int) []string {
 	boxWidth, boxHeight := max(width-4, 3), max(height-2, 3)
 	project, _ := m.window.CurrentProject()
@@ -329,9 +356,13 @@ func (m *Model) renderMessages(width, height int) []string {
 		return canvas.Pane(title, []string{canvas.StyleMuted.Render(" No messages")}, boxWidth, boxHeight, true)
 	}
 	var lines []string
-	for _, message := range m.messages {
-		header := canvas.StyleMuted.Render(time.UnixMilli(message.SentAtUnixMilli).Format("15:04:05")) + " " +
-			canvas.StyleSecondary.Render(message.SenderDisplayName()+" → "+message.RecipientDisplayName())
+	selectedStart, selectedEnd := 0, 0
+	for index, message := range m.messages {
+		isSelected := index == m.messageCursor
+		startLine := len(lines)
+		header := canvas.Gutter(isSelected, true) +
+			canvas.StyleMuted.Render(time.UnixMilli(message.SentAtUnixMilli).Format("15:04:05")) + " " +
+			canvas.RowText(message.SenderDisplayName()+" → "+message.RecipientDisplayName(), isSelected, true)
 		if message.IsReport {
 			header += " " + canvas.StyleMuted.Render("report")
 		}
@@ -339,8 +370,19 @@ func (m *Model) renderMessages(width, height int) []string {
 		for _, line := range message.BodyLines(boxWidth - 4) {
 			lines = append(lines, "  "+line)
 		}
+		if isSelected {
+			selectedStart, selectedEnd = startLine, len(lines)
+		}
 	}
-	return canvas.Pane(title, lines[max(len(lines)-(boxHeight-2), 0):], boxWidth, boxHeight, true)
+	visible := max(boxHeight-2, 1)
+	start := max(len(lines)-visible, 0)
+	if selectedStart < start {
+		start = selectedStart
+	} else if selectedEnd > start+visible {
+		start = max(selectedEnd-visible, 0)
+	}
+	end := min(start+visible, len(lines))
+	return canvas.Pane(title, lines[start:end], boxWidth, boxHeight, true)
 }
 
 // renderRemoteSettings draws the pop-up over a page of the given height; the QR code of the pairing URI is part of it

@@ -67,6 +67,7 @@ func (w *WindowDomain) Apply(snapshot WindowSnapshotDto) {
 		w.currentProjectID = w.defaultProjectID(w.currentProjectID == "")
 	}
 	if project, _ := w.CurrentProject(); snapshot.ProjectID != project.ProjectID {
+		w.snapshot.Boards = nil
 		w.snapshot.Worktrees = nil
 		w.snapshot.Repositories, w.snapshot.RepositoriesKnown = nil, false
 	}
@@ -106,6 +107,7 @@ func (w *WindowDomain) SetCurrentProject(projectID string) {
 	for _, project := range w.snapshot.Projects {
 		if project.ProjectID == projectID {
 			w.currentProjectID = projectID
+			w.snapshot.Boards = nil
 			w.snapshot.Worktrees = nil
 			w.snapshot.Repositories, w.snapshot.RepositoriesKnown = nil, false
 			return
@@ -132,7 +134,7 @@ func (w *WindowDomain) Warning(projectID string) (RateLimitWarningDto, bool) {
 func (w *WindowDomain) LiveAgentCount() int {
 	count := 0
 	for _, agent := range w.AgentsOfCurrent() {
-		if agent.Status == AgentStatusStarting || agent.Status == AgentStatusRunning || agent.Status == AgentStatusFrozen {
+		if agent.IsLive() {
 			count++
 		}
 	}
@@ -148,6 +150,42 @@ func (w *WindowDomain) ResumableAgentCount(projectID string) int {
 		}
 	}
 	return count
+}
+
+// LiveAgentCountOnBoard counts the current project's Live Agents on the named Board id.
+func (w *WindowDomain) LiveAgentCountOnBoard(boardID string) int {
+	count := 0
+	for _, agent := range w.AgentsOfCurrent() {
+		if agent.BoardID == boardID && agent.IsLive() {
+			count++
+		}
+	}
+	return count
+}
+
+// BoardsOfCurrent lists the current project's open Boards, Main first; returns nil when no project is current.
+func (w *WindowDomain) BoardsOfCurrent() []BoardDto {
+	if _, found := w.CurrentProject(); !found {
+		return nil
+	}
+	if len(w.snapshot.Boards) > 0 {
+		return w.snapshot.Boards
+	}
+	return []BoardDto{{ID: "", Name: "Main"}}
+}
+
+// AddBoard appends a newly opened Board to the current snapshot so the UI reflects it before the next refresh.
+func (w *WindowDomain) AddBoard(board BoardDto) {
+	if _, found := w.CurrentProject(); !found {
+		return
+	}
+	if len(w.snapshot.Boards) == 0 {
+		w.snapshot.Boards = []BoardDto{{ID: "", Name: "Main"}}
+	}
+	if slices.ContainsFunc(w.snapshot.Boards, func(existing BoardDto) bool { return existing.ID == board.ID }) {
+		return
+	}
+	w.snapshot.Boards = append(w.snapshot.Boards, board)
 }
 
 // AgentsOfCurrent lists the current project's agents, oldest first; agents started in the same millisecond keep the

@@ -18,9 +18,18 @@ type segmentVo struct {
 	text     string
 }
 
-// View draws the tiles, the strip below them, or the empty state.
+// View draws the Board tab row, the tiles, the strip below them, or the empty state.
 func (p *AgentsPage) View(width, height int) string {
+	hasTabRow := p.tabs.HasBoards() && height > 0
+	tabRow := ""
+	if hasTabRow {
+		tabRow = p.tabs.Line(p.window.AgentsOfCurrent(), width)
+	}
 	if len(p.lastLayout.Tiles) == 0 {
+		if hasTabRow {
+			empty := p.renderEmpty(width, max(height-boardTabRowHeight, 0))
+			return strings.Join(append([]string{tabRow}, empty...), "\n")
+		}
 		return strings.Join(p.renderEmpty(width, height), "\n")
 	}
 	rows := make([][]segmentVo, height)
@@ -40,6 +49,9 @@ func (p *AgentsPage) View(width, height int) string {
 			at = segment.x + segment.width
 		}
 		lines[row] = canvas.Fit(line, width)
+	}
+	if hasTabRow {
+		lines[0] = tabRow
 	}
 	if len(p.lastLayout.Strip) > 0 && height > 0 {
 		lines[height-1] = canvas.Fit(p.renderStrip(width), width)

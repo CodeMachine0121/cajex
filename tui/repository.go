@@ -34,6 +34,10 @@ type IWindowProxy interface {
 	ClearRateLimitWarning(ctx context.Context, projectID string) error
 	// MergeWorktree merges a worktree into its base branch as one change; a conflict is an outcome, not an error.
 	MergeWorktree(ctx context.Context, worktreeID string) (window.MergeOutcomeDto, error)
+	// OpenBoard opens a new Board in the project and returns it.
+	OpenBoard(ctx context.Context, projectID, name string) (window.BoardDto, error)
+	// CloseBoard closes a Board in the project and stops every live or queued agent on it.
+	CloseBoard(ctx context.Context, projectID, name string) error
 }
 
 // IRemoteProxy reads and changes Tailscale remote access, one-time pairing codes, and paired devices on the Daemon.
@@ -118,4 +122,11 @@ type IMousePointer interface {
 // IHintPolicy is implemented by a page that wants another bottom line than the default.
 type IHintPolicy interface {
 	HintPolicy() page.HintPolicyVo
+}
+
+// IBoardOwner is implemented by the page that shows Boards and lets the frame read or switch the shown Board.
+type IBoardOwner interface {
+	ShownBoard() (window.BoardDto, bool)
+	ShowBoard(boardID string) tea.Cmd
+	AddAndShowBoard(board window.BoardDto) tea.Cmd
 }

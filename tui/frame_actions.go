@@ -13,11 +13,26 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
+// shownBoard returns the Board currently shown on the Agents Page.
+func (m *Model) shownBoard() (window.BoardDto, bool) {
+	if len(m.pages) == 0 {
+		return window.BoardDto{}, false
+	}
+	if owner, ok := m.pages[0].(IBoardOwner); ok {
+		return owner.ShownBoard()
+	}
+	return window.BoardDto{}, false
+}
+
 // runAction is the one handler behind every key and every palette entry, so availability checks are shared. Actions on
 // what the page has focused go to the page.
 func (m *Model) runAction(id string) tea.Cmd {
 	daemon := m.cfg.WindowProxy
 	project, _ := m.window.CurrentProject()
+
+	if boardID, ok := strings.CutPrefix(id, page.ActionGoToBoardPrefix); ok {
+		return m.switchPage(0, page.TargetVo{BoardID: boardID, SelectBoard: true})
+	}
 
 	switch id {
 	case page.ActionAddProject:
@@ -76,6 +91,35 @@ func (m *Model) runAction(id string) tea.Cmd {
 		return m.call("froze all projects", func(ctx context.Context) error { return daemon.Freeze(ctx, "") })
 	case page.ActionThawAll:
 		return m.call("thawed all projects", func(ctx context.Context) error { return daemon.Thaw(ctx, "") })
+	case page.ActionOpenBoard:
+		if err := m.window.CanToggleProject(); err != nil {
+			return m.setStatus(err.Error(), page.LevelWarning)
+		}
+		m.formAction = id
+		m.overlay = overlayForm
+		m.form = NewFormDomain("Open board", []FormFieldVo{
+			{Label: "Name", Placeholder: "e.g. search"},
+		})
+	case page.ActionCloseBoard:
+		if err := m.window.CanToggleProject(); err != nil {
+			return m.setStatus(err.Error(), page.LevelWarning)
+		}
+		board, found := m.shownBoard()
+		if !found || board.ID == "" {
+			return m.setStatus("the Main board cannot be closed", page.LevelWarning)
+		}
+		liveCount := m.window.LiveAgentCountOnBoard(board.ID)
+		noun := "live agents"
+		if liveCount == 1 {
+			noun = "live agent"
+		}
+		question := fmt.Sprintf("Close board %s? %d %s will be stopped.", board.DisplayName(), liveCount, noun)
+		m.overlay = overlayConfirm
+		m.confirm = NewConfirmDomain("Close board", question, func() tea.Cmd {
+			return m.call("closed board "+board.DisplayName(), func(ctx context.Context) error {
+				return daemon.CloseBoard(ctx, project.ProjectID, board.Name)
+			})
+		})
 	case page.ActionShowMessages:
 		if m.overlay == overlayMessages {
 			m.overlay = overlayNone
@@ -86,6 +130,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		}
 		m.overlay = overlayMessages
 		m.messages = nil
+		m.messageCursor = -1
 		return m.refresh()
 	case page.ActionShowKeys:
 		if m.overlay == overlayKeys {
@@ -226,6 +271,19 @@ func (m *Model) submitForm() tea.Cmd {
 		m.overlay = overlayNone
 		target := m.deleteTarget
 		return m.call("deleted project "+target.DisplayName(), func(ctx context.Context) error { return daemon.UnregisterProject(ctx, target.ProjectID) })
+	case page.ActionOpenBoard:
+		m.overlay = overlayNone
+		project, _ := m.window.CurrentProject()
+		boardName := strings.TrimSpace(values[0])
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
+			defer cancel()
+			opened, err := daemon.OpenBoard(ctx, project.ProjectID, boardName)
+			if err != nil {
+				return page.ActionFailedMsg{Err: err}
+			}
+			return boardOpenedMsg{board: opened}
+		}
 	default:
 		options, err := window.NewProgramOptionsVo(values[1])
 		if err != nil {
@@ -234,6 +292,9 @@ func (m *Model) submitForm() tea.Cmd {
 		m.overlay = overlayNone
 		project, _ := m.window.CurrentProject()
 		request := options.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]), m.startProgram.ID, m.startLevel)
+		if board, ok := m.shownBoard(); ok && board.ID != "" {
+			request.Board = board.Name
+		}
 		return m.call("started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
 	}
 }

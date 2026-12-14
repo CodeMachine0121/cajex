@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // ActionVo is one entry of the action catalogue.
@@ -22,6 +24,8 @@ var actionCatalogue = []ActionVo{
 	{ID: page.ActionThawProject, Title: "Thaw project", Group: "PROJECT", Key: "f"},
 	{ID: page.ActionShowMessages, Title: "Show messages", Group: "PROJECT", Key: "v"},
 	{ID: page.ActionClearWarning, Title: "Clear rate-limit warning", Group: "PROJECT", Key: "c"},
+	{ID: page.ActionOpenBoard, Title: "Open board", Group: "BOARD", Key: "—"},
+	{ID: page.ActionCloseBoard, Title: "Close board", Group: "BOARD", Key: "—"},
 	{ID: page.ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
 	{ID: page.ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
 	{ID: page.ActionZoom, Title: "Zoom agent", Group: "AGENT", Key: "z"},
@@ -37,6 +41,8 @@ var actionCatalogue = []ActionVo{
 
 // PaletteDomain filters the action catalogue and tracks the highlighted match.
 type PaletteDomain struct {
+	boards  []window.BoardDto
+	query   string
 	matches []ActionVo
 	cursor  int
 }
@@ -48,12 +54,33 @@ func NewPaletteDomain() *PaletteDomain {
 	return palette
 }
 
+// SetBoards updates the dynamic "Go to board: <name>" entries and re-applies the active filter.
+func (p *PaletteDomain) SetBoards(boards []window.BoardDto) {
+	p.boards = slices.Clone(boards)
+	p.Filter(p.query)
+}
+
 // Filter keeps the actions whose title contains every word of the query, ignoring case, and highlights the first.
 func (p *PaletteDomain) Filter(query string) {
+	p.query = query
 	words := strings.Fields(strings.ToLower(query))
 	p.matches = nil
 	p.cursor = 0
+	all := make([]ActionVo, 0, len(actionCatalogue)+len(p.boards))
 	for _, action := range actionCatalogue {
+		all = append(all, action)
+		if action.ID == page.ActionCloseBoard {
+			for _, board := range p.boards {
+				all = append(all, ActionVo{
+					ID:    page.ActionGoToBoardPrefix + board.ID,
+					Title: "Go to board: " + board.DisplayName(),
+					Group: "BOARD",
+					Key:   "—",
+				})
+			}
+		}
+	}
+	for _, action := range all {
 		title := strings.ToLower(action.Title)
 		matched := true
 		for _, word := range words {

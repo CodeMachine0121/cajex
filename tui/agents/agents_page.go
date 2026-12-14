@@ -41,6 +41,7 @@ type AgentsPage struct {
 	countsInterval time.Duration
 	window         *window.WindowDomain
 	layout         *TileLayoutDomain
+	tabs           *BoardTabsDomain
 
 	width, height int
 	visible       bool
@@ -69,7 +70,7 @@ type AgentsPage struct {
 // the window opened.
 func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt time.Time, countsInterval time.Duration) *AgentsPage {
 	agentsPage := &AgentsPage{
-		proxy: agents, countsInterval: countsInterval, window: window, layout: NewTileLayoutDomain(),
+		proxy: agents, countsInterval: countsInterval, window: window, layout: NewTileLayoutDomain(), tabs: NewBoardTabsDomain(),
 		width: page.DefaultWidth, height: page.DefaultHeight, openedAt: openedAt, closed: map[string]bool{}, seenLive: map[string]bool{},
 	}
 	agentsPage.resetForProject("")
@@ -78,14 +79,63 @@ func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt tim
 
 func (p *AgentsPage) Title() string { return "Agents" }
 
-// Show makes the page visible and starts the counts refresh.
-func (p *AgentsPage) Show(page.TargetVo) tea.Cmd {
+// Show makes the page visible, switches to a targeted Board or agent when asked, and starts the counts refresh.
+func (p *AgentsPage) Show(target page.TargetVo) tea.Cmd {
 	p.visible = true
-	if p.countsTicking {
+	var cmds []tea.Cmd
+	if target.AgentID != "" {
+		for _, member := range p.window.AgentsOfCurrent() {
+			if member.AgentID != target.AgentID {
+				continue
+			}
+			p.tabs.Apply(p.window.BoardsOfCurrent())
+			p.tabs.Show(member.BoardID)
+			p.focusedID = target.AgentID
+			p.stripIndex = -1
+			cmd := p.sync()
+			if slices.Contains(p.lastLayout.Strip, target.AgentID) && len(p.lastLayout.Tiles) > 0 {
+				p.layout.Swap(p.lastLayout.Tiles[0].AgentID, target.AgentID)
+				p.focusedID = target.AgentID
+				cmd = tea.Batch(cmd, p.sync())
+			}
+			if cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			break
+		}
+	} else if target.SelectBoard {
+		if cmd := p.ShowBoard(target.BoardID); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	if !p.countsTicking {
+		p.countsTicking = true
+		cmds = append(cmds, p.countsTick())
+	}
+	return tea.Batch(cmds...)
+}
+
+// ShownBoard returns the Board currently shown on the Agents Page.
+func (p *AgentsPage) ShownBoard() (window.BoardDto, bool) {
+	return p.tabs.Shown()
+}
+
+// ShowBoard switches the Agents Page to the Board with boardID.
+func (p *AgentsPage) ShowBoard(boardID string) tea.Cmd {
+	p.tabs.Apply(p.window.BoardsOfCurrent())
+	if !p.tabs.Show(boardID) {
 		return nil
 	}
-	p.countsTicking = true
-	return p.countsTick()
+	p.stripIndex = -1
+	return p.sync()
+}
+
+// AddAndShowBoard appends a newly opened Board and shows it at once.
+func (p *AgentsPage) AddAndShowBoard(board window.BoardDto) tea.Cmd {
+	p.tabs.Apply(p.window.BoardsOfCurrent())
+	p.tabs.AddAndShow(board)
+	p.stripIndex = -1
+	return p.sync()
 }
 
 // Hide ends typing; the screens keep updating so the page is current when it comes back.
@@ -157,20 +207,25 @@ func (p *AgentsPage) resetForProject(projectID string) {
 	p.counts = map[string]window.ChangeCountsVo{}
 	p.countsAttempted = map[string]bool{}
 	p.layout = NewTileLayoutDomain()
+	p.tabs.Reset()
 	p.lastLayout = LayoutVo{}
 	p.agents = nil
 	p.focusedID, p.typingID, p.stripIndex = "", "", -1
 	p.mouse.Reset()
 }
 
-// visibleAgents are the current project's agents that get a tile or a strip card: not closed, and not agents that had
+// visibleAgents are the shown Board's agents that get a tile or a strip card: not closed, and not agents that had
 // ended before the window opened — except agents ended by a Daemon restart or stop (resumable or not), so the
 // Developer sees their team after a restart.
 func (p *AgentsPage) visibleAgents() []window.AgentDto {
+	shownBoardID := p.tabs.ShownID()
 	var visible []window.AgentDto
 	for _, agent := range p.window.AgentsOfCurrent() {
 		if agent.Status != window.AgentStatusExited {
 			p.seenLive[agent.AgentID] = true
+		}
+		if agent.BoardID != shownBoardID {
+			continue
 		}
 		endedBefore := agent.Status == window.AgentStatusExited &&
 			!p.seenLive[agent.AgentID] &&
@@ -198,12 +253,17 @@ func (p *AgentsPage) sync() tea.Cmd {
 	if project.ProjectID != p.projectID {
 		p.resetForProject(project.ProjectID)
 	}
+	p.tabs.Apply(p.window.BoardsOfCurrent())
 	p.agents = p.visibleAgents()
 	tileAgents := make([]TileAgentVo, 0, len(p.agents))
 	for _, agent := range p.agents {
 		tileAgents = append(tileAgents, TileAgentVo{AgentID: agent.AgentID, CreatedAtUnixMilli: agent.CreatedAtUnixMilli})
 	}
-	p.lastLayout = p.layout.Arrange(tileAgents, p.window.Ancestors(), canvas.RectVo{Width: p.width, Height: p.height})
+	topRows := 0
+	if p.tabs.HasBoards() {
+		topRows = boardTabRowHeight
+	}
+	p.lastLayout = p.layout.Arrange(tileAgents, p.window.Ancestors(), canvas.RectVo{X: 0, Y: topRows, Width: p.width, Height: max(p.height-topRows, 1)})
 
 	var cmds []tea.Cmd
 	cmds = append(cmds, p.syncStreams()...)

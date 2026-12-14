@@ -98,6 +98,23 @@ func (m *mockAgentClient) StreamOutput(ctx context.Context, request *connect.Req
 	return nil, args.Error(0)
 }
 
+func (m *mockAgentClient) ListBoards(ctx context.Context, request *connect.Request[agentv1.ListBoardsRequest]) (*connect.Response[agentv1.ListBoardsResponse], error) {
+	args := m.Called(ctx, request.Msg.GetProjectId())
+	response, _ := args.Get(0).(*connect.Response[agentv1.ListBoardsResponse])
+	return response, args.Error(1)
+}
+
+func (m *mockAgentClient) OpenBoard(ctx context.Context, request *connect.Request[agentv1.OpenBoardRequest]) (*connect.Response[agentv1.OpenBoardResponse], error) {
+	args := m.Called(ctx, request.Msg)
+	response, _ := args.Get(0).(*connect.Response[agentv1.OpenBoardResponse])
+	return response, args.Error(1)
+}
+
+func (m *mockAgentClient) CloseBoard(ctx context.Context, request *connect.Request[agentv1.CloseBoardRequest]) (*connect.Response[agentv1.CloseBoardResponse], error) {
+	args := m.Called(ctx, request.Msg)
+	return nil, args.Error(0)
+}
+
 type mockWorktreeClient struct {
 	mock.Mock
 	worktreev1connect.WorktreeServiceClient
@@ -170,6 +187,10 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 		WorktreeId: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1", RepositoryPlace: "api",
 	}}})
 	repositoriesResponse := connect.NewResponse(&projectv1.ListProjectRepositoriesResponse{Repositories: []*projectv1.ProjectRepository{{Place: "api", Folder: "/alpha/api"}}})
+	boardsResponse := connect.NewResponse(&agentv1.ListBoardsResponse{Boards: []*agentv1.Board{
+		{BoardId: "", ProjectId: "p1", Name: "Main"},
+		{BoardId: "brd-1", ProjectId: "p1", Name: "search"},
+	}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
 
 	tests := []struct {
@@ -185,6 +206,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(worktreesResponse, nil)
 				p.On("ListProjectRepositories", mock.Anything, "p1").Return(repositoriesResponse, nil)
 			},
@@ -196,6 +218,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(connect.NewResponse(&worktreev1.ListWorktreesResponse{}), nil)
 				p.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
 			},
@@ -205,6 +228,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(worktreesResponse, nil)
 				p.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, unavailable)
 			},
@@ -221,6 +245,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+				a.On("ListBoards", mock.Anything, "gone").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
 				w.On("ListWorktrees", mock.Anything, "gone").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
 			},
 		},
@@ -229,6 +254,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
 				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(nil, unavailable)
 			},
 		},
@@ -302,6 +328,7 @@ func TestDaemonProxy_Snapshot_RepositoriesAreSearchedOnASlowCadence(t *testing.T
 	proxy.clock = func() time.Time { return clock }
 	projects.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
 	agents.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+	agents.On("ListBoards", mock.Anything, mock.Anything).Return(connect.NewResponse(&agentv1.ListBoardsResponse{}), nil)
 	worktrees.On("ListWorktrees", mock.Anything, mock.Anything).Return(connect.NewResponse(&worktreev1.ListWorktreesResponse{}), nil)
 	projects.On("ListProjectRepositories", mock.Anything, "p1").Return(found("backend"), nil).Once()
 	projects.On("ListProjectRepositories", mock.Anything, "p2").Return(found("other"), nil).Once()
@@ -325,6 +352,21 @@ func TestDaemonProxy_Snapshot_RepositoriesAreSearchedOnASlowCadence(t *testing.T
 	clock = clock.Add(31 * time.Second)
 	assert.Equal(t, []string{"frontend"}, places("p1"), "a failing search keeps the last one found")
 	projects.AssertExpectations(t)
+}
+
+func TestDaemonProxy_Boards(t *testing.T) {
+	proxy, _, agents, _ := newProxyWithMocks()
+	agents.On("OpenBoard", mock.Anything, &agentv1.OpenBoardRequest{ProjectId: "p1", Name: "release"}).
+		Return(connect.NewResponse(&agentv1.OpenBoardResponse{Board: &agentv1.Board{BoardId: "brd-1", ProjectId: "p1", Name: "release"}}), nil)
+	agents.On("CloseBoard", mock.Anything, &agentv1.CloseBoardRequest{ProjectId: "p1", Name: "release"}).
+		Return(nil)
+
+	opened, err := proxy.OpenBoard(context.Background(), "p1", "release")
+	require.NoError(t, err)
+	assert.Equal(t, window.BoardDto{ID: "brd-1", Name: "release"}, opened)
+
+	require.NoError(t, proxy.CloseBoard(context.Background(), "p1", "release"))
+	agents.AssertExpectations(t)
 }
 
 func TestDaemonProxy_Actions(t *testing.T) {

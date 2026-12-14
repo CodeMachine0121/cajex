@@ -13,6 +13,8 @@ var (
 	hintsResumeConfirm   = []page.KeyHintVo{{Key: "enter", Label: "resume"}, {Key: "esc", Label: "not now"}}
 	hintsPalette         = []page.KeyHintVo{{Key: "enter", Label: "run"}, {Key: "esc", Label: "close"}}
 	hintsForm            = []page.KeyHintVo{{Key: "tab", Label: "next field"}, {Key: "enter", Label: "submit"}, {Key: "esc", Label: "cancel"}}
+	hintsConfirm         = []page.KeyHintVo{{Key: "y/enter", Label: "confirm"}, {Key: "n/esc", Label: "cancel"}}
+	hintsMessages        = []page.KeyHintVo{{Key: "↑↓", Label: "select"}, {Key: "enter", Label: "go to agent"}, {Key: "esc", Label: "close"}}
 	hintsClose           = []page.KeyHintVo{{Key: "esc", Label: "close"}}
 	hintsProgramPicker   = []page.KeyHintVo{{Key: "↑↓", Label: "program"}, {Key: "←→", Label: "level"}, {Key: "enter", Label: "choose"}, {Key: "esc", Label: "cancel"}}
 	hintsRemoteSettings  = []page.KeyHintVo{

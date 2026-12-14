@@ -125,6 +125,7 @@ func (m *Model) runGlobal(action string) tea.Cmd {
 		m.overlay = overlayPalette
 		m.paletteInput = textinput.New()
 		m.paletteInput.Focus()
+		m.palette.SetBoards(m.window.BoardsOfCurrent())
 		m.palette.Filter("")
 	case GlobalProjects:
 		return m.runAction(page.ActionSwitchProject)
@@ -215,13 +216,49 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "enter":
 			m.confirmProgram()
 		}
+	case overlayConfirm:
+		if m.confirm == nil {
+			m.overlay = overlayNone
+			return nil
+		}
+		switch m.confirm.Decide(key) {
+		case ConfirmAccepted:
+			confirm := m.confirm
+			m.overlay = overlayNone
+			m.confirm = nil
+			return confirm.Confirm()
+		case ConfirmDeclined:
+			m.overlay = overlayNone
+			m.confirm = nil
+		}
 	case overlayKeys:
 		if key == "esc" {
 			m.overlay = overlayNone
 		}
 	case overlayMessages:
-		if key == "esc" || key == "v" {
+		switch key {
+		case "esc", "v":
 			m.overlay = overlayNone
+		case "up", "k":
+			if m.messageCursor > 0 {
+				m.messageCursor--
+			}
+		case "down", "j":
+			if m.messageCursor < len(m.messages)-1 {
+				m.messageCursor++
+			}
+		case "enter":
+			if m.messageCursor >= 0 && m.messageCursor < len(m.messages) {
+				chosen := m.messages[m.messageCursor]
+				targetAgentID := chosen.SenderAgentID
+				if targetAgentID == "" {
+					targetAgentID = chosen.RecipientAgentID
+				}
+				m.overlay = overlayNone
+				if targetAgentID != "" {
+					return m.switchPage(0, page.TargetVo{AgentID: targetAgentID})
+				}
+			}
 		}
 	case overlayRemoteSettings:
 		return m.handleRemoteSettingsKey(key)

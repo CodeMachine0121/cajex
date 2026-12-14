@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 func titlesOf(matches []ActionVo) []string {
@@ -22,7 +23,7 @@ func TestPaletteDomain_Filter(t *testing.T) {
 		query    string
 		expected []string
 	}{
-		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Start agent", "Stop agent", "Zoom agent", "Review changes", "Merge worktree", "Freeze all projects", "Thaw all projects", "Remote access settings", "Show keys", "Refresh", "Quit"}},
+		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Open board", "Close board", "Start agent", "Stop agent", "Zoom agent", "Review changes", "Merge worktree", "Freeze all projects", "Thaw all projects", "Remote access settings", "Show keys", "Refresh", "Quit"}},
 		{"Matches remote access and remote settings", "remote settings", []string{"Remote access settings"}},
 		{"A word matches case-insensitively", "STOP", []string{"Stop agent"}},
 		{"Every word must match", "switch project", []string{"Switch project"}},
@@ -59,4 +60,18 @@ func TestPaletteDomain_Cursor(t *testing.T) {
 	assert.Equal(t, page.ActionZoom, last.ID)
 	assert.False(t, chosen)
 	assert.Equal(t, 0, palette.Cursor())
+}
+
+func TestPaletteDomain_SetBoards(t *testing.T) {
+	palette := NewPaletteDomain()
+	palette.SetBoards([]window.BoardDto{
+		{ID: "", Name: "Main"},
+		{ID: "b1", Name: "billing"},
+	})
+	palette.Filter("bill")
+
+	matches := palette.Matches()
+	assert.Len(t, matches, 1)
+	assert.Equal(t, "Go to board: billing", matches[0].Title)
+	assert.Equal(t, page.ActionGoToBoardPrefix+"b1", matches[0].ID)
 }
