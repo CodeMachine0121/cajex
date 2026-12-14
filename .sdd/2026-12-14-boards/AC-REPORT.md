@@ -143,3 +143,48 @@ Failures: none.
 - **Result:** full acceptance suite **922/922 pass** (448 s, macOS); Boards **53/53 scenarios pass** (69 test results).
 
 Failures: none.
+
+---
+
+## Round 4 — warnings and closed Boards after session resume
+
+- **Implementation HEAD:** `43f2c57` (fix(agent): prevent resuming agents whose Board is closed).
+- **Spec change:** PRD commit `844c489` renamed a US-04 warning row and added two scenarios; tests updated / added in
+  `boards_test.go`.
+- **Command:** `go test -tags acceptance ./test/acceptance/ -run 'TestBoards_' -count=1 -v`
+- **Result:** Boards **54/55 scenarios pass**; **1 FAIL**.
+
+| Story | Scenario | Result |
+| :--- | :--- | :--- |
+| US-04 | A tab warns … — row "was cut off when the Daemon crashed" (Daemon SIGKILL, then started again) | PASS |
+| US-04 | An agent ended by a clean Daemon stop is not a failure | **FAIL** |
+| US-07 | An agent of a closed Board cannot be resumed | PASS |
+| US-01 .. US-09 | Every other scenario, re-run | PASS |
+
+### Failure: US-04 "An agent ended by a clean Daemon stop is not a failure"
+
+Setup: file record store; "search-lead" is the only agent of the Board "search"; the Developer runs
+`cajex daemon stop`, then the Daemon is started again. Precondition holds: the agent's exit reason is
+`EXIT_REASON_DAEMON_STOPPED`. The window then shows the tab "search" in the warning colour (rose), unlike an idle tab
+"calm" (muted):
+
+```
+boards_test.go:770:
+    Error:    Not equal:
+              expected: "#94a3b8"   (colour of the idle tab "calm")
+              actual  : "#f43f5e"   (colour of the tab "search": rose, the warning colour)
+    Messages: search is not in the warning colour
+```
+
+PRD §4 says an agent ended by a clean Daemon stop is resumable and not a failure, so the tab summary must not count
+exit reason `daemon_stopped` as a warning (only frozen, process exited with a non-zero code, `start_failed`, and a
+crash cut-off).
+
+How the other two are driven:
+
+- **Cut off when the Daemon crashed:** the Daemon is killed (SIGKILL) and started again on the same database; the agent
+  ends `interrupted_by_restart`; the tab "search" is in the warning colour.
+- **Closed Board not resumable:** the session-resume rig (stand-in program that records each launch); "search-lead",
+  spawned onto "search", ends by a clean Daemon stop and is resumable (precondition); the Developer closes "search";
+  then `Agent.resumable` is false, `ResumeProject("shop")` lists it as `NOT_RESUMABLE` or not at all, and its program
+  is not launched a second time.

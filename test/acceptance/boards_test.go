@@ -715,7 +715,7 @@ func TestBoards_US04_OneTabPerBoard(t *testing.T) {
 			requireWarning(t, g, "shop")
 		})
 
-		t.Run("was interrupted by a Daemon restart", func(t *testing.T) {
+		t.Run("was cut off when the Daemon crashed", func(t *testing.T) {
 			config := bdWsConfig(t)
 			config.fileDB = true
 			first := config.start(t)
@@ -744,6 +744,28 @@ func TestBoards_US04_OneTabPerBoard(t *testing.T) {
 
 		w := openWindow(t, g.daemon)
 		w.waitBoardTabs(`search ✓.*calm`)
+
+		assert.Equal(t, w.tabForeground("calm"), w.tabForeground("search"), "search is not in the warning colour")
+	})
+
+	t.Run("An agent ended by a clean Daemon stop is not a failure", func(t *testing.T) {
+		config := bdWsConfig(t)
+		config.fileDB = true
+		first := config.start(t)
+		first.project(t, "shop")
+		lead := first.bdRoot(t, "shop", "search-lead", "search")
+		require.Equal(t, 0, first.daemon.Stop(t), "the Developer stops the Daemon")
+
+		g := config.start(t)
+		_, _ = openProject(g.projects, "shop")
+		g.ids["shop"], g.repos["shop"] = first.ids["shop"], first.repos["shop"]
+		ended := g.waitStatus(t, lead.ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+		require.Equal(t, agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED, ended.GetExitReason(), "setup: ended by the clean stop")
+		g.bdOpen(t, "shop", "calm")
+
+		w := openWindow(t, g.daemon)
+		w.waitBoardTabs(`search.*calm`)
+		time.Sleep(500 * time.Millisecond)
 
 		assert.Equal(t, w.tabForeground("calm"), w.tabForeground("search"), "search is not in the warning colour")
 	})
@@ -1183,6 +1205,33 @@ func TestBoards_US07_AgentsTidyUpTheirBoard(t *testing.T) {
 		time.Sleep(2 * time.Second)
 		assert.Empty(t, aliveOnClosed(), "no agent stays alive or queued on the closed Board")
 		g.requireRunning(t, concierge.ID)
+	})
+
+	t.Run("An agent of a closed Board cannot be resumed", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		concierge := r.lead(t, "shop")
+		res, err := r.orch.SpawnAgent(agentCtx(), bearer(concierge.Token, &orchestratorv1.SpawnAgentRequest{
+			Name: "search-lead", Role: "coder", TaskPrompt: "search", Board: "search",
+		}))
+		require.NoError(t, err)
+		lead := res.Msg.GetAgent()
+		r.waitLaunch(t, lead.GetWorkingDirectory(), 1)
+		r.stopAndStart(t)
+		r.open(t, "shop")
+		require.True(t, r.get(t, lead.GetAgentId()).GetResumable(), "setup: search-lead ended by the clean stop is resumable")
+		_, err = r.agents.CloseBoard(agentCtx(), connect.NewRequest(&agentv1.CloseBoardRequest{ProjectId: "shop", Name: "search"}))
+		require.NoError(t, err, "the Board search is closed afterwards")
+
+		assert.False(t, r.get(t, lead.GetAgentId()).GetResumable(), "search-lead is not offered for resuming")
+		result := r.resumeProject(t, "shop")
+
+		if at := indexInResult(result, lead.GetAgentId()); at >= 0 {
+			assert.Equal(t, agentv1.ResumeOutcome_RESUME_OUTCOME_NOT_RESUMABLE, result[at].GetOutcome(), "search-lead is not resumed")
+		}
+		time.Sleep(time.Second)
+		assert.False(t, r.launched(lead.GetWorkingDirectory(), 2), "search-lead's program is not started again")
+		assert.Equal(t, agentv1.AgentStatus_AGENT_STATUS_EXITED, r.get(t, lead.GetAgentId()).GetStatus())
 	})
 }
 
