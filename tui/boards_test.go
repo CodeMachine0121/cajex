@@ -142,14 +142,17 @@ func TestModel_Boards(t *testing.T) {
 		assert.NotContains(t, h.screen(), "Close board search?")
 		h.daemon.AssertNotCalled(t, "CloseBoard", mock.Anything, mock.Anything, mock.Anything)
 
-		// Confirming calls CloseBoard.
-		h.daemon.On("CloseBoard", mock.Anything, "p1", "search").Return(nil).Once()
+		// Confirming calls CloseBoard with the exact Board ID (not the name), even if another Board with the same name appears.
+		h.daemon.On("CloseBoard", mock.Anything, "p1", "b-search").Return(nil).Once()
+		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
 		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{mainBoard}, boardAgent("m1", "", "", 1)), nil).Maybe()
 		h.press("ctrl+k")
 		h.typeText("close board")
 		h.press("enter")
+		// Simulate a concurrent replacement Board with the same name before pressing y.
+		h.show(alphaWithBoards([]window.BoardDto{mainBoard, {ID: "b-search-2", Name: "search"}}, boardAgent("m1", "", "", 1)))
 		h.press("y")
-		h.daemon.AssertCalled(t, "CloseBoard", mock.Anything, "p1", "search")
+		h.daemon.AssertCalled(t, "CloseBoard", mock.Anything, "p1", "b-search")
 	})
 
 	t.Run("Going to an agent from Messages View switches to its Board and focuses it", func(t *testing.T) {

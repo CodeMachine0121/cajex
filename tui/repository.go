@@ -36,8 +36,8 @@ type IWindowProxy interface {
 	MergeWorktree(ctx context.Context, worktreeID string) (window.MergeOutcomeDto, error)
 	// OpenBoard opens a new Board in the project and returns it.
 	OpenBoard(ctx context.Context, projectID, name string) (window.BoardDto, error)
-	// CloseBoard closes a Board in the project and stops every live or queued agent on it.
-	CloseBoard(ctx context.Context, projectID, name string) error
+	// CloseBoard closes the exact open Board identified by boardID in the project and stops every live or queued agent on it.
+	CloseBoard(ctx context.Context, projectID, boardID string) error
 }
 
 // IRemoteProxy reads and changes Tailscale remote access, one-time pairing codes, and paired devices on the Daemon.

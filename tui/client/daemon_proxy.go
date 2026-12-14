@@ -240,9 +240,9 @@ func (p *DaemonProxy) OpenBoard(ctx context.Context, projectID, name string) (wi
 	return window.BoardDto{ID: board.GetBoardId(), Name: board.GetName()}, nil
 }
 
-func (p *DaemonProxy) CloseBoard(ctx context.Context, projectID, name string) error {
+func (p *DaemonProxy) CloseBoard(ctx context.Context, projectID, boardID string) error {
 	_, err := p.agents.CloseBoard(ctx, connect.NewRequest(&agentv1.CloseBoardRequest{
-		ProjectId: projectID, Name: name,
+		ProjectId: projectID, BoardId: boardID,
 	}))
 	return rpcerror.FromClient(err)
 }

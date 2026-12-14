@@ -358,14 +358,14 @@ func TestDaemonProxy_Boards(t *testing.T) {
 	proxy, _, agents, _ := newProxyWithMocks()
 	agents.On("OpenBoard", mock.Anything, &agentv1.OpenBoardRequest{ProjectId: "p1", Name: "release"}).
 		Return(connect.NewResponse(&agentv1.OpenBoardResponse{Board: &agentv1.Board{BoardId: "brd-1", ProjectId: "p1", Name: "release"}}), nil)
-	agents.On("CloseBoard", mock.Anything, &agentv1.CloseBoardRequest{ProjectId: "p1", Name: "release"}).
+	agents.On("CloseBoard", mock.Anything, &agentv1.CloseBoardRequest{ProjectId: "p1", BoardId: "brd-1"}).
 		Return(nil)
 
 	opened, err := proxy.OpenBoard(context.Background(), "p1", "release")
 	require.NoError(t, err)
 	assert.Equal(t, window.BoardDto{ID: "brd-1", Name: "release"}, opened)
 
-	require.NoError(t, proxy.CloseBoard(context.Background(), "p1", "release"))
+	require.NoError(t, proxy.CloseBoard(context.Background(), "p1", "brd-1"))
 	agents.AssertExpectations(t)
 }
 

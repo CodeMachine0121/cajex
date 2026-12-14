@@ -81,8 +81,8 @@ func (m *MockWindowProxy) OpenBoard(ctx context.Context, projectID, name string)
 	return board, args.Error(1)
 }
 
-func (m *MockWindowProxy) CloseBoard(ctx context.Context, projectID, name string) error {
-	return m.Called(ctx, projectID, name).Error(0)
+func (m *MockWindowProxy) CloseBoard(ctx context.Context, projectID, boardID string) error {
+	return m.Called(ctx, projectID, boardID).Error(0)
 }
 
 // MockRemoteProxy is a testify mock of IRemoteProxy.

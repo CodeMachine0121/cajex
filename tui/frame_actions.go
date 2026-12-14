@@ -116,9 +116,15 @@ func (m *Model) runAction(id string) tea.Cmd {
 		question := fmt.Sprintf("Close board %s? %d %s will be stopped.", board.DisplayName(), liveCount, noun)
 		m.overlay = overlayConfirm
 		m.confirm = NewConfirmDomain("Close board", question, func() tea.Cmd {
-			return m.call("closed board "+board.DisplayName(), func(ctx context.Context) error {
-				return daemon.CloseBoard(ctx, project.ProjectID, board.Name)
-			})
+			projectID, boardID, boardName := project.ProjectID, board.ID, board.DisplayName()
+			return func() tea.Msg {
+				ctx, cancel := context.WithTimeout(context.Background(), closeBoardTimeout)
+				defer cancel()
+				if err := daemon.CloseBoard(ctx, projectID, boardID); err != nil {
+					return page.ActionFailedMsg{Err: err}
+				}
+				return page.ActionDoneMsg{Text: "closed board " + boardName}
+			}
 		})
 	case page.ActionShowMessages:
 		if m.overlay == overlayMessages {

@@ -18,6 +18,8 @@ const (
 	statusLifetime = 5 * time.Second
 	// mergeTimeout is how long a merge may take: git rewrites the base branch, which can take a while in a big repository.
 	mergeTimeout = 25 * time.Second
+	// closeBoardTimeout allows stopping stubborn agents in parallel (stopGracePeriod + drain) without timing out early.
+	closeBoardTimeout = 15 * time.Second
 	// remoteToggleTimeout bounds starting/stopping the embedded Tailscale node at runtime.
 	remoteToggleTimeout = 15 * time.Second
 	// resumeTimeout bounds resuming all interrupted agents of a project.
