@@ -227,3 +227,18 @@ AC-REPORT Round 4 (54 of 55 pass, 1 fails). Oracles were written from the PRD de
 - Needs James: AC-53 (Jev disagrees; the red AC run confirms `diverges`).
 - **Contract verdict: violation.** Once RF-1 is fixed, AC-53 and BR-6 must be re-checked, and the unit table should
   gain a `daemon_stopped` row so BR-6 is no longer `shallow`.
+
+---
+
+## RF-1 fix — after `9323730` (fix), `0fb3761` (AC re-run)
+
+| ID | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Status |
+|----|------------------------|------|------|------------|------------|--------|
+| AC-53 | after a clean Daemon stop and a restart, the tab "search" is not in the warning colour | `tui/window/dto.go:122` (`daemon_stopped` → no warning) | T:751, green in the re-run | asserts-oracle | produces-oracle | ✅ conforms |
+| BR-6 (rev.) | count / warning (a clean Daemon stop is not a failure, a crash is) / done | `tui/window/dto.go:114-130` | `dto_test.go` `TestAgentDto_HasBoardWarning`, `board_tabs_domain_test.go` `daemon_stopped` row, T:664-770 | asserts-oracle | produces-oracle | ✅ conforms |
+
+The red re-run of the `asserts-oracle` test had confirmed the divergence, and its green re-run now corroborates the
+fix. Jev was not re-run: no oracle changed, and the earlier disagreement is settled by these runs.
+
+**Contract verdict: conforms.** Every clause of PRD `844c489` conforms; AC passes 55/55. BR-5, NFR-1 and NFR-3 stay
+shadow partials: their code conforms but no test asserts them directly, and that does not block.

@@ -218,6 +218,26 @@ None.
 
 ---
 
+## RF-1 fix — PASS
+
+- Date: 2026-12-14
+- Reviewer: Claude Opus 5.5 (Anthropic), review-agent. It did not write the code.
+- Reviewed: `git diff 722ecf4..9323730 -- . ':!.sdd'`. The evidence is the AC Round 4 re-run (`0fb3761`).
+- Checks: `go test -race ./tui/window/... ./tui/agents/...` passes. The AC re-run passes "An agent ended by a clean
+  Daemon stop is not a failure" and the warning outline 4/4, so Boards passes 55/55.
+
+### Earlier findings re-checked this round
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| RF-1 | fixed | tui/window/dto.go:122: `case ExitReasonStopped, ExitReasonDaemonStopped: return false`. A crash cut-off (`interrupted_by_restart`) still warns. The doc comment is updated. `TestAgentDto_HasBoardWarning` covers 8 cases, among them "clean daemon stop with signal code does not warn", and `board_tabs_domain_test.go` gains a `daemon_stopped` row. |
+
+### Findings
+
+None.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -230,8 +250,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (rebase follow-up, reviewed head 43f2c57; RF-1 open)
-- Open Important: RF-1 (R1-1, R1-2 fixed in round 2)
+- Current verdict: PASS (RF-1 fix, reviewed head 9323730)
+- Open Important: none (R1-1, R1-2 fixed in round 2; RF-1 fixed in 9323730)
 - Open Nit: none (RB-1 fixed in 43f2c57; RB-2 became Important RF-1)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
