@@ -201,7 +201,12 @@ Scenario Outline: A tab warns when one of its agents is frozen or failed
     | is frozen                                          |
     | ended by itself with an Exit Code other than 0     |
     | could not be started                               |
-    | was interrupted by a Daemon restart                |
+    | was cut off when the Daemon crashed                |
+
+Scenario: An agent ended by a clean Daemon stop is not a failure
+  Given the only agent of the Board "search" ended because the Developer stopped the Daemon
+  When the Daemon is started again and the Developer looks at the tab "search"
+  Then the tab "search" is not shown in the warning colour
 
 Scenario: A stopped agent is not a failure
   Given the only agent of the Board "search" was stopped by the Developer
@@ -351,6 +356,12 @@ Scenario: An agent may not close an empty Board
   Then it is refused with "this action is for the Developer only, or for an agent on itself and the agents it started"
   And "shop" still has the Board "release"
 
+Scenario: An agent of a closed Board cannot be resumed
+  Given "search-lead" ended when the Developer stopped the Daemon
+  And the Board "search" was closed afterwards
+  When the Developer resumes the agents of "shop"
+  Then "search-lead" is not resumed and is not offered for resuming
+
 Scenario: No agent joins a Board once it is closed
   Given "boards-lead" is on the Board "boards"
   And "boards-lead" has closed the Board "boards" and is waiting to be stopped
@@ -405,7 +416,8 @@ Scenario: The run book names the Board at team start and closes it at wind-down
     own Board for a Sub-agent, or Main for a Root Agent started without one (the Agents Page names the Board shown).
   - An agent's Board never changes.
   - Tab summary: count = the Board's Live Agents (starting, running, frozen); warning = any agent frozen, or ended by
-    itself with an Exit Code other than 0, or could not be started, or interrupted by a Daemon restart; done (✓) = the
+    itself with an Exit Code other than 0, or could not be started, or cut off when the Daemon crashed (an agent ended by a clean Daemon stop is not a failure:
+    it can be resumed); done (✓) = the
     Board has at least one agent and every one has ended.
   - Closing a Board: refused for Main; for an agent, refused unless every agent ever on the Board is in its Agent
     Subtree; otherwise every agent not yet ended (queued ones included) is stopped, the Board is removed, and — when

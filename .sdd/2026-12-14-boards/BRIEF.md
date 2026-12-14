@@ -76,7 +76,8 @@ Added by main-agent during `/prd` and `/architecture` (autonomous run, 2026-12-1
 
 - "Still alive" counts Live Agents (starting, running, frozen); a queued agent is not counted but is not ended either.
 - "Ended with a failure" means: ended by itself with an Exit Code other than 0, could not be started, or was
-  interrupted by a Daemon restart. An agent the Developer (or an agent) stopped is not a failure.
+  cut off when the Daemon crashed (main's session resume, merged meanwhile, tells a crash from a clean Daemon stop;
+  an agent ended by a clean stop is resumable, so it is not a failure). An agent of a closed Board is never resumable. An agent the Developer (or an agent) stopped is not a failure.
 - ✓ needs at least one agent: a Board just opened, with no agents, shows `0`, not ✓.
 - Closing a Board also takes its queued agents out of the Spawn Queue.
 - When an agent closes the Board it is itself on (the lead at wind-down), its teammates are stopped first and the
