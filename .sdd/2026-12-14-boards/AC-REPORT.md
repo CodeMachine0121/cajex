@@ -98,3 +98,37 @@ Round 1 against `6ed64c1`, before the green run above:
 ## Failures
 
 None.
+
+---
+
+## Round 2 — Board close races and empty Boards
+
+- **Implementation HEAD:** `a2be941` (after `1e05923` fix(agent): serialize Board start and close and harden Board
+  closing; `a2be941` fix(tui): close Boards by identifier in confirmation overlay).
+- **Spec change:** PRD commit `6c8186d` added three US-07 scenarios; their tests are new in `boards_test.go`.
+- **Commands:**
+  - `go test -tags acceptance ./test/acceptance/ -run 'TestBoards_' -count=1 -v`
+  - `go test -tags acceptance ./test/acceptance/ -run 'TestBoards_US07_AgentsTidyUpTheirBoard/An_agent_being_started_while_its_Board_closes' -count=5 -v`
+- **Result:** Boards **53/53 scenarios pass** (69 test results); the race scenario passed **5/5** runs.
+
+| Story | Scenario | Result |
+| :--- | :--- | :--- |
+| US-07 | An agent may not close an empty Board | PASS |
+| US-07 | No agent joins a Board once it is closed | PASS |
+| US-07 | An agent being started while its Board closes does not survive the close | PASS (5/5) |
+| US-01 .. US-09 | Every Round 1 scenario, re-run | PASS (50/50) |
+
+How the new scenarios are driven:
+
+- **Empty Board:** the Developer opens "release"; an agent's own program runs `cajex board close release` and is refused
+  with the Agent Subtree refusal; "release" is still listed.
+- **Closed Board:** boards-lead's program runs `cajex board close boards && cajex orchestrator spawn …` in one script,
+  so the start comes after the close but before the lead is stopped; the start is refused with "board is closed" and
+  no agent is recorded besides concierge and boards-lead.
+- **Race:** four starts (two teammates of boards-lead without a Board, two of concierge naming "boards") are released at
+  the same moment as a Developer `CloseBoard`. Each start must succeed, or be refused with "board is closed", or be
+  refused because boards-lead's Agent Token ended with it. Afterwards no agent whose `board_id` is the closed Board's
+  stays starting, running, frozen or queued (checked again 2 s later). A start naming "boards" after the close
+  legitimately opens a new Board of that name, so the check is by Board identifier, not name.
+
+Failures: none.

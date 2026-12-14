@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -41,6 +42,7 @@ const (
 	bdNameTaken      = "board name already taken"
 	bdMainNotClosed  = "the Main board cannot be closed"
 	bdNotFound       = "board not found"
+	bdClosed         = "board is closed"
 )
 
 // ---- rigs ---------------------------------------------------------------------------------------
@@ -1092,6 +1094,95 @@ func TestBoards_US07_AgentsTidyUpTheirBoard(t *testing.T) {
 		result := g.runAs(t, concierge, cajexCommand("board", "close", "nowhere"))
 
 		requireRefusedCommand(t, result, bdNotFound)
+	})
+
+	t.Run("An agent may not close an empty Board", func(t *testing.T) {
+		g := bdRunnerRig(t)
+		g.project(t, "shop")
+		g.bdOpen(t, "shop", "release")
+		concierge := g.bdRoot(t, "shop", "concierge", "")
+
+		result := g.runAs(t, concierge, cajexCommand("board", "close", "release"))
+
+		requireRefusedCommand(t, result, bdOutsideReach)
+		assert.Contains(t, g.bdBoards(t, "shop"), "release")
+		g.requireRunning(t, concierge.ID)
+	})
+
+	t.Run("No agent joins a Board once it is closed", func(t *testing.T) {
+		g := bdRunnerRig(t)
+		g.project(t, "shop")
+		concierge := g.bdRoot(t, "shop", "concierge", "")
+		lead, _ := g.bdSpawn(t, concierge, "boards-lead", "boards")
+
+		// one script: the lead closes its Board, then (before it is stopped) starts a teammate without naming a Board
+		result := g.runAs(t, lead, cajexCommand("board", "close", "boards")+" && "+
+			cajexCommand("orchestrator", "spawn", "--name", "late", "--role", "coder", "--task", "work"))
+
+		requireRefusedCommand(t, result, bdClosed)
+		for _, a := range g.agentsOf(t, "shop") {
+			assert.NotEqual(t, "late", a.GetName(), "no agent is created")
+		}
+		assert.Len(t, g.agentsOf(t, "shop"), 2, "only concierge and boards-lead are recorded")
+	})
+
+	t.Run("An agent being started while its Board closes does not survive the close", func(t *testing.T) {
+		g := bdRunnerRig(t)
+		g.project(t, "shop")
+		concierge := g.bdRoot(t, "shop", "concierge", "")
+		lead, _ := g.bdSpawn(t, concierge, "boards-lead", "boards")
+		closedID := ""
+		for _, board := range g.bdListBoards(t, "shop") {
+			if board.GetName() == "boards" {
+				closedID = board.GetBoardId()
+			}
+		}
+		require.NotEmpty(t, closedID)
+
+		const starts = 4
+		start := make(chan struct{})
+		errs := make([]error, starts+1)
+		var wg sync.WaitGroup
+		for i := range starts {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if i%2 == 0 { // a teammate of the lead, joining the lead's Board
+					_, errs[i] = g.bdTrySpawn(lead, fmt.Sprintf("racer-%d", i), "")
+				} else { // a teammate of concierge, naming the Board
+					_, errs[i] = g.bdTrySpawn(concierge, fmt.Sprintf("racer-%d", i), "boards")
+				}
+			}()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[starts] = g.bdTryClose("shop", "boards")
+		}()
+		close(start)
+		wg.Wait()
+
+		require.NoError(t, errs[starts], "the close succeeds")
+		for i, err := range errs[:starts] {
+			if err != nil && !strings.Contains(err.Error(), bdClosed) && !strings.Contains(err.Error(), tokenRefused) {
+				t.Errorf("start %d is refused, but not because the Board is closed: %v", i, err)
+			}
+		}
+		aliveOnClosed := func() []string {
+			alive := []string{}
+			for _, a := range g.agentsOf(t, "shop") {
+				if a.GetBoardId() == closedID && a.GetStatus() != agentv1.AgentStatus_AGENT_STATUS_EXITED {
+					alive = append(alive, a.GetName()+" "+a.GetStatus().String())
+				}
+			}
+			return alive
+		}
+		pollUntil(t, agentWait, "no agent alive or queued on the closed Board", func() bool { return len(aliveOnClosed()) == 0 })
+		time.Sleep(2 * time.Second)
+		assert.Empty(t, aliveOnClosed(), "no agent stays alive or queued on the closed Board")
+		g.requireRunning(t, concierge.ID)
 	})
 }
 
