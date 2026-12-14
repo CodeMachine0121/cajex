@@ -4,13 +4,14 @@ What has shipped, what was decided along the way, and what is scheduled next. Pl
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
 **Status (2026-12-14):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
-**v1.2.0 released (2026-12-14).**
+**v1.3.0 released (2026-12-14).**
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on macOS and Linux.
 
 ## Releases
 
 | Version | Date | Commit | Notes |
 |---|---|---|---|
+| [v1.3.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.3.0) | 2026-12-14 | `63ba67f` (after #44) | Minor release: flat Boards (no Main Board; a Project may have no Board; `cajex agent start` requires `--board`; agents left on Main are no longer shown or resumed), default Concurrency Cap 24 (was 6), and the Command Palette keeps its highlight across window refreshes |
 | [v1.2.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.2.0) | 2026-12-14 | `825ea6d` (after #42) | Minor release: Boards (named groups of agents, one Agents Page tab per Board, `board` on `cajex_spawn_agent`, `cajex board list|open|close`), resuming a project's agents after a restart, hook-reported program sessions, Junie session resume, and deleting projects from the TUI. `go install github.com/CodeMachine0121/cajex/cmd/cajex@v1.2.0` checked from a clean GOPATH; `cajex version` prints `cajex v1.2.0` |
 | [v1.1.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.1.0) | 2026-12-12 | `fcff833` (after #38) | Minor release: embedded Tailscale (`tsnet`) remote listener with strict default-deny allow-list, 6-digit one-time pairing codes, hashed rotating device tokens, dynamic TUI Remote Settings pop-up (`R` / Command Palette) with live toggle, paired-device revocation, mouse drag-selection (`c` to copy URL), and scannable pairing QR code |
 | [v1.0.1](https://github.com/CodeMachine0121/cajex/releases/tag/v1.0.1) | 2026-12-11 | `f08ac6d` (after #36) | Patch release: IME cursor positioning for terminals that hide their hardware cursor (Junie) while keeping DECTCEM hidden, and preserving the Program Picker's preferred permission level (`auto`) when moving past OpenCode/Junie to Antigravity |
