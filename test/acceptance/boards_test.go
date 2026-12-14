@@ -1238,7 +1238,9 @@ func TestBoards_US08_ABoardOnlyGroups(t *testing.T) {
 // bdRunBookStep is the text of numbered step n of the run book's "Steps (Tier 2)" section.
 func bdRunBookStep(t *testing.T, book string, n int) string {
 	t.Helper()
-	section := book[strings.Index(book, "## Steps (Tier 2)"):]
+	heading := strings.Index(book, "## Steps (Tier 2)")
+	require.GreaterOrEqual(t, heading, 0, "the run book has a \"Steps (Tier 2)\" section")
+	section := book[heading:]
 	start := regexp.MustCompile(fmt.Sprintf(`(?m)^%d\. `, n)).FindStringIndex(section)
 	require.NotNil(t, start, "step %d of the run book", n)
 	rest := section[start[1]:]
