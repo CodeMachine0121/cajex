@@ -702,7 +702,7 @@ func TestWorkspace_US02_KeysActOnFocus(t *testing.T) {
 		w := openWindow(t, g.daemon)
 		w.waitTile("r")
 		w.waitFocus("r")
-		w.waitBottom("enter type · z zoom · d review changes · x stop · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages")
+		w.waitBottom("enter type · z zoom · d review changes · x stop · [ ] board · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages")
 
 		w.ctrlP()
 
@@ -817,7 +817,7 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 		g.startRoot(t, "alpha", "r")
 		w := openWindow(t, g.daemon)
 
-		area := w.waitTileRect("r", "the whole page", func(a rect) bool { return a == rect{X: 0, Y: 1, W: wsWidth, H: wsHeight - 2} })
+		area := w.waitTileRect("r", "the whole page", func(a rect) bool { return a == rect{X: 0, Y: 2, W: wsWidth, H: wsHeight - 3} })
 
 		assert.Contains(t, w.title("r"), "root")
 		assert.Equal(t, 1, w.tileCount())
@@ -832,11 +832,11 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 		g.sub(t, r, "b")
 		w := openWindow(t, g.daemon)
 
-		left := w.waitTileRect("r", "the left half", func(a rect) bool { return a.X == 0 && a.W == wsWidth/2 && a.H == wsHeight-2 })
+		left := w.waitTileRect("r", "the left half", func(a rect) bool { return a.X == 0 && a.W == wsWidth/2 && a.H == wsHeight-3 })
 		a := w.waitTile("a")
 		b := w.waitTile("b")
 
-		assert.Equal(t, 1, left.Y)
+		assert.Equal(t, 2, left.Y, "the page starts under the Board tabs")
 		assert.Equal(t, wsWidth/2+1, a.X, "a is in the right half, after the blank column")
 		assert.Equal(t, wsWidth/2+1, b.X, "b is in the right half, after the blank column")
 		assert.Less(t, a.Y, b.Y, "a is above b")
@@ -977,7 +977,7 @@ func TestWorkspace_US05_Zoom(t *testing.T) {
 
 		w.typeText("z")
 
-		w.waitTileRect("a", "the whole page", func(a rect) bool { return a == rect{X: 0, Y: 1, W: wsWidth, H: wsHeight - 2} })
+		w.waitTileRect("a", "the whole page", func(a rect) bool { return a == rect{X: 0, Y: 2, W: wsWidth, H: wsHeight - 3} })
 		assert.Equal(t, 1, w.tileCount(), "no other tile is shown")
 		w.waitShows("ZOOMED · 2 more agents · z to restore")
 	})
@@ -1112,7 +1112,7 @@ func TestWorkspace_US07_AgentSize(t *testing.T) {
 		watcher := g.rig.watch(t, r.ID)
 		openWindow(t, g.daemon)
 
-		waitAgentSize(t, watcher, 158, 42)
+		waitAgentSize(t, watcher, 158, 41)
 	})
 
 	t.Run("Agents side by side get half the width", func(t *testing.T) {
@@ -1124,10 +1124,10 @@ func TestWorkspace_US07_AgentSize(t *testing.T) {
 		aWatcher := g.rig.watch(t, a.ID)
 		w := openWindow(t, g.daemon)
 
-		waitAgentSize(t, rWatcher, 78, 42)
-		waitAgentSize(t, aWatcher, 77, 42)
+		waitAgentSize(t, rWatcher, 78, 41)
+		waitAgentSize(t, aWatcher, 77, 41)
 		w.waitFor("one blank column between the two tiles", func() bool {
-			for _, row := range []int{1, 20, 44} {
+			for _, row := range []int{2, 20, 44} { // row 1 holds the Board tabs
 				cells := w.cells()[row]
 				if cells[79] == " " || cells[80] != " " || cells[81] == " " {
 					return false
@@ -1152,7 +1152,7 @@ func TestWorkspace_US07_AgentSize(t *testing.T) {
 
 		w.typeText("z")
 
-		waitAgentSize(t, aWatcher, 158, 42)
+		waitAgentSize(t, aWatcher, 158, 41)
 
 		w.typeText("z")
 
@@ -1165,11 +1165,11 @@ func TestWorkspace_US07_AgentSize(t *testing.T) {
 		r := g.startRoot(t, "alpha", "r")
 		watcher := g.rig.watch(t, r.ID)
 		w := openWindow(t, g.daemon)
-		waitAgentSize(t, watcher, 158, 42)
+		waitAgentSize(t, watcher, 158, 41)
 
 		w.resize(120, 40)
 
-		waitAgentSize(t, watcher, 118, 36)
+		waitAgentSize(t, watcher, 118, 35)
 	})
 }
 
@@ -1226,7 +1226,7 @@ func TestWorkspace_US08_FinishedAgents(t *testing.T) {
 		w.typeText("x")
 
 		w.waitNoTile("u")
-		w.waitTileRect("r", "the whole page", func(a rect) bool { return a == rect{X: 0, Y: 1, W: wsWidth, H: wsHeight - 2} })
+		w.waitTileRect("r", "the whole page", func(a rect) bool { return a == rect{X: 0, Y: 2, W: wsWidth, H: wsHeight - 3} })
 	})
 
 	t.Run("A closed finished tile stays closed after switching project and back", func(t *testing.T) {
