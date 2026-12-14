@@ -24,8 +24,9 @@ inside a tab, only that Board's agents are shown, arranged the way agents are ar
 1. **Boards outlive the window.** A Board belongs to one Project and has a name no other Board of that Project uses.
    Every way of looking at Cajex (the window, the command line, later the phone) sees the same Boards, and closing and
    reopening the window loses nothing.
-2. **Every agent is on exactly one Board.** Each Project always has a Board called **Main**, which cannot be closed.
-   Agents that already exist, and agents started without a Board, are on Main.
+2. **Every agent is on exactly one Board.** ~~Each Project always has a Board called **Main**, which cannot be closed.
+   Agents that already exist, and agents started without a Board, are on Main.~~ Amended 2026-12-14 (see Amendments):
+   Boards are flat; there is no Main Board.
 3. **An agent starting a teammate can name the Board; otherwise the teammate joins the starter's Board.** Naming a
    Board that does not exist yet opens it. So the agent the owner talks to names the Board once when it starts a
    feature's lead, and the lead's teammates land on the same Board without doing anything.
@@ -92,6 +93,19 @@ Added by main-agent during `/prd` and `/architecture` (autonomous run, 2026-12-1
   an agent joins it. A blank name when starting an agent means "no Board named".
 - The command line closes a Board without asking; the window asks to confirm.
 - When the tabs do not fit on one line, the row scrolls to keep the shown tab visible.
+
+## Amendments
+
+**2026-12-14 — Boards are flat (owner's decision).** The owner does not want a Main Board: to the owner, Boards are one
+flat list.
+
+- A Project starts with no Board. The owner opens Boards; a Board may hold no agent until the owner presses `s` on it.
+- There is no Main Board, so none is special: any Board can be closed, even the last, and "main" is an ordinary name.
+- A Root Agent must name a Board (the Agents Page uses the Board shown; `cajex agent start` needs `--board`); a
+  Sub-agent that names none joins its starter's Board, and is refused when its starter is on no Board.
+- Agents started on the former Main Board are hidden, not migrated: they keep their record but are shown on no tab,
+  never start from the Spawn Queue and are never resumed.
+- A Project with no Board shows "No boards" on the Agents Page with how to open one.
 
 ## Notes for PRD and ARCH (not requirements)
 

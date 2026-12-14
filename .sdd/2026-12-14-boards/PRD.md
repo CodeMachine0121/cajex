@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — Boards
 
 **Status:** Finalized (approved by main-agent, autonomous run; judgement calls under **Assumptions** in `BRIEF.md`)
-**Version:** v1.0
+**Version:** v1.1 — 2026-12-14: Boards are flat; there is no Main Board (owner's decision, see `BRIEF.md` Amendments)
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering (agent runtime, orchestrator, Terminal UI, command line)
 
@@ -13,13 +13,13 @@
   one Project, the Agents Page shows every team side by side and flattens the teams that do not fit into the Overflow
   Strip, so the Developer cannot tell which agent belongs to which piece of work.
 - **Expected Outcome:**
-  - A **Board** groups the agents of one piece of work inside a Project. Every agent is on exactly one Board; each
-    Project always has the **Main** Board.
+  - A **Board** groups the agents of one piece of work inside a Project. Every agent is on exactly one Board. Boards
+    are flat: the Developer opens them, a Board may hold no agent, a Project may have none, and any Board can be closed.
   - An agent starting a teammate names the Board, or the teammate joins the starter's Board.
   - The Agents Page shows one tab per Board; a tab shows only its Board's agents, arranged as today, and summarises
     them (live count, warning, all ended).
   - Boards survive closing the window and restarting the Daemon, and are the same for every client.
-  - A team's lead closes its own Board when the work is done; the Developer can close any Board but Main.
+  - A team's lead closes its own Board when the work is done; the Developer can close any Board.
 - **Out of Scope:**
   - Showing Boards in the phone app (the information is available to every client, but the phone shows nothing new).
   - Moving an agent from one Board to another; renaming a Board.
@@ -41,27 +41,34 @@
 
 ## 3. User Stories & Acceptance Criteria
 
-Unless a scenario says otherwise, the Project is "shop", it has only the Main Board, and the starting agent is allowed
-to start agents. Refusal messages are quoted exactly; a refused action changes nothing.
+Unless a scenario says otherwise, the Project is "shop"; an agent the scenario names without placing it, such as
+"concierge", was started by the Developer on the Board "lobby"; and the starting agent is allowed to start agents.
+Refusal messages are quoted exactly; a refused action changes nothing.
 
-### US-01 — Every agent is on exactly one Board [P0]
-**As the** Developer, **I want** every agent to be on one Board and every Project to have a Main Board,
-**so that** nothing is ever unplaced.
+### US-01 — Every agent is on exactly one Board, and Boards are flat [P0]
+**As the** Developer, **I want** every agent I can see to be on one Board, and every Board to be one I opened,
+**so that** nothing is unplaced and no Board is special.
 
 ```gherkin
-Scenario: A Project always has a Main Board
-  Given the Project "shop" was registered before Boards existed
+Scenario: A Project starts with no Board
+  Given the Project "shop" has just been registered
   When the Developer lists the Boards of "shop"
-  Then the list holds exactly one Board, "Main"
+  Then the list is empty
 
-Scenario: Agents that existed before Boards are on Main
-  Given "shop" has an agent "api-lead" started before Boards existed
+Scenario: Agents started on the former Main Board are on no Board
+  Given "shop" has an agent "api-lead" started on the former Main Board
   When the Developer lists the agents of "shop"
-  Then "api-lead" is on the Board "Main"
+  Then "api-lead" is on no Board
+  And "api-lead" is shown on no tab and is not offered for resuming
 
-Scenario: A Root Agent started from the command line without a Board is on Main
-  When the Developer starts an agent in "shop" from the command line without naming a Board
-  Then the new agent is on the Board "Main"
+Scenario: A Root Agent must name a Board
+  When the Developer starts an agent in "shop" without naming a Board
+  Then the start is refused with "name a board for the agent (open one first)"
+  And no agent and no Board is created
+
+Scenario: The command line asks for the Board
+  When the Developer runs "cajex agent start" in "shop" without "--board"
+  Then it is refused with "--project, --dir and --board are required"
 
 Scenario: Boards belong to one Project
   Given the Project "blog" has a Board "search"
@@ -75,9 +82,9 @@ Scenario: Boards belong to one Project
 
 ```gherkin
 Scenario: Naming a Board that does not exist opens it
-  Given the agent "concierge" is on Main
+  Given the agent "concierge" is on the Board "lobby"
   When "concierge" starts the agent "boards-lead" naming the Board "boards"
-  Then "shop" has a Board "boards", opened after Main
+  Then "shop" has a Board "boards", opened after "lobby"
   And "boards-lead" is on the Board "boards"
 
 Scenario: A teammate started without a Board joins the starter's Board
@@ -91,10 +98,17 @@ Scenario: Naming an existing Board joins it, whatever the letter case
   Then the teammate is on the Board "boards"
   And "shop" still has exactly one Board called "boards"
 
-Scenario: Naming Main puts the teammate on Main
+Scenario: "main" is an ordinary Board name
   Given the agent "boards-lead" is on the Board "boards"
   When "boards-lead" starts a teammate naming the Board "main"
-  Then the teammate is on the Board "Main"
+  Then "shop" has a Board "main"
+  And the teammate is on the Board "main"
+
+Scenario: A teammate of an agent on no Board must name one
+  Given the agent "api-lead" is on no Board
+  When "api-lead" starts a teammate without naming a Board
+  Then the start is refused with "name a board for the agent (open one first)"
+  And no agent is created
 
 Scenario: A queued teammate is already on its Board
   Given "shop" has as many Live Agents as its Concurrency Cap
@@ -131,8 +145,9 @@ Scenario: Every agent can see each agent's Board
 
 ```gherkin
 Scenario: The Developer opens a Board from the command line
+  Given "shop" has the Board "lobby"
   When the Developer opens the Board "release" in "shop" from the command line
-  Then "shop" has the Boards "Main" and "release", in that order
+  Then "shop" has the Boards "lobby" and "release", in that order
 
 Scenario: Opening a Board whose name is taken is refused
   Given "shop" has a Board "release"
@@ -154,10 +169,21 @@ Scenario: Starting an agent on a Board that does not exist opens it
   And the new agent is on the Board "hotfix"
 
 Scenario: The Developer opens a Board from the window
-  Given the Agents Page shows the Board "Main"
+  Given the Agents Page shows the Board "lobby"
   When the Developer opens the Board "release" from the window
-  Then a tab "release" appears after "Main"
+  Then a tab "release" appears after "lobby"
   And the Agents Page shows the Board "release", with no agents
+
+Scenario: A Project with no Board shows how to open one
+  Given "shop" has no Board
+  When the Developer looks at the Agents Page
+  Then it shows "No boards" and "press ctrl+k and choose Open board"
+
+Scenario: Starting an agent from the window needs a Board
+  Given "shop" has no Board
+  When the Developer presses "s" on the Agents Page
+  Then nothing starts
+  And the status bar shows "open a board first (ctrl+k, Open board)"
 
 Scenario: An agent started from the Agents Page goes on the Board shown
   Given the Agents Page shows the Board "release"
@@ -174,10 +200,10 @@ Scenario: An agent may not open a Board on its own
 **so that** I know where to look.
 
 ```gherkin
-Scenario: Tabs follow the order the Boards were opened, Main first
-  Given "shop" opened the Boards "search" and then "billing"
+Scenario: Tabs follow the order the Boards were opened
+  Given "shop" opened the Boards "lobby", "search" and then "billing"
   When the Developer looks at the Agents Page
-  Then the row of tabs under the top bar reads "Main", "search", "billing", in that order
+  Then the row of tabs under the top bar reads "lobby", "search", "billing", in that order
 
 Scenario: A tab shows only its Board's agents, arranged as today
   Given the Board "search" has the agents "search-lead" and "search-imple"
@@ -225,9 +251,9 @@ Scenario: A Board with no agents is not marked done
   Then the tab reads "release 0" without "✓"
 
 Scenario: The window remembers nothing it would lose
-  Given "shop" has the Boards "Main" and "search"
+  Given "shop" has the Boards "lobby" and "search"
   When the Developer closes and reopens the window
-  Then the tabs read "Main" and "search"
+  Then the tabs read "lobby" and "search"
 
 Scenario: Boards survive a Daemon restart
   Given "shop" has the Board "search" holding the agent "search-lead"
@@ -242,16 +268,16 @@ agent, **so that** I always land where the work is.
 
 ```gherkin
 Scenario: ] and [ go to the next and previous Board
-  Given the tabs are "Main", "search", "billing" and "search" is shown
+  Given the tabs are "lobby", "search", "billing" and "search" is shown
   When the Developer presses "]"
   Then the Board "billing" is shown
   When the Developer presses "[" twice
-  Then the Board "Main" is shown
+  Then the Board "lobby" is shown
 
 Scenario: [ and ] stop at the ends
-  Given the Board "Main" is shown
+  Given the Board "lobby" is shown
   When the Developer presses "["
-  Then the Board "Main" is still shown
+  Then the Board "lobby" is still shown
 
 Scenario: Clicking a tab chooses it
   When the Developer clicks the tab "billing"
@@ -263,7 +289,7 @@ Scenario: The Command Palette goes to a Board by name
   Then the Board "billing" is shown
 
 Scenario: Going to an agent switches to its Board
-  Given the Board "Main" is shown
+  Given the Board "lobby" is shown
   And "billing-lead" is on the Board "billing"
   When the Developer goes to "billing-lead" from a message
   Then the Board "billing" is shown with "billing-lead" focused
@@ -298,9 +324,11 @@ Scenario: Closing a Board also cancels its queued agents
   Then that agent never starts
   And the Spawn Queue no longer holds it
 
-Scenario: Main cannot be closed
-  When the Developer closes the Board "Main"
-  Then it is refused with "the Main board cannot be closed"
+Scenario: Any Board can be closed, even the last one
+  Given "shop" has only the Board "lobby"
+  When the Developer closes the Board "lobby" and confirms
+  Then "shop" has no Board
+  And the Agents Page shows "No boards"
 
 Scenario: The agents of a closed Board stay in the record
   Given the Board "search" held the agent "search-lead"
@@ -309,12 +337,12 @@ Scenario: The agents of a closed Board stay in the record
   And listing the agents of "shop" from the command line still shows "search-lead" on the Board "search"
 
 Scenario: When the Board shown is closed elsewhere, the page moves right, else left
-  Given the tabs are "Main", "search", "billing" and "search" is shown
+  Given the tabs are "lobby", "search", "billing" and "search" is shown
   When "search" is closed from the command line
   Then the Board "billing" is shown
-  Given the tabs are "Main", "billing" and "billing" is shown
+  Given the tabs are "lobby", "billing" and "billing" is shown
   When "billing" is closed from the command line
-  Then the Board "Main" is shown
+  Then the Board "lobby" is shown
 ```
 
 ### US-07 — Agents tidy up their own Board [P0]
@@ -331,7 +359,7 @@ Scenario: An agent closes a Board holding only agents it started
   And "shop" no longer has the Board "boards"
 
 Scenario: The agent that started the lead may close the lead's Board
-  Given "concierge" is on Main and started "boards-lead" on the Board "boards"
+  Given "concierge" is on "lobby" and started "boards-lead" on the Board "boards"
   When "concierge" closes the Board "boards"
   Then every live agent of "boards" is stopped
   And "concierge" keeps running
@@ -341,10 +369,6 @@ Scenario: An agent may not close a Board holding an agent it did not start
   When "boards-lead" closes the Board "boards"
   Then it is refused with "this action is for the Developer only, or for an agent on itself and the agents it started"
   And no agent is stopped
-
-Scenario: An agent may not close Main
-  When an agent closes the Board "Main"
-  Then it is refused with "the Main board cannot be closed"
 
 Scenario: Closing a Board that does not exist
   When an agent closes the Board "nowhere"
@@ -410,16 +434,20 @@ Scenario: The run book names the Board at team start and closes it at wind-down
 - **Core Business Rules:**
   - A Board belongs to one Project; its name is unique within that Project, compared without surrounding spaces and
     without letter case. Names follow the Project Display Name rules (not blank; no `/` or `\`; not `.` or `..`).
-  - Every Project has a Main Board from the moment Boards exist; it is first in order and cannot be closed.
+  - Boards are flat: there is no Main Board. A Project may have no Board; every Board is opened by the Developer (or by
+    an agent naming it for a teammate) and any Board can be closed. "main" is an ordinary name.
   - Boards are ordered by when they were opened.
   - The Board of a new agent: the Board named by its starter if any (opened when missing); otherwise the starter's
-    own Board for a Sub-agent, or Main for a Root Agent started without one (the Agents Page names the Board shown).
+    own Board for a Sub-agent. A Root Agent must name a Board (the Agents Page names the Board shown); a Root Agent
+    naming none, or a Sub-agent naming none whose starter is on no Board, is refused.
+  - An agent started on the former Main Board is on no Board: it stays in the record, is shown on no tab, never
+    starts from the Spawn Queue and is never resumed.
   - An agent's Board never changes.
   - Tab summary: count = the Board's Live Agents (starting, running, frozen); warning = any agent frozen, or ended by
     itself with an Exit Code other than 0, or could not be started, or cut off when the Daemon crashed (an agent ended by a clean Daemon stop is not a failure:
     it can be resumed); done (✓) = the
     Board has at least one agent and every one has ended.
-  - Closing a Board: refused for Main; for an agent, refused unless every agent ever on the Board is in its Agent
+  - Closing a Board: for an agent, refused unless every agent ever on the Board is in its Agent
     Subtree; otherwise every agent not yet ended (queued ones included) is stopped, the Board is removed, and — when
     the closer is itself on that Board — the closer is stopped last, after it has been answered. An agent may not
     close an empty Board. Once closed, a Board accepts no agent: a start that would join it is refused with
@@ -440,13 +468,14 @@ Scenario: The run book names the Board at team start and closes it at wind-down
 
 - **Prototype Link:** none; the Agents Page layout below the tab row is unchanged.
 - **Key Interactions:**
-  - A one-line row of tabs under the top bar of the Agents Page: `Main 2   search 3   billing ✓`; the shown tab is
+  - A one-line row of tabs under the top bar of the Agents Page: `lobby 2   search 3   billing ✓`; the shown tab is
     highlighted; a warning tab uses the warning colour. When the tabs do not fit, the row scrolls to keep the shown
     tab visible.
   - `[` / `]` previous / next Board; click a tab; Command Palette "Go to board: <name>", "Open board", "Close board".
   - Opening a Board from the window asks for its name in a small form; closing asks to confirm and names how many
     live agents will be stopped.
-  - Empty state: a Board with no agents shows the Agents Page's usual empty message.
+  - Empty state: a Board with no agents shows the Agents Page's usual empty message; a Project with no Board shows
+    "No boards" and "press ctrl+k and choose Open board", and `s` and "Close board" say there is no Board.
 
 ---
 
@@ -465,7 +494,8 @@ Scenario: The run book names the Board at team start and closes it at wind-down
 - **External Dependencies:** none.
 - **Known Risks:**
   - An agent closing its own Board stops itself; the run book must make that the last action.
-  - Existing agents and databases must move to Main without loss on first start of the new version.
+  - Agents started on the former Main Board are kept in the record but are shown on no Board and never resumed; a
+    team still running on it is reached through the command line until it ends.
 
 ---
 

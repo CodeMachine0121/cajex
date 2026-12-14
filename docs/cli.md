@@ -38,7 +38,7 @@ cajex worktree list ~/code/shop
 
 # 4. Start an agent in it; after -- comes the Agent Program (claude-code, codex, opencode, junie, antigravity, a usual
 #    name such as agy, or the program's exact place) and its extra options. Nothing after -- is the default program.
-cajex agent start --project shop --dir <worktree-path> --name login --permission-level approve_edits -- codex
+cajex agent start --project shop --dir <worktree-path> --board login --name login --permission-level approve_edits -- codex
 cajex agent list --project shop
 cajex agent logs <agent-id>
 
@@ -116,10 +116,10 @@ cajex worktree <action> [flags]
 
 ```text
 cajex agent <command>
-  start --project <project> --dir <path> [--name <name>] [--board <board>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+  start --project <project> --dir <path> --board <board> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
         <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
-        approve_everything; <board>: Board name, opened when missing (default: Main)
+        approve_everything; <board>: Board name, opened when missing (required)
   list  [--project <project>] [--home <dir>]
   stop  [--home <dir>] <id>
   logs  [--home <dir>] <id>
@@ -129,12 +129,12 @@ cajex agent <command>
 
 ```text
 cajex board <command>
-  list  [--project <project>] [--home <dir>]          list the open Boards of a Project (Main first)
+  list  [--project <project>] [--home <dir>]          list the open Boards of a Project in the order they were opened
   open  --project <project> [--home <dir>] <name>     open a new Board in a Project (Developer only)
   close [--project <project>] [--home <dir>] <name>   close a Board and stop every live or queued agent on it
 ```
 
-Every Project always has the `Main` Board, which cannot be closed. Agents may run `cajex board list` and
+Boards are flat: a Project starts with none, the Developer opens them, and any Board can be closed. Agents may run `cajex board list` and
 `cajex board close <name>` without `--project` (defaults to their own Project); closing by an agent is allowed only
 when every agent on the Board is in its Agent Subtree.
 

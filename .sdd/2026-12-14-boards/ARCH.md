@@ -1,7 +1,17 @@
 # Boards — Architecture Design
 
-**Status:** Confirmed (main-agent, autonomous run)
+**Status:** Confirmed (main-agent, autonomous run); amended 2026-12-14 for flat Boards (below)
 **Source PRD:** `.sdd/2026-12-14-boards/PRD.md`
+
+> **Amendment 2026-12-14 — flat Boards.** There is no Main Board any more; where this document mentions Main, read the
+> following instead. `ListBoards` returns only stored Boards (possibly none). `BoardNameVo` treats "main" as an
+> ordinary name; `NewMainBoardDomain`, `IsMain`, `MainBoardName` and `ErrMainBoardNotClosable` are gone and
+> `BoardDomain.Close` cannot fail. `planBoard` refuses a Root Agent that names no Board, and a Sub-agent naming none
+> whose parent has `BoardID ""`, with `ErrBoardRequired` (InvalidArgument). An agent record with `BoardID ""` (started
+> on the former Main Board) gets an empty `BoardName`, is never Resumable, is skipped by `ResumeProject`, and is stopped
+> instead of started when it reaches the head of the Spawn Queue. `cajex agent start` requires `--board`. In the TUI,
+> `BoardsOfCurrent` has no default, the Agents Page shows "No boards" when a Project has none and only the shown
+> Board's agents otherwise, and `s` / "Close board" are refused without a shown Board.
 **Tech context:** Go Package-by-Feature · Connect-RPC over UDS · MCP Bridge · GORM/SQLite Code First · Bubble Tea TUI
 
 ---
