@@ -110,7 +110,7 @@ func (a AgentDto) IsLive() bool {
 }
 
 // HasBoardWarning reports whether the agent puts its Board tab in the warning colour: frozen, failed exit (not
-// stopped), failed to start, or interrupted by a Daemon restart.
+// stopped or ended by a clean Daemon stop), failed to start, or cut off by a Daemon crash.
 func (a AgentDto) HasBoardWarning() bool {
 	if a.Status == AgentStatusFrozen {
 		return true
@@ -119,7 +119,7 @@ func (a AgentDto) HasBoardWarning() bool {
 		return false
 	}
 	switch a.ExitReason {
-	case ExitReasonStopped:
+	case ExitReasonStopped, ExitReasonDaemonStopped:
 		return false
 	case ExitReasonStartFailed, ExitReasonInterruptedByRestart:
 		return true

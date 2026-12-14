@@ -56,6 +56,29 @@ func TestAgentDto_ResumeLabel(t *testing.T) {
 	}
 }
 
+func TestAgentDto_HasBoardWarning(t *testing.T) {
+	zero, one, sigterm := 0, 1, 143
+	tests := []struct {
+		name     string
+		agent    AgentDto
+		expected bool
+	}{
+		{name: "Running does not warn", agent: AgentDto{Status: AgentStatusRunning}, expected: false},
+		{name: "Frozen warns", agent: AgentDto{Status: AgentStatusFrozen}, expected: true},
+		{name: "Clean exit 0 does not warn", agent: AgentDto{Status: AgentStatusExited, ExitCode: &zero, ExitReason: ExitReasonProcessExited}, expected: false},
+		{name: "Non-zero self exit warns", agent: AgentDto{Status: AgentStatusExited, ExitCode: &one, ExitReason: ExitReasonProcessExited}, expected: true},
+		{name: "Start failed warns", agent: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonStartFailed}, expected: true},
+		{name: "Crash cut-off warns", agent: AgentDto{Status: AgentStatusExited, ExitReason: ExitReasonInterruptedByRestart}, expected: true},
+		{name: "Developer stopped with signal code does not warn", agent: AgentDto{Status: AgentStatusExited, ExitCode: &sigterm, ExitReason: ExitReasonStopped}, expected: false},
+		{name: "Clean daemon stop with signal code does not warn", agent: AgentDto{Status: AgentStatusExited, ExitCode: &sigterm, ExitReason: ExitReasonDaemonStopped}, expected: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.agent.HasBoardWarning())
+		})
+	}
+}
+
 func TestMergeOutcomeDto_Summary(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -73,6 +73,7 @@ func TestBoardTabsDomain_SummariesAndHitTest(t *testing.T) {
 			{AgentID: "a3", BoardID: "b1", Status: window.AgentStatusQueued},
 			{AgentID: "a4", BoardID: "b1", Status: window.AgentStatusExited, ExitCode: intPtr(0), ExitReason: window.ExitReasonProcessExited},
 			{AgentID: "b1", BoardID: "b2", Status: window.AgentStatusExited, ExitCode: intPtr(143), ExitReason: window.ExitReasonStopped},
+			{AgentID: "b2", BoardID: "b2", Status: window.AgentStatusExited, ExitCode: intPtr(143), ExitReason: window.ExitReasonDaemonStopped},
 		}
 
 		summaries := tabs.Tabs(agents)
@@ -83,7 +84,7 @@ func TestBoardTabsDomain_SummariesAndHitTest(t *testing.T) {
 		assert.False(t, summaries[1].Done)
 
 		assert.Equal(t, " billing ✓ ", summaries[2].Label())
-		assert.False(t, summaries[2].Warning, "a stopped agent is never a warning")
+		assert.False(t, summaries[2].Warning, "stopped and daemon-stopped agents are never warnings")
 		assert.True(t, summaries[2].Done)
 
 		assert.Equal(t, " release 0 ", summaries[3].Label(), "empty Board is not marked done")
