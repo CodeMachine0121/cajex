@@ -134,6 +134,50 @@ None.
 
 ---
 
+## Rebase — PASS
+
+- Date: 2026-12-14
+- Reviewer: Claude Opus 5.5 (Anthropic), review-agent. It did not write the code.
+- Reviewed: only the conflict resolutions, `git range-diff e60f9d8~16..e60f9d8 b4ec161~16..b4ec161 -- . ':!gen'
+  ':!.sdd' ':!go.sum'`. The branch was rebased onto `origin/main`, which gained agent session resume, `FolderProxy`
+  and hook sessions. Head reviewed: `4326234` (docs only since `b4ec161`).
+- Checks: `go build ./...` and `go vet ./...` pass, and `go test -race` passes on `internal/agent/...`, `tui/...` and
+  `cmd/...`. The full acceptance suite passed on `b4ec161`, as the lead reported.
+
+### Conflict resolutions checked
+
+| Area | Result |
+|------|--------|
+| `agent.proto` / `gen` | `Agent.resumable = 21` (main) kept; `board_id` / `board_name` renumbered to **22 / 23**. Board messages and RPCs are intact. Wire compatibility: Boards never shipped on `main`, so the renumber breaks no client. |
+| `NewAgentUseCase` / `Deps` / `daemon.go` | Both the `BoardRepository` (branch) and the `FolderProxy` (main) are passed, in every call site and test fixture. |
+| `Register` | It calls main's `RecoverAfterRestart`; the old `RecoverInterrupted` is gone. Board wiring is unchanged. |
+| `AgentDomain` / `Agent` entity / `AgentDto` | Both sides are kept: `programSessionID` / `Resumable` (main) and `boardID` / `BoardID` / `BoardName` (branch). |
+| `stop_usecase.go` | The Board-name hunks moved onto main's `stop(ctx, id, daemonStop)`. Behaviour is unchanged. |
+| Spawn Queue / `launch` | Every `launch` call site passes a Board plan: Start, `startWaiting` and `resume_usecase.go:131` (`boardPlanVo{boardID: domain.BoardID()}`). `MarkQueued(u.nextQueuedAtLocked())` (main) is kept on the Board-serialised queued path. In `startWaiting` the failure switch keeps all three outcomes: `ErrBoardClosed` → stopped while queued, a resume → interrupted, otherwise → start failed. A resume whose folder is gone still fails with `ErrWorkingDirectoryMissing`. |
+| `cmd/cajex` agent list | The BOARD column sits after QUEUE inside main's sanitised format (`SanitizeLine` on name and model). Test expectations gain the BOARD column, `-`. `runAgent` takes main's `os.Stdin` argument. |
+| `tui/client/daemon_proxy.go`, `tui/window/dto.go` | The branch's duplicate `ExitReason` constants and map were dropped in favour of main's, which already map every reason and add `daemon_stopped`. `BoardID` / `BoardName` are still copied from the wire, so `HasBoardWarning` still sees the exit reason. |
+| `tui/agents/agents_page.go` | main's rule "agents ended by a Daemon restart stay visible" and the Board filter both apply. The Board filter runs on the shown Board first. |
+| `tui` frame | main's resume-confirm overlay and the branch's Board confirm overlay are both present (`FocusResumeConfirm` and `FocusConfirm`, both modal). The form submit `switch` keeps delete-project, open-board and start-agent; the started agent still carries the shown Board. |
+
+No behaviour from either side was lost.
+
+### Findings
+
+| ID | Severity | Confidence | Location | Finding | Status |
+|----|----------|------------|----------|---------|--------|
+| RB-1 | Nit | High | internal/agent/resume_usecase.go:131-136 | Resume (main) meets closed Boards (branch). An agent ended by a Daemon stop stays `Resumable`, even after its Board is closed: the close skips exited agents. Each Resume Project then launches it, kills it at the Board commit, and reports it `failed: board is closed`. Every later Resume does the same, because the agent stays resumable. Suggested: treat an agent on a closed Board as not resumable (`not resumable: board is closed`), or make closing a Board clear its members' resumability. | open |
+| RB-2 | Nit (spec gap) | Medium | tui/window/dto.go:117-128 | main added the exit reason `daemon_stopped` for agents ended by a graceful Daemon stop. `HasBoardWarning` treats it as no warning, because only `interrupted_by_restart` warns. The PRD's warning case "was interrupted by a Daemon restart" predates `daemon_stopped`: a crash still warns, but a clean stop and restart does not. That is probably right, since main presents those agents as resumable, not failed. The PRD should say so explicitly. | open |
+
+No security finding: the rebase changes no authorization list (`subtreeProcedures` and `remoteAllowedProcedures` keep
+the Board entries next to main's).
+
+### Spec gaps
+
+- RB-2: say whether agents ended by a graceful Daemon stop (`daemon_stopped`, resumable) put a Board tab in the
+  warning colour.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -146,8 +190,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 3 of max 3, reviewed head 9f7cd25)
+- Current verdict: PASS (rebase check after round 3, reviewed head 4326234)
 - Open Important: none (R1-1, R1-2 fixed in round 2)
-- Open Nit: none (R2-1, R2-2, R2-3 fixed in round 3)
+- Open Nit: RB-1, RB-2 (from the rebase onto main; R2-1..R2-3 fixed in round 3)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
