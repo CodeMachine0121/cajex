@@ -56,6 +56,55 @@ None (round 1).
 
 ---
 
+## Round 2 — PASS
+
+- Date: 2026-12-14
+- Reviewer: Claude Opus 5.5 (Anthropic), review sub-agent — fresh context: yes (did not write the code)
+- Reviewed: `c3f7098..a2be941` (fix round: only what changed since round 1) · working tree dirty (uncommitted
+  `test/acceptance/boards_test.go`, outside the reviewed range)
+- Files reviewed: 14 (ignored: gen/**, .sdd/**); PRD delta read for the settled close races and empty-Board rule
+- Scanners: none run this round (sec_scan.py not run, gosec not re-run) · KEV data: unavailable
+- Ceiling: corroboration only — `go build ./... && go vet ./...` clean, `go test -race ./internal/agent/... ./tui/...`
+  green; acceptance tests not re-run by the reviewer.
+
+### Earlier findings re-checked this round
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| R1-1 | fixed | The Board is now checked open (or created) when the agent commits, under `boardMutex`, together with the record write and live registration: `launch` internal/agent/usecase.go:249-294 (`commitBoardLocked`, board_usecase.go:236-258), and the queued path usecase.go:165-195. `CloseBoard` reads members and closes under the same lock (board_usecase.go:88-152), so either the close comes first and the start is refused with `ErrBoardClosed` (the started process is killed, usecase.go:250-254, launch files released by the deferred `Release`), or the record is already there and the close stops it. (b) A blank-name spawn now inherits the parent's Board only if it is open (`planBoard`, board_usecase.go:196-211 → `ErrBoardClosed`). A queued agent dequeued after its Board closed is ended as stopped-while-queued (usecase.go:374-388, and again via `launch` → usecase.go:390-398). |
+| R1-2 | fixed | Members are stopped on `context.WithoutCancel(ctx)` (board_usecase.go:156) in parallel (`group.Go`, :160) and the call waits for all of them, so a caller deadline no longer skips a queued member. The window gives the call `closeBoardTimeout` = 15 s (tui/frame.go:22, tui/frame_actions.go:121). |
+| R1-3 | fixed (residual, see R2-2) | `planBoard` no longer creates; the Board is created in `commitBoardLocked` only after admission and process start (board_usecase.go:245-256). A frozen project, a full queue or a Prepare/process-start failure opens no Board. |
+| R1-4 | fixed | board_usecase.go:137-140 refuses an agent caller (`IncludesAgent("")` is true only for the Developer, internal/authorization/domain.go:105) on a Board with no members, with `ErrOutsideReach`. |
+| R1-5 | fixed | The confirm overlay captures `board.ID` and closes by id (tui/frame_actions.go:119-124 → tui/client/daemon_proxy.go:229-233, proto `board_id`). `CloseBoard` by id answers `board not found` for a closed, unknown or other-project id alike (board_usecase.go:91-101), so no project or Board existence leaks. |
+| R1-6 | fixed | Stops run concurrently (board_usecase.go:157-167). |
+
+Lock order and leaks checked (no finding): `boardMutex` is always taken before `u.mutex` (usecase.go:165-166,
+249-261, 293-294; `startWaiting` releases `u.mutex` before taking `boardMutex`, usecase.go:371-377); `Stop`,
+`StopAll`, `LiveAgentByProcessIDs` and `orderedRecords` never take `boardMutex`; `CloseBoard` releases it before any
+`Stop`. No lock is held across `Prepare` or `proxy.Start`; `killStarted` runs after `boardMutex` is released.
+Process-close goroutines and the extra `go u.startWaiting` return on their own. `Admit` is only counted on
+`AdmissionStart`, so the double `Admit` in the queued path (usecase.go:157, :172) neither leaks nor double-counts a
+place, and every refused start after `AdmissionStart` is released (usecase.go:211-214, 391-393).
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Nit | | internal/agent/usecase.go:167-187 | The `u.stopping` check and `Enqueue` are no longer in one `u.mutex` section: the mutex is released at :173 and retaken at :185 after `commitBoardLocked` (a DB read or Board create). If `StopAll` sets `stopping` and drains the lines (stop_usecase.go:122-130) in that gap, the start still enqueues the agent, writes it as `queued` and returns it as queued; `startWaiting` then returns at once (usecase.go:362), so it never starts before the Daemon exits. No process is left behind and `RecoverInterrupted` fixes the record at the next start, but the caller was told "queued" instead of `daemon is stopping` (the case round 1's code handled explicitly). Re-check `u.stopping` in the section that calls `Enqueue`. | open |
+| R2-2 | Nit | | internal/agent/usecase.go:250-273, :179-202; board_usecase.go:252 | A Board named for the first time is created in `commitBoardLocked` before the agent's record is written. If that write fails (launch path :270-274, or queued path :194-201 with the agent still in line), the start fails but the new Board stays open and empty, so an empty tab appears and a later `OpenBoard` of that name is refused as taken. Narrower than R1-3 (DB write failure only); PRD now says "a refused start opens no Board". | open |
+| R2-3 | Nit | | internal/agent/usecase.go:237-261 | The program now runs before it is registered in `u.starting`, for as long as `launch` waits on `boardMutex` (held by other launches' record writes and by `CloseBoard`'s `FindAll`/`Update`). Before this change it was registered immediately after start. During that window a call from the new agent's process is not matched to the agent (`LiveAgentByProcessIDs`, query_usecase.go:175-189) and is classified as a Daemon helper (internal/authorization/domain.go:46): it fails closed (agent services only, Subtree Actions refused), and `Stop(id)` answers "agent not found". No privilege is gained. Registering the pid before taking `boardMutex` (and removing it on the `ErrBoardClosed` path) would restore the earlier guarantee. | open |
+
+No security finding: the new `board_id` field is confined to the caller's reach project the same way as `name`, and
+gives the same `board not found` answer for unknown, closed and other-project ids.
+
+### Spec gaps
+
+None new. The round 1 gaps are now in PRD.md (US-07 scenarios "An agent may not close an empty Board", "No agent
+joins a Board once it is closed", "An agent being started while its Board closes does not survive the close", and the
+business rule about refused starts opening no Board).
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -68,7 +117,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: R1-1, R1-2
+- Current verdict: PASS (round 2 of max 3, reviewed head a2be941)
+- Open Important: none (R1-1, R1-2 fixed in round 2)
+- Open Nit: R2-1, R2-2, R2-3
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0

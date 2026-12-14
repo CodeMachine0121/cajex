@@ -137,3 +137,40 @@ No orphan implements an Out-of-Scope item (no move / rename, no per-Board cap or
 
 **Reviewer's contract verdict:** every PRD scenario is implemented and asserted (shadow: 58 conforms, 3 partial:
 BR-5, NFR-1, NFR-3). The only real contract risk is BR-7 under concurrent starts, which blocks via REVIEW-REPORT.
+
+---
+
+## Round 2 — after `1e05923`, `a2be941` (fixes), `6c8186d` (PRD), `bb85ef3` (AC)
+
+Contract: PRD.md at `6c8186d` — three new US-07 scenarios and two rule changes. Evidence: AC-REPORT.md Round 2
+(53/53 Boards scenarios pass at `a2be941`; the race scenario 5/5). Oracles below were written from the PRD delta
+before the new code was read. The table holds only new or changed clauses; every Round 1 clause is unchanged in
+the spec, and its test passes again in AC-REPORT Round 2.
+
+| ID | Clause | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Jev test | Jev code | Status | Route |
+|----|--------|------------------------|------|------|------------|------------|----------|----------|--------|-------|
+| AC-50 | US-07 An agent may not close an empty Board | refused with the subtree message; "release" still exists | U:136-140 (`memberCount == 0` and the caller is not the Developer → `ErrOutsideReach`) | T:1099 | asserts-oracle | produces-oracle | asserts-oracle 0.83 | produces-oracle 0.75 | ✅ conforms | recheck |
+| AC-51 | US-07 No agent joins a Board once it is closed | start refused "board is closed"; no agent created | U:192 `planBoard` (parent's Board closed → `ErrBoardClosed`), before any record | T:1112 | asserts-oracle | produces-oracle | asserts-oracle 0.99 | produces-oracle 0.43 | ✅ conforms | escalate (low confidence) |
+| AC-52 | US-07 An agent being started while its Board closes does not survive the close | each racing start is refused "board is closed" or stopped by the close; nothing stays alive or queued on the closed Board | `usecase.go:176-200` (queued commit + record under `boardMutex`), `usecase.go:249-292` (launch commit + record under `boardMutex`, kill on `ErrBoardClosed`), `usecase.go:371-387` (dequeue drops agents of a closed Board) | T:1129 | asserts-oracle | produces-oracle | asserts-oracle 0.88 | produces-oracle 0.91 | ✅ conforms | accept |
+| BR-7 (rev.) | Closing rule, now also: an agent may not close an empty Board; a closed Board accepts no agent; a racing start is stopped; every stop runs even if the caller stops waiting | as stated | U:72-190 (detached `context.WithoutCancel`, parallel stops), U:236-278 | `board_usecase_test.go:298-520`, T:1034-1185 | asserts-oracle | produces-oracle | asserts-oracle 0.36 | produces-oracle 0.55 | ✅ conforms | escalate (low confidence) |
+| BR-10 (new) | A refused start opens no Board | naming a new Board in a refused start leaves the Boards unchanged | U:192 plans without creating; `createBoardLocked` only via `commitBoardLocked` after admission / process start | `board_usecase_test.go:242` | asserts-oracle | produces-oracle | asserts-oracle 1.00 | produces-oracle 0.87 | ✅ conforms | accept |
+
+### Notes
+
+- **BR-7 (Round 1: Jev diverges 0.28, concurrency gap R1-1).** It is closed now: starting and closing a Board are
+  serialised on `boardMutex` (`commitBoardLocked` inside the record write). A Board closed before the commit refuses
+  the start and kills the started process. A commit that lands first is seen by `CloseBoard`'s `FindAll`. Jev's
+  low test confidence (0.36) comes from the rule spanning seven unit cases and five AC scenarios. Each part has an
+  asserting test, listed above.
+- **Round 1 orphan "Board opened before admission"** is now in the contract as BR-10, and it conforms.
+- **Round 1 orphan `remoteAllowedProcedures`:** unchanged. Still not an Out-of-Scope violation.
+- **Shadow-only partials from Round 1** (BR-5, NFR-1, NFR-3): unchanged and non-blocking.
+
+### Round 2 summary
+
+- New / changed clauses: 5, all ✅ conforms (Jev agrees on all 5).
+- Total: 65 clauses (61 + AC-50..52 + BR-10; BR-7 revised in place). Jev statuses: 56 conforms. Every Round 1 Jev
+  violation, mis-assertion and unclear was rechecked and refuted, except BR-7, which now conforms. Shadow verdict: 62
+  conforms, 3 partial (BR-5, NFR-1, NFR-3: no direct test, code conforms).
+- Needs James: AC-51, BR-7 (low Jev confidence, agreeing), plus the Round 1 list.
+- **Contract verdict Round 2: conforms** (no gap, no violation, no mis-asserted test by the reviewer's audit).
