@@ -778,6 +778,7 @@ func TestWorkspace_US03_CurrentProject(t *testing.T) {
 		g := newWsRig(t)
 		g.project(t, "alpha")
 		g.project(t, "beta")
+		g.bdOpen(t, "beta", "work")
 		g.startRoot(t, "alpha", "a1")
 		w := openWindow(t, g.daemon)
 		w.waitTile("a1")
@@ -1376,6 +1377,7 @@ func TestWorkspace_US10_AgentActions(t *testing.T) {
 	t.Run("Starting a new root agent", func(t *testing.T) {
 		g := newWsRig(t)
 		g.project(t, "alpha")
+		g.bdOpen(t, "alpha", "work")
 		w := openWindow(t, g.daemon)
 		w.waitShows("No agents")
 

@@ -17,7 +17,7 @@ func resumableRecord(id, name, reason string, depth int, createdAt time.Time) Ag
 	code := 143
 	exitedAt := createdAt.Add(time.Minute)
 	return Agent{
-		ID: id, ProjectID: "p1", Name: name, WorkingDirectory: "/work/shop",
+		ID: id, ProjectID: "p1", BoardID: workBoard.ID, Name: name, WorkingDirectory: "/work/shop",
 		Command: "/bin/claude", Arguments: []string{"--verbose"},
 		Status: "exited", ExitCode: &code, ExitReason: reason, CreatedAt: createdAt, ExitedAt: &exitedAt,
 		SpawnDepth: depth, Role: "coder", Model: "opus",
@@ -85,8 +85,8 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 	t.Run("Success: skips non-resumable and missing-folder agents with reasons and leaves non-interrupted agents alone", func(t *testing.T) {
 		fixture := newFixture(t)
 		lead := resumableRecord("a-lead", "lead", "daemon_stopped", 0, baseTime)
-		retired := Agent{ID: "a-rev", ProjectID: "p1", Name: "rev", WorkingDirectory: "/work/shop", Command: "/opt/aider", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-2", CreatedAt: baseTime.Add(time.Second)}
-		old := Agent{ID: "a-old", ProjectID: "p1", Name: "old", WorkingDirectory: "/work/shop", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart", CreatedAt: baseTime.Add(2 * time.Second)}
+		retired := Agent{ID: "a-rev", ProjectID: "p1", BoardID: workBoard.ID, Name: "rev", WorkingDirectory: "/work/shop", Command: "/opt/aider", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-2", CreatedAt: baseTime.Add(time.Second)}
+		old := Agent{ID: "a-old", ProjectID: "p1", BoardID: workBoard.ID, Name: "old", WorkingDirectory: "/work/shop", Program: "claude-code", Status: "exited", ExitReason: "interrupted_by_restart", CreatedAt: baseTime.Add(2 * time.Second)}
 		gone := resumableRecord("a-gone", "gone", "daemon_stopped", 0, baseTime.Add(3*time.Second))
 		gone.WorkingDirectory = "/work/deleted"
 		stopped := resumableRecord("a-stop", "stopped", "stopped", 0, baseTime.Add(4*time.Second))
@@ -302,7 +302,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		defer process.end()
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 
-		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "claude-code"})
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "claude-code"})
 
 		require.NoError(t, err)
 		assert.Equal(t, "sess-new", created.ProgramSessionID)

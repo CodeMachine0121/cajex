@@ -32,7 +32,8 @@ type StartAgentDto struct {
 	Task string
 	// QueueWhenFull is set only by the orchestrator: a full project makes the agent wait instead of refusing it.
 	QueueWhenFull bool
-	// Board is the optional Board name the agent joins (opened when missing); blank joins the starter's Board or Main.
+	// Board is the name of the Board the agent joins (opened when missing). A Root Agent must name one; blank puts a
+	// Sub-agent on its starter's Board.
 	Board string
 }
 
@@ -100,9 +101,9 @@ type AgentDto struct {
 	UnsupportedProgram bool
 	// Resumable is true when the Developer may resume this agent into its previous conversation.
 	Resumable bool
-	// BoardID is the Board the agent is on; empty for the Main Board.
+	// BoardID is the Board the agent is on; empty for an agent started before Boards became flat.
 	BoardID string
-	// BoardName is the name of the Board the agent is on ("Main" for the Main Board).
+	// BoardName is the name of the Board the agent is on; empty when it is on no Board.
 	BoardName string
 }
 

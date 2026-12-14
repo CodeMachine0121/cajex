@@ -29,7 +29,7 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 
 		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
-			ProjectID: "p1", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
+			ProjectID: "p1", Board: "work", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
 		})
 		require.NoError(t, err)
 
@@ -86,7 +86,7 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 
 		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
-			ProjectID: "p1", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
+			ProjectID: "p1", Board: "work", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
 		})
 		require.NoError(t, err)
 		_, err = fixture.useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
@@ -143,7 +143,7 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 
 		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
-			ProjectID: "p1", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
+			ProjectID: "p1", Board: "work", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
 		})
 		require.NoError(t, err)
 		process.end()
@@ -177,7 +177,7 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 
 		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
-			ProjectID: "p1", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
+			ProjectID: "p1", Board: "work", Name: "lead", WorkingDirectory: "/work/shop", Launch: &claudeLaunch,
 		})
 		require.NoError(t, err)
 

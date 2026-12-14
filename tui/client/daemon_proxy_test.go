@@ -188,7 +188,7 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 	}}})
 	repositoriesResponse := connect.NewResponse(&projectv1.ListProjectRepositoriesResponse{Repositories: []*projectv1.ProjectRepository{{Place: "api", Folder: "/alpha/api"}}})
 	boardsResponse := connect.NewResponse(&agentv1.ListBoardsResponse{Boards: []*agentv1.Board{
-		{BoardId: "", ProjectId: "p1", Name: "Main"},
+		{BoardId: "brd-0", ProjectId: "p1", Name: "lead"},
 		{BoardId: "brd-1", ProjectId: "p1", Name: "search"},
 	}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))

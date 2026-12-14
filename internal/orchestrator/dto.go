@@ -61,7 +61,7 @@ type TeamAgentDto struct {
 	PermissionLevel string
 	// TurnReminder is false for a Degraded Agent.
 	TurnReminder bool
-	// Board is the name of the Board the agent is on ("Main" for the Main Board).
+	// Board is the name of the Board the agent is on; empty when it is on no Board.
 	Board string
 }
 

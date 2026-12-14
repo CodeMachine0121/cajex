@@ -146,6 +146,7 @@ func readDumpFile(t *testing.T, dir, name string) string {
 func (r *orchRig) startRootIn(t *testing.T, project, name, dir string) agentHandle {
 	t.Helper()
 	res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+		Board:     "work",
 		ProjectId: project, Name: name, WorkingDirectory: dir,
 	}))
 	require.NoError(t, err)
@@ -298,6 +299,7 @@ func TestOrchestrator_US01_AgentToken(t *testing.T) {
 		out := NewTempHome(t)
 		script := `printf '%s' "$CAJEX_HOME" > ` + out + `/home; printf '%s' "$CAJEX_AGENT_TOKEN" > ` + out + `/token; sleep 300`
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", scriptFile(script)},
 		}))
 		require.NoError(t, err)
@@ -354,6 +356,7 @@ func TestOrchestrator_US02_AgentsBelongToOpenProjects(t *testing.T) {
 		projectID := rig.project(t, "shop")
 
 		res, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sleep", "300"},
 		}))
 
@@ -367,6 +370,7 @@ func TestOrchestrator_US02_AgentsBelongToOpenProjects(t *testing.T) {
 		rig := newOrchRig(t)
 
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: "ghost", WorkingDirectory: NewTempHome(t), Command: "claude", Args: []string{"sleep", "300"},
 		}))
 
@@ -382,6 +386,7 @@ func TestOrchestrator_US02_AgentsBelongToOpenProjects(t *testing.T) {
 		mustRegister(t, rig.projects, repo, nil)
 
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: "shop", WorkingDirectory: repo, Command: "claude", Args: []string{"sleep", "300"},
 		}))
 
@@ -816,6 +821,7 @@ func TestOrchestrator_US07_ClaudeCodeWiring(t *testing.T) {
 		out := NewTempHome(t)
 		script := `printf '%s\n' "$@" > ` + out + `/args; printf '%s' "$CAJEX_AGENT_TOKEN" > ` + out + `/token; sleep 300`
 		_, err := rig.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: "shop", WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sh", scriptFile(script)},
 		}))
 		require.NoError(t, err)

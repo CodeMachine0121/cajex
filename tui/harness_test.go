@@ -189,8 +189,11 @@ func (h harness) bottomLine() string {
 
 var alphaProject = window.ProjectDto{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}
 
+// workBoard is the open Board the test agents are on.
+var workBoard = window.BoardDto{ID: "brd-work", Name: "work"}
+
 func liveAgent(id, parent string, created int64) window.AgentDto {
-	return window.AgentDto{AgentID: id, ProjectID: "p1", ParentAgentID: parent, Name: id, Status: window.AgentStatusRunning, CreatedAtUnixMilli: created, WorkingDirectory: "/alpha"}
+	return window.AgentDto{AgentID: id, ProjectID: "p1", BoardID: workBoard.ID, ParentAgentID: parent, Name: id, Status: window.AgentStatusRunning, CreatedAtUnixMilli: created, WorkingDirectory: "/alpha"}
 }
 
 func exitedAgent(id string, code int, exitedAt int64) window.AgentDto {
@@ -201,7 +204,7 @@ func exitedAgent(id string, code int, exitedAt int64) window.AgentDto {
 
 func alphaWith(agents ...window.AgentDto) window.WindowSnapshotDto {
 	return window.WindowSnapshotDto{
-		ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: agents,
+		ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: agents, Boards: []window.BoardDto{workBoard},
 		Repositories: []window.RepositoryDto{{Place: ".", Folder: "/alpha"}}, RepositoriesKnown: true,
 	}
 }

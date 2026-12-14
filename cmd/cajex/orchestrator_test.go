@@ -31,7 +31,7 @@ func newTeamRig(t *testing.T, extraDaemonArgs ...string) *teamRig {
 	home := startTestDaemon(t, append([]string{"--program-models", "claude-code=opus"}, extraDaemonArgs...)...)
 	projectID := openProject(t, home, "shop")
 	// The root agent works in the Project Folder, where its Sub-agents' worktrees are cut from.
-	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", projectFolderOf(t, home, "shop"), "--", "claude", "sleep", "300")
+	code, stdout, stderr := runAgentCommand("start", "--home", home, "--project", "shop", "--name", "R1", "--dir", projectFolderOf(t, home, "shop"), "--board", "work", "--", "claude", "sleep", "300")
 	require.Equal(t, 0, code, stderr)
 	secret, err := os.ReadFile(filepath.Join(home, "agent-token.key"))
 	require.NoError(t, err)
@@ -150,8 +150,8 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		lines := strings.Split(strings.TrimSpace(listed.stdout), "\n")
 		require.Len(t, lines, 3)
 		assert.Equal(t, []string{"ID", "NAME", "BOARD", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE", "MODEL", "PROGRAM", "LEVEL", "NOTE"}, strings.Fields(lines[0]))
-		assert.Equal(t, []string{rig.rootAgentID, "R1", "Main", "-", "running", "-", "0", "-", "-", "-", "claude-code", "auto", "-"}, strings.Fields(lines[1]))
-		assert.Equal(t, []string{workerID, "Worker", "Main", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID, "-", "claude-code", "auto", "-"}, strings.Fields(lines[2]))
+		assert.Equal(t, []string{rig.rootAgentID, "R1", "work", "-", "running", "-", "0", "-", "-", "-", "claude-code", "auto", "-"}, strings.Fields(lines[1]))
+		assert.Equal(t, []string{workerID, "Worker", "work", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID, "-", "claude-code", "auto", "-"}, strings.Fields(lines[2]))
 	})
 	t.Run("a Sub-agent spawned on an allowed model shows it in the list", func(t *testing.T) {
 		reviewer := rig.orchestrate(t, root, "spawn", "--name", "Reviewer", "--role", "reviewer", "--task", "review", "--workspace", "project_folder",

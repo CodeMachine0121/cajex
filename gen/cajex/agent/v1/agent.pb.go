@@ -282,9 +282,9 @@ type Agent struct {
 	Model string `protobuf:"bytes,20,opt,name=model,proto3" json:"model,omitempty"`
 	// True when the Developer may resume this agent into its previous conversation.
 	Resumable bool `protobuf:"varint,21,opt,name=resumable,proto3" json:"resumable,omitempty"`
-	// The Board the agent is on; empty for the Main Board.
+	// The Board the agent is on; empty for an agent started before Boards became flat.
 	BoardId string `protobuf:"bytes,22,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
-	// The name of the Board the agent is on ("Main" for the Main Board).
+	// The name of the Board the agent is on; empty when it is on no Board.
 	BoardName     string `protobuf:"bytes,23,opt,name=board_name,json=boardName,proto3" json:"board_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -498,7 +498,8 @@ type StartAgentRequest struct {
 	// ask_every_time, approve_edits, auto or approve_everything, one the program offers; empty is the program's highest
 	// offered level that is not above auto (its lowest when it offers none that low). A Root Agent's level is not capped.
 	PermissionLevel string `protobuf:"bytes,8,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
-	// Optional: name of the Board the agent joins, opened when it does not exist; blank puts a Root Agent on Main.
+	// Name of the Board the agent joins, opened when it does not exist. Required for a Root Agent; blank puts a
+	// Sub-agent on its parent's Board.
 	Board         string `protobuf:"bytes,9,opt,name=board,proto3" json:"board,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1539,14 +1540,13 @@ func (x *ThawProjectsResponse) GetAgentCount() uint32 {
 	return 0
 }
 
-// Board is a named group of agents inside one Project. The Main Board has an empty board_id and is never closed.
+// Board is a named group of agents inside one Project. A Project may have none; any Board can be closed.
 type Board struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Empty for the Main Board.
-	BoardId            string `protobuf:"bytes,1,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
-	ProjectId          string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	Name               string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	CreatedAtUnixMilli int64  `protobuf:"varint,4,opt,name=created_at_unix_milli,json=createdAtUnixMilli,proto3" json:"created_at_unix_milli,omitempty"`
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	BoardId            string                 `protobuf:"bytes,1,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
+	ProjectId          string                 `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name               string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	CreatedAtUnixMilli int64                  `protobuf:"varint,4,opt,name=created_at_unix_milli,json=createdAtUnixMilli,proto3" json:"created_at_unix_milli,omitempty"`
 	// Zero while the Board is open.
 	ClosedAtUnixMilli int64 `protobuf:"varint,5,opt,name=closed_at_unix_milli,json=closedAtUnixMilli,proto3" json:"closed_at_unix_milli,omitempty"`
 	unknownFields     protoimpl.UnknownFields

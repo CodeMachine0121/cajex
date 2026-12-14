@@ -127,8 +127,25 @@ func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
 	fixture.preparer.On("Prepare", mock.Anything, mock.Anything).Return(LaunchAdditionsDto{}, nil).Maybe()
 	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 	fixture.folders.On("Exists", mock.Anything).Return(true).Maybe()
+	expectWorkBoard(fixture.boards)
 	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.boards, fixture.proxy, fixture.projects, fixture.preparer, fixture.chooser, fixture.folders, testGrace, 1024, concurrencyCap)
 	return fixture
+}
+
+// workBoard is the open Board the tests start their Root Agents on.
+var workBoard = Board{ID: "brd-work", ProjectID: "p1", Name: "work", NameKey: "work"}
+
+// expectWorkBoard lets every start that names the Board "work" join workBoard.
+func expectWorkBoard(boards *MockBoardRepository) {
+	boards.On("FindOpenByKey", mock.Anything, "p1", "work").Return(&workBoard, nil).Maybe()
+	boards.On("FindByIDs", mock.Anything, []string{workBoard.ID}).Return([]Board{workBoard}, nil).Maybe()
+}
+
+// workBoards is a Board repository that knows only workBoard.
+func workBoards() *MockBoardRepository {
+	boards := new(MockBoardRepository)
+	expectWorkBoard(boards)
+	return boards
 }
 
 func (f *useCaseFixture) expectCreate() {
@@ -159,7 +176,7 @@ func (f *useCaseFixture) startScripted(t *testing.T, process IRunningProcess) Ag
 	t.Helper()
 	f.expectCreate()
 	f.proxy.On("Start", mock.Anything).Return(process, nil).Once()
-	dto, err := f.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep", Arguments: []string{"30"}})
+	dto, err := f.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "sleep", Arguments: []string{"30"}})
 	require.NoError(t, err)
 	return dto
 }
@@ -191,16 +208,16 @@ func TestAgentUseCase_Start(t *testing.T) {
 		chooseError   error
 		expectedError error
 	}{
-		{name: "Success: agent starts running", dto: StartAgentDto{ProjectID: "p1", Name: "greeter", WorkingDirectory: "/work", Command: "claude", Arguments: []string{"hello"}}},
+		{name: "Success: agent starts running", dto: StartAgentDto{ProjectID: "p1", Board: "work", Name: "greeter", WorkingDirectory: "/work", Command: "claude", Arguments: []string{"hello"}}},
 		{
-			name: "Fail: a program that is no Agent Program is refused and nothing is created", dto: StartAgentDto{ProjectID: "p1", Command: "bash"},
+			name: "Fail: a program that is no Agent Program is refused and nothing is created", dto: StartAgentDto{ProjectID: "p1", Board: "work", Command: "bash"},
 			chooseError:   agentprogram.ErrProgramUnsupported.Reworded("not a supported agent program; open a Terminal for that"),
 			expectedError: agentprogram.ErrProgramUnsupported,
 		},
 		{name: "Fail: project is required", dto: StartAgentDto{Command: "echo"}, expectedError: ErrProjectRequired},
-		{name: "Fail: working directory missing", dto: StartAgentDto{ProjectID: "p1", Command: "echo"}, proxyError: ErrWorkingDirectoryMissing, expectedError: ErrWorkingDirectoryMissing},
-		{name: "Fail: program cannot start", dto: StartAgentDto{ProjectID: "p1", Command: "nope"}, proxyError: ErrCannotStart, expectedError: ErrCannotStart},
-		{name: "Fail: record cannot be stored", dto: StartAgentDto{ProjectID: "p1", Command: "echo"}, createError: errStorage, expectedError: errStorage},
+		{name: "Fail: working directory missing", dto: StartAgentDto{ProjectID: "p1", Board: "work", Command: "echo"}, proxyError: ErrWorkingDirectoryMissing, expectedError: ErrWorkingDirectoryMissing},
+		{name: "Fail: program cannot start", dto: StartAgentDto{ProjectID: "p1", Board: "work", Command: "nope"}, proxyError: ErrCannotStart, expectedError: ErrCannotStart},
+		{name: "Fail: record cannot be stored", dto: StartAgentDto{ProjectID: "p1", Board: "work", Command: "echo"}, createError: errStorage, expectedError: errStorage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -219,7 +236,7 @@ func TestAgentUseCase_Start(t *testing.T) {
 			process.On("Signal", ProcessSignalKill).Run(func(mock.Arguments) { process.end() }).Return(nil).Maybe()
 
 			if tt.dto.ParentAgentID != "" {
-				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1"}, nil)
+				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1", BoardID: workBoard.ID}, nil)
 			}
 			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
 
@@ -267,7 +284,7 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 		{
 			name:            "Success: a project named by its display name is recorded under its identifier",
 			setup:           func(f *useCaseFixture) { f.projects.On("Get", mock.Anything, "shop").Return(open, nil) },
-			dto:             StartAgentDto{ProjectID: "shop", Command: "sleep"},
+			dto:             StartAgentDto{ProjectID: "shop", Board: "work", Command: "sleep"},
 			expectStarted:   true,
 			expectedProject: "p-shop",
 		},
@@ -284,7 +301,7 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 			setup: func(f *useCaseFixture) {
 				f.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p-shop", IsOpen: false}, nil)
 			},
-			dto:           StartAgentDto{ProjectID: "shop", Command: "sleep"},
+			dto:           StartAgentDto{ProjectID: "shop", Board: "work", Command: "sleep"},
 			expectedError: ErrProjectNotOpen,
 		},
 		{
@@ -295,20 +312,23 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 				f.preparer.On("Prepare", mock.Anything, mock.Anything).Return(nil, errStorage)
 				f.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 			},
-			dto:           StartAgentDto{ProjectID: "shop", Command: "sleep"},
+			dto:           StartAgentDto{ProjectID: "shop", Board: "work", Command: "sleep"},
 			expectedError: errStorage,
 		},
 	}
+	shopBoard := Board{ID: "brd-shop", ProjectID: "p-shop", Name: "work", NameKey: "work"}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newFixture(t)
 			tt.setup(fixture)
+			fixture.boards.On("FindOpenByKey", mock.Anything, "p-shop", "work").Return(&shopBoard, nil).Maybe()
+			fixture.boards.On("FindByIDs", mock.Anything, []string{shopBoard.ID}).Return([]Board{shopBoard}, nil).Maybe()
 			process := newScriptedProcess(0)
 			fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil).Maybe()
 			fixture.proxy.On("Start", mock.Anything).Return(process, nil).Maybe()
 
 			if tt.dto.ParentAgentID != "" {
-				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1"}, nil)
+				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1", BoardID: workBoard.ID}, nil)
 			}
 			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
 
@@ -344,7 +364,7 @@ func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.
 	}{
 		{
 			name: "Success: a Root Agent's program and level are chosen here, uncapped",
-			dto: StartAgentDto{ProjectID: "p1", Command: "claude-code", Arguments: []string{"--own"}, PermissionLevel: "approve_everything",
+			dto: StartAgentDto{ProjectID: "p1", Board: "work", Command: "claude-code", Arguments: []string{"--own"}, PermissionLevel: "approve_everything",
 				Environment: map[string]string{"KEPT": "yes", "A": "own"}},
 			chosen:          &agentprogram.ProgramChoiceDto{Program: "claude-code", PermissionLevel: "approve_everything", Root: true},
 			expectedLaunch:  LaunchDto{ProjectID: "p1", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, Arguments: []string{"--own"}},
@@ -384,7 +404,7 @@ func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.
 			})).Return(nil)
 
 			if tt.dto.ParentAgentID != "" {
-				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1"}, nil)
+				fixture.repository.On("FindByID", mock.Anything, tt.dto.ParentAgentID).Return(&Agent{ID: tt.dto.ParentAgentID, ProjectID: "p1", BoardID: workBoard.ID}, nil)
 			}
 			dto, err := fixture.useCase.Start(context.Background(), tt.dto)
 
@@ -733,7 +753,7 @@ func TestAgentUseCase_RecoverAfterRestart(t *testing.T) {
 		{name: "Success: active agents become interrupted", active: []Agent{{ID: "a", Status: "running"}, {ID: "b", Status: "starting"}}, expectedIDs: []string{"a", "b"}},
 		{
 			name:        "Success: frozen becomes interrupted while queued stays queued in order",
-			active:      []Agent{{ID: "q1", ProjectID: "p1", Status: "queued"}, {ID: "f", ProjectID: "p1", Status: "frozen"}, {ID: "q2", ProjectID: "p1", Status: "queued"}},
+			active:      []Agent{{ID: "q1", ProjectID: "p1", BoardID: workBoard.ID, Status: "queued"}, {ID: "f", ProjectID: "p1", Status: "frozen"}, {ID: "q2", ProjectID: "p1", Status: "queued"}},
 			expectedIDs: []string{"f"}, expectedPositions: map[string]int{"q1": 1, "q2": 2},
 		},
 		{name: "Success: a launch folder that cannot be removed does not stop the recovery", active: []Agent{{ID: "a", Status: "running"}}, releaseError: errStorage, expectedIDs: []string{"a"}},
@@ -755,7 +775,7 @@ func TestAgentUseCase_RecoverAfterRestart(t *testing.T) {
 				released = append(released, args.Get(1).(LaunchDto).AgentID)
 			}).Return(tt.releaseError).Maybe()
 			proxy := new(MockProcessProxy)
-			useCase := NewAgentUseCase(repository, new(MockBoardRepository), proxy, new(MockProjectReader), preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), proxy, new(MockProjectReader), preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			err := useCase.RecoverAfterRestart(context.Background())
 
@@ -810,7 +830,7 @@ func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
 		go func() { fixture.useCase.StopAll(context.Background()); close(stopped) }()
 		<-terminated
 
-		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "echo"})
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "echo"})
 
 		assert.ErrorIs(t, err, ErrDaemonStopping)
 		fixture.proxy.AssertNumberOfCalls(t, "Start", 1)
@@ -829,7 +849,7 @@ func TestAgentUseCase_StopAll_RefusesNewAgentsWhileStopping(t *testing.T) {
 		fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
 		result := make(chan AgentDto, 1)
 		go func() {
-			started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+			started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "sleep"})
 			assert.NoError(t, err, "the agent started: the caller must know it, or it would undo what it set up for a live agent")
 			result <- started
 		}()
@@ -961,7 +981,7 @@ func TestAgentUseCase_LiveAgentByProcessIDs(t *testing.T) {
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 		started := make(chan error, 1)
 		go func() {
-			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "sleep"})
 			started <- err
 		}()
 
@@ -980,7 +1000,7 @@ func TestAgentUseCase_LiveAgentByProcessIDs(t *testing.T) {
 		fixture.repository.On("Create", mock.Anything, mock.Anything).Return(errors.New("store is down")).Once()
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 
-		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "sleep"})
 
 		require.Error(t, err)
 		_, found := fixture.useCase.LiveAgentByProcessIDs([]int{process.ProcessID()})
@@ -1115,7 +1135,7 @@ func TestAgentUseCase_NamesWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, new(MockBoardRepository), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			names, err := useCase.NamesWorkingIn(context.Background(), worktreeFolder)
 
@@ -1154,7 +1174,7 @@ func TestAgentUseCase_LiveAgentIDsWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, new(MockBoardRepository), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			ids, err := useCase.LiveAgentIDsWorkingIn(context.Background(), worktreeFolder)
 
@@ -1206,7 +1226,7 @@ func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			tt.mockSetup(repository)
-			useCase := NewAgentUseCase(repository, new(MockBoardRepository), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
 
 			nodes, err := useCase.ProjectAgentsOf(context.Background(), "h")
 
@@ -1239,7 +1259,7 @@ func TestAgentUseCase_Stop_WhileStarting(t *testing.T) {
 		}).Return(nil, ErrAgentNotFound)
 		started := make(chan error, 1)
 		go func() {
-			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "sleep"})
 			started <- err
 		}()
 		id := <-recording
@@ -1282,8 +1302,8 @@ func TestAgentUseCase_RecordsAreWrittenOutsideTheLock(t *testing.T) {
 	running := newScriptedProcess(0)
 	running.On("Signal", ProcessSignalPause).Return(nil)
 	proxy.On("Start", mock.Anything).Return(running, nil)
-	useCase := NewAgentUseCase(repository, new(MockBoardRepository), proxy, projects, preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
-	_, err := useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "sleep"})
+	useCase := NewAgentUseCase(repository, workBoards(), proxy, projects, preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+	_, err := useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "sleep"})
 	require.NoError(t, err)
 	frozen := make(chan error, 1)
 	go func() {
@@ -1322,7 +1342,7 @@ func TestAgentUseCase_Start_LogsTheAgentProgramAndLevel(t *testing.T) {
 	fixture.proxy.On("Start", mock.Anything).Return(process, nil)
 
 	started, err := fixture.useCase.Start(context.Background(), StartAgentDto{
-		ProjectID: "p1", Launch: &agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramJunie, Executable: "/opt/junie", PermissionLevel: agentprogram.PermissionLevelApproveEdits},
+		ProjectID: "p1", Board: "work", Launch: &agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramJunie, Executable: "/opt/junie", PermissionLevel: agentprogram.PermissionLevelApproveEdits},
 	})
 
 	require.NoError(t, err)

@@ -68,7 +68,7 @@ func (s *terminalScreen) typeKeys(t *testing.T, keys string) {
 func startAgentIn(t *testing.T, home string, program ...string) string {
 	t.Helper()
 	project := openProject(t, home, fmt.Sprintf("p%d", time.Now().UnixNano()))
-	code, stdout, stderr := runAgentCommand(append([]string{"start", "--home", home, "--project", project, "--dir", t.TempDir(), "--", "claude"}, program...)...)
+	code, stdout, stderr := runAgentCommand(append([]string{"start", "--home", home, "--project", project, "--dir", t.TempDir(), "--board", "work", "--", "claude"}, program...)...)
 	require.Equal(t, 0, code, stderr)
 	return strings.TrimSpace(stdout)
 }

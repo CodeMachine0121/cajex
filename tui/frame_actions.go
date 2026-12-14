@@ -61,6 +61,9 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if err := m.window.CanStartAgent(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
 		}
+		if _, found := m.shownBoard(); !found {
+			return m.setStatus(window.ErrOpenBoard.Error(), page.LevelWarning)
+		}
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
 			defer cancel()
@@ -105,8 +108,8 @@ func (m *Model) runAction(id string) tea.Cmd {
 			return m.setStatus(err.Error(), page.LevelWarning)
 		}
 		board, found := m.shownBoard()
-		if !found || board.ID == "" {
-			return m.setStatus("the Main board cannot be closed", page.LevelWarning)
+		if !found {
+			return m.setStatus("there is no board to close", page.LevelWarning)
 		}
 		liveCount := m.window.LiveAgentCountOnBoard(board.ID)
 		noun := "live agents"
@@ -298,7 +301,7 @@ func (m *Model) submitForm() tea.Cmd {
 		m.overlay = overlayNone
 		project, _ := m.window.CurrentProject()
 		request := options.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]), m.startProgram.ID, m.startLevel)
-		if board, ok := m.shownBoard(); ok && board.ID != "" {
+		if board, ok := m.shownBoard(); ok {
 			request.Board = board.Name
 		}
 		return m.call("started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })

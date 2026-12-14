@@ -100,7 +100,7 @@ type TeamAgent struct {
 	PermissionLevel string `protobuf:"bytes,16,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
 	// False for a Degraded Agent: it sees messages only when it reads its Inbox.
 	TurnReminder bool `protobuf:"varint,17,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
-	// The name of the Board the agent is on ("Main" for the Main Board).
+	// The name of the Board the agent is on; empty when it is on no Board.
 	Board         string `protobuf:"bytes,18,opt,name=board,proto3" json:"board,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

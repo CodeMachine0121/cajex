@@ -67,6 +67,8 @@ func (p *AgentsPage) renderEmpty(width, height int) []string {
 		title, hint = "No projects", "press ctrl+p to add one"
 	case !project.Open:
 		title, hint = project.DisplayName()+" is closed", "press ctrl+p and choose it to open it"
+	case !p.tabs.HasBoards():
+		title, hint = "No boards", "press ctrl+k and choose Open board"
 	}
 	lines := make([]string, height)
 	for index := range lines {

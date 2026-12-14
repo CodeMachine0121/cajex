@@ -14,58 +14,63 @@ import (
 
 func intPtr(v int) *int { return &v }
 
+func shownID(tabs *BoardTabsDomain) string {
+	shown, _ := tabs.Shown()
+	return shown.ID
+}
+
 func TestBoardTabsDomain_NavigationAndFallback(t *testing.T) {
-	main := window.BoardDto{ID: "", Name: "Main"}
+	lead := window.BoardDto{ID: "b0", Name: "lead"}
 	search := window.BoardDto{ID: "b1", Name: "search"}
 	billing := window.BoardDto{ID: "b2", Name: "billing"}
 
-	t.Run("Apply defaults to Main, Next/Previous clamp at ends", func(t *testing.T) {
+	t.Run("Apply shows the first Board, Next/Previous clamp at ends", func(t *testing.T) {
 		tabs := NewBoardTabsDomain()
-		tabs.Apply([]window.BoardDto{main, search, billing})
+		tabs.Apply([]window.BoardDto{lead, search, billing})
 
 		shown, ok := tabs.Shown()
 		require.True(t, ok)
-		assert.Equal(t, "", shown.ID)
+		assert.Equal(t, "b0", shown.ID)
 
 		tabs.Previous()
-		assert.Equal(t, "", tabs.ShownID(), "clamped at Main")
+		assert.Equal(t, "b0", shownID(tabs), "clamped at the first tab")
 
 		tabs.Next()
-		assert.Equal(t, "b1", tabs.ShownID())
+		assert.Equal(t, "b1", shownID(tabs))
 		tabs.Next()
-		assert.Equal(t, "b2", tabs.ShownID())
+		assert.Equal(t, "b2", shownID(tabs))
 		tabs.Next()
-		assert.Equal(t, "b2", tabs.ShownID(), "clamped at last tab")
+		assert.Equal(t, "b2", shownID(tabs), "clamped at last tab")
 
 		tabs.Previous()
 		tabs.Previous()
-		assert.Equal(t, "", tabs.ShownID())
+		assert.Equal(t, "b0", shownID(tabs))
 	})
 
 	t.Run("When the shown Board is closed elsewhere, moves right else left", func(t *testing.T) {
 		tabs := NewBoardTabsDomain()
-		tabs.Apply([]window.BoardDto{main, search, billing})
+		tabs.Apply([]window.BoardDto{lead, search, billing})
 		require.True(t, tabs.Show("b1"))
 
 		// Close search -> right neighbour billing becomes shown.
-		tabs.Apply([]window.BoardDto{main, billing})
-		assert.Equal(t, "b2", tabs.ShownID())
+		tabs.Apply([]window.BoardDto{lead, billing})
+		assert.Equal(t, "b2", shownID(tabs))
 
-		// Close billing -> left neighbour Main becomes shown.
-		tabs.Apply([]window.BoardDto{main})
-		assert.Equal(t, "", tabs.ShownID())
+		// Close billing -> left neighbour lead becomes shown.
+		tabs.Apply([]window.BoardDto{lead})
+		assert.Equal(t, "b0", shownID(tabs))
 	})
 }
 
 func TestBoardTabsDomain_SummariesAndHitTest(t *testing.T) {
-	main := window.BoardDto{ID: "", Name: "Main"}
+	lead := window.BoardDto{ID: "b0", Name: "lead"}
 	search := window.BoardDto{ID: "b1", Name: "search"}
 	billing := window.BoardDto{ID: "b2", Name: "billing"}
 	release := window.BoardDto{ID: "b3", Name: "release"}
 
 	t.Run("Counts live agents, marks done only with >= 1 agent, warns on frozen or failures but not stopped", func(t *testing.T) {
 		tabs := NewBoardTabsDomain()
-		tabs.Apply([]window.BoardDto{main, search, billing, release})
+		tabs.Apply([]window.BoardDto{lead, search, billing, release})
 
 		agents := []window.AgentDto{
 			{AgentID: "a1", BoardID: "b1", Status: window.AgentStatusRunning},
@@ -104,7 +109,7 @@ func TestBoardTabsDomain_SummariesAndHitTest(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				tabs := NewBoardTabsDomain()
-				tabs.Apply([]window.BoardDto{main, search})
+				tabs.Apply([]window.BoardDto{lead, search})
 				summaries := tabs.Tabs([]window.AgentDto{tc.agent})
 				assert.True(t, summaries[1].Warning)
 				raw := tabs.Line([]window.AgentDto{tc.agent}, 80)
@@ -115,11 +120,11 @@ func TestBoardTabsDomain_SummariesAndHitTest(t *testing.T) {
 
 	t.Run("Line records click hit ranges and scrolls to keep the shown tab visible", func(t *testing.T) {
 		tabs := NewBoardTabsDomain()
-		tabs.Apply([]window.BoardDto{main, search, billing})
+		tabs.Apply([]window.BoardDto{lead, search, billing})
 
 		line := tabs.Line(nil, 80)
 		plain := ansi.Strip(line)
-		assert.Contains(t, plain, "Main 0")
+		assert.Contains(t, plain, "lead 0")
 		assert.Contains(t, plain, "search 0")
 		assert.Contains(t, plain, "billing 0")
 

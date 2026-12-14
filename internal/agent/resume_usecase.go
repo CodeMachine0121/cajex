@@ -60,19 +60,21 @@ func (u *AgentUseCase) ResumeProject(ctx context.Context, projectReference strin
 }
 
 func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *AgentDomain) (ResumedAgentDto, bool, error) {
-	boardName := MainBoardName
-	if domain.BoardID() != "" {
-		u.boardMutex.Lock()
-		board, boardErr := u.findOpenBoardLocked(ctx, domain.BoardID())
-		u.boardMutex.Unlock()
-		if errors.Is(boardErr, ErrBoardClosed) {
-			return ResumedAgentDto{}, false, nil
-		}
-		if boardErr != nil {
-			return ResumedAgentDto{}, false, boardErr
-		}
-		boardName = board.Name
+	// An agent on no Board (started before Boards became flat) is neither resumed nor offered, like one whose Board is
+	// closed.
+	if domain.BoardID() == "" {
+		return ResumedAgentDto{}, false, nil
 	}
+	u.boardMutex.Lock()
+	board, boardErr := u.findOpenBoardLocked(ctx, domain.BoardID())
+	u.boardMutex.Unlock()
+	if errors.Is(boardErr, ErrBoardClosed) {
+		return ResumedAgentDto{}, false, nil
+	}
+	if boardErr != nil {
+		return ResumedAgentDto{}, false, boardErr
+	}
+	boardName := board.Name
 	if !domain.IsResumable() {
 		notResumable := domain.ToDto()
 		notResumable.BoardName = boardName

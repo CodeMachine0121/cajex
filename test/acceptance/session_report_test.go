@@ -505,6 +505,7 @@ func TestSessionReport_US02_AntigravityAgentsReportTheirConversation(t *testing.
 		folder := NewTempHome(t)
 		ag1 := r.root(t, "shop", "ag1", folder, "antigravity", "marker-ag1")
 		res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: r.ids["shop"], Name: "ag2", WorkingDirectory: folder, Command: "antigravity", Args: []string{"marker-ag2"},
 		}))
 		require.NoError(t, err)

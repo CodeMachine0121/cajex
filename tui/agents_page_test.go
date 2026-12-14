@@ -945,7 +945,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
 		h.daemon.On("ListAgentPrograms", mock.Anything).Return(programs("claude-code", "codex"), nil)
-		started := window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "codex", Args: []string{"-p", "fix the login bug", "it's"}, PermissionLevel: "approve_everything"}
+		started := window.StartAgentDto{ProjectID: "p1", WorkingDirectory: "/alpha", Command: "codex", Args: []string{"-p", "fix the login bug", "it's"}, PermissionLevel: "approve_everything", Board: workBoard.Name}
 		h.daemon.On("StartAgent", mock.Anything, started).Return(nil)
 
 		h.press("s", "down", "right", "enter")
@@ -1115,13 +1115,13 @@ func TestAgentsPage_Streams(t *testing.T) {
 		h := newHarness(t)
 		beta := window.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
 		two := func(agents ...window.AgentDto) window.WindowSnapshotDto {
-			return window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta}, Agents: agents}
+			return window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta}, Agents: agents}
 		}
 		h.show(two(liveAgent("a1", "", 1)))
 		h.press("z")
 		other := liveAgent("b1", "", 2)
 		other.ProjectID, other.WorkingDirectory = "p2", "/beta"
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects, Agents: []window.AgentDto{liveAgent("a1", "", 1), other}}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: two().Projects, Agents: []window.AgentDto{liveAgent("a1", "", 1), other}}, nil)
 		h.expectStream("b1", "beta screen")
 
 		h.press("ctrl+p", "down", "enter")
@@ -1135,11 +1135,11 @@ func TestAgentsPage_Streams(t *testing.T) {
 		beta := window.ProjectDto{ProjectID: "p2", Name: "beta", RootPath: "/beta", Open: true}
 		ended := liveAgent("u", "r", 2)
 		ended.Status, ended.ExitCode, ended.ExitedAtUnixMilli = window.AgentStatusExited, new(int), openedAt.UnixMilli()+5
-		snapshot := window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta}, Agents: []window.AgentDto{liveAgent("r", "", 1), ended}}
+		snapshot := window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta}, Agents: []window.AgentDto{liveAgent("r", "", 1), ended}}
 		h.show(snapshot)
 		h.press("right", "x")
 		require.NotContains(t, h.screen(), "EXIT 0")
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: snapshot.Projects, Agents: snapshot.Agents}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: snapshot.Projects, Agents: snapshot.Agents}, nil)
 
 		h.press("ctrl+p", "down", "enter")
 		h.press("ctrl+p", "up", "enter")
@@ -1153,7 +1153,7 @@ func TestAgentsPage_Streams(t *testing.T) {
 		hostile.Name = "evil\x1b[2Jname\x1b]0;title\x07"
 		project := alphaProject
 		project.Name = "proj\x1b[2Jname"
-		snapshot := window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{project}, Agents: []window.AgentDto{hostile}}
+		snapshot := window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{project}, Agents: []window.AgentDto{hostile}}
 
 		h.show(snapshot)
 		h.press("ctrl+p")

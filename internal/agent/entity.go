@@ -39,7 +39,7 @@ type Agent struct {
 	// ProgramSessionID is the Agent Program's conversation identifier fixed at the first launch; empty for programs
 	// that are not Resumable or for records created before session resume.
 	ProgramSessionID string
-	// BoardID is the Board the agent is on; empty means the Main Board.
+	// BoardID is the Board the agent is on; empty for an agent started before Boards became flat (shown on no Board).
 	BoardID string `gorm:"index"`
 }
 

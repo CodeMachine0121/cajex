@@ -60,9 +60,9 @@ message Agent {
   string model = 20;
   // True when the Developer may resume this agent into its previous conversation.
   bool resumable = 21;
-  // The Board the agent is on; empty for the Main Board.
+  // The Board the agent is on; empty for an agent started before Boards became flat.
   string board_id = 22;
-  // The name of the Board the agent is on ("Main" for the Main Board).
+  // The name of the Board the agent is on; empty when it is on no Board.
   string board_name = 23;
 }
 
@@ -100,7 +100,8 @@ message StartAgentRequest {
   // ask_every_time, approve_edits, auto or approve_everything, one the program offers; empty is the program's highest
   // offered level that is not above auto (its lowest when it offers none that low). A Root Agent's level is not capped.
   string permission_level = 8;
-  // Optional: name of the Board the agent joins, opened when it does not exist; blank puts a Root Agent on Main.
+  // Name of the Board the agent joins, opened when it does not exist. Required for a Root Agent; blank puts a
+  // Sub-agent on its parent's Board.
   string board = 9;
 }
 
@@ -203,9 +204,8 @@ message ThawProjectsResponse {
   uint32 agent_count = 2;
 }
 
-// Board is a named group of agents inside one Project. The Main Board has an empty board_id and is never closed.
+// Board is a named group of agents inside one Project. A Project may have none; any Board can be closed.
 message Board {
-  // Empty for the Main Board.
   string board_id = 1;
   string project_id = 2;
   string name = 3;

@@ -20,7 +20,7 @@ import (
 
 const boardUsage = `usage: cajex board <list|open|close> [flags]
 
-  list  [--project <project>] [--home <dir>]          list the open Boards of a Project (Main first)
+  list  [--project <project>] [--home <dir>]          list the open Boards of a Project in the order they were opened
   open  --project <project> [--home <dir>] <name>     open a new Board in a Project
   close [--project <project>] [--home <dir>] <name>   close a Board and stop every live or queued agent on it
 `

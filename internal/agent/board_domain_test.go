@@ -14,11 +14,10 @@ func TestNewBoardNameVo(t *testing.T) {
 		raw           string
 		expectedName  string
 		expectedKey   string
-		expectedMain  bool
 		expectedError error
 	}{
 		{name: "Success: trims spaces and keeps case", raw: "  Search  ", expectedName: "Search", expectedKey: "search"},
-		{name: "Success: recognises Main case-insensitively", raw: "  MAIN ", expectedName: "Main", expectedKey: "main", expectedMain: true},
+		{name: "Success: main is an ordinary name", raw: "  MAIN ", expectedName: "MAIN", expectedKey: "main"},
 		{name: "Fail: blank name", raw: "   ", expectedError: ErrBoardNameBlank},
 		{name: "Fail: empty name", raw: "", expectedError: ErrBoardNameBlank},
 		{name: "Fail: slash in name", raw: "a/b", expectedError: ErrBoardNameNotAFolderName},
@@ -37,7 +36,6 @@ func TestNewBoardNameVo(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedName, vo.Name())
 			assert.Equal(t, tt.expectedKey, vo.Key())
-			assert.Equal(t, tt.expectedMain, vo.IsMain())
 		})
 	}
 }
@@ -45,22 +43,12 @@ func TestNewBoardNameVo(t *testing.T) {
 func TestBoardDomain(t *testing.T) {
 	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 
-	t.Run("Main Board is virtual and cannot be closed", func(t *testing.T) {
-		mainBoard := NewMainBoardDomain("p1")
-		assert.True(t, mainBoard.IsMain())
-		assert.False(t, mainBoard.IsClosed())
-		assert.Empty(t, mainBoard.ID())
-		assert.Equal(t, MainBoardName, mainBoard.Name())
-		assert.ErrorIs(t, mainBoard.Close(now), ErrMainBoardNotClosable)
-	})
-
 	t.Run("NewBoardDomain creates a board with fresh id and closes it", func(t *testing.T) {
 		name, err := NewBoardNameVo("boards")
 		require.NoError(t, err)
 
 		board, err := NewBoardDomain("p1", name, now)
 		require.NoError(t, err)
-		assert.False(t, board.IsMain())
 		assert.False(t, board.IsClosed())
 		assert.NotEmpty(t, board.ID())
 		assert.Equal(t, "p1", board.ProjectID())
@@ -68,7 +56,7 @@ func TestBoardDomain(t *testing.T) {
 		assert.Equal(t, "boards", board.NameKey())
 
 		closeAt := now.Add(time.Minute)
-		require.NoError(t, board.Close(closeAt))
+		board.Close(closeAt)
 		assert.True(t, board.IsClosed())
 
 		entity := board.ToEntity()
@@ -80,13 +68,9 @@ func TestBoardDomain(t *testing.T) {
 		assert.Equal(t, board.ToDto(), entity.ToDto())
 	})
 
-	t.Run("NewBoardDomain refuses missing project or Main name", func(t *testing.T) {
+	t.Run("NewBoardDomain refuses a missing project", func(t *testing.T) {
 		name, _ := NewBoardNameVo("search")
 		_, err := NewBoardDomain("", name, now)
 		assert.ErrorIs(t, err, ErrProjectRequired)
-
-		mainName, _ := NewBoardNameVo("main")
-		_, err = NewBoardDomain("p1", mainName, now)
-		assert.ErrorIs(t, err, ErrBoardNameTaken)
 	})
 }

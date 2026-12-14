@@ -65,7 +65,7 @@ func TestPaletteDomain_Cursor(t *testing.T) {
 func TestPaletteDomain_SetBoards(t *testing.T) {
 	palette := NewPaletteDomain()
 	palette.SetBoards([]window.BoardDto{
-		{ID: "", Name: "Main"},
+		{ID: "b0", Name: "lead"},
 		{ID: "b1", Name: "billing"},
 	})
 	palette.Filter("bill")
@@ -77,7 +77,7 @@ func TestPaletteDomain_SetBoards(t *testing.T) {
 }
 
 func TestPaletteDomain_KeepsHighlight(t *testing.T) {
-	boards := []window.BoardDto{{ID: "", Name: "Main"}, {ID: "b1", Name: "billing"}}
+	boards := []window.BoardDto{{ID: "b0", Name: "lead"}, {ID: "b1", Name: "billing"}}
 	tests := []struct {
 		name     string
 		query    string

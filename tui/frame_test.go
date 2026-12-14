@@ -256,7 +256,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		return agent
 	}
 	two := func(agents ...window.AgentDto) window.WindowSnapshotDto {
-		return window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: agents}
+		return window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: agents}
 	}
 
 	t.Run("Only the current project's agents have tiles", func(t *testing.T) {
@@ -272,7 +272,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("Choosing a project in the switcher makes it current", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1), other("b1", "p2", 4)))
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects, Agents: two(liveAgent("a1", "", 1), other("b1", "p2", 4)).Agents}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: two().Projects, Agents: two(liveAgent("a1", "", 1), other("b1", "p2", 4)).Agents}, nil)
 		h.expectStream("b1", "")
 
 		h.press("ctrl+p")
@@ -308,10 +308,10 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 			assert.Contains(t, h.screen(), expected)
 		}
 	})
-	t.Run("A project without agents says so", func(t *testing.T) {
+	t.Run("A project whose Board has no agents says so", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects}, nil)
+		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects, Boards: []window.BoardDto{{ID: "brd-beta", Name: "beta"}}}, nil)
 
 		h.press("ctrl+p")
 		h.typeText("be")
@@ -347,7 +347,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h.show(two(liveAgent("a1", "", 1)))
 		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects}, nil)
 		h.press("ctrl+p", "down", "enter")
-		h.show(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: []window.AgentDto{liveAgent("a1", "", 1)}})
+		h.show(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: []window.AgentDto{liveAgent("a1", "", 1)}})
 
 		assert.Contains(t, h.topBar(), "alpha ▾")
 	})
@@ -402,7 +402,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h := newHarness(t)
 		resumableA := window.AgentDto{AgentID: "a1", ProjectID: "p3", Name: "lead", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
 		resumableB := window.AgentDto{AgentID: "a2", ProjectID: "p3", Name: "coder", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
-		snapshot := window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{resumableA, resumableB}}
+		snapshot := window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{resumableA, resumableB}}
 		h.show(snapshot)
 		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
@@ -455,7 +455,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("Single resumable agent uses singular wording and ctrl+r on Add project does nothing", func(t *testing.T) {
 		h := newHarness(t)
 		one := window.AgentDto{AgentID: "a1", ProjectID: "p1", Name: "lead", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
-		h.show(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{one}})
+		h.show(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{one}})
 
 		h.press("ctrl+p", "down", "down", "down", "ctrl+r")
 		assert.NotContains(t, h.screen(), "Resume ")

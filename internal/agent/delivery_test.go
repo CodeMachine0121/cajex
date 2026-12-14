@@ -53,6 +53,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	t.Helper()
 	fixture := &deliveryFixture{repository: new(MockAgentRepository), boards: new(MockBoardRepository), proxy: new(MockProcessProxy)}
 	fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+	expectWorkBoard(fixture.boards)
 	mux := http.NewServeMux()
 	deps := newDeliveryDeps(fixture.repository, fixture.boards, fixture.proxy)
 	fixture.chooser = deps.ProgramChooser.(*MockAgentProgramChooser)
@@ -166,7 +167,7 @@ func TestHandler_ErrorsKeepTheirMeaning(t *testing.T) {
 		{
 			name: "Fail: program cannot start",
 			call: func(c agentv1connect.AgentServiceClient) error {
-				_, err := c.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Command: "nope"}))
+				_, err := c.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Board: "work", Command: "nope"}))
 				return err
 			},
 			expectedCode: connect.CodeFailedPrecondition, expectedText: "cannot start",
@@ -246,7 +247,7 @@ func TestHandler_StartListGetAndStop(t *testing.T) {
 	})).Return(process, nil)
 
 	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{
-		ProjectId: "p1", Name: "napper", WorkingDirectory: "/work", Command: "claude-code", Args: []string{"--verbose"},
+		ProjectId: "p1", Board: "work", Name: "napper", WorkingDirectory: "/work", Command: "claude-code", Args: []string{"--verbose"},
 		Env: map[string]string{"GREETING": "hi"}, Size: &agentv1.TerminalSize{Columns: 120, Rows: 40}, PermissionLevel: "approve_edits",
 	}))
 	require.NoError(t, err)
@@ -297,7 +298,7 @@ func TestHandler_InputAndResizeReachTheProgram(t *testing.T) {
 	fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(mock.Arguments) { close(updated) }).Return(nil)
 	fixture.proxy.On("Start", mock.Anything).Return(process, nil)
-	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1"}))
+	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Board: "work"}))
 	require.NoError(t, err)
 	id := started.Msg.GetAgent().GetAgentId()
 
@@ -318,7 +319,7 @@ func TestHandler_StreamOutputSendsReplayInChunksThenLiveOutput(t *testing.T) {
 	fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
 	fixture.repository.On("Update", mock.Anything, mock.Anything).Run(func(mock.Arguments) { close(updated) }).Return(nil)
 	fixture.proxy.On("Start", mock.Anything).Return(process, nil)
-	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1"}))
+	started, err := fixture.client.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Board: "work"}))
 	require.NoError(t, err)
 	id := started.Msg.GetAgent().GetAgentId()
 
@@ -385,11 +386,11 @@ func TestHandler_ResumeProject(t *testing.T) {
 		updated := make(chan Agent, 2)
 		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
 			{
-				ID: "a1", ProjectID: "p1", Name: "lead", WorkingDirectory: "/work", Command: "/bin/claude",
+				ID: "a1", ProjectID: "p1", BoardID: workBoard.ID, Name: "lead", WorkingDirectory: "/work", Command: "/bin/claude",
 				Program: "claude-code", PermissionLevel: "auto", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1",
 			},
 			{
-				ID: "rev", ProjectID: "p1", Name: "rev", WorkingDirectory: "/work",
+				ID: "rev", ProjectID: "p1", BoardID: workBoard.ID, Name: "rev", WorkingDirectory: "/work",
 				Command: "/opt/aider", Status: "exited", ExitReason: "interrupted_by_restart", ProgramSessionID: "sess-2",
 			},
 		}, nil)
@@ -451,7 +452,7 @@ func TestHandler_RefusesToStartAnAgentInAFrozenProject(t *testing.T) {
 	_, err := fixture.client.FreezeProjects(ctx, connect.NewRequest(&agentv1.FreezeProjectsRequest{Project: "shop"}))
 	require.NoError(t, err)
 
-	_, err = fixture.client.StartAgent(ctx, connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Command: "sleep"}))
+	_, err = fixture.client.StartAgent(ctx, connect.NewRequest(&agentv1.StartAgentRequest{ProjectId: "p1", Board: "work", Command: "sleep"}))
 
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	assert.ErrorContains(t, err, "project is frozen")

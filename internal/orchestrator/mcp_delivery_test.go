@@ -127,7 +127,7 @@ func TestNewToolServer(t *testing.T) {
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{
 			{ID: "v", Name: "Reviewer", Model: "opus", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true, BoardName: "boards"},
-			{ID: "c", Name: "Coder", Program: agentprogram.AgentProgramJunie, PermissionLevel: agentprogram.PermissionLevelApproveEdits, BoardName: "Main"},
+			{ID: "c", Name: "Coder", Program: agentprogram.AgentProgramJunie, PermissionLevel: agentprogram.PermissionLevelApproveEdits, BoardName: "search"},
 		}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
@@ -140,7 +140,7 @@ func TestNewToolServer(t *testing.T) {
 		listed := result.StructuredContent.(map[string]any)["agents"].([]any)
 		assert.Equal(t, "opus", listed[0].(map[string]any)["model"])
 		assert.Equal(t, "boards", listed[0].(map[string]any)["board"])
-		assert.Equal(t, "Main", listed[1].(map[string]any)["board"])
+		assert.Equal(t, "search", listed[1].(map[string]any)["board"])
 		assert.Equal(t, "", listed[1].(map[string]any)["model"])
 		assert.Equal(t, "claude-code", listed[0].(map[string]any)["program"])
 		assert.Equal(t, true, listed[0].(map[string]any)["turn_reminder"])

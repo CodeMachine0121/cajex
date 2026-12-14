@@ -14,6 +14,7 @@ import (
 var (
 	ErrSelectProject  = errors.New("select a project first")
 	ErrOpenProject    = errors.New("open the project first")
+	ErrOpenBoard      = errors.New("open a board first (ctrl+k, Open board)")
 	ErrSelectAgent    = errors.New("select an agent first")
 	ErrSelectWorktree = errors.New("select a worktree first")
 	// ErrNoRepository is the notice for reviewing an agent that works in no repository.
@@ -163,24 +164,19 @@ func (w *WindowDomain) LiveAgentCountOnBoard(boardID string) int {
 	return count
 }
 
-// BoardsOfCurrent lists the current project's open Boards, Main first; returns nil when no project is current.
+// BoardsOfCurrent lists the current project's open Boards in the order they were opened; returns nil when no project
+// is current. A project may have no Board.
 func (w *WindowDomain) BoardsOfCurrent() []BoardDto {
 	if _, found := w.CurrentProject(); !found {
 		return nil
 	}
-	if len(w.snapshot.Boards) > 0 {
-		return w.snapshot.Boards
-	}
-	return []BoardDto{{ID: "", Name: "Main"}}
+	return w.snapshot.Boards
 }
 
 // AddBoard appends a newly opened Board to the current snapshot so the UI reflects it before the next refresh.
 func (w *WindowDomain) AddBoard(board BoardDto) {
 	if _, found := w.CurrentProject(); !found {
 		return
-	}
-	if len(w.snapshot.Boards) == 0 {
-		w.snapshot.Boards = []BoardDto{{ID: "", Name: "Main"}}
 	}
 	if slices.ContainsFunc(w.snapshot.Boards, func(existing BoardDto) bool { return existing.ID == board.ID }) {
 		return

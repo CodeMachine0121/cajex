@@ -41,7 +41,7 @@ message TeamAgent {
   string permission_level = 16;
   // False for a Degraded Agent: it sees messages only when it reads its Inbox.
   bool turn_reminder = 17;
-  // The name of the Board the agent is on ("Main" for the Main Board).
+  // The name of the Board the agent is on; empty when it is on no Board.
   string board = 18;
 }
 

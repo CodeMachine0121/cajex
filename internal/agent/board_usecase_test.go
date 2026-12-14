@@ -23,7 +23,7 @@ func TestAgentUseCase_ListBoards(t *testing.T) {
 		expectedError error
 	}{
 		{
-			name: "Success: Main first, then open Boards in creation order",
+			name: "Success: open Boards in creation order, with no Main",
 			dto:  ListBoardsDto{ProjectID: "p1"},
 			mockSetup: func(boards *MockBoardRepository) {
 				boards.On("ListByProject", mock.Anything, "p1", false).Return([]Board{
@@ -31,7 +31,15 @@ func TestAgentUseCase_ListBoards(t *testing.T) {
 					{ID: "brd-2", ProjectID: "p1", Name: "billing", NameKey: "billing", CreatedAt: now.Add(time.Second)},
 				}, nil)
 			},
-			expectedNames: []string{"Main", "search", "billing"},
+			expectedNames: []string{"search", "billing"},
+		},
+		{
+			name: "Success: a Project with no Boards lists none",
+			dto:  ListBoardsDto{ProjectID: "p1"},
+			mockSetup: func(boards *MockBoardRepository) {
+				boards.On("ListByProject", mock.Anything, "p1", false).Return([]Board{}, nil)
+			},
+			expectedNames: []string{},
 		},
 		{
 			name:          "Fail: project is required",
@@ -58,7 +66,6 @@ func TestAgentUseCase_ListBoards(t *testing.T) {
 				names = append(names, board.Name)
 			}
 			assert.Equal(t, tt.expectedNames, names)
-			assert.Empty(t, listed[0].ID)
 			fixture.boards.AssertExpectations(t)
 		})
 	}
@@ -87,12 +94,6 @@ func TestAgentUseCase_OpenBoard(t *testing.T) {
 			mockSetup: func(boards *MockBoardRepository) {
 				boards.On("FindOpenByKey", mock.Anything, "p1", "release").Return(&Board{ID: "brd-1", Name: "release", NameKey: "release"}, nil)
 			},
-			expectedError: ErrBoardNameTaken,
-		},
-		{
-			name:          "Fail: opening Main is refused as already taken",
-			dto:           OpenBoardDto{ProjectID: "p1", Name: "main"},
-			mockSetup:     func(*MockBoardRepository) {},
 			expectedError: ErrBoardNameTaken,
 		},
 		{
@@ -173,19 +174,46 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixture.boards.AssertExpectations(t)
 	})
 
-	t.Run("Success: naming Main places a sub-agent on Main", func(t *testing.T) {
+	t.Run("Success: main is an ordinary Board name", func(t *testing.T) {
 		fixture := newFixture(t)
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "main").Return(nil, ErrBoardNotFound)
+		fixture.boards.On("Create", mock.Anything, mock.MatchedBy(func(b *Board) bool { return b.Name == "main" && b.ID != "" })).Return(nil)
 		fixture.expectCreate()
 		process := newScriptedProcess(0)
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
 
-		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", ParentAgentID: "lead", Board: "main"})
+		started, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "main"})
 
 		require.NoError(t, err)
-		assert.Empty(t, started.BoardID)
-		assert.Equal(t, MainBoardName, started.BoardName)
+		assert.NotEmpty(t, started.BoardID)
+		assert.Equal(t, "main", started.BoardName)
 		process.end()
 		fixture.nextUpdate(t)
+		fixture.boards.AssertExpectations(t)
+	})
+
+	t.Run("Fail: a Root Agent naming no Board is refused before creating anything", func(t *testing.T) {
+		for _, board := range []string{"", "   "} {
+			fixture := newFixture(t)
+
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "root", Board: board})
+
+			assert.ErrorIs(t, err, ErrBoardRequired)
+			fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+			fixture.boards.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+			fixture.proxy.AssertNotCalled(t, "Start", mock.Anything)
+		}
+	})
+
+	t.Run("Fail: a Sub-agent naming no Board whose parent is on no Board is refused", func(t *testing.T) {
+		fixture := newFixture(t)
+		fixture.repository.On("FindByID", mock.Anything, "old-lead").Return(&Agent{ID: "old-lead", ProjectID: "p1", BoardID: ""}, nil)
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", ParentAgentID: "old-lead"})
+
+		assert.ErrorIs(t, err, ErrBoardRequired)
+		fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+		fixture.proxy.AssertNotCalled(t, "Start", mock.Anything)
 	})
 
 	t.Run("Success: blank Board name inherits parent's Board", func(t *testing.T) {
@@ -211,7 +239,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		first := newScriptedProcess(0)
 		first.endsOn(ProcessSignalTerminate)
 		fixture.proxy.On("Start", mock.Anything).Return(first, nil).Once()
-		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "first"})
+		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Name: "first"})
 		require.NoError(t, err)
 
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "search").Return(nil, ErrBoardNotFound)
@@ -301,7 +329,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		first := newScriptedProcess(0)
 		first.endsOn(ProcessSignalTerminate)
 		fixture.proxy.On("Start", mock.Anything).Return(first, nil).Once()
-		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "first"})
+		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Name: "first"})
 		require.NoError(t, err)
 
 		var createdBoardID string
@@ -372,7 +400,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		first := newScriptedProcess(0)
 		first.endsOn(ProcessSignalTerminate)
 		fixtureQueued.proxy.On("Start", mock.Anything).Return(first, nil).Once()
-		firstAgent, err := fixtureQueued.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "first"})
+		firstAgent, err := fixtureQueued.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Name: "first"})
 		require.NoError(t, err)
 
 		var queuedBoardID string
@@ -447,12 +475,18 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		return reach
 	}
 
-	t.Run("Fail: Main cannot be closed", func(t *testing.T) {
+	t.Run("Success: a Board named main closes like any other", func(t *testing.T) {
 		fixture := newFixture(t)
+		mainBoard := &Board{ID: "brd-m", ProjectID: "p1", Name: "main", NameKey: "main"}
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "main").Return(mainBoard, nil)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil)
+		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool { return b.ID == "brd-m" && b.ClosedAt != nil })).Return(nil)
 
-		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "Main", Reach: developerReach()})
+		result, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "Main", Reach: developerReach()})
 
-		assert.ErrorIs(t, err, ErrMainBoardNotClosable)
+		require.NoError(t, err)
+		assert.Empty(t, result.StoppedAgentIDs)
+		fixture.boards.AssertExpectations(t)
 	})
 
 	t.Run("Fail: unknown Board returns ErrBoardNotFound", func(t *testing.T) {
@@ -542,7 +576,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		first := newScriptedProcess(0)
 		first.endsOn(ProcessSignalTerminate)
 		fixture.proxy.On("Start", mock.Anything).Return(first, nil).Once()
-		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "main-worker"})
+		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Name: "main-worker"})
 		require.NoError(t, err)
 
 		searchBoard := &Board{ID: "brd-s", ProjectID: "p1", Name: "search", NameKey: "search"}
@@ -689,6 +723,7 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		openAgent := resumableRecord("a-open", "billing-lead", "daemon_stopped", 0, baseTime.Add(time.Second))
 		openAgent.BoardID = "brd-open"
 		mainAgent := resumableRecord("a-main", "main-lead", "daemon_stopped", 0, baseTime.Add(2*time.Second))
+		mainAgent.BoardID = "" // started before Boards became flat
 
 		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent, mainAgent}, nil)
 		fixture.repository.On("FindByID", mock.Anything, "a-closed").Return(&closedAgent, nil)
@@ -707,8 +742,8 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		assert.Equal(t, "search", listed[0].BoardName)
 		assert.True(t, listed[1].Resumable)
 		assert.Equal(t, "billing", listed[1].BoardName)
-		assert.True(t, listed[2].Resumable)
-		assert.Equal(t, MainBoardName, listed[2].BoardName)
+		assert.False(t, listed[2].Resumable, "an agent on no Board is never resumed")
+		assert.Empty(t, listed[2].BoardName)
 
 		got, err := fixture.useCase.Get(context.Background(), "a-closed")
 		require.NoError(t, err)

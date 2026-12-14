@@ -25,15 +25,15 @@ func boardAgent(id, parentID, boardID string, created int64) window.AgentDto {
 }
 
 func TestModel_Boards(t *testing.T) {
-	mainBoard := window.BoardDto{ID: "", Name: "Main"}
+	leadBoard := window.BoardDto{ID: "b-lead", Name: "lead"}
 	searchBoard := window.BoardDto{ID: "b-search", Name: "search"}
 	billingBoard := window.BoardDto{ID: "b-billing", Name: "billing"}
 
 	t.Run("Tabs show in opening order, filter agents per Board, and navigate with [ ] and clicks", func(t *testing.T) {
 		h := newHarness(t)
 		snap := alphaWithBoards(
-			[]window.BoardDto{mainBoard, searchBoard, billingBoard},
-			boardAgent("main-lead", "", "", 1),
+			[]window.BoardDto{leadBoard, searchBoard, billingBoard},
+			boardAgent("main-lead", "", "b-lead", 1),
 			boardAgent("search-lead", "main-lead", "b-search", 2),
 			boardAgent("search-imple", "search-lead", "b-search", 3),
 			boardAgent("billing-lead", "main-lead", "b-billing", 4),
@@ -41,17 +41,17 @@ func TestModel_Boards(t *testing.T) {
 		h.show(snap)
 
 		tabRow := h.lines()[1]
-		assert.Contains(t, tabRow, "Main 1")
+		assert.Contains(t, tabRow, "lead 1")
 		assert.Contains(t, tabRow, "search 2")
 		assert.Contains(t, tabRow, "billing 1")
-		assert.Less(t, strings.Index(tabRow, "Main"), strings.Index(tabRow, "search"))
+		assert.Less(t, strings.Index(tabRow, "lead"), strings.Index(tabRow, "search"))
 		assert.Less(t, strings.Index(tabRow, "search"), strings.Index(tabRow, "billing"))
 
-		// Main shows only main-lead.
+		// lead shows only main-lead.
 		assert.Contains(t, h.screen(), "● main-lead RUN")
 		assert.NotContains(t, h.screen(), "● search-lead RUN")
 
-		// [ at Main stays on Main.
+		// [ at the first Board stays there.
 		h.press("[")
 		assert.Contains(t, h.screen(), "● main-lead RUN")
 
@@ -61,7 +61,7 @@ func TestModel_Boards(t *testing.T) {
 		assert.Contains(t, h.screen(), "● search-imple RUN")
 		assert.NotContains(t, h.screen(), "● billing-lead RUN")
 
-		// ] moves to billing; [ twice returns to Main.
+		// ] moves to billing; [ twice returns to lead.
 		h.press("]")
 		assert.Contains(t, h.screen(), "● billing-lead RUN")
 		h.press("[", "[")
@@ -77,12 +77,12 @@ func TestModel_Boards(t *testing.T) {
 
 	t.Run("Command Palette opens a Board, goes to a Board, and starts an agent on the shown Board", func(t *testing.T) {
 		h := newHarness(t)
-		h.show(alphaWithBoards([]window.BoardDto{mainBoard, searchBoard}, boardAgent("m1", "", "", 1)))
+		h.show(alphaWithBoards([]window.BoardDto{leadBoard, searchBoard}, boardAgent("m1", "", "b-lead", 1)))
 
 		releaseBoard := window.BoardDto{ID: "b-release", Name: "release"}
 		h.daemon.On("OpenBoard", mock.Anything, "p1", "release").Return(releaseBoard, nil).Once()
 		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{mainBoard, searchBoard, releaseBoard}, boardAgent("m1", "", "", 1)), nil).Maybe()
+		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{leadBoard, searchBoard, releaseBoard}, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
 
 		h.press("ctrl+k")
 		h.typeText("open board")
@@ -115,20 +115,14 @@ func TestModel_Boards(t *testing.T) {
 		assert.Contains(t, h.lines()[1], "search 0")
 	})
 
-	t.Run("Closing a Board asks to confirm with live count; declining changes nothing; confirming closes; Main refused", func(t *testing.T) {
+	t.Run("Closing a Board asks to confirm with live count; declining changes nothing; confirming closes", func(t *testing.T) {
 		h := newHarness(t)
 		snap := alphaWithBoards(
-			[]window.BoardDto{mainBoard, searchBoard},
-			boardAgent("m1", "", "", 1),
+			[]window.BoardDto{leadBoard, searchBoard},
+			boardAgent("m1", "", "b-lead", 1),
 			boardAgent("s1", "m1", "b-search", 2),
 		)
 		h.show(snap)
-
-		// Main cannot be closed.
-		h.press("ctrl+k")
-		h.typeText("close board")
-		h.press("enter")
-		assert.Contains(t, h.bottomLine(), "the Main board cannot be closed")
 
 		// Switch to search and open close confirmation.
 		h.press("]")
@@ -145,12 +139,12 @@ func TestModel_Boards(t *testing.T) {
 		// Confirming calls CloseBoard with the exact Board ID (not the name), even if another Board with the same name appears.
 		h.daemon.On("CloseBoard", mock.Anything, "p1", "b-search").Return(nil).Once()
 		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{mainBoard}, boardAgent("m1", "", "", 1)), nil).Maybe()
+		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{leadBoard}, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
 		h.press("ctrl+k")
 		h.typeText("close board")
 		h.press("enter")
 		// Simulate a concurrent replacement Board with the same name before pressing y.
-		h.show(alphaWithBoards([]window.BoardDto{mainBoard, {ID: "b-search-2", Name: "search"}}, boardAgent("m1", "", "", 1)))
+		h.show(alphaWithBoards([]window.BoardDto{leadBoard, {ID: "b-search-2", Name: "search"}}, boardAgent("m1", "", "b-lead", 1)))
 		h.press("y")
 		h.daemon.AssertCalled(t, "CloseBoard", mock.Anything, "p1", "b-search")
 	})
@@ -158,8 +152,8 @@ func TestModel_Boards(t *testing.T) {
 	t.Run("Going to an agent from Messages View switches to its Board and focuses it", func(t *testing.T) {
 		h := newHarness(t)
 		snap := alphaWithBoards(
-			[]window.BoardDto{mainBoard, billingBoard},
-			boardAgent("concierge", "", "", 1),
+			[]window.BoardDto{leadBoard, billingBoard},
+			boardAgent("concierge", "", "b-lead", 1),
 			boardAgent("billing-lead", "concierge", "b-billing", 2),
 		)
 		h.show(snap)
@@ -184,8 +178,8 @@ func TestModel_Boards(t *testing.T) {
 	t.Run("When the shown Board is closed elsewhere, page moves right else left", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWithBoards(
-			[]window.BoardDto{mainBoard, searchBoard, billingBoard},
-			boardAgent("m1", "", "", 1),
+			[]window.BoardDto{leadBoard, searchBoard, billingBoard},
+			boardAgent("m1", "", "b-lead", 1),
 			boardAgent("s1", "m1", "b-search", 2),
 			boardAgent("b1", "m1", "b-billing", 3),
 		))
@@ -194,17 +188,63 @@ func TestModel_Boards(t *testing.T) {
 
 		// search disappears -> moves right to billing.
 		h.show(alphaWithBoards(
-			[]window.BoardDto{mainBoard, billingBoard},
-			boardAgent("m1", "", "", 1),
+			[]window.BoardDto{leadBoard, billingBoard},
+			boardAgent("m1", "", "b-lead", 1),
 			boardAgent("b1", "m1", "b-billing", 3),
 		))
 		assert.Contains(t, h.screen(), "● b1 RUN")
 
-		// billing disappears -> moves left to Main.
+		// billing disappears -> moves left to lead.
 		h.show(alphaWithBoards(
-			[]window.BoardDto{mainBoard},
-			boardAgent("m1", "", "", 1),
+			[]window.BoardDto{leadBoard},
+			boardAgent("m1", "", "b-lead", 1),
 		))
 		assert.Contains(t, h.screen(), "● m1 RUN")
+	})
+
+	t.Run("Any Board can be closed, including the first", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWithBoards([]window.BoardDto{leadBoard}, boardAgent("m1", "", "b-lead", 1)))
+		h.daemon.On("CloseBoard", mock.Anything, "p1", "b-lead").Return(nil).Once()
+		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards(nil, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
+
+		h.press("ctrl+k")
+		h.typeText("close board")
+		h.press("enter")
+		assert.Contains(t, h.screen(), "Close board lead? 1 live agent will be stopped.")
+		h.press("y")
+
+		h.daemon.AssertCalled(t, "CloseBoard", mock.Anything, "p1", "b-lead")
+	})
+
+	t.Run("A project with no Boards shows how to open one and refuses to start or close", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWithBoards(nil))
+
+		assert.Contains(t, h.screen(), "No boards")
+		assert.Contains(t, h.screen(), "press ctrl+k and choose Open board")
+
+		h.press("s")
+		assert.Contains(t, h.bottomLine(), "open a board first (ctrl+k, Open board)")
+		h.daemon.AssertNotCalled(t, "ListAgentPrograms", mock.Anything)
+
+		h.press("ctrl+k")
+		h.typeText("close board")
+		h.press("enter")
+		assert.Contains(t, h.bottomLine(), "there is no board to close")
+		h.daemon.AssertNotCalled(t, "CloseBoard", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("An agent on no Board is shown on no tab", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWithBoards([]window.BoardDto{searchBoard}, boardAgent("legacy", "", "", 1), boardAgent("s1", "", "b-search", 2)))
+
+		assert.Contains(t, h.screen(), "● s1 RUN")
+		assert.NotContains(t, h.screen(), "legacy")
+
+		h.show(alphaWithBoards(nil, boardAgent("legacy", "", "", 1)))
+		assert.Contains(t, h.screen(), "No boards")
+		assert.NotContains(t, h.screen(), "legacy")
 	})
 }

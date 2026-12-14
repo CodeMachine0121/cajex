@@ -62,7 +62,7 @@ func (d *BoardTabsDomain) indexOf(boardID string) int {
 	return slices.IndexFunc(d.boards, func(board window.BoardDto) bool { return board.ID == boardID })
 }
 
-// Apply updates the open Boards list (Main first, then opening order). Keeps the shown Board by id; if it was closed,
+// Apply updates the open Boards list (in opening order). Keeps the shown Board by id; if it was closed,
 // moves to its right neighbour, else its left neighbour (same rule as TerminalTabsDomain).
 func (d *BoardTabsDomain) Apply(boards []window.BoardDto) {
 	previousIndex := -1
@@ -139,9 +139,6 @@ func (d *BoardTabsDomain) Shown() (window.BoardDto, bool) {
 	}
 	return d.boards[index], true
 }
-
-// ShownID is the id of the currently shown Board ("" for Main).
-func (d *BoardTabsDomain) ShownID() string { return d.shownID }
 
 // HasBoards reports whether any Board tab is present.
 func (d *BoardTabsDomain) HasBoards() bool { return len(d.boards) > 0 }

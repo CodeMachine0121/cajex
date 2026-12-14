@@ -14,8 +14,8 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 	t.Run("ProjectOpened starts recovered waiting agents in order", func(t *testing.T) {
 		fixture := newFixtureWithCap(t, 1)
 		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{
-			{ID: "q1", ProjectID: "p1", Name: "a", Command: "a", Program: "claude-code", PermissionLevel: "auto", Status: "queued"},
-			{ID: "q2", ProjectID: "p1", Name: "b", Command: "b", Program: "claude-code", PermissionLevel: "auto", Status: "queued"},
+			{ID: "q1", ProjectID: "p1", BoardID: workBoard.ID, Name: "a", Command: "a", Program: "claude-code", PermissionLevel: "auto", Status: "queued"},
+			{ID: "q2", ProjectID: "p1", BoardID: workBoard.ID, Name: "b", Command: "b", Program: "claude-code", PermissionLevel: "auto", Status: "queued"},
 		}, nil)
 		require.NoError(t, fixture.useCase.RecoverAfterRestart(context.Background()))
 		first := newScriptedProcess(0)
@@ -37,8 +37,8 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 		xQueuedAt := day2.Add(2 * time.Second)
 		// FindActive returns created_at ASC so older resumed agent X appears before newer spawned agent Y.
 		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{
-			{ID: "x", ProjectID: "p1", Name: "x", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day1, QueuedAt: &xQueuedAt, ProgramSessionID: "sess-x"},
-			{ID: "y", ProjectID: "p1", Name: "y", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day2, QueuedAt: &yQueuedAt},
+			{ID: "x", ProjectID: "p1", BoardID: workBoard.ID, Name: "x", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day1, QueuedAt: &xQueuedAt, ProgramSessionID: "sess-x"},
+			{ID: "y", ProjectID: "p1", BoardID: workBoard.ID, Name: "y", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day2, QueuedAt: &yQueuedAt},
 		}, nil)
 
 		require.NoError(t, fixture.useCase.RecoverAfterRestart(context.Background()))
@@ -70,7 +70,7 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 		fixture := newFixture(t)
 		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{
 			{ID: "1", ProjectID: "p1", Status: "running"},
-			{ID: "2", ProjectID: "p1", Status: "queued"},
+			{ID: "2", ProjectID: "p1", BoardID: workBoard.ID, Status: "queued"},
 			{ID: "3", ProjectID: "p1", Status: "frozen"},
 			{ID: "4", ProjectID: "p1", Status: "starting"},
 			{ID: "5", ProjectID: "p1", Status: "exited"},
@@ -97,7 +97,7 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Command: "claude-code"})
+			_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "claude-code"})
 			done <- err
 		}()
 		<-inStart

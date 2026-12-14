@@ -218,13 +218,13 @@ func (p *AgentsPage) resetForProject(projectID string) {
 // ended before the window opened — except agents ended by a Daemon restart or stop (resumable or not), so the
 // Developer sees their team after a restart.
 func (p *AgentsPage) visibleAgents() []window.AgentDto {
-	shownBoardID := p.tabs.ShownID()
+	shownBoard, hasShownBoard := p.tabs.Shown()
 	var visible []window.AgentDto
 	for _, agent := range p.window.AgentsOfCurrent() {
 		if agent.Status != window.AgentStatusExited {
 			p.seenLive[agent.AgentID] = true
 		}
-		if agent.BoardID != shownBoardID {
+		if !hasShownBoard || agent.BoardID != shownBoard.ID {
 			continue
 		}
 		endedBefore := agent.Status == window.AgentStatusExited &&

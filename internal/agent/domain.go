@@ -192,12 +192,12 @@ func (a *AgentDomain) AssignProject(projectID string) {
 	a.projectID = projectID
 }
 
-// AssignBoard records the Board the agent belongs to; empty means the Main Board.
+// AssignBoard records the Board the agent belongs to.
 func (a *AgentDomain) AssignBoard(boardID string) {
 	a.boardID = boardID
 }
 
-// BoardID is the identifier of the Board the agent is on; empty for the Main Board.
+// BoardID is the identifier of the Board the agent is on; empty for an agent started before Boards became flat.
 func (a *AgentDomain) BoardID() string {
 	return a.boardID
 }
@@ -487,10 +487,6 @@ func (a *AgentDomain) ToEntity() Agent {
 
 // ToDto turns the agent into the shape clients see.
 func (a *AgentDomain) ToDto() AgentDto {
-	boardName := ""
-	if a.boardID == "" {
-		boardName = MainBoardName
-	}
 	return AgentDto{
 		ID:                 a.id,
 		ProjectID:          a.projectID,
@@ -513,7 +509,6 @@ func (a *AgentDomain) ToDto() AgentDto {
 		UnsupportedProgram: a.unsupportedProgram,
 		Resumable:          a.IsResumable(),
 		BoardID:            a.boardID,
-		BoardName:          boardName,
 	}
 }
 

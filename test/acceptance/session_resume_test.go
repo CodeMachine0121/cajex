@@ -248,6 +248,7 @@ func (r *resumeRig) close(t *testing.T, name string) {
 func (r *resumeRig) root(t *testing.T, project, name, dir, program string, options ...string) agentHandle {
 	t.Helper()
 	res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+		Board:     "work",
 		ProjectId: r.ids[project], Name: name, WorkingDirectory: dir, Command: program, Args: options,
 	}))
 	require.NoError(t, err)

@@ -44,7 +44,7 @@ func TestRunBoard_LifecycleAndAgentBoard(t *testing.T) {
 
 	code, stdout, stderr := runBoardCommand("list", "--home", home, "--project", "shop")
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "Main\n", stdout)
+	assert.Empty(t, stdout, "a Project starts with no Board")
 
 	code, stdout, stderr = runBoardCommand("open", "--home", home, "--project", "shop", "release")
 	require.Equal(t, 0, code, stderr)
@@ -52,7 +52,7 @@ func TestRunBoard_LifecycleAndAgentBoard(t *testing.T) {
 
 	code, stdout, stderr = runBoardCommand("list", "--home", home, "--project", "shop")
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "Main\nrelease\n", stdout)
+	assert.Equal(t, "release\n", stdout)
 
 	// Opening a duplicate name is refused.
 	code, _, stderr = runBoardCommand("open", "--home", home, "--project", "shop", "Release")
@@ -70,22 +70,22 @@ func TestRunBoard_LifecycleAndAgentBoard(t *testing.T) {
 	assert.Contains(t, stdout, "release")
 	assert.Contains(t, stdout, agentID)
 
-	// Close the release Board; Main stays and the agent record still names "release".
+	// Close the release Board, the only one; the agent record still names "release".
 	code, stdout, stderr = runBoardCommand("close", "--home", home, "--project", "shop", "release")
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "closed release\n", stdout)
 
 	code, stdout, stderr = runBoardCommand("list", "--home", home, "--project", "shop")
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "Main\n", stdout)
+	assert.Empty(t, stdout, "every Board may be closed")
 
 	code, stdout, stderr = runAgentCommand("list", "--home", home, "--project", "shop")
 	require.Equal(t, 0, code, stderr)
 	assert.Contains(t, stdout, "release")
 	assert.Contains(t, stdout, "exited")
 
-	// Main cannot be closed.
+	// There is no Main Board to close.
 	code, _, stderr = runBoardCommand("close", "--home", home, "--project", "shop", "Main")
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr, "the Main board cannot be closed")
+	assert.Contains(t, stderr, "board not found")
 }

@@ -237,7 +237,7 @@ func TestAuthorization_US01_AgentsCannotUseDeveloperActions(t *testing.T) {
 		rig := newAuthzRig(t)
 		rig.project(t, "shop")
 
-		result := RunCLI(t, developerEnv(rig.daemon), "agent", "start", "--project", rig.ids["shop"], "--dir", rig.repos["shop"], "--name", "mine", "--", "claude", "sleep", "300")
+		result := RunCLI(t, developerEnv(rig.daemon), "agent", "start", "--project", rig.ids["shop"], "--dir", rig.repos["shop"], "--name", "mine", "--board", "work", "--", "claude", "sleep", "300")
 
 		require.Equal(t, 0, result.ExitCode, result.Stderr)
 		started := rig.agentsOf(t, "shop")
@@ -250,7 +250,7 @@ func TestAuthorization_US01_AgentsCannotUseDeveloperActions(t *testing.T) {
 		rig.project(t, "shop")
 		a := rig.startRoot(t, "shop", "A")
 
-		result := rig.runAs(t, a, cajexCommand("agent", "start", "--project", rig.ids["shop"], "--dir", rig.repos["shop"], "--", "claude", "sleep", "300"))
+		result := rig.runAs(t, a, cajexCommand("agent", "start", "--project", rig.ids["shop"], "--dir", rig.repos["shop"], "--board", "work", "--", "claude", "sleep", "300"))
 
 		requireRefusedCommand(t, result, developerOnly)
 		assert.Equal(t, []string{a.ID}, agentIDs(rig.agentsOf(t, "shop")))
@@ -567,6 +567,7 @@ func TestAuthorization_US04_AnAgentTokenCannotBeBorrowed(t *testing.T) {
 		a := rig.startRoot(t, "shop", "A")
 
 		_, err := rig.agents.StartAgent(agentCtx(), bearer(a.Token, &agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: rig.ids["shop"], WorkingDirectory: rig.repos["shop"], Command: "claude", Args: []string{"sleep", "300"},
 		}))
 

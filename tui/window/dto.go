@@ -33,7 +33,7 @@ const (
 	ExitReasonDaemonStopped        = "daemon_stopped"
 )
 
-// BoardDto is one open Board of the current project; ID is empty for the Main Board.
+// BoardDto is one open Board of the current project.
 type BoardDto struct {
 	ID   string
 	Name string
@@ -77,7 +77,7 @@ type AgentDto struct {
 	UnsupportedProgram bool
 	// Resumable is true when the Developer may resume this agent into its previous conversation.
 	Resumable bool
-	// BoardID is the Board the agent is on; empty for the Main Board.
+	// BoardID is the Board the agent is on; empty for an agent started before Boards became flat (shown on no Board).
 	BoardID string
 	// BoardName is the name of the Board the agent is on.
 	BoardName string

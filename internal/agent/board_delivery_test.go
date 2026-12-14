@@ -37,9 +37,8 @@ func TestHandler_Boards(t *testing.T) {
 			ProjectId: "shop",
 		}))
 		require.NoError(t, err)
-		require.Len(t, listed.Msg.GetBoards(), 2)
-		assert.Equal(t, "Main", listed.Msg.GetBoards()[0].GetName())
-		assert.Equal(t, "release", listed.Msg.GetBoards()[1].GetName())
+		require.Len(t, listed.Msg.GetBoards(), 1)
+		assert.Equal(t, "release", listed.Msg.GetBoards()[0].GetName())
 
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "release").Return(&created, nil).Once()
 		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil).Once()
@@ -77,8 +76,7 @@ func TestHandler_Boards(t *testing.T) {
 
 		listed, err := client.ListBoards(context.Background(), connect.NewRequest(&agentv1.ListBoardsRequest{}))
 		require.NoError(t, err)
-		require.Len(t, listed.Msg.GetBoards(), 1)
-		assert.Equal(t, "Main", listed.Msg.GetBoards()[0].GetName())
+		assert.Empty(t, listed.Msg.GetBoards(), "a Project starts with no Board")
 
 		_, err = client.ListBoards(context.Background(), connect.NewRequest(&agentv1.ListBoardsRequest{ProjectId: "docs"}))
 		require.Error(t, err)

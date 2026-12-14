@@ -169,6 +169,7 @@ func (r *programRig) listed(t *testing.T) map[string]*agentprogramv1.AgentProgra
 func (r *programRig) rootOn(t *testing.T, project, program, level string) agentHandle {
 	t.Helper()
 	res, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+		Board:     "work",
 		ProjectId: project, Name: "R1", WorkingDirectory: r.repos[project], Command: program, PermissionLevel: level,
 	}))
 	require.NoError(t, err)
@@ -581,6 +582,7 @@ func TestAgentProgram_US06_OnlySupportedProgramsRunAsAgents(t *testing.T) {
 		r.project(t, "shop")
 
 		_, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: r.ids["shop"], WorkingDirectory: r.repos["shop"], Command: "/bin/sh", Args: []string{"-c", "sleep 300"},
 		}))
 
@@ -596,6 +598,7 @@ func TestAgentProgram_US06_OnlySupportedProgramsRunAsAgents(t *testing.T) {
 		require.NoError(t, os.WriteFile(place, []byte(recordingStandIn), 0o700)) // #nosec G306 -- a program the test runs
 
 		started, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: r.ids["shop"], WorkingDirectory: r.repos["shop"], Command: place,
 		}))
 
@@ -634,6 +637,7 @@ func TestAgentProgram_US06_OnlySupportedProgramsRunAsAgents(t *testing.T) {
 		_, err := openProject(NewClient(first, projectv1connect.NewProjectServiceClient), "shop")
 		require.NoError(t, err)
 		started, err := agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
+			Board:     "work",
 			ProjectId: registered.GetProjectId(), WorkingDirectory: repo, Command: "claude", Args: []string{"true"},
 		}))
 		require.NoError(t, err)
@@ -664,8 +668,11 @@ func TestAgentProgram_US06_OnlySupportedProgramsRunAsAgents(t *testing.T) {
 func openPicker(t *testing.T, r *programRig) *PTYSession {
 	t.Helper()
 	r.project(t, "shop")
+	opened := RunCLI(t, []string{"CAJEX_HOME=" + r.daemon.Home}, "board", "open", "work", "--project", "shop")
+	require.Equal(t, 0, opened.ExitCode, opened.Stderr)
 	session := StartCLIInPTY(t, []string{"CAJEX_HOME=" + r.daemon.Home}, 160, 45, "tui", "--home", r.daemon.Home)
 	session.WaitFor(t, "shop", daemonStartLimit)
+	session.WaitFor(t, "work 0", daemonStartLimit)
 	session.Write("s")
 	session.WaitFor(t, "Permission level", 10*time.Second)
 	return session

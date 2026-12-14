@@ -428,20 +428,23 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 		u.inFlight.Add(1)
 		u.mutex.Unlock()
 
-		if next.BoardID() != "" {
+		// A waiting agent on no Board (queued before Boards became flat) or on a closed Board never starts.
+		onNoOpenBoard := next.BoardID() == ""
+		if !onNoOpenBoard {
 			u.boardMutex.Lock()
 			_, boardErr := u.findOpenBoardLocked(context.Background(), next.BoardID())
 			u.boardMutex.Unlock()
-			if errors.Is(boardErr, ErrBoardClosed) {
-				u.mutex.Lock()
-				u.queue.Release(projectID)
-				next.MarkStoppedWhileQueued(time.Now())
-				staged := u.records.stage(next, false)
-				u.mutex.Unlock()
-				u.records.writeAll(context.Background(), []stagedRecord{staged}, "record queued agent stop on closed board")
-				u.inFlight.Done()
-				continue
-			}
+			onNoOpenBoard = errors.Is(boardErr, ErrBoardClosed)
+		}
+		if onNoOpenBoard {
+			u.mutex.Lock()
+			u.queue.Release(projectID)
+			next.MarkStoppedWhileQueued(time.Now())
+			staged := u.records.stage(next, false)
+			u.mutex.Unlock()
+			u.records.writeAll(context.Background(), []stagedRecord{staged}, "record queued agent stop on closed board")
+			u.inFlight.Done()
+			continue
 		}
 
 		isResume := next.LaunchRequest().Resume

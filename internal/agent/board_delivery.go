@@ -53,7 +53,7 @@ func (h *Handler) resolveBoardProject(ctx context.Context, requestedProject stri
 	return resolved, nil
 }
 
-// ListBoards lists the Project's Boards, Main first.
+// ListBoards lists the Project's Boards in the order they were opened.
 func (h *Handler) ListBoards(ctx context.Context, request *connect.Request[agentv1.ListBoardsRequest]) (*connect.Response[agentv1.ListBoardsResponse], error) {
 	reach, err := authorization.AgentReachFromContext(ctx)
 	if err != nil {
