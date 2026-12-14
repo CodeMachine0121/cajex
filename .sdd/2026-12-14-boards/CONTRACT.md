@@ -192,3 +192,38 @@ re-checks Daemon stopping, and the starting pid is registered earlier. Re-traced
 | every other clause | No code path changed. All tests are green again in AC Round 3. | unchanged (see Rounds 1–2) |
 
 **Contract verdict Round 3: conforms.** Jev was not re-run because no clause or oracle changed.
+
+---
+
+## Rebase follow-up — after `43f2c57` (fix), `844c489` (PRD), `fb2d058` (AC Round 4)
+
+Contract: PRD.md at `844c489`. The US-04 warning row "was interrupted by a Daemon restart" is renamed "was cut off
+when the Daemon crashed". Two scenarios are new: "An agent ended by a clean Daemon stop is not a failure" (US-04) and
+"An agent of a closed Board cannot be resumed" (US-07). BR-6 now says a clean Daemon stop is not a failure. Evidence:
+AC-REPORT Round 4 (54 of 55 pass, 1 fails). Oracles were written from the PRD delta before the code was read.
+
+| ID | Clause | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Jev test | Jev code | Status | Route |
+|----|--------|------------------------|------|------|------------|------------|----------|----------|--------|-------|
+| AC-24 (rev.) | US-04 A tab warns … row "was cut off when the Daemon crashed" | Daemon killed: tab in warning colour | `tui/window/dto.go:124` (`interrupted_by_restart`) | T "was cut off when the Daemon crashed" | asserts-oracle | produces-oracle | not run | not run | ✅ conforms (shadow) | — |
+| AC-53 | US-04 An agent ended by a clean Daemon stop is not a failure | after `daemon stop` and a restart, the tab "search" is **not** in the warning colour | `tui/window/dto.go:121-128` (`daemon_stopped` falls to `default`, non-zero exit code → warning) | T:751 | asserts-oracle | **diverges** | asserts-oracle 0.92 | produces-oracle 0.93 | ✅ conforms | escalate (disagree) |
+| AC-54 | US-07 An agent of a closed Board cannot be resumed | not resumed, not offered for resuming | `resume_usecase.go:62-75,129-148,176-178`; `board_usecase.go:328-336` | T:1210 | asserts-oracle | produces-oracle | asserts-oracle 0.96 | produces-oracle 0.92 | ✅ conforms | accept |
+| BR-6 (rev.) | Tab summary; a clean Daemon stop is not a failure | as stated | `tui/window/dto.go:114-128` | `board_tabs_domain_test.go:60`, T:664-770 | shallow (the unit table has no `daemon_stopped` row) | **diverges** | not run | not run | 🔴 violation (shadow) | — |
+
+### Notes
+
+- **AC-53, a disagreement settled by corroboration.** Jev scored the code `produces-oracle 0.93`. The test mapped to
+  this clause is red in AC Round 4: `boards_test.go:770`, tab colour `#f43f5e` (rose) where `#94a3b8` was expected. The
+  skill allows a red run of an `asserts-oracle` test to confirm `diverges`. Reading the code agrees:
+  `HasBoardWarning` has no `ExitReasonDaemonStopped` case, so the `default` branch tests the exit code, and an agent
+  ended by a signal has a non-zero one. The `Status` column keeps Jev's result as returned. **The reviewer's verdict
+  is 🔴 violation.** It is filed as RF-1 (Important) in REVIEW-REPORT.md and listed under Needs James.
+- BR-6 and AC-24 were not sent to Jev: BR-6 has the same root cause as AC-53, and AC-24 only renames a row whose code
+  path is unchanged.
+
+### Summary (rebase follow-up)
+
+- Violations: AC-53 and BR-6 (one root cause: RF-1, `tui/window/dto.go:121-128`).
+- Conforms: AC-24 (rev.), AC-54.
+- Needs James: AC-53 (Jev disagrees; the red AC run confirms `diverges`).
+- **Contract verdict: violation.** Once RF-1 is fixed, AC-53 and BR-6 must be re-checked, and the unit table should
+  gain a `daemon_stopped` row so BR-6 is no longer `shallow`.

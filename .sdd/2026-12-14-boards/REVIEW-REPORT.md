@@ -178,6 +178,46 @@ the Board entries next to main's).
 
 ---
 
+## Rebase follow-up — BLOCKED
+
+- Date: 2026-12-14
+- Reviewer: Claude Opus 5.5 (Anthropic), review-agent. It did not write the code.
+- Reviewed: `git diff ee1c08d..43f2c57 -- . ':!.sdd'` (`43f2c57` fix) and the PRD delta `844c489`. The evidence is AC
+  Round 4 (`fb2d058`).
+- Checks: `go build ./...`, `go vet` and `go test -race ./internal/agent/...` pass. AC Round 4 passes 54 of 55
+  scenarios and fails 1, see RF-1.
+
+### Earlier findings re-checked this round
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| RB-1 | fixed | `resumeOne` (resume_usecase.go:62-75) looks the Board up under `boardMutex` first. An agent on a closed or missing Board is skipped with `handled=false`: it is not resumed and not listed in the result. The queued path re-checks under `boardMutex` before enqueueing (resume_usecase.go:129-148). The direct path treats `ErrBoardClosed` from `launch` the same way (resume_usecase.go:176-178); the process started for it is killed inside `launch`, and its record is left as it was. `attachBoardNames` clears `Resumable` for agents of a closed or missing Board (board_usecase.go:328-336). Every client reads agents through `List` / `Get`, so the window's resume offer (`tui/window/domain.go:148`) and the CLI's "resumable" note no longer count them. AC Round 4 confirms it: "An agent of a closed Board cannot be resumed" passes. |
+| RB-2 | **open, now RF-1** | PRD `844c489` settled the spec: a clean Daemon stop is not a tab warning. The code does **not** follow it, see RF-1. The rebase section said `daemon_stopped` gives no warning. That was wrong: the reviewer read the `switch` without checking the `default` branch. |
+
+### Findings
+
+| ID | Severity | Confidence | Location | Finding | Status |
+|----|----------|------------|----------|---------|--------|
+| RF-1 | Important | High | tui/window/dto.go:121-128 | `HasBoardWarning` has no case for `ExitReasonDaemonStopped`, so the `default` branch handles it: `ExitCode != nil && *ExitCode != 0`. An agent ended by a clean Daemon stop is killed by a signal and carries a non-zero exit code, so its tab turns rose. Scenario: "search-lead" is the only agent of "search"; the Developer runs `cajex daemon stop` and starts the Daemon again; the tab "search" shows `#f43f5e` (warning) instead of the idle colour. This breaks the PRD scenario "An agent ended by a clean Daemon stop is not a failure" and BR-6. AC Round 4 fails it (`boards_test.go:770`). Fix: return `false` for `ExitReasonDaemonStopped` next to `ExitReasonStopped`, update the doc comment, and add a row to `board_tabs_domain_test.go`. | open |
+
+Re-checked and sound in `43f2c57`:
+
+- **Lock order:** the queued resume path drops `u.mutex`, takes `boardMutex`, then takes `u.mutex` again, which
+  matches `boardMutex` before `u.mutex`. It re-checks `stopping` after relocking. Every return unlocks `boardMutex`
+  before the deferred `resuming` cleanup takes `u.mutex`.
+- **No slot leaked:** `Admit` returned `AdmissionQueue`, which holds no slot, so an early return on a closed Board
+  releases nothing.
+- **`go u.startWaiting(projectID)`:** this is new on the queued resume path. It covers a slot that frees while
+  `u.mutex` is released, before `Enqueue`. `startWaiting` is safe to run more than once, because each pass takes the
+  next item under `u.mutex`.
+- **Security:** no authorization list changed.
+
+### Spec gaps
+
+None.
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -190,8 +230,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (rebase check after round 3, reviewed head 4326234)
-- Open Important: none (R1-1, R1-2 fixed in round 2)
-- Open Nit: RB-1, RB-2 (from the rebase onto main; R2-1..R2-3 fixed in round 3)
+- Current verdict: BLOCKED (rebase follow-up, reviewed head 43f2c57; RF-1 open)
+- Open Important: RF-1 (R1-1, R1-2 fixed in round 2)
+- Open Nit: none (RB-1 fixed in 43f2c57; RB-2 became Important RF-1)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0
