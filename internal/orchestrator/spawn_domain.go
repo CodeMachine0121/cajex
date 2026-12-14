@@ -70,6 +70,7 @@ type SpawnPlanDomain struct {
 	program          string
 	model            string
 	permissionLevel  string
+	board            string
 }
 
 // NewSpawnPlanDomain trims and validates the request: name, then role, then task, then the workspace and the options
@@ -109,10 +110,17 @@ func NewSpawnPlanDomain(dto SpawnAgentDto, caller AgentTokenClaimsVo) (SpawnPlan
 	if shareWithAgentID != "" && workspace != AgentWorkspaceSharedWorktree {
 		return SpawnPlanDomain{}, ErrShareTargetUnexpected
 	}
+	board := strings.TrimSpace(dto.Board)
+	if board != "" {
+		if _, err := agent.NewBoardNameVo(board); err != nil {
+			return SpawnPlanDomain{}, err
+		}
+	}
 	return SpawnPlanDomain{
 		name: name, role: role, task: task, workspace: workspace, baseBranch: baseBranch, place: place, branch: branch,
 		shareWithAgentID: shareWithAgentID, caller: caller,
 		program: strings.TrimSpace(dto.Program), model: strings.TrimSpace(dto.Model), permissionLevel: strings.TrimSpace(dto.PermissionLevel),
+		board: board,
 	}, nil
 }
 
@@ -161,6 +169,7 @@ func (p SpawnPlanDomain) AgentRequest(workingDirectory string, launch agentprogr
 		ParentAgentID:    p.caller.AgentID,
 		SpawnDepth:       p.caller.SpawnDepth + 1,
 		QueueWhenFull:    true,
+		Board:            p.board,
 	}
 }
 

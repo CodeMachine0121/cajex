@@ -15,6 +15,7 @@ commands:
   tui       open the terminal UI
   worktree  manage git worktrees
   agent     manage agents (start, list, stop, logs)
+  board     manage boards (list, open, close)
   attach    attach to an agent session
   mcp       run the agent bridge (stdio MCP server)
   inbox     show the calling agent's unread messages
@@ -48,6 +49,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runWorktree(args[1:], stdout, stderr)
 	case "agent":
 		return runAgent(args[1:], os.Stdin, stdout, stderr)
+	case "board":
+		return runBoard(args[1:], stdout, stderr)
 	case "mcp":
 		return runMcp(args[1:], os.Stdin, stdout, stderr)
 	case "inbox":

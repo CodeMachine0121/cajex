@@ -76,7 +76,7 @@ func TestNewToolServer(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
 			"working_directory": "/repo/.worktrees/wt-2", "worktree_id": "wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
-			"status": "", "queue_position": float64(0), "model": "", "program": "", "permission_level": "", "turn_reminder": false,
+			"status": "", "queue_position": float64(0), "model": "", "program": "", "permission_level": "", "turn_reminder": false, "board": "",
 		}, result.StructuredContent)
 	})
 	t.Run("spawn passes the chosen program, model and level and answers with them", func(t *testing.T) {
@@ -126,8 +126,8 @@ func TestNewToolServer(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{
-			{ID: "v", Name: "Reviewer", Model: "opus", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true},
-			{ID: "c", Name: "Coder", Program: agentprogram.AgentProgramJunie, PermissionLevel: agentprogram.PermissionLevelApproveEdits},
+			{ID: "v", Name: "Reviewer", Model: "opus", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true, BoardName: "boards"},
+			{ID: "c", Name: "Coder", Program: agentprogram.AgentProgramJunie, PermissionLevel: agentprogram.PermissionLevelApproveEdits, BoardName: "Main"},
 		}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)
 		fixture.worktrees.On("ListByProject", mock.Anything, "p1").Return([]worktree.WorktreeDto{}, nil)
@@ -139,6 +139,8 @@ func TestNewToolServer(t *testing.T) {
 		require.NoError(t, err)
 		listed := result.StructuredContent.(map[string]any)["agents"].([]any)
 		assert.Equal(t, "opus", listed[0].(map[string]any)["model"])
+		assert.Equal(t, "boards", listed[0].(map[string]any)["board"])
+		assert.Equal(t, "Main", listed[1].(map[string]any)["board"])
 		assert.Equal(t, "", listed[1].(map[string]any)["model"])
 		assert.Equal(t, "claude-code", listed[0].(map[string]any)["program"])
 		assert.Equal(t, true, listed[0].(map[string]any)["turn_reminder"])
@@ -150,12 +152,12 @@ func TestNewToolServer(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil)
-		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool { return dto.WorkingDirectory == "/repo" })).
-			Return(agent.AgentDto{ID: "a2", Name: "Reader", Role: "researcher", ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo"}, nil)
+		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool { return dto.WorkingDirectory == "/repo" && dto.Board == "search" })).
+			Return(agent.AgentDto{ID: "a2", Name: "Reader", Role: "researcher", ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo", BoardName: "search"}, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
-			"name": "Reader", "role": "researcher", "task_prompt": "read", "workspace": "project_folder",
+			"name": "Reader", "role": "researcher", "task_prompt": "read", "workspace": "project_folder", "board": "search",
 		}})
 
 		require.NoError(t, err)
@@ -163,6 +165,7 @@ func TestNewToolServer(t *testing.T) {
 		output := result.StructuredContent.(map[string]any)
 		assert.Equal(t, "", output["branch"])
 		assert.Equal(t, "/repo", output["working_directory"])
+		assert.Equal(t, "search", output["board"])
 	})
 	t.Run("spawn passes the agent to share with", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

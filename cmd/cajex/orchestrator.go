@@ -25,8 +25,8 @@ const orchestratorUsage = `usage: cajex orchestrator <spawn|list|send|report> [f
 
   spawn --name <name> --role <role> --task <task>                    spawn a Sub-agent
         [--workspace new_worktree|shared_worktree|project_folder]
-        [--base <branch>] [--share-with <agent-id>] [--program <program>]
-        [--model <model>] [--permission-level <level>]
+        [--base <branch>] [--share-with <agent-id>] [--board <board>]
+        [--program <program>] [--model <model>] [--permission-level <level>]
   list                                                                list the agents of your project
   send <agent-id> <body>                                              send a message to an agent
   report <summary>                                                    report your finished task to your parent
@@ -90,7 +90,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	subCommand := args[0]
 	flags := flag.NewFlagSet("cajex orchestrator "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
-	var name, role, task, base, workspace, shareWith, model, program, permissionLevel *string
+	var name, role, task, base, workspace, shareWith, board, model, program, permissionLevel *string
 	wantedPositionals := 0
 	switch subCommand {
 	case "spawn":
@@ -100,6 +100,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		workspace = flags.String("workspace", "", "new_worktree (default), shared_worktree or project_folder")
 		base = flags.String("base", "", "base branch of a new worktree (default: your own branch)")
 		shareWith = flags.String("share-with", "", "agent whose worktree a shared_worktree agent joins")
+		board = flags.String("board", "", "Board the new agent joins, opened when missing (default: your own Board)")
 		program = flags.String("program", "", "claude-code, codex, opencode, junie or antigravity (default: the Developer's default)")
 		model = flags.String("model", "", "model for the new agent, one of its program's Allowed Models (default: the Developer's options)")
 		permissionLevel = flags.String("permission-level", "", "ask_every_time, approve_edits, auto or approve_everything (default: auto, at most your own)")
@@ -130,7 +131,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	case "spawn":
 		var response *connect.Response[orchestratorv1.SpawnAgentResponse]
 		response, callErr = session.client.SpawnAgent(ctx, authorize(session, &orchestratorv1.SpawnAgentRequest{
-			Name: *name, Role: *role, TaskPrompt: *task, Workspace: *workspace, BaseBranch: *base, ShareWithAgentId: *shareWith, Model: *model,
+			Name: *name, Role: *role, TaskPrompt: *task, Workspace: *workspace, BaseBranch: *base, ShareWithAgentId: *shareWith, Board: *board, Model: *model,
 			Program: *program, PermissionLevel: *permissionLevel,
 		}))
 		if callErr == nil {
@@ -142,13 +143,13 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		response, callErr = session.client.ListAgents(ctx, authorize(session, &orchestratorv1.ListAgentsRequest{}))
 		if callErr == nil {
 			table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-			_, _ = fmt.Fprintln(table, "ID\tNAME\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH\tWORKTREE\tMODEL\tPROGRAM\tLEVEL\tNOTE")
+			_, _ = fmt.Fprintln(table, "ID\tNAME\tBOARD\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH\tWORKTREE\tMODEL\tPROGRAM\tLEVEL\tNOTE")
 			for _, listed := range response.Msg.GetAgents() {
 				note := "-"
 				if !listed.GetTurnReminder() {
 					note = "no turn reminder"
 				}
-				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetRole()),
+				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetBoard()), dash(listed.GetRole()),
 					dash(listed.GetStatus()), dash(listed.GetParentAgentId()), listed.GetSpawnDepth(), dash(listed.GetBranch()), dash(listed.GetWorktreeId()),
 					dash(listed.GetModel()), dash(listed.GetProgram()), dash(listed.GetPermissionLevel()), note)
 			}

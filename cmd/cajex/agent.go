@@ -26,7 +26,7 @@ import (
 const agentUsage = `usage: cajex agent <command>
 
 commands:
-  start --project <project> --dir <path> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+  start --project <project> --dir <path> [--name <name>] [--board <board>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
         <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
         approve_everything
@@ -77,6 +77,7 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	project := flags.String("project", "", "project id or name")
 	directory := flags.String("dir", "", "working directory of the agent")
 	agentName := flags.String("name", "", "agent name (default: the program name)")
+	board := flags.String("board", "", "Board the agent joins, opened when missing (default: Main)")
 	permissionLevel := flags.String("permission-level", "", "Permission Level of the agent (default auto)")
 	if err := flags.Parse(rest); err != nil {
 		return 2
@@ -104,7 +105,7 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var err error
 	switch name {
 	case "start":
-		err = command.start(&agentv1.StartAgentRequest{ProjectId: *project, Name: *agentName, PermissionLevel: *permissionLevel}, *directory, positional)
+		err = command.start(&agentv1.StartAgentRequest{ProjectId: *project, Name: *agentName, Board: *board, PermissionLevel: *permissionLevel}, *directory, positional)
 	case "list":
 		err = command.list(*project)
 	case "stop":
@@ -156,7 +157,7 @@ func (c *agentCommand) list(project string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(c.stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "ID\tPROJECT\tNAME\tSTATUS\tEXIT\tQUEUE\tPROGRAM\tLEVEL\tMODEL\tNOTE")
+	_, _ = fmt.Fprintln(table, "ID\tPROJECT\tNAME\tSTATUS\tEXIT\tQUEUE\tBOARD\tPROGRAM\tLEVEL\tMODEL\tNOTE")
 	for _, listed := range response.Msg.GetAgents() {
 		_, _ = fmt.Fprintln(table, agentLine(listed))
 	}
@@ -220,8 +221,12 @@ func agentLine(listed *agentv1.Agent) string {
 		note = "no turn reminder"
 	}
 	var sanitizer terminaltext.TerminalTextSanitizer
-	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(),
+	board := "-"
+	if listed.GetBoardName() != "" {
+		board = sanitizer.SanitizeLine(listed.GetBoardName())
+	}
+	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", listed.GetAgentId(), listed.GetProjectId(),
 		sanitizer.SanitizeLine(listed.GetName()), statusNames[listed.GetStatus()],
-		exit, queue, cmp.Or(listed.GetProgram(), "-"), cmp.Or(listed.GetPermissionLevel(), "-"),
+		exit, queue, board, cmp.Or(listed.GetProgram(), "-"), cmp.Or(listed.GetPermissionLevel(), "-"),
 		cmp.Or(sanitizer.SanitizeLine(listed.GetModel()), "-"), note)
 }

@@ -129,8 +129,8 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 	assert.Equal(t, 0, code)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 2)
-	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT", "QUEUE", "PROGRAM", "LEVEL", "MODEL", "NOTE"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{sleeper, secondProjectID, "claude", "running", "-", "-", "claude-code", "auto", "-", "-"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"ID", "PROJECT", "NAME", "STATUS", "EXIT", "QUEUE", "BOARD", "PROGRAM", "LEVEL", "MODEL", "NOTE"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{sleeper, secondProjectID, "claude", "running", "-", "-", "Main", "claude-code", "auto", "-", "-"}, strings.Fields(lines[1]))
 	assert.NotContains(t, stdout, talker)
 
 	code, stdout, stderr = runAgentCommand("logs", "--home", home, talker)
@@ -139,7 +139,7 @@ func TestRunAgent_StartListLogsAndStop(t *testing.T) {
 
 	code, stdout, stderr = runAgentCommand("stop", "--home", home, sleeper)
 	assert.Equal(t, 0, code, stderr)
-	assert.Equal(t, []string{sleeper, secondProjectID, "claude", "exited", "143", "-", "claude-code", "auto", "-", "-"}, strings.Fields(stdout))
+	assert.Equal(t, []string{sleeper, secondProjectID, "claude", "exited", "143", "-", "Main", "claude-code", "auto", "-", "-"}, strings.Fields(stdout))
 
 	code, stdout, _ = runAgentCommand("list", "--home", home)
 	assert.Equal(t, 0, code)
@@ -242,19 +242,19 @@ func TestAgentLine(t *testing.T) {
 		listed   *agentv1.Agent
 		expected []string
 	}{
-		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-", "-", "claude-code", "auto", "-", "-"}},
-		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3", "-", "claude-code", "auto", "-", "-"}},
-		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted", "-", "claude-code", "auto", "-", "-"}},
-		{name: "daemon stopped and resumable", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED, Resumable: true}, expected: []string{"a", "p", "n", "exited", "daemon", "stopped", "-", "claude-code", "auto", "-", "resumable"}},
-		{name: "a program that could not start", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_START_FAILED}, expected: []string{"a", "p", "n", "exited", "start", "failed", "-", "claude-code", "auto", "-", "-"}},
-		{name: "queued shows its place in line", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, QueuePosition: 2}, expected: []string{"a", "p", "n", "queued", "-", "#2", "claude-code", "auto", "-", "-"}},
-		{name: "frozen is named", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_FROZEN}, expected: []string{"a", "p", "n", "frozen", "-", "-", "claude-code", "auto", "-", "-"}},
+		{name: "running has no exit", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", BoardName: "Main", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING}, expected: []string{"a", "p", "n", "running", "-", "-", "Main", "claude-code", "auto", "-", "-"}},
+		{name: "exited shows its code", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", BoardName: "search", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code}, expected: []string{"a", "p", "n", "exited", "3", "-", "search", "claude-code", "auto", "-", "-"}},
+		{name: "interrupted by a restart", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_INTERRUPTED_BY_RESTART}, expected: []string{"a", "p", "n", "exited", "interrupted", "-", "-", "claude-code", "auto", "-", "-"}},
+		{name: "daemon stopped and resumable", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED, Resumable: true}, expected: []string{"a", "p", "n", "exited", "daemon", "stopped", "-", "-", "claude-code", "auto", "-", "resumable"}},
+		{name: "a program that could not start", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitReason: agentv1.ExitReason_EXIT_REASON_START_FAILED}, expected: []string{"a", "p", "n", "exited", "start", "failed", "-", "-", "claude-code", "auto", "-", "-"}},
+		{name: "queued shows its place in line", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_QUEUED, QueuePosition: 2}, expected: []string{"a", "p", "n", "queued", "-", "#2", "-", "claude-code", "auto", "-", "-"}},
+		{name: "frozen is named", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_FROZEN}, expected: []string{"a", "p", "n", "frozen", "-", "-", "-", "claude-code", "auto", "-", "-"}},
 		{name: "a Degraded Agent is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "junie", PermissionLevel: "approve_edits", Model: "sonnet", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING},
-			expected: []string{"a", "p", "n", "running", "-", "-", "junie", "approve_edits", "sonnet", "no", "turn", "reminder"}},
+			expected: []string{"a", "p", "n", "running", "-", "-", "-", "junie", "approve_edits", "sonnet", "no", "turn", "reminder"}},
 		{name: "an earlier agent on an unsupported program is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "bash", UnsupportedProgram: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code},
-			expected: []string{"a", "p", "n", "exited", "3", "-", "bash", "-", "-", "unsupported", "program"}},
+			expected: []string{"a", "p", "n", "exited", "3", "-", "-", "bash", "-", "-", "unsupported", "program"}},
 		{name: "terminal escape sequences in agent name and model are stripped", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "\x1b]52;c;aGk=\x07evil\x1b[2J", Program: "claude-code", PermissionLevel: "auto", Model: "\x1b[31mopus\x1b[0m", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING},
-			expected: []string{"a", "p", "evil", "running", "-", "-", "claude-code", "auto", "opus", "-"}},
+			expected: []string{"a", "p", "evil", "running", "-", "-", "-", "claude-code", "auto", "opus", "-"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -279,5 +279,5 @@ func TestRunAgent_StartChoosesTheAgentProgram(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(listed), "\n")
 	require.Len(t, lines, 2, "the refused start created nothing")
 	assert.Equal(t, []string{started, projectID}, strings.Fields(lines[1])[:2])
-	assert.Equal(t, []string{"claude-code", "approve_everything", "-", "-"}, strings.Fields(lines[1])[6:])
+	assert.Equal(t, []string{"claude-code", "approve_everything", "-", "-"}, strings.Fields(lines[1])[7:])
 }

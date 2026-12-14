@@ -61,6 +61,7 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 		PermissionLevel:    d.PermissionLevel,
 		TurnReminder:       d.TurnReminder,
 		Repository:         d.Repository,
+		Board:              d.Board,
 	}
 }
 
@@ -102,7 +103,7 @@ func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orche
 		Name: message.GetName(), Role: message.GetRole(), TaskPrompt: message.GetTaskPrompt(), Workspace: message.GetWorkspace(),
 		BaseBranch: message.GetBaseBranch(), ShareWithAgentID: message.GetShareWithAgentId(), Model: message.GetModel(),
 		Program: message.GetProgram(), PermissionLevel: message.GetPermissionLevel(),
-		Place: message.GetPlace(), Branch: message.GetBranch(),
+		Place: message.GetPlace(), Branch: message.GetBranch(), Board: message.GetBoard(),
 	})
 	if err != nil {
 		return nil, err

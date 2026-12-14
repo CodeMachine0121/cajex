@@ -83,6 +83,7 @@ func (t TeamMemberDomain) ToDto() TeamAgentDto {
 		Program:          string(t.member.Program),
 		PermissionLevel:  string(t.member.PermissionLevel),
 		TurnReminder:     t.member.TurnReminder,
+		Board:            t.member.BoardName,
 	}
 	if t.link != nil {
 		dto.Branch = t.link.Branch

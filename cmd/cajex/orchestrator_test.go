@@ -149,9 +149,9 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		require.Equal(t, 0, listed.code, listed.stderr)
 		lines := strings.Split(strings.TrimSpace(listed.stdout), "\n")
 		require.Len(t, lines, 3)
-		assert.Equal(t, []string{"ID", "NAME", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE", "MODEL", "PROGRAM", "LEVEL", "NOTE"}, strings.Fields(lines[0]))
-		assert.Equal(t, []string{rig.rootAgentID, "R1", "-", "running", "-", "0", "-", "-", "-", "claude-code", "auto", "-"}, strings.Fields(lines[1]))
-		assert.Equal(t, []string{workerID, "Worker", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID, "-", "claude-code", "auto", "-"}, strings.Fields(lines[2]))
+		assert.Equal(t, []string{"ID", "NAME", "BOARD", "ROLE", "STATUS", "PARENT", "DEPTH", "BRANCH", "WORKTREE", "MODEL", "PROGRAM", "LEVEL", "NOTE"}, strings.Fields(lines[0]))
+		assert.Equal(t, []string{rig.rootAgentID, "R1", "Main", "-", "running", "-", "0", "-", "-", "-", "claude-code", "auto", "-"}, strings.Fields(lines[1]))
+		assert.Equal(t, []string{workerID, "Worker", "Main", "coder", "running", rig.rootAgentID, "1", "cajex/worker", worktreeID, "-", "claude-code", "auto", "-"}, strings.Fields(lines[2]))
 	})
 	t.Run("a Sub-agent spawned on an allowed model shows it in the list", func(t *testing.T) {
 		reviewer := rig.orchestrate(t, root, "spawn", "--name", "Reviewer", "--role", "reviewer", "--task", "review", "--workspace", "project_folder",

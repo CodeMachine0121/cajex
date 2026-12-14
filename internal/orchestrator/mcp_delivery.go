@@ -28,6 +28,7 @@ type SpawnAgentInput struct {
 	Model            string `json:"model,omitempty" jsonschema:"optional: model for the new agent, one of the Allowed Models of its agent program; omit to keep the Developer's options for that program"`
 	Program          string `json:"program,omitempty" jsonschema:"optional: the agent program the new agent runs: claude-code, codex, opencode, junie or antigravity; omit for the Developer's default. It must be installed"`
 	PermissionLevel  string `json:"permission_level,omitempty" jsonschema:"optional: how freely the new agent may act: ask_every_time, approve_edits, auto or approve_everything; never above the Developer's highest allowed level nor your own. Omit for auto (or your own level when it is lower, or the program's highest below that)"`
+	Board            string `json:"board,omitempty" jsonschema:"board the new agent joins, opened when it does not exist; omitted = your own board"`
 }
 
 // SpawnAgentOutput is what the spawn tool answers.
@@ -47,6 +48,7 @@ type SpawnAgentOutput struct {
 	Program          string `json:"program" jsonschema:"the agent program the new agent runs"`
 	PermissionLevel  string `json:"permission_level" jsonschema:"the permission level the new agent runs at"`
 	TurnReminder     bool   `json:"turn_reminder" jsonschema:"false when its program cannot receive turn reminders: it sees messages only when it reads its inbox"`
+	Board            string `json:"board" jsonschema:"the board the new agent is on"`
 }
 
 // NoInput is the input of tools that take nothing.
@@ -69,6 +71,7 @@ type ListedAgent struct {
 	Program          string `json:"program" jsonschema:"the agent program it runs"`
 	PermissionLevel  string `json:"permission_level" jsonschema:"the permission level it runs at"`
 	TurnReminder     bool   `json:"turn_reminder" jsonschema:"false for a degraded agent (no turn reminder): it sees messages only when it reads its inbox, so a reply may wait"`
+	Board            string `json:"board" jsonschema:"the board the agent is on"`
 }
 
 // ListAgentsOutput is what the list tool answers.
@@ -166,12 +169,14 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			"program (optional) picks its agent program (claude-code, codex, opencode, junie, antigravity), for example a " +
 			"reviewer on a different program than the author; model (optional) is one of that program's Allowed Models; " +
 			"permission_level (optional) is how freely it may act (ask_every_time < approve_edits < auto < " +
-			"approve_everything), never above the Developer's highest allowed level nor your own.",
+			"approve_everything), never above the Developer's highest allowed level nor your own. " +
+			"board (optional) names the Board the new agent joins, opened when it does not exist; omitted joins your own Board.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SpawnAgentInput) (*mcp.CallToolResult, SpawnAgentOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.SpawnAgentRequest{
 			Name: input.Name, Role: input.Role, TaskPrompt: input.TaskPrompt, Workspace: input.Workspace,
 			BaseBranch: input.BaseBranch, ShareWithAgentId: input.ShareWithAgentID, Model: input.Model,
 			Place: input.Place, Branch: input.Branch, Program: input.Program, PermissionLevel: input.PermissionLevel,
+			Board: input.Board,
 		}, client.SpawnAgent)
 		if err != nil {
 			return nil, SpawnAgentOutput{}, err
@@ -183,12 +188,13 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			ParentAgentID: spawned.GetParentAgentId(), SpawnDepth: spawned.GetSpawnDepth(),
 			Status: spawned.GetStatus(), QueuePosition: spawned.GetQueuePosition(), Model: spawned.GetModel(),
 			Program: spawned.GetProgram(), PermissionLevel: spawned.GetPermissionLevel(), TurnReminder: spawned.GetTurnReminder(),
+			Board: spawned.GetBoard(),
 		}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_list_agents",
-		Description: "List the agents of your project: who they are, their role and state, whom they report to, the repository they work in, their agent program, model and permission level, and whether each gets turn reminders.",
+		Description: "List the agents of your project: who they are, their board, role and state, whom they report to, the repository they work in, their agent program, model and permission level, and whether each gets turn reminders.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ NoInput) (*mcp.CallToolResult, ListAgentsOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.ListAgentsRequest{}, client.ListAgents)
 		if err != nil {
@@ -201,7 +207,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(), Repository: listed.GetRepository(),
 				WorkingDirectory: listed.GetWorkingDirectory(), WorktreeID: listed.GetWorktreeId(), QueuePosition: listed.GetQueuePosition(),
 				Model: listed.GetModel(), Program: listed.GetProgram(), PermissionLevel: listed.GetPermissionLevel(),
-				TurnReminder: listed.GetTurnReminder(),
+				TurnReminder: listed.GetTurnReminder(), Board: listed.GetBoard(),
 			})
 		}
 		return nil, output, nil

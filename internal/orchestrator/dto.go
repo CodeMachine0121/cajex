@@ -31,6 +31,8 @@ type SpawnAgentDto struct {
 	Program string
 	// PermissionLevel is optional: empty is the program's highest level above neither auto nor the caller's own.
 	PermissionLevel string
+	// Board is optional: Board the new agent joins (opened when missing); empty joins the caller's own Board.
+	Board string
 }
 
 // TeamAgentDto is an agent of the caller's project as the team sees it.
@@ -59,6 +61,8 @@ type TeamAgentDto struct {
 	PermissionLevel string
 	// TurnReminder is false for a Degraded Agent.
 	TurnReminder bool
+	// Board is the name of the Board the agent is on ("Main" for the Main Board).
+	Board string
 }
 
 // InboxMessageDto is one message handed to its recipient.
