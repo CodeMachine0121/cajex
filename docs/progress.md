@@ -108,7 +108,7 @@ Useful daemon options (each also has a `CAJEX_*` environment variable):
   its spawner names none. `--program-path opencode=/Applications/OpenCode.app/Contents/Resources/opencode-cli` points
   to a program that is not on `PATH` (a shell alias does not count). `--program-args claude-code="--strict-mcp-config"`
   gives one program extra options (`--strict-mcp-config` keeps Claude Code agents from loading your global MCP servers).
-- `--max-spawn-depth 2 --project-concurrency 6 --message-rate 20` (0 = no limit).
+- `--max-spawn-depth 2 --project-concurrency 24 --message-rate 20` (0 = no limit).
 - `--program-models claude-code=opus,sonnet` (repeatable, per program): models an agent may name for one Sub-agent on
   that program (`model` on `cajex_spawn_agent`, `cajex orchestrator spawn --model`); default none, so every model
   choice is refused. A chosen model replaces the model the program's options name; `cajex_list_agents` shows it.

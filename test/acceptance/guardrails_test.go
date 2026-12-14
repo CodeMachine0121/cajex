@@ -686,7 +686,7 @@ func TestGuardrails_US05_Configurable(t *testing.T) {
 		g := newGuardRig(t)
 
 		pollUntil(t, 5*time.Second, "the guardrail log line", func() bool {
-			return strings.Contains(g.daemon.Stderr(), "max_spawn_depth=2 project_concurrency=6 message_rate_per_minute=20")
+			return strings.Contains(g.daemon.Stderr(), "max_spawn_depth=2 project_concurrency=24 message_rate_per_minute=20")
 		})
 	})
 

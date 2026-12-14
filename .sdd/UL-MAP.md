@@ -313,7 +313,7 @@ next agent that verifies it.
 | Change Kind | `added` / `modified` / `deleted` / `renamed` (+ binary) | A / M / D / R / B | How a file changed |
 | Terminal Status | `running` / `exited` | — / exited | Whether a Terminal's shell is alive |
 | Guardrail default | `max_spawn_depth = 2` | — | Root → Sub-agent → helper |
-| Guardrail default | `project_concurrency = 6` | — | Live Agents per Project |
+| Guardrail default | `project_concurrency = 24` | — | Live Agents per Project |
 | Guardrail default | `message_rate = 20` per 60 s | — | Messages per Project |
 | Env var | `CAJEX_AGENT_TOKEN` | — | Injected into every agent program |
 | Env var | `CAJEX_HOME`, `CAJEX_DATABASE` | — | Cajex Home and record store location |

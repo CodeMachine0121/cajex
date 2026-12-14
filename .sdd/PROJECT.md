@@ -130,7 +130,7 @@
   - Agents work only in their Agent Workspace (own worktree, a shared worktree of the same project, or the project folder).
   - Text from agents, shells and repositories is stripped of terminal control sequences before it reaches the
     Developer's terminal; spawned agents get their task after `--`.
-  - Guardrails: Max Spawn Depth 2, Concurrency Cap 6 live agents per project, Message Rate Limit 20 per minute per
+  - Guardrails: Max Spawn Depth 2, Concurrency Cap 24 live agents per project, Message Rate Limit 20 per minute per
     project, kill switch freezes one or all projects.
 - **Operational Constraints:** Runs on the developer's machine; no network services beyond what agents use themselves.
   Agents run as the developer's OS user: a program written on purpose to leave its agent's process tree and call

@@ -129,7 +129,7 @@ func TestServeDaemon_Guardrails(t *testing.T) {
 		require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "guardrails") }, 5*time.Second, 10*time.Millisecond)
 		stop(t, home, exit)
 
-		assert.Contains(t, stderr.String(), "max_spawn_depth=2 project_concurrency=6 message_rate_per_minute=20")
+		assert.Contains(t, stderr.String(), "max_spawn_depth=2 project_concurrency=24 message_rate_per_minute=20")
 	})
 	t.Run("a start option wins over the environment and 0 removes a limit", func(t *testing.T) {
 		t.Setenv("CAJEX_MAX_SPAWN_DEPTH", "1")

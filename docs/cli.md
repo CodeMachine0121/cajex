@@ -71,7 +71,7 @@ cajex daemon <start|stop> [flags]
 | `--database <file>` | `CAJEX_DATABASE` | `<home>/cajex.db` |
 | `--worktree-home <folder>` (worktrees sorted by project, repository and branch) | `CAJEX_WORKTREE_HOME` | `<home>/worktrees` |
 | `--max-spawn-depth <n>` (0 for no limit) | `CAJEX_MAX_SPAWN_DEPTH` | `2` |
-| `--project-concurrency <n>` live agents per project (0 for no limit) | `CAJEX_PROJECT_CONCURRENCY` | `6` |
+| `--project-concurrency <n>` live agents per project (0 for no limit) | `CAJEX_PROJECT_CONCURRENCY` | `24` |
 | `--message-rate <n>` agent messages per project per minute (0 for no limit) | `CAJEX_MESSAGE_RATE` | `20` |
 | `--worktree-gc-interval <duration>` (0 turns it off) | `CAJEX_WORKTREE_GC_INTERVAL` | `10m` |
 | `--background-jobs on\|off` | `CAJEX_BACKGROUND_JOBS` | `on` |

@@ -111,7 +111,7 @@ func (h HomeDomain) TailscaleStateDirectory(chosen, environment string) (folder 
 
 const (
 	defaultMaxSpawnDepth      = 2
-	defaultProjectConcurrency = 6
+	defaultProjectConcurrency = 24
 	defaultMessageRate        = 20
 )
 

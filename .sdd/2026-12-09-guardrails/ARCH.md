@@ -206,7 +206,7 @@ Constructor gains `limits GuardrailLimitsVo` (last-but-one, before clock); creat
 Flags `--max-spawn-depth` (`CAJEX_MAX_SPAWN_DEPTH`), `--project-concurrency` (`CAJEX_PROJECT_CONCURRENCY`),
 `--message-rate` (`CAJEX_MESSAGE_RATE`) → `daemon.NewGuardrailSettingsDomain` → error: `cajex daemon: <err>` exit 2.
 After listening, log once: `logger.Info("guardrails", "max_spawn_depth", d, "project_concurrency", c,
-"message_rate_per_minute", r)` (text handler → `msg=guardrails max_spawn_depth=2 project_concurrency=6
+"message_rate_per_minute", r)` (text handler → `msg=guardrails max_spawn_depth=2 project_concurrency=24
 message_rate_per_minute=20`). `featureSettings` gains `Guardrails daemon.GuardrailSettingsDomain`; agent `Deps` gets
 `ConcurrencyCap`, orchestrator `Deps` gets `Limits`; `orchestrator.Register` also mounts `MessageService`.
 
@@ -292,7 +292,7 @@ flowchart TD
 - "Program makes no progress while frozen": a fake program that appends a counter line to a file every 100 ms; while
   frozen the file stops growing (check over ≥ 500 ms), after thaw it grows again. Status via `GetAgent`.
 - The sixty-second window boundary is covered by unit tests on `MessageRateDomain` (no clock control from outside).
-- Defaults scenario: assert the daemon's stderr contains `max_spawn_depth=2 project_concurrency=6 message_rate_per_minute=20`.
+- Defaults scenario: assert the daemon's stderr contains `max_spawn_depth=2 project_concurrency=24 message_rate_per_minute=20`.
 - Launch files: a fake program **named `claude`** (first on `PATH`) gets `<home>/agents/<id>/`; after it exits / after a
   `Kill` + restart with the same home and `WithFileDatabase()`, the folder is gone.
 

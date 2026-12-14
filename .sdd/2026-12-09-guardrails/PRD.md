@@ -18,7 +18,7 @@
 - **Expected Outcome:**
   - A spawn deeper than the max spawn depth (default 2) is refused before anything is created, telling the agent to
     finish the task itself.
-  - A project never runs more spawned work than its concurrency cap (default 6 live agents); extra Sub-agents wait in
+  - A project never runs more spawned work than its concurrency cap (default 24 live agents); extra Sub-agents wait in
     the project's Spawn Queue and start by themselves, first come first served, when a place frees up.
   - Agents of a project send at most the message rate limit (default 20 messages per minute); beyond it messages are
     refused and the Developer sees a rate-limit warning for the project.
@@ -263,7 +263,7 @@ Scenario: Thawing all when nothing is frozen changes nothing
 ```gherkin
 Scenario: Defaults apply when nothing is chosen
   When the Daemon starts without guardrail settings
-  Then the max spawn depth is 2, the concurrency cap 6 and the message rate limit 20
+  Then the max spawn depth is 2, the concurrency cap 24 and the message rate limit 20
 
 Scenario: A start option wins over the environment setting
   Given the environment sets the max spawn depth to 1
