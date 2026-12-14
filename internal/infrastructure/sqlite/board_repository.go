@@ -33,6 +33,11 @@ func (r *BoardRepository) Update(ctx context.Context, record *agent.Board) error
 	return r.db.WithContext(ctx).Save(record).Error
 }
 
+// Delete removes a Board record by identifier.
+func (r *BoardRepository) Delete(ctx context.Context, boardID string) error {
+	return r.db.WithContext(ctx).Where("id = ?", boardID).Delete(&agent.Board{}).Error
+}
+
 // FindOpenByKey returns the open Board of the project with the lower-case key, or agent.ErrBoardNotFound.
 func (r *BoardRepository) FindOpenByKey(ctx context.Context, projectID, nameKey string) (*agent.Board, error) {
 	var record agent.Board

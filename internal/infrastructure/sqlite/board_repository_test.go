@@ -73,4 +73,13 @@ func TestBoardRepository(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, empty)
 	})
+
+	t.Run("Delete removes a Board record", func(t *testing.T) {
+		require.NoError(t, repo.Delete(ctx, "brd-2"))
+		_, err := repo.FindOpenByKey(ctx, "proj-shop", "billing")
+		assert.ErrorIs(t, err, agent.ErrBoardNotFound)
+		byIDs, err := repo.FindByIDs(ctx, []string{"brd-2"})
+		require.NoError(t, err)
+		assert.Empty(t, byIDs)
+	})
 }

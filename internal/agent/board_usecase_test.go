@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -292,6 +293,150 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		assert.ErrorIs(t, err, ErrBoardClosed)
 		process.AssertCalled(t, "Signal", ProcessSignalKill)
 		fixture.repository.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+
+	t.Run("Fail: queued start refuses with ErrDaemonStopping and rolls back newly created Board when stopping begins during commit", func(t *testing.T) {
+		fixture := newFixtureWithCap(t, 1)
+		fixture.expectCreate()
+		first := newScriptedProcess(0)
+		first.endsOn(ProcessSignalTerminate)
+		fixture.proxy.On("Start", mock.Anything).Return(first, nil).Once()
+		firstAgent, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "first"})
+		require.NoError(t, err)
+
+		var createdBoardID string
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "stopping-board").Return(nil, ErrBoardNotFound)
+		fixture.boards.On("Create", mock.Anything, mock.AnythingOfType("*agent.Board")).Run(func(args mock.Arguments) {
+			createdBoardID = args.Get(1).(*Board).ID
+			// Simulate StopAll setting u.stopping between Admit and Enqueue.
+			fixture.useCase.mutex.Lock()
+			fixture.useCase.stopping = true
+			fixture.useCase.mutex.Unlock()
+		}).Return(nil).Once()
+		fixture.boards.On("Delete", mock.Anything, mock.MatchedBy(func(id string) bool { return id == createdBoardID })).Return(nil).Once()
+
+		_, err = fixture.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "late-queued", Board: "stopping-board", QueueWhenFull: true,
+		})
+
+		assert.ErrorIs(t, err, ErrDaemonStopping)
+		fixture.boards.AssertCalled(t, "Delete", mock.Anything, createdBoardID)
+		fixture.repository.AssertNumberOfCalls(t, "Create", 1) // only firstAgent
+
+		fixture.useCase.mutex.Lock()
+		fixture.useCase.stopping = false
+		fixture.useCase.mutex.Unlock()
+		fixture.repository.On("FindByID", mock.Anything, firstAgent.ID).Return(&Agent{ID: firstAgent.ID, ProjectID: "p1", Status: "exited"}, nil).Maybe()
+		fixture.useCase.StopAll(context.Background())
+	})
+
+	t.Run("Fail: record-write failure rolls back a newly created Board on both launch and queued paths", func(t *testing.T) {
+		writeErr := errors.New("disk full")
+
+		// Launch path with a brand-new Board: rolls back the created Board.
+		fixture := newFixture(t)
+		var createdBoardID string
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "rollback-launch").Return(nil, ErrBoardNotFound)
+		fixture.boards.On("Create", mock.Anything, mock.AnythingOfType("*agent.Board")).Run(func(args mock.Arguments) {
+			createdBoardID = args.Get(1).(*Board).ID
+		}).Return(nil).Once()
+		fixture.boards.On("Delete", mock.Anything, mock.MatchedBy(func(id string) bool { return id == createdBoardID })).Return(nil).Once()
+		process := newScriptedProcess(137)
+		process.endsOn(ProcessSignalKill)
+		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
+		fixture.repository.On("Create", mock.Anything, mock.AnythingOfType("*agent.Agent")).Return(writeErr).Once()
+
+		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "worker", Board: "rollback-launch"})
+		assert.ErrorIs(t, err, writeErr)
+		fixture.boards.AssertCalled(t, "Delete", mock.Anything, createdBoardID)
+		process.AssertCalled(t, "Signal", ProcessSignalKill)
+
+		// Launch path with an already-existing Board: does NOT delete the existing Board on write failure.
+		fixtureExisting := newFixture(t)
+		existing := &Board{ID: "brd-keep", ProjectID: "p1", Name: "keep", NameKey: "keep"}
+		fixtureExisting.boards.On("FindOpenByKey", mock.Anything, "p1", "keep").Return(existing, nil).Once()
+		fixtureExisting.boards.On("FindByIDs", mock.Anything, []string{"brd-keep"}).Return([]Board{*existing}, nil).Once()
+		processExisting := newScriptedProcess(137)
+		processExisting.endsOn(ProcessSignalKill)
+		fixtureExisting.proxy.On("Start", mock.Anything).Return(processExisting, nil).Once()
+		fixtureExisting.repository.On("Create", mock.Anything, mock.AnythingOfType("*agent.Agent")).Return(writeErr).Once()
+
+		_, err = fixtureExisting.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "worker", Board: "keep"})
+		assert.ErrorIs(t, err, writeErr)
+		fixtureExisting.boards.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+
+		// Queued path with a brand-new Board: rolls back the created Board when recording fails.
+		fixtureQueued := newFixtureWithCap(t, 1)
+		fixtureQueued.repository.On("Create", mock.Anything, mock.AnythingOfType("*agent.Agent")).Return(nil).Once()
+		fixtureQueued.repository.On("Update", mock.Anything, mock.AnythingOfType("*agent.Agent")).Return(nil).Maybe()
+		first := newScriptedProcess(0)
+		first.endsOn(ProcessSignalTerminate)
+		fixtureQueued.proxy.On("Start", mock.Anything).Return(first, nil).Once()
+		firstAgent, err := fixtureQueued.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "first"})
+		require.NoError(t, err)
+
+		var queuedBoardID string
+		fixtureQueued.boards.On("FindOpenByKey", mock.Anything, "p1", "rollback-queued").Return(nil, ErrBoardNotFound)
+		fixtureQueued.boards.On("Create", mock.Anything, mock.AnythingOfType("*agent.Board")).Run(func(args mock.Arguments) {
+			queuedBoardID = args.Get(1).(*Board).ID
+		}).Return(nil).Once()
+		fixtureQueued.boards.On("Delete", mock.Anything, mock.MatchedBy(func(id string) bool { return id == queuedBoardID })).Return(nil).Once()
+		fixtureQueued.repository.On("Create", mock.Anything, mock.AnythingOfType("*agent.Agent")).Return(writeErr).Once()
+
+		_, err = fixtureQueued.useCase.Start(context.Background(), StartAgentDto{
+			ProjectID: "p1", Name: "second", Board: "rollback-queued", QueueWhenFull: true,
+		})
+		assert.ErrorIs(t, err, writeErr)
+		fixtureQueued.boards.AssertCalled(t, "Delete", mock.Anything, queuedBoardID)
+
+		fixtureQueued.repository.On("FindByID", mock.Anything, firstAgent.ID).Return(&Agent{ID: firstAgent.ID, ProjectID: "p1", Status: "exited"}, nil).Maybe()
+		fixtureQueued.useCase.StopAll(context.Background())
+	})
+
+	t.Run("Success: started process pid is registered in starting before waiting on boardMutex and cleared on ErrBoardClosed", func(t *testing.T) {
+		fixture := newFixture(t)
+		board := Board{ID: "brd-contend", ProjectID: "p1", Name: "boards", NameKey: "boards"}
+		closedAt := time.Now()
+		closedBoard := board
+		closedBoard.ClosedAt = &closedAt
+
+		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&board, nil).Once()
+		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-contend"}).Return([]Board{closedBoard}, nil).Once()
+
+		process := newScriptedProcess(137)
+		process.endsOn(ProcessSignalKill)
+		pid := process.ProcessID()
+		startedProxy := make(chan struct{})
+		releaseBoardMutex := make(chan struct{})
+
+		fixture.proxy.On("Start", mock.Anything).Run(func(mock.Arguments) {
+			// Hold boardMutex before launch reaches boardMutex.Lock() so launch blocks there.
+			fixture.useCase.boardMutex.Lock()
+			close(startedProxy)
+			go func() {
+				<-releaseBoardMutex
+				fixture.useCase.boardMutex.Unlock()
+			}()
+		}).Return(process, nil).Once()
+
+		startDone := make(chan error, 1)
+		go func() {
+			_, startErr := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "racer", Board: "boards"})
+			startDone <- startErr
+		}()
+
+		<-startedProxy
+		// Even while launch is blocked on boardMutex, its pid is already recognized as a live starting agent.
+		require.Eventually(t, func() bool {
+			agentID, found := fixture.useCase.LiveAgentByProcessIDs([]int{pid})
+			return found && agentID != ""
+		}, time.Second, 5*time.Millisecond)
+
+		close(releaseBoardMutex)
+		assert.ErrorIs(t, <-startDone, ErrBoardClosed)
+		// Once refused and killed, the pid is no longer in starting.
+		_, found := fixture.useCase.LiveAgentByProcessIDs([]int{pid})
+		assert.False(t, found)
 	})
 }
 

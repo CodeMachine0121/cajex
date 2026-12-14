@@ -72,6 +72,10 @@ func (m *MockBoardRepository) Update(ctx context.Context, record *Board) error {
 	return m.Called(ctx, record).Error(0)
 }
 
+func (m *MockBoardRepository) Delete(ctx context.Context, boardID string) error {
+	return m.Called(ctx, boardID).Error(0)
+}
+
 func (m *MockBoardRepository) FindOpenByKey(ctx context.Context, projectID, nameKey string) (*Board, error) {
 	args := m.Called(ctx, projectID, nameKey)
 	if args.Get(0) == nil {

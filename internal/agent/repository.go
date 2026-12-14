@@ -30,6 +30,8 @@ type IFolderProxy interface {
 type IBoardRepository interface {
 	Create(ctx context.Context, record *Board) error
 	Update(ctx context.Context, record *Board) error
+	// Delete removes a Board record by identifier (used to roll back a Board created for a start that failed).
+	Delete(ctx context.Context, boardID string) error
 	// FindOpenByKey returns the open Board of the project with the lower-case key, or ErrBoardNotFound.
 	FindOpenByKey(ctx context.Context, projectID, nameKey string) (*Board, error)
 	// ListByProject lists the project's persisted Boards oldest first; open only unless includeClosed is true.

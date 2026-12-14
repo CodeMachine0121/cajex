@@ -232,30 +232,43 @@ func (u *AgentUseCase) planBoard(ctx context.Context, projectID, rawName, parent
 }
 
 // commitBoardLocked verifies that a planned Board is still open (refusing with ErrBoardClosed if it was closed while
-// the agent was starting), or creates a new Board if the plan named one that did not exist. Caller must hold boardMutex.
-func (u *AgentUseCase) commitBoardLocked(ctx context.Context, projectID string, plan boardPlanVo) (string, string, error) {
+// the agent was starting), or creates a new Board if the plan named one that did not exist. When a new Board is
+// created, createdBoardID is its identifier so the caller can roll it back if the start fails before completing.
+// Caller must hold u.boardMutex.
+func (u *AgentUseCase) commitBoardLocked(ctx context.Context, projectID string, plan boardPlanVo) (boardID, boardName, createdBoardID string, err error) {
 	if plan.boardID != "" {
 		board, err := u.findOpenBoardLocked(ctx, plan.boardID)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
-		return board.ID, board.Name, nil
+		return board.ID, board.Name, "", nil
 	}
 	if plan.createIfMissing {
 		existing, err := u.boards.FindOpenByKey(ctx, projectID, plan.name.Key())
 		switch {
 		case err == nil:
-			return existing.ID, existing.Name, nil
+			return existing.ID, existing.Name, "", nil
 		case !errors.Is(err, ErrBoardNotFound):
-			return "", "", err
+			return "", "", "", err
 		}
 		created, err := u.createBoardLocked(ctx, projectID, plan.name)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
-		return created.ID, created.Name, nil
+		return created.ID, created.Name, created.ID, nil
 	}
-	return "", MainBoardName, nil
+	return "", MainBoardName, "", nil
+}
+
+// rollbackBoardLocked deletes a Board that commitBoardLocked just created when the accompanying Start fails or is
+// refused before completing. Caller must hold u.boardMutex.
+func (u *AgentUseCase) rollbackBoardLocked(ctx context.Context, boardID string) {
+	if boardID == "" {
+		return
+	}
+	if err := u.boards.Delete(context.WithoutCancel(ctx), boardID); err != nil {
+		slog.Error("remove board after failed start", "board", boardID, "error", err)
+	}
 }
 
 // findOpenBoardLocked looks up a Board by id and returns ErrBoardClosed when it is closed or missing. Caller must hold
