@@ -12,16 +12,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Linux only: macOS (the primary platform) is checked on the Developer's machine before shipping (.sdd/PLAYBOOK.md
+# step 7). The checks run as parallel jobs so the slowest one, not their sum, sets the wall time.
 jobs:
-  check:
-    name: check (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS is the primary platform; Linux is supported on a best-effort basis but must stay green.
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  static:
+    name: build, vet, lint, govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -42,6 +39,31 @@ jobs:
         with:
           version: v2.15.0
 
+      - name: Vulnerability check
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  test:
+    name: ${{ matrix.suite.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Timed tests hold their real budget only without the race detector, so the unit suite runs both ways.
+        suite:
+          - name: unit tests
+            run: go test ./...
+          - name: unit tests (race detector)
+            run: go test -race ./...
+          - name: acceptance tests
+            run: go test -tags acceptance -timeout 20m ./test/acceptance/...
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
       # Unit and acceptance tests commit into throwaway repositories, so git needs an identity on the runner.
       - name: Git identity for test repositories
         run: |
@@ -49,15 +71,5 @@ jobs:
           git config --global user.email "cajex-ci@users.noreply.github.com"
           git config --global init.defaultBranch main
 
-      # Timed tests hold their real budget only without the race detector, so the suite runs both ways.
-      - name: Unit tests
-        run: go test ./...
-
-      - name: Unit tests (race detector)
-        run: go test -race ./...
-
-      - name: Acceptance tests
-        run: go test -tags acceptance -timeout 20m ./test/acceptance/...
-
-      - name: Vulnerability check
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Run
+        run: ${{ matrix.suite.run }}

@@ -12,8 +12,9 @@ go test -tags acceptance ./test/acceptance/...   # acceptance tests: real daemon
 govulncheck ./...
 ```
 
-CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs all of the above on macOS and Linux for every pull
-request and every push to `main`.
+CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs all of the above on Linux, as parallel jobs, for every
+pull request and every push to `main`. macOS, the primary platform, is not in CI: run the unit and acceptance suites on
+a Mac before shipping (`.sdd/PLAYBOOK.md` step 7).
 
 Protobuf code in `gen/` is generated with [buf](https://buf.build) from `proto/` (`go generate ./...`).
 

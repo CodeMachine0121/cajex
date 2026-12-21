@@ -77,7 +77,7 @@ Any change under these paths makes the pull request `High` risk in `/pr-prep`.
 
 ## Security scanners
 
-- **`govulncheck`** runs in CI (`.github/workflows/ci.yml`) on every pull request and on `main`, macOS and Linux. A reachable vulnerability
+- **`govulncheck`** runs in CI (`.github/workflows/ci.yml`) on every pull request and on `main` (Linux). A reachable vulnerability
   fails the build; a finding is fixed by upgrading the module, never silenced.
 - **`gosec`** runs locally during `/review` when installed (`gosec ./...`); its findings are judged like any other
   finding, with `file:line` and a failing scenario. `golangci-lint` (`.golangci.yml`) runs in CI as well; a CI failure

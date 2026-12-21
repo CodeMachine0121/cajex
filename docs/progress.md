@@ -5,7 +5,7 @@ technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
 **Status (2026-12-14):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
 **v1.3.0 released (2026-12-14).**
-Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on macOS and Linux.
+Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on Linux; macOS is checked locally before shipping.
 
 ## Releases
 

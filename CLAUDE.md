@@ -125,4 +125,4 @@ go test -tags acceptance ./test/acceptance/...   # acceptance tests (ac-agent)
 ```
 
 Acceptance tests start a real daemon against an in-memory SQLite (`file::memory:`) and a throwaway git repo in `t.TempDir()`;
-everything is torn down in `t.Cleanup`. CI (`.github/workflows/ci.yml`) runs all of these, plus `-race` and govulncheck, on macOS and Linux. Details: [testing/go-package-by-feature.md](.claude/rules/testing/go-package-by-feature.md).
+everything is torn down in `t.Cleanup`. CI (`.github/workflows/ci.yml`) runs all of these, plus `-race` and govulncheck, on Linux as parallel jobs; macOS is checked locally before shipping (PLAYBOOK step 7). Details: [testing/go-package-by-feature.md](.claude/rules/testing/go-package-by-feature.md).

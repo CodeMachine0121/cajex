@@ -113,7 +113,7 @@ the foreground, and do not end your turn without either a running loop or `cajex
 7. **Ship** (both tiers):
    ```bash
    git fetch origin && git rebase origin/main          # resolve conflicts yourself, keep both sides' intent
-   go build ./... && go test ./... && go test -tags acceptance ./test/acceptance/...
+   go build ./... && go test ./... && go test -tags acceptance ./test/acceptance/...   # on macOS: CI runs Linux only
    git push -u origin HEAD --force-with-lease
    gh pr create --base main --head <branch> --title "<conventional title>" --body-file <PR.md or body file>
    gh pr checks <number> --watch                      # when CI runs on the PR: wait until it is green

@@ -107,7 +107,7 @@
   temp git repo.
 - **Code Review Rules:** `.sdd/REVIEW.md`. Tier 2 passes `/contract`, `/review` (different model than the author) and
   the acceptance suite on the same HEAD; max 3 fix rounds, then `BLOCKED`.
-- **CI:** `.github/workflows/ci.yml` on every pull request and on `main`, on macOS and Linux: build, vet, `golangci-lint`
+- **CI:** `.github/workflows/ci.yml` on every pull request and on `main`, on Linux (macOS checked locally before shipping): build, vet, `golangci-lint`
   (`.golangci.yml`), unit tests with the race detector, the acceptance suite and `govulncheck`. A merge waits for it.
 - **Commits:** English Conventional Commits with a body (what and why); author and committer `CodeMachine0121`.
 
