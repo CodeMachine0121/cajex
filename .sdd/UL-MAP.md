@@ -3,7 +3,7 @@
 **Project:** Cajex
 **Bounded Context:** Local multi-project agent orchestration (control plane Daemon + clients)
 **Maintainer:** the Cajex agents (the owner delegated all wording and terminology decisions to them on 2026-12-10)
-**Last Updated:** 2026-12-14
+**Last Updated:** 2026-12-22
 
 **Status values** (from the ubiquitous-language-mapping skill): `Archeology` = found in code, meaning not yet verified;
 `Confirmed` = verified; `To Be Deleted` = retired, kept as history. Because the owner delegated the vocabulary to the
@@ -193,12 +193,15 @@ next agent that verifies it.
 
 | Domain Term | Technical Name | User-Facing Label | Definition & Business Rules | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| Terminals Page | `TerminalsPage` | 2 Terminals | Page of the Developer's own Terminals of the Current Project, one tab each. | Confirmed |
+| Terminals Page | `TerminalsPage` | 2 Terminals | Page of the Developer's own Terminals of the Current Project, one tab each (a tab may hold a Terminal Split). Opens in navigation; `[ ]` switch tabs as on the Agents Page. | Confirmed |
 | Terminal | `shell.ShellDomain` / `ShellDto` (Daemon), tab (window) | terminal / tab | A shell the Developer opened for an open Project, in its Project Folder, a Project Repository's folder, or one of its worktrees. Owned by the Daemon: survives the window; ends when its tab is closed, when it exits, when its Project closes or the Daemon stops. Never an agent, never guarded, always a Developer's Call. | Confirmed |
 | Remembered Terminal | `shell.Shell` record (`IShellRepository`) | — | A Terminal kept in the record store while it is open. Forgotten when its tab is closed, its shell exits by itself, its Project is closed or forgotten, or its place is gone; a Daemon stop or crash keeps it. The next open of its Project after a restart reopens it (Terminal Restore): same identity, name and place, fresh shell, oldest first. | Archeology |
 | Shell | `SHELL` | shell | The program a Terminal runs: the Daemon's `SHELL`, else `/bin/sh`. | Confirmed |
 | Terminal Place | `ShellPlaceVo` (`worktree_id` or `repository_place`, neither = project folder) | project folder / `<repository place>` / `<owner>` | Where a Terminal starts: the Project Folder, a Project Repository's folder (named after its Repository Place; the one at `.` is the Project Folder), or one worktree of the same Project. The place chooser lists the Project Folder, then each repository's folder with its worktrees under it. | Confirmed |
 | Terminal Name | `ShellNamingDomain` | `main`, `auth-worker`, `main (2)` | `main` for the project folder, the Worktree Owner otherwise; the lowest free number from 2 among the Project's Terminals in the same place. | Confirmed |
+| Developer's Terminal Name | rename of a Terminal (`n` on the Terminals Page) | Rename terminal | A Terminal Name the Developer gave: trimmed, never blank, may repeat another name, kept across Terminal Restore. A renamed Terminal holds no number, so the next new Terminal in its place may take it. | Archeology |
+| Terminal Split | split layout of a tab (`v` side by side, `s` stacked) | — | One tab showing several Terminals, each in a half of the area it was split from; kept by the Daemon with the Remembered Terminals so it survives the window and a Daemon restart. A Terminal of a split that ends by itself gives its half back; ctrl+w closes the whole tab. | Archeology |
+| Focused Terminal | focus inside a tab | amber name line | The Terminal of a tab that `enter`, `n`, `v`, `s` act on and that the tab is named after; moved with `hjkl` / arrows or a click. | Archeology |
 | Exited Terminal | `ShellStatus` `exited` | `<name> · exited` | A Terminal whose shell ended by itself; keeps its tab and last screen until closed. | Confirmed |
 
 ### Remote access
@@ -263,8 +266,10 @@ next agent that verifies it.
 | Mark / unmark viewed | `MarkViewed` / `UnmarkViewed` / `cajex worktree viewed` / `v` | Developer | Viewed Mark stored / deleted | Withdrawn automatically when content changes |
 | Review a worktree | `ReviewPage` | Developer presses `d` on a tile or picks a worktree | Its Changes shown, nothing altered | Current Project's worktrees only |
 | Open a terminal | `ShellService.OpenShell` | ctrl+t on the Terminals Page | New Terminal in the chosen place, new current tab, Typing | Open Projects only |
-| Close a terminal | `ShellService.CloseShell` | ctrl+w | Shell hung up (forced after 2 s), tab removed | Also when the Project closes or the Daemon stops. Whenever a Terminal's shell ends (closed or by itself), whatever its session still holds is hung up at that moment, as when a terminal goes away; a nohup job keeps running |
-| Type into a terminal | `SendShellInput` via `TerminalsPage` | enter, or arriving on the page | Keys reach the shell until a Leave Key | Running Terminals only |
+| Close a terminal | `ShellService.CloseShell` | ctrl+w or a click on a tab's × (every Terminal of the tab) | Shell hung up (forced after 2 s), tab removed | Also when the Project closes or the Daemon stops. Whenever a Terminal's shell ends (closed or by itself), whatever its session still holds is hung up at that moment, as when a terminal goes away; a nohup job keeps running |
+| Type into a terminal | `SendShellInput` via `TerminalsPage` | enter, or opening / splitting a Terminal (arriving on the page navigates) | Keys reach the shell until a Leave Key | Running Terminals only |
+| Split a terminal | Terminals Page `v` / `s` | Developer in navigation | New Terminal in the Focused Terminal's place, in its right / bottom half, focused and Typing | Refused under 20 × 5 per Terminal |
+| Rename a terminal | Terminals Page `n` | Developer in navigation | Developer's Terminal Name stored, its number freed | Not blank; running Terminals only |
 | Select and copy text | `TextSelectionDomain` | Developer drags with the mouse | Text copied on release (OSC 52) | One pane per drag |
 | Show messages | `MessageService.ListMessages` / `cajex messages` / `v` | Developer | Read-only Messages View | Never marks read |
 | Toggle remote access | `RemoteService.EnableRemote` / `DisableRemote` / `cajex remote enable\|disable` / TUI `R` | Local Developer only | Starts or stops the embedded Tailscale Remote Listener at runtime without affecting local UDS or running Agents/Terminals | Refused over remote and for UDS agents; reuses `<home>/tailscale` |
