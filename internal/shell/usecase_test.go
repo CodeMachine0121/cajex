@@ -79,6 +79,7 @@ func (s *scriptedShell) released() <-chan struct{} {
 type shellFixture struct {
 	processProxy   *MockShellProcessProxy
 	repository     *MockShellRepository
+	tabRepository  *MockShellTabRepository
 	projectReader  *MockProjectReader
 	worktreeLister *MockWorktreeLister
 	useCase        *ShellUseCase
@@ -90,6 +91,11 @@ func newShellFixture() shellFixture {
 	repository.On("Save", mock.Anything, mock.Anything).Return(nil).Maybe()
 	repository.On("Delete", mock.Anything, mock.Anything).Return(nil).Maybe()
 	repository.On("DeleteByProject", mock.Anything, mock.Anything).Return(nil).Maybe()
+	tabRepository := new(MockShellTabRepository)
+	tabRepository.On("Save", mock.Anything, mock.Anything).Return(nil).Maybe()
+	tabRepository.On("Delete", mock.Anything, mock.Anything).Return(nil).Maybe()
+	tabRepository.On("DeleteByProject", mock.Anything, mock.Anything).Return(nil).Maybe()
+	tabRepository.On("ListByProject", mock.Anything, mock.Anything).Return([]ShellTab(nil), nil).Maybe()
 	projectReader := new(MockProjectReader)
 	worktreeLister := new(MockWorktreeLister)
 	projectReader.On("Get", mock.Anything, "alpha").Return(project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha", IsOpen: true}, nil).Maybe()
@@ -102,9 +108,9 @@ func newShellFixture() shellFixture {
 	worktreeLister.On("ListByProject", mock.Anything, "alpha").Return([]worktree.WorktreeDto{
 		{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/wt/auth"},
 	}, nil).Maybe()
-	useCase := NewShellUseCase(processProxy, repository, projectReader, worktreeLister, "/bin/zsh", 1024, 50*time.Millisecond, time.Now)
+	useCase := NewShellUseCase(processProxy, repository, tabRepository, projectReader, worktreeLister, "/bin/zsh", 1024, 50*time.Millisecond, time.Now)
 	useCase.exitForgetDelay = 10 * time.Millisecond
-	return shellFixture{processProxy, repository, projectReader, worktreeLister, useCase}
+	return shellFixture{processProxy, repository, tabRepository, projectReader, worktreeLister, useCase}
 }
 
 func (f shellFixture) startsShell(directory string, process agent.IRunningProcess) {

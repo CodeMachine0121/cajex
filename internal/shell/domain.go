@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
@@ -26,6 +27,12 @@ var (
 	ErrPlaceAmbiguous = domainerror.New(domainerror.InvalidArgument, "choose a worktree or a repository folder, not both")
 	// ErrDaemonStopping means the Daemon is stopping and opens no new shell.
 	ErrDaemonStopping = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
+	// ErrTerminalNameBlank means a Developer's Terminal Name was empty once trimmed.
+	ErrTerminalNameBlank = domainerror.New(domainerror.InvalidArgument, "a terminal name may not be blank")
+	// ErrSplitAmbiguous means a split was asked for together with a worktree or a repository folder.
+	ErrSplitAmbiguous = domainerror.New(domainerror.InvalidArgument, "a split opens in the place of the terminal it splits; choose no other place")
+	// ErrSplitDirectionUnknown means a split named no direction the Daemon knows.
+	ErrSplitDirectionUnknown = domainerror.New(domainerror.InvalidArgument, "split side by side or stacked")
 )
 
 const (
@@ -89,8 +96,11 @@ func (n ShellNamingDomain) Choose(place string, existing []ShellDto) (int, strin
 }
 
 // Keep gives a remembered shell its own number back when no other shell of its place holds it, and the next free
-// number otherwise.
-func (n ShellNamingDomain) Keep(place string, number int, existing []ShellDto) (int, string) {
+// number otherwise. A Developer's Terminal Name (number 0) holds no number and is kept as it was.
+func (n ShellNamingDomain) Keep(place string, number int, name string, existing []ShellDto) (int, string) {
+	if number == 0 {
+		return 0, name
+	}
 	for _, other := range existing {
 		if other.PlaceName == place && other.Number == number {
 			return n.Choose(place, existing)
@@ -136,6 +146,23 @@ func (d *ShellDomain) ID() string { return d.id }
 
 // ProjectID is the Project the shell belongs to.
 func (d *ShellDomain) ProjectID() string { return d.projectID }
+
+// Place is where the shell runs.
+func (d *ShellDomain) Place() ShellPlaceVo { return d.place }
+
+// Rename gives a running shell the Developer's Terminal Name, trimmed; the name holds no number, so the next new shell
+// of its place may take the number back.
+func (d *ShellDomain) Rename(name string) error {
+	if d.IsExited() {
+		return ErrShellNotRunning
+	}
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return ErrTerminalNameBlank
+	}
+	d.name, d.number = trimmed, 0
+	return nil
+}
 
 // IsExited says whether the shell program has ended.
 func (d *ShellDomain) IsExited() bool { return d.status == ShellStatusExited }

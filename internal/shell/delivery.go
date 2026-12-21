@@ -23,6 +23,7 @@ const (
 type Deps struct {
 	ProcessProxy    IShellProcessProxy
 	ShellRepository IShellRepository
+	TabRepository   IShellTabRepository
 	ProjectReader   IProjectReader
 	WorktreeLister  IWorktreeLister
 	// Program is the shell every terminal runs.
@@ -43,8 +44,8 @@ func NewHandler(useCase *ShellUseCase) *Handler {
 func (d ShellDto) ToProto() *shellv1.Shell {
 	message := &shellv1.Shell{
 		ShellId: d.ShellID, ProjectId: d.ProjectID, Name: d.Name, WorktreeId: d.WorktreeID, RepositoryPlace: d.RepositoryPlace,
-		WorkingDirectory: d.WorkingDirectory,
-		Status:           shellv1.ShellStatus_SHELL_STATUS_RUNNING, CreatedAtUnixMilli: d.CreatedAt.UnixMilli(),
+		WorkingDirectory: d.WorkingDirectory, TabId: d.TabID,
+		Status: shellv1.ShellStatus_SHELL_STATUS_RUNNING, CreatedAtUnixMilli: d.CreatedAt.UnixMilli(),
 	}
 	if d.Status == ShellStatusExited {
 		message.Status = shellv1.ShellStatus_SHELL_STATUS_EXITED
@@ -60,6 +61,13 @@ func (d ShellDto) ToProto() *shellv1.Shell {
 func (h *Handler) OpenShell(ctx context.Context, request *connect.Request[shellv1.OpenShellRequest]) (*connect.Response[shellv1.OpenShellResponse], error) {
 	message := request.Msg
 	dto := OpenShellDto{ProjectID: message.GetProjectId(), WorktreeID: message.GetWorktreeId(), RepositoryPlace: message.GetRepositoryPlace()}
+	if splitOf := message.GetSplitOf(); splitOf != nil {
+		direction, known := splitDirections[splitOf.GetDirection()]
+		if !known {
+			return nil, ErrSplitDirectionUnknown
+		}
+		dto.SplitOf = &ShellSplitDto{ShellID: splitOf.GetShellId(), Direction: direction}
+	}
 	if message.GetSize() != nil {
 		size, err := agent.NewTerminalSizeVo(message.GetSize().GetColumns(), message.GetSize().GetRows())
 		if err != nil {
@@ -81,7 +89,44 @@ func (h *Handler) ListShells(_ context.Context, request *connect.Request[shellv1
 	for _, dto := range dtos {
 		shells = append(shells, dto.ToProto())
 	}
-	return connect.NewResponse(&shellv1.ListShellsResponse{Shells: shells}), nil
+	tabDtos := h.useCase.Tabs(request.Msg.GetProjectId())
+	tabs := make([]*shellv1.ShellTab, 0, len(tabDtos))
+	for _, tab := range tabDtos {
+		tabs = append(tabs, tab.ToProto())
+	}
+	return connect.NewResponse(&shellv1.ListShellsResponse{Shells: shells, Tabs: tabs}), nil
+}
+
+// RenameShell gives a shell the Developer's Terminal Name.
+func (h *Handler) RenameShell(ctx context.Context, request *connect.Request[shellv1.RenameShellRequest]) (*connect.Response[shellv1.RenameShellResponse], error) {
+	renamed, err := h.useCase.Rename(ctx, RenameShellDto{ShellID: request.Msg.GetShellId(), Name: request.Msg.GetName()})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&shellv1.RenameShellResponse{Shell: renamed.ToProto()}), nil
+}
+
+// splitDirections maps the wire directions to the Daemon's; an unspecified direction is no direction.
+var splitDirections = map[shellv1.SplitDirection]SplitDirection{
+	shellv1.SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE: SplitSideBySide,
+	shellv1.SplitDirection_SPLIT_DIRECTION_STACKED:      SplitStacked,
+}
+
+// ToProto turns the client-facing tab into the wire message.
+func (d ShellTabDto) ToProto() *shellv1.ShellTab {
+	return &shellv1.ShellTab{TabId: d.TabID, Layout: d.Layout.ToProto()}
+}
+
+// ToProto turns a tab's tree into the wire message.
+func (l ShellLayoutVo) ToProto() *shellv1.ShellLayout {
+	if l.IsLeaf() {
+		return &shellv1.ShellLayout{ShellId: l.ShellID}
+	}
+	direction := shellv1.SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE
+	if l.Direction == SplitStacked {
+		direction = shellv1.SplitDirection_SPLIT_DIRECTION_STACKED
+	}
+	return &shellv1.ShellLayout{Direction: direction, Ratio: l.Ratio, First: l.First.ToProto(), Second: l.Second.ToProto()}
 }
 
 // CloseShell ends a shell and removes it.
@@ -145,7 +190,7 @@ func (h *Handler) StreamShellOutput(ctx context.Context, request *connect.Reques
 // Register mounts the shell service and returns the use case it builds (its StopAll is the Daemon's stop hook and
 // the use case is the project close listener).
 func Register(mux *http.ServeMux, deps Deps) *ShellUseCase {
-	useCase := NewShellUseCase(deps.ProcessProxy, deps.ShellRepository, deps.ProjectReader, deps.WorktreeLister, deps.Program,
+	useCase := NewShellUseCase(deps.ProcessProxy, deps.ShellRepository, deps.TabRepository, deps.ProjectReader, deps.WorktreeLister, deps.Program,
 		agent.ScrollbackCapacity, CloseGracePeriod, time.Now)
 	path, handler := shellv1connect.NewShellServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))

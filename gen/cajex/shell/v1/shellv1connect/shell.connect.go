@@ -48,6 +48,9 @@ const (
 	// ShellServiceStreamShellOutputProcedure is the fully-qualified name of the ShellService's
 	// StreamShellOutput RPC.
 	ShellServiceStreamShellOutputProcedure = "/cajex.shell.v1.ShellService/StreamShellOutput"
+	// ShellServiceRenameShellProcedure is the fully-qualified name of the ShellService's RenameShell
+	// RPC.
+	ShellServiceRenameShellProcedure = "/cajex.shell.v1.ShellService/RenameShell"
 )
 
 // ShellServiceClient is a client for the cajex.shell.v1.ShellService service.
@@ -58,6 +61,7 @@ type ShellServiceClient interface {
 	SendShellInput(context.Context, *connect.Request[v1.SendShellInputRequest]) (*connect.Response[v1.SendShellInputResponse], error)
 	ResizeShell(context.Context, *connect.Request[v1.ResizeShellRequest]) (*connect.Response[v1.ResizeShellResponse], error)
 	StreamShellOutput(context.Context, *connect.Request[v1.StreamShellOutputRequest]) (*connect.ServerStreamForClient[v1.StreamShellOutputResponse], error)
+	RenameShell(context.Context, *connect.Request[v1.RenameShellRequest]) (*connect.Response[v1.RenameShellResponse], error)
 }
 
 // NewShellServiceClient constructs a client for the cajex.shell.v1.ShellService service. By
@@ -107,6 +111,12 @@ func NewShellServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(shellServiceMethods.ByName("StreamShellOutput")),
 			connect.WithClientOptions(opts...),
 		),
+		renameShell: connect.NewClient[v1.RenameShellRequest, v1.RenameShellResponse](
+			httpClient,
+			baseURL+ShellServiceRenameShellProcedure,
+			connect.WithSchema(shellServiceMethods.ByName("RenameShell")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -118,6 +128,7 @@ type shellServiceClient struct {
 	sendShellInput    *connect.Client[v1.SendShellInputRequest, v1.SendShellInputResponse]
 	resizeShell       *connect.Client[v1.ResizeShellRequest, v1.ResizeShellResponse]
 	streamShellOutput *connect.Client[v1.StreamShellOutputRequest, v1.StreamShellOutputResponse]
+	renameShell       *connect.Client[v1.RenameShellRequest, v1.RenameShellResponse]
 }
 
 // OpenShell calls cajex.shell.v1.ShellService.OpenShell.
@@ -150,6 +161,11 @@ func (c *shellServiceClient) StreamShellOutput(ctx context.Context, req *connect
 	return c.streamShellOutput.CallServerStream(ctx, req)
 }
 
+// RenameShell calls cajex.shell.v1.ShellService.RenameShell.
+func (c *shellServiceClient) RenameShell(ctx context.Context, req *connect.Request[v1.RenameShellRequest]) (*connect.Response[v1.RenameShellResponse], error) {
+	return c.renameShell.CallUnary(ctx, req)
+}
+
 // ShellServiceHandler is an implementation of the cajex.shell.v1.ShellService service.
 type ShellServiceHandler interface {
 	OpenShell(context.Context, *connect.Request[v1.OpenShellRequest]) (*connect.Response[v1.OpenShellResponse], error)
@@ -158,6 +174,7 @@ type ShellServiceHandler interface {
 	SendShellInput(context.Context, *connect.Request[v1.SendShellInputRequest]) (*connect.Response[v1.SendShellInputResponse], error)
 	ResizeShell(context.Context, *connect.Request[v1.ResizeShellRequest]) (*connect.Response[v1.ResizeShellResponse], error)
 	StreamShellOutput(context.Context, *connect.Request[v1.StreamShellOutputRequest], *connect.ServerStream[v1.StreamShellOutputResponse]) error
+	RenameShell(context.Context, *connect.Request[v1.RenameShellRequest]) (*connect.Response[v1.RenameShellResponse], error)
 }
 
 // NewShellServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -203,6 +220,12 @@ func NewShellServiceHandler(svc ShellServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(shellServiceMethods.ByName("StreamShellOutput")),
 		connect.WithHandlerOptions(opts...),
 	)
+	shellServiceRenameShellHandler := connect.NewUnaryHandler(
+		ShellServiceRenameShellProcedure,
+		svc.RenameShell,
+		connect.WithSchema(shellServiceMethods.ByName("RenameShell")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/cajex.shell.v1.ShellService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ShellServiceOpenShellProcedure:
@@ -217,6 +240,8 @@ func NewShellServiceHandler(svc ShellServiceHandler, opts ...connect.HandlerOpti
 			shellServiceResizeShellHandler.ServeHTTP(w, r)
 		case ShellServiceStreamShellOutputProcedure:
 			shellServiceStreamShellOutputHandler.ServeHTTP(w, r)
+		case ShellServiceRenameShellProcedure:
+			shellServiceRenameShellHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -248,4 +273,8 @@ func (UnimplementedShellServiceHandler) ResizeShell(context.Context, *connect.Re
 
 func (UnimplementedShellServiceHandler) StreamShellOutput(context.Context, *connect.Request[v1.StreamShellOutputRequest], *connect.ServerStream[v1.StreamShellOutputResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("cajex.shell.v1.ShellService.StreamShellOutput is not implemented"))
+}
+
+func (UnimplementedShellServiceHandler) RenameShell(context.Context, *connect.Request[v1.RenameShellRequest]) (*connect.Response[v1.RenameShellResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.shell.v1.ShellService.RenameShell is not implemented"))
 }

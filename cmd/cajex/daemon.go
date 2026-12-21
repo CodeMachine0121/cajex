@@ -301,8 +301,12 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
+	shellTabRepository, err := sqlite.NewShellTabRepository(store)
+	if err != nil {
+		return servedFeatures{}, err
+	}
 	shellUseCase := shell.Register(mux, shell.Deps{
-		ProcessProxy: pty.NewProcessProxy(), ShellRepository: shellRepository, ProjectReader: projectUseCase,
+		ProcessProxy: pty.NewProcessProxy(), ShellRepository: shellRepository, TabRepository: shellTabRepository, ProjectReader: projectUseCase,
 		WorktreeLister: worktreeUseCase, Program: settings.ShellProgram,
 	})
 	projectUseCase.AddCloseListener(shellUseCase)

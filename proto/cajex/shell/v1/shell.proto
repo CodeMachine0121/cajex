@@ -9,6 +9,7 @@ service ShellService {
   rpc SendShellInput(SendShellInputRequest) returns (SendShellInputResponse);
   rpc ResizeShell(ResizeShellRequest) returns (ResizeShellResponse);
   rpc StreamShellOutput(StreamShellOutputRequest) returns (stream StreamShellOutputResponse);
+  rpc RenameShell(RenameShellRequest) returns (RenameShellResponse);
 }
 
 message ShellSize {
@@ -36,6 +37,39 @@ message Shell {
   int64 created_at_unix_milli = 8;
   // The Repository Place when the shell runs in a Project Repository's own folder; empty otherwise.
   string repository_place = 9;
+  // The tab that shows the shell; empty when it is in none.
+  string tab_id = 10;
+}
+
+// SplitDirection is which way a Terminal is split: side by side (left and right) or stacked (top and bottom).
+enum SplitDirection {
+  SPLIT_DIRECTION_UNSPECIFIED = 0;
+  SPLIT_DIRECTION_SIDE_BY_SIDE = 1;
+  SPLIT_DIRECTION_STACKED = 2;
+}
+
+// ShellSplit asks for a new shell in the half of an existing one: the new shell takes the right or bottom half.
+message ShellSplit {
+  string shell_id = 1;
+  SplitDirection direction = 2;
+}
+
+// ShellLayout is a tab's tree: a leaf names one shell; a node splits its area between first (left or top) and second
+// (right or bottom).
+message ShellLayout {
+  // Set on a leaf only.
+  string shell_id = 1;
+  SplitDirection direction = 2;
+  ShellLayout first = 3;
+  ShellLayout second = 4;
+  // The share of the area the first half takes (0.5).
+  double ratio = 5;
+}
+
+// ShellTab is one tab of a project's Terminals and how it is split.
+message ShellTab {
+  string tab_id = 1;
+  ShellLayout layout = 2;
 }
 
 message OpenShellRequest {
@@ -46,6 +80,9 @@ message OpenShellRequest {
   ShellSize size = 3;
   // A Project Repository's folder, by its Repository Place; not together with worktree_id.
   string repository_place = 4;
+  // Opens the shell in the place of this one, in the half of its area it splits off; not together with worktree_id or
+  // repository_place.
+  ShellSplit split_of = 5;
 }
 
 message OpenShellResponse {
@@ -60,6 +97,8 @@ message ListShellsRequest {
 message ListShellsResponse {
   // Oldest first.
   repeated Shell shells = 1;
+  // The project's tabs, in order.
+  repeated ShellTab tabs = 2;
 }
 
 message CloseShellRequest {
@@ -88,4 +127,14 @@ message StreamShellOutputRequest {
 
 message StreamShellOutputResponse {
   bytes data = 1;
+}
+
+message RenameShellRequest {
+  string shell_id = 1;
+  // The Developer's Terminal Name: trimmed, never blank.
+  string name = 2;
+}
+
+message RenameShellResponse {
+  Shell shell = 1;
 }

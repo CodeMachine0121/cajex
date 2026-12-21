@@ -70,6 +70,56 @@ func (ShellStatus) EnumDescriptor() ([]byte, []int) {
 	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{0}
 }
 
+// SplitDirection is which way a Terminal is split: side by side (left and right) or stacked (top and bottom).
+type SplitDirection int32
+
+const (
+	SplitDirection_SPLIT_DIRECTION_UNSPECIFIED  SplitDirection = 0
+	SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE SplitDirection = 1
+	SplitDirection_SPLIT_DIRECTION_STACKED      SplitDirection = 2
+)
+
+// Enum value maps for SplitDirection.
+var (
+	SplitDirection_name = map[int32]string{
+		0: "SPLIT_DIRECTION_UNSPECIFIED",
+		1: "SPLIT_DIRECTION_SIDE_BY_SIDE",
+		2: "SPLIT_DIRECTION_STACKED",
+	}
+	SplitDirection_value = map[string]int32{
+		"SPLIT_DIRECTION_UNSPECIFIED":  0,
+		"SPLIT_DIRECTION_SIDE_BY_SIDE": 1,
+		"SPLIT_DIRECTION_STACKED":      2,
+	}
+)
+
+func (x SplitDirection) Enum() *SplitDirection {
+	p := new(SplitDirection)
+	*p = x
+	return p
+}
+
+func (x SplitDirection) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SplitDirection) Descriptor() protoreflect.EnumDescriptor {
+	return file_cajex_shell_v1_shell_proto_enumTypes[1].Descriptor()
+}
+
+func (SplitDirection) Type() protoreflect.EnumType {
+	return &file_cajex_shell_v1_shell_proto_enumTypes[1]
+}
+
+func (x SplitDirection) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SplitDirection.Descriptor instead.
+func (SplitDirection) EnumDescriptor() ([]byte, []int) {
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{1}
+}
+
 type ShellSize struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Columns       uint32                 `protobuf:"varint,1,opt,name=columns,proto3" json:"columns,omitempty"`
@@ -137,8 +187,10 @@ type Shell struct {
 	CreatedAtUnixMilli int64  `protobuf:"varint,8,opt,name=created_at_unix_milli,json=createdAtUnixMilli,proto3" json:"created_at_unix_milli,omitempty"`
 	// The Repository Place when the shell runs in a Project Repository's own folder; empty otherwise.
 	RepositoryPlace string `protobuf:"bytes,9,opt,name=repository_place,json=repositoryPlace,proto3" json:"repository_place,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The tab that shows the shell; empty when it is in none.
+	TabId         string `protobuf:"bytes,10,opt,name=tab_id,json=tabId,proto3" json:"tab_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Shell) Reset() {
@@ -234,6 +286,199 @@ func (x *Shell) GetRepositoryPlace() string {
 	return ""
 }
 
+func (x *Shell) GetTabId() string {
+	if x != nil {
+		return x.TabId
+	}
+	return ""
+}
+
+// ShellSplit asks for a new shell in the half of an existing one: the new shell takes the right or bottom half.
+type ShellSplit struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ShellId       string                 `protobuf:"bytes,1,opt,name=shell_id,json=shellId,proto3" json:"shell_id,omitempty"`
+	Direction     SplitDirection         `protobuf:"varint,2,opt,name=direction,proto3,enum=cajex.shell.v1.SplitDirection" json:"direction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShellSplit) Reset() {
+	*x = ShellSplit{}
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShellSplit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShellSplit) ProtoMessage() {}
+
+func (x *ShellSplit) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShellSplit.ProtoReflect.Descriptor instead.
+func (*ShellSplit) Descriptor() ([]byte, []int) {
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ShellSplit) GetShellId() string {
+	if x != nil {
+		return x.ShellId
+	}
+	return ""
+}
+
+func (x *ShellSplit) GetDirection() SplitDirection {
+	if x != nil {
+		return x.Direction
+	}
+	return SplitDirection_SPLIT_DIRECTION_UNSPECIFIED
+}
+
+// ShellLayout is a tab's tree: a leaf names one shell; a node splits its area between first (left or top) and second
+// (right or bottom).
+type ShellLayout struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Set on a leaf only.
+	ShellId   string         `protobuf:"bytes,1,opt,name=shell_id,json=shellId,proto3" json:"shell_id,omitempty"`
+	Direction SplitDirection `protobuf:"varint,2,opt,name=direction,proto3,enum=cajex.shell.v1.SplitDirection" json:"direction,omitempty"`
+	First     *ShellLayout   `protobuf:"bytes,3,opt,name=first,proto3" json:"first,omitempty"`
+	Second    *ShellLayout   `protobuf:"bytes,4,opt,name=second,proto3" json:"second,omitempty"`
+	// The share of the area the first half takes (0.5).
+	Ratio         float64 `protobuf:"fixed64,5,opt,name=ratio,proto3" json:"ratio,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShellLayout) Reset() {
+	*x = ShellLayout{}
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShellLayout) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShellLayout) ProtoMessage() {}
+
+func (x *ShellLayout) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShellLayout.ProtoReflect.Descriptor instead.
+func (*ShellLayout) Descriptor() ([]byte, []int) {
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ShellLayout) GetShellId() string {
+	if x != nil {
+		return x.ShellId
+	}
+	return ""
+}
+
+func (x *ShellLayout) GetDirection() SplitDirection {
+	if x != nil {
+		return x.Direction
+	}
+	return SplitDirection_SPLIT_DIRECTION_UNSPECIFIED
+}
+
+func (x *ShellLayout) GetFirst() *ShellLayout {
+	if x != nil {
+		return x.First
+	}
+	return nil
+}
+
+func (x *ShellLayout) GetSecond() *ShellLayout {
+	if x != nil {
+		return x.Second
+	}
+	return nil
+}
+
+func (x *ShellLayout) GetRatio() float64 {
+	if x != nil {
+		return x.Ratio
+	}
+	return 0
+}
+
+// ShellTab is one tab of a project's Terminals and how it is split.
+type ShellTab struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TabId         string                 `protobuf:"bytes,1,opt,name=tab_id,json=tabId,proto3" json:"tab_id,omitempty"`
+	Layout        *ShellLayout           `protobuf:"bytes,2,opt,name=layout,proto3" json:"layout,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShellTab) Reset() {
+	*x = ShellTab{}
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShellTab) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShellTab) ProtoMessage() {}
+
+func (x *ShellTab) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShellTab.ProtoReflect.Descriptor instead.
+func (*ShellTab) Descriptor() ([]byte, []int) {
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ShellTab) GetTabId() string {
+	if x != nil {
+		return x.TabId
+	}
+	return ""
+}
+
+func (x *ShellTab) GetLayout() *ShellLayout {
+	if x != nil {
+		return x.Layout
+	}
+	return nil
+}
+
 type OpenShellRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
@@ -243,13 +488,16 @@ type OpenShellRequest struct {
 	Size *ShellSize `protobuf:"bytes,3,opt,name=size,proto3" json:"size,omitempty"`
 	// A Project Repository's folder, by its Repository Place; not together with worktree_id.
 	RepositoryPlace string `protobuf:"bytes,4,opt,name=repository_place,json=repositoryPlace,proto3" json:"repository_place,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Opens the shell in the place of this one, in the half of its area it splits off; not together with worktree_id or
+	// repository_place.
+	SplitOf       *ShellSplit `protobuf:"bytes,5,opt,name=split_of,json=splitOf,proto3" json:"split_of,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OpenShellRequest) Reset() {
 	*x = OpenShellRequest{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[2]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -261,7 +509,7 @@ func (x *OpenShellRequest) String() string {
 func (*OpenShellRequest) ProtoMessage() {}
 
 func (x *OpenShellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[2]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -274,7 +522,7 @@ func (x *OpenShellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenShellRequest.ProtoReflect.Descriptor instead.
 func (*OpenShellRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{2}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *OpenShellRequest) GetProjectId() string {
@@ -305,6 +553,13 @@ func (x *OpenShellRequest) GetRepositoryPlace() string {
 	return ""
 }
 
+func (x *OpenShellRequest) GetSplitOf() *ShellSplit {
+	if x != nil {
+		return x.SplitOf
+	}
+	return nil
+}
+
 type OpenShellResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Shell         *Shell                 `protobuf:"bytes,1,opt,name=shell,proto3" json:"shell,omitempty"`
@@ -314,7 +569,7 @@ type OpenShellResponse struct {
 
 func (x *OpenShellResponse) Reset() {
 	*x = OpenShellResponse{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[3]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -326,7 +581,7 @@ func (x *OpenShellResponse) String() string {
 func (*OpenShellResponse) ProtoMessage() {}
 
 func (x *OpenShellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[3]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -339,7 +594,7 @@ func (x *OpenShellResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenShellResponse.ProtoReflect.Descriptor instead.
 func (*OpenShellResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{3}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *OpenShellResponse) GetShell() *Shell {
@@ -359,7 +614,7 @@ type ListShellsRequest struct {
 
 func (x *ListShellsRequest) Reset() {
 	*x = ListShellsRequest{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[4]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -371,7 +626,7 @@ func (x *ListShellsRequest) String() string {
 func (*ListShellsRequest) ProtoMessage() {}
 
 func (x *ListShellsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[4]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -384,7 +639,7 @@ func (x *ListShellsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListShellsRequest.ProtoReflect.Descriptor instead.
 func (*ListShellsRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{4}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListShellsRequest) GetProjectId() string {
@@ -397,14 +652,16 @@ func (x *ListShellsRequest) GetProjectId() string {
 type ListShellsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Oldest first.
-	Shells        []*Shell `protobuf:"bytes,1,rep,name=shells,proto3" json:"shells,omitempty"`
+	Shells []*Shell `protobuf:"bytes,1,rep,name=shells,proto3" json:"shells,omitempty"`
+	// The project's tabs, in order.
+	Tabs          []*ShellTab `protobuf:"bytes,2,rep,name=tabs,proto3" json:"tabs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListShellsResponse) Reset() {
 	*x = ListShellsResponse{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[5]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -416,7 +673,7 @@ func (x *ListShellsResponse) String() string {
 func (*ListShellsResponse) ProtoMessage() {}
 
 func (x *ListShellsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[5]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -429,12 +686,19 @@ func (x *ListShellsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListShellsResponse.ProtoReflect.Descriptor instead.
 func (*ListShellsResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{5}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListShellsResponse) GetShells() []*Shell {
 	if x != nil {
 		return x.Shells
+	}
+	return nil
+}
+
+func (x *ListShellsResponse) GetTabs() []*ShellTab {
+	if x != nil {
+		return x.Tabs
 	}
 	return nil
 }
@@ -448,7 +712,7 @@ type CloseShellRequest struct {
 
 func (x *CloseShellRequest) Reset() {
 	*x = CloseShellRequest{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[6]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -460,7 +724,7 @@ func (x *CloseShellRequest) String() string {
 func (*CloseShellRequest) ProtoMessage() {}
 
 func (x *CloseShellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[6]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -473,7 +737,7 @@ func (x *CloseShellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseShellRequest.ProtoReflect.Descriptor instead.
 func (*CloseShellRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{6}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CloseShellRequest) GetShellId() string {
@@ -491,7 +755,7 @@ type CloseShellResponse struct {
 
 func (x *CloseShellResponse) Reset() {
 	*x = CloseShellResponse{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[7]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -503,7 +767,7 @@ func (x *CloseShellResponse) String() string {
 func (*CloseShellResponse) ProtoMessage() {}
 
 func (x *CloseShellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[7]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -516,7 +780,7 @@ func (x *CloseShellResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseShellResponse.ProtoReflect.Descriptor instead.
 func (*CloseShellResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{7}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{10}
 }
 
 type SendShellInputRequest struct {
@@ -529,7 +793,7 @@ type SendShellInputRequest struct {
 
 func (x *SendShellInputRequest) Reset() {
 	*x = SendShellInputRequest{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[8]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -541,7 +805,7 @@ func (x *SendShellInputRequest) String() string {
 func (*SendShellInputRequest) ProtoMessage() {}
 
 func (x *SendShellInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[8]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -554,7 +818,7 @@ func (x *SendShellInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendShellInputRequest.ProtoReflect.Descriptor instead.
 func (*SendShellInputRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{8}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SendShellInputRequest) GetShellId() string {
@@ -579,7 +843,7 @@ type SendShellInputResponse struct {
 
 func (x *SendShellInputResponse) Reset() {
 	*x = SendShellInputResponse{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[9]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -591,7 +855,7 @@ func (x *SendShellInputResponse) String() string {
 func (*SendShellInputResponse) ProtoMessage() {}
 
 func (x *SendShellInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[9]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -604,7 +868,7 @@ func (x *SendShellInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendShellInputResponse.ProtoReflect.Descriptor instead.
 func (*SendShellInputResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{9}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{12}
 }
 
 type ResizeShellRequest struct {
@@ -617,7 +881,7 @@ type ResizeShellRequest struct {
 
 func (x *ResizeShellRequest) Reset() {
 	*x = ResizeShellRequest{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[10]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +893,7 @@ func (x *ResizeShellRequest) String() string {
 func (*ResizeShellRequest) ProtoMessage() {}
 
 func (x *ResizeShellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[10]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +906,7 @@ func (x *ResizeShellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeShellRequest.ProtoReflect.Descriptor instead.
 func (*ResizeShellRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{10}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ResizeShellRequest) GetShellId() string {
@@ -667,7 +931,7 @@ type ResizeShellResponse struct {
 
 func (x *ResizeShellResponse) Reset() {
 	*x = ResizeShellResponse{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[11]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -679,7 +943,7 @@ func (x *ResizeShellResponse) String() string {
 func (*ResizeShellResponse) ProtoMessage() {}
 
 func (x *ResizeShellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[11]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -692,7 +956,7 @@ func (x *ResizeShellResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeShellResponse.ProtoReflect.Descriptor instead.
 func (*ResizeShellResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{11}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{14}
 }
 
 type StreamShellOutputRequest struct {
@@ -704,7 +968,7 @@ type StreamShellOutputRequest struct {
 
 func (x *StreamShellOutputRequest) Reset() {
 	*x = StreamShellOutputRequest{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[12]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -716,7 +980,7 @@ func (x *StreamShellOutputRequest) String() string {
 func (*StreamShellOutputRequest) ProtoMessage() {}
 
 func (x *StreamShellOutputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[12]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -729,7 +993,7 @@ func (x *StreamShellOutputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamShellOutputRequest.ProtoReflect.Descriptor instead.
 func (*StreamShellOutputRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{12}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *StreamShellOutputRequest) GetShellId() string {
@@ -748,7 +1012,7 @@ type StreamShellOutputResponse struct {
 
 func (x *StreamShellOutputResponse) Reset() {
 	*x = StreamShellOutputResponse{}
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[13]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -760,7 +1024,7 @@ func (x *StreamShellOutputResponse) String() string {
 func (*StreamShellOutputResponse) ProtoMessage() {}
 
 func (x *StreamShellOutputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_shell_v1_shell_proto_msgTypes[13]
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -773,12 +1037,109 @@ func (x *StreamShellOutputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamShellOutputResponse.ProtoReflect.Descriptor instead.
 func (*StreamShellOutputResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{13}
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *StreamShellOutputResponse) GetData() []byte {
 	if x != nil {
 		return x.Data
+	}
+	return nil
+}
+
+type RenameShellRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	ShellId string                 `protobuf:"bytes,1,opt,name=shell_id,json=shellId,proto3" json:"shell_id,omitempty"`
+	// The Developer's Terminal Name: trimmed, never blank.
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameShellRequest) Reset() {
+	*x = RenameShellRequest{}
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameShellRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameShellRequest) ProtoMessage() {}
+
+func (x *RenameShellRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameShellRequest.ProtoReflect.Descriptor instead.
+func (*RenameShellRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *RenameShellRequest) GetShellId() string {
+	if x != nil {
+		return x.ShellId
+	}
+	return ""
+}
+
+func (x *RenameShellRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type RenameShellResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Shell         *Shell                 `protobuf:"bytes,1,opt,name=shell,proto3" json:"shell,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameShellResponse) Reset() {
+	*x = RenameShellResponse{}
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameShellResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameShellResponse) ProtoMessage() {}
+
+func (x *RenameShellResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_shell_v1_shell_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameShellResponse.ProtoReflect.Descriptor instead.
+func (*RenameShellResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_shell_v1_shell_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *RenameShellResponse) GetShell() *Shell {
+	if x != nil {
+		return x.Shell
 	}
 	return nil
 }
@@ -790,7 +1151,7 @@ const file_cajex_shell_v1_shell_proto_rawDesc = "" +
 	"\x1acajex/shell/v1/shell.proto\x12\x0ecajex.shell.v1\"9\n" +
 	"\tShellSize\x12\x18\n" +
 	"\acolumns\x18\x01 \x01(\rR\acolumns\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xe6\x02\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xfd\x02\n" +
 	"\x05Shell\x12\x19\n" +
 	"\bshell_id\x18\x01 \x01(\tR\ashellId\x12\x1d\n" +
 	"\n" +
@@ -802,23 +1163,40 @@ const file_cajex_shell_v1_shell_proto_rawDesc = "" +
 	"\x06status\x18\x06 \x01(\x0e2\x1b.cajex.shell.v1.ShellStatusR\x06status\x12 \n" +
 	"\texit_code\x18\a \x01(\x05H\x00R\bexitCode\x88\x01\x01\x121\n" +
 	"\x15created_at_unix_milli\x18\b \x01(\x03R\x12createdAtUnixMilli\x12)\n" +
-	"\x10repository_place\x18\t \x01(\tR\x0frepositoryPlaceB\f\n" +
+	"\x10repository_place\x18\t \x01(\tR\x0frepositoryPlace\x12\x15\n" +
+	"\x06tab_id\x18\n" +
+	" \x01(\tR\x05tabIdB\f\n" +
 	"\n" +
-	"_exit_code\"\xac\x01\n" +
+	"_exit_code\"e\n" +
+	"\n" +
+	"ShellSplit\x12\x19\n" +
+	"\bshell_id\x18\x01 \x01(\tR\ashellId\x12<\n" +
+	"\tdirection\x18\x02 \x01(\x0e2\x1e.cajex.shell.v1.SplitDirectionR\tdirection\"\xe4\x01\n" +
+	"\vShellLayout\x12\x19\n" +
+	"\bshell_id\x18\x01 \x01(\tR\ashellId\x12<\n" +
+	"\tdirection\x18\x02 \x01(\x0e2\x1e.cajex.shell.v1.SplitDirectionR\tdirection\x121\n" +
+	"\x05first\x18\x03 \x01(\v2\x1b.cajex.shell.v1.ShellLayoutR\x05first\x123\n" +
+	"\x06second\x18\x04 \x01(\v2\x1b.cajex.shell.v1.ShellLayoutR\x06second\x12\x14\n" +
+	"\x05ratio\x18\x05 \x01(\x01R\x05ratio\"V\n" +
+	"\bShellTab\x12\x15\n" +
+	"\x06tab_id\x18\x01 \x01(\tR\x05tabId\x123\n" +
+	"\x06layout\x18\x02 \x01(\v2\x1b.cajex.shell.v1.ShellLayoutR\x06layout\"\xe3\x01\n" +
 	"\x10OpenShellRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
 	"\vworktree_id\x18\x02 \x01(\tR\n" +
 	"worktreeId\x12-\n" +
 	"\x04size\x18\x03 \x01(\v2\x19.cajex.shell.v1.ShellSizeR\x04size\x12)\n" +
-	"\x10repository_place\x18\x04 \x01(\tR\x0frepositoryPlace\"@\n" +
+	"\x10repository_place\x18\x04 \x01(\tR\x0frepositoryPlace\x125\n" +
+	"\bsplit_of\x18\x05 \x01(\v2\x1a.cajex.shell.v1.ShellSplitR\asplitOf\"@\n" +
 	"\x11OpenShellResponse\x12+\n" +
 	"\x05shell\x18\x01 \x01(\v2\x15.cajex.shell.v1.ShellR\x05shell\"2\n" +
 	"\x11ListShellsRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"C\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"q\n" +
 	"\x12ListShellsResponse\x12-\n" +
-	"\x06shells\x18\x01 \x03(\v2\x15.cajex.shell.v1.ShellR\x06shells\".\n" +
+	"\x06shells\x18\x01 \x03(\v2\x15.cajex.shell.v1.ShellR\x06shells\x12,\n" +
+	"\x04tabs\x18\x02 \x03(\v2\x18.cajex.shell.v1.ShellTabR\x04tabs\".\n" +
 	"\x11CloseShellRequest\x12\x19\n" +
 	"\bshell_id\x18\x01 \x01(\tR\ashellId\"\x14\n" +
 	"\x12CloseShellResponse\"F\n" +
@@ -833,11 +1211,20 @@ const file_cajex_shell_v1_shell_proto_rawDesc = "" +
 	"\x18StreamShellOutputRequest\x12\x19\n" +
 	"\bshell_id\x18\x01 \x01(\tR\ashellId\"/\n" +
 	"\x19StreamShellOutputResponse\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data*^\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"C\n" +
+	"\x12RenameShellRequest\x12\x19\n" +
+	"\bshell_id\x18\x01 \x01(\tR\ashellId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"B\n" +
+	"\x13RenameShellResponse\x12+\n" +
+	"\x05shell\x18\x01 \x01(\v2\x15.cajex.shell.v1.ShellR\x05shell*^\n" +
 	"\vShellStatus\x12\x1c\n" +
 	"\x18SHELL_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14SHELL_STATUS_RUNNING\x10\x01\x12\x17\n" +
-	"\x13SHELL_STATUS_EXITED\x10\x022\xaf\x04\n" +
+	"\x13SHELL_STATUS_EXITED\x10\x02*p\n" +
+	"\x0eSplitDirection\x12\x1f\n" +
+	"\x1bSPLIT_DIRECTION_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cSPLIT_DIRECTION_SIDE_BY_SIDE\x10\x01\x12\x1b\n" +
+	"\x17SPLIT_DIRECTION_STACKED\x10\x022\x87\x05\n" +
 	"\fShellService\x12P\n" +
 	"\tOpenShell\x12 .cajex.shell.v1.OpenShellRequest\x1a!.cajex.shell.v1.OpenShellResponse\x12S\n" +
 	"\n" +
@@ -846,7 +1233,8 @@ const file_cajex_shell_v1_shell_proto_rawDesc = "" +
 	"CloseShell\x12!.cajex.shell.v1.CloseShellRequest\x1a\".cajex.shell.v1.CloseShellResponse\x12_\n" +
 	"\x0eSendShellInput\x12%.cajex.shell.v1.SendShellInputRequest\x1a&.cajex.shell.v1.SendShellInputResponse\x12V\n" +
 	"\vResizeShell\x12\".cajex.shell.v1.ResizeShellRequest\x1a#.cajex.shell.v1.ResizeShellResponse\x12j\n" +
-	"\x11StreamShellOutput\x12(.cajex.shell.v1.StreamShellOutputRequest\x1a).cajex.shell.v1.StreamShellOutputResponse0\x01B\xb7\x01\n" +
+	"\x11StreamShellOutput\x12(.cajex.shell.v1.StreamShellOutputRequest\x1a).cajex.shell.v1.StreamShellOutputResponse0\x01\x12V\n" +
+	"\vRenameShell\x12\".cajex.shell.v1.RenameShellRequest\x1a#.cajex.shell.v1.RenameShellResponseB\xb7\x01\n" +
 	"\x12com.cajex.shell.v1B\n" +
 	"ShellProtoP\x01Z;github.com/CodeMachine0121/cajex/gen/cajex/shell/v1;shellv1\xa2\x02\x03CSX\xaa\x02\x0eCajex.Shell.V1\xca\x02\x0eCajex\\Shell\\V1\xe2\x02\x1aCajex\\Shell\\V1\\GPBMetadata\xea\x02\x10Cajex::Shell::V1b\x06proto3"
 
@@ -862,48 +1250,64 @@ func file_cajex_shell_v1_shell_proto_rawDescGZIP() []byte {
 	return file_cajex_shell_v1_shell_proto_rawDescData
 }
 
-var file_cajex_shell_v1_shell_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_cajex_shell_v1_shell_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_cajex_shell_v1_shell_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_cajex_shell_v1_shell_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_cajex_shell_v1_shell_proto_goTypes = []any{
 	(ShellStatus)(0),                  // 0: cajex.shell.v1.ShellStatus
-	(*ShellSize)(nil),                 // 1: cajex.shell.v1.ShellSize
-	(*Shell)(nil),                     // 2: cajex.shell.v1.Shell
-	(*OpenShellRequest)(nil),          // 3: cajex.shell.v1.OpenShellRequest
-	(*OpenShellResponse)(nil),         // 4: cajex.shell.v1.OpenShellResponse
-	(*ListShellsRequest)(nil),         // 5: cajex.shell.v1.ListShellsRequest
-	(*ListShellsResponse)(nil),        // 6: cajex.shell.v1.ListShellsResponse
-	(*CloseShellRequest)(nil),         // 7: cajex.shell.v1.CloseShellRequest
-	(*CloseShellResponse)(nil),        // 8: cajex.shell.v1.CloseShellResponse
-	(*SendShellInputRequest)(nil),     // 9: cajex.shell.v1.SendShellInputRequest
-	(*SendShellInputResponse)(nil),    // 10: cajex.shell.v1.SendShellInputResponse
-	(*ResizeShellRequest)(nil),        // 11: cajex.shell.v1.ResizeShellRequest
-	(*ResizeShellResponse)(nil),       // 12: cajex.shell.v1.ResizeShellResponse
-	(*StreamShellOutputRequest)(nil),  // 13: cajex.shell.v1.StreamShellOutputRequest
-	(*StreamShellOutputResponse)(nil), // 14: cajex.shell.v1.StreamShellOutputResponse
+	(SplitDirection)(0),               // 1: cajex.shell.v1.SplitDirection
+	(*ShellSize)(nil),                 // 2: cajex.shell.v1.ShellSize
+	(*Shell)(nil),                     // 3: cajex.shell.v1.Shell
+	(*ShellSplit)(nil),                // 4: cajex.shell.v1.ShellSplit
+	(*ShellLayout)(nil),               // 5: cajex.shell.v1.ShellLayout
+	(*ShellTab)(nil),                  // 6: cajex.shell.v1.ShellTab
+	(*OpenShellRequest)(nil),          // 7: cajex.shell.v1.OpenShellRequest
+	(*OpenShellResponse)(nil),         // 8: cajex.shell.v1.OpenShellResponse
+	(*ListShellsRequest)(nil),         // 9: cajex.shell.v1.ListShellsRequest
+	(*ListShellsResponse)(nil),        // 10: cajex.shell.v1.ListShellsResponse
+	(*CloseShellRequest)(nil),         // 11: cajex.shell.v1.CloseShellRequest
+	(*CloseShellResponse)(nil),        // 12: cajex.shell.v1.CloseShellResponse
+	(*SendShellInputRequest)(nil),     // 13: cajex.shell.v1.SendShellInputRequest
+	(*SendShellInputResponse)(nil),    // 14: cajex.shell.v1.SendShellInputResponse
+	(*ResizeShellRequest)(nil),        // 15: cajex.shell.v1.ResizeShellRequest
+	(*ResizeShellResponse)(nil),       // 16: cajex.shell.v1.ResizeShellResponse
+	(*StreamShellOutputRequest)(nil),  // 17: cajex.shell.v1.StreamShellOutputRequest
+	(*StreamShellOutputResponse)(nil), // 18: cajex.shell.v1.StreamShellOutputResponse
+	(*RenameShellRequest)(nil),        // 19: cajex.shell.v1.RenameShellRequest
+	(*RenameShellResponse)(nil),       // 20: cajex.shell.v1.RenameShellResponse
 }
 var file_cajex_shell_v1_shell_proto_depIdxs = []int32{
 	0,  // 0: cajex.shell.v1.Shell.status:type_name -> cajex.shell.v1.ShellStatus
-	1,  // 1: cajex.shell.v1.OpenShellRequest.size:type_name -> cajex.shell.v1.ShellSize
-	2,  // 2: cajex.shell.v1.OpenShellResponse.shell:type_name -> cajex.shell.v1.Shell
-	2,  // 3: cajex.shell.v1.ListShellsResponse.shells:type_name -> cajex.shell.v1.Shell
-	1,  // 4: cajex.shell.v1.ResizeShellRequest.size:type_name -> cajex.shell.v1.ShellSize
-	3,  // 5: cajex.shell.v1.ShellService.OpenShell:input_type -> cajex.shell.v1.OpenShellRequest
-	5,  // 6: cajex.shell.v1.ShellService.ListShells:input_type -> cajex.shell.v1.ListShellsRequest
-	7,  // 7: cajex.shell.v1.ShellService.CloseShell:input_type -> cajex.shell.v1.CloseShellRequest
-	9,  // 8: cajex.shell.v1.ShellService.SendShellInput:input_type -> cajex.shell.v1.SendShellInputRequest
-	11, // 9: cajex.shell.v1.ShellService.ResizeShell:input_type -> cajex.shell.v1.ResizeShellRequest
-	13, // 10: cajex.shell.v1.ShellService.StreamShellOutput:input_type -> cajex.shell.v1.StreamShellOutputRequest
-	4,  // 11: cajex.shell.v1.ShellService.OpenShell:output_type -> cajex.shell.v1.OpenShellResponse
-	6,  // 12: cajex.shell.v1.ShellService.ListShells:output_type -> cajex.shell.v1.ListShellsResponse
-	8,  // 13: cajex.shell.v1.ShellService.CloseShell:output_type -> cajex.shell.v1.CloseShellResponse
-	10, // 14: cajex.shell.v1.ShellService.SendShellInput:output_type -> cajex.shell.v1.SendShellInputResponse
-	12, // 15: cajex.shell.v1.ShellService.ResizeShell:output_type -> cajex.shell.v1.ResizeShellResponse
-	14, // 16: cajex.shell.v1.ShellService.StreamShellOutput:output_type -> cajex.shell.v1.StreamShellOutputResponse
-	11, // [11:17] is the sub-list for method output_type
-	5,  // [5:11] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	1,  // 1: cajex.shell.v1.ShellSplit.direction:type_name -> cajex.shell.v1.SplitDirection
+	1,  // 2: cajex.shell.v1.ShellLayout.direction:type_name -> cajex.shell.v1.SplitDirection
+	5,  // 3: cajex.shell.v1.ShellLayout.first:type_name -> cajex.shell.v1.ShellLayout
+	5,  // 4: cajex.shell.v1.ShellLayout.second:type_name -> cajex.shell.v1.ShellLayout
+	5,  // 5: cajex.shell.v1.ShellTab.layout:type_name -> cajex.shell.v1.ShellLayout
+	2,  // 6: cajex.shell.v1.OpenShellRequest.size:type_name -> cajex.shell.v1.ShellSize
+	4,  // 7: cajex.shell.v1.OpenShellRequest.split_of:type_name -> cajex.shell.v1.ShellSplit
+	3,  // 8: cajex.shell.v1.OpenShellResponse.shell:type_name -> cajex.shell.v1.Shell
+	3,  // 9: cajex.shell.v1.ListShellsResponse.shells:type_name -> cajex.shell.v1.Shell
+	6,  // 10: cajex.shell.v1.ListShellsResponse.tabs:type_name -> cajex.shell.v1.ShellTab
+	2,  // 11: cajex.shell.v1.ResizeShellRequest.size:type_name -> cajex.shell.v1.ShellSize
+	3,  // 12: cajex.shell.v1.RenameShellResponse.shell:type_name -> cajex.shell.v1.Shell
+	7,  // 13: cajex.shell.v1.ShellService.OpenShell:input_type -> cajex.shell.v1.OpenShellRequest
+	9,  // 14: cajex.shell.v1.ShellService.ListShells:input_type -> cajex.shell.v1.ListShellsRequest
+	11, // 15: cajex.shell.v1.ShellService.CloseShell:input_type -> cajex.shell.v1.CloseShellRequest
+	13, // 16: cajex.shell.v1.ShellService.SendShellInput:input_type -> cajex.shell.v1.SendShellInputRequest
+	15, // 17: cajex.shell.v1.ShellService.ResizeShell:input_type -> cajex.shell.v1.ResizeShellRequest
+	17, // 18: cajex.shell.v1.ShellService.StreamShellOutput:input_type -> cajex.shell.v1.StreamShellOutputRequest
+	19, // 19: cajex.shell.v1.ShellService.RenameShell:input_type -> cajex.shell.v1.RenameShellRequest
+	8,  // 20: cajex.shell.v1.ShellService.OpenShell:output_type -> cajex.shell.v1.OpenShellResponse
+	10, // 21: cajex.shell.v1.ShellService.ListShells:output_type -> cajex.shell.v1.ListShellsResponse
+	12, // 22: cajex.shell.v1.ShellService.CloseShell:output_type -> cajex.shell.v1.CloseShellResponse
+	14, // 23: cajex.shell.v1.ShellService.SendShellInput:output_type -> cajex.shell.v1.SendShellInputResponse
+	16, // 24: cajex.shell.v1.ShellService.ResizeShell:output_type -> cajex.shell.v1.ResizeShellResponse
+	18, // 25: cajex.shell.v1.ShellService.StreamShellOutput:output_type -> cajex.shell.v1.StreamShellOutputResponse
+	20, // 26: cajex.shell.v1.ShellService.RenameShell:output_type -> cajex.shell.v1.RenameShellResponse
+	20, // [20:27] is the sub-list for method output_type
+	13, // [13:20] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_cajex_shell_v1_shell_proto_init() }
@@ -917,8 +1321,8 @@ func file_cajex_shell_v1_shell_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cajex_shell_v1_shell_proto_rawDesc), len(file_cajex_shell_v1_shell_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   14,
+			NumEnums:      2,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

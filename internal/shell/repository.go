@@ -19,6 +19,17 @@ type IShellRepository interface {
 	DeleteByProject(ctx context.Context, projectID string) error
 }
 
+// IShellTabRepository remembers the tabs of the Terminals the Developer left open and how they are split.
+type IShellTabRepository interface {
+	// Save remembers the tab, replacing what was remembered under its identifier.
+	Save(ctx context.Context, record ShellTab) error
+	// Delete forgets the tab; forgetting one that is not remembered is not an error.
+	Delete(ctx context.Context, tabID string) error
+	// ListByProject returns the Project's remembered tabs by position.
+	ListByProject(ctx context.Context, projectID string) ([]ShellTab, error)
+	DeleteByProject(ctx context.Context, projectID string) error
+}
+
 // IShellProcessProxy starts a shell program in its own terminal and session.
 type IShellProcessProxy interface {
 	// Start returns agent.ErrWorkingDirectoryMissing when the folder is missing and a wrapped agent.ErrCannotStart otherwise.

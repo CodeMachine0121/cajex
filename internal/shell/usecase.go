@@ -52,6 +52,7 @@ func (s *liveShell) resize(size agent.TerminalSizeVo) error {
 type ShellUseCase struct {
 	processProxy       IShellProcessProxy
 	repository         IShellRepository
+	tabRepository      IShellTabRepository
 	projectReader      IProjectReader
 	worktreeLister     IWorktreeLister
 	program            string
@@ -65,6 +66,9 @@ type ShellUseCase struct {
 	mutex  sync.Mutex
 	shells map[string]*liveShell
 	order  []string
+	// tabs holds, per Project, its Terminals' tabs; loaded from the record store when the Project's Terminals are first
+	// opened or brought back, and changed in the same critical section as the shells they name.
+	tabs map[string]*ShellTabsDomain
 	// pending holds the names reserved by terminals that are being started, so two opens never choose the same name.
 	pending map[string][]ShellDto
 	// stopping is set once the Daemon begins to stop; from then on no new shell is opened and none is forgotten.
@@ -78,20 +82,29 @@ type ShellUseCase struct {
 }
 
 // NewShellUseCase creates the use case; program is the shell every terminal runs.
-func NewShellUseCase(processProxy IShellProcessProxy, repository IShellRepository, projectReader IProjectReader,
-	worktreeLister IWorktreeLister, program string, scrollbackCapacity int, closeGracePeriod time.Duration, clock func() time.Time) *ShellUseCase {
+func NewShellUseCase(processProxy IShellProcessProxy, repository IShellRepository, tabRepository IShellTabRepository,
+	projectReader IProjectReader, worktreeLister IWorktreeLister, program string, scrollbackCapacity int, closeGracePeriod time.Duration,
+	clock func() time.Time) *ShellUseCase {
 	return &ShellUseCase{
-		processProxy: processProxy, repository: repository, projectReader: projectReader, worktreeLister: worktreeLister,
-		program: program, scrollbackCapacity: scrollbackCapacity, closeGracePeriod: closeGracePeriod, exitForgetDelay: drainWindow, clock: clock,
+		processProxy: processProxy, repository: repository, tabRepository: tabRepository, projectReader: projectReader,
+		worktreeLister: worktreeLister, program: program, scrollbackCapacity: scrollbackCapacity, closeGracePeriod: closeGracePeriod,
+		exitForgetDelay: drainWindow, clock: clock, tabs: map[string]*ShellTabsDomain{},
 		shells: map[string]*liveShell{}, pending: map[string][]ShellDto{}, restoring: map[string]*sync.Mutex{}, stopBegun: make(chan struct{}),
 	}
 }
 
-// Open starts a shell in the project folder, in a Project Repository's folder or in one of the Project's worktrees and
-// remembers it while it stays open.
+// Open starts a shell in the project folder, in a Project Repository's folder, in one of the Project's worktrees or,
+// splitting a running shell, in that shell's place, and remembers it while it stays open. A new shell gets a tab of its
+// own; a split one takes the second half of the shell it splits.
 func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, error) {
 	if dto.WorktreeID != "" && dto.RepositoryPlace != "" {
 		return ShellDto{}, ErrPlaceAmbiguous
+	}
+	if dto.SplitOf != nil && (dto.WorktreeID != "" || dto.RepositoryPlace != "") {
+		return ShellDto{}, ErrSplitAmbiguous
+	}
+	if dto.SplitOf != nil && dto.SplitOf.Direction != SplitSideBySide && dto.SplitOf.Direction != SplitStacked {
+		return ShellDto{}, ErrSplitDirectionUnknown
 	}
 	owner, err := u.projectReader.Get(ctx, dto.ProjectID)
 	if err != nil {
@@ -102,6 +115,15 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 	}
 	place := NewProjectFolderPlaceVo(owner.RootPath)
 	switch {
+	case dto.SplitOf != nil:
+		split, err := u.runningShell(dto.SplitOf.ShellID)
+		if err != nil {
+			return ShellDto{}, err
+		}
+		if split.domain.ProjectID() != owner.ProjectID {
+			return ShellDto{}, ErrShellNotFound
+		}
+		place = split.domain.Place()
 	case dto.WorktreeID != "":
 		worktrees, err := u.worktreeLister.ListByProject(ctx, owner.ProjectID)
 		if err != nil {
@@ -127,7 +149,7 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 	if dto.Size != nil {
 		size = *dto.Size
 	}
-	return u.start(ctx, owner.ProjectID, place, size, nil)
+	return u.start(ctx, owner.ProjectID, place, size, nil, dto.SplitOf)
 }
 
 // ProjectOpened brings back, in their opening order, the Terminals the Developer left open in a Project that has just
@@ -204,9 +226,65 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 			place = repositoryPlace
 		}
 		// A Terminal that cannot come back is forgotten, except while the Daemon stops (forget keeps it then).
-		if _, err := u.start(ctx, projectID, place, agent.DefaultTerminalSize, &record); err != nil {
+		if _, err := u.start(ctx, projectID, place, agent.DefaultTerminalSize, &record, nil); err != nil {
 			slog.Warn("bring back a terminal", "project", projectID, "shell", record.ID, "error", err)
 			u.forget(ctx, record.ID)
+		}
+	}
+	u.restoreTabs(ctx, projectID)
+}
+
+// restoreTabs brings back the Project's tabs around the shells it now holds: a shell that did not come back leaves its
+// tab (its sibling takes its half, a tab left empty is gone) and a shell in no tab gets a tab of its own, at the end.
+func (u *ShellUseCase) restoreTabs(ctx context.Context, projectID string) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	tabs := u.projectTabs(ctx, projectID)
+	held := []string{}
+	for _, dto := range u.projectShellDtos(projectID) {
+		held = append(held, dto.ShellID)
+	}
+	u.remember(ctx, tabs.Keep(held))
+	for _, shellID := range held {
+		if _, placed := tabs.TabOf(shellID); !placed {
+			u.remember(ctx, tabs.Place(shellID))
+		}
+	}
+}
+
+// projectTabs is the Project's tabs, read from the record store the first time; the caller holds the mutex. Tabs that
+// cannot be read start empty, and every shell then gets a tab of its own.
+func (u *ShellUseCase) projectTabs(ctx context.Context, projectID string) *ShellTabsDomain {
+	if tabs, found := u.tabs[projectID]; found {
+		return tabs
+	}
+	records, err := u.tabRepository.ListByProject(ctx, projectID)
+	if err != nil {
+		slog.Error("read the tabs of the terminals", "project", projectID, "error", err)
+	}
+	remembered := make([]ShellTabVo, 0, len(records))
+	for _, record := range records {
+		remembered = append(remembered, record.ToVo())
+	}
+	tabs := NewShellTabsDomain(projectID, remembered)
+	u.tabs[projectID] = tabs
+	return tabs
+}
+
+// remember writes a change to the tabs to the record store, except while the Daemon stops (a stop keeps every tab as it
+// was); the caller holds the mutex. A tab that cannot be written only costs its layout after a restart, so it is logged.
+func (u *ShellUseCase) remember(ctx context.Context, change ShellTabChangeVo) {
+	if u.stopping {
+		return
+	}
+	for _, record := range change.Saved {
+		if err := u.tabRepository.Save(ctx, record); err != nil {
+			slog.Error("remember a tab of terminals", "tab", record.ID, "error", err)
+		}
+	}
+	for _, tabID := range change.Deleted {
+		if err := u.tabRepository.Delete(ctx, tabID); err != nil {
+			slog.Error("forget a tab of terminals", "tab", tabID, "error", err)
 		}
 	}
 }
@@ -238,8 +316,11 @@ func (u *ShellUseCase) repositoryPlace(owner project.ProjectDto, repositories []
 
 // start runs a shell in its place: a new Terminal when remembered is nil, else a remembered one coming back with its
 // identity (and a new number only when another shell of its place took its number meanwhile). The record is written
-// before the shell can end by itself, so the end of a shell always forgets it.
-func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellPlaceVo, size agent.TerminalSizeVo, remembered *Shell) (ShellDto, error) {
+// before the shell can end by itself, so the end of a shell always forgets it. A new Terminal is put in a tab of its
+// own, or in the second half of the shell it splits (splitOf) when that shell still has a tab; a remembered one is put
+// back in its tab by restoreTabs.
+func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellPlaceVo, size agent.TerminalSizeVo, remembered *Shell,
+	splitOf *ShellSplitDto) (ShellDto, error) {
 	// The name is reserved under the lock; the program starts outside it, so a slow start never stalls other shells.
 	// An open accepted before the Daemon began stopping is waited for, so StopAll ends its shell too.
 	u.mutex.Lock()
@@ -252,7 +333,7 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 	existing := append(u.projectShellDtos(projectID), u.pending[projectID]...)
 	number, name := u.naming.Choose(place.PlaceName, existing)
 	if remembered != nil {
-		number, name = u.naming.Keep(place.PlaceName, remembered.Number, existing)
+		number, name = u.naming.Keep(place.PlaceName, remembered.Number, remembered.Name, existing)
 	}
 	reservation := ShellDto{PlaceName: place.PlaceName, Number: number}
 	u.pending[projectID] = append(u.pending[projectID], reservation)
@@ -283,9 +364,13 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 	}
 	u.mutex.Lock()
 	u.pending[projectID] = slices.DeleteFunc(u.pending[projectID], func(other ShellDto) bool { return other == reservation })
+	tabID := ""
 	if err == nil {
 		u.shells[live.domain.ID()] = live
 		u.order = append(u.order, live.domain.ID())
+		if remembered == nil {
+			tabID = u.placeInTab(ctx, projectID, live.domain.ID(), splitOf)
+		}
 	}
 	u.mutex.Unlock()
 	if err != nil {
@@ -307,7 +392,26 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 		}
 		return ShellDto{}, ErrProjectNotOpen
 	}
-	return live.domain.ToDto(), nil
+	opened := live.domain.ToDto()
+	opened.TabID = tabID
+	return opened, nil
+}
+
+// placeInTab puts a new shell in the second half of the shell it splits, or in a tab of its own when it splits none or
+// that shell has gone meanwhile, and returns its tab; the caller holds the mutex.
+func (u *ShellUseCase) placeInTab(ctx context.Context, projectID, shellID string, splitOf *ShellSplitDto) string {
+	tabs := u.projectTabs(ctx, projectID)
+	split := false
+	if splitOf != nil {
+		var change ShellTabChangeVo
+		change, split = tabs.Split(splitOf.ShellID, shellID, splitOf.Direction)
+		u.remember(ctx, change)
+	}
+	if !split {
+		u.remember(ctx, tabs.Place(shellID))
+	}
+	tabID, _ := tabs.TabOf(shellID)
+	return tabID
 }
 
 // forget drops a Terminal's record so it does not come back, unless the Daemon is stopping: a stop keeps every
@@ -369,10 +473,16 @@ func (u *ShellUseCase) run(live *liveShell) {
 	// One decision under the lock: a tab close or a Daemon stop either comes before it (and the record stays, or was
 	// already dropped by the close) or after the record is gone and the shell shows exited; never in between. The record
 	// store write is local and short, so holding the lock for it stalls nothing noticeably.
+	// A shell of a split that ended by itself leaves its tab, its sibling taking its half, and is let go as a closed one
+	// is; the last shell of a tab stays, exited, until its tab is closed.
 	u.mutex.Lock()
 	if _, held := u.shells[live.domain.ID()]; held && !u.stopping {
 		if err := u.repository.Delete(context.Background(), live.domain.ID()); err != nil {
 			slog.Error("forget a terminal", "shell", live.domain.ID(), "error", err)
+		}
+		if tabs := u.tabs[live.domain.ProjectID()]; tabs != nil && !tabs.IsAlone(live.domain.ID()) {
+			u.remember(context.Background(), tabs.Remove(live.domain.ID()))
+			u.drop(live.domain.ID())
 		}
 	}
 	live.domain.MarkExited(code)
@@ -381,11 +491,38 @@ func (u *ShellUseCase) run(live *liveShell) {
 	close(live.done)
 }
 
-// List shows the Project's shells oldest first, exited ones included.
+// List shows the Project's shells oldest first, exited ones included, each with its tab.
 func (u *ShellUseCase) List(projectID string) []ShellDto {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	return u.projectShellDtos(projectID)
+}
+
+// Tabs shows the Project's tabs in order.
+func (u *ShellUseCase) Tabs(projectID string) []ShellTabDto {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	if tabs := u.tabs[projectID]; tabs != nil {
+		return tabs.ToDtos()
+	}
+	return []ShellTabDto{}
+}
+
+// Rename gives a running shell the Developer's Terminal Name and remembers it.
+func (u *ShellUseCase) Rename(ctx context.Context, dto RenameShellDto) (ShellDto, error) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	live, found := u.shells[dto.ShellID]
+	if !found {
+		return ShellDto{}, ErrShellNotFound
+	}
+	if err := live.domain.Rename(dto.Name); err != nil {
+		return ShellDto{}, err
+	}
+	if err := u.repository.Save(ctx, live.domain.ToEntity()); err != nil {
+		return ShellDto{}, err
+	}
+	return u.toDto(live), nil
 }
 
 // projectShellDtos lists a Project's shells in opening order; the caller holds the mutex.
@@ -393,10 +530,25 @@ func (u *ShellUseCase) projectShellDtos(projectID string) []ShellDto {
 	dtos := []ShellDto{}
 	for _, id := range u.order {
 		if live := u.shells[id]; live.domain.ProjectID() == projectID {
-			dtos = append(dtos, live.domain.ToDto())
+			dtos = append(dtos, u.toDto(live))
 		}
 	}
 	return dtos
+}
+
+// toDto shows a held shell with its tab; the caller holds the mutex.
+func (u *ShellUseCase) toDto(live *liveShell) ShellDto {
+	dto := live.domain.ToDto()
+	if tabs := u.tabs[dto.ProjectID]; tabs != nil {
+		dto.TabID, _ = tabs.TabOf(dto.ShellID)
+	}
+	return dto
+}
+
+// drop lets go of a shell: it is no longer listed or found; the caller holds the mutex.
+func (u *ShellUseCase) drop(shellID string) {
+	delete(u.shells, shellID)
+	u.order = slices.DeleteFunc(u.order, func(other string) bool { return other == shellID })
 }
 
 // Close ends a shell and removes its tab: a running shell is hung up (its programs end with it) and forced to end
@@ -405,9 +557,11 @@ func (u *ShellUseCase) Close(ctx context.Context, shellID string) error {
 	u.mutex.Lock()
 	live, found := u.shells[shellID]
 	if found {
-		delete(u.shells, shellID)
-		u.order = slices.DeleteFunc(u.order, func(other string) bool { return other == shellID })
+		u.drop(shellID)
 		close(live.dropped)
+		if tabs := u.tabs[live.domain.ProjectID()]; tabs != nil && !u.stopping {
+			u.remember(ctx, tabs.Remove(shellID))
+		}
 	}
 	exited := found && live.domain.IsExited()
 	u.mutex.Unlock()
@@ -497,6 +651,9 @@ func (u *ShellUseCase) ProjectClosed(ctx context.Context, projectID string) {
 	if !u.isStopping() {
 		u.forgetProject(ctx, projectID)
 	}
+	u.mutex.Lock()
+	delete(u.tabs, projectID)
+	u.mutex.Unlock()
 	u.closeAll(ctx, func(dto ShellDto) bool { return dto.ProjectID == projectID })
 }
 
@@ -517,6 +674,9 @@ func (u *ShellUseCase) isStopping() bool {
 func (u *ShellUseCase) forgetProject(ctx context.Context, projectID string) {
 	if err := u.repository.DeleteByProject(ctx, projectID); err != nil {
 		slog.Error("forget the terminals of a project", "project", projectID, "error", err)
+	}
+	if err := u.tabRepository.DeleteByProject(ctx, projectID); err != nil {
+		slog.Error("forget the tabs of the terminals of a project", "project", projectID, "error", err)
 	}
 }
 

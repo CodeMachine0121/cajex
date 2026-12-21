@@ -20,7 +20,7 @@ import (
 func newDeliveryClient(t *testing.T, f shellFixture) shellv1connect.ShellServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
-	useCase := Register(mux, Deps{ProcessProxy: f.processProxy, ShellRepository: f.repository, ProjectReader: f.projectReader, WorktreeLister: f.worktreeLister, Program: "/bin/zsh"})
+	useCase := Register(mux, Deps{ProcessProxy: f.processProxy, ShellRepository: f.repository, TabRepository: f.tabRepository, ProjectReader: f.projectReader, WorktreeLister: f.worktreeLister, Program: "/bin/zsh"})
 	t.Cleanup(func() { useCase.StopAll(context.Background()) })
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -136,6 +136,31 @@ func TestHandler_ErrorsKeepTheirMeaning(t *testing.T) {
 			},
 		},
 		{
+			name: "split with no direction", expectedCode: connect.CodeInvalidArgument, expectedText: "split side by side or stacked",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.OpenShell(context.Background(), connect.NewRequest(&shellv1.OpenShellRequest{
+					ProjectId: "alpha", SplitOf: &shellv1.ShellSplit{ShellId: "sh-none"},
+				}))
+				return err
+			},
+		},
+		{
+			name: "split together with a worktree", expectedCode: connect.CodeInvalidArgument, expectedText: "choose no other place",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.OpenShell(context.Background(), connect.NewRequest(&shellv1.OpenShellRequest{
+					ProjectId: "alpha", WorktreeId: "w1", SplitOf: &shellv1.ShellSplit{ShellId: "sh-none", Direction: shellv1.SplitDirection_SPLIT_DIRECTION_STACKED},
+				}))
+				return err
+			},
+		},
+		{
+			name: "rename unknown", expectedCode: connect.CodeNotFound, expectedText: "shell not found",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.RenameShell(context.Background(), connect.NewRequest(&shellv1.RenameShellRequest{ShellId: "sh-none", Name: "tests"}))
+				return err
+			},
+		},
+		{
 			name: "stream unknown", expectedCode: connect.CodeNotFound, expectedText: "shell not found",
 			call: func(client shellv1connect.ShellServiceClient) error {
 				stream, err := client.StreamShellOutput(context.Background(), connect.NewRequest(&shellv1.StreamShellOutputRequest{ShellId: "sh-none"}))
@@ -176,4 +201,52 @@ func TestHandler_StreamEndsWhenTheClientLeaves(t *testing.T) {
 	listed, _ := client.ListShells(context.Background(), connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: "alpha"}))
 	require.Len(t, listed.Msg.GetShells(), 1)
 	assert.Equal(t, shellv1.ShellStatus_SHELL_STATUS_RUNNING, listed.Msg.GetShells()[0].GetStatus(), "leaving a stream never affects the shell")
+}
+
+func TestHandler_SplitRenameAndTabs(t *testing.T) {
+	ctx := context.Background()
+	f := newShellFixture()
+	f.startsShell("/w/alpha", newScriptedShell(true))
+	f.startsShell("/w/alpha", newScriptedShell(true))
+	f.startsShell("/w/alpha", newScriptedShell(true))
+	client := newDeliveryClient(t, f)
+	main, err := client.OpenShell(ctx, connect.NewRequest(&shellv1.OpenShellRequest{ProjectId: "alpha"}))
+	require.NoError(t, err)
+	mainID := main.Msg.GetShell().GetShellId()
+
+	right, err := client.OpenShell(ctx, connect.NewRequest(&shellv1.OpenShellRequest{
+		ProjectId: "alpha", SplitOf: &shellv1.ShellSplit{ShellId: mainID, Direction: shellv1.SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE},
+	}))
+	require.NoError(t, err)
+	rightID := right.Msg.GetShell().GetShellId()
+	below, err := client.OpenShell(ctx, connect.NewRequest(&shellv1.OpenShellRequest{
+		ProjectId: "alpha", SplitOf: &shellv1.ShellSplit{ShellId: rightID, Direction: shellv1.SplitDirection_SPLIT_DIRECTION_STACKED},
+	}))
+	require.NoError(t, err)
+	belowID := below.Msg.GetShell().GetShellId()
+	renamed, err := client.RenameShell(ctx, connect.NewRequest(&shellv1.RenameShellRequest{ShellId: rightID, Name: "tests"}))
+	require.NoError(t, err)
+
+	assert.Equal(t, "main (2)", right.Msg.GetShell().GetName())
+	assert.Equal(t, "tests", renamed.Msg.GetShell().GetName())
+	assert.Equal(t, main.Msg.GetShell().GetTabId(), right.Msg.GetShell().GetTabId())
+	listed, err := client.ListShells(ctx, connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: "alpha"}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.GetTabs(), 1)
+	tab := listed.Msg.GetTabs()[0]
+	assert.Equal(t, main.Msg.GetShell().GetTabId(), tab.GetTabId())
+	layout := tab.GetLayout()
+	assert.Equal(t, shellv1.SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE, layout.GetDirection())
+	assert.Equal(t, SplitRatio, layout.GetRatio())
+	assert.Equal(t, mainID, layout.GetFirst().GetShellId())
+	assert.Equal(t, shellv1.SplitDirection_SPLIT_DIRECTION_STACKED, layout.GetSecond().GetDirection())
+	assert.Equal(t, rightID, layout.GetSecond().GetFirst().GetShellId())
+	assert.Equal(t, belowID, layout.GetSecond().GetSecond().GetShellId())
+	for _, listedShell := range listed.Msg.GetShells() {
+		assert.Equal(t, tab.GetTabId(), listedShell.GetTabId())
+	}
+
+	_, err = client.RenameShell(ctx, connect.NewRequest(&shellv1.RenameShellRequest{ShellId: mainID, Name: " "}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), "a terminal name may not be blank")
 }

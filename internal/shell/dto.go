@@ -13,6 +13,26 @@ type OpenShellDto struct {
 	WorktreeID      string
 	RepositoryPlace string
 	Size            *agent.TerminalSizeVo
+	// SplitOf opens the shell in the place of another one, in the half of its area it splits off.
+	SplitOf *ShellSplitDto
+}
+
+// ShellSplitDto names the shell a new one splits, and which way.
+type ShellSplitDto struct {
+	ShellID   string
+	Direction SplitDirection
+}
+
+// RenameShellDto gives a shell the Developer's Terminal Name.
+type RenameShellDto struct {
+	ShellID string
+	Name    string
+}
+
+// ShellTabDto is a tab as callers see it.
+type ShellTabDto struct {
+	TabID  string
+	Layout ShellLayoutVo
 }
 
 // ShellDto is a shell as callers see it.
@@ -28,4 +48,6 @@ type ShellDto struct {
 	Status           ShellStatus
 	ExitCode         *int
 	CreatedAt        time.Time
+	// TabID is the tab that shows the shell; empty when it is in none.
+	TabID string
 }

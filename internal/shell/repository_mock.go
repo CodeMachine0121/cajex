@@ -71,3 +71,26 @@ func (m *MockProjectReader) Repositories(ctx context.Context, reference string) 
 	repositories, _ := args.Get(0).([]project.ProjectRepositoryDto)
 	return repositories, args.Error(1)
 }
+
+// MockShellTabRepository is a testify mock of IShellTabRepository.
+type MockShellTabRepository struct {
+	mock.Mock
+}
+
+func (m *MockShellTabRepository) Save(ctx context.Context, record ShellTab) error {
+	return m.Called(ctx, record).Error(0)
+}
+
+func (m *MockShellTabRepository) Delete(ctx context.Context, tabID string) error {
+	return m.Called(ctx, tabID).Error(0)
+}
+
+func (m *MockShellTabRepository) ListByProject(ctx context.Context, projectID string) ([]ShellTab, error) {
+	args := m.Called(ctx, projectID)
+	records, _ := args.Get(0).([]ShellTab)
+	return records, args.Error(1)
+}
+
+func (m *MockShellTabRepository) DeleteByProject(ctx context.Context, projectID string) error {
+	return m.Called(ctx, projectID).Error(0)
+}

@@ -23,3 +23,41 @@ func (s Shell) ToDomain(place ShellPlaceVo) *ShellDomain {
 		createdAt: s.CreatedAt,
 	}
 }
+
+// ShellTab is the remembered tab of a Project's Terminals: where it sits in the tab row and how it is split, so the
+// layout comes back with its Terminals after the Daemon restarts.
+type ShellTab struct {
+	ID        string `gorm:"primaryKey"`
+	ProjectID string `gorm:"index"`
+	Position  int
+	Layout    ShellLayoutRecord `gorm:"serializer:json"`
+}
+
+// ShellLayoutRecord is a tab's tree as the record store keeps it: a leaf names one shell; a node has a direction, the
+// share of its first half and its two halves.
+type ShellLayoutRecord struct {
+	ShellID   string             `json:"shell_id,omitempty"`
+	Direction string             `json:"direction,omitempty"`
+	Ratio     float64            `json:"ratio,omitempty"`
+	First     *ShellLayoutRecord `json:"first,omitempty"`
+	Second    *ShellLayoutRecord `json:"second,omitempty"`
+}
+
+// ToVo is the remembered tab as the tabs domain holds it.
+func (t ShellTab) ToVo() ShellTabVo {
+	return ShellTabVo{ID: t.ID, Position: t.Position, Layout: t.Layout.ToVo()}
+}
+
+// ToVo is the remembered tree as the tabs domain holds it; a node missing a half is read as the half it has.
+func (r ShellLayoutRecord) ToVo() ShellLayoutVo {
+	switch {
+	case r.First == nil && r.Second == nil:
+		return ShellLayoutVo{ShellID: r.ShellID}
+	case r.First == nil:
+		return r.Second.ToVo()
+	case r.Second == nil:
+		return r.First.ToVo()
+	}
+	first, second := r.First.ToVo(), r.Second.ToVo()
+	return ShellLayoutVo{Direction: SplitDirection(r.Direction), Ratio: r.Ratio, First: &first, Second: &second}
+}
