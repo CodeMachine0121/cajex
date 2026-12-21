@@ -154,29 +154,15 @@ func (d *TileLayoutDomain) Neighbour(layout LayoutVo, fromAgentID string, direct
 	if fromIndex < 0 {
 		return "", false
 	}
-	from := layout.Tiles[fromIndex].Rect
-	var best *TileVo
-	var bestOverlaps bool
-	var bestGap int
-	for index := range layout.Tiles {
-		candidate := &layout.Tiles[index]
-		gap, inDirection := from.GapTo(candidate.Rect, direction)
-		if index == fromIndex || !inDirection {
-			continue
-		}
-		overlaps := from.OverlapsOnOtherAxis(candidate.Rect, direction)
-		switch {
-		case best == nil,
-			overlaps && !bestOverlaps,
-			overlaps == bestOverlaps && gap < bestGap,
-			overlaps == bestOverlaps && gap == bestGap && (candidate.Rect.Y < best.Rect.Y || (candidate.Rect.Y == best.Rect.Y && candidate.Rect.X < best.Rect.X)):
-			best, bestOverlaps, bestGap = candidate, overlaps, gap
-		}
+	rects := make([]canvas.RectVo, 0, len(layout.Tiles))
+	for _, tile := range layout.Tiles {
+		rects = append(rects, tile.Rect)
 	}
-	if best == nil {
+	nearest, found := canvas.Nearest(layout.Tiles[fromIndex].Rect, rects, direction)
+	if !found {
 		return "", false
 	}
-	return best.AgentID, true
+	return layout.Tiles[nearest].AgentID, true
 }
 
 // placeGroups splits the area into side-by-side groups (as many as fit 60 columns each with a blank column between

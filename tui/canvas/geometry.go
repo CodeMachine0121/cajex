@@ -57,3 +57,26 @@ const (
 	DirectionUp
 	DirectionDown
 )
+
+// Nearest is the index of the candidate next to from in a direction: candidates that overlap it on the other axis
+// first, then the nearest, then the topmost and leftmost. A candidate not wholly in that direction (from itself
+// included) is never chosen; false when none is left.
+func Nearest(from RectVo, candidates []RectVo, direction DirectionVo) (int, bool) {
+	best, bestOverlaps, bestGap := -1, false, 0
+	for index, candidate := range candidates {
+		gap, inDirection := from.GapTo(candidate, direction)
+		if !inDirection {
+			continue
+		}
+		overlaps := from.OverlapsOnOtherAxis(candidate, direction)
+		switch {
+		case best < 0,
+			overlaps && !bestOverlaps,
+			overlaps == bestOverlaps && gap < bestGap,
+			overlaps == bestOverlaps && gap == bestGap &&
+				(candidate.Y < candidates[best].Y || (candidate.Y == candidates[best].Y && candidate.X < candidates[best].X)):
+			best, bestOverlaps, bestGap = index, overlaps, gap
+		}
+	}
+	return best, best >= 0
+}
