@@ -4,6 +4,11 @@
 
 > **Superseded in part (2026-12-10):** later changes: mouse wheel scrolls a shell through its scrollback (PR #16), text selection (PR #19). The terminal emulator module is renamed from `charmbracelet/x/vt` to `charm.land/cvt` (PR #22, same API). Where this document and the code differ, the code and `docs/tech-stack.md` win.
 
+> **Superseded in part (2026-12-22):** `.sdd/2026-12-22-terminals-split-rename/PRD.md` replaces the tab-switching keys
+> (ctrl+←→, alt+←→, alt+b/f are gone; `[` / `]` and a click switch tabs), "arriving on the page types" (the page now
+> arrives in navigation; `enter` types), the bottom line and `?` key list, and lifts "split panes" out of Out of Scope
+> (a tab may hold a Terminal Split; `n` renames a Terminal).
+
 **Version:** v1.0
 **Owner:** CodeMachine0121
 **Stakeholders:** Engineering

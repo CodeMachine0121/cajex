@@ -38,9 +38,13 @@ On a Mac the page keys read `opt+1-3`.
 
 | Key | Action |
 |---|---|
-| `ctrl+t` | New terminal |
-| `ctrl+w` | Close terminal |
-| `ctrl+←` / `ctrl+→` (or `alt+←` / `alt+→`, macOS Terminal's `option+←` / `option+→`) | Switch tab |
+| `enter` | Type into the focused terminal (`ctrl+g` or `ctrl+]` to leave) |
+| `[` / `]` (or click a tab) | Switch tab |
+| `v` / `s` | Split the focused terminal side by side / stacked |
+| `h` `j` `k` `l` / `←↑↓→` (or click a terminal) | Move the focus inside a split tab |
+| `n` | Rename the focused terminal |
+| `ctrl+t` (or click `+ new terminal`) | New terminal |
+| `ctrl+w` (or click a tab's `×`) | Close the tab with every terminal in it |
 
 **Review page**
 

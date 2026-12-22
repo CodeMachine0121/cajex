@@ -95,7 +95,8 @@ In the Terminal UI: `alt+1-3` (`opt+1-3` on macOS, or click a tab) switch betwee
 **Review** pages · `ctrl+p` projects · `ctrl+k` command palette · `?` all keys · `q` quit.
 Agents page: arrows move · `[` / `]` switch Board tabs (or click a tab; `ctrl+k` opens, closes or jumps to a Board) · `s` start an agent on the shown Board · `enter` type into it (`ctrl+g` or `ctrl+]` to leave) · `z` zoom ·
 `x` stop / close · `d` review its changes · `v` messages (`enter` jumps to an agent's Board) · `f` / `F` freeze one / all · `c` clear a rate-limit warning.
-Terminals page: `ctrl+t` open, `ctrl+w` close, `ctrl+←/→` (or `alt+←/→`) switch tabs. Review page: `w` pick a worktree, `j/k`, `n/N`,
+Terminals page: `enter` type, `[` / `]` switch tabs (or click a tab), `v` / `s` split, `hjkl` / arrows move the focus,
+`n` rename, `ctrl+t` open, `ctrl+w` close the tab. Review page: `w` pick a worktree, `j/k`, `n/N`,
 `]/[`, `v` viewed, `s` split / unified, `a/c/u` scope, `i` whitespace, `/` search. Drag with the mouse to copy text.
 
 Agents started by Cajex load the `cajex mcp` Bridge: whatever Agent Program they run they call `cajex_spawn_agent`
