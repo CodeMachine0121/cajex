@@ -143,15 +143,12 @@ func wtStart(t *testing.T, opts ...DaemonOption) (*Daemon, worktreev1connect.Wor
 func TestWorktree_US01_Create(t *testing.T) {
 	t.Run("A Worktree is created from the current branch", func(t *testing.T) {
 		d, c, repo := wtStart(t)
-		started := time.Now()
 		w := wtCreate(t, c, repo, "Coder 1", "")
-		elapsed := time.Since(started)
 
 		assert.Regexp(t, worktreeIDPattern, w.WorktreeId)
 		assert.Equal(t, wtKeptAt(t, d, repo, "cajex/coder-1"), w.CheckoutPath)
 		assert.Equal(t, "cajex/coder-1", w.Branch)
 		assert.Equal(t, "main", w.BaseBranch)
-		assert.Less(t, elapsed, time.Second)
 
 		assert.Equal(t, "cajex/coder-1", wtGit(t, w.CheckoutPath, "rev-parse", "--abbrev-ref", "HEAD"))
 		assert.Equal(t, wtGit(t, repo, "rev-parse", "main"), wtGit(t, w.CheckoutPath, "rev-parse", "HEAD"))

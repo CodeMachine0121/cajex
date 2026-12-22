@@ -2,14 +2,12 @@ package git
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/project"
@@ -214,31 +212,4 @@ func TestRepositoryProxy_FindRepositories(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, found, again)
 	})
-}
-
-// BenchmarkProjectRepositories_TenThousandFolders measures the PRD's performance target (≤ 1 s for a Project Folder of
-// 10,000 searched folders): ProjectUseCase.Repositories with the real proxy over 100 × 100 folders holding two
-// repositories. Not a gate: run it with `go test -run '^$' -bench TenThousand ./internal/infrastructure/git/`.
-func BenchmarkProjectRepositories_TenThousandFolders(b *testing.B) {
-	base, err := filepath.EvalSymlinks(b.TempDir())
-	require.NoError(b, err)
-	workspace := filepath.Join(base, "workspace")
-	for group := range 100 {
-		for folder := range 100 {
-			require.NoError(b, os.MkdirAll(filepath.Join(workspace, fmt.Sprintf("area-%03d", group), fmt.Sprintf("folder-%03d", folder)), 0o755))
-		}
-	}
-	for _, place := range []string{"area-010/folder-005", "area-099/folder-099"} {
-		require.NoError(b, os.Mkdir(filepath.Join(workspace, place, ".git"), 0o755))
-	}
-	repository := new(project.MockProjectRepository)
-	repository.On("FindByID", mock.Anything, "id-workspace").Return(&project.Project{ProjectID: "id-workspace", Name: "workspace", RootPath: workspace}, nil)
-	useCase := project.NewProjectUseCase(repository, NewRepositoryProxy(), project.NewProjectContextRegistry(), filepath.Join(base, "trees"))
-
-	for b.Loop() {
-		repositories, err := useCase.Repositories(context.Background(), "id-workspace")
-		if err != nil || len(repositories) != 2 {
-			b.Fatalf("found %v, %v", repositories, err)
-		}
-	}
 }

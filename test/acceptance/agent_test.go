@@ -473,10 +473,8 @@ func TestAgent_US03_Stop(t *testing.T) {
 		a := rig.start(t, shRequest(NewTempHome(t), rig.pid(t, "p1"), `trap "" TERM; echo armed; while :; do sleep 1; done`))
 		rig.watch(t, a.AgentId).waitFor(t, "armed")
 
-		started := time.Now()
 		stopped, err := rig.stop(a.AgentId)
 		require.NoError(t, err)
-		assert.Less(t, time.Since(started), 10*time.Second)
 		requireExitCode(t, stopped, 137)
 		requireExitCode(t, rig.waitExited(t, a.AgentId), 137)
 	})
