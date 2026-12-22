@@ -36,7 +36,6 @@ const (
 	keyCtrlW     = "\x17"
 	keyCtrlG     = "\x07"
 	keyCtrlRight = "\x1b[1;5C"
-	keyCtrlLeft  = "\x1b[1;5D"
 
 	// termRawScript reads every byte the shell receives and prints it as "BYTE <hex>".
 	termRawScript = `stty -icanon -echo min 1 time 0; while :; do b=$(dd bs=1 count=1 2>/dev/null | od -An -tx1); echo BYTE $b; done`
@@ -488,7 +487,7 @@ func twoTabs(t *testing.T) (*termRig, *window, string) {
 	w.waitCurrentTab("auth-worker")
 	w.waitTyping()
 	w.leave()
-	w.raw(keyCtrlLeft)
+	w.raw("[")
 	w.waitCurrentTab("main")
 	return g, w, worktree.CheckoutPath
 }
@@ -499,7 +498,7 @@ func TestTerminals_US02_SwitchingAndClosing(t *testing.T) {
 		assert.Contains(t, w.tabRow(), g.repos["alpha"])
 		assert.NotContains(t, w.tabRow(), ".worktrees", "main runs in the project folder")
 
-		w.raw(keyCtrlRight)
+		w.raw("]")
 
 		w.waitCurrentTab("auth-worker")
 		w.waitFor("the tab row to show the worktree's folder", func() bool { return strings.Contains(w.tabRow(), checkout) })
@@ -507,34 +506,33 @@ func TestTerminals_US02_SwitchingAndClosing(t *testing.T) {
 
 	t.Run("Moving past the last tab stays on it", func(t *testing.T) {
 		_, w, _ := twoTabs(t)
-		w.raw(keyCtrlRight)
+		w.raw("]")
 		w.waitCurrentTab("auth-worker")
 
-		w.raw(keyCtrlRight)
-		w.raw(keyCtrlT) // keys are handled in order: once the chooser shows, the ctrl+→ before it was handled
+		w.raw("]")
+		w.raw(keyCtrlT) // keys are handled in order: once the chooser shows, the ] before it was handled
 		w.waitShows("New terminal")
 		assert.Equal(t, "auth-worker", w.currentTab())
 		w.raw("\x1b")
 		w.waitGone("New terminal")
 
-		w.raw(keyCtrlLeft)
-
+		w.raw("[")
 		w.waitCurrentTab("main")
+		w.raw("[")
+		w.raw(keyCtrlT)
+		w.waitShows("New terminal")
+		assert.Equal(t, "main", w.currentTab(), "[ stops at the first tab")
 	})
 
-	t.Run("Tabs switch in every key encoding a terminal sends", func(t *testing.T) {
+	t.Run("The old tab keys no longer switch tabs", func(t *testing.T) {
 		_, w, _ := twoTabs(t)
-		for _, encoding := range []struct{ name, right, left string }{
-			{name: "rxvt", right: "\x1bOc", left: "\x1bOd"},
-			{name: "kitty with num lock", right: "\x1b[1;133C", left: "\x1b[1;133D"},
-			{name: "alt+arrows", right: "\x1b[1;3C", left: "\x1b[1;3D"},
-			{name: "option+arrows of macOS Terminal", right: "\x1bf", left: "\x1bb"},
-		} {
-			w.raw(encoding.right)
-			w.waitCurrentTab("auth-worker")
-			w.raw(encoding.left)
-			w.waitCurrentTab("main")
+		for _, right := range []string{keyCtrlRight, "\x1bOc", "\x1b[1;3C", "\x1bf"} {
+			w.raw(right)
 		}
+		w.raw(keyCtrlT) // once the chooser shows, every key before it was handled
+		w.waitShows("New terminal")
+
+		assert.Equal(t, "main", w.currentTab())
 	})
 
 	t.Run("Closing one of two terminals", func(t *testing.T) {
@@ -615,7 +613,7 @@ func TestTerminals_US03_TypingAndLeaving(t *testing.T) {
 		w.raw(keyCtrlG)
 
 		w.waitGone("TYPING")
-		w.waitBottom("ctrl+t new · ctrl+w close · ctrl+←→ switch tab")
+		w.waitBottom("enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close")
 		w.raw(keyCtrlT)
 		w.waitShows("New terminal")
 	})
@@ -679,7 +677,7 @@ func TestTerminals_US03_TypingAndLeaving(t *testing.T) {
 		assert.NotContains(t, w.tabRow(), "exited")
 	})
 
-	t.Run("Coming back to the page types into the current shell", func(t *testing.T) {
+	t.Run("Coming back to the page arrives in navigation; enter types", func(t *testing.T) {
 		_, w := typingIntoMain(t)
 		w.leave()
 		w.alt(1)
@@ -688,6 +686,9 @@ func TestTerminals_US03_TypingAndLeaving(t *testing.T) {
 		w.alt(2)
 
 		w.waitTabs("main")
+		time.Sleep(300 * time.Millisecond)
+		assert.False(t, w.isTyping(), "arriving on the page does not type")
+		w.enter()
 		w.waitTyping()
 		w.run("echo back")
 		w.waitShellLine("back")
