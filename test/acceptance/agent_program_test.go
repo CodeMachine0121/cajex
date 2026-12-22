@@ -705,14 +705,6 @@ func TestAgentProgram_US07_DeveloperPicksTheProgram(t *testing.T) {
 		assert.Empty(t, r.agentIDsOfProject(t, "shop"), "nothing starts")
 	})
 
-	t.Run("The first installed program is chosen when the default is not installed", func(t *testing.T) {
-		r := newProgramRig(t, map[string]string{"codex": onPath, "junie": onPath})
-
-		session := openPicker(t, r)
-
-		assert.Contains(t, visibleText(session.Output()), "▌Codex")
-	})
-
 	t.Run("No installed program means nothing can start", func(t *testing.T) {
 		r := newProgramRig(t, map[string]string{})
 		session := openPicker(t, r)

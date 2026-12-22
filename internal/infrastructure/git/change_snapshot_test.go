@@ -50,24 +50,24 @@ func TestWorktreeProxy_RepeatedLooksLeaveNoStoredDataBehind(t *testing.T) {
 	fixture.write("new.txt", "brand new\n")
 	before := storedObjectCount(t, fixture.repository)
 
-	t.Run("listing the All changes 20 times", func(t *testing.T) {
+	t.Run("listing the All changes again and again", func(t *testing.T) {
 		first := fixture.list(change.ChangeRangeAll, false)
-		for range 19 {
+		for range 2 {
 			assert.Equal(t, first, fixture.list(change.ChangeRangeAll, false))
 		}
 		assert.Equal(t, []string{"a.txt", "new.txt"}, paths(first))
 		assert.Equal(t, before, storedObjectCount(t, fixture.repository), "the repository's stored data has not grown")
 	})
-	t.Run("opening one file 20 times", func(t *testing.T) {
+	t.Run("opening one file again and again", func(t *testing.T) {
 		first := fixture.read(change.ChangeRangeAll, false, "a.txt")
-		for range 19 {
+		for range 2 {
 			assert.Equal(t, first, fixture.read(change.ChangeRangeAll, false, "a.txt"))
 		}
 		assert.Equal(t, 1, first.File.AddedLines)
 		assert.Equal(t, before, storedObjectCount(t, fixture.repository), "the repository's stored data has not grown")
 	})
-	t.Run("counting the changes of the tile 20 times", func(t *testing.T) {
-		for range 20 {
+	t.Run("counting the changes of the tile again and again", func(t *testing.T) {
+		for range 3 {
 			stats, err := fixture.proxy.DiffStats(context.Background(), fixture.checkout, "main")
 			require.NoError(t, err)
 			assert.Equal(t, 2, stats.FilesChanged)

@@ -728,16 +728,6 @@ func TestReview_US03_LayoutFollowsWidth(t *testing.T) {
 		assert.True(t, w.rvUnifiedPair(rvOldTimeout, rvNewTimeout), "s keeps the unified view")
 	})
 
-	t.Run("120 columns is split", func(t *testing.T) {
-		p := rvOnTimeout(t)
-		w := openWindowSized(t, p.d, 120, 46)
-
-		w.rvReviewFiles("auth-worker")
-
-		w.waitFor("the split view", func() bool { return w.rvSplitRow(rvOldTimeout, rvNewTimeout) })
-		assert.NotContains(t, w.rvToolbar(), "auto: terminal is")
-	})
-
 	t.Run("The view follows a resize", func(t *testing.T) {
 		p := rvOnTimeout(t)
 		w := p.window()

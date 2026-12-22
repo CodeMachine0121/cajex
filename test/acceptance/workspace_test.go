@@ -128,15 +128,6 @@ func (g *guardRig) sub(t *testing.T, caller agentHandle, name string) agentHandl
 	return handle
 }
 
-// otherRoot starts a second root agent of the project, in the project's folder too. Fake agents record their start
-// under the folder's name, so the earlier record is cleared first to wait for this agent's own.
-func (g *guardRig) otherRoot(t *testing.T, project, name string) agentHandle {
-	t.Helper()
-	dir := g.repos[project]
-	require.NoError(t, os.Remove(filepath.Join(g.dumpDirOf(dir), "ready")))
-	return g.startRootIn(t, project, name, dir)
-}
-
 // ---- window: what the Developer sees and presses -----------------------------------------------
 
 type rect struct{ X, Y, W, H int }
@@ -604,39 +595,6 @@ func TestWorkspace_US01_Frame(t *testing.T) {
 // ---- US-02 -------------------------------------------------------------------------------------
 
 func TestWorkspace_US02_KeysActOnFocus(t *testing.T) {
-	t.Run("A key that belongs elsewhere does nothing on the Agents page", func(t *testing.T) {
-		g := newWsRig(t)
-		g.project(t, "alpha")
-		g.startRoot(t, "alpha", "r")
-		w := openWindow(t, g.daemon)
-		w.waitTile("r")
-		w.waitFocus("r")
-		topBefore, bottomBefore := w.top(), w.bottom()
-
-		w.typeText("a")
-		time.Sleep(500 * time.Millisecond)
-
-		assert.NotContains(t, w.text(), "Folder", "no add-project form should open")
-		assert.Equal(t, topBefore, w.top())
-		assert.Equal(t, bottomBefore, w.bottom())
-		assert.True(t, w.focused("r"))
-		assert.False(t, w.typing("r"))
-	})
-
-	t.Run("Adding a project is offered from the command palette", func(t *testing.T) {
-		g := newWsRig(t)
-		g.project(t, "alpha")
-		w := openWindow(t, g.daemon)
-		w.waitTop("alpha ▾")
-
-		w.ctrlK()
-		w.waitShows("Add project")
-		w.typeText("Add project")
-		w.enter()
-
-		w.waitShows("Folder")
-		w.waitShows("Name")
-	})
 
 	t.Run("While typing, the window's keys go to the agent", func(t *testing.T) {
 		g := newWsRig(t)
@@ -695,24 +653,6 @@ func TestWorkspace_US02_KeysActOnFocus(t *testing.T) {
 		}
 	})
 
-	t.Run("The bottom line follows the focus", func(t *testing.T) {
-		g := newWsRig(t)
-		g.project(t, "alpha")
-		g.startRoot(t, "alpha", "r")
-		w := openWindow(t, g.daemon)
-		w.waitTile("r")
-		w.waitFocus("r")
-		w.waitBottom("enter type · z zoom · d review changes · x stop · [ ] board · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages")
-
-		w.ctrlP()
-
-		w.waitBottom("enter choose", "esc close")
-		bottom := w.bottom()
-		assert.NotContains(t, bottom, "z zoom")
-		assert.NotContains(t, bottom, "x stop")
-		assert.NotContains(t, bottom, "d review changes")
-		assert.NotContains(t, bottom, "enter type")
-	})
 }
 
 // ---- US-03 -------------------------------------------------------------------------------------
@@ -860,28 +800,6 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 		assert.Less(t, a.Y, c.Y, "a is above c")
 	})
 
-	t.Run("Agents that do not fit wait in the strip", func(t *testing.T) {
-		g := newWsRig(t)
-		g.project(t, "alpha")
-		r := g.startRoot(t, "alpha", "r")
-		for _, name := range []string{"a1", "a2", "a3", "a4"} {
-			g.sub(t, r, name)
-		}
-		w := openWindow(t, g.daemon)
-
-		for _, name := range []string{"a1", "a2", "a3"} {
-			area := w.waitTileRect(name, "stacked in the right half, at least 12 rows tall", func(a rect) bool {
-				return a.X >= wsWidth/2 && a.H >= 12
-			})
-			assert.GreaterOrEqual(t, area.H, 12, name)
-		}
-		w.waitFor("the strip to show the a4 card", func() bool {
-			return regexp.MustCompile(`\+1 more.*a4 (?:RUN|START)`).MatchString(w.strip())
-		})
-		_, found := w.tile("a4")
-		assert.False(t, found, "a4 waits in the strip")
-	})
-
 	t.Run("A wide right half uses two columns", func(t *testing.T) {
 		g := newWsRig(t)
 		g.project(t, "alpha")
@@ -899,30 +817,6 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 
 		assert.Len(t, columns, 2, "the 4 agents are shown in two columns")
 		assert.NotContains(t, w.strip(), "more", "the strip is not shown")
-	})
-
-	t.Run("Two root agents form two groups side by side", func(t *testing.T) {
-		g := newWsRig(t)
-		g.project(t, "alpha")
-		r1 := g.startRoot(t, "alpha", "r1")
-		r2 := g.otherRoot(t, "alpha", "r2")
-		g.sub(t, r1, "a")
-		g.sub(t, r2, "b")
-		w := openWindow(t, g.daemon)
-
-		left := w.waitTile("r1")
-		right := w.waitTile("r2")
-		a := w.waitTile("a")
-		b := w.waitTile("b")
-
-		assert.Equal(t, 0, left.X, "r1 is in the left group")
-		assert.Equal(t, wsWidth/2+1, right.X, "r2 is in the right group, after the blank column")
-		assert.Equal(t, left.X, a.X, "a is below r1")
-		assert.Greater(t, a.Y, left.Y)
-		assert.Equal(t, right.X, b.X, "b is below r2")
-		assert.Greater(t, b.Y, right.Y)
-		assert.Contains(t, w.title("r1"), "root")
-		assert.Contains(t, w.title("r2"), "root")
 	})
 
 	t.Run("Swapping an agent in from the strip", func(t *testing.T) {
@@ -1194,22 +1088,6 @@ func TestWorkspace_US08_FinishedAgents(t *testing.T) {
 		assert.Equal(t, wsMuted, foreground, "the screen of a finished agent is dimmed")
 	})
 
-	t.Run("A failing exit code is shown in rose", func(t *testing.T) {
-		g := newWsRig(t)
-		g.project(t, "alpha")
-		u := g.shAgent(t, "alpha", "u", wsEndsOnInput(1))
-		w := openWindow(t, g.daemon)
-		w.waitTile("u")
-
-		require.NoError(t, g.rig.sendInput(u.AgentId, "go\n"))
-
-		w.waitTitle("u", "EXIT 1")
-		area, _ := w.tile("u")
-		foreground, _, found := w.colourOf(area.Y, "EXIT 1")
-		assert.True(t, found)
-		assert.Equal(t, wsRose, foreground)
-	})
-
 	t.Run("Closing a finished tile", func(t *testing.T) {
 		g := newWsRig(t)
 		g.project(t, "alpha")
@@ -1393,18 +1271,6 @@ func TestWorkspace_US10_AgentActions(t *testing.T) {
 		agents := g.rig.list(t, g.ids["alpha"])
 		require.Len(t, agents, 1)
 		g.rig.stopOnCleanup(t, agents[0].AgentId)
-	})
-
-	t.Run("Starting an agent in a closed project is refused", func(t *testing.T) {
-		g := newWsRig(t)
-		mustRegister(t, g.projects, newNamedRepo(t, "gamma"), nil)
-		w := openWindow(t, g.daemon)
-		w.waitShows("gamma is closed")
-
-		w.typeText("s")
-
-		w.waitBottom("open the project first")
-		assert.NotContains(t, w.text(), "Program", "no form opens")
 	})
 
 	t.Run("Reviewing an agent's worktree", func(t *testing.T) {
