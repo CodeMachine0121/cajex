@@ -2,10 +2,10 @@ package terminals
 
 import (
 	"context"
-	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/screen"
 )
 
@@ -17,30 +17,42 @@ func (p *TerminalsPage) dropStream(shellID string) {
 	delete(p.sentSize, shellID)
 }
 
-// syncStreams gives every tab a screen and a stream, reconnects a running shell whose stream ended, and drops the
-// screens of terminals that no longer have a tab.
+// screens are the screen areas of every Terminal of every tab, by shell, as each tab draws them in the page's area.
+func (p *TerminalsPage) screens() map[string]canvas.RectVo {
+	screens := map[string]canvas.RectVo{}
+	for _, tab := range p.tabs.Tabs() {
+		for _, pane := range tab.Layout.Panes(p.area()) {
+			screens[pane.ShellID] = pane.Screen
+		}
+	}
+	return screens
+}
+
+// syncStreams gives every Terminal of a tab a screen and a stream, reconnects a running shell whose stream ended, and
+// drops the screens of terminals that no longer have a tab.
 func (p *TerminalsPage) syncStreams() []tea.Cmd {
 	for shellID := range p.streams {
-		if !slices.ContainsFunc(p.tabs.Tabs(), func(tab ShellDto) bool { return tab.ShellID == shellID }) {
+		if _, shown := p.tabs.Shell(shellID); !shown {
 			p.dropStream(shellID)
 		}
 	}
 	var cmds []tea.Cmd
-	for _, tab := range p.tabs.Tabs() {
-		stream := p.streams[tab.ShellID]
-		if stream != nil && (!stream.Ended() || tab.Exited) {
+	for shellID := range p.screens() {
+		shell, _ := p.tabs.Shell(shellID)
+		stream := p.streams[shellID]
+		if stream != nil && (!stream.Ended() || shell.Exited) {
 			continue
 		}
-		cmds = append(cmds, p.startStream(tab.ShellID))
+		cmds = append(cmds, p.startStream(shellID))
 	}
 	return cmds
 }
 
-// startStream gives the terminal a fresh screen at the shell size and starts following its output.
+// startStream gives the terminal a fresh screen at its pane's size and starts following its output.
 func (p *TerminalsPage) startStream(shellID string) tea.Cmd {
-	columns, rows := p.shellSize()
+	area := p.screens()[shellID]
+	columns, rows := max(area.Width, 1), max(area.Height, 1)
 	if previous := p.streams[shellID]; previous != nil {
-		columns, rows = previous.Screen().Size()
 		previous.Close()
 	}
 	terminal := screen.NewTerminalScreenDomain(columns, rows)
@@ -55,18 +67,21 @@ func (p *TerminalsPage) startStream(shellID string) tea.Cmd {
 	return tea.Batch(follow, terminal.NextInputFailure())
 }
 
-// syncSizes gives every screen, and every running shell at the Daemon, the size of the shell area.
+// syncSizes gives every screen, and every running shell at the Daemon, the size of its pane.
 func (p *TerminalsPage) syncSizes() []tea.Cmd {
-	columns, rows := p.shellSize()
-	size := [2]int{columns, rows}
 	var cmds []tea.Cmd
-	for _, tab := range p.tabs.Tabs() {
-		p.streams[tab.ShellID].Screen().Resize(columns, rows)
-		if tab.Exited || p.sentSize[tab.ShellID] == size {
+	for shellID, area := range p.screens() {
+		size := [2]int{max(area.Width, 1), max(area.Height, 1)}
+		stream := p.streams[shellID]
+		if stream == nil {
 			continue
 		}
-		p.sentSize[tab.ShellID] = size
-		proxy, shellID := p.shells, tab.ShellID
+		stream.Screen().Resize(size[0], size[1])
+		if shell, _ := p.tabs.Shell(shellID); shell.Exited || p.sentSize[shellID] == size {
+			continue
+		}
+		p.sentSize[shellID] = size
+		proxy := p.shells
 		cmds = append(cmds, func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), resizeTimeout)
 			defer cancel()

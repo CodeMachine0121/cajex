@@ -109,7 +109,7 @@ func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 	agentProxy.On("ResizeAgent", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	agentProxy.On("ChangeCounts", mock.Anything, mock.Anything, mock.Anything).Return(map[string]window.ChangeCountsVo{}, nil).Maybe()
 	shells := new(terminals.MockShellProxy)
-	shells.On("ListShells", mock.Anything, mock.Anything).Return([]terminals.ShellDto(nil), nil).Maybe()
+	shells.On("ListShells", mock.Anything, mock.Anything).Return([]terminals.ShellDto(nil), []terminals.TerminalTabVo(nil), nil).Maybe()
 	shells.On("ResizeShell", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	cfg := Config{
 		WindowProxy: daemon, RemoteProxy: remoteProxy, AgentProxy: agentProxy, ChangeProxy: changes, ShellProxy: shells,

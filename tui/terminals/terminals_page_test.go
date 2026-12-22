@@ -20,7 +20,7 @@ import (
 func openPage(t *testing.T, shells ...ShellDto) (*TerminalsPage, *MockShellProxy) {
 	t.Helper()
 	proxy := new(MockShellProxy)
-	proxy.On("ListShells", mock.Anything, "p1").Return(shells, nil).Maybe()
+	proxy.On("ListShells", mock.Anything, "p1").Return(shells, nil, nil).Maybe()
 	proxy.On("ResizeShell", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	proxy.On("StreamShellOutput", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		<-args.Get(0).(context.Context).Done()

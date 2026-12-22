@@ -15,26 +15,67 @@ func toShellDto(listed *shellv1.Shell) terminals.ShellDto {
 	return terminals.ShellDto{
 		ShellID: listed.GetShellId(), ProjectID: listed.GetProjectId(), Name: listed.GetName(), WorktreeID: listed.GetWorktreeId(),
 		WorkingDirectory: listed.GetWorkingDirectory(), Exited: listed.GetStatus() == shellv1.ShellStatus_SHELL_STATUS_EXITED,
+		TabID: listed.GetTabId(),
 	}
 }
 
-func (p *DaemonProxy) ListShells(ctx context.Context, projectID string) ([]terminals.ShellDto, error) {
+// toSplitLayoutVo maps a tab's tree to the one the Terminals page draws; a node missing a half is read as the half it has.
+func toSplitLayoutVo(layout *shellv1.ShellLayout) terminals.SplitLayoutVo {
+	switch {
+	case layout.GetFirst() == nil && layout.GetSecond() == nil:
+		return terminals.SplitLayoutVo{ShellID: layout.GetShellId()}
+	case layout.GetFirst() == nil:
+		return toSplitLayoutVo(layout.GetSecond())
+	case layout.GetSecond() == nil:
+		return toSplitLayoutVo(layout.GetFirst())
+	}
+	first, second := toSplitLayoutVo(layout.GetFirst()), toSplitLayoutVo(layout.GetSecond())
+	direction := terminals.SplitSideBySide
+	if layout.GetDirection() == shellv1.SplitDirection_SPLIT_DIRECTION_STACKED {
+		direction = terminals.SplitStacked
+	}
+	return terminals.SplitLayoutVo{Direction: direction, First: &first, Second: &second}
+}
+
+// splitDirections maps the Terminals page's directions to the wire.
+var splitDirections = map[terminals.SplitDirectionVo]shellv1.SplitDirection{
+	terminals.SplitSideBySide: shellv1.SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE,
+	terminals.SplitStacked:    shellv1.SplitDirection_SPLIT_DIRECTION_STACKED,
+}
+
+func (p *DaemonProxy) ListShells(ctx context.Context, projectID string) ([]terminals.ShellDto, []terminals.TerminalTabVo, error) {
 	response, err := p.shells.ListShells(ctx, connect.NewRequest(&shellv1.ListShellsRequest{ProjectId: projectID}))
 	if err != nil {
-		return nil, rpcerror.FromClient(err)
+		return nil, nil, rpcerror.FromClient(err)
 	}
 	shells := make([]terminals.ShellDto, 0, len(response.Msg.GetShells()))
 	for _, listed := range response.Msg.GetShells() {
 		shells = append(shells, toShellDto(listed))
 	}
-	return shells, nil
+	tabs := make([]terminals.TerminalTabVo, 0, len(response.Msg.GetTabs()))
+	for _, tab := range response.Msg.GetTabs() {
+		tabs = append(tabs, terminals.TerminalTabVo{TabID: tab.GetTabId(), Layout: toSplitLayoutVo(tab.GetLayout())})
+	}
+	return shells, tabs, nil
+}
+
+func (p *DaemonProxy) RenameShell(ctx context.Context, shellID, name string) (terminals.ShellDto, error) {
+	response, err := p.shells.RenameShell(ctx, connect.NewRequest(&shellv1.RenameShellRequest{ShellId: shellID, Name: name}))
+	if err != nil {
+		return terminals.ShellDto{}, rpcerror.FromClient(err)
+	}
+	return toShellDto(response.Msg.GetShell()), nil
 }
 
 func (p *DaemonProxy) OpenShell(ctx context.Context, request terminals.OpenShellDto) (terminals.ShellDto, error) {
-	response, err := p.shells.OpenShell(ctx, connect.NewRequest(&shellv1.OpenShellRequest{
+	message := &shellv1.OpenShellRequest{
 		ProjectId: request.ProjectID, WorktreeId: request.WorktreeID, RepositoryPlace: request.RepositoryPlace,
 		Size: &shellv1.ShellSize{Columns: uint32(request.Columns), Rows: uint32(request.Rows)},
-	}))
+	}
+	if request.SplitOf != nil {
+		message.SplitOf = &shellv1.ShellSplit{ShellId: request.SplitOf.ShellID, Direction: splitDirections[request.SplitOf.Direction]}
+	}
+	response, err := p.shells.OpenShell(ctx, connect.NewRequest(message))
 	if err != nil {
 		return terminals.ShellDto{}, rpcerror.FromClient(err)
 	}

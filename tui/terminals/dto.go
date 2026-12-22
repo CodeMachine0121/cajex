@@ -12,6 +12,8 @@ type ShellDto struct {
 	WorktreeID       string
 	WorkingDirectory string
 	Exited           bool
+	// TabID is the tab the Daemon keeps the terminal in; empty when it is in none.
+	TabID string
 }
 
 // OpenShellDto is the input of opening a terminal in a worktree, in a repository's folder (RepositoryPlace), or, with
@@ -22,6 +24,20 @@ type OpenShellDto struct {
 	RepositoryPlace string
 	Columns         int
 	Rows            int
+	// SplitOf opens the terminal in the place of another one, in the half of its area it splits off.
+	SplitOf *ShellSplitDto
+}
+
+// ShellSplitDto names the terminal a new one splits, and which way.
+type ShellSplitDto struct {
+	ShellID   string
+	Direction SplitDirectionVo
+}
+
+// TerminalTabVo is one tab of the Terminals page: the Daemon's identity of it and how it is split.
+type TerminalTabVo struct {
+	TabID  string
+	Layout SplitLayoutVo
 }
 
 // DisplayName is the terminal's name made safe to draw: escape and control sequences are dropped so a name can never

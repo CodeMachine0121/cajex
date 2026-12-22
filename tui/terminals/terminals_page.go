@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
 	"github.com/CodeMachine0121/cajex/tui/window"
@@ -29,12 +30,18 @@ type (
 	shellsMsg struct {
 		projectID string
 		shells    []ShellDto
+		tabs      []TerminalTabVo
 		err       error
 	}
 	shellOpenedMsg struct {
 		projectID string
 		shell     ShellDto
+		splitOf   *ShellSplitDto
 		err       error
+	}
+	shellRenamedMsg struct {
+		shell ShellDto
+		err   error
 	}
 	shellClosedMsg struct {
 		shellID string
@@ -47,23 +54,22 @@ type (
 	}
 )
 
-// TerminalsPage shows the Developer's own shells of the current project, one tab each, and types into the current one.
+// TerminalsPage shows the Developer's own shells of the current project in tabs, a tab split into several Terminals,
+// and types into the Focused Terminal of the current tab.
 type TerminalsPage struct {
 	shells   IShellProxy
 	userHome string
 	window   *window.WindowDomain
 	tabs     *TerminalTabsDomain
 	chooser  *PlaceChooserDomain
+	prompt   *RenamePromptDomain
 
 	width, height int
 	visible       bool
 	projectID     string
 	listing       bool
-	// arriving is true from Show until the first list of terminals came back, so a page opened before the tabs were
-	// known still starts typing into the current shell.
-	arriving bool
-	typingID string
-	mouse    screen.MouseSelectionDomain
+	typingID      string
+	mouse         screen.MouseSelectionDomain
 
 	streams  map[string]*screen.OutputStream
 	sentSize map[string][2]int
@@ -81,28 +87,27 @@ func NewTerminalsPage(shells IShellProxy, window *window.WindowDomain, userHome 
 
 func (p *TerminalsPage) Title() string { return "Terminals" }
 
-// shellSize is the size of the shell's screen: the page without the tab row, its underline, a blank row and the margins.
-func (p *TerminalsPage) shellSize() (columns, rows int) {
-	return max(p.width-shellAreaMarginTotal, 1), max(p.height-ShellAreaTopRows, 1)
+// area is where a tab's Terminals are drawn: the page without the tab row, its underline, a blank row and the margins.
+func (p *TerminalsPage) area() canvas.RectVo {
+	return canvas.RectVo{
+		X: shellAreaLeftMargin, Y: ShellAreaTopRows, Width: max(p.width-shellAreaMarginTotal, 1), Height: max(p.height-ShellAreaTopRows, 1),
+	}
 }
 
-// Show makes the page visible; when the current terminal is running, typing starts at once.
+// Show makes the page visible, in navigation: typing starts on enter.
 func (p *TerminalsPage) Show(page.TargetVo) tea.Cmd {
 	p.visible = true
-	cmd := p.followProject()
-	if current, found := p.tabs.Current(); found && !current.Exited {
-		p.beginTyping(current.ShellID)
-	} else if !found {
-		p.arriving = true
-	}
-	return cmd
+	return p.followProject()
 }
 
-// Hide ends typing and closes the chooser; the shells keep running in the Daemon.
+// CapturesInput is true while the rename prompt is open: every key goes to it.
+func (p *TerminalsPage) CapturesInput() bool { return p.prompt != nil }
+
+// Hide ends typing and closes the chooser and the prompt; the shells keep running in the Daemon.
 func (p *TerminalsPage) Hide() tea.Cmd {
 	p.visible = false
-	p.arriving = false
 	p.chooser = nil
+	p.prompt = nil
 	p.mouse.Reset()
 	return p.StopTyping()
 }
@@ -138,14 +143,16 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 		return p.handleOpened(msg)
 	case shellClosedMsg:
 		return p.handleClosed(msg)
+	case shellRenamedMsg:
+		return p.handleRenamed(msg)
 	case screen.OutputMsg:
 		if stream := p.streams[msg.Stream.ID()]; stream == msg.Stream {
 			return stream.Show(msg)
 		}
 	case screen.InputFailedMsg:
-		for _, tab := range p.tabs.Tabs() {
-			if stream := p.streams[tab.ShellID]; stream != nil && stream.Screen() == msg.Screen {
-				return tea.Batch(page.StatusCmd(msg.Text(tab.DisplayName()), page.LevelError), msg.Screen.NextInputFailure())
+		for shellID, stream := range p.streams {
+			if shell, shown := p.tabs.Shell(shellID); shown && stream.Screen() == msg.Screen {
+				return tea.Batch(page.StatusCmd(msg.Text(shell.DisplayName()), page.LevelError), msg.Screen.NextInputFailure())
 			}
 		}
 	case screen.OutputEndedMsg:
@@ -169,6 +176,7 @@ func (p *TerminalsPage) followProject() tea.Cmd {
 	if project.ProjectID != p.projectID {
 		p.forgetShells()
 		p.chooser = nil
+		p.prompt = nil
 		p.listing = false
 		p.projectID = project.ProjectID
 	}
@@ -188,8 +196,8 @@ func (p *TerminalsPage) requestList() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), listShellsTimeout)
 		defer cancel()
-		shells, err := proxy.ListShells(ctx, projectID)
-		return shellsMsg{projectID: projectID, shells: shells, err: err}
+		shells, tabs, err := proxy.ListShells(ctx, projectID)
+		return shellsMsg{projectID: projectID, shells: shells, tabs: tabs, err: err}
 	}
 }
 
@@ -199,15 +207,12 @@ func (p *TerminalsPage) handleShells(msg shellsMsg) tea.Cmd {
 		return nil
 	}
 	typedName, wasTyping := p.typingShellName()
-	p.tabs.Apply(slices.DeleteFunc(slices.Clone(msg.shells), func(shell ShellDto) bool { return p.closing[shell.ShellID] }))
+	p.tabs.Apply(slices.DeleteFunc(slices.Clone(msg.shells), func(shell ShellDto) bool { return p.closing[shell.ShellID] }), msg.tabs)
+	if _, shown := p.tabs.Shell(p.promptShellID()); p.prompt != nil && !shown {
+		p.prompt = nil
+	}
 	cmds := p.syncStreams()
 	cmds = append(cmds, p.syncSizes()...)
-	if p.arriving && p.visible {
-		p.arriving = false
-		if current, found := p.tabs.Current(); found && !current.Exited {
-			p.beginTyping(current.ShellID)
-		}
-	}
 	if wasTyping && !p.typingStillPossible() {
 		p.endTyping()
 		cmds = append(cmds, page.StatusCmd(typedName+" ended", page.LevelWarning))
@@ -215,21 +220,30 @@ func (p *TerminalsPage) handleShells(msg shellsMsg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// promptShellID is the Terminal the rename prompt is for; empty with no prompt.
+func (p *TerminalsPage) promptShellID() string {
+	if p.prompt == nil {
+		return ""
+	}
+	return p.prompt.ShellID()
+}
+
 // typingShellName is the name of the terminal being typed into, when there is one.
 func (p *TerminalsPage) typingShellName() (string, bool) {
-	index := slices.IndexFunc(p.tabs.Tabs(), func(tab ShellDto) bool { return tab.ShellID == p.typingID })
-	if index < 0 {
+	shell, found := p.tabs.Shell(p.typingID)
+	if p.typingID == "" || !found {
 		return "", false
 	}
-	return p.tabs.Tabs()[index].DisplayName(), true
+	return shell.DisplayName(), true
 }
 
 // typingStillPossible is false once the terminal being typed into is gone or has exited.
 func (p *TerminalsPage) typingStillPossible() bool {
-	index := slices.IndexFunc(p.tabs.Tabs(), func(tab ShellDto) bool { return tab.ShellID == p.typingID })
-	return index >= 0 && !p.tabs.Tabs()[index].Exited
+	shell, found := p.tabs.Shell(p.typingID)
+	return found && !shell.Exited
 }
 
+// handleOpened shows a new Terminal, in its own tab or in the half of the one it split, and types into it.
 func (p *TerminalsPage) handleOpened(msg shellOpenedMsg) tea.Cmd {
 	if msg.err != nil {
 		return page.StatusCmd(msg.err.Error(), page.LevelError)
@@ -237,14 +251,22 @@ func (p *TerminalsPage) handleOpened(msg shellOpenedMsg) tea.Cmd {
 	if msg.projectID != p.projectID {
 		return nil
 	}
-	p.tabs.Add(msg.shell)
-	cmd := p.startStream(msg.shell.ShellID)
-	columns, rows := p.shellSize()
-	p.sentSize[msg.shell.ShellID] = [2]int{columns, rows}
+	p.tabs.Add(msg.shell, msg.splitOf)
+	cmds := []tea.Cmd{p.startStream(msg.shell.ShellID)}
+	cmds = append(cmds, p.syncSizes()...)
 	if p.visible {
 		p.beginTyping(msg.shell.ShellID)
 	}
-	return cmd
+	return tea.Batch(cmds...)
+}
+
+// handleRenamed shows the Terminal's new name, or why the Daemon refused it (the old name stays).
+func (p *TerminalsPage) handleRenamed(msg shellRenamedMsg) tea.Cmd {
+	if msg.err != nil {
+		return page.StatusCmd(msg.err.Error(), page.LevelError)
+	}
+	p.tabs.Update(msg.shell)
+	return nil
 }
 
 // handleClosed hears the Daemon's answer to a close; the tab went at once, so only a refusal needs saying (the next list
@@ -282,6 +304,10 @@ func (p *TerminalsPage) StopTyping() tea.Cmd {
 }
 
 func (p *TerminalsPage) HandlePaste(text string) tea.Cmd {
+	if p.prompt != nil {
+		p.prompt.Paste(text)
+		return nil
+	}
 	if stream := p.streams[p.typingID]; stream != nil {
 		stream.Screen().Paste(text)
 	}

@@ -185,6 +185,7 @@ func TestTerminalsPage_Wheel(t *testing.T) {
 	})
 	t.Run("Success: typing returns the shell to the live output", func(t *testing.T) {
 		h := terminalsWindowWith(t, taggedOutput("out", 120))
+		h.press("enter")
 		before := h.visibleOf("out")
 		h.wheel(tea.MouseWheelUp, 10, shellRow)
 		h.wheel(tea.MouseWheelUp, 10, shellRow)

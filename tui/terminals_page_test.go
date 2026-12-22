@@ -22,10 +22,8 @@ import (
 func ctrl(letter rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: letter, Mod: tea.ModCtrl} }
 
 var (
-	ctrlT     = ctrl('t')
-	ctrlW     = ctrl('w')
-	ctrlLeft  = tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModCtrl}
-	ctrlRight = tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModCtrl}
+	ctrlT = ctrl('t')
+	ctrlW = ctrl('w')
 )
 
 // decodedKey is the key Bubble Tea reports for the bytes a terminal sends.
@@ -77,7 +75,7 @@ func (h harness) listShells(projectID string, shells ...terminals.ShellDto) {
 	h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool {
 		return call.Method == "ListShells" && (call.Arguments[1] == projectID || call.Arguments[1] == mock.Anything)
 	})
-	h.shells.On("ListShells", mock.Anything, projectID).Return(shells, nil).Maybe()
+	h.shells.On("ListShells", mock.Anything, projectID).Return(shells, []terminals.TerminalTabVo(nil), nil).Maybe()
 }
 
 // runningStream makes the Daemon replay output for a shell and keep the stream open until the window lets go of it.
@@ -213,45 +211,50 @@ func TestTerminalsPage_ClosedProjectHasNoTerminalsToOpen(t *testing.T) {
 }
 
 func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
-	t.Run("Success: ctrl+right and ctrl+left move between tabs and stop at the ends", func(t *testing.T) {
+	t.Run("Success: ] and [ move between tabs and stop at the ends", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell(), workerShell())
-		h.press("ctrl+g")
-		assert.Equal(t, " ctrl+t new · ctrl+w close · ctrl+←→ switch tab · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"))
 
-		h.pressKeys(ctrlRight)
+		h.press("]")
 		assert.True(t, strings.HasSuffix(h.tabRow(), "~/alpha/.worktrees/w1"), h.tabRow())
-		h.pressKeys(ctrlRight)
+		h.press("]")
 		assert.True(t, strings.HasSuffix(h.tabRow(), "~/alpha/.worktrees/w1"), "the last tab stays")
-		h.pressKeys(ctrlLeft)
+		h.press("[")
 		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"))
+		h.press("[")
+		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"), "the first tab stays")
 	})
-	encodings := []struct {
-		name        string
-		right, left string
-	}{
-		{name: "xterm", right: "\x1b[1;5C", left: "\x1b[1;5D"},
-		{name: "rxvt", right: "\x1bOc", left: "\x1bOd"},
-		{name: "kitty with num lock", right: "\x1b[1;133C", left: "\x1b[1;133D"},
-		{name: "kitty with caps lock and event type", right: "\x1b[1;69:1C", left: "\x1b[1;69:1D"},
-		{name: "alt+arrows, where ctrl+arrows are taken by the system", right: "\x1b[1;3C", left: "\x1b[1;3D"},
-		{name: "ESC-prefixed arrows", right: "\x1b\x1b[C", left: "\x1b\x1b[D"},
-		{name: "macOS Terminal option+arrows (ESC f / ESC b)", right: "\x1bf", left: "\x1bb"},
-	}
-	for _, tt := range encodings {
-		t.Run("Success: the tabs switch with "+tt.name, func(t *testing.T) {
-			h := terminalsWindow(t, mainShell(), workerShell())
-			h.press("ctrl+g")
+	t.Run("Success: while typing, ] goes to the shell and the tab stays", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell(), workerShell())
+		h.press("enter")
 
-			h.pressKeys(decodedKey(t, tt.right))
-			assert.True(t, strings.HasSuffix(h.tabRow(), "~/alpha/.worktrees/w1"), h.tabRow())
-			h.pressKeys(decodedKey(t, tt.left))
+		h.typeText("]")
+
+		assert.Eventually(t, func() bool { return h.typed.of("sh-1") == "]" }, 5*time.Second, 5*time.Millisecond)
+		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"), h.tabRow())
+	})
+	oldKeys := []struct {
+		name string
+		sent string
+	}{
+		{name: "ctrl+→ (xterm)", sent: "\x1b[1;5C"},
+		{name: "ctrl+→ (rxvt)", sent: "\x1bOc"},
+		{name: "alt+→", sent: "\x1b[1;3C"},
+		{name: "ESC-prefixed →", sent: "\x1b\x1b[C"},
+		{name: "option+→ as ESC f", sent: "\x1bf"},
+	}
+	for _, tt := range oldKeys {
+		t.Run("Success: the old tab key "+tt.name+" no longer switches tabs", func(t *testing.T) {
+			h := terminalsWindow(t, mainShell(), workerShell())
+
+			h.pressKeys(decodedKey(t, tt.sent))
+
 			assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"), h.tabRow())
 		})
 	}
 	t.Run("Success: ctrl+w closes the current tab and the next one becomes current", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell(), workerShell())
-		h.press("ctrl+g")
 		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(nil).Once()
 
 		h.pressKeys(ctrlW)
@@ -263,7 +266,6 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 	})
 	t.Run("Success: closing the last tab leaves the empty page", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
-		h.press("ctrl+g")
 		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(nil).Once()
 
 		h.pressKeys(ctrlW)
@@ -273,7 +275,6 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 	})
 	t.Run("Success: the tab goes at once, before the Daemon has answered, and a stale list does not bring it back", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell(), workerShell())
-		h.press("ctrl+g")
 		_, pending := h.model.Update(ctrlW)
 
 		assert.NotContains(t, h.tabRow(), " main ")
@@ -287,7 +288,6 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 	})
 	t.Run("Fail: the Daemon cannot close the terminal, says so, and the tab returns with the next list", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
-		h.press("ctrl+g")
 		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(errors.New("shell stuck")).Once()
 
 		h.pressKeys(ctrlW)
@@ -296,11 +296,11 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 
 		assert.Contains(t, h.tabRow(), " main  × ")
 	})
-	t.Run("Success: ctrl+w and ctrl+right on the empty page do nothing", func(t *testing.T) {
+	t.Run("Success: ctrl+w, ] and enter on the empty page do nothing", func(t *testing.T) {
 		h := terminalsWindow(t)
 
-		h.pressKeys(ctrlW, ctrlRight, ctrlLeft)
-		h.press("enter")
+		h.pressKeys(ctrlW)
+		h.press("]", "[", "enter", "v", "n")
 
 		h.shells.AssertNotCalled(t, "CloseShell", mock.Anything, mock.Anything)
 		assert.Contains(t, h.screen(), "No terminals")
@@ -308,19 +308,29 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 }
 
 func TestTerminalsPage_Typing(t *testing.T) {
-	t.Run("Success: arriving on the page types into the current shell", func(t *testing.T) {
+	t.Run("Success: arriving on the page does not type", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
 
-		assert.True(t, h.isTyping())
+		assert.False(t, h.isTyping())
+		assert.NotContains(t, h.tabRow(), "TYPING")
+		h.press("x")
+		assert.Empty(t, h.typed.of("sh-1"), "a key pressed in navigation does not reach the shell")
+	})
+	t.Run("Success: enter starts typing into the Focused Terminal", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+
+		h.press("enter")
 		h.typeText("q")
 		h.typeText("pwd")
 
+		assert.True(t, h.isTyping())
 		assert.Eventually(t, func() bool { return h.typed.of("sh-1") == "qpwd" }, 5*time.Second, 5*time.Millisecond)
 		assert.Contains(t, h.tabRow(), "TYPING · ctrl+g to leave")
 		assert.Equal(t, " Every key goes to main. ctrl+g back to Cajex", h.bottomLine())
 	})
 	t.Run("Fail: input the shell did not get is said on the bottom line", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
+		h.press("enter")
 		h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "SendShellInput" })
 		h.shells.On("SendShellInput", mock.Anything, "sh-1", mock.Anything).Return(errors.New("cannot reach the daemon"))
 
@@ -332,6 +342,7 @@ func TestTerminalsPage_Typing(t *testing.T) {
 	t.Run("Success: ctrl+g and ctrl+] leave, enter resumes", func(t *testing.T) {
 		for _, leave := range []string{"ctrl+g", "ctrl+]"} {
 			h := terminalsWindow(t, mainShell())
+			h.press("enter")
 
 			h.press(leave)
 			assert.False(t, h.isTyping())
@@ -346,43 +357,44 @@ func TestTerminalsPage_Typing(t *testing.T) {
 	})
 	t.Run("Success: ctrl+t after leaving opens the chooser instead of reaching the shell", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
-		h.press("ctrl+g")
+		h.press("enter", "ctrl+g")
 
 		h.pressKeys(ctrlT)
 
 		assert.Contains(t, h.screen(), "New terminal")
 		assert.Empty(t, h.typed.of("sh-1"))
 	})
-	t.Run("Success: switching page and coming back types into the current shell again", func(t *testing.T) {
+	t.Run("Success: switching page while typing and coming back arrives in navigation", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
+		h.press("enter")
 
 		h.press("alt+1")
 		assert.NotContains(t, h.screen(), "main")
 		h.press("alt+2")
 
 		assert.Contains(t, h.tabRow(), " main  × ")
-		assert.True(t, h.isTyping())
+		assert.False(t, h.isTyping())
 		h.shells.AssertNotCalled(t, "CloseShell", mock.Anything, mock.Anything)
 	})
 	t.Run("Success: pasted text reaches the shell", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
+		h.press("enter")
 
 		_, cmd := h.model.Update(tea.PasteMsg{Content: "ls -la"})
 		settle(h.model, cmd)
 
 		assert.Eventually(t, func() bool { return strings.Contains(h.typed.of("sh-1"), "ls -la") }, 5*time.Second, 5*time.Millisecond)
 	})
-	t.Run("Success: a list that was already on its way when alt+2 was pressed still starts typing", func(t *testing.T) {
+	t.Run("Success: a list that was already on its way when alt+2 was pressed starts no typing", func(t *testing.T) {
 		h := newHarness(t)
 		h.runningStream("sh-1", "")
 		h.listShells("p1", mainShell())
 		_, listing := h.model.Update(snapshotMsg{snapshot: alphaWith()})
 		h.press("alt+2")
-		assert.False(t, h.isTyping())
 
 		settle(h.model, listing)
 
-		assert.True(t, h.isTyping())
+		assert.False(t, h.isTyping())
 		assert.Contains(t, h.tabRow(), " main  × ")
 	})
 }
@@ -402,11 +414,18 @@ func TestTerminalsPage_ExitedShells(t *testing.T) {
 		assert.Contains(t, h.screen(), "bye")
 		assert.False(t, h.isTyping())
 		h.press("enter")
-		assert.Equal(t, " main has exited · ctrl+t new · ctrl+w close · ctrl+←→ switch tab · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " main has exited · enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		assert.False(t, h.isTyping())
+		h.press("n")
+		assert.NotContains(t, h.screen(), "Rename terminal", "no name is asked for")
+		assert.Contains(t, h.bottomLine(), "main has exited")
+		h.press("v")
+		assert.Contains(t, h.bottomLine(), "main has exited")
+		h.shells.AssertNotCalled(t, "OpenShell", mock.Anything, mock.Anything)
 	})
 	t.Run("Success: a shell that exits while typed into stops typing and says so", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
+		h.press("enter")
 		assert.True(t, h.isTyping())
 
 		h.exitedStream("sh-1", "bye\r\n")
@@ -419,6 +438,7 @@ func TestTerminalsPage_ExitedShells(t *testing.T) {
 	})
 	t.Run("Success: a tab closed in another window disappears and ends typing", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
+		h.press("enter")
 		assert.True(t, h.isTyping())
 
 		h.listShells("p1")
@@ -497,7 +517,11 @@ func TestTerminalsPage_HintsAndHelp(t *testing.T) {
 	terminals := h.model.page()
 
 	assert.Equal(t, "Terminals", terminals.Title())
-	assert.Equal(t, []page.KeyHintVo{{Key: "ctrl+t", Label: "new"}, {Key: "ctrl+w", Label: "close"}, {Key: "ctrl+←→", Label: "switch tab"}, {Key: "alt+←→", Label: "switch tab"}, {Key: "enter", Label: "type"}, {Key: "drag", Label: "select & copy"}, {Key: "shift+drag", Label: "select over a mouse app"}}, terminals.HelpKeys())
+	assert.Equal(t, []page.KeyHintVo{
+		{Key: "enter", Label: "type"}, {Key: "[ ]", Label: "switch tab"}, {Key: "hjkl/←↑↓→", Label: "move"}, {Key: "v", Label: "split side by side"},
+		{Key: "s", Label: "split stacked"}, {Key: "n", Label: "rename"}, {Key: "ctrl+t", Label: "new"}, {Key: "ctrl+w", Label: "close tab"},
+		{Key: "drag", Label: "select & copy"}, {Key: "shift+drag", Label: "select over a mouse app"},
+	}, terminals.HelpKeys())
 	action, handled := terminals.RunAction("anything")
 	assert.Nil(t, action)
 	assert.False(t, handled)
@@ -531,8 +555,9 @@ func TestTerminalsPage_StaleAndFailedAnswersAreHarmless(t *testing.T) {
 	t.Run("Success: a failed list keeps the tabs", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
 		h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "ListShells" })
-		h.shells.On("ListShells", mock.Anything, "p1").Return(nil, errors.New("slow")).Maybe()
+		h.shells.On("ListShells", mock.Anything, "p1").Return(nil, nil, errors.New("slow")).Maybe()
 
+		h.press("enter")
 		h.refreshShells()
 
 		assert.Contains(t, h.tabRow(), " main  × ")
@@ -656,9 +681,10 @@ func TestTerminalsPage_TextCursor(t *testing.T) {
 		wantShown  bool
 		wantHidden bool
 	}{
-		{name: "Typing into the shell puts the cursor after its prompt", output: "\x1b[2;3H$ ok", wantShown: true},
-		{name: "No cursor after leaving typing", output: "\x1b[2;3H$ ok", keys: []string{"ctrl+g"}, wantShown: false},
-		{name: "A shell that hides its cursor gets the cell, kept hidden, for the input method", output: "$ ok\x1b[?25l", wantShown: true, wantHidden: true},
+		{name: "Typing into the shell puts the cursor after its prompt", output: "\x1b[2;3H$ ok", keys: []string{"enter"}, wantShown: true},
+		{name: "No cursor in navigation", output: "\x1b[2;3H$ ok", wantShown: false},
+		{name: "No cursor after leaving typing", output: "\x1b[2;3H$ ok", keys: []string{"enter", "ctrl+g"}, wantShown: false},
+		{name: "A shell that hides its cursor gets the cell, kept hidden, for the input method", output: "$ ok\x1b[?25l", keys: []string{"enter"}, wantShown: true, wantHidden: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

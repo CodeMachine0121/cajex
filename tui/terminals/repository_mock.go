@@ -11,10 +11,17 @@ type MockShellProxy struct {
 	mock.Mock
 }
 
-func (m *MockShellProxy) ListShells(ctx context.Context, projectID string) ([]ShellDto, error) {
+func (m *MockShellProxy) ListShells(ctx context.Context, projectID string) ([]ShellDto, []TerminalTabVo, error) {
 	args := m.Called(ctx, projectID)
 	shells, _ := args.Get(0).([]ShellDto)
-	return shells, args.Error(1)
+	tabs, _ := args.Get(1).([]TerminalTabVo)
+	return shells, tabs, args.Error(2)
+}
+
+func (m *MockShellProxy) RenameShell(ctx context.Context, shellID, name string) (ShellDto, error) {
+	args := m.Called(ctx, shellID, name)
+	shell, _ := args.Get(0).(ShellDto)
+	return shell, args.Error(1)
 }
 
 func (m *MockShellProxy) OpenShell(ctx context.Context, request OpenShellDto) (ShellDto, error) {

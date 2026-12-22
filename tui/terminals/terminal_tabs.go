@@ -2,91 +2,220 @@ package terminals
 
 import (
 	"slices"
+
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
-// TerminalTabsDomain is the tab row of the Terminals page: the terminals of the current project in the order they were
-// opened, and which one is current.
+// TerminalTabsDomain is the tab row of the Terminals page: the tabs of the current project in the Daemon's order, the
+// shells they show, which tab is current and, per tab, which of its Terminals is focused (kept while switching tabs).
 type TerminalTabsDomain struct {
-	tabs      []ShellDto
-	currentID string
+	tabs         []TerminalTabVo
+	shells       map[string]ShellDto
+	currentTabID string
+	focused      map[string]string
 }
 
 // NewTerminalTabsDomain starts with no tabs.
 func NewTerminalTabsDomain() *TerminalTabsDomain {
-	return &TerminalTabsDomain{}
+	return &TerminalTabsDomain{shells: map[string]ShellDto{}, focused: map[string]string{}}
 }
 
-func (d *TerminalTabsDomain) indexOf(shellID string) int {
-	return slices.IndexFunc(d.tabs, func(tab ShellDto) bool { return tab.ShellID == shellID })
+func (d *TerminalTabsDomain) indexOf(tabID string) int {
+	return slices.IndexFunc(d.tabs, func(tab TerminalTabVo) bool { return tab.TabID == tabID })
 }
 
-// settleCurrent keeps the current tab, or picks the one that now sits where it was (its right neighbour, else its left
-// one), or the first tab when nothing was current.
-func (d *TerminalTabsDomain) settleCurrent(previousIndex int) {
+func (d *TerminalTabsDomain) indexOfShell(shellID string) int {
+	return slices.IndexFunc(d.tabs, func(tab TerminalTabVo) bool { return slices.Contains(tab.Layout.ShellIDs(), shellID) })
+}
+
+// settle keeps the current tab, or picks the one that now sits where it was (its right neighbour, else its left one), or
+// the first tab when nothing was current; every tab keeps its focused Terminal, or focuses its first one.
+func (d *TerminalTabsDomain) settle(previousIndex int) {
 	switch {
 	case len(d.tabs) == 0:
-		d.currentID = ""
-	case d.indexOf(d.currentID) >= 0:
+		d.currentTabID = ""
+	case d.indexOf(d.currentTabID) >= 0:
 	case previousIndex < 0:
-		d.currentID = d.tabs[0].ShellID
+		d.currentTabID = d.tabs[0].TabID
 	default:
-		d.currentID = d.tabs[min(previousIndex, len(d.tabs)-1)].ShellID
+		d.currentTabID = d.tabs[min(previousIndex, len(d.tabs)-1)].TabID
 	}
+	focused := map[string]string{}
+	for _, tab := range d.tabs {
+		shellIDs := tab.Layout.ShellIDs()
+		focused[tab.TabID] = shellIDs[0]
+		if slices.Contains(shellIDs, d.focused[tab.TabID]) {
+			focused[tab.TabID] = d.focused[tab.TabID]
+		}
+	}
+	d.focused = focused
 }
 
-// Apply replaces the tabs with the Daemon's list (oldest first). The current tab stays by id; when it is gone the tab to
-// its right becomes current, else the one to its left, so a terminal closed elsewhere behaves like closing it here.
-func (d *TerminalTabsDomain) Apply(shells []ShellDto) {
-	previousIndex := d.indexOf(d.currentID)
-	d.tabs = slices.Clone(shells)
-	d.settleCurrent(previousIndex)
+// Apply replaces the tabs with the Daemon's (in order). A Terminal a tab names but the list does not is left out (its
+// sibling fills its half, a tab left empty is gone), and a listed shell no tab names gets a tab of its own at the end.
+// The current tab stays by id; when it is gone the tab to its right becomes current, else the one to its left.
+func (d *TerminalTabsDomain) Apply(shells []ShellDto, tabs []TerminalTabVo) {
+	previousIndex := d.indexOf(d.currentTabID)
+	d.shells = map[string]ShellDto{}
+	for _, shell := range shells {
+		d.shells[shell.ShellID] = shell
+	}
+	placed := map[string]bool{}
+	d.tabs = make([]TerminalTabVo, 0, len(tabs))
+	for _, tab := range tabs {
+		layout, left := tab.Layout.Keep(func(shellID string) bool {
+			_, listed := d.shells[shellID]
+			kept := listed && !placed[shellID]
+			placed[shellID] = true
+			return kept
+		})
+		if left {
+			d.tabs = append(d.tabs, TerminalTabVo{TabID: tab.TabID, Layout: layout})
+		}
+	}
+	for _, shell := range shells {
+		if !placed[shell.ShellID] {
+			d.tabs = append(d.tabs, TerminalTabVo{TabID: shell.ShellID, Layout: SplitLayoutVo{ShellID: shell.ShellID}})
+		}
+	}
+	d.settle(previousIndex)
 }
 
-// Add appends a newly opened terminal (when it is not already there) and makes it current.
-func (d *TerminalTabsDomain) Add(shell ShellDto) {
-	if index := d.indexOf(shell.ShellID); index >= 0 {
-		d.tabs[index] = shell
+// Add shows a newly opened terminal and focuses it, in the second half of the one it split when that one still has a
+// tab, else in a tab of its own at the end, which becomes current.
+func (d *TerminalTabsDomain) Add(shell ShellDto, splitOf *ShellSplitDto) {
+	d.shells[shell.ShellID] = shell
+	if index := d.indexOfShell(shell.ShellID); index >= 0 {
+		d.currentTabID = d.tabs[index].TabID
+	} else if index = d.splitIndex(shell.ShellID, splitOf); index >= 0 {
+		d.currentTabID = d.tabs[index].TabID
 	} else {
-		d.tabs = append(d.tabs, shell)
+		tabID := shell.TabID
+		if tabID == "" || d.indexOf(tabID) >= 0 {
+			tabID = shell.ShellID
+		}
+		d.tabs = append(d.tabs, TerminalTabVo{TabID: tabID, Layout: SplitLayoutVo{ShellID: shell.ShellID}})
+		d.currentTabID = tabID
 	}
-	d.currentID = shell.ShellID
+	d.focused[d.currentTabID] = shell.ShellID
 }
 
-// Remove drops a tab; when it was current the tab to its right becomes current, else the one to its left, else none.
-func (d *TerminalTabsDomain) Remove(shellID string) {
-	index := d.indexOf(shellID)
+// splitIndex splits the tab holding the shell a new one splits and returns its index, or -1 when it holds none.
+func (d *TerminalTabsDomain) splitIndex(shellID string, splitOf *ShellSplitDto) int {
+	if splitOf == nil {
+		return -1
+	}
+	index := d.indexOfShell(splitOf.ShellID)
+	if index >= 0 {
+		d.tabs[index].Layout, _ = d.tabs[index].Layout.Split(splitOf.ShellID, shellID, splitOf.Direction)
+	}
+	return index
+}
+
+// Update shows a terminal's new data (a new name) where it is.
+func (d *TerminalTabsDomain) Update(shell ShellDto) {
+	if _, held := d.shells[shell.ShellID]; held {
+		d.shells[shell.ShellID] = shell
+	}
+}
+
+// Remove drops a tab with its Terminals; when it was current the tab to its right becomes current, else the one to its
+// left, else none.
+func (d *TerminalTabsDomain) Remove(tabID string) {
+	index := d.indexOf(tabID)
 	if index < 0 {
 		return
 	}
-	d.tabs = slices.Delete(d.tabs, index, index+1)
-	if d.currentID == shellID {
-		d.settleCurrent(index)
+	for _, shellID := range d.tabs[index].Layout.ShellIDs() {
+		delete(d.shells, shellID)
 	}
+	d.tabs = slices.Delete(d.tabs, index, index+1)
+	d.settle(index)
 }
 
 // Move makes the previous (-1) or next (+1) tab current; the first and last tab stop it.
 func (d *TerminalTabsDomain) Move(step int) {
-	index := d.indexOf(d.currentID)
+	index := d.indexOf(d.currentTabID)
 	if index < 0 {
 		return
 	}
-	d.currentID = d.tabs[min(max(index+step, 0), len(d.tabs)-1)].ShellID
+	d.currentTabID = d.tabs[min(max(index+step, 0), len(d.tabs)-1)].TabID
 }
 
-// Current is the tab that shows its shell.
-func (d *TerminalTabsDomain) Current() (ShellDto, bool) {
-	index := d.indexOf(d.currentID)
+// Select makes the tab current.
+func (d *TerminalTabsDomain) Select(tabID string) {
+	if d.indexOf(tabID) >= 0 {
+		d.currentTabID = tabID
+	}
+}
+
+// Current is the tab that shows its Terminals.
+func (d *TerminalTabsDomain) Current() (TerminalTabVo, bool) {
+	index := d.indexOf(d.currentTabID)
 	if index < 0 {
-		return ShellDto{}, false
+		return TerminalTabVo{}, false
 	}
 	return d.tabs[index], true
 }
 
-// Tabs lists the tabs in the order they were opened.
-func (d *TerminalTabsDomain) Tabs() []ShellDto { return d.tabs }
+// Focused is the Focused Terminal of the current tab.
+func (d *TerminalTabsDomain) Focused() (ShellDto, bool) {
+	current, found := d.Current()
+	if !found {
+		return ShellDto{}, false
+	}
+	return d.shells[d.focused[current.TabID]], true
+}
+
+// Focus focuses a Terminal of the current tab; a shell of another tab is not focused.
+func (d *TerminalTabsDomain) Focus(shellID string) {
+	if current, found := d.Current(); found && slices.Contains(current.Layout.ShellIDs(), shellID) {
+		d.focused[current.TabID] = shellID
+	}
+}
+
+// Neighbour focuses the nearest Terminal of the current tab in a direction, as drawn in the area; false when there is
+// none that way.
+func (d *TerminalTabsDomain) Neighbour(direction canvas.DirectionVo, area canvas.RectVo) bool {
+	focused, found := d.Focused()
+	if !found {
+		return false
+	}
+	current, _ := d.Current()
+	panes := current.Layout.Panes(area)
+	rects := make([]canvas.RectVo, 0, len(panes))
+	from := canvas.RectVo{}
+	for _, pane := range panes {
+		rects = append(rects, pane.Rect)
+		if pane.ShellID == focused.ShellID {
+			from = pane.Rect
+		}
+	}
+	nearest, found := canvas.Nearest(from, rects, direction)
+	if found {
+		d.focused[current.TabID] = panes[nearest].ShellID
+	}
+	return found
+}
+
+// Shell is a terminal shown in a tab.
+func (d *TerminalTabsDomain) Shell(shellID string) (ShellDto, bool) {
+	shell, found := d.shells[shellID]
+	return shell, found
+}
+
+// Label is what a tab reads: its Focused Terminal's tab label.
+func (d *TerminalTabsDomain) Label(tab TerminalTabVo) string {
+	return d.shells[d.focused[tab.TabID]].TabLabel()
+}
+
+// Tabs lists the tabs in order.
+func (d *TerminalTabsDomain) Tabs() []TerminalTabVo { return d.tabs }
 
 // Reset forgets every tab; the current project changed.
 func (d *TerminalTabsDomain) Reset() {
 	d.tabs = nil
-	d.currentID = ""
+	d.shells = map[string]ShellDto{}
+	d.currentTabID = ""
+	d.focused = map[string]string{}
 }

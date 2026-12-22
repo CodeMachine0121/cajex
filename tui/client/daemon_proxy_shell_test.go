@@ -36,8 +36,18 @@ func (m *mockShellClient) ListShells(ctx context.Context, request *connect.Reque
 }
 
 func (m *mockShellClient) OpenShell(ctx context.Context, request *connect.Request[shellv1.OpenShellRequest]) (*connect.Response[shellv1.OpenShellResponse], error) {
-	args := m.Called(request.Msg.GetProjectId(), request.Msg.GetWorktreeId()+request.Msg.GetRepositoryPlace(), request.Msg.GetSize().GetColumns(), request.Msg.GetSize().GetRows())
+	place := request.Msg.GetWorktreeId() + request.Msg.GetRepositoryPlace()
+	if split := request.Msg.GetSplitOf(); split != nil {
+		place = split.GetShellId() + split.GetDirection().String()
+	}
+	args := m.Called(request.Msg.GetProjectId(), place, request.Msg.GetSize().GetColumns(), request.Msg.GetSize().GetRows())
 	response, _ := args.Get(0).(*connect.Response[shellv1.OpenShellResponse])
+	return response, args.Error(1)
+}
+
+func (m *mockShellClient) RenameShell(ctx context.Context, request *connect.Request[shellv1.RenameShellRequest]) (*connect.Response[shellv1.RenameShellResponse], error) {
+	args := m.Called(request.Msg.GetShellId(), request.Msg.GetName())
+	response, _ := args.Get(0).(*connect.Response[shellv1.RenameShellResponse])
 	return response, args.Error(1)
 }
 
@@ -58,13 +68,23 @@ func TestShellProxy_ListShells(t *testing.T) {
 	exitCode := int32(0)
 	listed := connect.NewResponse(&shellv1.ListShellsResponse{Shells: []*shellv1.Shell{
 		{ShellId: "sh-1", ProjectId: "p1", Name: "main", WorkingDirectory: "/alpha", Status: shellv1.ShellStatus_SHELL_STATUS_RUNNING},
-		{ShellId: "sh-2", ProjectId: "p1", Name: "auth-worker", WorktreeId: "w1", WorkingDirectory: "/wt", Status: shellv1.ShellStatus_SHELL_STATUS_EXITED, ExitCode: &exitCode},
+		{ShellId: "sh-2", ProjectId: "p1", Name: "auth-worker", WorktreeId: "w1", WorkingDirectory: "/wt", Status: shellv1.ShellStatus_SHELL_STATUS_EXITED, ExitCode: &exitCode, TabId: "tab-1"},
+	}, Tabs: []*shellv1.ShellTab{
+		{TabId: "tab-1", Layout: &shellv1.ShellLayout{
+			Direction: shellv1.SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE, First: &shellv1.ShellLayout{ShellId: "sh-1"},
+			Second: &shellv1.ShellLayout{
+				Direction: shellv1.SplitDirection_SPLIT_DIRECTION_STACKED, First: &shellv1.ShellLayout{ShellId: "sh-2"}, Second: &shellv1.ShellLayout{ShellId: "sh-3"},
+			},
+		}},
+		{TabId: "tab-2", Layout: &shellv1.ShellLayout{Direction: shellv1.SplitDirection_SPLIT_DIRECTION_STACKED, Second: &shellv1.ShellLayout{ShellId: "sh-4"}}},
+		{TabId: "tab-3", Layout: &shellv1.ShellLayout{Direction: shellv1.SplitDirection_SPLIT_DIRECTION_STACKED, First: &shellv1.ShellLayout{ShellId: "sh-5"}}},
 	}})
 	tests := []struct {
 		name          string
 		response      *connect.Response[shellv1.ListShellsResponse]
 		err           error
 		expected      []terminals.ShellDto
+		expectedTabs  []terminals.TerminalTabVo
 		expectedError error
 		expectedText  string
 	}{
@@ -72,10 +92,23 @@ func TestShellProxy_ListShells(t *testing.T) {
 			name: "Success: shells are mapped in order", response: listed,
 			expected: []terminals.ShellDto{
 				{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: "/alpha"},
-				{ShellID: "sh-2", ProjectID: "p1", Name: "auth-worker", WorktreeID: "w1", WorkingDirectory: "/wt", Exited: true},
+				{ShellID: "sh-2", ProjectID: "p1", Name: "auth-worker", WorktreeID: "w1", WorkingDirectory: "/wt", Exited: true, TabID: "tab-1"},
+			},
+			expectedTabs: []terminals.TerminalTabVo{
+				{TabID: "tab-1", Layout: terminals.SplitLayoutVo{
+					Direction: terminals.SplitSideBySide, First: &terminals.SplitLayoutVo{ShellID: "sh-1"},
+					Second: &terminals.SplitLayoutVo{
+						Direction: terminals.SplitStacked, First: &terminals.SplitLayoutVo{ShellID: "sh-2"}, Second: &terminals.SplitLayoutVo{ShellID: "sh-3"},
+					},
+				}},
+				{TabID: "tab-2", Layout: terminals.SplitLayoutVo{ShellID: "sh-4"}},
+				{TabID: "tab-3", Layout: terminals.SplitLayoutVo{ShellID: "sh-5"}},
 			},
 		},
-		{name: "Success: no shells", response: connect.NewResponse(&shellv1.ListShellsResponse{}), expected: []terminals.ShellDto{}},
+		{
+			name: "Success: no shells", response: connect.NewResponse(&shellv1.ListShellsResponse{}), expected: []terminals.ShellDto{},
+			expectedTabs: []terminals.TerminalTabVo{},
+		},
 		{name: "Fail: a lost Daemon", err: connect.NewError(connect.CodeUnavailable, errors.New("down")), expectedError: rpcerror.ErrUnreachable},
 		{name: "Fail: a refusal keeps the Daemon's reason", err: connect.NewError(connect.CodeInternal, errors.New("boom")), expectedText: "boom"},
 	}
@@ -84,7 +117,7 @@ func TestShellProxy_ListShells(t *testing.T) {
 			client := new(mockShellClient)
 			client.On("ListShells", "p1").Return(tt.response, tt.err)
 
-			shells, err := (&DaemonProxy{shells: client}).ListShells(ctx, "p1")
+			shells, tabs, err := (&DaemonProxy{shells: client}).ListShells(ctx, "p1")
 
 			switch {
 			case tt.expectedError != nil:
@@ -94,6 +127,7 @@ func TestShellProxy_ListShells(t *testing.T) {
 			default:
 				require.NoError(t, err)
 				assert.Equal(t, tt.expected, shells)
+				assert.Equal(t, tt.expectedTabs, tabs)
 			}
 		})
 	}
@@ -130,6 +164,47 @@ func TestShellProxy_Commands(t *testing.T) {
 		_, err := (&DaemonProxy{shells: client}).OpenShell(ctx, terminals.OpenShellDto{ProjectID: "p1", Columns: 80, Rows: 24})
 
 		assert.EqualError(t, err, "project is not open")
+	})
+	t.Run("Success: a split sends the terminal it splits and the way", func(t *testing.T) {
+		client := new(mockShellClient)
+		client.On("OpenShell", "p1", "sh-1SPLIT_DIRECTION_STACKED", uint32(158), uint32(19)).Return(connect.NewResponse(&shellv1.OpenShellResponse{
+			Shell: &shellv1.Shell{ShellId: "sh-2", Name: "main (2)", TabId: "tab-1"},
+		}), nil).Once()
+		client.On("OpenShell", "p1", "sh-1SPLIT_DIRECTION_SIDE_BY_SIDE", uint32(78), uint32(40)).Return(connect.NewResponse(&shellv1.OpenShellResponse{
+			Shell: &shellv1.Shell{ShellId: "sh-3", Name: "main (3)", TabId: "tab-1"},
+		}), nil).Once()
+		proxy := &DaemonProxy{shells: client}
+
+		stacked, err := proxy.OpenShell(ctx, terminals.OpenShellDto{
+			ProjectID: "p1", Columns: 158, Rows: 19, SplitOf: &terminals.ShellSplitDto{ShellID: "sh-1", Direction: terminals.SplitStacked},
+		})
+		require.NoError(t, err)
+		sideBySide, err := proxy.OpenShell(ctx, terminals.OpenShellDto{
+			ProjectID: "p1", Columns: 78, Rows: 40, SplitOf: &terminals.ShellSplitDto{ShellID: "sh-1", Direction: terminals.SplitSideBySide},
+		})
+		require.NoError(t, err)
+
+		assert.Equal(t, terminals.ShellDto{ShellID: "sh-2", Name: "main (2)", TabID: "tab-1"}, stacked)
+		assert.Equal(t, "sh-3", sideBySide.ShellID)
+	})
+	t.Run("Success: a rename sends the name and maps the renamed shell", func(t *testing.T) {
+		client := new(mockShellClient)
+		client.On("RenameShell", "sh-1", "tests").Return(connect.NewResponse(&shellv1.RenameShellResponse{
+			Shell: &shellv1.Shell{ShellId: "sh-1", Name: "tests"},
+		}), nil)
+
+		renamed, err := (&DaemonProxy{shells: client}).RenameShell(ctx, "sh-1", "tests")
+
+		require.NoError(t, err)
+		assert.Equal(t, terminals.ShellDto{ShellID: "sh-1", Name: "tests"}, renamed)
+	})
+	t.Run("Fail: a rename refused keeps the Daemon's reason", func(t *testing.T) {
+		client := new(mockShellClient)
+		client.On("RenameShell", "sh-1", "x").Return(nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a terminal name may not be blank")))
+
+		_, err := (&DaemonProxy{shells: client}).RenameShell(ctx, "sh-1", "x")
+
+		assert.EqualError(t, err, "a terminal name may not be blank")
 	})
 	t.Run("Success: close, input and resize reach the Daemon", func(t *testing.T) {
 		client := new(mockShellClient)
