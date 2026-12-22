@@ -200,15 +200,10 @@ func (p *TerminalsPage) openShell(request OpenShellDto) tea.Cmd {
 // closeTab takes the tab away at once and asks the Daemon to end every Terminal in it. Until the Daemon answers, lists
 // that still carry a terminal do not bring it back, so a second ctrl+w can only ever reach another tab.
 func (p *TerminalsPage) closeTab(tabID string) tea.Cmd {
-	index := slices.IndexFunc(p.tabs.Tabs(), func(tab TerminalTabVo) bool { return tab.TabID == tabID })
-	if index < 0 {
-		return nil
-	}
-	shellIDs := p.tabs.Tabs()[index].Layout.ShellIDs()
+	shellIDs := p.tabs.Remove(tabID)
 	if slices.Contains(shellIDs, p.typingID) {
 		p.endTyping()
 	}
-	p.tabs.Remove(tabID)
 	proxy := p.shells
 	cmds := make([]tea.Cmd, 0, len(shellIDs))
 	for _, shellID := range shellIDs {

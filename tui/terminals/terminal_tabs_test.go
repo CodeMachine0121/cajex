@@ -205,8 +205,9 @@ func TestTerminalTabsDomain_AddRemoveMoveReset(t *testing.T) {
 		d := NewTerminalTabsDomain()
 		d.Apply(shells("a", "b"), []TerminalTabVo{tabOf("tab-1", splitOf(SplitSideBySide, leafOf("sh-a"), leafOf("sh-b")))})
 
-		d.Remove("tab-1")
+		removed := d.Remove("tab-1")
 
+		assert.Equal(t, []string{"sh-a", "sh-b"}, removed)
 		assert.Empty(t, d.Tabs())
 		_, found := d.Shell("sh-b")
 		assert.False(t, found)
@@ -297,6 +298,21 @@ func TestTerminalTabsDomain_Focus(t *testing.T) {
 			assert.Equal(t, tt.expected, focusedName(d))
 		})
 	}
+	t.Run("Success: the current tab's panes are found by shell and by cell", func(t *testing.T) {
+		d := NewTerminalTabsDomain()
+		d.Apply(shells("a", "b", "c"), nested)
+
+		right, found := d.PaneOf("sh-c", area)
+		assert.True(t, found)
+		atCell, hit := d.PaneAt(right.Rect.X, right.Rect.Y, area)
+		assert.True(t, hit)
+		assert.Equal(t, "sh-c", atCell.ShellID)
+		_, found = d.PaneOf("sh-zzz", area)
+		assert.False(t, found)
+		_, hit = d.PaneAt(0, 0, area)
+		assert.False(t, hit, "the margin is no Terminal's")
+		assert.Empty(t, NewTerminalTabsDomain().Panes(area))
+	})
 	t.Run("Success: a shell of another tab is not focused", func(t *testing.T) {
 		d := NewTerminalTabsDomain()
 		d.Apply(shells("a", "b"), nil)

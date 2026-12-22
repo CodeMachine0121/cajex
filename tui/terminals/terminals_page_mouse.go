@@ -1,8 +1,6 @@
 package terminals
 
 import (
-	"slices"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
@@ -15,7 +13,7 @@ const tabRowY = 0
 
 // TextCursor is the cursor of the shell being typed into, placed where its screen is drawn in the current tab.
 func (p *TerminalsPage) TextCursor() (canvas.TextCursorVo, bool) {
-	pane, found := p.paneOf(p.typingID)
+	pane, found := p.tabs.PaneOf(p.typingID, p.area())
 	stream := p.streams[p.typingID]
 	if !found || stream == nil || p.chooser != nil || p.prompt != nil {
 		return canvas.TextCursorVo{}, false
@@ -25,33 +23,13 @@ func (p *TerminalsPage) TextCursor() (canvas.TextCursorVo, bool) {
 	return canvas.TextCursorVo{Position: position, Hidden: cursor.Hidden}, active
 }
 
-// paneOf is where a Terminal of the current tab is drawn on the page.
-func (p *TerminalsPage) paneOf(shellID string) (PaneVo, bool) {
-	current, found := p.tabs.Current()
-	if !found {
-		return PaneVo{}, false
-	}
-	panes := current.Layout.Panes(p.area())
-	index := slices.IndexFunc(panes, func(pane PaneVo) bool { return pane.ShellID == shellID })
-	if index < 0 {
-		return PaneVo{}, false
-	}
-	return panes[index], true
-}
-
 // paneAt is the Terminal of the current tab whose cell holds a page cell; false over none or while the chooser or the
 // prompt covers the tab.
 func (p *TerminalsPage) paneAt(column, row int) (PaneVo, bool) {
-	current, found := p.tabs.Current()
-	if !found || p.chooser != nil || p.prompt != nil {
+	if p.chooser != nil || p.prompt != nil {
 		return PaneVo{}, false
 	}
-	panes := current.Layout.Panes(p.area())
-	index := slices.IndexFunc(panes, func(pane PaneVo) bool { return pane.Rect.Contains(column, row) })
-	if index < 0 {
-		return PaneVo{}, false
-	}
-	return panes[index], true
+	return p.tabs.PaneAt(column, row, p.area())
 }
 
 // mousePane is a Terminal's screen as the mouse sees it; false when it has no screen yet.

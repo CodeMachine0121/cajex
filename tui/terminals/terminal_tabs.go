@@ -119,18 +119,20 @@ func (d *TerminalTabsDomain) Update(shell ShellDto) {
 	}
 }
 
-// Remove drops a tab with its Terminals; when it was current the tab to its right becomes current, else the one to its
-// left, else none.
-func (d *TerminalTabsDomain) Remove(tabID string) {
+// Remove drops a tab with its Terminals and returns the shells it held; when it was current the tab to its right
+// becomes current, else the one to its left, else none.
+func (d *TerminalTabsDomain) Remove(tabID string) []string {
 	index := d.indexOf(tabID)
 	if index < 0 {
-		return
+		return nil
 	}
-	for _, shellID := range d.tabs[index].Layout.ShellIDs() {
+	shellIDs := d.tabs[index].Layout.ShellIDs()
+	for _, shellID := range shellIDs {
 		delete(d.shells, shellID)
 	}
 	d.tabs = slices.Delete(d.tabs, index, index+1)
 	d.settle(index)
+	return shellIDs
 }
 
 // Move makes the previous (-1) or next (+1) tab current; the first and last tab stop it.
@@ -181,8 +183,7 @@ func (d *TerminalTabsDomain) Neighbour(direction canvas.DirectionVo, area canvas
 	if !found {
 		return false
 	}
-	current, _ := d.Current()
-	panes := current.Layout.Panes(area)
+	panes := d.Panes(area)
 	rects := make([]canvas.RectVo, 0, len(panes))
 	from := canvas.RectVo{}
 	for _, pane := range panes {
@@ -193,9 +194,38 @@ func (d *TerminalTabsDomain) Neighbour(direction canvas.DirectionVo, area canvas
 	}
 	nearest, found := canvas.Nearest(from, rects, direction)
 	if found {
-		d.focused[current.TabID] = panes[nearest].ShellID
+		d.Focus(panes[nearest].ShellID)
 	}
 	return found
+}
+
+// Panes are where the Terminals of the current tab are drawn in the area; none without a current tab.
+func (d *TerminalTabsDomain) Panes(area canvas.RectVo) []PaneVo {
+	current, found := d.Current()
+	if !found {
+		return nil
+	}
+	return current.Layout.Panes(area)
+}
+
+// PaneOf is where a Terminal of the current tab is drawn in the area.
+func (d *TerminalTabsDomain) PaneOf(shellID string, area canvas.RectVo) (PaneVo, bool) {
+	panes := d.Panes(area)
+	index := slices.IndexFunc(panes, func(pane PaneVo) bool { return pane.ShellID == shellID })
+	if index < 0 {
+		return PaneVo{}, false
+	}
+	return panes[index], true
+}
+
+// PaneAt is the Terminal of the current tab whose cell holds a cell of the area.
+func (d *TerminalTabsDomain) PaneAt(column, row int, area canvas.RectVo) (PaneVo, bool) {
+	panes := d.Panes(area)
+	index := slices.IndexFunc(panes, func(pane PaneVo) bool { return pane.Rect.Contains(column, row) })
+	if index < 0 {
+		return PaneVo{}, false
+	}
+	return panes[index], true
 }
 
 // Shell is a terminal shown in a tab.
