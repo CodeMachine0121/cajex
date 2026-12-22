@@ -102,3 +102,29 @@ Informational Nit (8): `proto/cajex/shell/v1/shell.proto` `RenameShellRequest.na
 - Nit: 8
 - Pre-existing: 1
 - Contract violations: 0 (see CONTRACT.md; Jev disagreed on AC-1.2, AC-2.1, AC-2.5, each re-checked by hand and found conforming)
+
+## Round 2
+
+Scope: `git diff 0cc45f5..HEAD` (commits ecc2b40, ce1c73a, b9ac231, 7176dd7, 82dda29; 19 files). Evidence: `go build`,
+`go vet`, `go test ./internal/shell/... ./internal/infrastructure/sqlite/... ./tui/...`, `golangci-lint` on the changed
+packages and `go test -tags acceptance ./test/acceptance/... -run Terminal` (48.8 s) all pass. Full suite not run.
+
+**Verdict: PASS.** No Important finding; no PRD scenario regressed.
+
+| Round-1 finding | Status | Check |
+|---|---|---|
+| Nit 1 (test did not prove the next screen is drawn after `]`) | Resolved | 7176dd7 adds the assertion in `tui/terminals_page_test.go`. |
+| Nit 2 (single-caller private methods) | Resolved | `restoreTabs` and `placeInTab` inlined into `ProjectOpened` / `start`; `splitIndex` replaced by `indexOfSplit` (`terminal_tabs.go:27`), which now has two uses in spirit but one caller; trivial, not raised again. |
+| Nit 3 (unregister left in-memory tabs) | Resolved | `forgetProject` now drops `u.tabs[projectID]` first (`usecase.go:682-685`), covering both `ProjectClosed` and `ProjectUnregistered`. |
+| Nit 4 (a shell could write a tab back after the records were deleted) | Resolved | The in-memory tabs go before `DeleteByProject`, so `run` / `Close` find no tabs to write. |
+| Nit 5 (transient look-up failure flattened a split) | Resolved | `waiting` ids stay in `Keep` (`usecase.go:243-247`); `ToDtos(shownIDs)` hides unheld leaves, and a tab showing none is left out (`tabs_domain.go:192-201`), so the TUI never names a shell the Daemon does not hold. |
+| Nit 6 (red "shell not found" on closing a tab whose sibling just ended) | Resolved | `handleClosed` treats `domainerror.NotFound` as closed (`terminals_page.go:284-290`); `rpcerror.FromClient` yields `*domainerror.Error` with that kind. |
+| Nit 7 (Daemon does not enforce the minimum size) | Accepted as a partial fix | `Open` refuses a split whose requested size is under 20 x 5 with `ErrSplitNoRoom` (`usecase.go:109-111`; `MinSplitColumns` / `MinSplitRows` in `domain.go`). The TUI always sends the new half's screen, which `CanSplit` already guarantees to be at least 20 x 5, so the PRD "no room" scenario is unchanged. The sibling half is not checked by the Daemon; it cannot know the window area, so leaving it a window rule is acceptable. A request with no size skips the check (the Daemon default applies), which is harmless. |
+| Nit 8 (rename name unbounded) | Resolved | 64-character cap (`domain.go:170-175`, proto comment, UL-MAP), counted in runes after trimming; the prompt refuses the same names with the Daemon's wording (`rename_prompt.go:66-72`). |
+| Pre-existing (stale list dropped a new Terminal) | Resolved | `answered` counts answered opens and renames; a list asked for before the latest one is asked for again instead of applied (`terminals_page.go:216-219`). The retry carries the new count, so it cannot loop unless another open or rename keeps arriving; `p.listing` is cleared first. |
+
+New-code check: no new bug found. `ToDtos` filtering is consistent with `List` (same held set, same lock). Splitting with a
+`split_of` and a size under 20 x 5 is rejected before any state changes. The 64-character rule counts runes, so a name of
+wide characters cannot overflow the tab row differently than before (the row is already cut by `canvas.Fit`).
+
+Totals after round 2: Important 0, Nit 0 open, Pre-existing 0 open. Contract: no verdict changes (CONTRACT.md unchanged).
