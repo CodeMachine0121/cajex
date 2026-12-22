@@ -81,7 +81,7 @@ func TestModel_Boards(t *testing.T) {
 
 		releaseBoard := window.BoardDto{ID: "b-release", Name: "release"}
 		h.daemon.On("OpenBoard", mock.Anything, "p1", "release").Return(releaseBoard, nil).Once()
-		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{leadBoard, searchBoard, releaseBoard}, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
 
 		h.press("ctrl+k")
@@ -138,7 +138,7 @@ func TestModel_Boards(t *testing.T) {
 
 		// Confirming calls CloseBoard with the exact Board ID (not the name), even if another Board with the same name appears.
 		h.daemon.On("CloseBoard", mock.Anything, "p1", "b-search").Return(nil).Once()
-		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{leadBoard}, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
 		h.press("ctrl+k")
 		h.typeText("close board")
@@ -206,7 +206,7 @@ func TestModel_Boards(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWithBoards([]window.BoardDto{leadBoard}, boardAgent("m1", "", "b-lead", 1)))
 		h.daemon.On("CloseBoard", mock.Anything, "p1", "b-lead").Return(nil).Once()
-		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards(nil, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
 
 		h.press("ctrl+k")

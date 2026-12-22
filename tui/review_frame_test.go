@@ -37,7 +37,7 @@ func reviewHarness(t *testing.T) harness {
 	t.Helper()
 	h := newHarness(t)
 	login, newVersion := loginChange()
-	h.changes.ExpectedCalls = nil
+	unsetCalls(&h.changes.Mock, anyCall)
 	h.changes.On("ListChanges", mock.Anything, mock.Anything).Return(review.ChangeListDto{Files: []review.ChangedFileDto{login.File}, FileCount: 1, AddedLines: 4, RemovedLines: 3}, nil).Maybe()
 	h.changes.On("GetFileChange", mock.Anything, mock.Anything).Return(login, nil).Maybe()
 	h.changes.On("GetNewVersion", mock.Anything, mock.Anything).Return(newVersion, nil).Maybe()

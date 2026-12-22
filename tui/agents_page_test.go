@@ -199,7 +199,7 @@ func TestAgentsPage_Tiles(t *testing.T) {
 func TestAgentsPage_Titles(t *testing.T) {
 	t.Run("An agent in a worktree shows its branch and the lines it changed", func(t *testing.T) {
 		h := newHarness(t)
-		h.agents.ExpectedCalls = nil
+		unsetCalls(&h.agents.Mock, anyCall)
 		h.agents.On("SendInput", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		h.agents.On("ResizeAgent", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		h.agents.On("ChangeCounts", mock.Anything, "p1", []string{"wt-1"}).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 42}}, nil)
@@ -230,7 +230,7 @@ func TestAgentsPage_Titles(t *testing.T) {
 		worker.WorkingDirectory = "/alpha/.worktrees/wt-1"
 		snapshot := alphaWith(liveAgent("r", "", 1), worker)
 		snapshot.Worktrees = []window.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
-		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "ChangeCounts")
+		unsetCalls(&h.agents.Mock, ofMethod("ChangeCounts"))
 		h.agents.On("ChangeCounts", mock.Anything, "p1", []string{"wt-1"}).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 1, Removed: 2}}, nil).Once()
 		h.agents.On("ChangeCounts", mock.Anything, "p1", []string{"wt-1"}).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 5, Removed: 6}}, nil)
 
@@ -247,7 +247,7 @@ func TestAgentsPage_Titles(t *testing.T) {
 		worker.WorkingDirectory = "/alpha/.worktrees/wt-1"
 		snapshot := alphaWith(liveAgent("r", "", 1), worker)
 		snapshot.Worktrees = []window.WorktreeDto{{WorktreeID: "wt-1", Branch: "cajex/w", CheckoutPath: "/alpha/.worktrees/wt-1"}}
-		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "ChangeCounts")
+		unsetCalls(&h.agents.Mock, ofMethod("ChangeCounts"))
 		h.agents.On("ChangeCounts", mock.Anything, mock.Anything, mock.Anything).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 7}}, nil).Once()
 		h.agents.On("ChangeCounts", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.New("down"))
 
@@ -268,16 +268,6 @@ func TestAgentsPage_Titles(t *testing.T) {
 		assert.Nil(t, whileHidden)
 		assert.NotNil(t, showAgain)
 	})
-}
-
-func slicesWithout(calls []*mock.Call, method string) []*mock.Call {
-	kept := make([]*mock.Call, 0, len(calls))
-	for _, call := range calls {
-		if call.Method != method {
-			kept = append(kept, call)
-		}
-	}
-	return kept
 }
 
 func TestAgentsPage_Focus(t *testing.T) {
@@ -529,7 +519,7 @@ func TestAgentsPage_Typing(t *testing.T) {
 	})
 	t.Run("Input the agent did not get is said on the bottom line", func(t *testing.T) {
 		h := newHarness(t)
-		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "SendInput")
+		unsetCalls(&h.agents.Mock, ofMethod("SendInput"))
 		h.agents.On("SendInput", mock.Anything, "r", mock.Anything).Return(errors.New("agent is not running"))
 		h.show(team())
 		h.press("enter")
@@ -728,7 +718,7 @@ func TestAgentsPage_TerminalSizes(t *testing.T) {
 	})
 	t.Run("A resize the Daemon refused is tried again on the next refresh", func(t *testing.T) {
 		h := newHarness(t)
-		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "ResizeAgent")
+		unsetCalls(&h.agents.Mock, ofMethod("ResizeAgent"))
 		h.agents.On("ResizeAgent", mock.Anything, "r", 158, 41).Return(errors.New("agent is not running")).Once()
 		h.agents.On("ResizeAgent", mock.Anything, "r", 158, 41).Return(nil)
 
@@ -1170,7 +1160,7 @@ func TestAgentsPage_Streams(t *testing.T) {
 		settle(h.model, cmd)
 		require.Contains(t, h.screen(), "first")
 
-		h.agents.ExpectedCalls = slicesWithout(h.agents.ExpectedCalls, "StreamOutput")
+		unsetCalls(&h.agents.Mock, ofMethod("StreamOutput"))
 		h.expectStream("r", "second")
 		_, again := h.model.Update(snapshotMsg{snapshot: team()})
 		settle(h.model, again)

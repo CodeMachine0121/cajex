@@ -85,7 +85,10 @@ func TestTerminalsPage_AListAskedForBeforeAnOpenIsAskedForAgain(t *testing.T) {
 	main := ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: "/alpha", TabID: "tab-1"}
 	terminals, proxy := openPage(t)
 	stale := terminals.requestList()
-	proxy.ExpectedCalls = nil
+	for len(proxy.ExpectedCalls) > 0 {
+		// Unset holds the mock's lock: a stream may be calling the mock meanwhile.
+		proxy.ExpectedCalls[0].Unset()
+	}
 	proxy.On("ListShells", mock.Anything, "p1").Return([]ShellDto{main}, nil, nil).Maybe()
 	proxy.On("ResizeShell", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	proxy.On("StreamShellOutput", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {

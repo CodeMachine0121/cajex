@@ -72,7 +72,7 @@ func terminalsWindow(t *testing.T, existing ...terminals.ShellDto) terminalsHarn
 
 // listShells makes the Daemon answer the project's list from now on.
 func (h harness) listShells(projectID string, shells ...terminals.ShellDto) {
-	h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool {
+	unsetCalls(&h.shells.Mock, func(call *mock.Call) bool {
 		return call.Method == "ListShells" && (call.Arguments[1] == projectID || call.Arguments[1] == mock.Anything)
 	})
 	h.shells.On("ListShells", mock.Anything, projectID).Return(shells, []terminals.TerminalTabVo(nil), nil).Maybe()
@@ -349,7 +349,7 @@ func TestTerminalsPage_Typing(t *testing.T) {
 	t.Run("Fail: input the shell did not get is said on the bottom line", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
 		h.press("enter")
-		h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "SendShellInput" })
+		unsetCalls(&h.shells.Mock, ofMethod("SendShellInput"))
 		h.shells.On("SendShellInput", mock.Anything, "sh-1", mock.Anything).Return(errors.New("cannot reach the daemon"))
 
 		h.typeText("ls")
@@ -572,7 +572,7 @@ func TestTerminalTabRowIsSafeAndFits(t *testing.T) {
 func TestTerminalsPage_StaleAndFailedAnswersAreHarmless(t *testing.T) {
 	t.Run("Success: a failed list keeps the tabs", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
-		h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "ListShells" })
+		unsetCalls(&h.shells.Mock, ofMethod("ListShells"))
 		h.shells.On("ListShells", mock.Anything, "p1").Return(nil, nil, errors.New("slow")).Maybe()
 
 		h.press("enter")
@@ -583,7 +583,7 @@ func TestTerminalsPage_StaleAndFailedAnswersAreHarmless(t *testing.T) {
 	})
 	t.Run("Success: a resize the Daemon refused is sent again at the next refresh", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
-		h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "ResizeShell" })
+		unsetCalls(&h.shells.Mock, ofMethod("ResizeShell"))
 		h.shells.On("ResizeShell", mock.Anything, "sh-1", 118, 35).Return(errors.New("busy")).Once()
 		h.shells.On("ResizeShell", mock.Anything, "sh-1", 118, 35).Return(nil).Once()
 

@@ -354,7 +354,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("ctrl+d opens delete confirmation: wrong name keeps the form, exact name unregisters and switches project", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two())
-		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("UnregisterProject", mock.Anything, "p1").Return(nil).Once()
 		h.daemon.On("Snapshot", mock.Anything, "p1").Return(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{beta, gamma}}, nil)
 
@@ -404,7 +404,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		resumableB := window.AgentDto{AgentID: "a2", ProjectID: "p3", Name: "coder", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
 		snapshot := window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{resumableA, resumableB}}
 		h.show(snapshot)
-		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
 		h.daemon.On("Snapshot", mock.Anything, "p3").Return(window.WindowSnapshotDto{
 			ProjectID: "p3",
@@ -441,7 +441,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("ctrl+r on a closed project with no resumable agents opens it and reports no agent to resume", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two())
-		h.daemon.ExpectedCalls = slicesWithout(h.daemon.ExpectedCalls, "Snapshot")
+		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
 		h.daemon.On("ResumeProject", mock.Anything, "p3").Return(window.ResumeProjectDto{}, nil).Once()
 		h.daemon.On("Snapshot", mock.Anything, "p3").Return(two(), nil)

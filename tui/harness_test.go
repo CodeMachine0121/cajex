@@ -135,12 +135,33 @@ func (h harness) expectStream(agentID, output string) {
 }
 
 // show applies a snapshot; agents nobody set a stream expectation for get a silent one.
+// unsetCalls drops the expected calls the test no longer wants, one at a time through Call.Unset, which holds the mock's
+// own lock: the window's goroutines (streams, refreshes) may be calling the mock meanwhile, and writing ExpectedCalls
+// directly would race with them.
+func unsetCalls(m *mock.Mock, unwanted func(call *mock.Call) bool) {
+	for {
+		index := slices.IndexFunc(m.ExpectedCalls, unwanted)
+		if index < 0 {
+			return
+		}
+		m.ExpectedCalls[index].Unset()
+	}
+}
+
+// ofMethod matches the expected calls of one method.
+func ofMethod(method string) func(call *mock.Call) bool {
+	return func(call *mock.Call) bool { return call.Method == method }
+}
+
+// anyCall matches every expected call.
+func anyCall(*mock.Call) bool { return true }
+
 func (h harness) show(snapshot window.WindowSnapshotDto) {
 	for _, agent := range snapshot.Agents {
 		h.expectStream(agent.AgentID, "")
 	}
 	// The Daemon from now on answers refreshes of this repository with this snapshot.
-	h.daemon.ExpectedCalls = slices.DeleteFunc(h.daemon.ExpectedCalls, func(call *mock.Call) bool {
+	unsetCalls(&h.daemon.Mock, func(call *mock.Call) bool {
 		return call.Method == "Snapshot" && len(call.Arguments) == 2 && call.Arguments[1] == snapshot.ProjectID
 	})
 	h.daemon.On("Snapshot", mock.Anything, snapshot.ProjectID).Return(snapshot, nil).Maybe()

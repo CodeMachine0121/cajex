@@ -38,7 +38,7 @@ func splitLayout(direction terminals.SplitDirectionVo, first, second *terminals.
 
 // listTabs makes the Daemon answer the project's list with these shells and tabs from now on.
 func (h harness) listTabs(projectID string, shells []terminals.ShellDto, tabs ...terminals.TerminalTabVo) {
-	h.shells.ExpectedCalls = slices.DeleteFunc(h.shells.ExpectedCalls, func(call *mock.Call) bool {
+	unsetCalls(&h.shells.Mock, func(call *mock.Call) bool {
 		return call.Method == "ListShells" && (call.Arguments[1] == projectID || call.Arguments[1] == mock.Anything)
 	})
 	h.shells.On("ListShells", mock.Anything, projectID).Return(shells, tabs, nil).Maybe()
