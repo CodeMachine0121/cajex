@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
 )
 
 // tabLayouts are the trees of the Project's tabs, in order.
@@ -120,6 +122,20 @@ func TestShellUseCase_Split(t *testing.T) {
 				return OpenShellDto{ProjectID: "alpha", SplitOf: &ShellSplitDto{ShellID: main.ShellID, Direction: "diagonal"}}
 			},
 			expectedErr: ErrSplitDirectionUnknown,
+		},
+		{
+			name: "Fail: a split smaller than 20 × 5 is refused",
+			dto: func(main ShellDto) OpenShellDto {
+				return OpenShellDto{ProjectID: "alpha", Size: &agent.TerminalSizeVo{Columns: 19, Rows: 40}, SplitOf: &ShellSplitDto{ShellID: main.ShellID, Direction: SplitSideBySide}}
+			},
+			expectedErr: ErrSplitNoRoom,
+		},
+		{
+			name: "Fail: a split of fewer than 5 rows is refused",
+			dto: func(main ShellDto) OpenShellDto {
+				return OpenShellDto{ProjectID: "alpha", Size: &agent.TerminalSizeVo{Columns: 158, Rows: 4}, SplitOf: &ShellSplitDto{ShellID: main.ShellID, Direction: SplitStacked}}
+			},
+			expectedErr: ErrSplitNoRoom,
 		},
 		{
 			name: "Fail: splitting an unknown Terminal is refused",
@@ -248,12 +264,15 @@ func TestShellUseCase_TerminalsOfASplitEnding(t *testing.T) {
 		assert.Empty(t, f.useCase.Tabs("alpha"))
 		f.tabRepository.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 	})
-	t.Run("Success: forgetting the Project forgets its tabs", func(t *testing.T) {
+	t.Run("Success: forgetting the Project forgets its tabs, held and remembered", func(t *testing.T) {
 		f := newShellFixture()
+		f.openMain(t)
+		defer f.useCase.StopAll(ctx)
 
 		f.useCase.ProjectUnregistered(ctx, "alpha")
 
 		f.tabRepository.AssertCalled(t, "DeleteByProject", mock.Anything, "alpha")
+		assert.Empty(t, f.useCase.Tabs("alpha"))
 	})
 	t.Run("Success: a tab that cannot be written only costs its layout", func(t *testing.T) {
 		f := newShellFixture()
@@ -447,6 +466,26 @@ func TestShellUseCase_TabsComeBack(t *testing.T) {
 		f.useCase.ProjectOpened(ctx, "alpha")
 
 		assert.Equal(t, []ShellLayoutVo{*leaf(main.ID), *leaf(tests.ID)}, tabLayouts(f, "alpha"))
+	})
+	t.Run("Success: a split whose worktree cannot be looked up now keeps its tab for the next open", func(t *testing.T) {
+		f := newShellFixture()
+		secondWorker := Shell{ID: "sh-0000000e", ProjectID: "alpha", WorktreeID: "w1", PlaceName: "auth-worker", Name: "auth-worker (2)", Number: 2, CreatedAt: opened.Add(4 * time.Second)}
+		workerSplit := ShellTab{ID: "tab-2", ProjectID: "alpha", Position: 1, Layout: node(SplitStacked, leaf(worker.ID), leaf(secondWorker.ID)).ToRecord()}
+		f.worktreeLister.ExpectedCalls = nil
+		f.worktreeLister.On("ListByProject", mock.Anything, "alpha").Return(nil, errWorktreesDown)
+		f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{main, worker, secondWorker}, nil)
+		f.tabRepository.ExpectedCalls = nil
+		f.tabRepository.On("ListByProject", mock.Anything, "alpha").Return([]ShellTab{workerSplit}, nil)
+		f.tabRepository.On("Save", mock.Anything, mock.Anything).Return(nil)
+		f.startsShell("/w/alpha", newScriptedShell(true))
+		defer f.useCase.StopAll(ctx)
+
+		f.useCase.ProjectOpened(ctx, "alpha")
+
+		assert.Equal(t, []ShellLayoutVo{*leaf(main.ID)}, tabLayouts(f, "alpha"), "only the Terminals that came back are shown")
+		f.tabRepository.AssertNotCalled(t, "Delete", mock.Anything, "tab-2")
+		f.tabRepository.AssertNotCalled(t, "Save", mock.Anything, mock.MatchedBy(func(record ShellTab) bool { return record.ID == "tab-2" }))
+		f.repository.AssertNotCalled(t, "Delete", mock.Anything, worker.ID)
 	})
 	t.Run("Success: a Project with no tabs known lists none", func(t *testing.T) {
 		assert.Empty(t, newShellFixture().useCase.Tabs("beta"))

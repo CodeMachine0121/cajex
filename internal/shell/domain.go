@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
 )
@@ -29,6 +30,10 @@ var (
 	ErrDaemonStopping = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
 	// ErrTerminalNameBlank means a Developer's Terminal Name was empty once trimmed.
 	ErrTerminalNameBlank = domainerror.New(domainerror.InvalidArgument, "a terminal name may not be blank")
+	// ErrTerminalNameTooLong means a Developer's Terminal Name was longer than MaxTerminalNameLength once trimmed.
+	ErrTerminalNameTooLong = domainerror.New(domainerror.InvalidArgument, fmt.Sprintf("a terminal name may be at most %d characters", MaxTerminalNameLength))
+	// ErrSplitNoRoom means a split asked for a Terminal smaller than MinSplitColumns × MinSplitRows.
+	ErrSplitNoRoom = domainerror.New(domainerror.InvalidArgument, "no room to split this terminal")
 	// ErrSplitAmbiguous means a split was asked for together with a worktree or a repository folder.
 	ErrSplitAmbiguous = domainerror.New(domainerror.InvalidArgument, "a split opens in the place of the terminal it splits; choose no other place")
 	// ErrSplitDirectionUnknown means a split named no direction the Daemon knows.
@@ -36,6 +41,11 @@ var (
 )
 
 const (
+	// MaxTerminalNameLength is the most characters a Developer's Terminal Name may have.
+	MaxTerminalNameLength = 64
+	// MinSplitColumns and MinSplitRows are the smallest Terminal a split may open.
+	MinSplitColumns = 20
+	MinSplitRows    = 5
 	// mainPlaceName is the Terminal Name of a shell in the project folder.
 	mainPlaceName      = "main"
 	shellIDPrefix      = "sh-"
@@ -157,8 +167,11 @@ func (d *ShellDomain) Rename(name string) error {
 		return ErrShellNotRunning
 	}
 	trimmed := strings.TrimSpace(name)
-	if trimmed == "" {
+	switch {
+	case trimmed == "":
 		return ErrTerminalNameBlank
+	case utf8.RuneCountInString(trimmed) > MaxTerminalNameLength:
+		return ErrTerminalNameTooLong
 	}
 	d.name, d.number = trimmed, 0
 	return nil

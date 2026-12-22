@@ -80,7 +80,7 @@ message OpenShellRequest {
   ShellSize size = 3;
   // A Project Repository's folder, by its Repository Place; not together with worktree_id.
   string repository_place = 4;
-  // Opens the shell in the place of this one, in the half of its area it splits off; not together with worktree_id or
+  // Opens the shell in the place of this one, in the half of its area it splits off (size at least 20 × 5); not together with worktree_id or
   // repository_place.
   ShellSplit split_of = 5;
 }
@@ -131,7 +131,7 @@ message StreamShellOutputResponse {
 
 message RenameShellRequest {
   string shell_id = 1;
-  // The Developer's Terminal Name: trimmed, never blank.
+  // The Developer's Terminal Name: trimmed, never blank, at most 64 characters.
   string name = 2;
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,6 +155,16 @@ func TestHandler_ErrorsKeepTheirMeaning(t *testing.T) {
 			},
 		},
 		{
+			name: "split too small", expectedCode: connect.CodeInvalidArgument, expectedText: "no room to split this terminal",
+			call: func(client shellv1connect.ShellServiceClient) error {
+				_, err := client.OpenShell(context.Background(), connect.NewRequest(&shellv1.OpenShellRequest{
+					ProjectId: "alpha", Size: &shellv1.ShellSize{Columns: 10, Rows: 24},
+					SplitOf: &shellv1.ShellSplit{ShellId: "sh-none", Direction: shellv1.SplitDirection_SPLIT_DIRECTION_SIDE_BY_SIDE},
+				}))
+				return err
+			},
+		},
+		{
 			name: "rename unknown", expectedCode: connect.CodeNotFound, expectedText: "shell not found",
 			call: func(client shellv1connect.ShellServiceClient) error {
 				_, err := client.RenameShell(context.Background(), connect.NewRequest(&shellv1.RenameShellRequest{ShellId: "sh-none", Name: "tests"}))
@@ -249,4 +260,7 @@ func TestHandler_SplitRenameAndTabs(t *testing.T) {
 	_, err = client.RenameShell(ctx, connect.NewRequest(&shellv1.RenameShellRequest{ShellId: mainID, Name: " "}))
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	assert.Contains(t, err.Error(), "a terminal name may not be blank")
+	_, err = client.RenameShell(ctx, connect.NewRequest(&shellv1.RenameShellRequest{ShellId: mainID, Name: strings.Repeat("x", 65)}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), "a terminal name may be at most 64 characters")
 }

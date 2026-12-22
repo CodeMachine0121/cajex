@@ -189,11 +189,14 @@ func (d *ShellTabsDomain) indexOf(shellID string) int {
 	return slices.IndexFunc(d.tabs, func(tab ShellTabVo) bool { return slices.Contains(tab.Layout.ShellIDs(), shellID) })
 }
 
-// ToDtos shows the tabs to callers, in order.
-func (d *ShellTabsDomain) ToDtos() []ShellTabDto {
+// ToDtos shows the tabs to callers, in order, with only the shells that are shown (held by the Daemon): a shell kept
+// for the next open stays in its tab but is not shown, and a tab showing none is left out.
+func (d *ShellTabsDomain) ToDtos(shownIDs []string) []ShellTabDto {
 	dtos := make([]ShellTabDto, 0, len(d.tabs))
 	for _, tab := range d.tabs {
-		dtos = append(dtos, ShellTabDto{TabID: tab.ID, Layout: tab.Layout})
+		if layout, left := tab.Layout.keep(func(shellID string) bool { return slices.Contains(shownIDs, shellID) }); left {
+			dtos = append(dtos, ShellTabDto{TabID: tab.ID, Layout: layout})
+		}
 	}
 	return dtos
 }

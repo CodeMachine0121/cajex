@@ -7,6 +7,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// everyShell are the shells the tests name, all shown.
+var everyShell = []string{"sh-a", "sh-b", "sh-c", "sh-d", "sh-e", "sh-new"}
+
 func leaf(shellID string) *ShellLayoutVo { return &ShellLayoutVo{ShellID: shellID} }
 
 func node(direction SplitDirection, first, second *ShellLayoutVo) *ShellLayoutVo {
@@ -16,7 +19,7 @@ func node(direction SplitDirection, first, second *ShellLayoutVo) *ShellLayoutVo
 // layouts are the trees of the tabs, in order.
 func layouts(d *ShellTabsDomain) []ShellLayoutVo {
 	listed := []ShellLayoutVo{}
-	for _, tab := range d.ToDtos() {
+	for _, tab := range d.ToDtos(everyShell) {
 		listed = append(listed, tab.Layout)
 	}
 	return listed
@@ -183,7 +186,7 @@ func TestShellTabsDomain_PlaceOrderAndQueries(t *testing.T) {
 	require.Len(t, change.Saved, 1)
 	assert.Equal(t, 5, change.Saved[0].Position, "a new tab goes after the last one")
 	assert.Equal(t, ShellLayoutRecord{ShellID: "sh-d"}, change.Saved[0].Layout)
-	dtos := tabs.ToDtos()
+	dtos := tabs.ToDtos(everyShell)
 	require.Len(t, dtos, 3)
 	assert.Equal(t, []string{"tab-1", "tab-2", change.Saved[0].ID}, []string{dtos[0].TabID, dtos[1].TabID, dtos[2].TabID})
 	assert.NotEqual(t, change.Saved[0].ID, tabs.Place("sh-e").Saved[0].ID, "every tab has an identity of its own")
@@ -225,4 +228,17 @@ func TestShellTab_RecordRoundTrip(t *testing.T) {
 		assert.Equal(t, *leaf("sh-a"), first.ToVo())
 		assert.Equal(t, *leaf("sh-b"), second.ToVo())
 	})
+}
+
+func TestShellTabsDomain_ToDtosShowsOnlyShownShells(t *testing.T) {
+	tabs := NewShellTabsDomain("alpha", []ShellTabVo{
+		{ID: "tab-1", Layout: *node(SplitSideBySide, leaf("sh-a"), node(SplitStacked, leaf("sh-b"), leaf("sh-c")))},
+		{ID: "tab-2", Position: 1, Layout: *leaf("sh-d")},
+	})
+
+	dtos := tabs.ToDtos([]string{"sh-a", "sh-c"})
+
+	assert.Equal(t, []ShellTabDto{{TabID: "tab-1", Layout: *node(SplitSideBySide, leaf("sh-a"), leaf("sh-c"))}}, dtos,
+		"a shell kept for the next open is not shown, and a tab showing none is left out")
+	assert.Len(t, tabs.ToDtos(everyShell)[0].Layout.ShellIDs(), 3, "the tab itself keeps every shell")
 }

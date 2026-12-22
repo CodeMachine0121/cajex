@@ -488,7 +488,7 @@ type OpenShellRequest struct {
 	Size *ShellSize `protobuf:"bytes,3,opt,name=size,proto3" json:"size,omitempty"`
 	// A Project Repository's folder, by its Repository Place; not together with worktree_id.
 	RepositoryPlace string `protobuf:"bytes,4,opt,name=repository_place,json=repositoryPlace,proto3" json:"repository_place,omitempty"`
-	// Opens the shell in the place of this one, in the half of its area it splits off; not together with worktree_id or
+	// Opens the shell in the place of this one, in the half of its area it splits off (size at least 20 × 5); not together with worktree_id or
 	// repository_place.
 	SplitOf       *ShellSplit `protobuf:"bytes,5,opt,name=split_of,json=splitOf,proto3" json:"split_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1050,7 +1050,7 @@ func (x *StreamShellOutputResponse) GetData() []byte {
 type RenameShellRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	ShellId string                 `protobuf:"bytes,1,opt,name=shell_id,json=shellId,proto3" json:"shell_id,omitempty"`
-	// The Developer's Terminal Name: trimmed, never blank.
+	// The Developer's Terminal Name: trimmed, never blank, at most 64 characters.
 	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

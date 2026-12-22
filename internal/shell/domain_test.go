@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -132,6 +133,8 @@ func TestShellDomain_Rename(t *testing.T) {
 	}{
 		{name: "Success: a running shell takes the Developer's name and gives its number back", newName: "tests", expectedName: "tests", expectedNumber: 0},
 		{name: "Success: the name is trimmed", newName: "  build  ", expectedName: "build", expectedNumber: 0},
+		{name: "Success: a name of 64 characters is kept", newName: strings.Repeat("測", 64), expectedName: strings.Repeat("測", 64), expectedNumber: 0},
+		{name: "Fail: a name over 64 characters is refused and the old name stays", newName: strings.Repeat("x", 65), expectedErr: ErrTerminalNameTooLong, expectedName: "main (2)", expectedNumber: 2},
 		{name: "Fail: a blank name is refused and the old name stays", newName: " \t ", expectedErr: ErrTerminalNameBlank, expectedName: "main (2)", expectedNumber: 2},
 		{name: "Fail: an exited shell cannot be renamed", exited: true, newName: "tests", expectedErr: ErrShellNotRunning, expectedName: "main (2)", expectedNumber: 2},
 	}

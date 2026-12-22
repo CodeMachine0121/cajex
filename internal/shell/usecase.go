@@ -106,6 +106,9 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 	if dto.SplitOf != nil && dto.SplitOf.Direction != SplitSideBySide && dto.SplitOf.Direction != SplitStacked {
 		return ShellDto{}, ErrSplitDirectionUnknown
 	}
+	if dto.SplitOf != nil && dto.Size != nil && (dto.Size.Columns < MinSplitColumns || dto.Size.Rows < MinSplitRows) {
+		return ShellDto{}, ErrSplitNoRoom
+	}
 	owner, err := u.projectReader.Get(ctx, dto.ProjectID)
 	if err != nil {
 		return ShellDto{}, err
@@ -153,9 +156,11 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 }
 
 // ProjectOpened brings back, in their opening order, the Terminals the Developer left open in a Project that has just
-// been opened (project.IProjectOpenListener). A Terminal whose place is gone or that cannot start is forgotten; the
-// others still come back. Nothing comes back in a Project that is not open. The bringing back of one Project waits for
-// an earlier one still under way (a close and an open overlapping it), so a Terminal never comes back twice.
+// been opened (project.IProjectOpenListener), and their tabs around them. A Terminal whose place is gone or that cannot
+// start is forgotten and leaves its tab (its sibling takes its half, a tab left empty is gone); the others still come
+// back, and one in no tab gets a tab of its own at the end. A Terminal whose place cannot be looked up now is kept, in
+// its tab, for the next open. Nothing comes back in a Project that is not open. The bringing back of one Project waits
+// for an earlier one still under way (a close and an open overlapping it), so a Terminal never comes back twice.
 func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 	u.mutex.Lock()
 	restoring, found := u.restoring[projectID]
@@ -193,6 +198,8 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 	if repositoriesErr != nil {
 		slog.Error("find the repositories of the terminals to bring back", "project", projectID, "error", repositoriesErr)
 	}
+	// waiting are the Terminals kept for the next open; their tabs keep them too.
+	waiting := []string{}
 	for _, record := range records {
 		u.mutex.Lock()
 		_, held := u.shells[record.ID]
@@ -205,6 +212,7 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 		case record.WorktreeID != "":
 			if worktreesErr != nil {
 				// Whether the worktree is still there is unknown: the Terminal is kept for the next open.
+				waiting = append(waiting, record.ID)
 				continue
 			}
 			worktreePlace, found := u.worktreePlace(worktrees, record.WorktreeID)
@@ -216,6 +224,7 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 		case record.RepositoryPlace != "":
 			if repositoriesErr != nil {
 				// Whether the repository is still there is unknown: the Terminal is kept for the next open.
+				waiting = append(waiting, record.ID)
 				continue
 			}
 			repositoryPlace, found := u.repositoryPlace(owner, repositories, record.RepositoryPlace)
@@ -231,20 +240,11 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 			u.forget(ctx, record.ID)
 		}
 	}
-	u.restoreTabs(ctx, projectID)
-}
-
-// restoreTabs brings back the Project's tabs around the shells it now holds: a shell that did not come back leaves its
-// tab (its sibling takes its half, a tab left empty is gone) and a shell in no tab gets a tab of its own, at the end.
-func (u *ShellUseCase) restoreTabs(ctx context.Context, projectID string) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	tabs := u.projectTabs(ctx, projectID)
-	held := []string{}
-	for _, dto := range u.projectShellDtos(projectID) {
-		held = append(held, dto.ShellID)
-	}
-	u.remember(ctx, tabs.Keep(held))
+	held := u.projectShellIDs(projectID)
+	u.remember(ctx, tabs.Keep(append(slices.Clone(held), waiting...)))
 	for _, shellID := range held {
 		if _, placed := tabs.TabOf(shellID); !placed {
 			u.remember(ctx, tabs.Place(shellID))
@@ -369,7 +369,19 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 		u.shells[live.domain.ID()] = live
 		u.order = append(u.order, live.domain.ID())
 		if remembered == nil {
-			tabID = u.placeInTab(ctx, projectID, live.domain.ID(), splitOf)
+			// A new shell takes the second half of the one it splits, or a tab of its own when it splits none or that
+			// shell has gone meanwhile.
+			tabs := u.projectTabs(ctx, projectID)
+			split := false
+			if splitOf != nil {
+				var change ShellTabChangeVo
+				change, split = tabs.Split(splitOf.ShellID, live.domain.ID(), splitOf.Direction)
+				u.remember(ctx, change)
+			}
+			if !split {
+				u.remember(ctx, tabs.Place(live.domain.ID()))
+			}
+			tabID, _ = tabs.TabOf(live.domain.ID())
 		}
 	}
 	u.mutex.Unlock()
@@ -395,23 +407,6 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 	opened := live.domain.ToDto()
 	opened.TabID = tabID
 	return opened, nil
-}
-
-// placeInTab puts a new shell in the second half of the shell it splits, or in a tab of its own when it splits none or
-// that shell has gone meanwhile, and returns its tab; the caller holds the mutex.
-func (u *ShellUseCase) placeInTab(ctx context.Context, projectID, shellID string, splitOf *ShellSplitDto) string {
-	tabs := u.projectTabs(ctx, projectID)
-	split := false
-	if splitOf != nil {
-		var change ShellTabChangeVo
-		change, split = tabs.Split(splitOf.ShellID, shellID, splitOf.Direction)
-		u.remember(ctx, change)
-	}
-	if !split {
-		u.remember(ctx, tabs.Place(shellID))
-	}
-	tabID, _ := tabs.TabOf(shellID)
-	return tabID
 }
 
 // forget drops a Terminal's record so it does not come back, unless the Daemon is stopping: a stop keeps every
@@ -503,9 +498,20 @@ func (u *ShellUseCase) Tabs(projectID string) []ShellTabDto {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	if tabs := u.tabs[projectID]; tabs != nil {
-		return tabs.ToDtos()
+		return tabs.ToDtos(u.projectShellIDs(projectID))
 	}
 	return []ShellTabDto{}
+}
+
+// projectShellIDs are the shells the Daemon holds for a Project, in opening order; the caller holds the mutex.
+func (u *ShellUseCase) projectShellIDs(projectID string) []string {
+	ids := []string{}
+	for _, id := range u.order {
+		if u.shells[id].domain.ProjectID() == projectID {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // Rename gives a running shell the Developer's Terminal Name and remembers it.
@@ -651,6 +657,7 @@ func (u *ShellUseCase) ProjectClosed(ctx context.Context, projectID string) {
 	if !u.isStopping() {
 		u.forgetProject(ctx, projectID)
 	}
+	// The tabs go with their shells: a shell of the Project that ends from now on changes no tab.
 	u.mutex.Lock()
 	delete(u.tabs, projectID)
 	u.mutex.Unlock()
@@ -672,6 +679,10 @@ func (u *ShellUseCase) isStopping() bool {
 
 // forgetProject drops the records of every Terminal of a Project; a failure is logged, the Project is gone either way.
 func (u *ShellUseCase) forgetProject(ctx context.Context, projectID string) {
+	// The tabs held in memory go first, so a shell ending meanwhile cannot write a tab back once the records are gone.
+	u.mutex.Lock()
+	delete(u.tabs, projectID)
+	u.mutex.Unlock()
 	if err := u.repository.DeleteByProject(ctx, projectID); err != nil {
 		slog.Error("forget the terminals of a project", "project", projectID, "error", err)
 	}
