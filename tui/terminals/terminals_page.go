@@ -2,11 +2,13 @@ package terminals
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/CodeMachine0121/cajex/internal/domainerror"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
@@ -29,9 +31,11 @@ const (
 type (
 	shellsMsg struct {
 		projectID string
-		shells    []ShellDto
-		tabs      []TerminalTabVo
-		err       error
+		// answered is how many terminals this page had opened or renamed when the list was asked for.
+		answered int
+		shells   []ShellDto
+		tabs     []TerminalTabVo
+		err      error
 	}
 	shellOpenedMsg struct {
 		projectID string
@@ -68,8 +72,11 @@ type TerminalsPage struct {
 	visible       bool
 	projectID     string
 	listing       bool
-	typingID      string
-	mouse         screen.MouseSelectionDomain
+	// answered counts the opens and renames the Daemon answered; a list asked for before the latest one may not carry it
+	// yet, so it is asked for again instead of shown.
+	answered int
+	typingID string
+	mouse    screen.MouseSelectionDomain
 
 	streams  map[string]*screen.OutputStream
 	sentSize map[string][2]int
@@ -192,12 +199,12 @@ func (p *TerminalsPage) requestList() tea.Cmd {
 		return nil
 	}
 	p.listing = true
-	proxy, projectID := p.shells, p.projectID
+	proxy, projectID, answered := p.shells, p.projectID, p.answered
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), listShellsTimeout)
 		defer cancel()
 		shells, tabs, err := proxy.ListShells(ctx, projectID)
-		return shellsMsg{projectID: projectID, shells: shells, tabs: tabs, err: err}
+		return shellsMsg{projectID: projectID, answered: answered, shells: shells, tabs: tabs, err: err}
 	}
 }
 
@@ -205,6 +212,10 @@ func (p *TerminalsPage) handleShells(msg shellsMsg) tea.Cmd {
 	p.listing = false
 	if msg.projectID != p.projectID || msg.err != nil {
 		return nil
+	}
+	if msg.answered != p.answered {
+		// The list was asked for before an open or a rename came back, and could drop or rename what it did.
+		return p.requestList()
 	}
 	typedName, wasTyping := p.typingShellName()
 	p.tabs.Apply(slices.DeleteFunc(slices.Clone(msg.shells), func(shell ShellDto) bool { return p.closing[shell.ShellID] }), msg.tabs)
@@ -251,6 +262,7 @@ func (p *TerminalsPage) handleOpened(msg shellOpenedMsg) tea.Cmd {
 	if msg.projectID != p.projectID {
 		return nil
 	}
+	p.answered++
 	p.tabs.Add(msg.shell, msg.splitOf)
 	cmds := []tea.Cmd{p.startStream(msg.shell.ShellID)}
 	cmds = append(cmds, p.syncSizes()...)
@@ -265,14 +277,20 @@ func (p *TerminalsPage) handleRenamed(msg shellRenamedMsg) tea.Cmd {
 	if msg.err != nil {
 		return page.StatusCmd(msg.err.Error(), page.LevelError)
 	}
+	p.answered++
 	p.tabs.Update(msg.shell)
 	return nil
 }
 
 // handleClosed hears the Daemon's answer to a close; the tab went at once, so only a refusal needs saying (the next list
-// brings the tab back when the terminal is still there).
+// brings the tab back when the terminal is still there). A terminal the Daemon no longer has (it ended by itself in a
+// split meanwhile) is closed as asked.
 func (p *TerminalsPage) handleClosed(msg shellClosedMsg) tea.Cmd {
 	delete(p.closing, msg.shellID)
+	var refusal *domainerror.Error
+	if errors.As(msg.err, &refusal) && refusal.Kind == domainerror.NotFound {
+		return nil
+	}
 	if msg.err != nil {
 		return page.StatusCmd(msg.err.Error(), page.LevelError)
 	}

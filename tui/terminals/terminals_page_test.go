@@ -80,3 +80,25 @@ func TestTerminalsPage_LateAnswers(t *testing.T) {
 		assert.True(t, strings.Contains(strings.Split(screenOf(terminals), "\n")[0], " main "), screenOf(terminals))
 	})
 }
+
+func TestTerminalsPage_AListAskedForBeforeAnOpenIsAskedForAgain(t *testing.T) {
+	main := ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: "/alpha", TabID: "tab-1"}
+	terminals, proxy := openPage(t)
+	stale := terminals.requestList()
+	proxy.ExpectedCalls = nil
+	proxy.On("ListShells", mock.Anything, "p1").Return([]ShellDto{main}, nil, nil).Maybe()
+	proxy.On("ResizeShell", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	proxy.On("StreamShellOutput", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		<-args.Get(0).(context.Context).Done()
+	}).Return(nil).Maybe()
+
+	settle(terminals, terminals.Update(shellOpenedMsg{projectID: "p1", shell: main}))
+	settle(terminals, terminals.Update(shellsMsg{projectID: "p1", answered: 0, shells: nil}))
+
+	assert.NotNil(t, stale)
+	assert.Contains(t, strings.Split(screenOf(terminals), "\n")[0], " main ", "the list from before the open does not drop the new Terminal")
+	typing, isTyping := terminals.Typing()
+	assert.True(t, isTyping)
+	assert.Equal(t, "main", typing)
+	proxy.AssertCalled(t, "ListShells", mock.Anything, "p1")
+}
