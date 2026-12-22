@@ -39,6 +39,12 @@ func TestRenamePromptDomain(t *testing.T) {
 			},
 			expectedErr: errTerminalNameBlank,
 		},
+		{
+			name:     "Success: 64 characters are kept",
+			edit:     func(d *RenamePromptDomain) { d.Paste(strings.Repeat("x", 64-len("main (2)"))) },
+			expected: "main (2)" + strings.Repeat("x", 64-len("main (2)")),
+		},
+		{name: "Fail: over 64 characters is refused", edit: func(d *RenamePromptDomain) { d.Paste(strings.Repeat("x", 57)) }, expectedErr: errTerminalNameTooLong},
 		{name: "Success: pasted text joins the name on one line", edit: func(d *RenamePromptDomain) { d.Paste(" x\ny ") }, expected: "main (2) x y"},
 	}
 	for _, tt := range tests {

@@ -2,7 +2,9 @@ package terminals
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -18,8 +20,14 @@ const (
 // lineBreaks turn a pasted line break or tab into a space, so a name stays on one line.
 var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 
-// errTerminalNameBlank is the warning for a name that is empty once trimmed, as the Daemon words it.
-var errTerminalNameBlank = errors.New("a terminal name may not be blank")
+// maxTerminalNameLength is the most characters the Daemon keeps in a Developer's Terminal Name.
+const maxTerminalNameLength = 64
+
+// The warnings for a name the Daemon would refuse, as the Daemon words them.
+var (
+	errTerminalNameBlank   = errors.New("a terminal name may not be blank")
+	errTerminalNameTooLong = fmt.Errorf("a terminal name may be at most %d characters", maxTerminalNameLength)
+)
 
 // RenamePromptDomain is the in-page prompt that asks the Developer for a Terminal's new name, filled with its current one.
 type RenamePromptDomain struct {
@@ -55,8 +63,11 @@ func (d *RenamePromptDomain) Paste(text string) {
 // Submit is the name to give, trimmed, or errTerminalNameBlank.
 func (d *RenamePromptDomain) Submit() (string, error) {
 	name := strings.TrimSpace(d.input.Value())
-	if name == "" {
+	switch {
+	case name == "":
 		return "", errTerminalNameBlank
+	case utf8.RuneCountInString(name) > maxTerminalNameLength:
+		return "", errTerminalNameTooLong
 	}
 	return name, nil
 }

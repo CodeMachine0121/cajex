@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
+	"github.com/CodeMachine0121/cajex/internal/domainerror"
 	"github.com/CodeMachine0121/cajex/tui/terminals"
 )
 
@@ -173,6 +174,17 @@ func TestTerminalsPage_Splitting(t *testing.T) {
 		assert.False(t, h.isTyping())
 		assert.Contains(t, h.bottomLine(), "main (2) ended")
 	})
+	t.Run("Success: closing a tab whose Terminal the Daemon already let go of says nothing", func(t *testing.T) {
+		h := sideBySideWindow(t)
+		h.press("ctrl+g")
+		h.shells.On("CloseShell", mock.Anything, "sh-1").Return(nil).Once()
+		h.shells.On("CloseShell", mock.Anything, secondShellID).Return(domainerror.New(domainerror.NotFound, "shell not found")).Once()
+
+		h.pressKeys(ctrlW)
+
+		assert.NotContains(t, h.bottomLine(), "shell not found")
+		assert.Contains(t, h.screen(), "No terminals · ctrl+t opens one")
+	})
 	t.Run("Success: ctrl+w closes every Terminal of the tab", func(t *testing.T) {
 		h := sideBySideWindow(t)
 		h.press("ctrl+g")
@@ -286,6 +298,16 @@ func TestTerminalsPage_Renaming(t *testing.T) {
 		h.shells.AssertNotCalled(t, "RenameShell", mock.Anything, mock.Anything, mock.Anything)
 		h.press("esc")
 		assert.Contains(t, h.tabRow(), " main  × ")
+	})
+	t.Run("Fail: a name over 64 characters is refused and the TUI says so", func(t *testing.T) {
+		h := terminalsWindow(t, mainShell())
+
+		h.press("n")
+		h.typeText(strings.Repeat("x", 61))
+		h.press("enter")
+
+		assert.Contains(t, h.bottomLine(), "a terminal name may be at most 64 characters")
+		h.shells.AssertNotCalled(t, "RenameShell", mock.Anything, mock.Anything, mock.Anything)
 	})
 	t.Run("Success: esc cancels the rename", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell())

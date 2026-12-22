@@ -24,6 +24,14 @@ func (d *TerminalTabsDomain) indexOf(tabID string) int {
 	return slices.IndexFunc(d.tabs, func(tab TerminalTabVo) bool { return tab.TabID == tabID })
 }
 
+// indexOfSplit is the tab holding the shell a new one splits; -1 when it splits none or that shell has no tab.
+func (d *TerminalTabsDomain) indexOfSplit(splitOf *ShellSplitDto) int {
+	if splitOf == nil {
+		return -1
+	}
+	return d.indexOfShell(splitOf.ShellID)
+}
+
 func (d *TerminalTabsDomain) indexOfShell(shellID string) int {
 	return slices.IndexFunc(d.tabs, func(tab TerminalTabVo) bool { return slices.Contains(tab.Layout.ShellIDs(), shellID) })
 }
@@ -87,7 +95,8 @@ func (d *TerminalTabsDomain) Add(shell ShellDto, splitOf *ShellSplitDto) {
 	d.shells[shell.ShellID] = shell
 	if index := d.indexOfShell(shell.ShellID); index >= 0 {
 		d.currentTabID = d.tabs[index].TabID
-	} else if index = d.splitIndex(shell.ShellID, splitOf); index >= 0 {
+	} else if index = d.indexOfSplit(splitOf); index >= 0 {
+		d.tabs[index].Layout, _ = d.tabs[index].Layout.Split(splitOf.ShellID, shell.ShellID, splitOf.Direction)
 		d.currentTabID = d.tabs[index].TabID
 	} else {
 		tabID := shell.TabID
@@ -98,18 +107,6 @@ func (d *TerminalTabsDomain) Add(shell ShellDto, splitOf *ShellSplitDto) {
 		d.currentTabID = tabID
 	}
 	d.focused[d.currentTabID] = shell.ShellID
-}
-
-// splitIndex splits the tab holding the shell a new one splits and returns its index, or -1 when it holds none.
-func (d *TerminalTabsDomain) splitIndex(shellID string, splitOf *ShellSplitDto) int {
-	if splitOf == nil {
-		return -1
-	}
-	index := d.indexOfShell(splitOf.ShellID)
-	if index >= 0 {
-		d.tabs[index].Layout, _ = d.tabs[index].Layout.Split(splitOf.ShellID, shellID, splitOf.Direction)
-	}
-	return index
 }
 
 // Update shows a terminal's new data (a new name) where it is.
