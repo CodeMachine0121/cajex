@@ -211,6 +211,24 @@ func TestTerminalsPage_ClosedProjectHasNoTerminalsToOpen(t *testing.T) {
 }
 
 func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
+	t.Run("Success: ] shows the next tab's screen", func(t *testing.T) {
+		h := newHarness(t)
+		h.runningStream("sh-1", "from the main shell")
+		h.runningStream("sh-2", "from the worker shell")
+		h.listShells("p1", mainShell(), workerShell())
+		h.show(alphaWith())
+		h.press("alt+2")
+		assert.Eventually(t, func() bool {
+			h.refreshShells()
+			return strings.HasPrefix(h.lines()[4], " from the main shell")
+		}, 5*time.Second, 20*time.Millisecond, h.screen())
+
+		h.press("]")
+
+		assert.True(t, strings.HasPrefix(h.lines()[4], " from the worker shell"), h.screen())
+		assert.NotContains(t, h.screen(), "from the main shell")
+		assert.Contains(t, h.tabRow(), " auth-worker  × ")
+	})
 	t.Run("Success: ] and [ move between tabs and stop at the ends", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell(), workerShell())
 		assert.Equal(t, " enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())

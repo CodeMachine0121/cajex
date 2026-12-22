@@ -134,6 +134,21 @@ func TestTerminalsSplitRename_US03_Splitting(t *testing.T) {
 		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 		assert.Equal(t, []string{"main"}, r.layouts(t, "shop"))
 	})
+	t.Run("A split smaller than 20 x 5 is refused", func(t *testing.T) {
+		r := newFcShellRig(t)
+		r.project(t, "shop")
+		main := r.openShell(t, "shop", "")
+
+		_, err := r.shells.OpenShell(agentCtx(), connect.NewRequest(&shellv1.OpenShellRequest{
+			ProjectId: r.ids["shop"], Size: &shellv1.ShellSize{Columns: 19, Rows: 40},
+			SplitOf: &shellv1.ShellSplit{ShellId: main.ShellId, Direction: sideBySide},
+		}))
+
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Contains(t, err.Error(), "no room to split this terminal")
+		assert.Equal(t, []string{"main"}, r.layouts(t, "shop"))
+	})
 	t.Run("A Terminal of a split that exits by itself goes away and main fills the tab", func(t *testing.T) {
 		r := newFcShellRig(t)
 		r.project(t, "shop")
@@ -260,6 +275,18 @@ func TestTerminalsSplitRename_US04_Renaming(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 		assert.Contains(t, err.Error(), "a terminal name may not be blank")
+		assert.Equal(t, []string{"main"}, shellNames(r.listShells(t, r.ids["shop"])))
+	})
+	t.Run("A name over 64 characters is refused", func(t *testing.T) {
+		r := newFcShellRig(t)
+		r.project(t, "shop")
+		main := r.openShell(t, "shop", "")
+
+		_, err := r.rename(main.ShellId, strings.Repeat("x", 65))
+
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Contains(t, err.Error(), "a terminal name may be at most 64 characters")
 		assert.Equal(t, []string{"main"}, shellNames(r.listShells(t, r.ids["shop"])))
 	})
 	t.Run("An Exited Terminal cannot be renamed", func(t *testing.T) {

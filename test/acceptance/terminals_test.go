@@ -497,11 +497,17 @@ func TestTerminals_US02_SwitchingAndClosing(t *testing.T) {
 		g, w, checkout := twoTabs(t)
 		assert.Contains(t, w.tabRow(), g.repos["alpha"])
 		assert.NotContains(t, w.tabRow(), ".worktrees", "main runs in the project folder")
+		shells := g.listShells(t, "alpha")
+		require.Len(t, shells, 2)
+		g.input(t, shells[1].ShellId, "echo WORKER-SCREEN\n")
+		time.Sleep(300 * time.Millisecond)
+		assert.False(t, w.shellShows("WORKER-SCREEN"), "main's screen is drawn while main is current")
 
 		w.raw("]")
 
 		w.waitCurrentTab("auth-worker")
 		w.waitFor("the tab row to show the worktree's folder", func() bool { return strings.Contains(w.tabRow(), checkout) })
+		w.waitShellLine("WORKER-SCREEN")
 	})
 
 	t.Run("Moving past the last tab stays on it", func(t *testing.T) {
