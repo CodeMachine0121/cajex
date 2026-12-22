@@ -179,3 +179,25 @@ flowchart TD
   the existing pattern for shells (local, short).
 - **Open decisions (for implementation):** none blocking. The exact divider glyph and name-line style follow
   `canvas` styles already used by Agents tiles.
+
+---
+
+## 9. Implementation Notes (as built)
+
+Accepted by main-agent after implementation; where these differ from §3–§4, these win.
+
+1. `Shell` (proto) carries `tab_id` (field 10) so the TUI can place a Terminal opened without a split.
+2. An unknown or unspecified split direction is refused with `ErrSplitDirectionUnknown` (`InvalidArgument`).
+3. `SplitLayoutVo.CanSplit` also returns the new Terminal's screen size, which `OpenShell` is asked for.
+4. The TUI applies a split locally (`TerminalTabsDomain.Add(shell, splitOf)`) with the Daemon's rule, so typing starts
+   at once; the next list confirms it.
+5. Every Terminal of every tab is sized to its own pane (not only the current tab's).
+6. A listed shell that no tab names gets a tab of its own, both in the TUI and at Daemon restore (covers Remembered
+   Terminals from before this feature).
+7. A blank (or over-long) name keeps the rename prompt open with the warning.
+8. Tabs load lazily per project and are dropped (memory first, then records) on project close or unregister; a Daemon
+   stop writes nothing.
+9. Review round 1: a Terminal kept for the next open (place look-up failed) keeps its tab record; names are capped at
+   64 characters (`MaxTerminalNameLength`); the Daemon refuses a requested split size under 20 × 5 (the sibling half
+   stays a window rule); a close answered "not found" counts as closed; a list requested before the latest open or
+   rename is requested again instead of shown.
