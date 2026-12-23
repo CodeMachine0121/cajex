@@ -149,5 +149,13 @@ Agent is cut off with them, so nobody can look).
 - `agent_team_observe_test.go`, US-03, three tests ("Looking at an agent of its own Agent Subtree", "Looking at an agent
   outside its Agent Subtree", "The output is no longer kept"): `last_report` had to equal the summary. The PRD asks for the
   last Result Report, which UL-MAP defines as the summary with the Change Counts. The tests now require that it names the
-  agent and ends with its exact summary. The test was wrong, not the code; approved by the lead on 2026-12-23. Not run
-  again yet.
+  agent and ends with its exact summary. The test was wrong, not the code; approved by the lead on 2026-12-23.
+- `agent_team_programs_test.go`, `updateStatusLine` (US-01, "An older figure says how old it is" and "Learning Claude
+  Code's Allowance leaves…"): the status line command ran beneath a second shell. The stand-in is a shell script too, so
+  Cajex took that shell for a nested copy of the agent's program and refused its figures. The command now replaces the
+  shell. A set-up fault; no assertion changed. Decided by the lead on 2026-12-23.
+- `boards_test.go` › "The run book names the Board at team start and closes it at wind-down": step 8 of the run book now
+  closes the Board with `cajex_close_board`, so the test looks for that instead of `board close`. The order checks are
+  unchanged. Decided by the lead on 2026-12-23.
+- After these changes US-01, US-03 and the run book test were run three times: all green. The full suite was not run
+  again.

@@ -1357,7 +1357,7 @@ func TestBoards_US09_RunBookUsesBoards(t *testing.T) {
 		assert.Contains(t, start, "by default", "teammates join the Board by default")
 
 		windDown := bdRunBookStep(t, book, 8)
-		closeAt := strings.Index(windDown, "board close")
+		closeAt := strings.Index(windDown, "cajex_close_board")
 		require.GreaterOrEqual(t, closeAt, 0, "step 8 closes the Board: %s", windDown)
 		assert.Contains(t, windDown, "very last action")
 		for _, before := range []string{"cajex_report_result", "worktree"} {

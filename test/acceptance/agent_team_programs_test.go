@@ -102,7 +102,12 @@ func updateStatusLine(t *testing.T, agent teamMember, fiveHourUsed, sevenDayUsed
 		},
 	})
 	require.NoError(t, err)
-	return agent.beneath(t, "printf '%s' "+shellQuote(string(input))+" | sh -c "+shellQuote(settings.StatusLine.Command))
+	// The stand-in for Claude Code is itself a shell script, and Cajex takes no figures from a copy of the agent's
+	// program that runs beneath it. A second shell in between would look like such a copy, which it does not for the
+	// real Claude Code. So the command replaces that shell and the stand-in is its parent.
+	figures := filepath.Join(agent.run, "status-line-input")
+	require.NoError(t, os.WriteFile(figures, input, 0o600))
+	return agent.beneath(t, "exec "+settings.StatusLine.Command+" < "+shellQuote(figures))
 }
 
 func TestAgentTeam_US01_SeeProgramsModelsAndAllowance(t *testing.T) {
