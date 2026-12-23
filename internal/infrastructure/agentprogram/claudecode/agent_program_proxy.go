@@ -68,6 +68,7 @@ type hookGroup struct {
 type settings struct {
 	Hooks                   map[string][]hookGroup `json:"hooks"`
 	PromptSuggestionEnabled bool                   `json:"promptSuggestionEnabled"`
+	StatusLine              json.RawMessage        `json:"statusLine"`
 }
 
 // AgentProgramProxy implements orchestrator.IAgentProgramProxy for Claude Code.
@@ -87,7 +88,7 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, configDirectory,
 
 // Prepare writes the agent's two owner-only launch files — the bridge to load with the agent's token, and the hooks
 // that report the agent's Program Session on SessionStart and show unread messages when a turn begins and when the
-// agent is about to stop — and frames the agent's options:
+// agent is about to stop, with the status line that also reports the Allowance — and frames the agent's options:
 // "--mcp-config <file> --settings <file> <options> --permission-mode <mode> [--model <model>] [-- <task>]". The level
 // replaces any mode the options name, and a chosen model any model they name. The end-of-options marker keeps a task that starts with "-" a message.
 // With folder trust on, the starting folder is first marked trusted in Claude Code's user config; a folder that cannot
@@ -107,6 +108,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	sessionHook := []hookGroup{{Hooks: []hookCommand{{
 		Type: "command", Command: cajex.SessionHookCommand(hookProtocol),
 	}}}}
+	statusLine, err := p.statusLine(dto)
+	if err != nil {
+		return orchestrator.ProgramLaunchAdditionsDto{}, err
+	}
 	reminders, _ := json.Marshal(settings{
 		Hooks: map[string][]hookGroup{
 			"SessionStart":     sessionHook,
@@ -114,6 +119,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 			"Stop":             inboxHook,
 		},
 		PromptSuggestionEnabled: false,
+		StatusLine:              statusLine,
 	})
 	mcpConfigPath := filepath.Join(dto.AgentFilesFolder, mcpConfigFileName)
 	settingsPath := filepath.Join(dto.AgentFilesFolder, settingsFileName)

@@ -50,3 +50,12 @@ func TestCajexProgram_SessionHookCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestCajexProgram_StatusLineCommand(t *testing.T) {
+	command := CajexProgram(`/Users/o'neil/my apps/cajex`).StatusLineCommand("claude-code", "/home/it's here/agents/a1")
+
+	assert.Equal(t, `'/Users/o'\''neil/my apps/cajex' agent status-line --hook claude-code --files '/home/it'\''s here/agents/a1'`, command)
+	words, err := exec.Command("sh", "-c", `for w in `+command+`; do printf '%s\n' "$w"; done`).Output()
+	require.NoError(t, err)
+	assert.Equal(t, "/Users/o'neil/my apps/cajex\nagent\nstatus-line\n--hook\nclaude-code\n--files\n/home/it's here/agents/a1\n", string(words))
+}

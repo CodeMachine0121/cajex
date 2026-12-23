@@ -69,7 +69,8 @@ func (s *standInSessionServer) recorded() []recordedSessionCall {
 	return append([]recordedSessionCall{}, s.calls...)
 }
 
-func startStandInSessionDaemon(t *testing.T, server *standInSessionServer) string {
+// startStandInSessionDaemon serves a stand-in of the orchestrator service on a new home's socket and returns the home.
+func startStandInSessionDaemon(t *testing.T, server orchestratorv1connect.OrchestratorServiceHandler) string {
 	t.Helper()
 	home := shortHome(t)
 	listener, err := uds.Listen(filepath.Join(home, "cajex.sock"), filepath.Join(home, "cajex.lock"))

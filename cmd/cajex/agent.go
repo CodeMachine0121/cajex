@@ -37,6 +37,8 @@ commands:
   logs   [--home <dir>] <id>
   report-session --hook <claude-code|codex|antigravity|opencode|junie> [--home <dir>]
          hook use; reports the agent's current Program Session as the agent holding $CAJEX_AGENT_TOKEN
+  status-line --hook claude-code [--files <dir>] [--home <dir>]
+         status line use; draws the Developer's own status line and reports the Allowance the program tells of
 `
 
 var statusNames = map[agentv1.AgentStatus]string{
@@ -64,6 +66,9 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	name, rest := args[0], args[1:]
 	if name == "report-session" {
 		return runReportSession(rest, stdin, stdout, stderr)
+	}
+	if name == "status-line" {
+		return runStatusLine(rest, stdin, stdout, stderr)
 	}
 	switch name {
 	case "start", "list", "stop", "logs":

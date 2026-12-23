@@ -17,6 +17,12 @@ func (c CajexProgram) SessionHookCommand(protocol string) string {
 	return c.quoted() + " agent report-session --hook " + protocol
 }
 
+// StatusLineCommand is the shell command line a program runs to draw its status line; agentFilesFolder is where the
+// status line the Developer set is found.
+func (c CajexProgram) StatusLineCommand(protocol, agentFilesFolder string) string {
+	return c.quoted() + " agent status-line --hook " + protocol + " --files " + CajexProgram(agentFilesFolder).quoted()
+}
+
 func (c CajexProgram) quoted() string {
 	return "'" + strings.ReplaceAll(string(c), "'", `'\''`) + "'"
 }
