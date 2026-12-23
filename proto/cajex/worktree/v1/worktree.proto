@@ -8,6 +8,10 @@ service WorktreeService {
   rpc RemoveWorktree(RemoveWorktreeRequest) returns (RemoveWorktreeResponse);
   rpc MergeWorktree(MergeWorktreeRequest) returns (MergeWorktreeResponse);
   rpc DiffWorktree(DiffWorktreeRequest) returns (DiffWorktreeResponse);
+  // The removals agents asked for that wait for the Developer, oldest first. For the Developer only.
+  rpc ListRemovalRequests(ListRemovalRequestsRequest) returns (ListRemovalRequestsResponse);
+  // Approves or refuses one of them. For the Developer only.
+  rpc AnswerRemovalRequest(AnswerRemovalRequestRequest) returns (AnswerRemovalRequestResponse);
 }
 
 message Worktree {
@@ -99,3 +103,29 @@ message FileChange {
 message DiffWorktreeResponse {
   repeated FileChange files = 1;
 }
+
+message RemovalRequest {
+  string request_id = 1;
+  Worktree worktree = 2;
+  // The agent that asks.
+  string agent_id = 3;
+  string agent_name = 4;
+  // The files whose uncommitted changes are lost, sorted.
+  repeated string lost_files = 5;
+  // The branch is deleted with the worktree and holds work its base branch does not contain.
+  bool loses_unmerged_commits = 6;
+  int64 requested_at_unix_milli = 7;
+}
+
+message ListRemovalRequestsRequest {}
+
+message ListRemovalRequestsResponse {
+  repeated RemovalRequest requests = 1;
+}
+
+message AnswerRemovalRequestRequest {
+  string request_id = 1;
+  bool approved = 2;
+}
+
+message AnswerRemovalRequestResponse {}
