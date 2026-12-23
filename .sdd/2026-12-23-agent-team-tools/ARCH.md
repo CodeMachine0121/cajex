@@ -135,12 +135,17 @@ Programs were run in an 80 × 24 terminal for 45–60 s without typing.
 
 1. `Prepare` finds the status line the agent would have shown: the folder's `.claude/settings.local.json`, then
    `.claude/settings.json`, then the user's `settings.json` in the Claude Code config folder. The files are only read.
+   The folder's own two files count only when folder trust is on: with it off, Cajex runs nothing a repository asks for,
+   and the user's setting is used. Only a regular file of at most 1 MiB is read, and opening one never blocks; anything
+   else counts as no setting.
 2. It writes that command to the agent's own files folder and sets, in the launch settings, a status line with the same
    other fields and the command `cajex agent status-line --hook claude-code`.
 3. For each update that command runs the Developer's command with the same input, prints its output unchanged, and then
    reports `rate_limits` through `ReportAllowance`. Without a command of the Developer's it prints nothing. A failure to
    report is silent.
-4. The Daemon accepts the report only from the agent's own program (`VerifyHookOrigin`, as for a Session Report).
+4. The Daemon accepts the report only from the agent's own program (`VerifyHookOrigin`, as for a Session Report), and
+   only for a program whose Allowance is learned this way: Claude Code. Any other agent's report is refused and changes
+   nothing.
 
 ---
 
