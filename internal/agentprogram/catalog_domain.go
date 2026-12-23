@@ -115,6 +115,17 @@ func (c AgentProgramCatalogDomain) Programs() AgentProgramsDto {
 	return AgentProgramsDto{Programs: programs, HighestLevel: c.settings.HighestLevel()}
 }
 
+// Executable is the place the program is started from; installed is false when there is none.
+func (c AgentProgramCatalogDomain) Executable(kind AgentProgramKind) (executable string, installed bool) {
+	executable, installed = c.installed[kind]
+	return executable, installed
+}
+
+// AllowedModels is a copy of the only models a spawner may choose for the program; empty means any model.
+func (c AgentProgramCatalogDomain) AllowedModels(kind AgentProgramKind) []string {
+	return c.settings.AllowedModels(kind)
+}
+
 // displayNames lists the supported programs for a refusal: "Claude Code, Codex, OpenCode, Junie, Antigravity".
 func displayNames() string {
 	names := make([]string, 0, len(AgentProgramKinds))

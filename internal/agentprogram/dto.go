@@ -1,5 +1,7 @@
 package agentprogram
 
+import "time"
+
 // Environment variables the Developer may set instead of the Daemon's start-up flags. The per-program ones end with
 // the program id in capitals, dashes as underscores: CAJEX_PROGRAM_PATH_CLAUDE_CODE, CAJEX_PROGRAM_ARGS_CODEX, …
 const (
@@ -62,5 +64,73 @@ type AgentProgramDto struct {
 // AgentProgramsDto is every supported Agent Program, in picker order, with the Highest Permission Level.
 type AgentProgramsDto struct {
 	Programs     []AgentProgramDto
+	HighestLevel PermissionLevel
+}
+
+// ModelsState tells what is known of the models an Agent Program can run.
+type ModelsState string
+
+const (
+	// ModelsStateListed: the names are the ids the program reports.
+	ModelsStateListed ModelsState = "listed"
+	// ModelsStateNotListed: the program cannot list its models.
+	ModelsStateNotListed ModelsState = "not_listed"
+	// ModelsStateFailed: the program was asked and did not tell, for the reason given.
+	ModelsStateFailed ModelsState = "failed"
+	// ModelsStateLimited: the names are the Developer's Allowed Models, the only ones that may be chosen.
+	ModelsStateLimited ModelsState = "limited"
+)
+
+// AllowanceState tells whether an Agent Program's Allowance is known.
+type AllowanceState string
+
+const (
+	AllowanceStateKnown   AllowanceState = "known"
+	AllowanceStateUnknown AllowanceState = "unknown"
+	AllowanceStateFailed  AllowanceState = "failed"
+)
+
+// AllowanceLimitVo is one usage limit of an Agent Program.
+type AllowanceLimitVo struct {
+	// Group names the limits that hold together: a group is usable while none of its limits is used up. Empty for a
+	// program with a single group.
+	Group       string
+	Name        string
+	PercentLeft float64
+	// ResetsAt is when the limit is full again; zero when the program does not say.
+	ResetsAt time.Time
+}
+
+// AllowanceVo is every usage limit an Agent Program told of.
+type AllowanceVo struct {
+	Limits []AllowanceLimitVo
+}
+
+// ModelsReportDto is what is known of a program's models; Reason is set when the state is failed.
+type ModelsReportDto struct {
+	State  ModelsState
+	Reason string
+	Names  []string
+}
+
+// AllowanceReportDto is what is known of a program's Allowance; Reason is set when the state is failed, the limits and
+// their age when it is known.
+type AllowanceReportDto struct {
+	State      AllowanceState
+	Reason     string
+	Limits     []AllowanceLimitVo
+	LearnedAgo time.Duration
+}
+
+// ProgramReportDto is one Agent Program with what it reports.
+type ProgramReportDto struct {
+	AgentProgramDto
+	Models    ModelsReportDto
+	Allowance AllowanceReportDto
+}
+
+// ProgramReportsDto is every supported Agent Program, in picker order, with the Highest Permission Level.
+type ProgramReportsDto struct {
+	Programs     []ProgramReportDto
 	HighestLevel PermissionLevel
 }

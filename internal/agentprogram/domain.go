@@ -15,10 +15,12 @@ import (
 // Business errors of the agentprogram feature. Each refusal is told in its own words (Reworded); errors.Is still
 // matches these.
 var (
-	ErrProgramUnsupported        = domainerror.New(domainerror.InvalidArgument, "not a supported agent program")
-	ErrProgramNotInstalled       = domainerror.New(domainerror.FailedPrecondition, "agent program is not installed")
-	ErrModelNotAllowed           = domainerror.New(domainerror.InvalidArgument, "model not allowed")
-	ErrNotAModelName             = domainerror.New(domainerror.InvalidArgument, "not a model name")
+	ErrProgramUnsupported  = domainerror.New(domainerror.InvalidArgument, "not a supported agent program")
+	ErrProgramNotInstalled = domainerror.New(domainerror.FailedPrecondition, "agent program is not installed")
+	ErrModelNotAllowed     = domainerror.New(domainerror.InvalidArgument, "model not allowed")
+	ErrNotAModelName       = domainerror.New(domainerror.InvalidArgument, "not a model name")
+	// ErrNotReported: the program has no way to tell what it was asked. It is an answer, not a failure.
+	ErrNotReported               = domainerror.New(domainerror.FailedPrecondition, "the program does not report it")
 	ErrPermissionLevelUnknown    = domainerror.New(domainerror.InvalidArgument, "permission level must be one of ask_every_time, approve_edits, auto, approve_everything")
 	ErrPermissionLevelTooHigh    = domainerror.New(domainerror.PermissionDenied, "permission level is too high")
 	ErrPermissionLevelNotOffered = domainerror.New(domainerror.InvalidArgument, "permission level is not offered")

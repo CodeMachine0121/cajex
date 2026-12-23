@@ -1,0 +1,134 @@
+package agentprogram
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+)
+
+// ReportPatience is how long one Agent Program may take to answer one question before it is given up on.
+const ReportPatience = 10 * time.Second
+
+// ProgramReportUseCase answers what the Agent Programs report about their models and their Allowance. It asks a program
+// only when what it told is too old, and never the same question twice at once.
+type ProgramReportUseCase struct {
+	programs *AgentProgramUseCase
+	proxies  map[AgentProgramKind]IProgramReportProxy
+	now      func() time.Time
+	patience time.Duration
+
+	// questions shares one running question among everyone who asks it; asking ends every running one when the use
+	// case stops.
+	questions singleflight.Group
+	asking    context.Context
+	stop      context.CancelFunc
+
+	mutex   sync.Mutex
+	reports map[AgentProgramKind]ProgramReportDomain
+}
+
+// NewProgramReportUseCase creates the use case; proxies holds one report proxy per program, and patience is how long
+// one question may take.
+func NewProgramReportUseCase(programs *AgentProgramUseCase, proxies map[AgentProgramKind]IProgramReportProxy, now func() time.Time, patience time.Duration) *ProgramReportUseCase {
+	reports := make(map[AgentProgramKind]ProgramReportDomain, len(AgentProgramKinds))
+	for _, kind := range AgentProgramKinds {
+		reports[kind] = NewProgramReportDomain(kind)
+	}
+	asking, stop := context.WithCancel(context.Background())
+	return &ProgramReportUseCase{programs: programs, proxies: proxies, now: now, patience: patience, asking: asking, stop: stop, reports: reports}
+}
+
+// Stop gives up on every question still being asked, so that no report command outlives the Daemon.
+func (u *ProgramReportUseCase) Stop() {
+	u.stop()
+}
+
+// report is what is held of the program.
+func (u *ProgramReportUseCase) report(kind AgentProgramKind) ProgramReportDomain {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	return u.reports[kind]
+}
+
+// learn replaces what is held of the program with what change makes of it.
+func (u *ProgramReportUseCase) learn(kind AgentProgramKind, change func(ProgramReportDomain) ProgramReportDomain) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.reports[kind] = change(u.reports[kind])
+}
+
+// ask puts one question to a program, or joins the one already being asked, and waits until it is answered or the
+// caller goes away. A question goes on when one of its callers goes away.
+func (u *ProgramReportUseCase) ask(ctx context.Context, question string, answer func(ctx context.Context)) {
+	answered := u.questions.DoChan(question, func() (any, error) {
+		bounded, cancel := context.WithTimeout(u.asking, u.patience)
+		defer cancel()
+		answer(bounded)
+		return nil, nil // the answer is kept in the reports; the group only shares the wait
+	})
+	select {
+	case <-answered:
+	case <-ctx.Done():
+	}
+}
+
+// askModels asks the program for its models and keeps the answer.
+func (u *ProgramReportUseCase) askModels(ctx context.Context, kind AgentProgramKind, executable string) {
+	u.ask(ctx, string(kind)+" models", func(ctx context.Context) {
+		models, err := u.proxies[kind].Models(ctx, executable)
+		u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain { return held.WithModels(models, err, u.now()) })
+	})
+}
+
+// Look tells what every supported Agent Program reports. The installed programs whose answers are too old, or all of
+// them for a fresh look, are asked at the same time; one that fails or does not answer in time hides no other.
+func (u *ProgramReportUseCase) Look(ctx context.Context, fresh bool) (ProgramReportsDto, error) {
+	listed := u.programs.List()
+	asked := sync.WaitGroup{}
+	for _, program := range listed.Programs {
+		kind := program.ID
+		executable, installed := u.programs.catalog.Executable(kind)
+		if !installed {
+			continue
+		}
+		held, now := u.report(kind), u.now()
+		// The Developer's Allowed Models are shown instead of the program's, so it need not be asked for them.
+		if len(u.programs.catalog.AllowedModels(kind)) == 0 && (fresh || held.ModelsDue(now)) {
+			asked.Go(func() { u.askModels(ctx, kind, executable) })
+		}
+		if fresh || held.AllowanceDue(now) {
+			asked.Go(func() {
+				u.ask(ctx, string(kind)+" allowance", func(ctx context.Context) {
+					allowance, err := u.proxies[kind].Allowance(ctx, executable)
+					u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain { return held.WithAllowance(allowance, err, u.now()) })
+				})
+			})
+		}
+	}
+	asked.Wait()
+	if err := ctx.Err(); err != nil {
+		return ProgramReportsDto{}, err
+	}
+	reports := ProgramReportsDto{Programs: make([]ProgramReportDto, 0, len(listed.Programs)), HighestLevel: listed.HighestLevel}
+	for _, program := range listed.Programs {
+		reports.Programs = append(reports.Programs, u.report(program.ID).ToDto(program, u.programs.catalog.AllowedModels(program.ID), u.now()))
+	}
+	return reports, nil
+}
+
+// Reminders tells whoever starts an agent on the program, on the model named (empty for none), what may keep the agent
+// from working. The Allowance held is used as it is; only for a model named is the program asked, when its list is not
+// held. Not knowing gives no reminder.
+func (u *ProgramReportUseCase) Reminders(ctx context.Context, kind AgentProgramKind, model string) []string {
+	if executable, installed := u.programs.catalog.Executable(kind); model != "" && installed && u.report(kind).ModelsDue(u.now()) {
+		u.askModels(ctx, kind, executable)
+	}
+	return u.report(kind).Reminders(model, u.now())
+}
+
+// RecordAllowance keeps an Allowance learned from a running agent of the program.
+func (u *ProgramReportUseCase) RecordAllowance(kind AgentProgramKind, allowance AllowanceVo) {
+	u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain { return held.WithAllowance(allowance, nil, u.now()) })
+}
