@@ -48,6 +48,8 @@ type IWorktreeProxy interface {
 	RemoveEmptyFolders(ctx context.Context, folders []string)
 	// HasUncommittedChanges includes untracked files.
 	HasUncommittedChanges(ctx context.Context, checkoutPath string) (bool, error)
+	// UncommittedFiles lists the files with uncommitted changes, untracked ones included, relative to the folder.
+	UncommittedFiles(ctx context.Context, checkoutPath string) ([]string, error)
 	// RemoveWorktree always forces: the use case owns the uncommitted-changes check. A missing folder is pruned instead.
 	RemoveWorktree(ctx context.Context, repositoryPath, checkoutPath string) error
 	// DeleteBranch deletes the branch; one that is already gone is not an error.

@@ -229,6 +229,22 @@ func (p *WorktreeProxy) HasUncommittedChanges(ctx context.Context, checkoutPath 
 	return status != "", err
 }
 
+// UncommittedFiles lists changed tracked files and untracked files alike; a renamed file is listed under both names.
+func (p *WorktreeProxy) UncommittedFiles(ctx context.Context, checkoutPath string) ([]string, error) {
+	output, _, err := p.capture(ctx, checkoutPath, "", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{}
+	for entry := range strings.SplitSeq(output, "\x00") {
+		// Two letters of state, a blank, then the path as it is.
+		if len(entry) > 3 {
+			paths = append(paths, entry[3:])
+		}
+	}
+	return paths, nil
+}
+
 // RemoveWorktree force-removes the worktree folder, or prunes the repository's record of it when the folder is gone.
 func (p *WorktreeProxy) RemoveWorktree(ctx context.Context, repositoryPath, checkoutPath string) error {
 	if !p.PathExists(ctx, checkoutPath) {

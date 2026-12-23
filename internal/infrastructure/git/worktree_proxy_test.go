@@ -311,6 +311,32 @@ func TestWorktreeProxy_WorktreeLifecycle(t *testing.T) {
 
 		assert.Error(t, err)
 	})
+	t.Run("every file with uncommitted changes is listed", func(t *testing.T) {
+		other := filepath.Join(repository, ".worktrees", "wt-files")
+		require.NoError(t, proxy.AddWorktree(ctx, worktree.AddWorktreeDto{RepositoryPath: repository, CheckoutPath: other, Branch: "cajex/files", BaseBranch: "main"}))
+		clean, err := proxy.UncommittedFiles(ctx, other)
+		require.NoError(t, err)
+		assert.Empty(t, clean)
+
+		require.NoError(t, os.WriteFile(filepath.Join(other, "kept.txt"), []byte("one\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(other, "old name.txt"), []byte("same content\n"), 0o644))
+		runGit(t, other, "add", "-A")
+		runGit(t, other, "commit", "-q", "-m", "files")
+		require.NoError(t, os.WriteFile(filepath.Join(other, "kept.txt"), []byte("two\n"), 0o644))
+		runGit(t, other, "mv", "old name.txt", "新.txt")
+		require.NoError(t, os.MkdirAll(filepath.Join(other, "new"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(other, "new", "a.go"), []byte("x"), 0o644))
+
+		paths, err := proxy.UncommittedFiles(ctx, other)
+
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"kept.txt", "old name.txt", "新.txt", "new/a.go"}, paths)
+	})
+	t.Run("a missing folder has no list", func(t *testing.T) {
+		_, err := proxy.UncommittedFiles(ctx, filepath.Join(repository, "missing"))
+
+		assert.Error(t, err)
+	})
 	t.Run("removal forces past the unsaved file, then the branch goes", func(t *testing.T) {
 		require.NoError(t, proxy.RemoveWorktree(ctx, repository, checkout))
 		assert.False(t, proxy.PathExists(ctx, checkout))

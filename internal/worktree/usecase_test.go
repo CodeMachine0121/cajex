@@ -624,7 +624,7 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				found(repository)
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
-				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
+				proxy.On("UncommittedFiles", mock.Anything, record.CheckoutPath).Return([]string{}, nil)
 				proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
 				proxy.On("RemoveEmptyFolders", mock.Anything, mock.Anything).Return().Maybe()
 				proxy.On("DeleteBranch", mock.Anything, "/repo", "cajex/alice").Return(nil)
@@ -727,7 +727,7 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				found(repository)
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
-				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(true, nil)
+				proxy.On("UncommittedFiles", mock.Anything, record.CheckoutPath).Return([]string{"b.go", "a.go"}, nil)
 			},
 			expectedError: ErrWorktreeHasUncommittedChanges,
 		},
@@ -736,7 +736,7 @@ func TestWorktreeUseCase_Remove(t *testing.T) {
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				found(repository)
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
-				proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, errBoom)
+				proxy.On("UncommittedFiles", mock.Anything, record.CheckoutPath).Return(nil, errBoom)
 			},
 			expectedError: errBoom,
 		},
@@ -998,7 +998,7 @@ func TestWorktreeUseCase_Remove_KeepsATakenOverBranch(t *testing.T) {
 	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 	repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 	proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
-	proxy.On("HasUncommittedChanges", mock.Anything, record.CheckoutPath).Return(false, nil)
+	proxy.On("UncommittedFiles", mock.Anything, record.CheckoutPath).Return([]string{}, nil)
 	proxy.On("RemoveWorktree", mock.Anything, "/repo", record.CheckoutPath).Return(nil)
 	proxy.On("RemoveEmptyFolders", mock.Anything, []string{"/trees/workspace/backend/feature", "/trees/workspace/backend", "/trees/workspace"}).Return().Once()
 	repository.On("ListByRepository", mock.Anything, "/repo").Return([]Worktree{*record}, nil)

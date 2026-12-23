@@ -109,6 +109,12 @@ func (m *MockWorktreeProxy) HasUncommittedChanges(ctx context.Context, checkoutP
 	return args.Bool(0), args.Error(1)
 }
 
+func (m *MockWorktreeProxy) UncommittedFiles(ctx context.Context, checkoutPath string) ([]string, error) {
+	args := m.Called(ctx, checkoutPath)
+	paths, _ := args.Get(0).([]string)
+	return paths, args.Error(1)
+}
+
 func (m *MockWorktreeProxy) RemoveWorktree(ctx context.Context, repositoryPath, checkoutPath string) error {
 	return m.Called(ctx, repositoryPath, checkoutPath).Error(0)
 }

@@ -323,7 +323,7 @@ func (u *WorktreeUseCase) List(ctx context.Context, repositoryPath string) ([]Wo
 }
 
 // Remove deletes the worktree folder, its branch (only one Cajex started) and its record. An agent working in it blocks it even when forced;
-// unsaved edits block it unless forced.
+// unsaved edits block it unless forced, and the refusal names them.
 func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) error {
 	record, err := u.repository.FindByID(ctx, dto.WorktreeID)
 	if err != nil {
@@ -337,12 +337,12 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 	}
 
 	if !dto.Force && u.proxy.PathExists(ctx, domain.CheckoutPath()) {
-		dirty, err := u.proxy.HasUncommittedChanges(ctx, domain.CheckoutPath())
+		paths, err := u.proxy.UncommittedFiles(ctx, domain.CheckoutPath())
 		if err != nil {
 			return err
 		}
-		if dirty {
-			return ErrWorktreeHasUncommittedChanges
+		if err := NewUncommittedFilesDomain(paths).RefuseLoss(); err != nil {
+			return err
 		}
 	}
 	return u.removeLocked(ctx, domain)
