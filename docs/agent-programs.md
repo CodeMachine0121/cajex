@@ -54,7 +54,8 @@ model the program did not report or an allowance that is used up: the spawner ge
 
 To learn Claude Code's allowance, its agents run Cajex's status line command. It runs your own status line command (from
 the folder's or your user settings, which Cajex only reads) with the same input and shows its output unchanged; without
-one, nothing is shown.
+one, nothing is shown. With `--folder-trust off` a folder's own status line is not run: only the one in your user
+settings is.
 
 ## Agent tools
 

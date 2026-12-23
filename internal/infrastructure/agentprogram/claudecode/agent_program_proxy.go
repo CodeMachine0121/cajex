@@ -108,8 +108,12 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	sessionHook := []hookGroup{{Hooks: []hookCommand{{
 		Type: "command", Command: cajex.SessionHookCommand(hookProtocol),
 	}}}}
-	folderSettings := filepath.Join(dto.WorkingDirectory, claudeFolderName)
-	settingsPaths := []string{filepath.Join(folderSettings, localSettingsFileName), filepath.Join(folderSettings, settingsFileName)}
+	settingsPaths := []string{}
+	// Cajex runs a command the folder asks for only when it may trust the folder.
+	if dto.TrustFolders {
+		folderSettings := filepath.Join(dto.WorkingDirectory, claudeFolderName)
+		settingsPaths = append(settingsPaths, filepath.Join(folderSettings, localSettingsFileName), filepath.Join(folderSettings, settingsFileName))
+	}
 	if configDirectory := p.configDirectoryOf(dto.Environment, claudeFolderName); configDirectory != "" {
 		settingsPaths = append(settingsPaths, filepath.Join(configDirectory, settingsFileName))
 	}

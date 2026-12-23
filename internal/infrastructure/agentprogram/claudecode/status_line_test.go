@@ -32,6 +32,7 @@ func TestAgentProgramProxy_Prepare_StatusLine(t *testing.T) {
 		settings        map[string]string
 		userInHome      bool
 		userInAgentEnv  bool
+		untrusted       bool
 		expectedFields  string
 		expectedCommand string
 	}{
@@ -49,6 +50,13 @@ func TestAgentProgramProxy_Prepare_StatusLine(t *testing.T) {
 		{name: "the folder's local one goes first", settings: map[string]string{
 			local: `{"statusLine":{"type":"command","command":"local"}}`, folder: `{"statusLine":{"type":"command","command":"folder"}}`,
 		}, expectedFields: `"type":"command"`, expectedCommand: "local"},
+		{name: "without folder trust the folder's are not used", untrusted: true, settings: map[string]string{
+			local: `{"statusLine":{"type":"command","command":"local"}}`, folder: `{"statusLine":{"type":"command","command":"folder"}}`,
+			user: `{"statusLine":{"type":"command","command":"user"}}`,
+		}, expectedFields: `"type":"command"`, expectedCommand: "user"},
+		{name: "without folder trust and one of the user's, none is set", untrusted: true, settings: map[string]string{
+			local: `{"statusLine":{"type":"command","command":"local","padding":1}}`, folder: `{"statusLine":{"type":"command","command":"folder"}}`,
+		}, expectedFields: `"type":"command"`},
 		{name: "settings not understood set none", settings: map[string]string{
 			local: `{"statusLine":`, folder: `{"statusLine":{"type":"other","command":"x"}}`, user: `{"statusLine":{"type":"command","command":"user"}}`,
 		}, expectedFields: `"type":"command"`, expectedCommand: "user"},
@@ -71,7 +79,7 @@ func TestAgentProgramProxy_Prepare_StatusLine(t *testing.T) {
 				require.NoError(t, os.WriteFile(paths[place], []byte(content), 0o600))
 			}
 			launch := r.launch(r.work, environment)
-			launch.TrustFolders = false
+			launch.TrustFolders = !tt.untrusted
 
 			_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), configDirectory, home).Prepare(context.Background(), launch)
 
