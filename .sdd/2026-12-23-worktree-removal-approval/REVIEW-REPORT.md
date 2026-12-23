@@ -50,3 +50,36 @@ Developer approving something other than what they read.
   waiting ones; the loss is compared and the worktree removed under one lock.
 - Compatibility: a newer window on an older Daemon tolerates `Unimplemented`; an older window on a newer Daemon never asks,
   so the request ends unanswered and nothing is removed.
+
+## Round 2 — PASS
+
+- Date: 2026-12-23
+- Reviewer: Claude Sonnet, the reviewer of round 1 (did not write the code or the fixes)
+- Reviewed range: `8272898c06f9e7bdbc36c39cef33f66e37430fa9..8f9de2dec18676518fdda24f035cda36230670cf`; working tree clean
+  at the start
+- Scanners: `gosec -quiet` on `internal/worktree`, `tui`, the Codex proxy package: no findings. `govulncheck` not run (no
+  external services).
+- Checks run: `go test` of `internal/worktree`, `tui` (matching `Removal`) and the Codex proxy (pass), and a temporary
+  attack test supplied through `go test -overlay` from outside the repository. Acceptance and full suites not run.
+
+No Important finding is left open.
+
+### Round 1 findings
+
+| ID | Status |
+|---|---|
+| I-1 | Fixed. A question whose request ends closes, the next opens only on a later look, and `y` does not count for 1 s after a question opened by itself (also after switching pages and back). Reopening from the palette counts at once, which is a deliberate act. |
+| I-2 | Fixed. Losses stand above the names that can grow, every line has a row limit, and `y` is refused when the pop-up does not fit. At 80x24, double-width names in every field and seven lost files fit in 20 rows and all "Lost:" lines show. |
+| N-1 | Fixed (format characters removed). |
+| N-5 | Partly fixed: an approved removal is no longer cut off. Still open: when the removal is then refused (the worktree changed), the window has said "approved the removal of ..." and the Developer is not told it did not happen. |
+| N-6 | Fixed. |
+| N-7 | Fixed for Codex (`tool_timeout_sec=330`). No timeout is set for the other programs; not verified, fails safe. |
+| N-8 | Fixed for `docs/architecture.md` and `.sdd/PLAYBOOK.md`. `docs/progress.md` announces v1.5.0 on purpose: the owner asked for the version bump on this branch and it is tagged right after the merge. Accepted. |
+| Weak tests | "Nobody answers" now pins 5 minutes; the control-character test now asserts on the lines. |
+| N-2, N-3, N-4, P-1, P-2, P-3 | Kept as known issues; none found to be Important on a second look. |
+
+### New findings
+
+| ID | Grade | File:line | Failing scenario | Status |
+|---|---|---|---|---|
+| N-9 | Nit | `tui/frame_view.go:354` | Lines are cut at the end, so the most telling part of a path goes. At the 56-column box, `internal/infrastructure/agentprogram/claudecode/report_proxy.go` shows as `.../claudecode/r…` and `status_line.go` as `.../claudecode/s…`; the full name is nowhere to be seen. Branches longer than 43 cells are cut likewise (the folder's three rows usually still show them). Cutting from the left or the middle would keep the file name. The cut itself is what ARCH now specifies. | Open |
