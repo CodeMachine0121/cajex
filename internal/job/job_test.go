@@ -77,6 +77,19 @@ func TestWorktreeGarbageCollectionJob(t *testing.T) {
 	}
 }
 
+func TestQuietNoticeJob(t *testing.T) {
+	for _, giverErr := range []error{nil, errors.New("boom")} {
+		giver := new(MockQuietNoticeGiver)
+		giver.On("GiveDueNotices", mock.Anything).Return(giverErr)
+		backgroundJob := NewQuietNoticeJob(giver, time.Second)
+
+		assert.Equal(t, giverErr, backgroundJob.Run(context.Background()))
+		assert.Equal(t, "quiet-notice", backgroundJob.Name())
+		assert.Equal(t, time.Second, backgroundJob.Interval())
+		giver.AssertExpectations(t)
+	}
+}
+
 func newJob(name string, interval time.Duration, runs *atomic.Int32, runErr error) *MockBackgroundJob {
 	backgroundJob := new(MockBackgroundJob)
 	backgroundJob.On("Name").Return(name).Maybe()

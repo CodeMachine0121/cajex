@@ -13,12 +13,14 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
-// MessageKind tells a plain message from a Result Report.
+// MessageKind tells what a message is.
 type MessageKind string
 
 const (
 	MessageKindMessage      MessageKind = "message"
 	MessageKindResultReport MessageKind = "result_report"
+	// MessageKindQuietNotice is a message Cajex sends in the name of a Sub-agent that went quiet or ended.
+	MessageKindQuietNotice MessageKind = "quiet_notice"
 )
 
 // MessageDomain is one message from an agent to another agent of the same project.

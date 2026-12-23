@@ -37,6 +37,12 @@ func (m *MockMessageRepository) DeleteByProject(ctx context.Context, projectID s
 	return m.Called(ctx, projectID).Error(0)
 }
 
+func (m *MockMessageRepository) FindLastBetween(ctx context.Context, projectID, senderAgentID, recipientAgentID string, kind MessageKind) (*Message, error) {
+	args := m.Called(ctx, projectID, senderAgentID, recipientAgentID, kind)
+	record, _ := args.Get(0).(*Message)
+	return record, args.Error(1)
+}
+
 // MockAgentWorktreeRepository is a testify mock of IAgentWorktreeRepository.
 type MockAgentWorktreeRepository struct {
 	mock.Mock
@@ -179,6 +185,43 @@ func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
 
 func (m *MockAgentRunner) VerifyHookOrigin(agentID string, origin agent.HookOriginVo) error {
 	return m.Called(agentID, origin).Error(0)
+}
+
+func (m *MockAgentRunner) Look(ctx context.Context, id string) (agent.AgentLookDto, error) {
+	args := m.Called(ctx, id)
+	return args.Get(0).(agent.AgentLookDto), args.Error(1)
+}
+
+func (m *MockAgentRunner) Type(ctx context.Context, dto agent.TypeDto) error {
+	return m.Called(ctx, dto).Error(0)
+}
+
+func (m *MockAgentRunner) WorkGiven(id string) { m.Called(id) }
+
+func (m *MockAgentRunner) QuietSubAgents(atLeast time.Duration) []agent.QuietAgentDto {
+	quiet, _ := m.Called(atLeast).Get(0).([]agent.QuietAgentDto)
+	return quiet
+}
+
+func (m *MockAgentRunner) SettleQuietSpell(id string, since time.Time) { m.Called(id, since) }
+
+// MockProgramReporter is a testify mock of IProgramReporter.
+type MockProgramReporter struct {
+	mock.Mock
+}
+
+func (m *MockProgramReporter) Look(ctx context.Context, fresh bool) (agentprogram.ProgramReportsDto, error) {
+	args := m.Called(ctx, fresh)
+	return args.Get(0).(agentprogram.ProgramReportsDto), args.Error(1)
+}
+
+func (m *MockProgramReporter) Reminders(ctx context.Context, kind agentprogram.AgentProgramKind, model string) []string {
+	reminders, _ := m.Called(ctx, kind, model).Get(0).([]string)
+	return reminders
+}
+
+func (m *MockProgramReporter) RecordAllowance(kind agentprogram.AgentProgramKind, allowance agentprogram.AllowanceVo) {
+	m.Called(kind, allowance)
 }
 
 // MockProgramSessionRecorder is a testify mock of IProgramSessionRecorder.

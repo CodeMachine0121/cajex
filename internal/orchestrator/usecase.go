@@ -27,6 +27,7 @@ type OrchestratorUseCase struct {
 	messages  IMessageRepository
 	links     IAgentWorktreeRepository
 	chooser   IAgentProgramChooser
+	reports   IProgramReporter
 	depth     SpawnDepthLimitDomain
 	rate      *MessageRateDomain
 	clock     func() time.Time
@@ -34,10 +35,10 @@ type OrchestratorUseCase struct {
 
 // NewOrchestratorUseCase creates the use case; limits are the guardrails it enforces and clock tells the current time.
 func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, worktrees IWorktreeProvisioner, counter IWorktreeChangeCounter, agents IAgentRunner,
-	sessions IProgramSessionRecorder, messages IMessageRepository, links IAgentWorktreeRepository, chooser IAgentProgramChooser, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
+	sessions IProgramSessionRecorder, messages IMessageRepository, links IAgentWorktreeRepository, chooser IAgentProgramChooser, reports IProgramReporter, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
 	return &OrchestratorUseCase{
 		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents, sessions: sessions,
-		messages: messages, links: links, chooser: chooser,
+		messages: messages, links: links, chooser: chooser, reports: reports,
 		depth: NewSpawnDepthLimitDomain(limits.MaxSpawnDepth), rate: NewMessageRateDomain(limits.MessageRatePerMinute), clock: clock,
 	}
 }
@@ -87,32 +88,32 @@ func (u *OrchestratorUseCase) WorktreeCutFor(ctx context.Context, worktreeID str
 // SpawnAgent starts a Sub-agent in the caller's project, in the workspace the caller chose: a worktree cut for it, the
 // worktree of another agent of the project, or the project folder. The Spawn Depth, the request and the choice of Agent
 // Program, model and Permission Level (capped by the caller's own level) are checked before anything else, so a
-// refusal creates nothing. Nothing is left behind when any later step fails, and only a worktree this spawn cut is ever removed again.
-func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenClaimsVo, dto SpawnAgentDto) (TeamAgentDto, error) {
+// refusal creates nothing. The answer reminds of what may keep the Sub-agent from working. Nothing is left behind when any later step fails, and only a worktree this spawn cut is ever removed again.
+func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenClaimsVo, dto SpawnAgentDto) (SpawnedAgentDto, error) {
 	if err := u.depth.Check(claims.SpawnDepth); err != nil {
-		return TeamAgentDto{}, err
+		return SpawnedAgentDto{}, err
 	}
 	plan, err := NewSpawnPlanDomain(dto, claims)
 	if err != nil {
-		return TeamAgentDto{}, err
+		return SpawnedAgentDto{}, err
 	}
 	caller, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
-		return TeamAgentDto{}, err
+		return SpawnedAgentDto{}, err
 	}
 	launch, err := u.chooser.Choose(plan.ProgramChoice(caller.PermissionLevel))
 	if err != nil {
-		return TeamAgentDto{}, err
+		return SpawnedAgentDto{}, err
 	}
 	owner, err := u.projects.Get(ctx, claims.ProjectID)
 	if err != nil {
-		return TeamAgentDto{}, err
+		return SpawnedAgentDto{}, err
 	}
 	if !owner.IsOpen {
-		return TeamAgentDto{}, ErrProjectNotOpen
+		return SpawnedAgentDto{}, ErrProjectNotOpen
 	}
 	if u.agents.IsProjectFrozen(owner.ProjectID) {
-		return TeamAgentDto{}, agent.ErrProjectFrozen
+		return SpawnedAgentDto{}, agent.ErrProjectFrozen
 	}
 
 	// place stays empty for the project folder; cut is true only for a worktree made by this spawn.
@@ -123,7 +124,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		callerWorktree, inWorktree, err := u.worktreeOf(ctx, caller)
 		// A caller whose own worktree is gone works in no worktree: it names a place or is refused by Locate.
 		if err != nil && !errors.Is(err, ErrSharedWorktreeGone) {
-			return TeamAgentDto{}, err
+			return SpawnedAgentDto{}, err
 		}
 		requested := plan.Place()
 		if requested == "" && inWorktree {
@@ -132,7 +133,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		}
 		located, err := u.projects.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: requested, From: caller.WorkingDirectory})
 		if err != nil {
-			return TeamAgentDto{}, err
+			return SpawnedAgentDto{}, err
 		}
 		// The caller's branch is a base only in its own repository.
 		callerBranch := ""
@@ -140,29 +141,29 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 			callerBranch = callerWorktree.Branch
 		}
 		if place, err = u.worktrees.Create(ctx, plan.WorktreeRequest(located, callerBranch)); err != nil {
-			return TeamAgentDto{}, err
+			return SpawnedAgentDto{}, err
 		}
 		cut = true
 		directory = filepath.Join(place.CheckoutPath, located.SubFolder)
 	case AgentWorkspaceSharedWorktree:
 		target, err := u.agents.Get(ctx, plan.ShareWithAgentID())
 		if err != nil {
-			return TeamAgentDto{}, err
+			return SpawnedAgentDto{}, err
 		}
 		if target.ProjectID != claims.ProjectID {
-			return TeamAgentDto{}, ErrAgentNotFound
+			return SpawnedAgentDto{}, ErrAgentNotFound
 		}
 		shared, found, err := u.worktreeOf(ctx, target)
 		if err != nil {
-			return TeamAgentDto{}, err
+			return SpawnedAgentDto{}, err
 		}
 		if !found {
 			// A spawned agent works in the project folder or in a worktree; elsewhere, its worktree was removed
 			// (and its link with it). An agent the Developer started may work in any folder.
 			if target.ParentAgentID != "" && filepath.Clean(target.WorkingDirectory) != filepath.Clean(owner.RootPath) {
-				return TeamAgentDto{}, ErrSharedWorktreeGone
+				return SpawnedAgentDto{}, ErrSharedWorktreeGone
 			}
-			return TeamAgentDto{}, ErrNoWorktreeToShare
+			return SpawnedAgentDto{}, ErrNoWorktreeToShare
 		}
 		place = shared
 		directory = place.CheckoutPath
@@ -178,10 +179,10 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	}
 	started, err := u.agents.Start(ctx, plan.AgentRequest(directory, launch))
 	if err != nil {
-		return TeamAgentDto{}, errors.Join(err, removeCut())
+		return SpawnedAgentDto{}, errors.Join(err, removeCut())
 	}
 	if place.WorktreeID == "" {
-		return NewTeamMemberDomain(started, nil).ToDto(), nil
+		return SpawnedAgentDto{TeamAgentDto: NewTeamMemberDomain(started, nil).ToDto(), Reminders: u.reports.Reminders(ctx, launch.Kind, launch.Model)}, nil
 	}
 	link := &AgentWorktree{
 		AgentID: started.ID, ProjectID: claims.ProjectID, WorktreeID: place.WorktreeID,
@@ -189,11 +190,11 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 	}
 	if err := u.links.Create(cleanup, link); err != nil {
 		_, stopErr := u.agents.Stop(cleanup, started.ID)
-		return TeamAgentDto{}, errors.Join(err, stopErr, removeCut())
+		return SpawnedAgentDto{}, errors.Join(err, stopErr, removeCut())
 	}
 	spawned := NewTeamMemberDomain(started, link).ToDto()
 	spawned.Repository = place.RepositoryPlace
-	return spawned, nil
+	return SpawnedAgentDto{TeamAgentDto: spawned, Reminders: u.reports.Reminders(ctx, launch.Kind, launch.Model)}, nil
 }
 
 // worktreeOf finds the worktree an agent of the Project works in: the one it was spawned into (or given to share),
@@ -294,7 +295,7 @@ func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenC
 }
 
 // SendMessage puts a message in the Inbox of another agent of the caller's project and returns its identifier.
-// An agent of another project reads as unknown.
+// An agent of another project reads as unknown. A message from the Parent Agent is work given.
 func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentTokenClaimsVo, targetAgentID, body string) (string, error) {
 	sender, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
@@ -319,6 +320,9 @@ func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentToken
 		// A message that was not delivered must not use up the project's allowance.
 		u.rate.Withdraw(claims.ProjectID, sentAt)
 		return "", err
+	}
+	if target.ParentAgentID == sender.ID {
+		u.agents.WorkGiven(target.ID)
 	}
 	return message.ID(), nil
 }

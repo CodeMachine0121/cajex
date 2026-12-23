@@ -65,6 +65,58 @@ type TeamAgentDto struct {
 	Board string
 }
 
+// SpawnedAgentDto is the Sub-agent a spawn started, with what may keep it from working.
+type SpawnedAgentDto struct {
+	TeamAgentDto
+	Reminders []string
+}
+
+// OutputState tells whether a look at an agent shows its output.
+type OutputState string
+
+const (
+	OutputStateShown OutputState = "shown"
+	// OutputStateWithheld: the agent is outside the Agent Subtree of the one that looks.
+	OutputStateWithheld OutputState = "withheld"
+	// OutputStateNotKept: the agent has ended and its output is no longer kept.
+	OutputStateNotKept OutputState = "not_kept"
+)
+
+// LookAtAgentDto asks for one agent; Lines is how many of its newest lines of output to show, nil for all there are.
+type LookAtAgentDto struct {
+	AgentID string
+	Lines   *int
+}
+
+// AgentViewDto is one agent as another agent of its project sees it.
+type AgentViewDto struct {
+	AgentID    string
+	Name       string
+	Status     string
+	ExitReason string
+	Task       string
+	// LastReport is the newest Result Report, sent at LastReportAt; empty and zero when there is none.
+	LastReport   string
+	LastReportAt time.Time
+	// QuietFor is nil when it is not known, as for an agent that is not running.
+	QuietFor    *time.Duration
+	OutputState OutputState
+	Output      []string
+}
+
+// TypeToAgentDto is a text to type to an agent, with or without Enter after it.
+type TypeToAgentDto struct {
+	AgentID string
+	Text    string
+	Submit  bool
+}
+
+// AllowanceReportDto is the Allowance an agent's own program told; Origin tells where the call comes from.
+type AllowanceReportDto struct {
+	Origin    agent.HookOriginVo
+	Allowance agentprogram.AllowanceVo
+}
+
 // InboxMessageDto is one message handed to its recipient.
 type InboxMessageDto struct {
 	MessageID     string

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 // AgentTokenClaimsVo is what a verified Agent Token says: whose agent it is and until when it counts.
@@ -15,6 +17,11 @@ type AgentTokenClaimsVo struct {
 	AgentID    string
 	SpawnDepth int
 	ExpiresAt  time.Time
+}
+
+// ToCaller is the agent of the token as the authorization rules know a caller.
+func (c AgentTokenClaimsVo) ToCaller() authorization.CallerVo {
+	return authorization.CallerVo{Kind: authorization.CallerKindAgent, AgentID: c.AgentID, Source: authorization.CallerSourceToken}
 }
 
 // tokenPayload is the signed content of an Agent Token.

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -180,6 +181,42 @@ func NewFolderTrustSettingsDomain(chosen, environment string) (FolderTrustSettin
 
 // Enabled says whether folders are trusted.
 func (f FolderTrustSettingsDomain) Enabled() bool { return f.enabled }
+
+const (
+	defaultQuietTime = 2 * time.Minute
+	// quietCheckInterval is how often the Daemon looks for Sub-agents that have been quiet for the Quiet Time.
+	quietCheckInterval = time.Second
+)
+
+// QuietTimeSettingsDomain is how long a Sub-agent may be quiet before its Parent Agent is told; 0 turns Quiet Notices off.
+type QuietTimeSettingsDomain struct {
+	quietTime time.Duration
+}
+
+// NewQuietTimeSettingsDomain resolves the Quiet Time: chosen at start-up, else from the environment, else two minutes.
+// Anything but a duration of zero or more is refused.
+func NewQuietTimeSettingsDomain(chosen, environment string) (QuietTimeSettingsDomain, error) {
+	text := cmp.Or(chosen, environment)
+	if text == "" {
+		return QuietTimeSettingsDomain{quietTime: defaultQuietTime}, nil
+	}
+	quietTime, err := time.ParseDuration(text)
+	if err != nil || quietTime < 0 {
+		return QuietTimeSettingsDomain{}, fmt.Errorf("invalid quiet time %q (use a duration such as 2m, or 0 to turn quiet notices off)", text)
+	}
+	return QuietTimeSettingsDomain{quietTime: quietTime}, nil
+}
+
+// QuietTime is how long a Sub-agent may be quiet; 0 means no Quiet Notice is sent.
+func (q QuietTimeSettingsDomain) QuietTime() time.Duration { return q.quietTime }
+
+// CheckInterval is the time between two looks for quiet Sub-agents; 0 when Quiet Notices are off.
+func (q QuietTimeSettingsDomain) CheckInterval() time.Duration {
+	if q.quietTime == 0 {
+		return 0
+	}
+	return quietCheckInterval
+}
 
 // ErrDaemonUnreachable means no Daemon answers on the home's socket.
 var ErrDaemonUnreachable = errors.New("no daemon answers")

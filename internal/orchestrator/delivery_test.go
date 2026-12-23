@@ -16,6 +16,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -32,6 +33,8 @@ type deliveryFixture struct {
 	messages      *MockMessageRepository
 	links         *MockAgentWorktreeRepository
 	chooser       *MockAgentProgramChooser
+	reports       *MockProgramReporter
+	tree          *authorization.MockAgentTreeReader
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -40,15 +43,18 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	fixture := &deliveryFixture{
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter), agents: new(MockAgentRunner),
 		sessions: new(MockProgramSessionRecorder), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
+		reports: new(MockProgramReporter), tree: new(authorization.MockAgentTreeReader),
 		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
 	fixture.chooser.On("Choose", mock.Anything).Return(claudeLaunch, nil).Maybe()
 	fixture.agents.On("HasProgramEnded", mock.Anything).Return(false).Maybe()
+	fixture.reports.On("Reminders", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	mux := http.NewServeMux()
 	Register(mux, Deps{
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeProvisioner: fixture.worktrees, WorktreeChangeCounter: fixture.counter, AgentRunner: fixture.agents,
 		ProgramSessionRecorder: fixture.sessions, MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, ProgramChooser: fixture.chooser,
+		ProgramReporter: fixture.reports, AgentTreeReader: fixture.tree,
 		Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
 	server := httptest.NewServer(mux)
@@ -115,6 +121,30 @@ func TestHandler_EveryCallNeedsAValidAgentToken(t *testing.T) {
 			_, err := fixture.client.ReportProgramSession(ctx, request)
 			return err
 		},
+		"look at programs": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.LookAtProgramsRequest{})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.LookAtPrograms(ctx, request)
+			return err
+		},
+		"look at agent": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.LookAtAgentRequest{AgentId: "h1"})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.LookAtAgent(ctx, request)
+			return err
+		},
+		"type": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.TypeToAgentRequest{AgentId: "c1", Text: "x"})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.TypeToAgent(ctx, request)
+			return err
+		},
+		"report allowance": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.ReportAllowanceRequest{})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.ReportAllowance(ctx, request)
+			return err
+		},
 	}
 	headers := map[string]http.Header{
 		"no header":                {},
@@ -162,6 +192,8 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		})).Return(agent.AgentDto{ID: "a2", Name: "Tester", Role: "tester", Status: agent.AgentStatusRunning, ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2", CreatedAt: created,
 			Model: "gpt-5.5", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
+		fixture.reports.ExpectedCalls = nil
+		fixture.reports.On("Reminders", mock.Anything, agentprogram.AgentProgramCodex, "gpt-5.5").Return([]string{"Codex did not report the model gpt-5.5"})
 
 		response, err := fixture.client.SpawnAgent(ctx, authorized(fixture, &orchestratorv1.SpawnAgentRequest{
 			Name: "Tester", Role: "tester", TaskPrompt: "write tests", Place: "src", Branch: "feature/tests",
@@ -169,6 +201,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		}))
 
 		require.NoError(t, err)
+		assert.Equal(t, []string{"Codex did not report the model gpt-5.5"}, response.Msg.GetReminders())
 		spawned := response.Msg.GetAgent()
 		assert.Equal(t, "a2", spawned.GetAgentId())
 		assert.Equal(t, "tester", spawned.GetRole())

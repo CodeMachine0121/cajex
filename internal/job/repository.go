@@ -20,3 +20,8 @@ type IBackgroundJob interface {
 type IWorktreeGarbageCollector interface {
 	CollectGarbage(ctx context.Context) (worktree.GarbageCollectionDto, error)
 }
+
+// IQuietNoticeGiver tells Parent Agents about Sub-agents that have just been quiet for too long.
+type IQuietNoticeGiver interface {
+	GiveDueNotices(ctx context.Context) error
+}

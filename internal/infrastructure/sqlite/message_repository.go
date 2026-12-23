@@ -76,6 +76,26 @@ func (r *MessageRepository) ListByProject(ctx context.Context, projectID string,
 	return records, nil
 }
 
+// FindLastBetween returns the newest message of the kind the sender sent to the recipient.
+func (r *MessageRepository) FindLastBetween(ctx context.Context, projectID, senderAgentID, recipientAgentID string, kind orchestrator.MessageKind) (*orchestrator.Message, error) {
+	if projectID == "" || senderAgentID == "" || recipientAgentID == "" {
+		return nil, ErrEmptyIdentifier
+	}
+	var records []orchestrator.Message
+	err := r.db.WithContext(ctx).
+		Where("project_id = ? AND sender_agent_id = ? AND recipient_agent_id = ? AND kind = ?", projectID, senderAgentID, recipientAgentID, string(kind)).
+		Order("created_at DESC").Order("id DESC").
+		Limit(1).
+		Find(&records).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, orchestrator.ErrMessageNotFound
+	}
+	return &records[0], nil
+}
+
 // DeleteByProject deletes every message of the project; a project without messages is fine.
 func (r *MessageRepository) DeleteByProject(ctx context.Context, projectID string) error {
 	if projectID == "" {

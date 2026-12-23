@@ -84,6 +84,50 @@ func TestMessageRepository_TakeUnread(t *testing.T) {
 	})
 }
 
+func TestMessageRepository_FindLastBetween(t *testing.T) {
+	ctx := context.Background()
+	start := time.Now()
+	repository := newMessageRepository(t)
+	for index, sent := range []orchestrator.Message{
+		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "result_report", Body: "first"},
+		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "result_report", Body: "second"},
+		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "message", Body: "a question"},
+		{ProjectID: "p1", SenderAgentID: "h2", RecipientAgentID: "r1", Kind: "result_report", Body: "of another agent"},
+		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r2", Kind: "result_report", Body: "to another agent"},
+		{ProjectID: "p2", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "result_report", Body: "of another project"},
+	} {
+		sent.ID, sent.CreatedAt = sent.Body, start.Add(time.Duration(index)*time.Second)
+		require.NoError(t, repository.Create(ctx, &sent))
+	}
+
+	t.Run("the newest of that kind, sender and recipient is found, read or not", func(t *testing.T) {
+		_, err := repository.TakeUnread(ctx, "p1", "r1", start)
+		require.NoError(t, err)
+
+		found, err := repository.FindLastBetween(ctx, "p1", "h1", "r1", orchestrator.MessageKindResultReport)
+
+		require.NoError(t, err)
+		assert.Equal(t, "second", found.Body)
+		assert.True(t, found.CreatedAt.Equal(start.Add(time.Second)))
+	})
+	t.Run("an agent that sent none has none", func(t *testing.T) {
+		_, err := repository.FindLastBetween(ctx, "p1", "r1", "h1", orchestrator.MessageKindMessage)
+
+		assert.ErrorIs(t, err, orchestrator.ErrMessageNotFound)
+	})
+	t.Run("a store that fails is reported", func(t *testing.T) {
+		closed := newMessageRepository(t)
+		sqlDB, err := closed.db.DB()
+		require.NoError(t, err)
+		require.NoError(t, sqlDB.Close())
+
+		_, err = closed.FindLastBetween(ctx, "p1", "h1", "r1", orchestrator.MessageKindResultReport)
+
+		assert.Error(t, err)
+		assert.NotErrorIs(t, err, orchestrator.ErrMessageNotFound)
+	})
+}
+
 func TestMessageRepository_ListByProject(t *testing.T) {
 	ctx := context.Background()
 	start := time.Now()
@@ -145,6 +189,9 @@ func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		{"taking with no project", func() error { _, err := repository.TakeUnread(ctx, "", "c1", time.Now()); return err }},
 		{"taking for no recipient", func() error { _, err := repository.TakeUnread(ctx, "p1", "", time.Now()); return err }},
 		{"listing no project", func() error { _, err := repository.ListByProject(ctx, "", 10); return err }},
+		{"finding between nobody and an agent", func() error { _, err := repository.FindLastBetween(ctx, "p1", "", "c1", "message"); return err }},
+		{"finding between an agent and nobody", func() error { _, err := repository.FindLastBetween(ctx, "p1", "r1", "", "message"); return err }},
+		{"finding in no project", func() error { _, err := repository.FindLastBetween(ctx, "", "r1", "c1", "message"); return err }},
 		{"deleting no project", func() error { return repository.DeleteByProject(ctx, "") }},
 	}
 	for _, tt := range tests {

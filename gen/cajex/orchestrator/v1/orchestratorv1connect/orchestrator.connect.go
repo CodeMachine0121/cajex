@@ -53,6 +53,18 @@ const (
 	// OrchestratorServiceReportProgramSessionProcedure is the fully-qualified name of the
 	// OrchestratorService's ReportProgramSession RPC.
 	OrchestratorServiceReportProgramSessionProcedure = "/cajex.orchestrator.v1.OrchestratorService/ReportProgramSession"
+	// OrchestratorServiceLookAtProgramsProcedure is the fully-qualified name of the
+	// OrchestratorService's LookAtPrograms RPC.
+	OrchestratorServiceLookAtProgramsProcedure = "/cajex.orchestrator.v1.OrchestratorService/LookAtPrograms"
+	// OrchestratorServiceLookAtAgentProcedure is the fully-qualified name of the OrchestratorService's
+	// LookAtAgent RPC.
+	OrchestratorServiceLookAtAgentProcedure = "/cajex.orchestrator.v1.OrchestratorService/LookAtAgent"
+	// OrchestratorServiceTypeToAgentProcedure is the fully-qualified name of the OrchestratorService's
+	// TypeToAgent RPC.
+	OrchestratorServiceTypeToAgentProcedure = "/cajex.orchestrator.v1.OrchestratorService/TypeToAgent"
+	// OrchestratorServiceReportAllowanceProcedure is the fully-qualified name of the
+	// OrchestratorService's ReportAllowance RPC.
+	OrchestratorServiceReportAllowanceProcedure = "/cajex.orchestrator.v1.OrchestratorService/ReportAllowance"
 	// MessageServiceListMessagesProcedure is the fully-qualified name of the MessageService's
 	// ListMessages RPC.
 	MessageServiceListMessagesProcedure = "/cajex.orchestrator.v1.MessageService/ListMessages"
@@ -72,6 +84,14 @@ type OrchestratorServiceClient interface {
 	ReadInbox(context.Context, *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error)
 	ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error)
 	ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error)
+	// Tells what every supported Agent Program reports about its models and its Allowance.
+	LookAtPrograms(context.Context, *connect.Request[v1.LookAtProgramsRequest]) (*connect.Response[v1.LookAtProgramsResponse], error)
+	// Shows any agent of the caller's project; its output only when it is in the caller's Agent Subtree.
+	LookAtAgent(context.Context, *connect.Request[v1.LookAtAgentRequest]) (*connect.Response[v1.LookAtAgentResponse], error)
+	// Types to another agent of the caller's Agent Subtree as if at its screen.
+	TypeToAgent(context.Context, *connect.Request[v1.TypeToAgentRequest]) (*connect.Response[v1.TypeToAgentResponse], error)
+	// Takes the Allowance the caller's own Agent Program told its hook command.
+	ReportAllowance(context.Context, *connect.Request[v1.ReportAllowanceRequest]) (*connect.Response[v1.ReportAllowanceResponse], error)
 }
 
 // NewOrchestratorServiceClient constructs a client for the
@@ -121,6 +141,30 @@ func NewOrchestratorServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(orchestratorServiceMethods.ByName("ReportProgramSession")),
 			connect.WithClientOptions(opts...),
 		),
+		lookAtPrograms: connect.NewClient[v1.LookAtProgramsRequest, v1.LookAtProgramsResponse](
+			httpClient,
+			baseURL+OrchestratorServiceLookAtProgramsProcedure,
+			connect.WithSchema(orchestratorServiceMethods.ByName("LookAtPrograms")),
+			connect.WithClientOptions(opts...),
+		),
+		lookAtAgent: connect.NewClient[v1.LookAtAgentRequest, v1.LookAtAgentResponse](
+			httpClient,
+			baseURL+OrchestratorServiceLookAtAgentProcedure,
+			connect.WithSchema(orchestratorServiceMethods.ByName("LookAtAgent")),
+			connect.WithClientOptions(opts...),
+		),
+		typeToAgent: connect.NewClient[v1.TypeToAgentRequest, v1.TypeToAgentResponse](
+			httpClient,
+			baseURL+OrchestratorServiceTypeToAgentProcedure,
+			connect.WithSchema(orchestratorServiceMethods.ByName("TypeToAgent")),
+			connect.WithClientOptions(opts...),
+		),
+		reportAllowance: connect.NewClient[v1.ReportAllowanceRequest, v1.ReportAllowanceResponse](
+			httpClient,
+			baseURL+OrchestratorServiceReportAllowanceProcedure,
+			connect.WithSchema(orchestratorServiceMethods.ByName("ReportAllowance")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -132,6 +176,10 @@ type orchestratorServiceClient struct {
 	readInbox            *connect.Client[v1.ReadInboxRequest, v1.ReadInboxResponse]
 	reportResult         *connect.Client[v1.ReportResultRequest, v1.ReportResultResponse]
 	reportProgramSession *connect.Client[v1.ReportProgramSessionRequest, v1.ReportProgramSessionResponse]
+	lookAtPrograms       *connect.Client[v1.LookAtProgramsRequest, v1.LookAtProgramsResponse]
+	lookAtAgent          *connect.Client[v1.LookAtAgentRequest, v1.LookAtAgentResponse]
+	typeToAgent          *connect.Client[v1.TypeToAgentRequest, v1.TypeToAgentResponse]
+	reportAllowance      *connect.Client[v1.ReportAllowanceRequest, v1.ReportAllowanceResponse]
 }
 
 // SpawnAgent calls cajex.orchestrator.v1.OrchestratorService.SpawnAgent.
@@ -164,6 +212,26 @@ func (c *orchestratorServiceClient) ReportProgramSession(ctx context.Context, re
 	return c.reportProgramSession.CallUnary(ctx, req)
 }
 
+// LookAtPrograms calls cajex.orchestrator.v1.OrchestratorService.LookAtPrograms.
+func (c *orchestratorServiceClient) LookAtPrograms(ctx context.Context, req *connect.Request[v1.LookAtProgramsRequest]) (*connect.Response[v1.LookAtProgramsResponse], error) {
+	return c.lookAtPrograms.CallUnary(ctx, req)
+}
+
+// LookAtAgent calls cajex.orchestrator.v1.OrchestratorService.LookAtAgent.
+func (c *orchestratorServiceClient) LookAtAgent(ctx context.Context, req *connect.Request[v1.LookAtAgentRequest]) (*connect.Response[v1.LookAtAgentResponse], error) {
+	return c.lookAtAgent.CallUnary(ctx, req)
+}
+
+// TypeToAgent calls cajex.orchestrator.v1.OrchestratorService.TypeToAgent.
+func (c *orchestratorServiceClient) TypeToAgent(ctx context.Context, req *connect.Request[v1.TypeToAgentRequest]) (*connect.Response[v1.TypeToAgentResponse], error) {
+	return c.typeToAgent.CallUnary(ctx, req)
+}
+
+// ReportAllowance calls cajex.orchestrator.v1.OrchestratorService.ReportAllowance.
+func (c *orchestratorServiceClient) ReportAllowance(ctx context.Context, req *connect.Request[v1.ReportAllowanceRequest]) (*connect.Response[v1.ReportAllowanceResponse], error) {
+	return c.reportAllowance.CallUnary(ctx, req)
+}
+
 // OrchestratorServiceHandler is an implementation of the cajex.orchestrator.v1.OrchestratorService
 // service.
 type OrchestratorServiceHandler interface {
@@ -173,6 +241,14 @@ type OrchestratorServiceHandler interface {
 	ReadInbox(context.Context, *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error)
 	ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error)
 	ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error)
+	// Tells what every supported Agent Program reports about its models and its Allowance.
+	LookAtPrograms(context.Context, *connect.Request[v1.LookAtProgramsRequest]) (*connect.Response[v1.LookAtProgramsResponse], error)
+	// Shows any agent of the caller's project; its output only when it is in the caller's Agent Subtree.
+	LookAtAgent(context.Context, *connect.Request[v1.LookAtAgentRequest]) (*connect.Response[v1.LookAtAgentResponse], error)
+	// Types to another agent of the caller's Agent Subtree as if at its screen.
+	TypeToAgent(context.Context, *connect.Request[v1.TypeToAgentRequest]) (*connect.Response[v1.TypeToAgentResponse], error)
+	// Takes the Allowance the caller's own Agent Program told its hook command.
+	ReportAllowance(context.Context, *connect.Request[v1.ReportAllowanceRequest]) (*connect.Response[v1.ReportAllowanceResponse], error)
 }
 
 // NewOrchestratorServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -218,6 +294,30 @@ func NewOrchestratorServiceHandler(svc OrchestratorServiceHandler, opts ...conne
 		connect.WithSchema(orchestratorServiceMethods.ByName("ReportProgramSession")),
 		connect.WithHandlerOptions(opts...),
 	)
+	orchestratorServiceLookAtProgramsHandler := connect.NewUnaryHandler(
+		OrchestratorServiceLookAtProgramsProcedure,
+		svc.LookAtPrograms,
+		connect.WithSchema(orchestratorServiceMethods.ByName("LookAtPrograms")),
+		connect.WithHandlerOptions(opts...),
+	)
+	orchestratorServiceLookAtAgentHandler := connect.NewUnaryHandler(
+		OrchestratorServiceLookAtAgentProcedure,
+		svc.LookAtAgent,
+		connect.WithSchema(orchestratorServiceMethods.ByName("LookAtAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	orchestratorServiceTypeToAgentHandler := connect.NewUnaryHandler(
+		OrchestratorServiceTypeToAgentProcedure,
+		svc.TypeToAgent,
+		connect.WithSchema(orchestratorServiceMethods.ByName("TypeToAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	orchestratorServiceReportAllowanceHandler := connect.NewUnaryHandler(
+		OrchestratorServiceReportAllowanceProcedure,
+		svc.ReportAllowance,
+		connect.WithSchema(orchestratorServiceMethods.ByName("ReportAllowance")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/cajex.orchestrator.v1.OrchestratorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case OrchestratorServiceSpawnAgentProcedure:
@@ -232,6 +332,14 @@ func NewOrchestratorServiceHandler(svc OrchestratorServiceHandler, opts ...conne
 			orchestratorServiceReportResultHandler.ServeHTTP(w, r)
 		case OrchestratorServiceReportProgramSessionProcedure:
 			orchestratorServiceReportProgramSessionHandler.ServeHTTP(w, r)
+		case OrchestratorServiceLookAtProgramsProcedure:
+			orchestratorServiceLookAtProgramsHandler.ServeHTTP(w, r)
+		case OrchestratorServiceLookAtAgentProcedure:
+			orchestratorServiceLookAtAgentHandler.ServeHTTP(w, r)
+		case OrchestratorServiceTypeToAgentProcedure:
+			orchestratorServiceTypeToAgentHandler.ServeHTTP(w, r)
+		case OrchestratorServiceReportAllowanceProcedure:
+			orchestratorServiceReportAllowanceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -263,6 +371,22 @@ func (UnimplementedOrchestratorServiceHandler) ReportResult(context.Context, *co
 
 func (UnimplementedOrchestratorServiceHandler) ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.ReportProgramSession is not implemented"))
+}
+
+func (UnimplementedOrchestratorServiceHandler) LookAtPrograms(context.Context, *connect.Request[v1.LookAtProgramsRequest]) (*connect.Response[v1.LookAtProgramsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.LookAtPrograms is not implemented"))
+}
+
+func (UnimplementedOrchestratorServiceHandler) LookAtAgent(context.Context, *connect.Request[v1.LookAtAgentRequest]) (*connect.Response[v1.LookAtAgentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.LookAtAgent is not implemented"))
+}
+
+func (UnimplementedOrchestratorServiceHandler) TypeToAgent(context.Context, *connect.Request[v1.TypeToAgentRequest]) (*connect.Response[v1.TypeToAgentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.TypeToAgent is not implemented"))
+}
+
+func (UnimplementedOrchestratorServiceHandler) ReportAllowance(context.Context, *connect.Request[v1.ReportAllowanceRequest]) (*connect.Response[v1.ReportAllowanceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.ReportAllowance is not implemented"))
 }
 
 // MessageServiceClient is a client for the cajex.orchestrator.v1.MessageService service.

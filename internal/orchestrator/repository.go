@@ -18,6 +18,8 @@ type IMessageRepository interface {
 	TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]Message, error)
 	// ListByProject returns the newest limit messages of the project, oldest first, without marking anything read.
 	ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error)
+	// FindLastBetween returns the newest message of the kind the sender sent to the recipient, or ErrMessageNotFound.
+	FindLastBetween(ctx context.Context, projectID, senderAgentID, recipientAgentID string, kind MessageKind) (*Message, error)
 	// DeleteByProject removes every message of the project; a project without messages is fine.
 	DeleteByProject(ctx context.Context, projectID string) error
 }
@@ -99,6 +101,25 @@ type IAgentRunner interface {
 	IsProjectFrozen(projectID string) bool
 	// VerifyHookOrigin checks that a hook call came from the agent's own Agent Program process.
 	VerifyHookOrigin(agentID string, origin agent.HookOriginVo) error
+	// Look shows the agent with its newest output and how long it has been quiet.
+	Look(ctx context.Context, id string) (agent.AgentLookDto, error)
+	// Type types to the agent as if at its screen; it refuses one that cannot receive text.
+	Type(ctx context.Context, dto agent.TypeDto) error
+	// WorkGiven remembers that the Parent Agent just gave the agent work; an agent that is not running is ignored.
+	WorkGiven(id string)
+	// QuietSubAgents lists the running Sub-agents quiet for at least the time given, in a spell not settled yet.
+	QuietSubAgents(atLeast time.Duration) []agent.QuietAgentDto
+	// SettleQuietSpell keeps the quiet spell that began at the moment given out of QuietSubAgents from now on.
+	SettleQuietSpell(id string, since time.Time)
+}
+
+// IProgramReporter tells what the Agent Programs report about themselves, and keeps what a running agent told.
+type IProgramReporter interface {
+	// Look asks the installed programs whose answers are too old, or all of them for a fresh look.
+	Look(ctx context.Context, fresh bool) (agentprogram.ProgramReportsDto, error)
+	// Reminders tells what may keep an agent started on the program, on the model named (empty for none), from working.
+	Reminders(ctx context.Context, kind agentprogram.AgentProgramKind, model string) []string
+	RecordAllowance(kind agentprogram.AgentProgramKind, allowance agentprogram.AllowanceVo)
 }
 
 // IProgramSessionRecorder records an agent's hook-reported Program Session.

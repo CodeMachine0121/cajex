@@ -20,6 +20,15 @@ func (m *MockWorktreeGarbageCollector) CollectGarbage(ctx context.Context) (work
 	return dto, args.Error(1)
 }
 
+// MockQuietNoticeGiver is the testify double of IQuietNoticeGiver.
+type MockQuietNoticeGiver struct {
+	mock.Mock
+}
+
+func (m *MockQuietNoticeGiver) GiveDueNotices(ctx context.Context) error {
+	return m.Called(ctx).Error(0)
+}
+
 // MockBackgroundJob is the testify double of IBackgroundJob.
 type MockBackgroundJob struct {
 	mock.Mock

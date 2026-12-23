@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -132,6 +133,36 @@ func TestNewFolderTrustSettingsDomain(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedEnabled, settings.Enabled())
+		})
+	}
+}
+
+func TestNewQuietTimeSettingsDomain(t *testing.T) {
+	tests := []struct {
+		name                string
+		chosen, environment string
+		expectedTime        time.Duration
+		expectedInterval    time.Duration
+		expectedError       string
+	}{
+		{name: "two minutes unless told otherwise", expectedTime: 2 * time.Minute, expectedInterval: time.Second},
+		{name: "from the environment", environment: "5m", expectedTime: 5 * time.Minute, expectedInterval: time.Second},
+		{name: "the chosen value beats the environment", chosen: "30s", environment: "5m", expectedTime: 30 * time.Second, expectedInterval: time.Second},
+		{name: "zero turns notices off", chosen: "0", environment: "5m"},
+		{name: "no duration is refused", chosen: "soon", expectedError: `invalid quiet time "soon" (use a duration such as 2m, or 0 to turn quiet notices off)`},
+		{name: "a negative time is refused", environment: "-1m", expectedError: `invalid quiet time "-1m" (use a duration such as 2m, or 0 to turn quiet notices off)`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, err := NewQuietTimeSettingsDomain(tt.chosen, tt.environment)
+
+			if tt.expectedError != "" {
+				assert.EqualError(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedTime, settings.QuietTime())
+			assert.Equal(t, tt.expectedInterval, settings.CheckInterval())
 		})
 	}
 }

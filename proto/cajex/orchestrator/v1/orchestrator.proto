@@ -10,6 +10,14 @@ service OrchestratorService {
   rpc ReadInbox(ReadInboxRequest) returns (ReadInboxResponse);
   rpc ReportResult(ReportResultRequest) returns (ReportResultResponse);
   rpc ReportProgramSession(ReportProgramSessionRequest) returns (ReportProgramSessionResponse);
+  // Tells what every supported Agent Program reports about its models and its Allowance.
+  rpc LookAtPrograms(LookAtProgramsRequest) returns (LookAtProgramsResponse);
+  // Shows any agent of the caller's project; its output only when it is in the caller's Agent Subtree.
+  rpc LookAtAgent(LookAtAgentRequest) returns (LookAtAgentResponse);
+  // Types to another agent of the caller's Agent Subtree as if at its screen.
+  rpc TypeToAgent(TypeToAgentRequest) returns (TypeToAgentResponse);
+  // Takes the Allowance the caller's own Agent Program told its hook command.
+  rpc ReportAllowance(ReportAllowanceRequest) returns (ReportAllowanceResponse);
 }
 
 message TeamAgent {
@@ -81,6 +89,8 @@ message SpawnAgentRequest {
 
 message SpawnAgentResponse {
   TeamAgent agent = 1;
+  // What may keep the new agent from working: a used-up Allowance, a model its program did not report.
+  repeated string reminders = 2;
 }
 
 message ListAgentsRequest {}
@@ -111,6 +121,8 @@ enum MessageKind {
   MESSAGE_KIND_UNSPECIFIED = 0;
   MESSAGE_KIND_MESSAGE = 1;
   MESSAGE_KIND_RESULT_REPORT = 2;
+  // Sent by Cajex in the name of a Sub-agent that went quiet, or ended, without a Result Report.
+  MESSAGE_KIND_QUIET_NOTICE = 3;
 }
 
 message InboxMessage {
@@ -148,6 +160,95 @@ message ReportProgramSessionRequest {
 message ReportProgramSessionResponse {
   bool recorded = 1;
 }
+
+message LookAtProgramsRequest {
+  // Ask every installed program again, however recent its last answer is.
+  bool fresh = 1;
+}
+
+message LookAtProgramsResponse {
+  repeated ProgramReport programs = 1;
+  string highest_permission_level = 2;
+}
+
+message ProgramReport {
+  // The Agent Program's id: claude-code, codex, opencode, junie or antigravity.
+  string id = 1;
+  string name = 2;
+  bool installed = 3;
+  bool default = 4;
+  repeated string permission_levels = 5;
+  ProgramModels models = 6;
+  ProgramAllowance allowance = 7;
+}
+
+message ProgramModels {
+  // "listed" | "not_listed" | "failed" | "limited"
+  string state = 1;
+  // Why the program did not tell; only for "failed".
+  string reason = 2;
+  // Model ids; for "limited" the Developer's Allowed Models.
+  repeated string names = 3;
+}
+
+message ProgramAllowance {
+  // "known" | "unknown" | "failed"
+  string state = 1;
+  // Why the program did not tell; only for "failed".
+  string reason = 2;
+  repeated AllowanceLimit limits = 3;
+  // How long ago the limits were learned; only for "known".
+  int64 learned_ago_milli = 4;
+}
+
+message AllowanceLimit {
+  string name = 1;
+  double percent_left = 2;
+  // 0 when the program does not say.
+  int64 resets_at_unix_milli = 3;
+}
+
+message LookAtAgentRequest {
+  string agent_id = 1;
+  // The newest lines of output to show, 1 to 100; 100 when unset.
+  optional int32 lines = 2;
+}
+
+message LookAtAgentResponse {
+  string agent_id = 1;
+  string name = 2;
+  // "queued" | "starting" | "running" | "frozen" | "exited"
+  string status = 3;
+  string exit_reason = 4;
+  // The first message a Sub-agent was given; empty for a Root Agent.
+  string task = 5;
+  // The agent's newest Result Report; empty, with time 0, when it sent none.
+  string last_report = 6;
+  int64 last_report_at_unix_milli = 7;
+  // How long the agent's screen has not changed; unset when that is not known, as for an agent that is not running.
+  optional int64 quiet_milli = 8;
+  // "shown" | "withheld" (outside the caller's Agent Subtree) | "not_kept"
+  string output_state = 9;
+  // Plain text, oldest line first.
+  repeated string output = 10;
+}
+
+message TypeToAgentRequest {
+  string agent_id = 1;
+  string text = 2;
+  // Press Enter after the text.
+  bool submit = 3;
+}
+
+message TypeToAgentResponse {}
+
+message ReportAllowanceRequest {
+  // Hook protocol (claude-code) of the reporting command.
+  string hook_protocol = 1;
+  repeated AllowanceLimit limits = 2;
+}
+
+message ReportAllowanceResponse {}
 
 // Served to the Developer on the owner-only socket; no agent token is involved.
 service MessageService {

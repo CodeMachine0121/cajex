@@ -28,17 +28,23 @@ type Deps struct {
 	MessageRepository       IMessageRepository
 	AgentWorktreeRepository IAgentWorktreeRepository
 	ProgramChooser          IAgentProgramChooser
-	Limits                  GuardrailLimitsVo
+	ProgramReporter         IProgramReporter
+	// AgentTreeReader and MergeTargetReader tell which agents are in a caller's Agent Subtree.
+	AgentTreeReader   authorization.IAgentTreeReader
+	MergeTargetReader authorization.IMergeTargetReader
+	Limits            GuardrailLimitsVo
 }
 
 // Handler serves the Connect-RPC orchestrator service; every call must carry an Agent Token.
 type Handler struct {
 	useCase *OrchestratorUseCase
+	look    *LookUseCase
+	typing  *TypeUseCase
 }
 
-// NewHandler creates the handler around its use case.
-func NewHandler(useCase *OrchestratorUseCase) *Handler {
-	return &Handler{useCase: useCase}
+// NewHandler creates the handler around its use cases.
+func NewHandler(useCase *OrchestratorUseCase, look *LookUseCase, typing *TypeUseCase) *Handler {
+	return &Handler{useCase: useCase, look: look, typing: typing}
 }
 
 // ToProto is the wire form of a team member.
@@ -68,6 +74,7 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 var protoMessageKinds = map[MessageKind]orchestratorv1.MessageKind{
 	MessageKindMessage:      orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE,
 	MessageKindResultReport: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
+	MessageKindQuietNotice:  orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE,
 }
 
 // ToProto is the wire form of an inbox message.
@@ -108,7 +115,7 @@ func (h *Handler) SpawnAgent(ctx context.Context, request *connect.Request[orche
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orchestratorv1.SpawnAgentResponse{Agent: spawned.ToProto()}), nil
+	return connect.NewResponse(&orchestratorv1.SpawnAgentResponse{Agent: spawned.ToProto(), Reminders: spawned.Reminders}), nil
 }
 
 // ListAgents lists the agents of the caller's project.
@@ -213,9 +220,10 @@ func (h *Handler) ReportProgramSession(ctx context.Context, request *connect.Req
 // cut for.
 func Register(mux *http.ServeMux, deps Deps) *OrchestratorUseCase {
 	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeProvisioner, deps.WorktreeChangeCounter, deps.AgentRunner,
-		deps.ProgramSessionRecorder, deps.MessageRepository, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.Limits, time.Now)
+		deps.ProgramSessionRecorder, deps.MessageRepository, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.ProgramReporter, deps.Limits, time.Now)
+	reach := authorization.NewReachUseCase(deps.AgentTreeReader, useCase, deps.MergeTargetReader)
 	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
-	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase), interceptors)
+	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase, NewLookUseCase(deps.AgentRunner, deps.MessageRepository, reach), NewTypeUseCase(deps.AgentRunner, reach)), interceptors)
 	mux.Handle(path, handler)
 	messagePath, messageHandler := orchestratorv1connect.NewMessageServiceHandler(NewMessageHandler(useCase), interceptors)
 	mux.Handle(messagePath, messageHandler)

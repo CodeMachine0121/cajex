@@ -27,6 +27,8 @@ const (
 	MessageKind_MESSAGE_KIND_UNSPECIFIED   MessageKind = 0
 	MessageKind_MESSAGE_KIND_MESSAGE       MessageKind = 1
 	MessageKind_MESSAGE_KIND_RESULT_REPORT MessageKind = 2
+	// Sent by Cajex in the name of a Sub-agent that went quiet, or ended, without a Result Report.
+	MessageKind_MESSAGE_KIND_QUIET_NOTICE MessageKind = 3
 )
 
 // Enum value maps for MessageKind.
@@ -35,11 +37,13 @@ var (
 		0: "MESSAGE_KIND_UNSPECIFIED",
 		1: "MESSAGE_KIND_MESSAGE",
 		2: "MESSAGE_KIND_RESULT_REPORT",
+		3: "MESSAGE_KIND_QUIET_NOTICE",
 	}
 	MessageKind_value = map[string]int32{
 		"MESSAGE_KIND_UNSPECIFIED":   0,
 		"MESSAGE_KIND_MESSAGE":       1,
 		"MESSAGE_KIND_RESULT_REPORT": 2,
+		"MESSAGE_KIND_QUIET_NOTICE":  3,
 	}
 )
 
@@ -414,8 +418,10 @@ func (x *SpawnAgentRequest) GetBoard() string {
 }
 
 type SpawnAgentResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Agent         *TeamAgent             `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Agent *TeamAgent             `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	// What may keep the new agent from working: a used-up Allowance, a model its program did not report.
+	Reminders     []string `protobuf:"bytes,2,rep,name=reminders,proto3" json:"reminders,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -453,6 +459,13 @@ func (*SpawnAgentResponse) Descriptor() ([]byte, []int) {
 func (x *SpawnAgentResponse) GetAgent() *TeamAgent {
 	if x != nil {
 		return x.Agent
+	}
+	return nil
+}
+
+func (x *SpawnAgentResponse) GetReminders() []string {
+	if x != nil {
+		return x.Reminders
 	}
 	return nil
 }
@@ -1075,6 +1088,752 @@ func (x *ReportProgramSessionResponse) GetRecorded() bool {
 	return false
 }
 
+type LookAtProgramsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ask every installed program again, however recent its last answer is.
+	Fresh         bool `protobuf:"varint,1,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LookAtProgramsRequest) Reset() {
+	*x = LookAtProgramsRequest{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LookAtProgramsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LookAtProgramsRequest) ProtoMessage() {}
+
+func (x *LookAtProgramsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LookAtProgramsRequest.ProtoReflect.Descriptor instead.
+func (*LookAtProgramsRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *LookAtProgramsRequest) GetFresh() bool {
+	if x != nil {
+		return x.Fresh
+	}
+	return false
+}
+
+type LookAtProgramsResponse struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Programs               []*ProgramReport       `protobuf:"bytes,1,rep,name=programs,proto3" json:"programs,omitempty"`
+	HighestPermissionLevel string                 `protobuf:"bytes,2,opt,name=highest_permission_level,json=highestPermissionLevel,proto3" json:"highest_permission_level,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *LookAtProgramsResponse) Reset() {
+	*x = LookAtProgramsResponse{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LookAtProgramsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LookAtProgramsResponse) ProtoMessage() {}
+
+func (x *LookAtProgramsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LookAtProgramsResponse.ProtoReflect.Descriptor instead.
+func (*LookAtProgramsResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *LookAtProgramsResponse) GetPrograms() []*ProgramReport {
+	if x != nil {
+		return x.Programs
+	}
+	return nil
+}
+
+func (x *LookAtProgramsResponse) GetHighestPermissionLevel() string {
+	if x != nil {
+		return x.HighestPermissionLevel
+	}
+	return ""
+}
+
+type ProgramReport struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The Agent Program's id: claude-code, codex, opencode, junie or antigravity.
+	Id               string            `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name             string            `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Installed        bool              `protobuf:"varint,3,opt,name=installed,proto3" json:"installed,omitempty"`
+	Default          bool              `protobuf:"varint,4,opt,name=default,proto3" json:"default,omitempty"`
+	PermissionLevels []string          `protobuf:"bytes,5,rep,name=permission_levels,json=permissionLevels,proto3" json:"permission_levels,omitempty"`
+	Models           *ProgramModels    `protobuf:"bytes,6,opt,name=models,proto3" json:"models,omitempty"`
+	Allowance        *ProgramAllowance `protobuf:"bytes,7,opt,name=allowance,proto3" json:"allowance,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ProgramReport) Reset() {
+	*x = ProgramReport{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramReport) ProtoMessage() {}
+
+func (x *ProgramReport) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramReport.ProtoReflect.Descriptor instead.
+func (*ProgramReport) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ProgramReport) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ProgramReport) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProgramReport) GetInstalled() bool {
+	if x != nil {
+		return x.Installed
+	}
+	return false
+}
+
+func (x *ProgramReport) GetDefault() bool {
+	if x != nil {
+		return x.Default
+	}
+	return false
+}
+
+func (x *ProgramReport) GetPermissionLevels() []string {
+	if x != nil {
+		return x.PermissionLevels
+	}
+	return nil
+}
+
+func (x *ProgramReport) GetModels() *ProgramModels {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *ProgramReport) GetAllowance() *ProgramAllowance {
+	if x != nil {
+		return x.Allowance
+	}
+	return nil
+}
+
+type ProgramModels struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "listed" | "not_listed" | "failed" | "limited"
+	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// Why the program did not tell; only for "failed".
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Model ids; for "limited" the Developer's Allowed Models.
+	Names         []string `protobuf:"bytes,3,rep,name=names,proto3" json:"names,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramModels) Reset() {
+	*x = ProgramModels{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramModels) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramModels) ProtoMessage() {}
+
+func (x *ProgramModels) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramModels.ProtoReflect.Descriptor instead.
+func (*ProgramModels) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ProgramModels) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ProgramModels) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ProgramModels) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
+type ProgramAllowance struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "known" | "unknown" | "failed"
+	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// Why the program did not tell; only for "failed".
+	Reason string            `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Limits []*AllowanceLimit `protobuf:"bytes,3,rep,name=limits,proto3" json:"limits,omitempty"`
+	// How long ago the limits were learned; only for "known".
+	LearnedAgoMilli int64 `protobuf:"varint,4,opt,name=learned_ago_milli,json=learnedAgoMilli,proto3" json:"learned_ago_milli,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ProgramAllowance) Reset() {
+	*x = ProgramAllowance{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramAllowance) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramAllowance) ProtoMessage() {}
+
+func (x *ProgramAllowance) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramAllowance.ProtoReflect.Descriptor instead.
+func (*ProgramAllowance) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ProgramAllowance) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ProgramAllowance) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ProgramAllowance) GetLimits() []*AllowanceLimit {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+func (x *ProgramAllowance) GetLearnedAgoMilli() int64 {
+	if x != nil {
+		return x.LearnedAgoMilli
+	}
+	return 0
+}
+
+type AllowanceLimit struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	PercentLeft float64                `protobuf:"fixed64,2,opt,name=percent_left,json=percentLeft,proto3" json:"percent_left,omitempty"`
+	// 0 when the program does not say.
+	ResetsAtUnixMilli int64 `protobuf:"varint,3,opt,name=resets_at_unix_milli,json=resetsAtUnixMilli,proto3" json:"resets_at_unix_milli,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *AllowanceLimit) Reset() {
+	*x = AllowanceLimit{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AllowanceLimit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AllowanceLimit) ProtoMessage() {}
+
+func (x *AllowanceLimit) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AllowanceLimit.ProtoReflect.Descriptor instead.
+func (*AllowanceLimit) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *AllowanceLimit) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AllowanceLimit) GetPercentLeft() float64 {
+	if x != nil {
+		return x.PercentLeft
+	}
+	return 0
+}
+
+func (x *AllowanceLimit) GetResetsAtUnixMilli() int64 {
+	if x != nil {
+		return x.ResetsAtUnixMilli
+	}
+	return 0
+}
+
+type LookAtAgentRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The newest lines of output to show, 1 to 100; 100 when unset.
+	Lines         *int32 `protobuf:"varint,2,opt,name=lines,proto3,oneof" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LookAtAgentRequest) Reset() {
+	*x = LookAtAgentRequest{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LookAtAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LookAtAgentRequest) ProtoMessage() {}
+
+func (x *LookAtAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LookAtAgentRequest.ProtoReflect.Descriptor instead.
+func (*LookAtAgentRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *LookAtAgentRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *LookAtAgentRequest) GetLines() int32 {
+	if x != nil && x.Lines != nil {
+		return *x.Lines
+	}
+	return 0
+}
+
+type LookAtAgentResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Name    string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// "queued" | "starting" | "running" | "frozen" | "exited"
+	Status     string `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	ExitReason string `protobuf:"bytes,4,opt,name=exit_reason,json=exitReason,proto3" json:"exit_reason,omitempty"`
+	// The first message a Sub-agent was given; empty for a Root Agent.
+	Task string `protobuf:"bytes,5,opt,name=task,proto3" json:"task,omitempty"`
+	// The agent's newest Result Report; empty, with time 0, when it sent none.
+	LastReport            string `protobuf:"bytes,6,opt,name=last_report,json=lastReport,proto3" json:"last_report,omitempty"`
+	LastReportAtUnixMilli int64  `protobuf:"varint,7,opt,name=last_report_at_unix_milli,json=lastReportAtUnixMilli,proto3" json:"last_report_at_unix_milli,omitempty"`
+	// How long the agent's screen has not changed; unset when that is not known, as for an agent that is not running.
+	QuietMilli *int64 `protobuf:"varint,8,opt,name=quiet_milli,json=quietMilli,proto3,oneof" json:"quiet_milli,omitempty"`
+	// "shown" | "withheld" (outside the caller's Agent Subtree) | "not_kept"
+	OutputState string `protobuf:"bytes,9,opt,name=output_state,json=outputState,proto3" json:"output_state,omitempty"`
+	// Plain text, oldest line first.
+	Output        []string `protobuf:"bytes,10,rep,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LookAtAgentResponse) Reset() {
+	*x = LookAtAgentResponse{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LookAtAgentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LookAtAgentResponse) ProtoMessage() {}
+
+func (x *LookAtAgentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LookAtAgentResponse.ProtoReflect.Descriptor instead.
+func (*LookAtAgentResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *LookAtAgentResponse) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *LookAtAgentResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LookAtAgentResponse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *LookAtAgentResponse) GetExitReason() string {
+	if x != nil {
+		return x.ExitReason
+	}
+	return ""
+}
+
+func (x *LookAtAgentResponse) GetTask() string {
+	if x != nil {
+		return x.Task
+	}
+	return ""
+}
+
+func (x *LookAtAgentResponse) GetLastReport() string {
+	if x != nil {
+		return x.LastReport
+	}
+	return ""
+}
+
+func (x *LookAtAgentResponse) GetLastReportAtUnixMilli() int64 {
+	if x != nil {
+		return x.LastReportAtUnixMilli
+	}
+	return 0
+}
+
+func (x *LookAtAgentResponse) GetQuietMilli() int64 {
+	if x != nil && x.QuietMilli != nil {
+		return *x.QuietMilli
+	}
+	return 0
+}
+
+func (x *LookAtAgentResponse) GetOutputState() string {
+	if x != nil {
+		return x.OutputState
+	}
+	return ""
+}
+
+func (x *LookAtAgentResponse) GetOutput() []string {
+	if x != nil {
+		return x.Output
+	}
+	return nil
+}
+
+type TypeToAgentRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Text    string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// Press Enter after the text.
+	Submit        bool `protobuf:"varint,3,opt,name=submit,proto3" json:"submit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TypeToAgentRequest) Reset() {
+	*x = TypeToAgentRequest{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TypeToAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TypeToAgentRequest) ProtoMessage() {}
+
+func (x *TypeToAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TypeToAgentRequest.ProtoReflect.Descriptor instead.
+func (*TypeToAgentRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *TypeToAgentRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *TypeToAgentRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *TypeToAgentRequest) GetSubmit() bool {
+	if x != nil {
+		return x.Submit
+	}
+	return false
+}
+
+type TypeToAgentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TypeToAgentResponse) Reset() {
+	*x = TypeToAgentResponse{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TypeToAgentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TypeToAgentResponse) ProtoMessage() {}
+
+func (x *TypeToAgentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TypeToAgentResponse.ProtoReflect.Descriptor instead.
+func (*TypeToAgentResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{24}
+}
+
+type ReportAllowanceRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Hook protocol (claude-code) of the reporting command.
+	HookProtocol  string            `protobuf:"bytes,1,opt,name=hook_protocol,json=hookProtocol,proto3" json:"hook_protocol,omitempty"`
+	Limits        []*AllowanceLimit `protobuf:"bytes,2,rep,name=limits,proto3" json:"limits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportAllowanceRequest) Reset() {
+	*x = ReportAllowanceRequest{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportAllowanceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportAllowanceRequest) ProtoMessage() {}
+
+func (x *ReportAllowanceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportAllowanceRequest.ProtoReflect.Descriptor instead.
+func (*ReportAllowanceRequest) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ReportAllowanceRequest) GetHookProtocol() string {
+	if x != nil {
+		return x.HookProtocol
+	}
+	return ""
+}
+
+func (x *ReportAllowanceRequest) GetLimits() []*AllowanceLimit {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+type ReportAllowanceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportAllowanceResponse) Reset() {
+	*x = ReportAllowanceResponse{}
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportAllowanceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportAllowanceResponse) ProtoMessage() {}
+
+func (x *ReportAllowanceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportAllowanceResponse.ProtoReflect.Descriptor instead.
+func (*ReportAllowanceResponse) Descriptor() ([]byte, []int) {
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{26}
+}
+
 type ListMessagesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Project id or name.
@@ -1087,7 +1846,7 @@ type ListMessagesRequest struct {
 
 func (x *ListMessagesRequest) Reset() {
 	*x = ListMessagesRequest{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[15]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1099,7 +1858,7 @@ func (x *ListMessagesRequest) String() string {
 func (*ListMessagesRequest) ProtoMessage() {}
 
 func (x *ListMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[15]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1112,7 +1871,7 @@ func (x *ListMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessagesRequest.ProtoReflect.Descriptor instead.
 func (*ListMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{15}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListMessagesRequest) GetProject() string {
@@ -1146,7 +1905,7 @@ type ProjectMessage struct {
 
 func (x *ProjectMessage) Reset() {
 	*x = ProjectMessage{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[16]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1158,7 +1917,7 @@ func (x *ProjectMessage) String() string {
 func (*ProjectMessage) ProtoMessage() {}
 
 func (x *ProjectMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[16]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1171,7 +1930,7 @@ func (x *ProjectMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectMessage.ProtoReflect.Descriptor instead.
 func (*ProjectMessage) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{16}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ProjectMessage) GetMessageId() string {
@@ -1249,7 +2008,7 @@ type RateLimitWarning struct {
 
 func (x *RateLimitWarning) Reset() {
 	*x = RateLimitWarning{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[17]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1261,7 +2020,7 @@ func (x *RateLimitWarning) String() string {
 func (*RateLimitWarning) ProtoMessage() {}
 
 func (x *RateLimitWarning) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[17]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1274,7 +2033,7 @@ func (x *RateLimitWarning) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RateLimitWarning.ProtoReflect.Descriptor instead.
 func (*RateLimitWarning) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{17}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RateLimitWarning) GetProjectId() string {
@@ -1317,7 +2076,7 @@ type ListMessagesResponse struct {
 
 func (x *ListMessagesResponse) Reset() {
 	*x = ListMessagesResponse{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[18]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1329,7 +2088,7 @@ func (x *ListMessagesResponse) String() string {
 func (*ListMessagesResponse) ProtoMessage() {}
 
 func (x *ListMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[18]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1342,7 +2101,7 @@ func (x *ListMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessagesResponse.ProtoReflect.Descriptor instead.
 func (*ListMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{18}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListMessagesResponse) GetMessages() []*ProjectMessage {
@@ -1367,7 +2126,7 @@ type ListRateLimitWarningsRequest struct {
 
 func (x *ListRateLimitWarningsRequest) Reset() {
 	*x = ListRateLimitWarningsRequest{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[19]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1379,7 +2138,7 @@ func (x *ListRateLimitWarningsRequest) String() string {
 func (*ListRateLimitWarningsRequest) ProtoMessage() {}
 
 func (x *ListRateLimitWarningsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[19]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1392,7 +2151,7 @@ func (x *ListRateLimitWarningsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRateLimitWarningsRequest.ProtoReflect.Descriptor instead.
 func (*ListRateLimitWarningsRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{19}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{31}
 }
 
 type ListRateLimitWarningsResponse struct {
@@ -1404,7 +2163,7 @@ type ListRateLimitWarningsResponse struct {
 
 func (x *ListRateLimitWarningsResponse) Reset() {
 	*x = ListRateLimitWarningsResponse{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[20]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1416,7 +2175,7 @@ func (x *ListRateLimitWarningsResponse) String() string {
 func (*ListRateLimitWarningsResponse) ProtoMessage() {}
 
 func (x *ListRateLimitWarningsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[20]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1429,7 +2188,7 @@ func (x *ListRateLimitWarningsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRateLimitWarningsResponse.ProtoReflect.Descriptor instead.
 func (*ListRateLimitWarningsResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{20}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListRateLimitWarningsResponse) GetWarnings() []*RateLimitWarning {
@@ -1448,7 +2207,7 @@ type ClearRateLimitWarningRequest struct {
 
 func (x *ClearRateLimitWarningRequest) Reset() {
 	*x = ClearRateLimitWarningRequest{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[21]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1460,7 +2219,7 @@ func (x *ClearRateLimitWarningRequest) String() string {
 func (*ClearRateLimitWarningRequest) ProtoMessage() {}
 
 func (x *ClearRateLimitWarningRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[21]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1473,7 +2232,7 @@ func (x *ClearRateLimitWarningRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearRateLimitWarningRequest.ProtoReflect.Descriptor instead.
 func (*ClearRateLimitWarningRequest) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{21}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ClearRateLimitWarningRequest) GetProject() string {
@@ -1491,7 +2250,7 @@ type ClearRateLimitWarningResponse struct {
 
 func (x *ClearRateLimitWarningResponse) Reset() {
 	*x = ClearRateLimitWarningResponse{}
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[22]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1503,7 +2262,7 @@ func (x *ClearRateLimitWarningResponse) String() string {
 func (*ClearRateLimitWarningResponse) ProtoMessage() {}
 
 func (x *ClearRateLimitWarningResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[22]
+	mi := &file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1516,7 +2275,7 @@ func (x *ClearRateLimitWarningResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearRateLimitWarningResponse.ProtoReflect.Descriptor instead.
 func (*ClearRateLimitWarningResponse) Descriptor() ([]byte, []int) {
-	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{22}
+	return file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{34}
 }
 
 var File_cajex_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
@@ -1564,9 +2323,10 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\aprogram\x18\n" +
 	" \x01(\tR\aprogram\x12)\n" +
 	"\x10permission_level\x18\v \x01(\tR\x0fpermissionLevel\x12\x14\n" +
-	"\x05board\x18\f \x01(\tR\x05board\"L\n" +
+	"\x05board\x18\f \x01(\tR\x05board\"j\n" +
 	"\x12SpawnAgentResponse\x126\n" +
-	"\x05agent\x18\x01 \x01(\v2 .cajex.orchestrator.v1.TeamAgentR\x05agent\"\x13\n" +
+	"\x05agent\x18\x01 \x01(\v2 .cajex.orchestrator.v1.TeamAgentR\x05agent\x12\x1c\n" +
+	"\treminders\x18\x02 \x03(\tR\treminders\"\x13\n" +
 	"\x11ListAgentsRequest\"N\n" +
 	"\x12ListAgentsResponse\x128\n" +
 	"\x06agents\x18\x01 \x03(\v2 .cajex.orchestrator.v1.TeamAgentR\x06agents\"P\n" +
@@ -1607,7 +2367,62 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12#\n" +
 	"\rhook_protocol\x18\x03 \x01(\tR\fhookProtocol\":\n" +
 	"\x1cReportProgramSessionResponse\x12\x1a\n" +
-	"\brecorded\x18\x01 \x01(\bR\brecorded\"E\n" +
+	"\brecorded\x18\x01 \x01(\bR\brecorded\"-\n" +
+	"\x15LookAtProgramsRequest\x12\x14\n" +
+	"\x05fresh\x18\x01 \x01(\bR\x05fresh\"\x94\x01\n" +
+	"\x16LookAtProgramsResponse\x12@\n" +
+	"\bprograms\x18\x01 \x03(\v2$.cajex.orchestrator.v1.ProgramReportR\bprograms\x128\n" +
+	"\x18highest_permission_level\x18\x02 \x01(\tR\x16highestPermissionLevel\"\x9d\x02\n" +
+	"\rProgramReport\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
+	"\tinstalled\x18\x03 \x01(\bR\tinstalled\x12\x18\n" +
+	"\adefault\x18\x04 \x01(\bR\adefault\x12+\n" +
+	"\x11permission_levels\x18\x05 \x03(\tR\x10permissionLevels\x12<\n" +
+	"\x06models\x18\x06 \x01(\v2$.cajex.orchestrator.v1.ProgramModelsR\x06models\x12E\n" +
+	"\tallowance\x18\a \x01(\v2'.cajex.orchestrator.v1.ProgramAllowanceR\tallowance\"S\n" +
+	"\rProgramModels\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05names\x18\x03 \x03(\tR\x05names\"\xab\x01\n" +
+	"\x10ProgramAllowance\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12=\n" +
+	"\x06limits\x18\x03 \x03(\v2%.cajex.orchestrator.v1.AllowanceLimitR\x06limits\x12*\n" +
+	"\x11learned_ago_milli\x18\x04 \x01(\x03R\x0flearnedAgoMilli\"x\n" +
+	"\x0eAllowanceLimit\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
+	"\fpercent_left\x18\x02 \x01(\x01R\vpercentLeft\x12/\n" +
+	"\x14resets_at_unix_milli\x18\x03 \x01(\x03R\x11resetsAtUnixMilli\"T\n" +
+	"\x12LookAtAgentRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
+	"\x05lines\x18\x02 \x01(\x05H\x00R\x05lines\x88\x01\x01B\b\n" +
+	"\x06_lines\"\xdd\x02\n" +
+	"\x13LookAtAgentResponse\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1f\n" +
+	"\vexit_reason\x18\x04 \x01(\tR\n" +
+	"exitReason\x12\x12\n" +
+	"\x04task\x18\x05 \x01(\tR\x04task\x12\x1f\n" +
+	"\vlast_report\x18\x06 \x01(\tR\n" +
+	"lastReport\x128\n" +
+	"\x19last_report_at_unix_milli\x18\a \x01(\x03R\x15lastReportAtUnixMilli\x12$\n" +
+	"\vquiet_milli\x18\b \x01(\x03H\x00R\n" +
+	"quietMilli\x88\x01\x01\x12!\n" +
+	"\foutput_state\x18\t \x01(\tR\voutputState\x12\x16\n" +
+	"\x06output\x18\n" +
+	" \x03(\tR\x06outputB\x0e\n" +
+	"\f_quiet_milli\"[\n" +
+	"\x12TypeToAgentRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
+	"\x06submit\x18\x03 \x01(\bR\x06submit\"\x15\n" +
+	"\x13TypeToAgentResponse\"|\n" +
+	"\x16ReportAllowanceRequest\x12#\n" +
+	"\rhook_protocol\x18\x01 \x01(\tR\fhookProtocol\x12=\n" +
+	"\x06limits\x18\x02 \x03(\v2%.cajex.orchestrator.v1.AllowanceLimitR\x06limits\"\x19\n" +
+	"\x17ReportAllowanceResponse\"E\n" +
 	"\x13ListMessagesRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\"\xda\x02\n" +
@@ -1637,11 +2452,12 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\bwarnings\x18\x01 \x03(\v2'.cajex.orchestrator.v1.RateLimitWarningR\bwarnings\"8\n" +
 	"\x1cClearRateLimitWarningRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\"\x1f\n" +
-	"\x1dClearRateLimitWarningResponse*e\n" +
+	"\x1dClearRateLimitWarningResponse*\x84\x01\n" +
 	"\vMessageKind\x12\x1c\n" +
 	"\x18MESSAGE_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14MESSAGE_KIND_MESSAGE\x10\x01\x12\x1e\n" +
-	"\x1aMESSAGE_KIND_RESULT_REPORT\x10\x022\x8b\x05\n" +
+	"\x1aMESSAGE_KIND_RESULT_REPORT\x10\x02\x12\x1d\n" +
+	"\x19MESSAGE_KIND_QUIET_NOTICE\x10\x032\xb8\b\n" +
 	"\x13OrchestratorService\x12a\n" +
 	"\n" +
 	"SpawnAgent\x12(.cajex.orchestrator.v1.SpawnAgentRequest\x1a).cajex.orchestrator.v1.SpawnAgentResponse\x12a\n" +
@@ -1650,7 +2466,11 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\vSendMessage\x12).cajex.orchestrator.v1.SendMessageRequest\x1a*.cajex.orchestrator.v1.SendMessageResponse\x12^\n" +
 	"\tReadInbox\x12'.cajex.orchestrator.v1.ReadInboxRequest\x1a(.cajex.orchestrator.v1.ReadInboxResponse\x12g\n" +
 	"\fReportResult\x12*.cajex.orchestrator.v1.ReportResultRequest\x1a+.cajex.orchestrator.v1.ReportResultResponse\x12\x7f\n" +
-	"\x14ReportProgramSession\x122.cajex.orchestrator.v1.ReportProgramSessionRequest\x1a3.cajex.orchestrator.v1.ReportProgramSessionResponse2\x83\x03\n" +
+	"\x14ReportProgramSession\x122.cajex.orchestrator.v1.ReportProgramSessionRequest\x1a3.cajex.orchestrator.v1.ReportProgramSessionResponse\x12m\n" +
+	"\x0eLookAtPrograms\x12,.cajex.orchestrator.v1.LookAtProgramsRequest\x1a-.cajex.orchestrator.v1.LookAtProgramsResponse\x12d\n" +
+	"\vLookAtAgent\x12).cajex.orchestrator.v1.LookAtAgentRequest\x1a*.cajex.orchestrator.v1.LookAtAgentResponse\x12d\n" +
+	"\vTypeToAgent\x12).cajex.orchestrator.v1.TypeToAgentRequest\x1a*.cajex.orchestrator.v1.TypeToAgentResponse\x12p\n" +
+	"\x0fReportAllowance\x12-.cajex.orchestrator.v1.ReportAllowanceRequest\x1a..cajex.orchestrator.v1.ReportAllowanceResponse2\x83\x03\n" +
 	"\x0eMessageService\x12g\n" +
 	"\fListMessages\x12*.cajex.orchestrator.v1.ListMessagesRequest\x1a+.cajex.orchestrator.v1.ListMessagesResponse\x12\x82\x01\n" +
 	"\x15ListRateLimitWarnings\x123.cajex.orchestrator.v1.ListRateLimitWarningsRequest\x1a4.cajex.orchestrator.v1.ListRateLimitWarningsResponse\x12\x82\x01\n" +
@@ -1670,7 +2490,7 @@ func file_cajex_orchestrator_v1_orchestrator_proto_rawDescGZIP() []byte {
 }
 
 var file_cajex_orchestrator_v1_orchestrator_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_cajex_orchestrator_v1_orchestrator_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_cajex_orchestrator_v1_orchestrator_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_cajex_orchestrator_v1_orchestrator_proto_goTypes = []any{
 	(MessageKind)(0),                      // 0: cajex.orchestrator.v1.MessageKind
 	(*TeamAgent)(nil),                     // 1: cajex.orchestrator.v1.TeamAgent
@@ -1688,14 +2508,26 @@ var file_cajex_orchestrator_v1_orchestrator_proto_goTypes = []any{
 	(*ReportResultResponse)(nil),          // 13: cajex.orchestrator.v1.ReportResultResponse
 	(*ReportProgramSessionRequest)(nil),   // 14: cajex.orchestrator.v1.ReportProgramSessionRequest
 	(*ReportProgramSessionResponse)(nil),  // 15: cajex.orchestrator.v1.ReportProgramSessionResponse
-	(*ListMessagesRequest)(nil),           // 16: cajex.orchestrator.v1.ListMessagesRequest
-	(*ProjectMessage)(nil),                // 17: cajex.orchestrator.v1.ProjectMessage
-	(*RateLimitWarning)(nil),              // 18: cajex.orchestrator.v1.RateLimitWarning
-	(*ListMessagesResponse)(nil),          // 19: cajex.orchestrator.v1.ListMessagesResponse
-	(*ListRateLimitWarningsRequest)(nil),  // 20: cajex.orchestrator.v1.ListRateLimitWarningsRequest
-	(*ListRateLimitWarningsResponse)(nil), // 21: cajex.orchestrator.v1.ListRateLimitWarningsResponse
-	(*ClearRateLimitWarningRequest)(nil),  // 22: cajex.orchestrator.v1.ClearRateLimitWarningRequest
-	(*ClearRateLimitWarningResponse)(nil), // 23: cajex.orchestrator.v1.ClearRateLimitWarningResponse
+	(*LookAtProgramsRequest)(nil),         // 16: cajex.orchestrator.v1.LookAtProgramsRequest
+	(*LookAtProgramsResponse)(nil),        // 17: cajex.orchestrator.v1.LookAtProgramsResponse
+	(*ProgramReport)(nil),                 // 18: cajex.orchestrator.v1.ProgramReport
+	(*ProgramModels)(nil),                 // 19: cajex.orchestrator.v1.ProgramModels
+	(*ProgramAllowance)(nil),              // 20: cajex.orchestrator.v1.ProgramAllowance
+	(*AllowanceLimit)(nil),                // 21: cajex.orchestrator.v1.AllowanceLimit
+	(*LookAtAgentRequest)(nil),            // 22: cajex.orchestrator.v1.LookAtAgentRequest
+	(*LookAtAgentResponse)(nil),           // 23: cajex.orchestrator.v1.LookAtAgentResponse
+	(*TypeToAgentRequest)(nil),            // 24: cajex.orchestrator.v1.TypeToAgentRequest
+	(*TypeToAgentResponse)(nil),           // 25: cajex.orchestrator.v1.TypeToAgentResponse
+	(*ReportAllowanceRequest)(nil),        // 26: cajex.orchestrator.v1.ReportAllowanceRequest
+	(*ReportAllowanceResponse)(nil),       // 27: cajex.orchestrator.v1.ReportAllowanceResponse
+	(*ListMessagesRequest)(nil),           // 28: cajex.orchestrator.v1.ListMessagesRequest
+	(*ProjectMessage)(nil),                // 29: cajex.orchestrator.v1.ProjectMessage
+	(*RateLimitWarning)(nil),              // 30: cajex.orchestrator.v1.RateLimitWarning
+	(*ListMessagesResponse)(nil),          // 31: cajex.orchestrator.v1.ListMessagesResponse
+	(*ListRateLimitWarningsRequest)(nil),  // 32: cajex.orchestrator.v1.ListRateLimitWarningsRequest
+	(*ListRateLimitWarningsResponse)(nil), // 33: cajex.orchestrator.v1.ListRateLimitWarningsResponse
+	(*ClearRateLimitWarningRequest)(nil),  // 34: cajex.orchestrator.v1.ClearRateLimitWarningRequest
+	(*ClearRateLimitWarningResponse)(nil), // 35: cajex.orchestrator.v1.ClearRateLimitWarningResponse
 }
 var file_cajex_orchestrator_v1_orchestrator_proto_depIdxs = []int32{
 	1,  // 0: cajex.orchestrator.v1.SpawnAgentResponse.agent:type_name -> cajex.orchestrator.v1.TeamAgent
@@ -1703,33 +2535,46 @@ var file_cajex_orchestrator_v1_orchestrator_proto_depIdxs = []int32{
 	10, // 2: cajex.orchestrator.v1.ReadInboxResponse.messages:type_name -> cajex.orchestrator.v1.InboxMessage
 	0,  // 3: cajex.orchestrator.v1.InboxMessage.kind:type_name -> cajex.orchestrator.v1.MessageKind
 	11, // 4: cajex.orchestrator.v1.ReportResultResponse.stats:type_name -> cajex.orchestrator.v1.DiffStats
-	0,  // 5: cajex.orchestrator.v1.ProjectMessage.kind:type_name -> cajex.orchestrator.v1.MessageKind
-	17, // 6: cajex.orchestrator.v1.ListMessagesResponse.messages:type_name -> cajex.orchestrator.v1.ProjectMessage
-	18, // 7: cajex.orchestrator.v1.ListMessagesResponse.warning:type_name -> cajex.orchestrator.v1.RateLimitWarning
-	18, // 8: cajex.orchestrator.v1.ListRateLimitWarningsResponse.warnings:type_name -> cajex.orchestrator.v1.RateLimitWarning
-	2,  // 9: cajex.orchestrator.v1.OrchestratorService.SpawnAgent:input_type -> cajex.orchestrator.v1.SpawnAgentRequest
-	4,  // 10: cajex.orchestrator.v1.OrchestratorService.ListAgents:input_type -> cajex.orchestrator.v1.ListAgentsRequest
-	6,  // 11: cajex.orchestrator.v1.OrchestratorService.SendMessage:input_type -> cajex.orchestrator.v1.SendMessageRequest
-	8,  // 12: cajex.orchestrator.v1.OrchestratorService.ReadInbox:input_type -> cajex.orchestrator.v1.ReadInboxRequest
-	12, // 13: cajex.orchestrator.v1.OrchestratorService.ReportResult:input_type -> cajex.orchestrator.v1.ReportResultRequest
-	14, // 14: cajex.orchestrator.v1.OrchestratorService.ReportProgramSession:input_type -> cajex.orchestrator.v1.ReportProgramSessionRequest
-	16, // 15: cajex.orchestrator.v1.MessageService.ListMessages:input_type -> cajex.orchestrator.v1.ListMessagesRequest
-	20, // 16: cajex.orchestrator.v1.MessageService.ListRateLimitWarnings:input_type -> cajex.orchestrator.v1.ListRateLimitWarningsRequest
-	22, // 17: cajex.orchestrator.v1.MessageService.ClearRateLimitWarning:input_type -> cajex.orchestrator.v1.ClearRateLimitWarningRequest
-	3,  // 18: cajex.orchestrator.v1.OrchestratorService.SpawnAgent:output_type -> cajex.orchestrator.v1.SpawnAgentResponse
-	5,  // 19: cajex.orchestrator.v1.OrchestratorService.ListAgents:output_type -> cajex.orchestrator.v1.ListAgentsResponse
-	7,  // 20: cajex.orchestrator.v1.OrchestratorService.SendMessage:output_type -> cajex.orchestrator.v1.SendMessageResponse
-	9,  // 21: cajex.orchestrator.v1.OrchestratorService.ReadInbox:output_type -> cajex.orchestrator.v1.ReadInboxResponse
-	13, // 22: cajex.orchestrator.v1.OrchestratorService.ReportResult:output_type -> cajex.orchestrator.v1.ReportResultResponse
-	15, // 23: cajex.orchestrator.v1.OrchestratorService.ReportProgramSession:output_type -> cajex.orchestrator.v1.ReportProgramSessionResponse
-	19, // 24: cajex.orchestrator.v1.MessageService.ListMessages:output_type -> cajex.orchestrator.v1.ListMessagesResponse
-	21, // 25: cajex.orchestrator.v1.MessageService.ListRateLimitWarnings:output_type -> cajex.orchestrator.v1.ListRateLimitWarningsResponse
-	23, // 26: cajex.orchestrator.v1.MessageService.ClearRateLimitWarning:output_type -> cajex.orchestrator.v1.ClearRateLimitWarningResponse
-	18, // [18:27] is the sub-list for method output_type
-	9,  // [9:18] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	18, // 5: cajex.orchestrator.v1.LookAtProgramsResponse.programs:type_name -> cajex.orchestrator.v1.ProgramReport
+	19, // 6: cajex.orchestrator.v1.ProgramReport.models:type_name -> cajex.orchestrator.v1.ProgramModels
+	20, // 7: cajex.orchestrator.v1.ProgramReport.allowance:type_name -> cajex.orchestrator.v1.ProgramAllowance
+	21, // 8: cajex.orchestrator.v1.ProgramAllowance.limits:type_name -> cajex.orchestrator.v1.AllowanceLimit
+	21, // 9: cajex.orchestrator.v1.ReportAllowanceRequest.limits:type_name -> cajex.orchestrator.v1.AllowanceLimit
+	0,  // 10: cajex.orchestrator.v1.ProjectMessage.kind:type_name -> cajex.orchestrator.v1.MessageKind
+	29, // 11: cajex.orchestrator.v1.ListMessagesResponse.messages:type_name -> cajex.orchestrator.v1.ProjectMessage
+	30, // 12: cajex.orchestrator.v1.ListMessagesResponse.warning:type_name -> cajex.orchestrator.v1.RateLimitWarning
+	30, // 13: cajex.orchestrator.v1.ListRateLimitWarningsResponse.warnings:type_name -> cajex.orchestrator.v1.RateLimitWarning
+	2,  // 14: cajex.orchestrator.v1.OrchestratorService.SpawnAgent:input_type -> cajex.orchestrator.v1.SpawnAgentRequest
+	4,  // 15: cajex.orchestrator.v1.OrchestratorService.ListAgents:input_type -> cajex.orchestrator.v1.ListAgentsRequest
+	6,  // 16: cajex.orchestrator.v1.OrchestratorService.SendMessage:input_type -> cajex.orchestrator.v1.SendMessageRequest
+	8,  // 17: cajex.orchestrator.v1.OrchestratorService.ReadInbox:input_type -> cajex.orchestrator.v1.ReadInboxRequest
+	12, // 18: cajex.orchestrator.v1.OrchestratorService.ReportResult:input_type -> cajex.orchestrator.v1.ReportResultRequest
+	14, // 19: cajex.orchestrator.v1.OrchestratorService.ReportProgramSession:input_type -> cajex.orchestrator.v1.ReportProgramSessionRequest
+	16, // 20: cajex.orchestrator.v1.OrchestratorService.LookAtPrograms:input_type -> cajex.orchestrator.v1.LookAtProgramsRequest
+	22, // 21: cajex.orchestrator.v1.OrchestratorService.LookAtAgent:input_type -> cajex.orchestrator.v1.LookAtAgentRequest
+	24, // 22: cajex.orchestrator.v1.OrchestratorService.TypeToAgent:input_type -> cajex.orchestrator.v1.TypeToAgentRequest
+	26, // 23: cajex.orchestrator.v1.OrchestratorService.ReportAllowance:input_type -> cajex.orchestrator.v1.ReportAllowanceRequest
+	28, // 24: cajex.orchestrator.v1.MessageService.ListMessages:input_type -> cajex.orchestrator.v1.ListMessagesRequest
+	32, // 25: cajex.orchestrator.v1.MessageService.ListRateLimitWarnings:input_type -> cajex.orchestrator.v1.ListRateLimitWarningsRequest
+	34, // 26: cajex.orchestrator.v1.MessageService.ClearRateLimitWarning:input_type -> cajex.orchestrator.v1.ClearRateLimitWarningRequest
+	3,  // 27: cajex.orchestrator.v1.OrchestratorService.SpawnAgent:output_type -> cajex.orchestrator.v1.SpawnAgentResponse
+	5,  // 28: cajex.orchestrator.v1.OrchestratorService.ListAgents:output_type -> cajex.orchestrator.v1.ListAgentsResponse
+	7,  // 29: cajex.orchestrator.v1.OrchestratorService.SendMessage:output_type -> cajex.orchestrator.v1.SendMessageResponse
+	9,  // 30: cajex.orchestrator.v1.OrchestratorService.ReadInbox:output_type -> cajex.orchestrator.v1.ReadInboxResponse
+	13, // 31: cajex.orchestrator.v1.OrchestratorService.ReportResult:output_type -> cajex.orchestrator.v1.ReportResultResponse
+	15, // 32: cajex.orchestrator.v1.OrchestratorService.ReportProgramSession:output_type -> cajex.orchestrator.v1.ReportProgramSessionResponse
+	17, // 33: cajex.orchestrator.v1.OrchestratorService.LookAtPrograms:output_type -> cajex.orchestrator.v1.LookAtProgramsResponse
+	23, // 34: cajex.orchestrator.v1.OrchestratorService.LookAtAgent:output_type -> cajex.orchestrator.v1.LookAtAgentResponse
+	25, // 35: cajex.orchestrator.v1.OrchestratorService.TypeToAgent:output_type -> cajex.orchestrator.v1.TypeToAgentResponse
+	27, // 36: cajex.orchestrator.v1.OrchestratorService.ReportAllowance:output_type -> cajex.orchestrator.v1.ReportAllowanceResponse
+	31, // 37: cajex.orchestrator.v1.MessageService.ListMessages:output_type -> cajex.orchestrator.v1.ListMessagesResponse
+	33, // 38: cajex.orchestrator.v1.MessageService.ListRateLimitWarnings:output_type -> cajex.orchestrator.v1.ListRateLimitWarningsResponse
+	35, // 39: cajex.orchestrator.v1.MessageService.ClearRateLimitWarning:output_type -> cajex.orchestrator.v1.ClearRateLimitWarningResponse
+	27, // [27:40] is the sub-list for method output_type
+	14, // [14:27] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_cajex_orchestrator_v1_orchestrator_proto_init() }
@@ -1737,13 +2582,15 @@ func file_cajex_orchestrator_v1_orchestrator_proto_init() {
 	if File_cajex_orchestrator_v1_orchestrator_proto != nil {
 		return
 	}
+	file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[21].OneofWrappers = []any{}
+	file_cajex_orchestrator_v1_orchestrator_proto_msgTypes[22].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cajex_orchestrator_v1_orchestrator_proto_rawDesc), len(file_cajex_orchestrator_v1_orchestrator_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   23,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

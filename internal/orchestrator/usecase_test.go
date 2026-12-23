@@ -33,6 +33,7 @@ type useCaseFixture struct {
 	messages  *MockMessageRepository
 	links     *MockAgentWorktreeRepository
 	chooser   *MockAgentProgramChooser
+	reports   *MockProgramReporter
 }
 
 func newUseCaseFixture(t *testing.T) *useCaseFixture {
@@ -45,12 +46,13 @@ func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCas
 	t.Helper()
 	fixture := &useCaseFixture{
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter),
-		agents: new(MockAgentRunner), sessions: new(MockProgramSessionRecorder), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
+		agents: new(MockAgentRunner), sessions: new(MockProgramSessionRecorder), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser), reports: new(MockProgramReporter),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
 	fixture.chooser.On("Choose", mock.Anything).Return(claudeLaunch, nil).Maybe()
+	fixture.reports.On("Reminders", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.counter, fixture.agents,
-		fixture.sessions, fixture.messages, fixture.links, fixture.chooser, limits, func() time.Time { return now })
+		fixture.sessions, fixture.messages, fixture.links, fixture.chooser, fixture.reports, limits, func() time.Time { return now })
 	return fixture
 }
 
@@ -827,7 +829,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 			spawned, err := fixture.useCase.SpawnAgent(context.Background(), tt.caller, tt.input)
 
 			assert.ErrorIs(t, err, tt.expectedError)
-			assert.Equal(t, tt.expected, spawned)
+			assert.Equal(t, tt.expected, spawned.TeamAgentDto)
 			fixture.assertExpectations(t)
 		})
 	}
@@ -966,6 +968,15 @@ func TestOrchestratorUseCase_SendMessage(t *testing.T) {
 					return record.ProjectID == "p1" && record.SenderAgentID == "r1" && record.SenderName == "R1" &&
 						record.RecipientAgentID == "h1" && record.Kind == "message" && record.Body == "use JWT" && record.CreatedAt.Equal(now)
 				})).Return(nil)
+			},
+		},
+		{
+			name: "Success: a message from the Parent Agent is work given", target: "h1", body: "one more thing",
+			setup: func(f *useCaseFixture) {
+				f.agents.On("Get", mock.Anything, "r1").Return(sender, nil)
+				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", ParentAgentID: "r1"}, nil)
+				f.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
+				f.agents.On("WorkGiven", "h1").Return()
 			},
 		},
 		{
