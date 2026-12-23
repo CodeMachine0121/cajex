@@ -16,7 +16,7 @@ Pass these to `cajex daemon start` (or set the environment variable before the d
 | `--default-program <program>` | `CAJEX_DEFAULT_PROGRAM` | `claude-code` |
 | `--program-path <program>=<place>` (repeatable) | `CAJEX_PROGRAM_PATH_<PROGRAM>` (`_CLAUDE_CODE`, `_CODEX`, ...) | the usual names on `PATH` |
 | `--program-args <program>=<options>` (repeatable) | `CAJEX_PROGRAM_ARGS_<PROGRAM>` | none |
-| `--program-models <program>=<m1,m2>` (repeatable) | `CAJEX_PROGRAM_MODELS_<PROGRAM>` | none (every model choice refused) |
+| `--program-models <program>=<m1,m2>` (repeatable) | `CAJEX_PROGRAM_MODELS_<PROGRAM>` | none (every model may be named) |
 | `--highest-permission-level <level>` | `CAJEX_HIGHEST_PERMISSION_LEVEL` | `auto` |
 | `--folder-trust on\|off` | `CAJEX_FOLDER_TRUST` | `on` |
 
@@ -36,7 +36,55 @@ The level is Cajex's to set: a permission mode or an approve-everything switch i
 Junie `--brave`, Antigravity `--mode`) is dropped. Only you may start a program by its exact place; a spawner names
 programs by name.
 
+## Models and allowance
+
+Cajex keeps no list of models. `cajex_list_programs` (`cajex orchestrator programs`) shows what each installed program
+reports itself: its models and how much of its usage limits (its allowance) is left, with the age of the figures.
+Reported models are reused for up to an hour and an allowance for up to a minute, unless a fresh look is asked for.
+
+| Program | Models | Allowance |
+|---|---|---|
+| Claude Code | cannot be listed | the last figure a running Claude Code agent learned, through its status line |
+| Codex | listed | unknown |
+| OpenCode, Junie | listed | unknown |
+| Antigravity | listed | asked for |
+
+A spawner may name any model; with `--program-models` set for a program, only those. A start is never refused over a
+model the program did not report or an allowance that is used up: the spawner gets a reminder with its answer instead.
+
+To learn Claude Code's allowance, its agents run Cajex's status line command. It runs your own status line command (from
+the folder's or your user settings, which Cajex only reads) with the same input and shows its output unchanged; without
+one, nothing is shown.
+
+## Agent tools
+
+Every agent finds these tools; a program you start yourself, without an Agent Token, finds none.
+
+| Tool | What it does | Works on |
+|---|---|---|
+| `cajex_list_programs` | Agent Programs, their models, levels and allowance | the machine |
+| `cajex_spawn_agent` | Start a Sub-agent | its project |
+| `cajex_list_agents` | List the agents | its project |
+| `cajex_get_agent` | Task, state, last report, how long quiet, and the newest output | its project; output only for itself and agents below it |
+| `cajex_stop_agent` | Stop an agent, with `with_team` everyone below it too | agents below it |
+| `cajex_type_to_agent` | Type a text, and press Enter | agents below it |
+| `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result` | Messages and the final report | its project |
+| `cajex_diff_worktree`, `cajex_mark_viewed` | Review a worktree's changes and mark files viewed | worktrees of itself and agents below it |
+| `cajex_merge_worktree`, `cajex_remove_worktree` | Merge a worktree into its base branch, remove it | worktrees of itself and agents below it |
+| `cajex_list_boards`, `cajex_close_board` | Boards | its project; closing only when every agent on it is itself or below it |
+
+Freezing, the daemon, projects, devices, remote access and rate-limit warnings stay yours: there is no tool for them.
+
+## Quiet notices
+
+When a Sub-agent that still owes a result report shows an unchanged screen for the Quiet Time (`--quiet-time`, default
+two minutes), or ends without reporting, its parent agent gets a quiet notice with the newest output in its inbox: once
+per quiet spell. Cajex does not guess why the agent stands still; the parent looks and decides.
+
 ## Known limits
+
+- **A status line that keeps changing**, such as one with a clock, changes the agent's screen, so that agent never looks
+  quiet.
 
 - **Antigravity** reads its agent tools and hooks only from `~/.gemini/config/`, so the Daemon keeps one entry named
   for Cajex there (your file as it was before Cajex's first change is kept as `*.cajex-backup`); in your own `agy`

@@ -74,7 +74,8 @@ cajex daemon <start|stop> [flags]
 | `--project-concurrency <n>` live agents per project (0 for no limit) | `CAJEX_PROJECT_CONCURRENCY` | `24` |
 | `--message-rate <n>` agent messages per project per minute (0 for no limit) | `CAJEX_MESSAGE_RATE` | `20` |
 | `--worktree-gc-interval <duration>` (0 turns it off) | `CAJEX_WORKTREE_GC_INTERVAL` | `10m` |
-| `--background-jobs on\|off` | `CAJEX_BACKGROUND_JOBS` | `on` |
+| `--quiet-time <duration>` before a parent agent is told that a Sub-agent stands still (0 turns the notices off) | `CAJEX_QUIET_TIME` | `2m` |
+| `--background-jobs on\|off` (`off` also turns quiet notices off) | `CAJEX_BACKGROUND_JOBS` | `on` |
 
 The Agent Program settings (`--default-program`, `--program-path`, `--program-args`, `--program-models`,
 `--highest-permission-level`, `--folder-trust`) are in [agent-programs.md](agent-programs.md). The daemon logs to
@@ -107,7 +108,8 @@ cajex worktree <action> [flags]
   diff <worktree-id>             summarise what a worktree changed
   changes <project> <worktree-id> [--scope all|committed|uncommitted] [--ignore-whitespace]
           [--file <path> [--large] [--lines FROM-TO]]
-                                 list what a worktree changed, or read one file's changes
+                                 list what a worktree changed, or read one file's changes;
+                                 "viewed" is your mark, "viewed by <agent>" an agent's
   viewed <project> <worktree-id> <path> [--unmark]
                                  mark a changed file viewed, or withdraw the mark
 ```
@@ -121,9 +123,11 @@ cajex agent <command>
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
         approve_everything; <board>: Board name, opened when missing (required)
   list  [--project <project>] [--home <dir>]
-  stop  [--home <dir>] <id>
+  stop  [--with-team] [--home <dir>] <id>             --with-team: stop every agent below it too
   logs  [--home <dir>] <id>
 ```
+
+`stop` shows the agents that ended and names those below it that still run.
 
 ## board
 
@@ -150,7 +154,7 @@ cajex messages <project> --clear-warning [--home <dir>]
 ```
 
 `freeze` pauses every agent of a project (or of all projects) with everything they started; `thaw` resumes them.
-`messages` lists the messages and result reports agents of a project sent each other, oldest first, or clears the
+`messages` lists the messages, result reports and quiet notices agents of a project sent each other, oldest first, or clears the
 project's rate-limit warning.
 
 ## Acting as an agent
@@ -160,6 +164,15 @@ cajex inbox                       show the calling agent's unread messages
 cajex agent report-session --hook <claude-code|codex|antigravity|opencode|junie>
                                   report the agent's Program Session from its program's hook
                                   (hook input on stdin; never fails the agent)
+cajex agent status-line --hook claude-code [--files <dir>]
+                                  Claude Code's status line in an agent: your own status line, unchanged, and a
+                                  report of the allowance to the daemon
+cajex orchestrator programs [--fresh]
+                                  the agent programs with their models and allowance
+cajex orchestrator look <agent-id> [--lines <n>]
+                                  how an agent is doing and its newest output (1 to 100 lines)
+cajex orchestrator type <agent-id> <text> [--no-submit]
+                                  type to an agent below you, and press Enter
 cajex orchestrator spawn --name <name> --role <role> --task <task>
         [--workspace new_worktree|shared_worktree|project_folder]
         [--base <branch>] [--share-with <agent-id>] [--board <board>]

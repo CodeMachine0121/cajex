@@ -62,7 +62,8 @@
 | `internal/worktree` | Create (at a place, by branch, under the Worktree Home), list, merge (squash), diff, remove, garbage-collect worktrees; started / taken-over branches; legacy adoption; Base Branch fallback; in-use refusal |
 | `internal/change` | Line-level Changes of a worktree (ranges, kinds, Changed Sections, Changed Words), Viewed Marks |
 | `internal/agent` | Agent lifecycle in a PTY, scrollback and watchers (bounded for ended agents), Spawn Queue / Concurrency Cap, freeze and thaw, input and resize, who works in a folder |
-| `internal/orchestrator` | Agent tools (spawn, list, send, read inbox, report), Agent Token, Agent Workspace, Max Spawn Depth, Message Rate Limit, launch files and hooks, Messages View data |
+| `internal/orchestrator` | Agent tools (the Bridge's fifteen: spawn, look, type, message, report, and the team's worktrees and Boards), Quiet Notices, Agent Token, Agent Workspace, Max Spawn Depth, Message Rate Limit, launch files and hooks, Messages View data |
+| `internal/agentprogram` | Supported Agent Programs and their settings; the models and Allowance each reports |
 | `internal/authorization` | Caller (Developer / Agent) per request, the Caller Guard in front of every service, and the Agent Subtree an agent may act on |
 | `internal/remote` | Opt-in Tailscale remote settings, one-time pairing codes, paired device credential lifecycle (hashed Device Token / Refresh Token), revocation, and the Remote Caller Guard |
 | `internal/infrastructure/tailscale` | Embedded Tailscale (`tsnet`) private tailnet listener with persistent owner-only state directory |
@@ -70,7 +71,7 @@
 | `internal/attach` | `cajex attach`: raw terminal, Detach Key, window size |
 | `internal/health` | Health Check |
 | `internal/daemon` | Cajex Home, Guardrail Settings |
-| `internal/job` | Background jobs (`WorktreeGarbageCollectionJob`) and the `JobScheduler` |
+| `internal/job` | Background jobs (`WorktreeGarbageCollectionJob`, `QuietNoticeJob`) and the `JobScheduler` |
 | `internal/domainerror` | Domain error kinds shared by features, mapped to Connect codes |
 | `internal/utilities/rpcerror` | Error interceptor: domain error → Connect code, nothing internal leaks |
 | `internal/utilities/terminaltext` | Strips terminal control sequences from text shown to the Developer |
@@ -80,7 +81,7 @@
 | `internal/infrastructure/process` | Peer process of a socket connection and its lineage (macOS, Linux) |
 | `internal/infrastructure/uds` | Owner-only socket, single-instance lock, per-connection context, client |
 | `internal/infrastructure/filesystem` | Owner-only private files (token secret, launch files) |
-| `internal/infrastructure/terminal` | The Developer's own terminal for `cajex attach` (raw mode, size) |
+| `internal/infrastructure/terminal` | The Developer's own terminal for `cajex attach` (raw mode, size); the emulated screen of each agent |
 | `internal/infrastructure/daemonclient` | Agent session proxy used by `cajex attach` |
 | `tui` | Terminal UI frame: pages, top and bottom bars, Project Switcher, Command Palette, start form |
 | `tui/agents`, `tui/terminals`, `tui/review` | The three Pages (Agent Tiles and Tile Layout; Terminal tabs; Changes review) |

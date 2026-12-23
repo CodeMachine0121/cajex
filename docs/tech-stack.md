@@ -82,6 +82,7 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    **Amended by 11 (2026-12-11):** Allowed Models are per Agent Program (`--program-models <program>=<models>`), and
    the program is chosen per spawn too; `--spawn-models` and `--spawn-args` are replaced by `--program-models` and
    `--program-args`.
+   **Amended by 12 (2026-12-23):** with no Allowed Models set, every model may be named.
 8. **Claude Code's folder trust is answered by the Daemon (2026-12-10).** Claude Code asks "do you trust this folder?"
    in every interactive session started in an untrusted folder and has no per-launch option to skip it without also
    skipping every permission check. Before starting Claude Code, the Daemon marks exactly the agent's folder trusted in
@@ -129,6 +130,14 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    program by its exact place; a spawner names programs by name. The level wins over the Developer's extra options:
    each proxy drops the options that set a mode or approve everything. The old `--spawn-program`, `--spawn-args`,
    `--spawn-models` and `--claude-folder-trust` are gone.
+12. **Agents run their team with fifteen tools (2026-12-23).** The Bridge offers what an agent could already do on its
+   Agent Subtree through the command line (stop, type, diff, mark viewed, merge, remove, close a Board) and two looks:
+   at the Agent Programs and at one agent. Cajex passes on the models and Allowance each program reports and keeps no
+   list of models; without Allowed Models every model may be named, and an unreported model or a used-up Allowance is a
+   reminder, never a refusal. Whether an agent is Quiet is measured on what its screen shows, the same for every
+   program, with no list of causes; its Parent Agent gets one Quiet Notice per quiet spell (`--quiet-time`, default
+   `2m`). Claude Code tells its Allowance only to its status line command, so its agents run Cajex's, which draws the
+   Developer's own first. An agent's Viewed Mark carries its name and never counts as the Developer's.
 
 ## Milestones
 

@@ -53,7 +53,7 @@ On a Mac the page keys read `opt+1-3`.
 | `w` | Pick a worktree |
 | `j` / `k`, `g` / `G`, `ctrl+d` / `ctrl+u` | Scroll, top / bottom, half page |
 | `n` / `N`, `]` / `[` | Next / previous change, next / previous file |
-| `v` | Mark the file viewed |
+| `v` | Mark the file viewed; a file an agent viewed shows `viewed by <agent>` until you do |
 | `s` | Split / unified |
 | `a` / `c` / `u` | Scope: all / committed / uncommitted |
 | `i` | Ignore whitespace |

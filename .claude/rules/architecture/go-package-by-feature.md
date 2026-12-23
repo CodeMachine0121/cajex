@@ -27,6 +27,7 @@ cajex/
 │   │   ├── usecase_test.go    # UseCase 測試
 │   │   └── delivery.go        # Connect-RPC Handler 與 Register(mux, Deps)
 │   ├── agent/                 # Agent 生命週期、PTY 輸出、Spawn Queue、凍結
+│   ├── agentprogram/          # 支援的 Agent Program、設定、模型與 Allowance 回報
 │   ├── attach/                # cajex attach（raw 終端接上 agent）
 │   ├── authorization/         # Caller 判定（Developer / Agent）與 Caller Guard
 │   ├── change/                # Worktree 的逐行 Changes 與 Viewed Mark
@@ -45,7 +46,7 @@ cajex/
 │       ├── process/           # 連線對端的 process 與其祖先（macOS / Linux）
 │       ├── uds/               # 只給擁有者的 Unix Domain Socket、單一實例鎖
 │       ├── filesystem/        # 只給擁有者讀寫的檔案
-│       ├── terminal/          # 使用者自己的終端（raw mode、視窗大小）
+│       ├── terminal/          # 使用者自己的終端（raw mode、視窗大小）；agent 畫面的終端模擬（ScreenProxy）
 │       ├── claudecode/        # Claude Code 自己的設定檔（資料夾信任）的 Proxy
 │       └── daemonclient/      # CLI / attach 連 daemon 的 Proxy
 ├── tui/                       # Bubble Tea 前端，是 daemon 的 client：根套件是外框，頁面各一個子套件，client/ 是唯一的 Daemon Proxy

@@ -78,6 +78,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Junie session resume: a `SessionStart` hook in a per-agent `junie-config.json` (`--config-location`, top-level session only) reports Junie's session and a resume is `--session-id=<id> --resume`, so every supported Agent Program is resumable. Checked end to end on Junie 26.12.1 | [#41](https://github.com/CodeMachine0121/cajex/pull/41) |
 | Boards: a Board is a named group of a Project's agents (flat since the follow-up below: no Main Board); `board` on `cajex_spawn_agent` opens or joins one and teammates inherit their spawner's Board; the Agents Page shows one tab per Board (live count, warning, ✓; `[` / `]`, click, `ctrl+k`); closing a Board confirms and stops its agents, by the Developer or by an agent whose Agent Subtree holds every agent on it; `cajex board list|open|close`, `cajex agent start --board`; PLAYBOOK steps 2 and 8 use Boards (`.sdd/2026-12-14-boards/`) | [#42](https://github.com/CodeMachine0121/cajex/pull/42) |
 | Flat Boards, palette highlight, larger Concurrency Cap: no Main Board — a Project starts with no Board, any Board can be closed, a Root Agent must name one (`s` uses the Board shown, `cajex agent start --board` is required), agents of the former Main are shown on no tab and never resumed, an empty Project shows "No boards"; the Command Palette keeps its highlighted action across refreshes; the default Concurrency Cap is 24 (`.sdd/2026-12-14-boards/` Amendments) | branch `fix/palette-selection-and-concurrency-default` |
+| Agent team tools: ten more agent tools (fifteen in all) to choose a program by its reported models and allowance, look at, stop and type to teammates, review, merge and remove worktrees, and list and close Boards; a quiet notice when a Sub-agent stands still or ends without a report (`--quiet-time`, default `2m`); any model may be named unless `--program-models` limits it; files an agent viewed show its name on the Review page; `cajex orchestrator programs\|look\|type`, `cajex agent stop --with-team` (`.sdd/2026-12-23-agent-team-tools/`) | branch `feat/agent-team-tools` |
 
 ## Try it
 
@@ -102,7 +103,8 @@ Terminals page: `enter` type, `[` / `]` switch tabs (or click a tab), `v` / `s` 
 Agents started by Cajex load the `cajex mcp` Bridge: whatever Agent Program they run they call `cajex_spawn_agent`
 (with `workspace`, `board` — opened when missing, omitted joins your own Board — for a new worktree `place` — e.g. `frontend` — and `branch`, and `program`, `model`,
 `permission_level`), `cajex_list_agents` (with each agent's board, repository, program, model, level and whether it gets Turn
-Reminders), `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`. Unread messages are shown at the start of
+Reminders), `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`, and the tools to watch, stop, review and merge their
+team ([all fifteen](agent-programs.md#agent-tools)). Unread messages are shown at the start of
 a turn and before the agent stops (Claude Code, Codex, Antigravity); OpenCode and Junie agents see them when they read
 their Inbox. An agent that waits for a teammate polls `cajex inbox`.
 
@@ -113,14 +115,15 @@ Useful daemon options (each also has a `CAJEX_*` environment variable):
   gives one program extra options (`--strict-mcp-config` keeps Claude Code agents from loading your global MCP servers).
 - `--max-spawn-depth 2 --project-concurrency 24 --message-rate 20` (0 = no limit).
 - `--program-models claude-code=opus,sonnet` (repeatable, per program): models an agent may name for one Sub-agent on
-  that program (`model` on `cajex_spawn_agent`, `cajex orchestrator spawn --model`); default none, so every model
-  choice is refused. A chosen model replaces the model the program's options name; `cajex_list_agents` shows it.
+  that program (`model` on `cajex_spawn_agent`, `cajex orchestrator spawn --model`); default none, so any model
+  may be named. A chosen model replaces the model the program's options name; `cajex_list_agents` shows it.
 - `--highest-permission-level auto` (default): the most a spawner may give a Sub-agent (`ask_every_time` <
   `approve_edits` < `auto` < `approve_everything`); a spawner never gives more than its own level either.
 - `--folder-trust on|off` (default on): before an agent starts in a folder, the Daemon marks it trusted for every
   program that asks — Claude Code (`.claude.json`, backup `.claude.json.cajex-backup`), Codex (`-c projects=…` for
   that run only), Junie (`--trust-project`), Antigravity (`trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`,
   backup kept). Nothing else changes.
+- `--quiet-time 2m` (0 = off): how long a Sub-agent stands still before its parent agent gets a quiet notice.
 - `--background-jobs on|off`, `--worktree-gc-interval 10m` (0 = off).
 - `--worktree-home <folder>`: where new worktrees are kept, as `<project>/<repository place>/<branch>` (default
   `<home>/worktrees`). Worktrees made before keep their folder.
@@ -128,7 +131,7 @@ Useful daemon options (each also has a `CAJEX_*` environment variable):
 Developer commands (refused from inside an agent): `cajex agent start|list|stop|logs`, `cajex attach <id>`,
 `cajex worktree create [--branch]|list|diff|merge|remove|changes|viewed`, `cajex project add|list|repos|open|close|remove`,
 `cajex messages <project>`, `cajex freeze|thaw`. Agent commands (need the Agent Token): `cajex orchestrator
-spawn|list|send|report`, `cajex inbox`.
+spawn|list|programs|look|type|send|report`, `cajex inbox`.
 Tests: `go test ./...` and `go test -tags acceptance ./test/acceptance/...`.
 
 ## Decisions taken without the owner

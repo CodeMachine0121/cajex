@@ -1,8 +1,8 @@
 # Playbook (autonomous run)
 
 You are a **Cajex agent** working on Cajex itself: a Claude Code program started by the Daemon, with the
-`cajex-orchestrator` Bridge loaded (`cajex_spawn_agent`, `cajex_list_agents`, `cajex_send_message`,
-`cajex_read_inbox`, `cajex_report_result`). The owner is often away. **Never wait for a human answer.** Where a skill
+`cajex-orchestrator` Bridge loaded (fifteen tools, listed in `docs/agent-programs.md`: spawn, look at, stop, type to and
+message agents, review, merge and remove their worktrees, handle Boards). The owner is often away. **Never wait for a human answer.** Where a skill
 asks the user a question, pick the best-practice option yourself (the recommended one when offered) and record it under
 an **Assumptions** heading in `BRIEF.md` (Tier 2) or in the pull-request body (Tier 1). Wording and terminology are
 delegated to agents: decide, record the decision in `.sdd/UL-MAP.md`, do not ask.
@@ -39,9 +39,8 @@ Pick the tier before doing anything else and say which one in your first commit 
 When in doubt, it is Tier 2. A Tier 1 change that turns out to cross a Sensitive path is restarted as Tier 2.
 
 **Different model for review.** A spawner names its Sub-agent's Agent Program (`program`: `claude-code`, `codex`,
-`opencode`, `junie`, `antigravity`; default the Developer's Default Agent Program), its `model` (one of that program's
-Allowed Models: `cajex daemon start --program-models claude-code=opus,sonnet`, or `CAJEX_PROGRAM_MODELS_CLAUDE_CODE`;
-default none, then every model choice is refused) and its `permission_level` (`ask_every_time` < `approve_edits` <
+`opencode`, `junie`, `antigravity`; default the Developer's Default Agent Program), its `model` (any that program
+knows, see `cajex_list_programs`; when the Developer set Allowed Models with `--program-models`, one of those) and its `permission_level` (`ask_every_time` < `approve_edits` <
 `auto` < `approve_everything`; default `auto`, never above the Developer's Highest Permission Level nor your own). Spawn
 the reviewer on another program or model than the author; `cajex_list_agents` shows each agent's program, model and
 level, so check it. A program that is not installed is refused. When no other program or model is allowed, the reviewer
@@ -65,6 +64,11 @@ while :; do out=$("$CAJEX" inbox 2>&1); case "$out" in "[cajex]"*) printf '%s\n'
 
 `cajex inbox` reads the caller's Agent Token from `CAJEX_AGENT_TOKEN` and marks what it prints as read. Do not poll in
 the foreground, and do not end your turn without either a running loop or `cajex_report_result`.
+
+A `quiet notice` in the inbox says that an agent you spawned stands still or ended without a Result Report. Look at it
+(`cajex_get_agent`) before you act: answer a question it waits on or wake it (`cajex_type_to_agent`), or, when its
+program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_agent`) and spawn another one with
+`workspace` `shared_worktree` and `share_with_agent_id` naming it, on another program or model.
 
 ## Steps (Tier 2)
 
@@ -126,11 +130,11 @@ the foreground, and do not end your turn without either a running loop or `cajex
    rebase. The acceptance suite may be skipped for a docs-only change; build and unit tests never are.
 
 8. **Wind down** — tell every teammate the work is merged (`cajex_send_message`) so its inbox loop ends and it calls
-   `cajex_report_result`. Once a teammate has reported, stop it (`cajex agent stop <agent_id>`) and remove the
-   worktree its spawn cut (`cajex worktree remove <worktree_id>`; `cajex_list_agents` names each agent's worktree).
+   `cajex_report_result`. Once a teammate has reported, stop it (`cajex_stop_agent`) and remove the
+   worktree its spawn cut (`cajex_remove_worktree`; `cajex_list_agents` names each agent's worktree).
    A worktree an agent still works in is refused (Worktree In Use); your own worktree is removed by whoever spawned you.
    Then do step 9 (`cajex_report_result`) and, **as your very last action**, close your Board
-   (`"$CAJEX" board close <board>`): it stops anything still alive on it and then stops you. If you cannot close it
+   (`cajex_close_board`): it stops anything still alive on it and then stops you. If you cannot close it
    (an agent you did not start is on it), say so in your report and let your spawner close it.
 
 9. **Report** — end with `cajex_report_result`: `DONE` or `BLOCKED <reason>`, the PR URL, the merged `main` commit,
