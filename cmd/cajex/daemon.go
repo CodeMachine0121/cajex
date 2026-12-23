@@ -275,7 +275,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		return servedFeatures{}, err
 	}
 	change.Register(mux, change.Deps{
-		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, WorktreeProxy: worktreeProxy, ViewedMarkRepository: viewedMarkRepository,
+		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, AgentReader: agentUseCase, WorktreeProxy: worktreeProxy, ViewedMarkRepository: viewedMarkRepository,
 	})
 
 	messageRepository, err := sqlite.NewMessageRepository(store)

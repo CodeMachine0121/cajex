@@ -3,6 +3,7 @@ package change
 import (
 	"context"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -34,6 +35,12 @@ type IViewedMarkRepository interface {
 type IWorktreeReader interface {
 	// Get returns worktree.ErrWorktreeNotFound for an unknown identifier.
 	Get(ctx context.Context, worktreeID string) (worktree.WorktreeDto, error)
+}
+
+// IAgentReader finds an agent by identifier.
+type IAgentReader interface {
+	// Get returns agent.ErrAgentNotFound for an unknown identifier.
+	Get(ctx context.Context, agentID string) (agent.AgentDto, error)
 }
 
 // IProjectReader finds a Project by identifier or Display Name.

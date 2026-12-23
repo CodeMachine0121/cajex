@@ -4,8 +4,10 @@ import "github.com/CodeMachine0121/cajex/internal/worktree"
 
 // ChangeQueryDto names the Worktree and the view of its Changes a caller wants.
 type ChangeQueryDto struct {
-	Project          string
-	WorktreeID       string
+	Project    string
+	WorktreeID string
+	// CallerAgentID is the agent asking, empty for the Developer; an agent may leave Project empty.
+	CallerAgentID    string
 	Range            ChangeRange
 	IgnoreWhitespace bool
 }
@@ -35,6 +37,8 @@ type ViewedMarkQueryDto struct {
 	Project    string
 	WorktreeID string
 	Path       string
+	// CallerAgentID is the agent asking, empty for the Developer; an agent may leave Project empty.
+	CallerAgentID string
 }
 
 // GitChangeQueryDto is what the proxy needs to read a Worktree folder's Changes.
@@ -103,6 +107,8 @@ type ChangedFileViewDto struct {
 	Large              bool
 	Viewed             bool
 	ChangedSinceViewed bool
+	// ViewedByAgent is the name of the agent whose mark holds; empty for none and for the Developer's.
+	ViewedByAgent string
 }
 
 // ChangeListDto is the answer to "what did this Worktree change", with its totals.

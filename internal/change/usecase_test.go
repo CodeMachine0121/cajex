@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
@@ -20,6 +21,7 @@ var errBoom = errors.New("boom")
 type useCaseFixture struct {
 	projects  *MockProjectReader
 	worktrees *MockWorktreeReader
+	agents    *MockAgentReader
 	proxy     *MockWorktreeProxy
 	marks     *MockViewedMarkRepository
 	useCase   *ChangeUseCase
@@ -29,10 +31,10 @@ var fixedNow = time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 
 func newUseCaseFixture() *useCaseFixture {
 	fixture := &useCaseFixture{
-		projects: new(MockProjectReader), worktrees: new(MockWorktreeReader),
+		projects: new(MockProjectReader), worktrees: new(MockWorktreeReader), agents: new(MockAgentReader),
 		proxy: new(MockWorktreeProxy), marks: new(MockViewedMarkRepository),
 	}
-	fixture.useCase = NewChangeUseCase(fixture.projects, fixture.worktrees, fixture.proxy, fixture.marks, func() time.Time { return fixedNow })
+	fixture.useCase = NewChangeUseCase(fixture.projects, fixture.worktrees, fixture.agents, fixture.proxy, fixture.marks, func() time.Time { return fixedNow })
 	return fixture
 }
 
@@ -467,10 +469,14 @@ func TestChangeUseCase_GetUnchangedLines(t *testing.T) {
 
 func TestChangeUseCase_MarkViewed(t *testing.T) {
 	query := ViewedMarkQueryDto{Project: "alpha", WorktreeID: "wt-1", Path: "login.go"}
+	unmarked := func(fixture *useCaseFixture) {
+		fixture.marks.On("ListByWorktree", mock.Anything, "wt-1").Return([]ViewedMark{{WorktreeID: "wt-1", Path: "other.go"}}, nil).Maybe()
+	}
 
 	t.Run("the mark remembers the folder's fingerprint and the time", func(t *testing.T) {
 		fixture := newUseCaseFixture()
 		fixture.resolves()
+		unmarked(fixture)
 		fixture.proxy.On("Fingerprints", mock.Anything, "/repo/.worktrees/wt-1", []string{"login.go"}).Return(map[string]string{"login.go": "abc"}, nil)
 		fixture.marks.On("Save", mock.Anything, &ViewedMark{WorktreeID: "wt-1", Path: "login.go", Fingerprint: "abc", MarkedAt: fixedNow}).Return(nil)
 
@@ -483,6 +489,7 @@ func TestChangeUseCase_MarkViewed(t *testing.T) {
 	t.Run("marking a file that is absent remembers that it is absent", func(t *testing.T) {
 		fixture := newUseCaseFixture()
 		fixture.resolves()
+		unmarked(fixture)
 		fixture.proxy.On("Fingerprints", mock.Anything, mock.Anything, mock.Anything).Return(map[string]string{"login.go": "absent"}, nil)
 		fixture.marks.On("Save", mock.Anything, &ViewedMark{WorktreeID: "wt-1", Path: "login.go", Fingerprint: "absent", MarkedAt: fixedNow}).Return(nil)
 
@@ -502,6 +509,9 @@ func TestChangeUseCase_MarkViewed(t *testing.T) {
 		{name: "fingerprint fails", path: "login.go", expectedError: errBoom, setup: func(f *useCaseFixture) {
 			f.proxy.On("Fingerprints", mock.Anything, mock.Anything, mock.Anything).Return(nil, errBoom)
 		}},
+		{name: "marks cannot be read", path: "login.go", expectedError: errBoom, setup: func(f *useCaseFixture) {
+			f.marks.On("ListByWorktree", mock.Anything, "wt-1").Return(nil, errBoom).Once()
+		}},
 		{name: "store fails", path: "login.go", expectedError: errBoom, setup: func(f *useCaseFixture) {
 			f.proxy.On("Fingerprints", mock.Anything, mock.Anything, mock.Anything).Return(map[string]string{"login.go": "abc"}, nil)
 			f.marks.On("Save", mock.Anything, mock.Anything).Return(errBoom)
@@ -512,6 +522,7 @@ func TestChangeUseCase_MarkViewed(t *testing.T) {
 			fixture := newUseCaseFixture()
 			fixture.resolves()
 			tt.setup(fixture)
+			unmarked(fixture)
 
 			err := fixture.useCase.MarkViewed(context.Background(), ViewedMarkQueryDto{Project: "alpha", WorktreeID: "wt-1", Path: tt.path})
 
@@ -528,10 +539,15 @@ func TestChangeUseCase_UnmarkViewed(t *testing.T) {
 		expectedError error
 	}{
 		{name: "Success: the mark is deleted", path: "login.go", setup: func(f *useCaseFixture) {
+			f.marks.On("ListByWorktree", mock.Anything, "wt-1").Return([]ViewedMark{{WorktreeID: "wt-1", Path: "login.go"}}, nil)
 			f.marks.On("Delete", mock.Anything, "wt-1", "login.go").Return(nil)
+		}},
+		{name: "Success: a file without a mark stays as it is", path: "login.go", setup: func(f *useCaseFixture) {
+			f.marks.On("ListByWorktree", mock.Anything, "wt-1").Return([]ViewedMark{}, nil)
 		}},
 		{name: "Fail: path outside the worktree", path: "../x", setup: func(*useCaseFixture) {}, expectedError: ErrPathOutsideWorktree},
 		{name: "Fail: store fails", path: "login.go", expectedError: errBoom, setup: func(f *useCaseFixture) {
+			f.marks.On("ListByWorktree", mock.Anything, "wt-1").Return([]ViewedMark{{WorktreeID: "wt-1", Path: "login.go"}}, nil)
 			f.marks.On("Delete", mock.Anything, "wt-1", "login.go").Return(errBoom)
 		}},
 	}
@@ -546,5 +562,72 @@ func TestChangeUseCase_UnmarkViewed(t *testing.T) {
 			assert.ErrorIs(t, err, tt.expectedError)
 			fixture.marks.AssertExpectations(t)
 		})
+	}
+}
+
+func TestChangeUseCase_MarksOfAnAgent(t *testing.T) {
+	const checkout = "/repo/.worktrees/wt-1"
+	byLead := ViewedMark{WorktreeID: "wt-1", Path: "a.go", Fingerprint: "old", AgentID: "l", AgentName: "lead"}
+	byDeveloper := ViewedMark{WorktreeID: "wt-1", Path: "a.go", Fingerprint: "old"}
+	tests := []struct {
+		name          string
+		held          []ViewedMark
+		caller        string
+		withdraw      bool
+		expectedSaved *ViewedMark
+		deleted       bool
+		expectedError error
+	}{
+		{name: "Success: an agent marks a file under its name", held: []ViewedMark{{WorktreeID: "wt-1", Path: "z.go"}}, caller: "c", expectedSaved: &ViewedMark{WorktreeID: "wt-1", Path: "a.go", Fingerprint: "now", MarkedAt: fixedNow, AgentID: "c", AgentName: "coder"}},
+		{name: "Success: an agent takes over another agent's mark", held: []ViewedMark{byLead}, caller: "c", expectedSaved: &ViewedMark{WorktreeID: "wt-1", Path: "a.go", Fingerprint: "now", MarkedAt: fixedNow, AgentID: "c", AgentName: "coder"}},
+		{name: "Success: the Developer takes over an agent's mark", held: []ViewedMark{byLead}, expectedSaved: &ViewedMark{WorktreeID: "wt-1", Path: "a.go", Fingerprint: "now", MarkedAt: fixedNow}},
+		{name: "Success: the Developer's mark stays when an agent marks the file", held: []ViewedMark{byDeveloper}, caller: "c"},
+		{name: "Success: an agent withdraws an agent's mark", held: []ViewedMark{byLead}, caller: "c", withdraw: true, deleted: true},
+		{name: "Fail: an agent withdraws the Developer's mark", held: []ViewedMark{byDeveloper}, caller: "c", withdraw: true, expectedError: ErrMarkedByDeveloper},
+		{name: "Fail: an agent nobody knows", caller: "ghost", expectedError: agent.ErrAgentNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture()
+			fixture.resolves()
+			fixture.agents.On("Get", mock.Anything, "c").Return(agent.AgentDto{ID: "c", Name: "coder"}, nil)
+			fixture.agents.On("Get", mock.Anything, "ghost").Return(nil, agent.ErrAgentNotFound)
+			fixture.marks.On("ListByWorktree", mock.Anything, "wt-1").Return(tt.held, nil)
+			fixture.proxy.On("Fingerprints", mock.Anything, checkout, []string{"a.go"}).Return(map[string]string{"a.go": "now"}, nil)
+			fixture.marks.On("Save", mock.Anything, mock.Anything).Return(nil)
+			fixture.marks.On("Delete", mock.Anything, "wt-1", "a.go").Return(nil)
+			change := fixture.useCase.MarkViewed
+			if tt.withdraw {
+				change = fixture.useCase.UnmarkViewed
+			}
+
+			err := change(context.Background(), ViewedMarkQueryDto{Project: "alpha", WorktreeID: "wt-1", Path: "a.go", CallerAgentID: tt.caller})
+
+			require.ErrorIs(t, err, tt.expectedError)
+			if tt.expectedSaved != nil {
+				fixture.marks.AssertCalled(t, "Save", mock.Anything, tt.expectedSaved)
+			} else {
+				fixture.marks.AssertNotCalled(t, "Save", mock.Anything, mock.Anything)
+			}
+			if !tt.deleted {
+				fixture.marks.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything, mock.Anything)
+			} else {
+				fixture.marks.AssertCalled(t, "Delete", mock.Anything, "wt-1", "a.go")
+			}
+		})
+	}
+}
+
+func TestChangeUseCase_OnlyAnAgentMayLeaveTheProjectOut(t *testing.T) {
+	for caller, expectedError := range map[string]error{"l": nil, "": project.ErrProjectNotFound} {
+		fixture := newUseCaseFixture()
+		fixture.resolves()
+		fixture.projects.On("Get", mock.Anything, "").Return(project.ProjectDto{}, project.ErrProjectNotFound)
+		fixture.proxy.On("ListChangedFiles", mock.Anything, gitQuery(ChangeRangeAll, false)).Return([]ChangedFileDto{}, nil)
+		fixture.marks.On("ListByWorktree", mock.Anything, "wt-1").Return([]ViewedMark{}, nil)
+
+		_, err := fixture.useCase.ListChanges(context.Background(), ChangeQueryDto{WorktreeID: "wt-1", CallerAgentID: caller})
+
+		assert.ErrorIs(t, err, expectedError, "caller %q", caller)
 	}
 }

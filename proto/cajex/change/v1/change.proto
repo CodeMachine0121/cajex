@@ -50,12 +50,15 @@ message ChangedFile {
   bool whitespace_only = 9;
   // Added + removed > 5000.
   bool large = 10;
+  // The Developer's own mark.
   bool viewed = 11;
   bool changed_since_viewed = 12;
+  // Name of the agent whose mark holds; empty when there is none or the mark is the Developer's.
+  string viewed_by_agent = 13;
 }
 
 message ListChangesRequest {
-  // Identifier or Display Name.
+  // Identifier or Display Name. An agent may leave it empty here and below: the worktree names it.
   string project = 1;
   string worktree_id = 2;
   ChangeRange range = 3;

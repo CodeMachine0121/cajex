@@ -38,6 +38,43 @@ func TestViewedMarkRepository(t *testing.T) {
 		assert.True(t, markedAt.Add(time.Hour).Equal(marks[0].MarkedAt))
 	})
 
+	t.Run("a mark keeps who set it, and the Developer's mark clears an agent's name", func(t *testing.T) {
+		repository := newViewedMarkRepository(t)
+		require.NoError(t, repository.Save(ctx, &change.ViewedMark{WorktreeID: "wt-1", Path: "a.go", AgentID: "l", AgentName: "lead"}))
+		byAgent, err := repository.ListByWorktree(ctx, "wt-1")
+		require.NoError(t, err)
+		require.NoError(t, repository.Save(ctx, &change.ViewedMark{WorktreeID: "wt-1", Path: "a.go"}))
+		byDeveloper, err := repository.ListByWorktree(ctx, "wt-1")
+		require.NoError(t, err)
+
+		assert.Equal(t, "l lead", byAgent[0].AgentID+" "+byAgent[0].AgentName)
+		assert.Empty(t, byDeveloper[0].AgentID+byDeveloper[0].AgentName)
+	})
+
+	t.Run("marks made before agents could mark are the Developer's", func(t *testing.T) {
+		db, err := Open("file::memory:")
+		require.NoError(t, err)
+		// The table as it was: the same name without the columns that say who set the mark.
+		type viewedMark struct {
+			WorktreeID  string `gorm:"primaryKey"`
+			Path        string `gorm:"primaryKey"`
+			Fingerprint string
+			MarkedAt    time.Time
+		}
+		require.NoError(t, db.AutoMigrate(&viewedMark{}))
+		require.NoError(t, db.Create(&viewedMark{WorktreeID: "wt-1", Path: "a.go", Fingerprint: "x", MarkedAt: markedAt}).Error)
+
+		repository, err := NewViewedMarkRepository(db)
+		require.NoError(t, err)
+		marks, err := repository.ListByWorktree(ctx, "wt-1")
+
+		require.NoError(t, err)
+		require.Len(t, marks, 1)
+		assert.Empty(t, marks[0].AgentID)
+		viewed, _ := marks[0].ToDomain().State("x")
+		assert.True(t, viewed)
+	})
+
 	t.Run("marks are kept per worktree and listed by path", func(t *testing.T) {
 		repository := newViewedMarkRepository(t)
 		for _, mark := range []change.ViewedMark{

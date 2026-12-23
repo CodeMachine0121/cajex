@@ -46,7 +46,7 @@ func TestViewedMarkDomain(t *testing.T) {
 	path, err := NewFilePathVo("login.go")
 	require.NoError(t, err)
 	markedAt := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
-	mark := NewViewedMarkDomain("wt-1", path, "abc", markedAt)
+	mark := NewViewedMarkDomain("wt-1", path, "abc", markedAt, MarkerVo{})
 
 	tests := []struct {
 		name               string
@@ -66,6 +66,41 @@ func TestViewedMarkDomain(t *testing.T) {
 			assert.Equal(t, tt.changedSinceViewed, changedSinceViewed)
 		})
 	}
+
+	t.Run("who may replace and withdraw a mark", func(t *testing.T) {
+		developer, lead, coder := MarkerVo{}, MarkerVo{AgentID: "l", AgentName: "lead"}, MarkerVo{AgentID: "c", AgentName: "coder"}
+		tests := []struct {
+			name    string
+			setBy   MarkerVo
+			asker   MarkerVo
+			allowed bool
+		}{
+			{name: "the Developer their own", setBy: developer, asker: developer, allowed: true},
+			{name: "the Developer an agent's", setBy: lead, asker: developer, allowed: true},
+			{name: "an agent its own", setBy: lead, asker: lead, allowed: true},
+			{name: "an agent another agent's", setBy: lead, asker: coder, allowed: true},
+			{name: "an agent never the Developer's", setBy: developer, asker: lead},
+		}
+		for _, tt := range tests {
+			held := NewViewedMarkDomain("wt-1", path, "abc", markedAt, tt.setBy)
+
+			assert.Equal(t, tt.allowed, held.CanBeReplacedBy(tt.asker), tt.name)
+			err := held.CanBeWithdrawnBy(tt.asker)
+			if tt.allowed {
+				assert.NoError(t, err, tt.name)
+				continue
+			}
+			require.ErrorIs(t, err, ErrMarkedByDeveloper, tt.name)
+			assert.EqualError(t, err, "login.go was marked by the Developer")
+		}
+	})
+
+	t.Run("an agent's mark round trips through its record", func(t *testing.T) {
+		byAgent := NewViewedMarkDomain("wt-1", path, "abc", markedAt, MarkerVo{AgentID: "l", AgentName: "lead"})
+
+		assert.Equal(t, ViewedMark{WorktreeID: "wt-1", Path: "login.go", Fingerprint: "abc", MarkedAt: markedAt, AgentID: "l", AgentName: "lead"}, byAgent.ToEntity())
+		assert.Equal(t, byAgent, byAgent.ToEntity().ToDomain())
+	})
 
 	t.Run("round trips through its record", func(t *testing.T) {
 		entity := mark.ToEntity()
@@ -136,7 +171,7 @@ func TestChangedFileDomain(t *testing.T) {
 	t.Run("viewed state follows the mark and the current fingerprint", func(t *testing.T) {
 		path, err := NewFilePathVo("a")
 		require.NoError(t, err)
-		mark := NewViewedMarkDomain("wt-1", path, "abc", time.Time{})
+		mark := NewViewedMarkDomain("wt-1", path, "abc", time.Time{}, MarkerVo{})
 
 		viewed := NewChangedFileDomain(fileWithCounts("a", 1, 1, 1, 1), false, &mark, "abc").ToDto()
 		edited := NewChangedFileDomain(fileWithCounts("a", 1, 1, 1, 1), false, &mark, "xyz").ToDto()
@@ -151,7 +186,7 @@ func TestChangedFileDomain(t *testing.T) {
 func TestChangeListDomain(t *testing.T) {
 	path, err := NewFilePathVo("login.go")
 	require.NoError(t, err)
-	mark := NewViewedMarkDomain("wt-1", path, "abc", time.Time{})
+	mark := NewViewedMarkDomain("wt-1", path, "abc", time.Time{}, MarkerVo{})
 
 	t.Run("four files, one viewed: totals and lines left", func(t *testing.T) {
 		list := NewChangeListDomain([]ChangedFileDomain{
@@ -175,6 +210,22 @@ func TestChangeListDomain(t *testing.T) {
 		assert.Equal(t, 16, dto.LinesLeft)
 	})
 
+	t.Run("an agent's mark carries its name and is not progress", func(t *testing.T) {
+		byAgent := NewViewedMarkDomain("wt-1", path, "abc", time.Time{}, MarkerVo{AgentID: "l", AgentName: "lead"})
+		dto := NewChangeListDomain([]ChangedFileDomain{
+			NewChangedFileDomain(fileWithCounts("login.go", 7, 3, 7, 3), false, &byAgent, "abc"),
+			NewChangedFileDomain(fileWithCounts("m.go", 1, 0, 1, 0), false, &byAgent, "edited since"),
+			NewChangedFileDomain(fileWithCounts("n.go", 1, 0, 1, 0), false, nil, ""),
+		}).ToDto()
+
+		assert.Equal(t, 0, dto.ViewedCount)
+		assert.Equal(t, 12, dto.LinesLeft)
+		assert.Equal(t, "lead", dto.Files[0].ViewedByAgent)
+		assert.False(t, dto.Files[0].Viewed)
+		assert.Empty(t, dto.Files[1].ViewedByAgent, "the content changed since")
+		assert.False(t, dto.Files[1].ChangedSinceViewed, "the Developer has not viewed it")
+	})
+
 	t.Run("a file edited since viewed still counts as left", func(t *testing.T) {
 		dto := NewChangeListDomain([]ChangedFileDomain{
 			NewChangedFileDomain(fileWithCounts("login.go", 3, 1, 3, 1), false, &mark, "other"),
@@ -195,7 +246,7 @@ func TestViewedMarksDomain_ChangedFile(t *testing.T) {
 	path, err := NewFilePathVo("a.go")
 	require.NoError(t, err)
 	marks := NewViewedMarksDomain(
-		map[string]ViewedMarkDomain{"a.go": NewViewedMarkDomain("wt-1", path, "fp-1", time.Now())},
+		map[string]ViewedMarkDomain{"a.go": NewViewedMarkDomain("wt-1", path, "fp-1", time.Now(), MarkerVo{})},
 		map[string]string{"a.go": "fp-1"},
 	)
 	tests := []struct {
@@ -209,7 +260,7 @@ func TestViewedMarksDomain_ChangedFile(t *testing.T) {
 		{name: "a file without a mark is not viewed", file: ChangedFileDto{Path: "b.go"}, marks: marks},
 		{
 			name: "a file changed since its mark is changed since viewed", file: ChangedFileDto{Path: "a.go"},
-			marks:              NewViewedMarksDomain(map[string]ViewedMarkDomain{"a.go": NewViewedMarkDomain("wt-1", path, "fp-1", time.Now())}, map[string]string{"a.go": "fp-2"}),
+			marks:              NewViewedMarksDomain(map[string]ViewedMarkDomain{"a.go": NewViewedMarkDomain("wt-1", path, "fp-1", time.Now(), MarkerVo{})}, map[string]string{"a.go": "fp-2"}),
 			changedSinceViewed: true,
 		},
 	}

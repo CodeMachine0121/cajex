@@ -13,6 +13,7 @@ import (
 var (
 	ErrFileNotChanged      = domainerror.New(domainerror.NotFound, "file not changed")
 	ErrLineRangeNotValid   = domainerror.New(domainerror.InvalidArgument, "line range is not valid")
+	ErrMarkedByDeveloper   = domainerror.New(domainerror.PermissionDenied, "marked by the Developer")
 	ErrPathOutsideWorktree = domainerror.New(domainerror.InvalidArgument, "path is not inside the worktree")
 )
 
@@ -94,17 +95,29 @@ func (f FilePathVo) String() string {
 	return f.value
 }
 
-// ViewedMarkDomain is the Developer's tick on one file, and the rule that tells when the tick no longer holds.
+// MarkerVo is who sets or withdraws a Viewed Mark: an agent, or the Developer when AgentID is empty.
+type MarkerVo struct {
+	AgentID   string
+	AgentName string
+}
+
+// IsDeveloper tells the Developer from an agent.
+func (m MarkerVo) IsDeveloper() bool {
+	return m.AgentID == ""
+}
+
+// ViewedMarkDomain is the tick of the Developer or of an agent on one file, and the rule that tells when the tick no longer holds.
 type ViewedMarkDomain struct {
 	worktreeID  string
 	path        string
 	fingerprint string
 	markedAt    time.Time
+	marker      MarkerVo
 }
 
 // NewViewedMarkDomain remembers the file's fingerprint at the moment of ticking.
-func NewViewedMarkDomain(worktreeID string, filePath FilePathVo, fingerprint string, markedAt time.Time) ViewedMarkDomain {
-	return ViewedMarkDomain{worktreeID: worktreeID, path: filePath.String(), fingerprint: fingerprint, markedAt: markedAt}
+func NewViewedMarkDomain(worktreeID string, filePath FilePathVo, fingerprint string, markedAt time.Time, marker MarkerVo) ViewedMarkDomain {
+	return ViewedMarkDomain{worktreeID: worktreeID, path: filePath.String(), fingerprint: fingerprint, markedAt: markedAt, marker: marker}
 }
 
 // State compares the remembered fingerprint with the file's current one: viewed while they match, else changed since viewed.
@@ -113,9 +126,23 @@ func (m ViewedMarkDomain) State(currentFingerprint string) (viewed, changedSince
 	return viewed, !viewed
 }
 
+// CanBeReplacedBy tells whether the marker may set its own mark instead: the Developer always, an agent only where the
+// Developer has none.
+func (m ViewedMarkDomain) CanBeReplacedBy(marker MarkerVo) bool {
+	return marker.IsDeveloper() || !m.marker.IsDeveloper()
+}
+
+// CanBeWithdrawnBy refuses an agent that would withdraw the Developer's mark.
+func (m ViewedMarkDomain) CanBeWithdrawnBy(marker MarkerVo) error {
+	if !m.CanBeReplacedBy(marker) {
+		return ErrMarkedByDeveloper.Reworded(m.path + " was " + ErrMarkedByDeveloper.Error())
+	}
+	return nil
+}
+
 // ToEntity turns the mark into its persisted record.
 func (m ViewedMarkDomain) ToEntity() ViewedMark {
-	return ViewedMark{WorktreeID: m.worktreeID, Path: m.path, Fingerprint: m.fingerprint, MarkedAt: m.markedAt}
+	return ViewedMark{WorktreeID: m.worktreeID, Path: m.path, Fingerprint: m.fingerprint, MarkedAt: m.markedAt, AgentID: m.marker.AgentID, AgentName: m.marker.AgentName}
 }
 
 // ViewedMarksDomain is a Worktree's Viewed Marks by path, with the current fingerprint of the marked files.
@@ -144,14 +171,22 @@ type ChangedFileDomain struct {
 	ignoreWhitespace   bool
 	viewed             bool
 	changedSinceViewed bool
+	viewedByAgent      string
 }
 
 // NewChangedFileDomain combines the git facts of a file with its mark (nil when it has none) and the file's current
 // fingerprint.
 func NewChangedFileDomain(file ChangedFileDto, ignoreWhitespace bool, mark *ViewedMarkDomain, currentFingerprint string) ChangedFileDomain {
 	domain := ChangedFileDomain{file: file, ignoreWhitespace: ignoreWhitespace}
-	if mark != nil {
-		domain.viewed, domain.changedSinceViewed = mark.State(currentFingerprint)
+	if mark == nil {
+		return domain
+	}
+	holds, changed := mark.State(currentFingerprint)
+	switch {
+	case mark.marker.IsDeveloper():
+		domain.viewed, domain.changedSinceViewed = holds, changed
+	case holds:
+		domain.viewedByAgent = mark.marker.AgentName
 	}
 	return domain
 }
@@ -195,7 +230,7 @@ func (c ChangedFileDomain) IsLarge() bool {
 	return !c.file.Binary && c.ChangedLines() > largeFileThreshold
 }
 
-// IsViewed tells whether the file's Viewed Mark still holds.
+// IsViewed tells whether the Developer's Viewed Mark on the file still holds; an agent's mark is not their progress.
 func (c ChangedFileDomain) IsViewed() bool {
 	return c.viewed
 }
@@ -215,6 +250,7 @@ func (c ChangedFileDomain) ToDto() ChangedFileViewDto {
 		Large:              c.IsLarge(),
 		Viewed:             c.viewed,
 		ChangedSinceViewed: c.changedSinceViewed,
+		ViewedByAgent:      c.viewedByAgent,
 	}
 }
 

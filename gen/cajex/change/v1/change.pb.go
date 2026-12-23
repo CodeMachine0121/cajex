@@ -198,11 +198,14 @@ type ChangedFile struct {
 	// Same value in both whitespace modes.
 	WhitespaceOnly bool `protobuf:"varint,9,opt,name=whitespace_only,json=whitespaceOnly,proto3" json:"whitespace_only,omitempty"`
 	// Added + removed > 5000.
-	Large              bool `protobuf:"varint,10,opt,name=large,proto3" json:"large,omitempty"`
+	Large bool `protobuf:"varint,10,opt,name=large,proto3" json:"large,omitempty"`
+	// The Developer's own mark.
 	Viewed             bool `protobuf:"varint,11,opt,name=viewed,proto3" json:"viewed,omitempty"`
 	ChangedSinceViewed bool `protobuf:"varint,12,opt,name=changed_since_viewed,json=changedSinceViewed,proto3" json:"changed_since_viewed,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Name of the agent whose mark holds; empty when there is none or the mark is the Developer's.
+	ViewedByAgent string `protobuf:"bytes,13,opt,name=viewed_by_agent,json=viewedByAgent,proto3" json:"viewed_by_agent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ChangedFile) Reset() {
@@ -319,9 +322,16 @@ func (x *ChangedFile) GetChangedSinceViewed() bool {
 	return false
 }
 
+func (x *ChangedFile) GetViewedByAgent() string {
+	if x != nil {
+		return x.ViewedByAgent
+	}
+	return ""
+}
+
 type ListChangesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Identifier or Display Name.
+	// Identifier or Display Name. An agent may leave it empty here and below: the worktree names it.
 	Project          string      `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	WorktreeId       string      `protobuf:"bytes,2,opt,name=worktree_id,json=worktreeId,proto3" json:"worktree_id,omitempty"`
 	Range            ChangeRange `protobuf:"varint,3,opt,name=range,proto3,enum=cajex.change.v1.ChangeRange" json:"range,omitempty"`
@@ -1173,7 +1183,7 @@ var File_cajex_change_v1_change_proto protoreflect.FileDescriptor
 
 const file_cajex_change_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x1ccajex/change/v1/change.proto\x12\x0fcajex.change.v1\"\xae\x03\n" +
+	"\x1ccajex/change/v1/change.proto\x12\x0fcajex.change.v1\"\xd6\x03\n" +
 	"\vChangedFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x19\n" +
 	"\bold_path\x18\x02 \x01(\tR\aoldPath\x12/\n" +
@@ -1188,7 +1198,8 @@ const file_cajex_change_v1_change_proto_rawDesc = "" +
 	"\x05large\x18\n" +
 	" \x01(\bR\x05large\x12\x16\n" +
 	"\x06viewed\x18\v \x01(\bR\x06viewed\x120\n" +
-	"\x14changed_since_viewed\x18\f \x01(\bR\x12changedSinceViewedB\v\n" +
+	"\x14changed_since_viewed\x18\f \x01(\bR\x12changedSinceViewed\x12&\n" +
+	"\x0fviewed_by_agent\x18\r \x01(\tR\rviewedByAgentB\v\n" +
 	"\t_old_sizeB\v\n" +
 	"\t_new_size\"\xb0\x01\n" +
 	"\x12ListChangesRequest\x12\x18\n" +

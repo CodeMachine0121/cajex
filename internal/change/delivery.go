@@ -48,6 +48,7 @@ func (d ChangedFileViewDto) ToProto() *changev1.ChangedFile {
 		Large:              d.Large,
 		Viewed:             d.Viewed,
 		ChangedSinceViewed: d.ChangedSinceViewed,
+		ViewedByAgent:      d.ViewedByAgent,
 	}
 }
 
@@ -111,6 +112,7 @@ func (d FileChangeDto) ToProto() *changev1.GetFileChangeResponse {
 type Deps struct {
 	ProjectReader        IProjectReader
 	WorktreeReader       IWorktreeReader
+	AgentReader          IAgentReader
 	WorktreeProxy        IWorktreeProxy
 	ViewedMarkRepository IViewedMarkRepository
 }
@@ -133,6 +135,7 @@ func (h *Handler) ListChanges(ctx context.Context, request *connect.Request[chan
 	list, err := h.useCase.ListChanges(ctx, ChangeQueryDto{
 		Project:          request.Msg.GetProject(),
 		WorktreeID:       request.Msg.GetWorktreeId(),
+		CallerAgentID:    authorization.CallerFromContext(ctx).AgentID,
 		Range:            wireRanges[request.Msg.GetRange()],
 		IgnoreWhitespace: request.Msg.GetIgnoreWhitespace(),
 	})
@@ -151,6 +154,7 @@ func (h *Handler) GetFileChange(ctx context.Context, request *connect.Request[ch
 		ChangeQueryDto: ChangeQueryDto{
 			Project:          request.Msg.GetProject(),
 			WorktreeID:       request.Msg.GetWorktreeId(),
+			CallerAgentID:    authorization.CallerFromContext(ctx).AgentID,
 			Range:            wireRanges[request.Msg.GetRange()],
 			IgnoreWhitespace: request.Msg.GetIgnoreWhitespace(),
 		},
@@ -172,6 +176,7 @@ func (h *Handler) GetUnchangedLines(ctx context.Context, request *connect.Reques
 		ChangeQueryDto: ChangeQueryDto{
 			Project:          request.Msg.GetProject(),
 			WorktreeID:       request.Msg.GetWorktreeId(),
+			CallerAgentID:    authorization.CallerFromContext(ctx).AgentID,
 			Range:            wireRanges[request.Msg.GetRange()],
 			IgnoreWhitespace: request.Msg.GetIgnoreWhitespace(),
 		},
@@ -196,6 +201,7 @@ func (h *Handler) MarkViewed(ctx context.Context, request *connect.Request[chang
 	}
 	err := h.useCase.MarkViewed(ctx, ViewedMarkQueryDto{
 		Project: request.Msg.GetProject(), WorktreeID: request.Msg.GetWorktreeId(), Path: request.Msg.GetPath(),
+		CallerAgentID: authorization.CallerFromContext(ctx).AgentID,
 	})
 	if err != nil {
 		return nil, err
@@ -210,6 +216,7 @@ func (h *Handler) UnmarkViewed(ctx context.Context, request *connect.Request[cha
 	}
 	err := h.useCase.UnmarkViewed(ctx, ViewedMarkQueryDto{
 		Project: request.Msg.GetProject(), WorktreeID: request.Msg.GetWorktreeId(), Path: request.Msg.GetPath(),
+		CallerAgentID: authorization.CallerFromContext(ctx).AgentID,
 	})
 	if err != nil {
 		return nil, err
@@ -219,7 +226,7 @@ func (h *Handler) UnmarkViewed(ctx context.Context, request *connect.Request[cha
 
 // Register mounts the change service on the mux.
 func Register(mux *http.ServeMux, deps Deps) {
-	useCase := NewChangeUseCase(deps.ProjectReader, deps.WorktreeReader, deps.WorktreeProxy, deps.ViewedMarkRepository, time.Now)
+	useCase := NewChangeUseCase(deps.ProjectReader, deps.WorktreeReader, deps.AgentReader, deps.WorktreeProxy, deps.ViewedMarkRepository, time.Now)
 	path, handler := changev1connect.NewChangeServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)

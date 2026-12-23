@@ -13,6 +13,7 @@ import (
 
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
@@ -229,6 +230,37 @@ func TestHandler_AnAgentLooksOnlyAtWorktreesOfItsAgentSubtree(t *testing.T) {
 			assert.Equal(t, connect.CodeNotFound, connect.CodeOf(reached), "a Sub-agent's worktree reaches the use case")
 		})
 	}
+}
+
+func TestHandler_AnAgentMarksUnderItsName(t *testing.T) {
+	ctx := context.Background()
+	worktrees, agents, proxy, marks := new(MockWorktreeReader), new(MockAgentReader), new(MockWorktreeProxy), new(MockViewedMarkRepository)
+	worktrees.On("Get", mock.Anything, "wt-h").Return(worktree.WorktreeDto{WorktreeID: "wt-h", ProjectID: "p1", CheckoutPath: "/w"}, nil)
+	agents.On("Get", mock.Anything, "r").Return(agent.AgentDto{ID: "r", Name: "lead"}, nil)
+	proxy.On("PathExists", mock.Anything, "/w").Return(true)
+	proxy.On("Fingerprints", mock.Anything, "/w", []string{"a.go"}).Return(map[string]string{"a.go": "now"}, nil)
+	proxy.On("ListChangedFiles", mock.Anything, mock.Anything).Return([]ChangedFileDto{{Path: "a.go", Kind: ChangeKindAdded, AddedLines: 10}}, nil)
+	marks.On("ListByWorktree", mock.Anything, "wt-h").Return([]ViewedMark{}, nil).Once()
+	marks.On("Save", mock.Anything, mock.MatchedBy(func(mark *ViewedMark) bool { return mark.AgentID == "r" && mark.AgentName == "lead" })).Return(nil).Once()
+	marks.On("ListByWorktree", mock.Anything, "wt-h").Return([]ViewedMark{{WorktreeID: "wt-h", Path: "a.go", Fingerprint: "now", AgentID: "r", AgentName: "lead"}}, nil).Once()
+	marks.On("ListByWorktree", mock.Anything, "wt-h").Return([]ViewedMark{{WorktreeID: "wt-h", Path: "a.go", Fingerprint: "now"}}, nil)
+	mux := http.NewServeMux()
+	Register(mux, Deps{ProjectReader: new(MockProjectReader), WorktreeReader: worktrees, AgentReader: agents, WorktreeProxy: proxy, ViewedMarkRepository: marks})
+	server := httptest.NewServer(asRootAgent(mux))
+	defer server.Close()
+	client := changev1connect.NewChangeServiceClient(server.Client(), server.URL)
+
+	_, err := client.MarkViewed(ctx, connect.NewRequest(&changev1.MarkViewedRequest{WorktreeId: "wt-h", Path: "a.go"}))
+	require.NoError(t, err)
+	listed, err := client.ListChanges(ctx, connect.NewRequest(&changev1.ListChangesRequest{WorktreeId: "wt-h"}))
+	require.NoError(t, err)
+	assert.Equal(t, "lead", listed.Msg.GetFiles()[0].GetViewedByAgent())
+	assert.False(t, listed.Msg.GetFiles()[0].GetViewed())
+	_, err = client.UnmarkViewed(ctx, connect.NewRequest(&changev1.UnmarkViewedRequest{WorktreeId: "wt-h", Path: "a.go"}))
+
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	assert.Equal(t, "a.go was marked by the Developer", connectMessage(t, err))
+	marks.AssertExpectations(t)
 }
 
 // connectMessage is the message of the Connect error err is, or wraps.
