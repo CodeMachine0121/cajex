@@ -119,7 +119,9 @@ type IProgramReporter interface {
 	Look(ctx context.Context, fresh bool) (agentprogram.ProgramReportsDto, error)
 	// Reminders tells what may keep an agent started on the program, on the model named (empty for none), from working.
 	Reminders(ctx context.Context, kind agentprogram.AgentProgramKind, model string) []string
-	RecordAllowance(kind agentprogram.AgentProgramKind, allowance agentprogram.AllowanceVo)
+	// RecordAllowance keeps what a running agent of the program told; it refuses a program whose Allowance is not
+	// learned from its agents.
+	RecordAllowance(kind agentprogram.AgentProgramKind, allowance agentprogram.AllowanceVo) error
 }
 
 // IProgramSessionRecorder records an agent's hook-reported Program Session.

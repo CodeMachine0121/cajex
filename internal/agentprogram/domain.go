@@ -20,7 +20,9 @@ var (
 	ErrModelNotAllowed     = domainerror.New(domainerror.InvalidArgument, "model not allowed")
 	ErrNotAModelName       = domainerror.New(domainerror.InvalidArgument, "not a model name")
 	// ErrNotReported: the program has no way to tell what it was asked. It is an answer, not a failure.
-	ErrNotReported               = domainerror.New(domainerror.FailedPrecondition, "the program does not report it")
+	ErrNotReported = domainerror.New(domainerror.FailedPrecondition, "the program does not report it")
+	// ErrAllowanceNotFromAgents: the program's Allowance is not learned from its running agents.
+	ErrAllowanceNotFromAgents    = domainerror.New(domainerror.FailedPrecondition, "the program's allowance is not learned from its agents")
 	ErrPermissionLevelUnknown    = domainerror.New(domainerror.InvalidArgument, "permission level must be one of ask_every_time, approve_edits, auto, approve_everything")
 	ErrPermissionLevelTooHigh    = domainerror.New(domainerror.PermissionDenied, "permission level is too high")
 	ErrPermissionLevelNotOffered = domainerror.New(domainerror.InvalidArgument, "permission level is not offered")
@@ -70,13 +72,15 @@ type AgentProgramCapabilitiesVo struct {
 	AsksFolderTrust bool
 	// Resumable is true for a program that reports its session so Cajex can resume it later.
 	Resumable bool
+	// AllowanceFromAgents is true for a program whose Allowance only its running agents can tell.
+	AllowanceFromAgents bool
 }
 
 // capabilities is the capability table: the one place program facts live.
 var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramClaudeCode: {
 		DisplayName: "Claude Code", UsualNames: []string{"claude"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true, Resumable: true,
+		TurnReminder: true, AsksFolderTrust: true, Resumable: true, AllowanceFromAgents: true,
 	},
 	AgentProgramCodex: {
 		DisplayName: "Codex", UsualNames: []string{"codex"}, OfferedLevels: permissionLevelOrder,

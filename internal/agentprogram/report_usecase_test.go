@@ -98,7 +98,7 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 		fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{}, time.Minute, "claude")
 
 		before := fixture.look(t, false)[AgentProgramClaudeCode]
-		fixture.useCase.RecordAllowance(AgentProgramClaudeCode, weekly(60, reset))
+		require.NoError(t, fixture.useCase.RecordAllowance(AgentProgramClaudeCode, weekly(60, reset)))
 		fixture.clock.advance(40 * time.Minute)
 		after := fixture.look(t, false)[AgentProgramClaudeCode]
 
@@ -225,6 +225,29 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 	})
 }
 
+func TestProgramReportUseCase_RecordAllowance_OtherPrograms(t *testing.T) {
+	reset := reportStart.Add(48 * time.Hour)
+	fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{}, time.Minute, "codex", "opencode", "junie", "agy")
+	for kind, place := range map[AgentProgramKind]string{AgentProgramCodex: "/bin/codex", AgentProgramOpenCode: "/bin/opencode", AgentProgramJunie: "/bin/junie", AgentProgramAntigravity: "/bin/agy"} {
+		fixture.proxies[kind].On("Models", mock.Anything, place).Return(nil, ErrNotReported)
+	}
+	fixture.proxies[AgentProgramCodex].On("Allowance", mock.Anything, "/bin/codex").Return(AllowanceVo{}, ErrNotReported)
+	fixture.proxies[AgentProgramOpenCode].On("Allowance", mock.Anything, "/bin/opencode").Return(AllowanceVo{}, ErrNotReported)
+	fixture.proxies[AgentProgramAntigravity].On("Allowance", mock.Anything, "/bin/agy").Return(weekly(22, reset), nil)
+	before := fixture.look(t, false)
+
+	for _, kind := range []AgentProgramKind{AgentProgramCodex, AgentProgramOpenCode, AgentProgramJunie, AgentProgramAntigravity} {
+		t.Run(string(kind), func(t *testing.T) {
+			err := fixture.useCase.RecordAllowance(kind, weekly(0, reset))
+
+			assert.ErrorIs(t, err, ErrAllowanceNotFromAgents)
+			assert.Equal(t, before[kind].Allowance, fixture.look(t, false)[kind].Allowance)
+			assert.Empty(t, fixture.useCase.Reminders(context.Background(), kind, ""))
+		})
+	}
+	assert.Equal(t, weekly(22, reset).Limits, before[AgentProgramAntigravity].Allowance.Limits)
+}
+
 func TestProgramReportUseCase_Reminders(t *testing.T) {
 	six := time.Date(2026, 12, 23, 20, 0, 0, 0, time.FixedZone("two hours ahead", 2*60*60))
 	seven := six.Add(time.Hour)
@@ -291,7 +314,13 @@ func TestProgramReportUseCase_Reminders(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{}, time.Minute, "agy")
-				fixture.useCase.RecordAllowance(AgentProgramAntigravity, AllowanceVo{Limits: tt.limits})
+				antigravity := fixture.proxies[AgentProgramAntigravity]
+				antigravity.On("Models", mock.Anything, "/bin/agy").Return(nil, ErrNotReported)
+				antigravity.On("Allowance", mock.Anything, "/bin/agy").Return(AllowanceVo{Limits: tt.limits}, nil)
+				if tt.limits != nil {
+					fixture.look(t, false)
+				}
+				antigravity.Calls = nil
 				if !tt.now.IsZero() {
 					fixture.clock.advance(tt.now.Sub(reportStart))
 				}

@@ -220,8 +220,8 @@ func (m *MockProgramReporter) Reminders(ctx context.Context, kind agentprogram.A
 	return reminders
 }
 
-func (m *MockProgramReporter) RecordAllowance(kind agentprogram.AgentProgramKind, allowance agentprogram.AllowanceVo) {
-	m.Called(kind, allowance)
+func (m *MockProgramReporter) RecordAllowance(kind agentprogram.AgentProgramKind, allowance agentprogram.AllowanceVo) error {
+	return m.Called(kind, allowance).Error(0)
 }
 
 // MockProgramSessionRecorder is a testify mock of IProgramSessionRecorder.

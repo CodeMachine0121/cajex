@@ -136,7 +136,7 @@ func TestHandler_ReportAllowance(t *testing.T) {
 	fixture.agents.On("VerifyHookOrigin", "h1", mock.MatchedBy(func(origin agent.HookOriginVo) bool { return origin.Protocol == "claude-code" })).Return(nil)
 	fixture.reports.On("RecordAllowance", mock.Anything, agentprogram.AllowanceVo{Limits: []agentprogram.AllowanceLimitVo{
 		{Name: "Five hour limit", PercentLeft: 60, ResetsAt: time.UnixMilli(1_760_000_000_000)}, {Name: "Weekly limit", PercentLeft: 90},
-	}}).Return()
+	}}).Return(nil)
 
 	_, err := fixture.client.ReportAllowance(ctx, authorized(fixture, &orchestratorv1.ReportAllowanceRequest{HookProtocol: "claude-code", Limits: []*orchestratorv1.AllowanceLimit{
 		{Name: "Five hour limit", PercentLeft: 60, ResetsAtUnixMilli: 1_760_000_000_000}, {Name: "Weekly limit", PercentLeft: 90},

@@ -128,7 +128,13 @@ func (u *ProgramReportUseCase) Reminders(ctx context.Context, kind AgentProgramK
 	return u.report(kind).Reminders(model, u.now())
 }
 
-// RecordAllowance keeps an Allowance learned from a running agent of the program.
-func (u *ProgramReportUseCase) RecordAllowance(kind AgentProgramKind, allowance AllowanceVo) {
+// RecordAllowance keeps an Allowance a running agent of the program told. It counts for every Project, so it is taken
+// only for a program whose Allowance is learned that way; for any other nothing changes and ErrAllowanceNotFromAgents
+// is returned.
+func (u *ProgramReportUseCase) RecordAllowance(kind AgentProgramKind, allowance AllowanceVo) error {
+	if !kind.Capabilities().AllowanceFromAgents {
+		return ErrAllowanceNotFromAgents
+	}
 	u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain { return held.WithAllowance(allowance, nil, u.now()) })
+	return nil
 }
