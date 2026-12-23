@@ -9,6 +9,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
@@ -20,7 +21,7 @@ const WheelScrollLines = 3
 // expects them.
 type TerminalScreenDomain struct {
 	emulator       *cvt.Emulator
-	controlStrings ControlStringDomain
+	controlStrings terminaltext.ControlStringDomain
 	modes          TerminalModesDomain
 	// scrolledBack is how many lines of scrollback the screen shows above the live screen; 0 follows the live output.
 	scrolledBack int

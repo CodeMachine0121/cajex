@@ -1,4 +1,4 @@
-package screen
+package terminaltext
 
 import "github.com/charmbracelet/x/ansi"
 
