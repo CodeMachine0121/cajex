@@ -175,6 +175,28 @@ func newProxyWithMocks() (*DaemonProxy, *mockProjectClient, *mockAgentClient, *m
 	return &DaemonProxy{projects: projects, agents: agents, worktrees: worktrees, messages: messages, clock: time.Now}, projects, agents, worktrees
 }
 
+func TestDaemonProxy_ListMessages(t *testing.T) {
+	messages := new(mockMessageClient)
+	proxy := &DaemonProxy{messages: messages}
+	messages.On("ListMessages", mock.Anything, "p1").Return(connect.NewResponse(&orchestratorv1.ListMessagesResponse{Messages: []*orchestratorv1.ProjectMessage{
+		{SenderAgentId: "a", SenderName: "A", RecipientAgentId: "b", RecipientName: "B", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, Body: "hi", SentAtUnixMilli: 1},
+		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT},
+		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE},
+	}}), nil).Once()
+
+	listed, err := proxy.ListMessages(context.Background(), "p1")
+
+	require.NoError(t, err)
+	assert.Equal(t, []window.MessageDto{
+		{SenderAgentID: "a", SenderName: "A", RecipientAgentID: "b", RecipientName: "B", Body: "hi", SentAtUnixMilli: 1},
+		{SenderAgentID: "b", IsReport: true}, {SenderAgentID: "b", IsQuietNotice: true},
+	}, listed)
+
+	messages.On("ListMessages", mock.Anything, "p1").Return(nil, connect.NewError(connect.CodeUnavailable, errors.New("down")))
+	_, err = proxy.ListMessages(context.Background(), "p1")
+	assert.Error(t, err)
+}
+
 func TestDaemonProxy_Snapshot(t *testing.T) {
 	exitCode := int32(3)
 	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}})

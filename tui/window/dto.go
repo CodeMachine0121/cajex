@@ -231,13 +231,14 @@ type RateLimitWarningDto struct {
 	RefusedCount int
 }
 
-// MessageDto is one message or result report between two agents of a project.
+// MessageDto is one message, result report or quiet notice between two agents of a project.
 type MessageDto struct {
 	SenderAgentID    string
 	SenderName       string
 	RecipientAgentID string
 	RecipientName    string
 	IsReport         bool
+	IsQuietNotice    bool
 	Body             string
 	SentAtUnixMilli  int64
 }

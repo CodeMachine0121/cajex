@@ -64,6 +64,17 @@ func TestFileListDomain_Rows(t *testing.T) {
 		assert.True(t, rows[2].NoteAmber)
 		assert.True(t, rows[3].NoteAmber)
 	})
+	t.Run("A file an agent viewed says by whom, muted, and is not the Developer's", func(t *testing.T) {
+		list := NewFileListDomain()
+		seen := file("a.go")
+		seen.ViewedByAgent = "le\x1b[2Jad"
+
+		list.Apply(ChangeListDto{Files: []ChangedFileDto{seen}, FileCount: 1})
+
+		assert.Equal(t, []string{"a.go", "· viewed by lead"}, rowLabels(list.Rows()))
+		assert.False(t, list.Rows()[1].NoteAmber)
+		assert.Contains(t, list.Title(), "0/1 viewed")
+	})
 	t.Run("A large file confirmed by the Developer loses its note", func(t *testing.T) {
 		list := NewFileListDomain()
 		large := file("go.sum")

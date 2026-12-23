@@ -45,6 +45,9 @@ func (p *ReviewPage) renderFileBar(width int) string {
 	if file.Viewed {
 		viewed = paint("✓", canvas.ColourEmerald, canvas.ColourBar) + paint(" viewed (v)", canvas.ColourTextSecondary, canvas.ColourBar)
 	}
+	if file.ViewedByAgent != "" {
+		viewed = paint(noteViewedBy+sanitizer.SanitizeLine(file.ViewedByAgent)+" · ", canvas.ColourTextMuted, canvas.ColourBar) + viewed
+	}
 	right := paint(language+" · ", canvas.ColourTextSecondary, canvas.ColourBar) + viewed + canvas.OnBar(canvas.StyleText, " ")
 	gap := max(width-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 	return padOn(left+canvas.OnBar(canvas.StyleText, strings.Repeat(" ", gap))+right, width, canvas.ColourBar)

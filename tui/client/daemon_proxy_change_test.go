@@ -62,7 +62,7 @@ func TestDaemonProxy_ListChanges(t *testing.T) {
 			return request.GetProject() == "p1" && request.GetWorktreeId() == "wt" && request.GetRange() == changev1.ChangeRange_CHANGE_RANGE_COMMITTED && request.GetIgnoreWhitespace()
 		})).Return(connect.NewResponse(&changev1.ListChangesResponse{
 			Files: []*changev1.ChangedFile{
-				{Path: "a.go", Kind: changev1.ChangeKind_CHANGE_KIND_RENAMED, OldPath: "b.go", AddedLines: 3, RemovedLines: 1, WhitespaceOnly: true, Large: true, Viewed: true, ChangedSinceViewed: true},
+				{Path: "a.go", Kind: changev1.ChangeKind_CHANGE_KIND_RENAMED, OldPath: "b.go", AddedLines: 3, RemovedLines: 1, WhitespaceOnly: true, Large: true, Viewed: true, ChangedSinceViewed: true, ViewedByAgent: "lead"},
 				{Path: "logo.png", Kind: changev1.ChangeKind_CHANGE_KIND_MODIFIED, Binary: true, OldSize: &oldSize, NewSize: &newSize},
 			},
 			FileCount: 2, AddedLines: 3, RemovedLines: 1, ViewedCount: 1, LinesLeft: 4,
@@ -73,7 +73,7 @@ func TestDaemonProxy_ListChanges(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, review.ChangeListDto{
 			Files: []review.ChangedFileDto{
-				{Path: "a.go", OldPath: "b.go", Kind: review.ChangeKindRenamed, AddedLines: 3, RemovedLines: 1, WhitespaceOnly: true, Large: true, Viewed: true, ChangedSinceViewed: true},
+				{Path: "a.go", OldPath: "b.go", Kind: review.ChangeKindRenamed, AddedLines: 3, RemovedLines: 1, WhitespaceOnly: true, Large: true, Viewed: true, ChangedSinceViewed: true, ViewedByAgent: "lead"},
 				{Path: "logo.png", Kind: review.ChangeKindModified, Binary: true, OldSize: &oldSize, NewSize: &newSize},
 			},
 			FileCount: 2, AddedLines: 3, RemovedLines: 1, ViewedCount: 1, LinesLeft: 4,

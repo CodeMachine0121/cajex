@@ -593,14 +593,16 @@ func TestModel_Messages(t *testing.T) {
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]window.MessageDto{
 			{SenderName: "a", RecipientName: "b", Body: "use JWT", SentAtUnixMilli: 1000},
 			{SenderName: "b", RecipientName: "a", Body: "done \x1b[2Jwith it", IsReport: true, SentAtUnixMilli: 2000},
+			{SenderName: "b", RecipientName: "a", Body: "b (b) has stood still", IsQuietNotice: true, SentAtUnixMilli: 3000},
 		}, nil)
 
 		h.press("v")
 
-		assert.Contains(t, h.screen(), "Messages · alpha · 2")
+		assert.Contains(t, h.screen(), "Messages · alpha · 3")
 		assert.Contains(t, h.screen(), "a → b")
 		assert.Contains(t, h.screen(), "use JWT")
 		assert.Contains(t, h.screen(), "report")
+		assert.Regexp(t, `b → a\s+quiet`, h.screen())
 		assert.NotContains(t, h.raw(), "\x1b[2J", "text an agent put in a message never repaints the window")
 		assert.Equal(t, " ↑↓ select · enter go to agent · esc close", h.bottomLine())
 		h.press("esc")

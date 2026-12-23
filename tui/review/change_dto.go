@@ -72,6 +72,8 @@ type ChangedFileDto struct {
 	Large              bool
 	Viewed             bool
 	ChangedSinceViewed bool
+	// ViewedByAgent is the agent that marked the file viewed; the Developer has not.
+	ViewedByAgent string
 }
 
 // ChangeListDto is a Worktree's list of Changes with its totals.

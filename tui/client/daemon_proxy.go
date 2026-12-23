@@ -307,8 +307,9 @@ func (p *DaemonProxy) ListMessages(ctx context.Context, projectID string) ([]win
 		messages = append(messages, window.MessageDto{
 			SenderAgentID: listed.GetSenderAgentId(), SenderName: listed.GetSenderName(),
 			RecipientAgentID: listed.GetRecipientAgentId(), RecipientName: listed.GetRecipientName(),
-			IsReport: listed.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
-			Body:     listed.GetBody(), SentAtUnixMilli: listed.GetSentAtUnixMilli(),
+			IsReport:      listed.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
+			IsQuietNotice: listed.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE,
+			Body:          listed.GetBody(), SentAtUnixMilli: listed.GetSentAtUnixMilli(),
 		})
 	}
 	return messages, nil

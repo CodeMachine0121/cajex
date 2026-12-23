@@ -856,6 +856,25 @@ func TestReviewPage_StaysCurrentWhileTheAgentWrites(t *testing.T) {
 
 		assert.Contains(t, rig.screen(), "changed since viewed")
 	})
+	t.Run("A file an agent viewed says so in the list and above its lines, and v makes the mark the Developer's", func(t *testing.T) {
+		rig := newReviewRig(t, authWorktree)
+		rig.open()
+		list := rig.lists["wt-auth"]
+		list.Files = append([]ChangedFileDto{}, list.Files...)
+		for index := range list.Files {
+			list.Files[index].Viewed, list.Files[index].ViewedByAgent = false, "lead"
+		}
+		rig.lists["wt-auth"] = list
+		rig.answer()
+		rig.changes.On("MarkViewed", anyContext, mock.Anything).Return(nil)
+
+		rig.refresh()
+
+		assert.Contains(t, rig.screen(), "      viewed by lead")
+		assert.Contains(t, rig.screen(), "viewed by lead · □ viewed (v)")
+		rig.press("v")
+		rig.changes.AssertCalled(t, "MarkViewed", anyContext, ViewedQueryDto{ProjectID: "p1", WorktreeID: "wt-auth", Path: rig.page.openPath})
+	})
 	t.Run("An answer that is no longer the latest is dropped", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()

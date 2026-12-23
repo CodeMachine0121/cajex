@@ -366,6 +366,9 @@ func (m *Model) renderMessages(width, height int) []string {
 		if message.IsReport {
 			header += " " + canvas.StyleMuted.Render("report")
 		}
+		if message.IsQuietNotice {
+			header += " " + canvas.StyleMuted.Render("quiet")
+		}
 		lines = append(lines, header)
 		for _, line := range message.BodyLines(boxWidth - 4) {
 			lines = append(lines, "  "+line)

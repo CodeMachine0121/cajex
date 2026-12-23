@@ -158,6 +158,7 @@ func toChangedFileDto(file *changev1.ChangedFile) review.ChangedFileDto {
 		Path: file.GetPath(), OldPath: file.GetOldPath(), Kind: changeKinds[file.GetKind()], Binary: file.GetBinary(),
 		AddedLines: int(file.GetAddedLines()), RemovedLines: int(file.GetRemovedLines()), WhitespaceOnly: file.GetWhitespaceOnly(),
 		Large: file.GetLarge(), Viewed: file.GetViewed(), ChangedSinceViewed: file.GetChangedSinceViewed(),
+		ViewedByAgent: file.GetViewedByAgent(),
 	}
 	if file.OldSize != nil {
 		size := file.GetOldSize()

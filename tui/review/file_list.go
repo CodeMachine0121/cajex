@@ -21,6 +21,7 @@ const (
 const (
 	noteWhitespaceOnly     = "whitespace only"
 	noteChangedSinceViewed = "changed since viewed"
+	noteViewedBy           = "viewed by "
 	noteLargeFile          = "large · confirm to open"
 )
 
@@ -179,6 +180,9 @@ func (f *FileListDomain) Rows() []FileListRowVo {
 		}
 		if file.ChangedSinceViewed {
 			rows = append(rows, FileListRowVo{Kind: FileListNote, Note: noteChangedSinceViewed, NoteAmber: true})
+		}
+		if file.ViewedByAgent != "" {
+			rows = append(rows, FileListRowVo{Kind: FileListNote, Note: noteViewedBy + sanitizer.SanitizeLine(file.ViewedByAgent)})
 		}
 		if file.Large && !f.confirmed[file.Path] {
 			rows = append(rows, FileListRowVo{Kind: FileListNote, Note: noteLargeFile, NoteAmber: true})
