@@ -315,9 +315,11 @@ func TestAgentTeam_US07_ReviewMergeAndRemoveItsTeamsWorktrees(t *testing.T) {
 	t.Run("Removing a clean worktree", func(t *testing.T) {
 		r, tools, coder, _ := work(t)
 		r.endByItself(t, coder)
+		approved := approveNextRemoval(t, r.daemon)
 
 		assert.True(t, ask[removeAnswer](t, tools, "cajex_remove_worktree", of(coder, nil)).Removed)
 
+		require.NoError(t, <-approved)
 		assert.NoDirExists(t, coder.Directory)
 	})
 
@@ -330,7 +332,9 @@ func TestAgentTeam_US07_ReviewMergeAndRemoveItsTeamsWorktrees(t *testing.T) {
 		requireToolRefused(t, tools, "cajex_remove_worktree", of(coder, nil), "worktree has uncommitted changes: a.go, b.go")
 		assert.FileExists(t, filepath.Join(coder.Directory, "a.go"))
 
+		approved := approveNextRemoval(t, r.daemon)
 		assert.True(t, ask[removeAnswer](t, tools, "cajex_remove_worktree", of(coder, map[string]any{"discard_uncommitted": true})).Removed)
+		require.NoError(t, <-approved)
 		assert.NoDirExists(t, coder.Directory)
 	})
 
@@ -343,6 +347,7 @@ func TestAgentTeam_US07_ReviewMergeAndRemoveItsTeamsWorktrees(t *testing.T) {
 		assert.DirExists(t, coder.Directory)
 	})
 
+	// Removing is not among them: an agent may ask for any worktree of its Project (worktree_removal_approval_test.go).
 	for _, action := range []struct {
 		name, tool string
 		more       map[string]any
@@ -351,7 +356,6 @@ func TestAgentTeam_US07_ReviewMergeAndRemoveItsTeamsWorktrees(t *testing.T) {
 		{"reads a file of", "cajex_diff_worktree", map[string]any{"path": "a.go"}},
 		{"marks a file viewed in", "cajex_mark_viewed", map[string]any{"path": "a.go"}},
 		{"merges", "cajex_merge_worktree", nil},
-		{"removes", "cajex_remove_worktree", nil},
 	} {
 		t.Run("Refused when lead "+action.name+" a worktree outside its Agent Subtree", func(t *testing.T) {
 			t.Parallel()

@@ -132,6 +132,16 @@ func (m *mockWorktreeClient) MergeWorktree(ctx context.Context, request *connect
 	return response, args.Error(1)
 }
 
+func (m *mockWorktreeClient) ListRemovalRequests(ctx context.Context, _ *connect.Request[worktreev1.ListRemovalRequestsRequest]) (*connect.Response[worktreev1.ListRemovalRequestsResponse], error) {
+	args := m.Called(ctx)
+	response, _ := args.Get(0).(*connect.Response[worktreev1.ListRemovalRequestsResponse])
+	return response, args.Error(1)
+}
+
+func (m *mockWorktreeClient) AnswerRemovalRequest(ctx context.Context, request *connect.Request[worktreev1.AnswerRemovalRequestRequest]) (*connect.Response[worktreev1.AnswerRemovalRequestResponse], error) {
+	return nil, m.Called(ctx, request.Msg.GetRequestId(), request.Msg.GetApproved()).Error(0)
+}
+
 type mockMessageClient struct {
 	mock.Mock
 	orchestratorv1connect.MessageServiceClient
@@ -172,7 +182,51 @@ func (m *mockAgentClient) ResizeAgent(ctx context.Context, request *connect.Requ
 func newProxyWithMocks() (*DaemonProxy, *mockProjectClient, *mockAgentClient, *mockWorktreeClient) {
 	projects, agents, worktrees, messages := new(mockProjectClient), new(mockAgentClient), new(mockWorktreeClient), new(mockMessageClient)
 	messages.On("ListRateLimitWarnings", mock.Anything).Return(connect.NewResponse(&orchestratorv1.ListRateLimitWarningsResponse{}), nil).Maybe()
+	worktrees.On("ListRemovalRequests", mock.Anything).Return(connect.NewResponse(&worktreev1.ListRemovalRequestsResponse{}), nil).Maybe()
 	return &DaemonProxy{projects: projects, agents: agents, worktrees: worktrees, messages: messages, clock: time.Now}, projects, agents, worktrees
+}
+
+func TestDaemonProxy_RemovalRequests(t *testing.T) {
+	snapshotWith := func(response *connect.Response[worktreev1.ListRemovalRequestsResponse], err error) (window.WindowSnapshotDto, error) {
+		proxy, projects, agents, worktrees := newProxyWithMocks()
+		projects.On("ListProjects", mock.Anything).Return(connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha"}}}), nil)
+		agents.On("ListAgents", mock.Anything).Return(connect.NewResponse(&agentv1.ListAgentsResponse{}), nil)
+		worktrees.ExpectedCalls = nil
+		worktrees.On("ListRemovalRequests", mock.Anything).Return(response, err)
+		return proxy.Snapshot(context.Background(), "")
+	}
+
+	t.Run("They are mapped with the name of their Project", func(t *testing.T) {
+		snapshot, err := snapshotWith(connect.NewResponse(&worktreev1.ListRemovalRequestsResponse{Requests: []*worktreev1.RemovalRequest{{
+			RequestId: "r1", AgentName: "lead", LostFiles: []string{"a.go"}, LosesUnmergedCommits: true,
+			Worktree: &worktreev1.Worktree{ProjectId: "p1", Branch: "cajex/coder", CheckoutPath: "/trees/coder"},
+		}}}), nil)
+
+		require.NoError(t, err)
+		assert.Equal(t, []window.RemovalRequestDto{{
+			RequestID: "r1", AgentName: "lead", ProjectName: "alpha", Branch: "cajex/coder", CheckoutPath: "/trees/coder",
+			LostFiles: []string{"a.go"}, LosesUnmergedCommits: true,
+		}}, snapshot.RemovalRequests)
+	})
+	t.Run("An older Daemon that does not know them still gives a snapshot", func(t *testing.T) {
+		snapshot, err := snapshotWith(nil, connect.NewError(connect.CodeUnimplemented, errors.New("404")))
+
+		require.NoError(t, err)
+		assert.Len(t, snapshot.Projects, 1)
+		assert.Empty(t, snapshot.RemovalRequests)
+	})
+	t.Run("A failing list fails the snapshot", func(t *testing.T) {
+		_, err := snapshotWith(nil, connect.NewError(connect.CodeInternal, errors.New("internal error")))
+
+		assert.Error(t, err)
+	})
+	t.Run("The answer reaches the Daemon", func(t *testing.T) {
+		proxy, _, _, worktrees := newProxyWithMocks()
+		worktrees.On("AnswerRemovalRequest", mock.Anything, "r1", true).Return(nil).Once()
+
+		require.NoError(t, proxy.AnswerRemoval(context.Background(), "r1", true))
+		worktrees.AssertExpectations(t)
+	})
 }
 
 func TestDaemonProxy_ListMessages(t *testing.T) {

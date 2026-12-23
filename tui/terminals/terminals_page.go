@@ -110,6 +110,9 @@ func (p *TerminalsPage) Show(page.TargetVo) tea.Cmd {
 // CapturesInput is true while the rename prompt is open: every key goes to it.
 func (p *TerminalsPage) CapturesInput() bool { return p.prompt != nil }
 
+// PopUpOpen is true while the page asks where a new terminal opens.
+func (p *TerminalsPage) PopUpOpen() bool { return p.chooser != nil }
+
 // Hide ends typing and closes the chooser and the prompt; the shells keep running in the Daemon.
 func (p *TerminalsPage) Hide() tea.Cmd {
 	p.visible = false

@@ -3,14 +3,16 @@
 What has shipped, what was decided along the way, and what is scheduled next. Plan of record: [mvp-plan.md](mvp-plan.md);
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
-**Status (2026-12-14):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
-**v1.3.0 released (2026-12-14).**
+**Status (2026-12-23):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
+**v1.5.0 released (2026-12-23).**
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on Linux; macOS is checked locally before shipping.
 
 ## Releases
 
 | Version | Date | Commit | Notes |
 |---|---|---|---|
+| [v1.5.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.5.0) | 2026-12-23 | after #47 | Minor release: agent team tools (fifteen MCP tools, reported models and allowance, quiet notices; any model may be named while no Allowed Models are set) and the Developer's approval of every worktree removal an agent asks for |
+| [v1.4.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.4.0) | 2026-12-22 | `03d23d0` (after #45) | Minor release: the Terminals page splits, renames and is driven like the Agents page |
 | [v1.3.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.3.0) | 2026-12-14 | `63ba67f` (after #44) | Minor release: flat Boards (no Main Board; a Project may have no Board; `cajex agent start` requires `--board`; agents left on Main are no longer shown or resumed), default Concurrency Cap 24 (was 6), and the Command Palette keeps its highlight across window refreshes |
 | [v1.2.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.2.0) | 2026-12-14 | `825ea6d` (after #42) | Minor release: Boards (named groups of agents, one Agents Page tab per Board, `board` on `cajex_spawn_agent`, `cajex board list|open|close`), resuming a project's agents after a restart, hook-reported program sessions, Junie session resume, and deleting projects from the TUI. `go install github.com/CodeMachine0121/cajex/cmd/cajex@v1.2.0` checked from a clean GOPATH; `cajex version` prints `cajex v1.2.0` |
 | [v1.1.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.1.0) | 2026-12-12 | `fcff833` (after #38) | Minor release: embedded Tailscale (`tsnet`) remote listener with strict default-deny allow-list, 6-digit one-time pairing codes, hashed rotating device tokens, dynamic TUI Remote Settings pop-up (`R` / Command Palette) with live toggle, paired-device revocation, mouse drag-selection (`c` to copy URL), and scannable pairing QR code |
@@ -79,6 +81,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Boards: a Board is a named group of a Project's agents (flat since the follow-up below: no Main Board); `board` on `cajex_spawn_agent` opens or joins one and teammates inherit their spawner's Board; the Agents Page shows one tab per Board (live count, warning, ✓; `[` / `]`, click, `ctrl+k`); closing a Board confirms and stops its agents, by the Developer or by an agent whose Agent Subtree holds every agent on it; `cajex board list|open|close`, `cajex agent start --board`; PLAYBOOK steps 2 and 8 use Boards (`.sdd/2026-12-14-boards/`) | [#42](https://github.com/CodeMachine0121/cajex/pull/42) |
 | Flat Boards, palette highlight, larger Concurrency Cap: no Main Board — a Project starts with no Board, any Board can be closed, a Root Agent must name one (`s` uses the Board shown, `cajex agent start --board` is required), agents of the former Main are shown on no tab and never resumed, an empty Project shows "No boards"; the Command Palette keeps its highlighted action across refreshes; the default Concurrency Cap is 24 (`.sdd/2026-12-14-boards/` Amendments) | branch `fix/palette-selection-and-concurrency-default` |
 | Agent team tools: ten more agent tools (fifteen in all) to choose a program by its reported models and allowance, look at, stop and type to teammates, review, merge and remove worktrees, and list and close Boards; a quiet notice when a Sub-agent stands still or ends without a report (`--quiet-time`, default `2m`); any model may be named unless `--program-models` limits it; files an agent viewed show its name on the Review page; `cajex orchestrator programs\|look\|type`, `cajex agent stop --with-team` (`.sdd/2026-12-23-agent-team-tools/`) | branch `feat/agent-team-tools` |
+| Worktree removal approval: an agent may ask to remove any idle worktree of its Project, also when that loses work; the window asks the Developer (`y` / `n` / `esc` later), who sees what is lost; unanswered after 5 minutes nothing is removed | [#47](https://github.com/CodeMachine0121/cajex/pull/47) |
 
 ## Try it
 

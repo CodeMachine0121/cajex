@@ -275,8 +275,8 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	// One git proxy serves worktrees and change looks, so they share its snapshots and memos.
 	worktreeProxy := git.NewWorktreeProxy(settings.Home.SnapshotsDirectory())
-	worktreeUseCase := worktree.Register(mux, worktree.Deps{
-		WorktreeRepository: worktreeRepository, WorktreeProxy: worktreeProxy, AgentPresenceReader: agentUseCase,
+	worktreeUseCase, removalRequestUseCase := worktree.Register(mux, worktree.Deps{
+		WorktreeRepository: worktreeRepository, WorktreeProxy: worktreeProxy, AgentPresenceReader: agentUseCase, AgentReader: agentUseCase,
 		ProjectLister: projectUseCase, ProjectReader: projectUseCase, WorktreeHome: settings.WorktreeHome,
 	})
 
@@ -358,7 +358,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	return servedFeatures{
 		Handler: guard.Wrap(mux), RemoteHandler: remoteGuard.Wrap(mux), RemoteUseCase: remoteUseCase,
-		ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop, programReportUseCase.Stop},
+		ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop, programReportUseCase.Stop, removalRequestUseCase.Stop},
 		AdoptLegacyWorktrees: func(ctx context.Context) {
 			projectUseCase.ReportNestedProjects(ctx)
 			worktreeUseCase.AdoptLegacy(ctx)

@@ -2,7 +2,6 @@ package worktree
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/authorization"
@@ -122,7 +121,7 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 	result := MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: domain.BaseBranch(), MergedCommitID: commitID}
 	if dto.Remove {
 		if err := u.removeLocked(ctx, domain); err != nil {
-			return result, errors.Join(ErrMergedButNotRemoved.WithDetail(commitID[:min(len(commitID), mergedCommitDisplayLength)]), err)
+			return result, result.NotRemoved(err)
 		}
 		result.Removed = true
 	}

@@ -34,6 +34,8 @@ type IWindowProxy interface {
 	ClearRateLimitWarning(ctx context.Context, projectID string) error
 	// MergeWorktree merges a worktree into its base branch as one change; a conflict is an outcome, not an error.
 	MergeWorktree(ctx context.Context, worktreeID string) (window.MergeOutcomeDto, error)
+	// AnswerRemoval approves or refuses a worktree removal an agent asked for.
+	AnswerRemoval(ctx context.Context, requestID string, approved bool) error
 	// OpenBoard opens a new Board in the project and returns it.
 	OpenBoard(ctx context.Context, projectID, name string) (window.BoardDto, error)
 	// CloseBoard closes the exact open Board identified by boardID in the project and stops every live or queued agent on it.
@@ -89,6 +91,11 @@ type IClosable interface {
 // and ctrl+c goes to the page.
 type IInputCapture interface {
 	CapturesInput() bool
+}
+
+// IPopUpOwner is implemented by a page that shows pop-ups of its own; while one is open the frame opens none over it.
+type IPopUpOwner interface {
+	PopUpOpen() bool
 }
 
 // ITextCursor is implemented by a page that types into a terminal; while it does, the window's cursor sits where that

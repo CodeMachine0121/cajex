@@ -53,25 +53,36 @@ func (d FileChangeDto) ToProto() *worktreev1.FileChange {
 	}
 }
 
+// ToProto is the wire shape of the removal request.
+func (d RemovalRequestDto) ToProto() *worktreev1.RemovalRequest {
+	return &worktreev1.RemovalRequest{
+		RequestId: d.RequestID, Worktree: d.Worktree.ToProto(), AgentId: d.AgentID, AgentName: d.AgentName,
+		LostFiles: d.Loss.Files(), LosesUnmergedCommits: d.Loss.HasUnmergedCommits(), RequestedAtUnixMilli: d.RequestedAt.UnixMilli(),
+	}
+}
+
 // Deps is everything Register needs from the composition root.
 type Deps struct {
 	WorktreeRepository  IWorktreeRepository
 	WorktreeProxy       IWorktreeProxy
 	AgentPresenceReader IAgentPresenceReader
-	ProjectLister       IProjectLister
-	ProjectReader       IProjectReader
+	// AgentReader names the agents that ask for a removal.
+	AgentReader   IAgentReader
+	ProjectLister IProjectLister
+	ProjectReader IProjectReader
 	// WorktreeHome is the folder new worktrees are kept in, links resolved.
 	WorktreeHome string
 }
 
 // Handler serves the Connect-RPC worktree service.
 type Handler struct {
-	useCase *WorktreeUseCase
+	useCase  *WorktreeUseCase
+	removals *RemovalRequestUseCase
 }
 
-// NewHandler creates the handler around its use case.
-func NewHandler(useCase *WorktreeUseCase) *Handler {
-	return &Handler{useCase: useCase}
+// NewHandler creates the handler around its use cases.
+func NewHandler(useCase *WorktreeUseCase, removals *RemovalRequestUseCase) *Handler {
+	return &Handler{useCase: useCase, removals: removals}
 }
 
 // CreateWorktree cuts a new worktree of the Project Repository that holds the folder asked for.
@@ -103,33 +114,71 @@ func (h *Handler) ListWorktrees(ctx context.Context, request *connect.Request[wo
 	return connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: worktrees}), nil
 }
 
-// RemoveWorktree removes one worktree.
+// RemoveWorktree removes one worktree: at once for the Developer; for an agent, one of its Project once the Developer
+// approves.
 func (h *Handler) RemoveWorktree(ctx context.Context, request *connect.Request[worktreev1.RemoveWorktreeRequest]) (*connect.Response[worktreev1.RemoveWorktreeResponse], error) {
-	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
-		return nil, err
+	worktreeID, force := request.Msg.GetWorktreeId(), request.Msg.GetForce()
+	if caller := authorization.CallerFromContext(ctx); caller.Kind != authorization.CallerKindDeveloper {
+		projectID, err := h.useCase.ProjectIDOf(ctx, worktreeID)
+		if err != nil {
+			return nil, err
+		}
+		if err := authorization.RequireWorktreeInProject(ctx, projectID); err != nil {
+			return nil, err
+		}
+		if err := h.removals.Remove(ctx, AskRemovalDto{WorktreeID: worktreeID, Force: force, AgentID: caller.AgentID}); err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(&worktreev1.RemoveWorktreeResponse{}), nil
 	}
-	err := h.useCase.Remove(ctx, RemoveWorktreeDto{
-		WorktreeID: request.Msg.GetWorktreeId(),
-		Force:      request.Msg.GetForce(),
-	})
-	if err != nil {
+	if err := h.useCase.Remove(ctx, RemoveWorktreeDto{WorktreeID: worktreeID, Force: force}); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&worktreev1.RemoveWorktreeResponse{}), nil
 }
 
-// MergeWorktree merges one worktree into its base branch.
+// ListRemovalRequests lists the removals that wait for the Developer.
+func (h *Handler) ListRemovalRequests(ctx context.Context, _ *connect.Request[worktreev1.ListRemovalRequestsRequest]) (*connect.Response[worktreev1.ListRemovalRequestsResponse], error) {
+	if err := authorization.RequireDeveloper(ctx); err != nil {
+		return nil, err
+	}
+	response := &worktreev1.ListRemovalRequestsResponse{}
+	for _, waiting := range h.removals.Waiting() {
+		response.Requests = append(response.Requests, waiting.ToProto())
+	}
+	return connect.NewResponse(response), nil
+}
+
+// AnswerRemovalRequest approves or refuses a waiting removal.
+func (h *Handler) AnswerRemovalRequest(ctx context.Context, request *connect.Request[worktreev1.AnswerRemovalRequestRequest]) (*connect.Response[worktreev1.AnswerRemovalRequestResponse], error) {
+	if err := authorization.RequireDeveloper(ctx); err != nil {
+		return nil, err
+	}
+	if err := h.removals.Answer(AnswerRemovalDto{RequestID: request.Msg.GetRequestId(), Approved: request.Msg.GetApproved()}); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&worktreev1.AnswerRemovalRequestResponse{}), nil
+}
+
+// MergeWorktree merges one worktree into its base branch. An agent's removal afterwards waits for the Developer.
 func (h *Handler) MergeWorktree(ctx context.Context, request *connect.Request[worktreev1.MergeWorktreeRequest]) (*connect.Response[worktreev1.MergeWorktreeResponse], error) {
 	approvedBaseBranch, err := authorization.RequireMergeInReach(ctx, request.Msg.GetWorktreeId())
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.useCase.Merge(ctx, MergeWorktreeDto{
+	dto := MergeWorktreeDto{
 		WorktreeID:         request.Msg.GetWorktreeId(),
 		Message:            request.Msg.GetMessage(),
 		Remove:             request.Msg.GetRemove(),
 		ApprovedBaseBranch: approvedBaseBranch,
-	})
+	}
+	merge := h.useCase.Merge
+	if caller := authorization.CallerFromContext(ctx); caller.Kind != authorization.CallerKindDeveloper {
+		merge = func(ctx context.Context, dto MergeWorktreeDto) (MergeResultDto, error) {
+			return h.removals.Merge(ctx, caller.AgentID, dto)
+		}
+	}
+	result, err := merge(ctx, dto)
 	if err != nil {
 		return nil, err
 	}
@@ -152,13 +201,14 @@ func (h *Handler) DiffWorktree(ctx context.Context, request *connect.Request[wor
 	return connect.NewResponse(&worktreev1.DiffWorktreeResponse{Files: files}), nil
 }
 
-// Register mounts the worktree service on the mux and returns the use case, so the composition root can hand it to the
-// clean-up job.
-func Register(mux *http.ServeMux, deps Deps) *WorktreeUseCase {
+// Register mounts the worktree service on the mux and returns the use cases, so the composition root can hand the first to
+// the clean-up job and stop the second.
+func Register(mux *http.ServeMux, deps Deps) (*WorktreeUseCase, *RemovalRequestUseCase) {
 	useCase := NewWorktreeUseCase(deps.WorktreeRepository, deps.WorktreeProxy, deps.AgentPresenceReader, deps.ProjectLister,
 		deps.ProjectReader, NewWorktreeHomeDomain(deps.WorktreeHome))
-	path, handler := worktreev1connect.NewWorktreeServiceHandler(NewHandler(useCase),
+	removals := NewRemovalRequestUseCase(useCase, deps.AgentReader, RemovalPatience)
+	path, handler := worktreev1connect.NewWorktreeServiceHandler(NewHandler(useCase, removals),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)
-	return useCase
+	return useCase, removals
 }

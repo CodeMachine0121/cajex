@@ -71,8 +71,13 @@ Every agent finds these tools; a program you start yourself, without an Agent To
 | `cajex_type_to_agent` | Type a text, and press Enter | agents below it |
 | `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result` | Messages and the final report | its project |
 | `cajex_diff_worktree`, `cajex_mark_viewed` | Review a worktree's changes and mark files viewed | worktrees of itself and agents below it |
-| `cajex_merge_worktree`, `cajex_remove_worktree` | Merge a worktree into its base branch, remove it | worktrees of itself and agents below it |
+| `cajex_merge_worktree` | Merge a worktree into its base branch, and with `remove` ask to remove it | worktrees of itself and agents below it |
+| `cajex_remove_worktree` | Ask you to remove a worktree, with `discard_uncommitted` also one with uncommitted changes | idle worktrees of its project |
 | `cajex_list_boards`, `cajex_close_board` | Boards | its project; closing only when every agent on it is itself or below it |
+
+Every worktree removal an agent asks for waits for your answer in the TUI, also one made with `cajex worktree remove`. The
+question shows what would be lost. Without an answer within 5 minutes, or when the worktree changed after the question,
+nothing is removed. Your own removals ask nothing.
 
 Freezing, the daemon, projects, devices, remote access and rate-limit warnings stay yours: there is no tool for them.
 

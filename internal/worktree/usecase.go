@@ -345,6 +345,15 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 			return err
 		}
 	}
+	if dto.ApprovedLoss != nil {
+		loss, err := u.removalLossLocked(ctx, domain)
+		if err != nil {
+			return err
+		}
+		if !loss.Equals(*dto.ApprovedLoss) {
+			return ErrRemovalLossChanged
+		}
+	}
 	return u.removeLocked(ctx, domain)
 }
 

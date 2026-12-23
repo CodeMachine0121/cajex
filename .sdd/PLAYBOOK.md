@@ -131,7 +131,9 @@ program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_age
 
 8. **Wind down** — tell every teammate the work is merged (`cajex_send_message`) so its inbox loop ends and it calls
    `cajex_report_result`. Once a teammate has reported, stop it (`cajex_stop_agent`) and remove the
-   worktree its spawn cut (`cajex_remove_worktree`; `cajex_list_agents` names each agent's worktree).
+   worktree its spawn cut (`cajex_remove_worktree`; `cajex_list_agents` names each agent's worktree). The
+   Developer answers each removal in the TUI (at most 5 minutes). Refused or unanswered: do not remove it another way;
+   leave the worktree and name it in your report.
    A worktree an agent still works in is refused (Worktree In Use); your own worktree is removed by whoever spawned you.
    Then do step 9 (`cajex_report_result`) and, **as your very last action**, close your Board
    (`cajex_close_board`): it stops anything still alive on it and then stops you. If you cannot close it

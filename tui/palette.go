@@ -31,6 +31,7 @@ var actionCatalogue = []ActionVo{
 	{ID: page.ActionZoom, Title: "Zoom agent", Group: "AGENT", Key: "z"},
 	{ID: page.ActionReviewChanges, Title: "Review changes", Group: "AGENT", Key: "d"},
 	{ID: page.ActionMergeWorktree, Title: "Merge worktree", Group: "AGENT", Key: "—"},
+	{ID: page.ActionAnswerRemoval, Title: "Answer worktree removal", Group: "AGENT", Key: "—"},
 	{ID: page.ActionFreezeAll, Title: "Freeze all projects", Group: "APP", Key: "F"},
 	{ID: page.ActionThawAll, Title: "Thaw all projects", Group: "APP", Key: "—"},
 	{ID: page.ActionRemoteSettings, Title: "Remote access settings", Group: "APP", Key: "R"},

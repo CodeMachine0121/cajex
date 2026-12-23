@@ -231,6 +231,8 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.overlay = overlayNone
 			m.confirm = nil
 		}
+	case overlayRemoval:
+		return m.answerRemoval(key)
 	case overlayKeys:
 		if key == "esc" {
 			m.overlay = overlayNone

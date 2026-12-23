@@ -56,7 +56,7 @@ type MarkViewedOutput struct {
 type MergeWorktreeInput struct {
 	WorktreeID string `json:"worktree_id" jsonschema:"worktree id of an agent below you"`
 	Message    string `json:"message,omitempty" jsonschema:"commit message; omit for one naming the agent and its branch"`
-	Remove     bool   `json:"remove,omitempty" jsonschema:"remove the worktree once it is merged"`
+	Remove     bool   `json:"remove,omitempty" jsonschema:"once merged, ask the Developer to remove the worktree and wait for the answer"`
 }
 
 // MergeWorktreeOutput is what the merge tool answers.
@@ -70,7 +70,7 @@ type MergeWorktreeOutput struct {
 
 // RemoveWorktreeInput is what the remove tool takes.
 type RemoveWorktreeInput struct {
-	WorktreeID         string `json:"worktree_id" jsonschema:"worktree id of an agent below you"`
+	WorktreeID         string `json:"worktree_id" jsonschema:"id of a worktree of your Project, from cajex_list_agents"`
 	DiscardUncommitted bool   `json:"discard_uncommitted,omitempty" jsonschema:"remove it even when that loses uncommitted changes"`
 }
 
@@ -175,8 +175,10 @@ func addWorktreeTools(server *mcp.Server, services ToolServices, token string) {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "cajex_remove_worktree",
-		Description: "Remove a worktree below you that nobody works in any more. It is refused while an agent works there, and when it holds " +
-			"uncommitted changes, naming the files, unless discard_uncommitted is true.",
+		Description: "Ask the Developer to remove a worktree of your Project that nobody works in any more, and wait (at most 5 minutes) for " +
+			"the answer; the Developer answers in the Cajex window. It is refused without asking while an agent works there, and when it holds " +
+			"uncommitted changes, naming the files, unless discard_uncommitted is true. When the Developer refuses, do not ask again and do " +
+			"not remove it another way.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input RemoveWorktreeInput) (*mcp.CallToolResult, RemoveWorktreeOutput, error) {
 		if _, err := callDaemon(ctx, token, &worktreev1.RemoveWorktreeRequest{WorktreeId: input.WorktreeID, Force: input.DiscardUncommitted}, services.Worktrees.RemoveWorktree); err != nil {
 			return nil, RemoveWorktreeOutput{}, err

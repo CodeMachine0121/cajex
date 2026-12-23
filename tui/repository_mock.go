@@ -52,6 +52,10 @@ func (m *MockWindowProxy) ListAgentPrograms(ctx context.Context) ([]window.Agent
 	return programs, args.Error(1)
 }
 
+func (m *MockWindowProxy) AnswerRemoval(ctx context.Context, requestID string, approved bool) error {
+	return m.Called(ctx, requestID, approved).Error(0)
+}
+
 func (m *MockWindowProxy) Freeze(ctx context.Context, projectID string) error {
 	return m.Called(ctx, projectID).Error(0)
 }

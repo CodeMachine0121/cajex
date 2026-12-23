@@ -48,7 +48,7 @@ func TestRegister_ServesWorktreeService(t *testing.T) {
 	repository.On("Delete", mock.Anything, "wt-1").Return(nil)
 
 	mux := http.NewServeMux()
-	useCase := Register(mux, Deps{
+	useCase, _ := Register(mux, Deps{
 		WorktreeRepository: repository, WorktreeProxy: proxy, AgentPresenceReader: nobodyWorking(), ProjectReader: projects, WorktreeHome: "/trees",
 	})
 	server := httptest.NewServer(asDeveloper(mux))
@@ -244,10 +244,6 @@ func TestHandler_AnAgentActsOnlyOnWorktreesOfItsAgentSubtree(t *testing.T) {
 	}{
 		{name: "merge", call: func(client worktreev1connect.WorktreeServiceClient, worktreeID string) error {
 			_, err := client.MergeWorktree(context.Background(), connect.NewRequest(&worktreev1.MergeWorktreeRequest{WorktreeId: worktreeID, Remove: true}))
-			return err
-		}},
-		{name: "remove", call: func(client worktreev1connect.WorktreeServiceClient, worktreeID string) error {
-			_, err := client.RemoveWorktree(context.Background(), connect.NewRequest(&worktreev1.RemoveWorktreeRequest{WorktreeId: worktreeID, Force: true}))
 			return err
 		}},
 		{name: "diff", call: func(client worktreev1connect.WorktreeServiceClient, worktreeID string) error {

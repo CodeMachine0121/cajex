@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
@@ -83,6 +84,11 @@ type IAgentPresenceReader interface {
 	// NamesWorkingIn returns the names, oldest first, of the agents that have not ended and start in the folder or in
 	// a folder inside it.
 	NamesWorkingIn(ctx context.Context, folder string) ([]string, error)
+}
+
+// IAgentReader names the agent that asks for a removal.
+type IAgentReader interface {
+	Get(ctx context.Context, agentID string) (agent.AgentDto, error)
 }
 
 // IWorktreeRemovalListener is told that a worktree is gone (removed, merged away or forgotten by clean-up), after its

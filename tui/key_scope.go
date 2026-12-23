@@ -20,6 +20,7 @@ const (
 	FocusForm
 	FocusResumeConfirm
 	FocusConfirm
+	FocusRemoval
 	FocusKeyList
 	FocusMessages
 	FocusRemoteSettings
@@ -134,7 +135,7 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
 		}
 		return KeyTargetVo{Kind: TargetPageKey}
-	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusRemoteSettings:
+	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusRemoval, FocusRemoteSettings:
 		if text == "ctrl+c" {
 			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
 		}

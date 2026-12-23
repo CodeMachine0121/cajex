@@ -118,6 +118,24 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 			CurrentBranch: listed.GetCurrentBranch(),
 		})
 	}
+	listedRemovals, err := p.worktrees.ListRemovalRequests(ctx, connect.NewRequest(&worktreev1.ListRemovalRequestsRequest{}))
+	// A Daemon from before agents had to ask knows no such list.
+	if err != nil && connect.CodeOf(err) != connect.CodeUnimplemented {
+		return window.WindowSnapshotDto{}, rpcerror.FromClient(err)
+	}
+	if err == nil {
+		projectNames := map[string]string{}
+		for _, listed := range snapshot.Projects {
+			projectNames[listed.ProjectID] = listed.DisplayName()
+		}
+		for _, waiting := range listedRemovals.Msg.GetRequests() {
+			snapshot.RemovalRequests = append(snapshot.RemovalRequests, window.RemovalRequestDto{
+				RequestID: waiting.GetRequestId(), AgentName: waiting.GetAgentName(), ProjectName: projectNames[waiting.GetWorktree().GetProjectId()],
+				Branch: waiting.GetWorktree().GetBranch(), CheckoutPath: waiting.GetWorktree().GetCheckoutPath(),
+				LostFiles: waiting.GetLostFiles(), LosesUnmergedCommits: waiting.GetLosesUnmergedCommits(),
+			})
+		}
+	}
 	for _, listed := range listedAgents.Msg.GetAgents() {
 		agent := window.AgentDto{
 			AgentID: listed.GetAgentId(), ProjectID: listed.GetProjectId(), ParentAgentID: listed.GetParentAgentId(), Name: listed.GetName(),
@@ -344,6 +362,12 @@ func (p *DaemonProxy) ResizeAgent(ctx context.Context, agentID string, columns, 
 	_, err := p.agents.ResizeAgent(ctx, connect.NewRequest(&agentv1.ResizeAgentRequest{
 		AgentId: agentID, Size: &agentv1.TerminalSize{Columns: uint32(columns), Rows: uint32(rows)},
 	}))
+	return rpcerror.FromClient(err)
+}
+
+// AnswerRemoval approves or refuses a worktree removal an agent asked for.
+func (p *DaemonProxy) AnswerRemoval(ctx context.Context, requestID string, approved bool) error {
+	_, err := p.worktrees.AnswerRemovalRequest(ctx, connect.NewRequest(&worktreev1.AnswerRemovalRequestRequest{RequestId: requestID, Approved: approved}))
 	return rpcerror.FromClient(err)
 }
 

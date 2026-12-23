@@ -106,8 +106,9 @@ reviewer runs `/contract` and `/review` in a fresh sub-session with an explicit 
 
 Messages are not pushed into an agent's terminal and an idle agent is never woken. An agent that waits for a teammate
 runs a **background** loop polling `cajex inbox` (PLAYBOOK, "Waiting for teammates"); it never ends its turn without a
-running loop or `cajex_report_result`. An agent may stop the agents it spawned and remove the worktrees cut for them
-(its Agent Subtree, PR #25); every other Developer action (projects, freeze, Terminals, other teams) is refused with
+running loop or `cajex_report_result`. An agent may stop the agents it spawned
+(its Agent Subtree, PR #25) and ask to remove an idle worktree of its Project, which waits for the Developer's answer in
+the TUI; every other Developer action (projects, freeze, Terminals, other teams) is refused with
 "this action is for the Developer only".
 
 ### Escalation rules

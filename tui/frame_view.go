@@ -86,6 +86,9 @@ func (m *Model) renderTopBar(width int) string {
 	if warning, flagged := m.window.Warning(project.ProjectID); found && flagged {
 		right = canvas.OnBar(canvas.StyleRose, fmt.Sprintf("! rate limit hit (%d refused) · c clear", warning.RefusedCount)) + canvas.OnBar(canvas.StyleText, "  ") + right
 	}
+	if notice := m.removals.Notice(); notice != "" {
+		right = canvas.OnBar(canvas.StyleAmber, notice) + canvas.OnBar(canvas.StyleText, "  ") + right
+	}
 	gap := max(width-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 	return ansi.Truncate(left+canvas.OnBar(canvas.StyleText, strings.Repeat(" ", gap))+right, width, "")
 }
@@ -103,6 +106,8 @@ func (m *Model) renderBottomLine(width int) string {
 		hints = renderHints(hintsResumeConfirm, true)
 	case FocusConfirm:
 		hints = renderHints(hintsConfirm, true)
+	case FocusRemoval:
+		hints = renderHints(hintsRemoval, true)
 	case FocusKeyList:
 		hints = renderHints(hintsClose, true)
 	case FocusMessages:
@@ -196,6 +201,8 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceOver(page, m.renderResumeConfirm(width), width, height, canvas.Centred)
 	case overlayConfirm:
 		return canvas.PlaceOver(page, m.renderConfirm(width), width, height, canvas.Centred)
+	case overlayRemoval:
+		return canvas.PlaceOver(page, m.renderRemoval(width), width, height, canvas.Centred)
 	case overlayProgramPicker:
 		return canvas.PlaceOver(page, m.renderProgramPicker(width), width, height, canvas.Centred)
 	case overlayKeys:
@@ -332,6 +339,26 @@ func (m *Model) renderConfirm(width int) []string {
 	}
 	lines = append(lines, "", " "+renderHints(hintsConfirm, false))
 	return canvas.Pane(title, lines, boxWidth, len(lines)+2, true)
+}
+
+// renderRemoval asks about one worktree removal: who asks, what goes and what is lost with it.
+func (m *Model) renderRemoval(width int) []string {
+	boxWidth := min(overlayWidth, width-2)
+	var lines []string
+	add := func(style lipgloss.Style, texts []string) {
+		for _, text := range texts {
+			for _, line := range strings.Split(ansi.Wrap(text, max(boxWidth-4, 1), ""), "\n") {
+				lines = append(lines, " "+style.Render(line))
+			}
+		}
+	}
+	add(canvas.StyleText, m.removals.Facts())
+	if losses := m.removals.Losses(); len(losses) > 0 {
+		lines = append(lines, "")
+		add(canvas.StyleRose, losses)
+	}
+	lines = append(lines, "", " "+renderHints(hintsRemoval, false))
+	return canvas.Pane("Remove worktree?", lines, boxWidth, len(lines)+2, true)
 }
 
 func (m *Model) renderKeyList(width int) []string {

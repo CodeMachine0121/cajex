@@ -141,6 +141,14 @@ func CallerFromContext(ctx context.Context) CallerVo {
 	return caller
 }
 
+// RequireDeveloper refuses a request that is not the Developer's.
+func RequireDeveloper(ctx context.Context) error {
+	if CallerFromContext(ctx).Kind != CallerKindDeveloper {
+		return ErrDeveloperOnly
+	}
+	return nil
+}
+
 // reachOf is the reach use case of the request and its caller. The Developer needs no lookup; an agent's call the
 // guard did not let through to a Subtree Action has none and is refused (fail closed).
 func reachOf(ctx context.Context) (*ReachUseCase, CallerVo, error) {
@@ -182,6 +190,19 @@ func RequireWorktreeInReach(ctx context.Context, worktreeID string) error {
 		return err
 	}
 	return reach.RequireWorktree(ctx, caller, worktreeID)
+}
+
+// RequireWorktreeInProject refuses, before anything changes, an agent's request about a Worktree outside its Project;
+// projectID is the Worktree's Project, empty when it is unknown.
+func RequireWorktreeInProject(ctx context.Context, projectID string) error {
+	reach, err := AgentReachFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	if !reach.IncludesProject(projectID) {
+		return ErrOutsideReach
+	}
+	return nil
 }
 
 // RequireMergeInReach refuses, before anything changes, a merge of a Worktree outside the caller's reach or into the

@@ -19,6 +19,10 @@ On a Mac the page keys read `opt+1-3`.
 | `ctrl+g` | While typing into an agent: back to Cajex |
 | drag / `shift+drag` | Select and copy text (shift selects over a program that uses the mouse) |
 
+When an agent asks to remove a worktree, a pop-up shows who asks, which worktree and what would be lost: `y` removes,
+`n` refuses, `esc` decides later. `enter` does nothing. It never opens while you type or another pop-up is open; the top
+bar then says that a removal waits. `ctrl+k` → "Answer worktree removal" opens it again.
+
 **Agents page**
 
 | Key | Action |

@@ -627,8 +627,10 @@ func TestAuthorization_US05_AnAgentManagesItsOwnAgentSubtree(t *testing.T) {
 		commitFile(t, h.Directory, "feature.txt", "work of H\n")
 		rig.exitByItself(t, h)
 
+		approved := approveNextRemoval(t, rig.daemon)
 		result := rig.runAs(t, r, cajexCommand("worktree", "merge", team.WorktreeId, "--remove"))
 
+		require.NoError(t, <-approved)
 		require.Equal(t, 0, result.Code, result.Stderr)
 		assert.Contains(t, gitOutput(t, repo, "ls-tree", "--name-only", team.BaseBranch), "feature.txt")
 		assert.NoDirExists(t, h.Directory)

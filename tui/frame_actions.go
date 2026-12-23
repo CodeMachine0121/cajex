@@ -129,6 +129,11 @@ func (m *Model) runAction(id string) tea.Cmd {
 				return page.ActionDoneMsg{Text: "closed board " + boardName}
 			}
 		})
+	case page.ActionAnswerRemoval:
+		if !m.removals.Reopen() {
+			return m.setStatus("no worktree removal waits", page.LevelWarning)
+		}
+		m.overlay = overlayRemoval
 	case page.ActionShowMessages:
 		if m.overlay == overlayMessages {
 			m.overlay = overlayNone
@@ -318,6 +323,45 @@ func (m *Model) call(done string, change func(ctx context.Context) error) tea.Cm
 		}
 		return page.ActionDoneMsg{Text: done}
 	}
+}
+
+// applyRemovals takes over the waiting worktree removals. It asks about the next one only while the Developer
+// navigates and no pop-up is open, so no key meant for something else can answer it, and closes the question once it no longer waits.
+func (m *Model) applyRemovals(waiting []window.RemovalRequestDto) {
+	m.removals.Apply(waiting)
+	if _, shown := m.removals.Shown(); m.overlay == overlayRemoval && !shown {
+		m.overlay = overlayNone
+	}
+	owner, ownsPopUps := m.page().(IPopUpOwner)
+	if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext() {
+		m.overlay = overlayRemoval
+	}
+}
+
+// answerRemoval answers the shown removal with y or n, or puts it off with esc. Enter is no answer: it is pressed too
+// easily.
+func (m *Model) answerRemoval(key string) tea.Cmd {
+	request, waits := m.removals.Shown()
+	if !waits {
+		m.overlay = overlayNone
+		return nil
+	}
+	approved, done := false, "refused the removal of "
+	switch key {
+	case "y", "Y":
+		approved, done = true, "approved the removal of "
+	case "n", "N":
+	case "esc":
+		m.removals.Settle()
+		m.overlay = overlayNone
+		return nil
+	default:
+		return nil
+	}
+	m.removals.Settle()
+	m.overlay = overlayNone
+	daemon := m.cfg.WindowProxy
+	return m.call(done+request.Branch, func(ctx context.Context) error { return daemon.AnswerRemoval(ctx, request.RequestID, approved) })
 }
 
 // merge merges the worktree through the Daemon and says on the bottom line how it ended: merged as which change, a

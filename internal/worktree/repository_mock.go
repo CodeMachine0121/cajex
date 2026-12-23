@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
@@ -178,6 +179,17 @@ func (m *MockAgentPresenceReader) NamesWorkingIn(ctx context.Context, folder str
 	args := m.Called(ctx, folder)
 	names, _ := args.Get(0).([]string)
 	return names, args.Error(1)
+}
+
+// MockAgentReader is the testify double of IAgentReader.
+type MockAgentReader struct {
+	mock.Mock
+}
+
+func (m *MockAgentReader) Get(ctx context.Context, agentID string) (agent.AgentDto, error) {
+	args := m.Called(ctx, agentID)
+	found, _ := args.Get(0).(agent.AgentDto)
+	return found, args.Error(1)
 }
 
 type MockWorktreeRemovalListener struct {

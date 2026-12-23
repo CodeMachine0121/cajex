@@ -61,6 +61,7 @@ const (
 	overlayForm
 	overlayResumeConfirm
 	overlayConfirm
+	overlayRemoval
 	overlayKeys
 	overlayMessages
 	overlayProgramPicker
@@ -87,6 +88,7 @@ type Model struct {
 	resumeTarget   window.ProjectDto
 	resumeCount    int
 	confirm        *ConfirmDomain
+	removals       *RemovalPromptDomain
 	programPicker  *ProgramPickerDomain
 	remoteSettings *RemoteSettingsDomain
 	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
@@ -148,6 +150,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshing, m.away, m.loaded = false, false, true
 		m.window.Apply(msg.snapshot)
 		m.palette.SetBoards(m.window.BoardsOfCurrent())
+		m.applyRemovals(msg.snapshot.RemovalRequests)
 		m.messages = msg.messages
 		if len(m.messages) == 0 {
 			m.messageCursor = 0
@@ -315,6 +318,8 @@ func (m *Model) focus() FocusVo {
 		return FocusResumeConfirm
 	case m.overlay == overlayConfirm:
 		return FocusConfirm
+	case m.overlay == overlayRemoval:
+		return FocusRemoval
 	case m.overlay == overlayKeys:
 		return FocusKeyList
 	case m.overlay == overlayMessages:

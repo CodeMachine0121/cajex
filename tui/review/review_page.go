@@ -132,6 +132,9 @@ func (p *ReviewPage) Title() string { return pageTitleReview }
 // CapturesInput is true while the search line is being typed.
 func (p *ReviewPage) CapturesInput() bool { return p.searchTyping }
 
+// PopUpOpen is true while the page asks which worktree to review.
+func (p *ReviewPage) PopUpOpen() bool { return p.pickerOpen }
+
 func (p *ReviewPage) Typing() (string, bool) { return "", false }
 func (p *ReviewPage) StopTyping() tea.Cmd    { return nil }
 

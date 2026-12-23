@@ -39,6 +39,13 @@ var (
 	ErrMergeBaseChanged = domainerror.New(domainerror.FailedPrecondition, "base branch changed since the merge was allowed; try again")
 	// ErrWorktreeInUse is refused with the names of the agents as its detail.
 	ErrWorktreeInUse = domainerror.New(domainerror.FailedPrecondition, "worktree is in use by an agent")
+
+	ErrRemovalRefused         = domainerror.New(domainerror.PermissionDenied, "the Developer refused to remove the worktree")
+	ErrRemovalUnanswered      = domainerror.New(domainerror.FailedPrecondition, "the Developer did not answer in time")
+	ErrRemovalAlreadyAsked    = domainerror.New(domainerror.FailedPrecondition, "the Developer is already asked about this worktree")
+	ErrRemovalLossChanged     = domainerror.New(domainerror.FailedPrecondition, "the worktree changed since the Developer was asked; ask again")
+	ErrRemovalRequestNotFound = domainerror.New(domainerror.NotFound, "removal request no longer waits")
+	ErrRemovalDaemonStopping  = domainerror.New(domainerror.FailedPrecondition, "the Daemon is stopping; the worktree was not removed")
 )
 
 // BranchOrigin says whether Cajex started a worktree's branch (and may delete it) or took it over (and never does).

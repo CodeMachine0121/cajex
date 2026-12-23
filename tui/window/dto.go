@@ -223,6 +223,20 @@ type WindowSnapshotDto struct {
 	FrozenProjectIDs []string
 	// Warnings are the projects whose agents hit the message rate limit.
 	Warnings []RateLimitWarningDto
+	// RemovalRequests are the worktree removals, of every project, that wait for the Developer, oldest first.
+	RemovalRequests []RemovalRequestDto
+}
+
+// RemovalRequestDto is a worktree removal an agent asked for.
+type RemovalRequestDto struct {
+	RequestID    string
+	AgentName    string
+	ProjectName  string
+	Branch       string
+	CheckoutPath string
+	// LostFiles are the files whose uncommitted changes are lost.
+	LostFiles            []string
+	LosesUnmergedCommits bool
 }
 
 // RateLimitWarningDto says that a project's agents hit the message rate limit.

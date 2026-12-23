@@ -65,12 +65,7 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 				return false, err
 			}
 			if branchExists {
-				tip, err := u.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
-				if err != nil {
-					return false, err
-				}
-				merge, err := u.proxy.MergeTree(ctx, domain.RepositoryPath(), tip.CommitID(), domain.Branch())
-				if err != nil || merge.HasConflicts() || !tip.AlreadyContains(merge) {
+				if merged, err := u.isMergedLocked(ctx, domain); err != nil || !merged {
 					return false, err
 				}
 			}

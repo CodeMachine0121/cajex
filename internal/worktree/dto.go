@@ -1,5 +1,12 @@
 package worktree
 
+import (
+	"errors"
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/domainerror"
+)
+
 // CreateWorktreeDto is what a caller gives to create a worktree of a Project Repository. Branch may be empty: Cajex
 // makes one up for the owner. BaseBranch may be empty: the branch the repository is on is used.
 type CreateWorktreeDto struct {
@@ -25,6 +32,33 @@ type CreateAtPlaceDto struct {
 type RemoveWorktreeDto struct {
 	WorktreeID string
 	Force      bool
+	// ApprovedLoss, when set, is the only loss the removal may cause: what the Developer saw when approving it. Nil for
+	// the Developer's own removal.
+	ApprovedLoss *RemovalLossVo
+}
+
+// AskRemovalDto is what an agent gives to have a worktree removed once the Developer approves.
+type AskRemovalDto struct {
+	WorktreeID string
+	// Force accepts that uncommitted work is lost.
+	Force   bool
+	AgentID string
+}
+
+// AnswerRemovalDto is the Developer's answer to a removal request.
+type AnswerRemovalDto struct {
+	RequestID string
+	Approved  bool
+}
+
+// RemovalRequestDto is a removal that waits for the Developer.
+type RemovalRequestDto struct {
+	RequestID   string
+	Worktree    WorktreeDto
+	AgentID     string
+	AgentName   string
+	Loss        RemovalLossVo
+	RequestedAt time.Time
 }
 
 // WorktreeDto is a worktree as callers see it.
@@ -84,6 +118,17 @@ type MergeResultDto struct {
 	MergedCommitID   string
 	ConflictingPaths []string
 	Removed          bool
+}
+
+// NotRemoved is the refusal of a merge that landed while its worktree could not be removed: it names the merged change
+// and, when the reason is a refusal of its own, that reason too.
+func (d MergeResultDto) NotRemoved(reason error) error {
+	detail := d.MergedCommitID[:min(len(d.MergedCommitID), mergedCommitDisplayLength)]
+	var refusal *domainerror.Error
+	if errors.As(reason, &refusal) {
+		detail += "; " + refusal.Error()
+	}
+	return errors.Join(ErrMergedButNotRemoved.WithDetail(detail), reason)
 }
 
 // CommitTreeDto is what the proxy needs to make one change from a tree on top of a parent change.

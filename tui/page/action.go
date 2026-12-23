@@ -20,6 +20,7 @@ const (
 	ActionOpenBoard       = "open-board"
 	ActionCloseBoard      = "close-board"
 	ActionGoToBoardPrefix = "go-to-board:"
+	ActionAnswerRemoval   = "answer-removal"
 	ActionShowKeys        = "show-keys"
 	ActionRemoteSettings  = "remote-settings"
 	ActionRefresh         = "refresh"
