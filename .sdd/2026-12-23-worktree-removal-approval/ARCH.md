@@ -42,6 +42,7 @@ reason. A conflict asks nothing. Only for the agent's own team, as before.
 
 **Window:** a pop-up titled `Remove worktree?`; keys `y` remove, `n` refuse, `esc` later. Top bar: `! 1 worktree removal waits`.
 Command palette: `Answer worktree removal`. The window looks once per refresh.
+What is lost stands first; a long name is cut with "…" (one row, the folder three), so the losses always show.
 
 ## 4. Traceability
 US-01…04: Go tests of the use case and handler, and acceptance tests over MCP, command line and Connect-RPC. "Nobody answers"

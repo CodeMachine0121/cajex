@@ -328,12 +328,13 @@ func (m *Model) call(done string, change func(ctx context.Context) error) tea.Cm
 // applyRemovals takes over the waiting worktree removals. It asks about the next one only while the Developer
 // navigates and no pop-up is open, so no key meant for something else can answer it, and closes the question once it no longer waits.
 func (m *Model) applyRemovals(waiting []window.RemovalRequestDto) {
-	m.removals.Apply(waiting)
-	if _, shown := m.removals.Shown(); m.overlay == overlayRemoval && !shown {
+	if ended := m.removals.Apply(waiting); ended && m.overlay == overlayRemoval {
+		// The next question waits for the next look, so one never turns into another under the Developer's eyes.
 		m.overlay = overlayNone
+		return
 	}
 	owner, ownsPopUps := m.page().(IPopUpOwner)
-	if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext() {
+	if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext(m.cfg.Clock()) {
 		m.overlay = overlayRemoval
 	}
 }
@@ -349,6 +350,12 @@ func (m *Model) answerRemoval(key string) tea.Cmd {
 	approved, done := false, "refused the removal of "
 	switch key {
 	case "y", "Y":
+		if !m.removalFits() {
+			return m.setStatus("the window is too small to show what is removed", page.LevelWarning)
+		}
+		if !m.removals.CanApprove(m.cfg.Clock()) {
+			return nil
+		}
 		approved, done = true, "approved the removal of "
 	case "n", "N":
 	case "esc":

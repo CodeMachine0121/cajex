@@ -341,24 +341,28 @@ func (m *Model) renderConfirm(width int) []string {
 	return canvas.Pane(title, lines, boxWidth, len(lines)+2, true)
 }
 
-// renderRemoval asks about one worktree removal: who asks, what goes and what is lost with it.
+// renderRemoval asks about one worktree removal: who asks, what is lost and what goes. Every line keeps to its rows, a
+// longer one ends in "…".
 func (m *Model) renderRemoval(width int) []string {
 	boxWidth := min(overlayWidth, width-2)
+	inner := max(boxWidth-4, 1)
 	var lines []string
-	add := func(style lipgloss.Style, texts []string) {
-		for _, text := range texts {
-			for _, line := range strings.Split(ansi.Wrap(text, max(boxWidth-4, 1), ""), "\n") {
-				lines = append(lines, " "+style.Render(line))
-			}
+	for _, line := range m.removals.Lines() {
+		style := canvas.StyleText
+		if line.isLoss {
+			style = canvas.StyleRose
 		}
-	}
-	add(canvas.StyleText, m.removals.Facts())
-	if losses := m.removals.Losses(); len(losses) > 0 {
-		lines = append(lines, "")
-		add(canvas.StyleRose, losses)
+		for _, row := range strings.Split(ansi.Hardwrap(ansi.Truncate(line.text, inner*line.rows, "…"), inner, true), "\n") {
+			lines = append(lines, " "+style.Render(row))
+		}
 	}
 	lines = append(lines, "", " "+renderHints(hintsRemoval, false))
 	return canvas.Pane("Remove worktree?", lines, boxWidth, len(lines)+2, true)
+}
+
+// removalFits reports whether the whole question is on screen.
+func (m *Model) removalFits() bool {
+	return m.width >= overlayWidth && len(m.renderRemoval(m.width)) <= m.height-chromeHeight
 }
 
 func (m *Model) renderKeyList(width int) []string {

@@ -37,6 +37,10 @@ var permissionOptions = map[agentprogram.PermissionLevel][]string{
 // such override also makes Codex run a private server instead of a shared one, so the overrides always apply.
 type AgentProgramProxy struct{}
 
+// bridgeToolTimeoutSeconds is how long Codex waits for an agent tool (60 s unless told): longer than the 5 minutes a
+// worktree removal waits for the Developer.
+const bridgeToolTimeoutSeconds = "330"
+
 // NewAgentProgramProxy creates the proxy.
 func NewAgentProgramProxy() *AgentProgramProxy {
 	return &AgentProgramProxy{}
@@ -68,6 +72,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		configOption, bridge + ".command=" + toml(dto.CajexProgram),
 		configOption, bridge + ".args=" + "[" + toml("mcp") + "]",
 		configOption, bridge + ".env_vars=" + "[" + toml(agent.EnvironmentToken) + "," + toml(orchestrator.EnvironmentHome) + "]",
+		configOption, bridge + ".tool_timeout_sec=" + bridgeToolTimeoutSeconds,
 		configOption, "hooks.SessionStart=" + sessionHook,
 		configOption, "hooks.UserPromptSubmit=" + inboxHook,
 		configOption, "hooks.Stop=" + inboxHook,

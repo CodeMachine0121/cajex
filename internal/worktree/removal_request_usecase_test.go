@@ -83,6 +83,7 @@ func (r removalRig) answer(t *testing.T, approved bool) {
 	require.NoError(t, r.removals.Answer(AnswerRemovalDto{RequestID: r.removals.Waiting()[0].RequestID, Approved: approved}))
 }
 
+// requireKept checks that nothing of the worktree was removed.
 func (r removalRig) requireKept(t *testing.T) {
 	t.Helper()
 	r.proxy.AssertNotCalled(t, "RemoveWorktree", mock.Anything, mock.Anything, mock.Anything)
@@ -135,7 +136,7 @@ func TestRemovalRequestUseCase_Remove(t *testing.T) {
 		expected error
 	}{
 		{"the Developer refuses", func(t *testing.T, rig removalRig, _ context.CancelFunc) { rig.answer(t, false) }, ErrRemovalRefused},
-		{"nobody answers in time", func(*testing.T, removalRig, context.CancelFunc) { time.Sleep(RemovalPatience) }, ErrRemovalUnanswered},
+		{"nobody answers in time", func(*testing.T, removalRig, context.CancelFunc) { time.Sleep(5 * time.Minute) }, ErrRemovalUnanswered},
 		{"the agent stops waiting", func(_ *testing.T, _ removalRig, cancel context.CancelFunc) { cancel() }, context.Canceled},
 		{"the Daemon stops", func(_ *testing.T, rig removalRig, _ context.CancelFunc) { rig.removals.Stop() }, ErrRemovalDaemonStopping},
 	}
@@ -160,6 +161,35 @@ func TestRemovalRequestUseCase_Remove(t *testing.T) {
 			})
 		})
 	}
+
+	t.Run("Success: a request still waits just before 5 minutes are over", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rig := newRemovalRig(BranchOriginStarted)
+			rig.nobodyWorks()
+			rig.holds(nil, "tip", true)
+			answered := rig.ask(t.Context(), false)
+
+			time.Sleep(5*time.Minute - time.Second)
+
+			rig.answer(t, true)
+			require.NoError(t, <-answered)
+		})
+	})
+
+	t.Run("Failure: new uncommitted work is named as a change since the question, also when no loss was accepted", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rig := newRemovalRig(BranchOriginStarted)
+			rig.nobodyWorks()
+			rig.holdsOnce(nil, "tip", true, 1)
+			rig.holds([]string{"a.go"}, "tip", true)
+			answered := rig.ask(t.Context(), false)
+
+			rig.answer(t, true)
+
+			require.ErrorIs(t, <-answered, ErrRemovalLossChanged)
+			rig.requireKept(t)
+		})
+	})
 
 	changes := []struct {
 		name  string

@@ -22,6 +22,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		"-c", `mcp_servers.cajex-orchestrator.command="/opt/it's \"cajex\""`,
 		"-c", `mcp_servers.cajex-orchestrator.args=["mcp"]`,
 		"-c", `mcp_servers.cajex-orchestrator.env_vars=["CAJEX_AGENT_TOKEN","CAJEX_HOME"]`,
+		"-c", `mcp_servers.cajex-orchestrator.tool_timeout_sec=330`,
 		"-c", `hooks.SessionStart=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' agent report-session --hook codex"}]}]`,
 		"-c", `hooks.UserPromptSubmit=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex"}]}]`,
 		"-c", `hooks.Stop=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex"}]}]`,

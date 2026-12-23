@@ -3,9 +3,22 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strings"
+	"time"
+	"unicode"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 	"github.com/CodeMachine0121/cajex/tui/window"
+)
+
+// removalReadTime is how long a question that opened by itself is on screen before y counts, so a y meant for the
+// question before it approves nothing.
+const removalReadTime = time.Second
+
+// The most rows a fact takes, so what is lost always stays on screen.
+const (
+	factRows   = 1
+	folderRows = 3
 )
 
 // namedLostFiles is the most lost files the question names, so it fits a small window.
@@ -17,6 +30,8 @@ type RemovalPromptDomain struct {
 	waiting []window.RemovalRequestDto
 	settled map[string]bool
 	shownID string
+	// readyAt is when an approval counts: a question that opened by itself has to be on screen for a moment first.
+	readyAt time.Time
 }
 
 // NewRemovalPromptDomain starts with nothing waiting.
@@ -24,8 +39,9 @@ func NewRemovalPromptDomain() *RemovalPromptDomain {
 	return &RemovalPromptDomain{settled: map[string]bool{}}
 }
 
-// Apply takes over what waits now; what the window knew of requests that ended is forgotten.
-func (p *RemovalPromptDomain) Apply(waiting []window.RemovalRequestDto) {
+// Apply takes over what waits now; what the window knew of requests that ended is forgotten. It reports whether the
+// shown request ended.
+func (p *RemovalPromptDomain) Apply(waiting []window.RemovalRequestDto) bool {
 	p.waiting = waiting
 	settled := map[string]bool{}
 	for _, request := range waiting {
@@ -34,9 +50,12 @@ func (p *RemovalPromptDomain) Apply(waiting []window.RemovalRequestDto) {
 		}
 	}
 	p.settled = settled
-	if _, waits := p.Shown(); !waits {
+	_, waits := p.Shown()
+	ended := p.shownID != "" && !waits
+	if ended {
 		p.shownID = ""
 	}
+	return ended
 }
 
 // Shown is the request the window asks about; false when it asks about none or that one no longer waits.
@@ -49,21 +68,25 @@ func (p *RemovalPromptDomain) Shown() (window.RemovalRequestDto, bool) {
 }
 
 // ShowNext asks about the oldest request the Developer has not seen; false when there is none.
-func (p *RemovalPromptDomain) ShowNext() bool {
+func (p *RemovalPromptDomain) ShowNext(now time.Time) bool {
 	for _, request := range p.waiting {
 		if !p.settled[request.RequestID] {
-			p.shownID = request.RequestID
+			p.shownID, p.readyAt = request.RequestID, now.Add(removalReadTime)
 			return true
 		}
 	}
 	return false
 }
 
-// Reopen asks about the oldest waiting request, also one that was put off; false when none waits.
+// Reopen asks, because the Developer wants to answer, about the oldest waiting request, also one that was put off;
+// false when none waits.
 func (p *RemovalPromptDomain) Reopen() bool {
 	clear(p.settled)
-	return p.ShowNext()
+	return p.ShowNext(time.Time{})
 }
+
+// CanApprove reports whether the question has been on screen long enough for a y to be meant for it.
+func (p *RemovalPromptDomain) CanApprove(now time.Time) bool { return !now.Before(p.readyAt) }
 
 // Settle stops asking about the shown request: it was answered or put off.
 func (p *RemovalPromptDomain) Settle() {
@@ -85,35 +108,42 @@ func (p *RemovalPromptDomain) Notice() string {
 	}
 }
 
-// Facts are the lines that tell the Developer what the shown request removes. Names come from agents and repositories, so nothing in them acts on the terminal.
-func (p *RemovalPromptDomain) Facts() []string {
-	request, _ := p.Shown()
-	var sanitizer terminaltext.TerminalTextSanitizer
-	return []string{
-		sanitizer.SanitizeLine(request.AgentName + " asks to remove a worktree"),
-		sanitizer.SanitizeLine("Project: " + request.ProjectName),
-		sanitizer.SanitizeLine("Branch:  " + request.Branch),
-		sanitizer.SanitizeLine("Folder:  " + request.CheckoutPath),
-	}
+// removalLineVo is one line of the question: its text, the most rows it may take and whether it tells of a loss.
+type removalLineVo struct {
+	text   string
+	rows   int
+	isLoss bool
 }
 
-// Losses are the lines on what the shown request loses; empty when nothing is lost.
-func (p *RemovalPromptDomain) Losses() []string {
+// Lines tell the Developer who asks and what is lost, then what is removed. The names come from agents and repositories,
+// so nothing in them acts on the terminal or changes how the text around it reads.
+func (p *RemovalPromptDomain) Lines() []removalLineVo {
 	request, _ := p.Shown()
 	var sanitizer terminaltext.TerminalTextSanitizer
-	var lines []string
+	safe := func(name string) string {
+		return strings.Map(func(character rune) rune {
+			if unicode.Is(unicode.Cf, character) {
+				return -1
+			}
+			return character
+		}, sanitizer.SanitizeLine(name))
+	}
+	lines := []removalLineVo{{text: safe(request.AgentName) + " asks to remove a worktree", rows: factRows}}
+	lose := func(text string) { lines = append(lines, removalLineVo{text: text, rows: 1, isLoss: true}) }
 	if request.LosesUnmergedCommits {
-		lines = append(lines, "Lost: commits that were never merged")
+		lose("Lost: commits that were never merged")
 	}
-	if len(request.LostFiles) == 0 {
-		return lines
+	if count := len(request.LostFiles); count > 0 {
+		lose(fmt.Sprintf("Lost: uncommitted changes in %d file(s)", count))
+		for _, file := range request.LostFiles[:min(count, namedLostFiles)] {
+			lose("  " + safe(file))
+		}
+		if more := count - namedLostFiles; more > 0 {
+			lose(fmt.Sprintf("  and %d more", more))
+		}
 	}
-	lines = append(lines, fmt.Sprintf("Lost: uncommitted changes in %d file(s)", len(request.LostFiles)))
-	for _, file := range request.LostFiles[:min(len(request.LostFiles), namedLostFiles)] {
-		lines = append(lines, sanitizer.SanitizeLine("  "+file))
-	}
-	if more := len(request.LostFiles) - namedLostFiles; more > 0 {
-		lines = append(lines, fmt.Sprintf("  and %d more", more))
-	}
-	return lines
+	return append(lines,
+		removalLineVo{text: "Project: " + safe(request.ProjectName), rows: factRows},
+		removalLineVo{text: "Branch:  " + safe(request.Branch), rows: factRows},
+		removalLineVo{text: "Folder:  " + safe(request.CheckoutPath), rows: folderRows})
 }

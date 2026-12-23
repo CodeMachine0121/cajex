@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,13 @@ func removalOf(requestID string, lost ...string) window.RemovalRequestDto {
 	}
 }
 
+// newRemovalHarness is a harness whose clock the test moves on: read lets the question be on screen long enough.
+func newRemovalHarness(t *testing.T) (h harness, read func()) {
+	now := openedAt
+	h = newHarness(t, func(cfg *Config) { cfg.Clock = func() time.Time { return now } })
+	return h, func() { now = now.Add(removalReadTime) }
+}
+
 func alphaWaiting(requests ...window.RemovalRequestDto) window.WindowSnapshotDto {
 	snapshot := alphaWith()
 	snapshot.RemovalRequests = requests
@@ -29,7 +37,7 @@ func alphaWaiting(requests ...window.RemovalRequestDto) window.WindowSnapshotDto
 func TestRemovalPrompt(t *testing.T) {
 	t.Run("The question says who asks, what goes and what is lost", func(t *testing.T) {
 		h := newHarness(t)
-		request := removalOf("r1", "a.go", "b\x1b[2J.go", "c", "d", "e", "f", "g", "h")
+		request := removalOf("r1", "a.go", "b\x1b[2J\u202eog.go", "c", "d", "e", "f", "g", "h")
 		request.LosesUnmergedCommits = true
 
 		h.show(alphaWaiting(request))
@@ -38,12 +46,53 @@ func TestRemovalPrompt(t *testing.T) {
 			"commits that were never merged", "uncommitted changes in 8 file(s)", "a.go", "and 2 more", "! 1 worktree removal waits"} {
 			assert.Contains(t, h.screen(), text)
 		}
+		for _, line := range h.model.removals.Lines() {
+			assert.NotContains(t, line.text, "\x1b")
+			assert.NotContains(t, line.text, "\u202e")
+		}
+	})
+
+	t.Run("One question never turns into another, and a y meant for the last one approves nothing", func(t *testing.T) {
+		h, read := newRemovalHarness(t)
+		h.show(alphaWaiting(removalOf("r1"), removalOf("r2")))
+		read()
+
+		h.show(alphaWaiting(removalOf("r2")))
+		assert.NotContains(t, h.screen(), removalQuestion, "r1 ended: its question closes first")
+		h.show(alphaWaiting(removalOf("r2")))
+		require.Contains(t, h.screen(), "cajex/r2")
+		h.press("y")
+
+		h.daemon.AssertNotCalled(t, "AnswerRemoval", mock.Anything, mock.Anything, mock.Anything)
+		h.daemon.On("AnswerRemoval", mock.Anything, "r2", true).Return(nil).Once()
+		read()
+		h.press("y")
+		h.daemon.AssertCalled(t, "AnswerRemoval", mock.Anything, "r2", true)
+	})
+
+	t.Run("Long names never push what is lost off a small window", func(t *testing.T) {
+		h, read := newRemovalHarness(t)
+		h.resize(80, 24)
+		request := removalOf(strings.Repeat("long", 60), "a.go", "b", "c", "d", "e", "f", "g")
+		request.AgentName, request.LosesUnmergedCommits = strings.Repeat("name", 60), true
+
+		h.show(alphaWaiting(request))
+
+		for _, text := range []string{"commits that were never merged", "uncommitted changes in 7 file(s)", "a.go", "and 1 more", "Branch:", "Folder:", "y remove"} {
+			assert.Contains(t, h.screen(), text)
+		}
+		read()
+		h.resize(80, 14)
+		h.press("y")
+		assert.Contains(t, h.screen(), "too small")
+		h.daemon.AssertNotCalled(t, "AnswerRemoval", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	for key, approved := range map[string]bool{"y": true, "n": false} {
 		t.Run(key+" answers, and an old snapshot does not ask again", func(t *testing.T) {
-			h := newHarness(t)
+			h, read := newRemovalHarness(t)
 			h.show(alphaWaiting(removalOf("r1")))
+			read()
 			h.daemon.On("AnswerRemoval", mock.Anything, "r1", approved).Return(nil).Once()
 
 			h.press(key)

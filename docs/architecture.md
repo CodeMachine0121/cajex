@@ -23,8 +23,8 @@ How Cajex is put together. For using Cajex, start with the [README](../README.md
 - **Connect-RPC over UDS.** Clients talk to the daemon with Connect-RPC (protobuf, see `proto/`) on a Unix domain
   socket in the Cajex home folder (`$CAJEX_HOME`, default `~/.cajex`).
 - **MCP bridge.** Each agent launches `cajex mcp` as a stdio MCP server. The bridge forwards its tool calls
-  ([fifteen agent tools](agent-programs.md#agent-tools): to spawn, watch, stop and message a team, and to review, merge
-  and remove its worktrees) to the daemon, authenticated by the `CAJEX_AGENT_TOKEN` the daemon gave that agent. The token pins the agent to its
+  ([fifteen agent tools](agent-programs.md#agent-tools): to spawn, watch, stop and message a team, and to review and merge
+  its worktrees and, with the Developer's approval, remove them) to the daemon, authenticated by the `CAJEX_AGENT_TOKEN` the daemon gave that agent. The token pins the agent to its
   project, so an agent can never reach another project.
 - **Agents in daemon-owned PTYs.** Every agent runs in a PTY the daemon owns, so it survives the UI closing.
 - **TUI.** A Bubble Tea client with three pages: Agents, Terminals and Review ([key bindings](tui.md)).

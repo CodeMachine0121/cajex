@@ -136,6 +136,20 @@ Scenario: Enter is no answer
   When the Developer presses enter
   Then the question stays and nothing is removed
 
+Scenario: A question that just opened
+  When the Developer presses y within a second after a question opened by itself
+  Then nothing is approved and the question stays
+
+Scenario: The asked-about request ends
+  Given the window asks about one request and another waits
+  When the first ends
+  Then its question closes before the window asks about the other
+
+Scenario: A window too small
+  Given the window cannot show the whole question
+  When the Developer presses y
+  Then nothing is approved and the window says it is too small
+
 Scenario: While typing
   Given the Developer types to an agent or a terminal, or has another pop-up open
   When a request waits

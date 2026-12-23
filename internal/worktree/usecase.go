@@ -336,15 +336,6 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 		return err
 	}
 
-	if !dto.Force && u.proxy.PathExists(ctx, domain.CheckoutPath()) {
-		paths, err := u.proxy.UncommittedFiles(ctx, domain.CheckoutPath())
-		if err != nil {
-			return err
-		}
-		if err := NewUncommittedFilesDomain(paths).RefuseLoss(); err != nil {
-			return err
-		}
-	}
 	if dto.ApprovedLoss != nil {
 		loss, err := u.removalLossLocked(ctx, domain)
 		if err != nil {
@@ -352,6 +343,15 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 		}
 		if !loss.Equals(*dto.ApprovedLoss) {
 			return ErrRemovalLossChanged
+		}
+	}
+	if !dto.Force && u.proxy.PathExists(ctx, domain.CheckoutPath()) {
+		paths, err := u.proxy.UncommittedFiles(ctx, domain.CheckoutPath())
+		if err != nil {
+			return err
+		}
+		if err := NewUncommittedFilesDomain(paths).RefuseLoss(); err != nil {
+			return err
 		}
 	}
 	return u.removeLocked(ctx, domain)

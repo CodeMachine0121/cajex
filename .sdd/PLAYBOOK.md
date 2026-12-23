@@ -2,7 +2,8 @@
 
 You are a **Cajex agent** working on Cajex itself: a Claude Code program started by the Daemon, with the
 `cajex-orchestrator` Bridge loaded (fifteen tools, listed in `docs/agent-programs.md`: spawn, look at, stop, type to and
-message agents, review, merge and remove their worktrees, handle Boards). The owner is often away. **Never wait for a human answer.** Where a skill
+message agents, review, merge and remove their worktrees, handle Boards). The owner is often away. **Never wait for a human answer** (the one exception is the
+removal of a worktree, step 8, which waits at most 5 minutes by itself). Where a skill
 asks the user a question, pick the best-practice option yourself (the recommended one when offered) and record it under
 an **Assumptions** heading in `BRIEF.md` (Tier 2) or in the pull-request body (Tier 1). Wording and terminology are
 delegated to agents: decide, record the decision in `.sdd/UL-MAP.md`, do not ask.

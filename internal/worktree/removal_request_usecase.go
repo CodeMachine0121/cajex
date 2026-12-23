@@ -58,7 +58,8 @@ func (u *RemovalRequestUseCase) Remove(ctx context.Context, dto AskRemovalDto) e
 	if err := u.await(ctx, removal); err != nil {
 		return err
 	}
-	return u.worktrees.Remove(ctx, RemoveWorktreeDto{WorktreeID: dto.WorktreeID, Force: dto.Force, ApprovedLoss: &loss})
+	// An approved removal is finished even when the agent goes away meanwhile, so no half of it is left behind.
+	return u.worktrees.Remove(context.WithoutCancel(ctx), RemoveWorktreeDto{WorktreeID: dto.WorktreeID, Force: dto.Force, ApprovedLoss: &loss})
 }
 
 func (u *RemovalRequestUseCase) enqueue(removal waitingRemoval) error {
