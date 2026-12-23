@@ -494,17 +494,15 @@ func TestFollowupCore_US02_SubAgentModel(t *testing.T) {
 		requireNothingCreated(t, g.orchRig, g.repos["shop"], r1)
 	})
 
-	t.Run("No model may be chosen when the Developer allows none", func(t *testing.T) {
+	t.Run("Any model may be chosen when the Developer sets no limit", func(t *testing.T) {
 		g := newGuardRig(t)
 		g.project(t, "shop")
 		r1 := g.startRoot(t, "shop", "R1")
 
-		_, err := g.trySpawn(r1.Token, &orchestratorv1.SpawnAgentRequest{Name: "reviewer", Role: "reviewer", TaskPrompt: "review", Model: "sonnet"})
+		reviewer, err := g.trySpawn(r1.Token, &orchestratorv1.SpawnAgentRequest{Name: "reviewer", Role: "reviewer", TaskPrompt: "review", Model: "sonnet"})
 
-		requireRefused(t, err, connect.CodeInvalidArgument, fcModelNotAllowed)
-		assert.Contains(t, err.Error(), "no model may be chosen")
-		assert.Nil(t, teamAgentNamed(g.list(t, r1.Token), "reviewer"))
-		requireNothingCreated(t, g.orchRig, g.repos["shop"], r1)
+		require.NoError(t, err)
+		assert.Equal(t, "sonnet", reviewer.GetModel())
 	})
 
 	for _, allowed := range []struct {

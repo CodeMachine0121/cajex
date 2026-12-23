@@ -412,13 +412,14 @@ func TestAgentProgram_US03_ModelsAreAllowedPerAgentProgram(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(strings.Join(arguments, "\n")+"\n", "-m\n"), "one model only: %v", arguments)
 	})
 
-	t.Run("A program without Allowed Models refuses every model", func(t *testing.T) {
+	t.Run("A program without Allowed Models accepts any model", func(t *testing.T) {
 		r := newProgramRig(t, all())
 		r.project(t, "shop")
 		root := r.rootOn(t, "shop", "", "")
 
-		r.requireRefusedSpawn(t, root, &orchestratorv1.SpawnAgentRequest{Name: "reviewer", Program: "opencode", Model: "sonnet"},
-			"no model may be chosen for OpenCode")
+		team, _ := r.spawnOn(t, root, &orchestratorv1.SpawnAgentRequest{Name: "reviewer", Program: "opencode", Model: "sonnet"})
+
+		assert.Equal(t, "sonnet", team.GetModel())
 	})
 }
 

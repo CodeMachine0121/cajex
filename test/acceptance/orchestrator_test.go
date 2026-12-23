@@ -920,9 +920,10 @@ func TestOrchestrator_US08_ByHand(t *testing.T) {
 		for _, tool := range tools.Tools {
 			offered = append(offered, tool.Name)
 		}
-		assert.ElementsMatch(t, []string{
+		// Later features add tools; the full list is checked by TestAgentTeam_US10_DeveloperActionsStayWithTheDeveloper.
+		assert.Subset(t, offered, []string{
 			"cajex_spawn_agent", "cajex_list_agents", "cajex_send_message", "cajex_read_inbox", "cajex_report_result",
-		}, offered)
+		})
 
 		type spawnedAgent struct {
 			AgentID string `json:"agent_id"`
