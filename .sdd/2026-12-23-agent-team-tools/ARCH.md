@@ -90,7 +90,9 @@ Programs were run in an 80 × 24 terminal for 45–60 s without typing.
 
 - **Fresh or not.** `Look` asks only programs whose data is too old, or all of them with `fresh`. Concurrent looks share
   one question per program. Claude Code is never asked: its Allowance arrives through `RecordAllowance`.
-- **Reminders.** `Reminders` uses the held Allowance only, and gives none once its reset time has passed. When a model is
+- **Reminders.** `Reminders` uses the held Allowance only, and gives none once its reset time has passed. A program with
+  several limit groups counts as used up only when no group is usable (a group is not usable when any of its limits is
+  used up); the time told is the earliest at which a group is usable again. When a model is
   named and no list is held, it asks that one program first. A failure gives no reminder and never stops the start.
 - **Running report commands.** Fixed arguments, no shell, the Cajex Home as working folder, no Agent Token in the
   environment, output capped at 1 MiB.
@@ -103,7 +105,9 @@ Programs were run in an 80 × 24 terminal for 45–60 s without typing.
   activity. Time spent frozen does not count.
 - **Owing a Result Report.** A Sub-agent owes one when it has never reported, or when its Parent Agent has sent it a
   Message or typed to it since. Messages are read from the store; typing is remembered in memory. The store is asked only
-  for agents past the Quiet Time and not yet told about.
+  for agents past the Quiet Time and not yet told about. For notices the Quiet Time counts from the later of the last
+  screen change and that Message or typing, so new work given to a long-quiet agent never causes a notice at once; it also
+  starts a new quiet spell. Looking at the agent still shows how long its screen has not changed.
 - **Who ended by itself.** Exit Reason `process_exited` only.
 
 ---
