@@ -109,6 +109,7 @@ Programs were run in an 80 × 24 terminal for 45–60 s without typing.
   screen change and that Message or typing, so new work given to a long-quiet agent never causes a notice at once; it also
   starts a new quiet spell. Looking at the agent still shows how long its screen has not changed.
 - **Who ended by itself.** Exit Reason `process_exited` only.
+- **Turned off.** A Quiet Time of 0 turns every Quiet Notice off, also the one for a Sub-agent that ended by itself.
 
 ---
 
@@ -199,7 +200,7 @@ MCP answers are structured JSON with the fields named here. A refusal is a tool 
 - `allowance`: `state` is `known`, `unknown` or `failed` (with `reason`); `limits[]` (`name`, `percent_left`,
   `resets_at`); `learned_seconds_ago`.
 - `output_state` is `shown`, `withheld` or `not_kept`.
-- Times are RFC 3339.
+- Times are RFC 3339, also the `<time>` inside a reminder.
 
 ### Command line and settings
 
