@@ -103,12 +103,13 @@ func (s *AgentScreenDomain) Thaw() {
 	s.quiet.Thaw(time.Now())
 }
 
-// Quiet is how long the screen has not changed and when it last did; known is false once the agent has ended or
-// drawing failed.
-func (s *AgentScreenDomain) Quiet() (quietFor time.Duration, changedAt time.Time, known bool) {
+// Quiet is how long the screen has not changed, counted from the moment given when that is later than the last change,
+// and when that spell began; known is false once the agent has ended or drawing failed.
+func (s *AgentScreenDomain) Quiet(notBefore time.Time) (quietFor time.Duration, since time.Time, known bool) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	return s.quiet.QuietFor(time.Now()), s.quiet.ChangedAt(), s.screen != nil
+	since = s.quiet.SpellSince(notBefore)
+	return s.quiet.QuietFor(since, time.Now()), since, s.screen != nil
 }
 
 // recentLocked is the newest RecentOutputLines lines without the blank ones at the end. The caller holds the mutex.

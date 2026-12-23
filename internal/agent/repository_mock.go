@@ -223,4 +223,6 @@ type MockAgentEndListener struct {
 	mock.Mock
 }
 
-func (m *MockAgentEndListener) AgentEnded(ctx context.Context, ended AgentDto) { m.Called(ctx, ended) }
+func (m *MockAgentEndListener) AgentEnded(ctx context.Context, ended EndedAgentDto) {
+	m.Called(ctx, ended)
+}

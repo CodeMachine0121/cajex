@@ -124,10 +124,16 @@ type AgentLookDto struct {
 type QuietAgentDto struct {
 	Agent    AgentDto
 	QuietFor time.Duration
-	// ChangedAt is when the screen last changed; it names the quiet spell.
-	ChangedAt time.Time
-	// TypedAt is when its Parent Agent last typed to it; zero for never.
-	TypedAt time.Time
+	// Since is when the quiet spell began: at the last change of the screen, or when work was given after it.
+	Since time.Time
+	// WorkGivenAt is when its Parent Agent last gave it work since it was started or resumed; zero for never.
+	WorkGivenAt time.Time
+}
+
+// EndedAgentDto is an agent that ended by itself; WorkGivenAt is as in QuietAgentDto.
+type EndedAgentDto struct {
+	Agent       AgentDto
+	WorkGivenAt time.Time
 }
 
 // TypeDto is a text to type into an agent; Submit follows it with Enter, and TypistID is the agent that types.

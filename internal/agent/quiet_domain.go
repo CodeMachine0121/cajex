@@ -15,8 +15,13 @@ type QuietDomain struct {
 	resizedAt time.Time
 	// frozenAt is when the agent was frozen; zero while it is not.
 	frozenAt time.Time
-	// frozenFor is how long the agent was frozen since the last change, in the times it was thawed again.
-	frozenFor time.Duration
+	// pauses are the times it was frozen and thawed again since the last change.
+	pauses []pauseVo
+}
+
+// pauseVo is one time an agent was frozen.
+type pauseVo struct {
+	from, to time.Time
 }
 
 // NewQuietDomain begins with an empty screen at the moment given.
@@ -33,7 +38,7 @@ func (q *QuietDomain) Observe(content string, at time.Time) {
 	if !q.resizedAt.IsZero() && at.Sub(q.resizedAt) <= resizeSettles {
 		return
 	}
-	q.changedAt, q.frozenFor = at, 0
+	q.changedAt, q.pauses = at, nil
 	if !q.frozenAt.IsZero() {
 		// Output of just before the freeze, seen only now: the agent has been frozen since.
 		q.frozenAt = at
@@ -53,20 +58,29 @@ func (q *QuietDomain) Freeze(at time.Time) {
 // Thaw goes on counting where Freeze stopped.
 func (q *QuietDomain) Thaw(at time.Time) {
 	if !q.frozenAt.IsZero() {
-		q.frozenFor += at.Sub(q.frozenAt)
+		q.pauses = append(q.pauses, pauseVo{from: q.frozenAt, to: at})
 		q.frozenAt = time.Time{}
 	}
 }
 
-// ChangedAt is when the screen last changed; it names the quiet spell.
-func (q *QuietDomain) ChangedAt() time.Time {
+// SpellSince is when the quiet spell began: the last change of the screen, or the moment given when that is later.
+func (q *QuietDomain) SpellSince(moment time.Time) time.Time {
+	if moment.After(q.changedAt) {
+		return moment
+	}
 	return q.changedAt
 }
 
-// QuietFor is how long the screen has not changed, without the time spent frozen.
-func (q *QuietDomain) QuietFor(now time.Time) time.Duration {
+// QuietFor is how long the screen has not changed since the beginning of a spell, without the time spent frozen.
+func (q *QuietDomain) QuietFor(since, now time.Time) time.Duration {
 	if !q.frozenAt.IsZero() {
 		now = q.frozenAt
 	}
-	return max(now.Sub(q.changedAt)-q.frozenFor, 0)
+	quiet := now.Sub(since)
+	for _, pause := range q.pauses {
+		if pause.to.After(since) {
+			quiet -= min(pause.to.Sub(pause.from), pause.to.Sub(since))
+		}
+	}
+	return max(quiet, 0)
 }

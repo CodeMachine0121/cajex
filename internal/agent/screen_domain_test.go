@@ -46,7 +46,7 @@ func TestAgentScreenDomain_RecentOutput(t *testing.T) {
 			assert.True(t, known)
 			assert.Equal(t, tt.expected, ended, "the text outlives the screen")
 			screen.AssertCalled(t, "Close")
-			_, _, quietKnown := running.Quiet()
+			_, _, quietKnown := running.Quiet(time.Time{})
 			assert.False(t, quietKnown, "an ended agent is not quiet")
 		})
 	}
@@ -64,7 +64,7 @@ func TestAgentScreenDomain_Quiet(t *testing.T) {
 		running.Write([]byte("work"))
 		running.Write([]byte("ing"))
 		time.Sleep(2 * time.Second)
-		quietFor, changedAt, known := running.Quiet()
+		quietFor, changedAt, known := running.Quiet(time.Time{})
 		assert.True(t, known)
 		assert.Equal(t, time.Second, quietFor)
 		assert.Equal(t, opened.Add(11*time.Second), changedAt)
@@ -73,14 +73,14 @@ func TestAgentScreenDomain_Quiet(t *testing.T) {
 		screen.On("Shown").Return("working").Once()
 		running.Write([]byte("\rworking"))
 		time.Sleep(9 * time.Second)
-		quietFor, _, _ = running.Quiet()
+		quietFor, _, _ = running.Quiet(time.Time{})
 		assert.Equal(t, 10*time.Second, quietFor)
 
 		// So is what a resize redraws.
 		screen.On("Shown").Return("wor\nking").Once()
 		running.Resize(TerminalSizeVo{Columns: 3, Rows: 4})
 		time.Sleep(10 * time.Second)
-		quietFor, _, _ = running.Quiet()
+		quietFor, _, _ = running.Quiet(time.Time{})
 		assert.Equal(t, 20*time.Second, quietFor)
 		screen.AssertCalled(t, "Resize", TerminalSizeVo{Columns: 3, Rows: 4})
 
@@ -88,7 +88,7 @@ func TestAgentScreenDomain_Quiet(t *testing.T) {
 		running.Freeze()
 		time.Sleep(time.Hour)
 		running.Thaw()
-		quietFor, _, _ = running.Quiet()
+		quietFor, _, _ = running.Quiet(time.Time{})
 		assert.Equal(t, 20*time.Second, quietFor)
 
 		// A comparison due when the agent ends does nothing.
@@ -110,7 +110,7 @@ func TestAgentScreenDomain_AFaultWhileDrawingIsKeptFromTheAgent(t *testing.T) {
 	running.Write([]byte("goes on"))
 	running.Resize(DefaultTerminalSize)
 
-	_, _, quietKnown := running.Quiet()
+	_, _, quietKnown := running.Quiet(time.Time{})
 	assert.False(t, quietKnown)
 	for _, when := range []string{"running", "ended"} {
 		lines, known := running.RecentOutput()

@@ -42,8 +42,9 @@ type runningAgent struct {
 	lastReportSeq int64
 	// typing keeps one typed text and its Enter together.
 	typing sync.Mutex
-	// typedAt is when the Parent Agent last typed to the agent (guarded by AgentUseCase.mutex).
-	typedAt time.Time
+	// workGivenAt is when the Parent Agent last gave the agent work, by a Message or by typing, and settledSpell the
+	// quiet spell nobody has to be told about any more (both guarded by AgentUseCase.mutex).
+	workGivenAt, settledSpell time.Time
 	// done is closed once the exit has been recorded.
 	done chan struct{}
 }
@@ -419,7 +420,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		u.mutex.Lock()
 		delete(u.running, live.domain.ID())
 		u.endedOutputs.Keep(live.domain.ID(), EndedOutputVo{Scrollback: live.scrollback, Screen: live.screen})
-		ended, listeners := live.domain.ToDto(), slices.Clone(u.endListeners)
+		ended, listeners := EndedAgentDto{Agent: live.domain.ToDto(), WorkGivenAt: live.workGivenAt}, slices.Clone(u.endListeners)
 		if reason != ExitReasonProcessExited || u.stopping {
 			listeners = nil
 		}

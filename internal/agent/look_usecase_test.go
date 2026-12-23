@@ -107,8 +107,8 @@ func TestAgentUseCase_QuietSubAgents(t *testing.T) {
 		for _, one := range quiet {
 			ids = append(ids, one.Agent.ID)
 			assert.Equal(t, 2*time.Minute, one.QuietFor)
-			assert.Equal(t, began, one.ChangedAt)
-			assert.Zero(t, one.TypedAt)
+			assert.Equal(t, began, one.Since)
+			assert.Zero(t, one.WorkGivenAt)
 		}
 		assert.ElementsMatch(t, []string{coder.ID, tester.ID}, ids, "a Root Agent is nobody's Sub-agent")
 		assert.IsIncreasing(t, ids)
@@ -117,8 +117,24 @@ func TestAgentUseCase_QuietSubAgents(t *testing.T) {
 		require.NoError(t, fixture.useCase.Type(context.Background(), TypeDto{AgentID: coder.ID, Text: "go on", TypistID: tester.ID}))
 		require.NoError(t, fixture.useCase.Type(context.Background(), TypeDto{AgentID: tester.ID, Text: "go on", TypistID: lead.ID}))
 		for _, one := range fixture.useCase.QuietSubAgents(0) {
-			assert.Equal(t, one.Agent.ID != tester.ID, one.TypedAt.IsZero(), one.Agent.Name)
+			assert.Equal(t, one.Agent.ID != tester.ID, one.WorkGivenAt.IsZero(), one.Agent.Name)
 		}
+		stillQuiet := fixture.useCase.QuietSubAgents(2 * time.Minute)
+		require.Len(t, stillQuiet, 1, "work given begins a new spell")
+		assert.Equal(t, coder.ID, stillQuiet[0].Agent.ID)
+
+		// A settled spell is not listed again; the next one is.
+		fixture.useCase.SettleQuietSpell(coder.ID, stillQuiet[0].Since)
+		time.Sleep(10 * time.Minute)
+		laterQuiet := fixture.useCase.QuietSubAgents(2 * time.Minute)
+		require.Len(t, laterQuiet, 1)
+		assert.Equal(t, tester.ID, laterQuiet[0].Agent.ID)
+		fixture.useCase.WorkGiven(coder.ID)
+		fixture.useCase.WorkGiven("nobody")
+		fixture.useCase.SettleQuietSpell("nobody", time.Now())
+		assert.Len(t, fixture.useCase.QuietSubAgents(2*time.Minute), 1)
+		time.Sleep(2 * time.Minute)
+		assert.Len(t, fixture.useCase.QuietSubAgents(2*time.Minute), 2)
 
 		_, err := fixture.useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
 		require.NoError(t, err)
@@ -128,7 +144,9 @@ func TestAgentUseCase_QuietSubAgents(t *testing.T) {
 		require.NoError(t, err)
 		thawed := fixture.useCase.QuietSubAgents(0)
 		require.Len(t, thawed, 2)
-		assert.Equal(t, 2*time.Minute, thawed[0].QuietFor)
+		for _, one := range thawed {
+			assert.Less(t, one.QuietFor, 13*time.Minute, "the hour frozen does not count")
+		}
 
 		for _, process := range programs {
 			process.end()
@@ -168,7 +186,7 @@ func TestAgentUseCase_TellsWhenAnAgentEndsByItself(t *testing.T) {
 				listener := new(MockAgentEndListener)
 				var output []string
 				listener.On("AgentEnded", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-					look, err := fixture.useCase.Look(context.Background(), args.Get(1).(AgentDto).ID)
+					look, err := fixture.useCase.Look(context.Background(), args.Get(1).(EndedAgentDto).Agent.ID)
 					assert.NoError(t, err)
 					output = look.Output
 				}).Maybe()
@@ -185,7 +203,7 @@ func TestAgentUseCase_TellsWhenAnAgentEndsByItself(t *testing.T) {
 					return
 				}
 				listener.AssertNumberOfCalls(t, "AgentEnded", 1)
-				told := listener.Calls[0].Arguments.Get(1).(AgentDto)
+				told := listener.Calls[0].Arguments.Get(1).(EndedAgentDto).Agent
 				assert.Equal(t, started.ID, told.ID)
 				assert.Equal(t, "lead", told.ParentAgentID)
 				assert.Equal(t, AgentStatusExited, told.Status)

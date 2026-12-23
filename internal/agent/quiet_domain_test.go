@@ -109,8 +109,39 @@ func TestQuietDomain(t *testing.T) {
 
 			tt.happen(&quiet)
 
-			assert.Equal(t, tt.expectedQuiet, quiet.QuietFor(at(120)))
-			assert.Equal(t, tt.expectedChanged, quiet.ChangedAt())
+			since := quiet.SpellSince(time.Time{})
+			assert.Equal(t, tt.expectedChanged, since)
+			assert.Equal(t, tt.expectedQuiet, quiet.QuietFor(since, at(120)))
+		})
+	}
+}
+
+func TestQuietDomain_CountsFromWorkGivenLater(t *testing.T) {
+	start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	at := func(seconds int) time.Time { return start.Add(time.Duration(seconds) * time.Second) }
+	quiet := NewQuietDomain(start)
+	quiet.Freeze(at(10))
+	quiet.Thaw(at(20))
+	quiet.Freeze(at(100))
+	quiet.Thaw(at(160))
+
+	tests := []struct {
+		name          string
+		moment        time.Time
+		expectedSince time.Time
+		expectedQuiet time.Duration
+	}{
+		{name: "work given before the last change does not count", moment: at(-5), expectedSince: at(0), expectedQuiet: 130 * time.Second},
+		{name: "work given after it begins a spell", moment: at(50), expectedSince: at(50), expectedQuiet: 90 * time.Second},
+		{name: "work given while frozen counts from the thaw", moment: at(130), expectedSince: at(130), expectedQuiet: 40 * time.Second},
+		{name: "work given after the thaw counts whole", moment: at(170), expectedSince: at(170), expectedQuiet: 30 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			since := quiet.SpellSince(tt.moment)
+
+			assert.Equal(t, tt.expectedSince, since)
+			assert.Equal(t, tt.expectedQuiet, quiet.QuietFor(since, at(200)))
 		})
 	}
 }

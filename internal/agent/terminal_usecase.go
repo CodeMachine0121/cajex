@@ -66,10 +66,8 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 			return err
 		}
 	}
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
 	if dto.TypistID != "" && dto.TypistID == live.domain.ParentAgentID() {
-		live.typedAt = time.Now()
+		u.WorkGiven(dto.AgentID)
 	}
 	return nil
 }

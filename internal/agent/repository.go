@@ -106,7 +106,7 @@ type IScreen interface {
 // IAgentEndListener is told that an agent ended by itself, once its exit is recorded. It is not told of agents that were
 // stopped, nor while the Daemon is stopping.
 type IAgentEndListener interface {
-	AgentEnded(ctx context.Context, ended AgentDto)
+	AgentEnded(ctx context.Context, ended EndedAgentDto)
 }
 
 // IProjectReader finds a project by identifier or name and says whether it is open.
