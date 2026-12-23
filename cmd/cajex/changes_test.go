@@ -52,6 +52,11 @@ func TestChangedFileRecord(t *testing.T) {
 			expected: "modified\t5001\t0\tgo.sum\twhitespace-only\tlarge\tviewed\tchanged-since-viewed",
 		},
 		{
+			name:     "a file an agent viewed",
+			file:     &changev1.ChangedFile{Path: "a.go", Kind: changev1.ChangeKind_CHANGE_KIND_MODIFIED, AddedLines: 1, ViewedByAgent: "le\x1b[2Jad"},
+			expected: "modified\t1\t0\ta.go\tviewed by lead",
+		},
+		{
 			name:     "a deleted file",
 			file:     &changev1.ChangedFile{Path: "legacy.go", Kind: changev1.ChangeKind_CHANGE_KIND_DELETED, RemovedLines: 88},
 			expected: "deleted\t0\t88\tlegacy.go",

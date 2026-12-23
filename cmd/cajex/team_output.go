@@ -1,0 +1,82 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+)
+
+// messageKindNames say what a message is to a reader; a kind of a newer Daemon reads as a message.
+var messageKindNames = map[orchestratorv1.MessageKind]string{
+	orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT: "result report",
+	orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE:  "quiet notice",
+}
+
+func messageKindName(kind orchestratorv1.MessageKind) string {
+	if name, known := messageKindNames[kind]; known {
+		return name
+	}
+	return "message"
+}
+
+// stateText is a report's state and, when it gives one, the reason.
+func stateText(state, reason string) string {
+	text := strings.ReplaceAll(dash(state), "_", " ")
+	if reason != "" {
+		text += ": " + dash(reason)
+	}
+	return text
+}
+
+// printPrograms shows every Agent Program with its Permission Levels, models and Allowance.
+func printPrograms(stdout io.Writer, seen *orchestratorv1.LookAtProgramsResponse) {
+	for _, program := range seen.GetPrograms() {
+		heading := fmt.Sprintf("%s (%s)", dash(program.GetId()), dash(program.GetName()))
+		if program.GetDefault() {
+			heading += ", default"
+		}
+		if !program.GetInstalled() {
+			_, _ = fmt.Fprintln(stdout, heading+", not installed")
+			continue
+		}
+		models, allowance := program.GetModels(), program.GetAllowance()
+		_, _ = fmt.Fprintf(stdout, "%s\n  permission levels: %s\n  models: %s\n", heading, dash(strings.Join(program.GetPermissionLevels(), ", ")), stateText(models.GetState(), models.GetReason()))
+		for _, name := range models.GetNames() {
+			_, _ = fmt.Fprintf(stdout, "    %s\n", dash(name))
+		}
+		learned := ""
+		if allowance.GetState() == "known" {
+			learned = fmt.Sprintf(", learned %s ago", (time.Duration(allowance.GetLearnedAgoMilli()) * time.Millisecond).Truncate(time.Second))
+		}
+		_, _ = fmt.Fprintf(stdout, "  allowance: %s%s\n", stateText(allowance.GetState(), allowance.GetReason()), learned)
+		for _, limit := range allowance.GetLimits() {
+			resets := ""
+			if limit.GetResetsAtUnixMilli() != 0 {
+				resets = ", resets at " + time.UnixMilli(limit.GetResetsAtUnixMilli()).UTC().Format(time.RFC3339)
+			}
+			_, _ = fmt.Fprintf(stdout, "    %s: %g%% left%s\n", dash(limit.GetName()), limit.GetPercentLeft(), resets)
+		}
+	}
+	_, _ = fmt.Fprintf(stdout, "highest permission level: %s\n", dash(seen.GetHighestPermissionLevel()))
+}
+
+// printLook shows how an agent is doing, then its output.
+func printLook(stdout io.Writer, seen *orchestratorv1.LookAtAgentResponse) {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	_, _ = fmt.Fprintf(stdout, "%s (%s)\nstatus: %s\n", dash(seen.GetName()), dash(seen.GetAgentId()), stateText(seen.GetStatus(), seen.GetExitReason()))
+	if seen.QuietMilli != nil {
+		_, _ = fmt.Fprintf(stdout, "quiet for: %s\n", (time.Duration(seen.GetQuietMilli()) * time.Millisecond).Truncate(time.Second))
+	}
+	_, _ = fmt.Fprintf(stdout, "task: %s\n", dash(sanitizer.Sanitize(seen.GetTask())))
+	if seen.GetLastReportAtUnixMilli() != 0 {
+		_, _ = fmt.Fprintf(stdout, "last result report at %s:\n%s\n", time.UnixMilli(seen.GetLastReportAtUnixMilli()).UTC().Format(time.RFC3339), sanitizer.Sanitize(seen.GetLastReport()))
+	}
+	_, _ = fmt.Fprintf(stdout, "output: %s\n", stateText(seen.GetOutputState(), ""))
+	for _, line := range seen.GetOutput() {
+		_, _ = fmt.Fprintln(stdout, sanitizer.SanitizeLine(line))
+	}
+}

@@ -33,7 +33,8 @@ commands:
         approve_everything
   list   [--project <project>] [--home <dir>]
          <project>: a project id or name; an unknown project is refused
-  stop   [--home <dir>] <id>
+  stop   [--with-team] [--home <dir>] <id>
+         --with-team: stop every agent below it too
   logs   [--home <dir>] <id>
   report-session --hook <claude-code|codex|antigravity|opencode|junie> [--home <dir>]
          hook use; reports the agent's current Program Session as the agent holding $CAJEX_AGENT_TOKEN
@@ -85,6 +86,10 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	agentName := flags.String("name", "", "agent name (default: the program name)")
 	board := flags.String("board", "", "Board the agent joins, opened when missing (required)")
 	permissionLevel := flags.String("permission-level", "", "Permission Level of the agent (default auto)")
+	withTeam := false
+	if name == "stop" {
+		flags.BoolVar(&withTeam, "with-team", false, "stop every agent below it too")
+	}
 	if err := flags.Parse(rest); err != nil {
 		return 2
 	}
@@ -115,7 +120,7 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "list":
 		err = command.list(*project)
 	case "stop":
-		err = command.stop(positional[0])
+		err = command.stop(positional[0], withTeam)
 	case "logs":
 		err = command.logs(positional[0])
 	}
@@ -170,14 +175,25 @@ func (c *agentCommand) list(project string) error {
 	return table.Flush()
 }
 
-func (c *agentCommand) stop(id string) error {
-	response, err := c.client.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: id}))
+// stop ends an agent, and everyone below it with withTeam, and shows the agents that ended and those still running
+// below it.
+func (c *agentCommand) stop(id string, withTeam bool) error {
+	response, err := c.client.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: id, WithTeam: withTeam}))
 	if err != nil {
 		return err
 	}
 	table := tabwriter.NewWriter(c.stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, agentLine(response.Msg.GetAgent()))
-	return table.Flush()
+	for _, stopped := range response.Msg.GetStopped() {
+		if stopped.GetAgentId() != response.Msg.GetAgent().GetAgentId() {
+			_, _ = fmt.Fprintln(table, agentLine(stopped))
+		}
+	}
+	flushError := table.Flush()
+	for _, running := range response.Msg.GetStillRunning() {
+		_, _ = fmt.Fprintf(c.stdout, "still running: %s (%s)\n", dash(running.GetName()), running.GetAgentId())
+	}
+	return flushError
 }
 
 func (c *agentCommand) logs(id string) error {

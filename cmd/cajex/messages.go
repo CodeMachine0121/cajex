@@ -92,12 +92,8 @@ func messagesOutput(ctx context.Context, client orchestratorv1connect.MessageSer
 		return text + "no messages\n", nil
 	}
 	for _, message := range response.Msg.GetMessages() {
-		kind := "message"
-		if message.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT {
-			kind = "result report"
-		}
 		text += fmt.Sprintf("--- %s %s from %s (%s) to %s (%s) ---\n%s\n", time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339),
-			kind, sanitizer.SanitizeLine(message.GetSenderName()), sanitizer.SanitizeLine(message.GetSenderAgentId()),
+			messageKindName(message.GetKind()), sanitizer.SanitizeLine(message.GetSenderName()), sanitizer.SanitizeLine(message.GetSenderAgentId()),
 			sanitizer.SanitizeLine(message.GetRecipientName()), sanitizer.SanitizeLine(message.GetRecipientAgentId()), sanitizer.Sanitize(message.GetBody()))
 	}
 	return text, nil

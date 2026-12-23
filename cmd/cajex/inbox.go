@@ -77,11 +77,7 @@ func reminderText(messages []*orchestratorv1.InboxMessage) string {
 	text := strings.Builder{}
 	_, _ = fmt.Fprintf(&text, "[cajex] %d unread message(s)\n", len(messages))
 	for _, message := range messages {
-		kind := "message"
-		if message.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT {
-			kind = "result report"
-		}
-		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s ---\n%s\n", kind, message.GetSenderName(), message.GetSenderAgentId(),
+		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s ---\n%s\n", messageKindName(message.GetKind()), message.GetSenderName(), message.GetSenderAgentId(),
 			time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339), message.GetBody())
 	}
 	return strings.TrimRight(text.String(), "\n")

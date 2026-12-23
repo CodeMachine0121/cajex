@@ -70,6 +70,9 @@ func changedFileRecord(file *changev1.ChangedFile) string {
 			columns = append(columns, flagged.name)
 		}
 	}
+	if agentName := file.GetViewedByAgent(); agentName != "" {
+		columns = append(columns, "viewed by "+dash(agentName))
+	}
 	return strings.Join(columns, "\t")
 }
 

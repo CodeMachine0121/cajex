@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"text/tabwriter"
@@ -24,13 +25,16 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
-const orchestratorUsage = `usage: cajex orchestrator <spawn|list|send|report> [flags]
+const orchestratorUsage = `usage: cajex orchestrator <spawn|list|programs|look|type|send|report> [flags]
 
   spawn --name <name> --role <role> --task <task>                    spawn a Sub-agent
         [--workspace new_worktree|shared_worktree|project_folder]
         [--base <branch>] [--share-with <agent-id>] [--board <board>]
         [--program <program>] [--model <model>] [--permission-level <level>]
   list                                                                list the agents of your project
+  programs [--fresh]                                                  list the agent programs, their models and allowance
+  look <agent-id> [--lines <n>]                                       see how an agent is doing and its newest output
+  type <agent-id> <text> [--no-submit]                                type to an agent below you, and press Enter
   send <agent-id> <body>                                              send a message to an agent
   report <summary>                                                    report your finished task to your parent
 
@@ -105,6 +109,8 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex orchestrator "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
 	var name, role, task, base, workspace, shareWith, board, model, program, permissionLevel *string
+	var fresh, noSubmit *bool
+	var lines *int
 	wantedPositionals := 0
 	switch subCommand {
 	case "spawn":
@@ -119,6 +125,14 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		model = flags.String("model", "", "model for the new agent, within the Developer's Allowed Models of its program, if any (default: the Developer's options)")
 		permissionLevel = flags.String("permission-level", "", "ask_every_time, approve_edits, auto or approve_everything (default: auto, at most your own)")
 	case "list":
+	case "programs":
+		fresh = flags.Bool("fresh", false, "ask the programs again instead of using recent answers")
+	case "look":
+		lines = flags.Int("lines", agent.RecentOutputLines, "how many of the newest lines of output to show, 1 to 100")
+		wantedPositionals = 1
+	case "type":
+		noSubmit = flags.Bool("no-submit", false, "do not press Enter after the text")
+		wantedPositionals = 2
 	case "send":
 		wantedPositionals = 2
 	case "report":
@@ -151,6 +165,9 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		if callErr == nil {
 			spawned := response.Msg.GetAgent()
 			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", spawned.GetAgentId(), dash(spawned.GetBranch()), dash(spawned.GetWorkingDirectory()), dash(spawned.GetWorktreeId()))
+			for _, reminder := range response.Msg.GetReminders() {
+				_, _ = fmt.Fprintf(stderr, "reminder: %s\n", dash(reminder))
+			}
 		}
 	case "list":
 		var response *connect.Response[orchestratorv1.ListAgentsResponse]
@@ -168,6 +185,25 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 					dash(listed.GetModel()), dash(listed.GetProgram()), dash(listed.GetPermissionLevel()), note)
 			}
 			_ = table.Flush()
+		}
+	case "programs":
+		var response *connect.Response[orchestratorv1.LookAtProgramsResponse]
+		response, callErr = session.client.LookAtPrograms(ctx, authorize(session, &orchestratorv1.LookAtProgramsRequest{Fresh: *fresh}))
+		if callErr == nil {
+			printPrograms(stdout, response.Msg)
+		}
+	case "look":
+		// A number no int32 holds is as far out of range as the nearest one that fits.
+		asked := int32(min(max(*lines, math.MinInt32), math.MaxInt32)) // #nosec G115 -- clamped
+		var response *connect.Response[orchestratorv1.LookAtAgentResponse]
+		response, callErr = session.client.LookAtAgent(ctx, authorize(session, &orchestratorv1.LookAtAgentRequest{AgentId: positionals[0], Lines: &asked}))
+		if callErr == nil {
+			printLook(stdout, response.Msg)
+		}
+	case "type":
+		_, callErr = session.client.TypeToAgent(ctx, authorize(session, &orchestratorv1.TypeToAgentRequest{AgentId: positionals[0], Text: positionals[1], Submit: !*noSubmit}))
+		if callErr == nil {
+			_, _ = fmt.Fprintln(stdout, "typed")
 		}
 	case "send":
 		var response *connect.Response[orchestratorv1.SendMessageResponse]
