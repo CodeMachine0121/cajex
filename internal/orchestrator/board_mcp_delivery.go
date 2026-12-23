@@ -49,7 +49,7 @@ func addBoardTools(server *mcp.Server, services ToolServices, token string) {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_close_board",
-		Description: "Close a board and stop every agent on it. It is refused when an agent on it is not below you.",
+		Description: "Close a board and stop every agent on it. It is refused when an agent on it is neither you nor below you.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input CloseBoardInput) (*mcp.CallToolResult, CloseBoardOutput, error) {
 		response, err := callDaemon(ctx, token, &agentv1.CloseBoardRequest{Name: input.Name}, services.Agents.CloseBoard)
 		if err != nil {
