@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
-	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 	"github.com/CodeMachine0121/cajex/internal/utilities/orderedjson"
 )
 
@@ -21,43 +19,50 @@ const (
 	statusLineKey         = "statusLine"
 	statusLineTypeKey     = "type"
 	statusLineCommandKey  = "command"
-	commandStatusLineType = `"command"`
+	commandStatusLineType = "command"
 	// statusLineFileName holds the Developer's status line command in the agent's files folder.
 	statusLineFileName = "status-line-command"
+	// allowanceReportedFileName is written there at every Allowance report, and allowanceReportInterval is the least
+	// time between two.
+	allowanceReportedFileName = "allowance-reported"
+	allowanceReportInterval   = 10 * time.Second
 )
 
-// StatusLineFile is where the Developer's status line command is kept for the agent whose files folder it is.
-type StatusLineFile string
-
-// NewStatusLineFile finds the file in an agent's files folder.
-func NewStatusLineFile(agentFilesFolder string) StatusLineFile {
-	return StatusLineFile(filepath.Join(agentFilesFolder, statusLineFileName))
-}
+// StatusLineFolder is an agent's files folder as its status line command uses it.
+type StatusLineFolder string
 
 // Command is the Developer's status line command; empty when they set none.
-func (f StatusLineFile) Command() (string, error) {
-	content, err := os.ReadFile(string(f))
+func (f StatusLineFolder) Command() (string, error) {
+	content, err := os.ReadFile(filepath.Join(string(f), statusLineFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	return string(content), err
 }
 
-// statusLine is the status line of the agent's launch settings: Cajex's command with the other fields of the status
-// line the agent would have shown, whose own command it keeps in the agent's files folder. That one is the first set in
-// the folder's local settings, the folder's settings and the user's settings, which are only read; settings that are
-// missing or not understood set none.
-func (p *AgentProgramProxy) statusLine(dto orchestrator.ProgramLaunchDto) (json.RawMessage, error) {
-	configDirectory, chosen := dto.Environment[configDirectoryVariable]
-	if !chosen {
-		configDirectory = p.configDirectory
+// TakeReportTurn tells whether the Allowance may be reported now, and notes the report when so: Claude Code draws its
+// status line far more often than its Allowance changes.
+func (f StatusLineFolder) TakeReportTurn(now time.Time) bool {
+	path := filepath.Join(string(f), allowanceReportedFileName)
+	if last, err := os.Stat(path); err == nil && now.Sub(last.ModTime()) < allowanceReportInterval {
+		return false
 	}
-	if configDirectory == "" {
-		configDirectory = filepath.Join(p.userHome, claudeFolderName)
-	}
-	folderSettings := filepath.Join(dto.WorkingDirectory, claudeFolderName)
-	line := orderedjson.Object{}.With(statusLineTypeKey, json.RawMessage(commandStatusLineType))
-	for _, path := range []string{filepath.Join(folderSettings, localSettingsFileName), filepath.Join(folderSettings, settingsFileName), filepath.Join(configDirectory, settingsFileName)} {
+	// Written anew each time, so that its time is that of the newest report.
+	_ = os.WriteFile(path, []byte(now.Format(time.RFC3339)), 0o600)
+	return true
+}
+
+// developerStatusLine is the status line an agent would show without Cajex.
+type developerStatusLine struct {
+	// setting is the whole setting, with its other fields; command is its command, empty when none is set.
+	setting orderedjson.Object
+	command string
+}
+
+// newDeveloperStatusLine reads the first status line set in the settings files; files that are missing or not
+// understood set none.
+func newDeveloperStatusLine(settingsPaths ...string) developerStatusLine {
+	for _, path := range settingsPaths {
 		content, err := os.ReadFile(path) // #nosec G304 -- Claude Code's own settings files of the agent's folder and user, only read
 		if err != nil {
 			continue
@@ -68,21 +73,22 @@ func (p *AgentProgramProxy) statusLine(dto orchestrator.ProgramLaunchDto) (json.
 				Command string `json:"command"`
 			} `json:"statusLine"`
 		}{}
-		if json.Unmarshal(content, &held) != nil || held.StatusLine.Type != "command" || held.StatusLine.Command == "" {
+		if json.Unmarshal(content, &held) != nil || held.StatusLine.Type != commandStatusLineType || held.StatusLine.Command == "" {
 			continue
-		}
-		if err := p.files.WriteFile(string(NewStatusLineFile(dto.AgentFilesFolder)), []byte(held.StatusLine.Command)); err != nil {
-			return nil, err
 		}
 		// The settings were just read as objects, so they are objects here too.
 		settings, _ := orderedjson.NewObject(content)
 		raw, _ := settings.Get(statusLineKey)
-		line, _ = orderedjson.NewObject(raw)
-		break
+		setting, _ := orderedjson.NewObject(raw)
+		return developerStatusLine{setting: setting, command: held.StatusLine.Command}
 	}
-	// A string always encodes.
-	command, _ := json.Marshal(launch.CajexProgram(dto.CajexProgram).StatusLineCommand(hookProtocol, dto.AgentFilesFolder))
-	return line.With(statusLineCommandKey, command).Encode(), nil
+	return developerStatusLine{setting: orderedjson.Object{}.With(statusLineTypeKey, json.RawMessage(`"`+commandStatusLineType+`"`))}
+}
+
+// drawnBy is the setting with its command replaced.
+func (s developerStatusLine) drawnBy(command string) json.RawMessage {
+	encoded, _ := json.Marshal(command) // a string always encodes
+	return s.setting.With(statusLineCommandKey, encoded).Encode()
 }
 
 // usageWindow is one usage limit in the status line command's input.

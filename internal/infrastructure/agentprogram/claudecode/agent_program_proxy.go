@@ -108,9 +108,16 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	sessionHook := []hookGroup{{Hooks: []hookCommand{{
 		Type: "command", Command: cajex.SessionHookCommand(hookProtocol),
 	}}}}
-	statusLine, err := p.statusLine(dto)
-	if err != nil {
-		return orchestrator.ProgramLaunchAdditionsDto{}, err
+	folderSettings := filepath.Join(dto.WorkingDirectory, claudeFolderName)
+	settingsPaths := []string{filepath.Join(folderSettings, localSettingsFileName), filepath.Join(folderSettings, settingsFileName)}
+	if configDirectory := p.configDirectoryOf(dto.Environment, claudeFolderName); configDirectory != "" {
+		settingsPaths = append(settingsPaths, filepath.Join(configDirectory, settingsFileName))
+	}
+	developerLine := newDeveloperStatusLine(settingsPaths...)
+	if developerLine.command != "" {
+		if err := p.files.WriteFile(filepath.Join(dto.AgentFilesFolder, statusLineFileName), []byte(developerLine.command)); err != nil {
+			return orchestrator.ProgramLaunchAdditionsDto{}, err
+		}
 	}
 	reminders, _ := json.Marshal(settings{
 		Hooks: map[string][]hookGroup{
@@ -119,7 +126,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 			"Stop":             inboxHook,
 		},
 		PromptSuggestionEnabled: false,
-		StatusLine:              statusLine,
+		StatusLine:              developerLine.drawnBy(cajex.StatusLineCommand(hookProtocol, dto.AgentFilesFolder)),
 	})
 	mcpConfigPath := filepath.Join(dto.AgentFilesFolder, mcpConfigFileName)
 	settingsPath := filepath.Join(dto.AgentFilesFolder, settingsFileName)
@@ -164,6 +171,19 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, ProgramSessionID: sessionID}, nil
 }
 
+// configDirectoryOf is Claude Code's config folder for an agent with the environment: its own CLAUDE_CONFIG_DIR when
+// that sets one, else the Daemon's, else the place given in the user's home; empty when there is no home.
+func (p *AgentProgramProxy) configDirectoryOf(environment map[string]string, placeInHome string) string {
+	configDirectory, chosen := environment[configDirectoryVariable]
+	if !chosen {
+		configDirectory = p.configDirectory
+	}
+	if configDirectory == "" && p.userHome != "" {
+		configDirectory = filepath.Join(p.userHome, placeInHome)
+	}
+	return configDirectory
+}
+
 // trust marks exactly the folder (its links resolved, as Claude Code sees it) trusted in the config file the agent will
 // read: the agent's own CLAUDE_CONFIG_DIR when its environment sets one, else the Daemon's, else the user's home holds
 // .claude.json. A folder already trusted (itself or a folder above it) is left alone, and so is a file that is
@@ -171,13 +191,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 func (p *AgentProgramProxy) trust(folder string, environment map[string]string) error {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
-	configDirectory, chosen := environment[configDirectoryVariable]
-	if !chosen {
-		configDirectory = p.configDirectory
-	}
-	if configDirectory == "" {
-		configDirectory = p.userHome
-	}
+	configDirectory := p.configDirectoryOf(environment, "")
 	if configDirectory == "" {
 		return fmt.Errorf("%w: no home folder to find Claude Code's settings in", orchestrator.ErrFolderTrustUnavailable)
 	}

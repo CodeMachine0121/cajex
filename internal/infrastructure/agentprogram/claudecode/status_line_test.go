@@ -79,7 +79,7 @@ func TestAgentProgramProxy_Prepare_StatusLine(t *testing.T) {
 			held := map[string]json.RawMessage{}
 			require.NoError(t, json.Unmarshal(written, &held))
 			assert.JSONEq(t, `{`+tt.expectedFields+`,"command":`+string(cajexStatusLine(t, r.agentFiles))+`}`, string(held["statusLine"]))
-			command, err := NewStatusLineFile(r.agentFiles).Command()
+			command, err := StatusLineFolder(r.agentFiles).Command()
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedCommand, command)
 			for place, content := range tt.settings {
@@ -99,6 +99,14 @@ func TestAgentProgramProxy_Prepare_StatusLine(t *testing.T) {
 
 		assert.Error(t, err)
 	})
+}
+
+func TestStatusLineFolder_TakeReportTurn(t *testing.T) {
+	folder, now := StatusLineFolder(t.TempDir()), time.Now()
+
+	assert.True(t, folder.TakeReportTurn(now), "never reported")
+	assert.False(t, folder.TakeReportTurn(now.Add(5*time.Second)), "reported just now")
+	assert.True(t, folder.TakeReportTurn(now.Add(11*time.Second)), "ten seconds have passed")
 }
 
 func TestStatusLineInput_Allowance(t *testing.T) {

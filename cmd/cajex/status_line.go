@@ -6,10 +6,8 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -18,14 +16,9 @@ import (
 )
 
 const (
-	statusLineUsage = "usage: cajex agent status-line [--home <folder>] [--files <folder>] --hook claude-code\n"
-	// allowanceReportInterval is the least time between two reports of one agent: the program draws its status line
-	// far more often than its Allowance changes.
-	allowanceReportInterval = 10 * time.Second
-	allowanceReportTimeout  = time.Second
-	// allowanceReportedFileName is touched, in the agent's files folder, at every report.
-	allowanceReportedFileName = "allowance-reported"
-	statusLineReleaseDelay    = time.Second
+	statusLineUsage        = "usage: cajex agent status-line [--home <folder>] [--files <folder>] --hook claude-code\n"
+	allowanceReportTimeout = time.Second
+	statusLineReleaseDelay = time.Second
 )
 
 // runStatusLine draws the status line of an agent's program: it runs the Developer's own status line command, when they
@@ -45,10 +38,9 @@ func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	defer stop()
 	raw, _ := io.ReadAll(stdin) // what could be read is still worth a status line
 	code := 0
-	reportedFile := ""
+	folder := claudecode.StatusLineFolder(*filesFolder)
 	if *filesFolder != "" {
-		reportedFile = filepath.Join(*filesFolder, allowanceReportedFileName)
-		if command, err := claudecode.NewStatusLineFile(*filesFolder).Command(); err == nil && command != "" {
+		if command, err := folder.Command(); err == nil && command != "" {
 			code = drawDeveloperStatusLine(ctx, command, raw, stdout, stderr)
 		}
 	}
@@ -59,12 +51,8 @@ func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	if err != nil || session.token == "" || len(limits) == 0 {
 		return code
 	}
-	if reportedFile != "" {
-		if last, err := os.Stat(reportedFile); err == nil && time.Since(last.ModTime()) < allowanceReportInterval {
-			return code
-		}
-		// Written anew each time, so that its time is that of the newest report.
-		_ = os.WriteFile(reportedFile, []byte(time.Now().Format(time.RFC3339)), 0o600)
+	if *filesFolder != "" && !folder.TakeReportTurn(time.Now()) {
+		return code
 	}
 	request := &orchestratorv1.ReportAllowanceRequest{HookProtocol: *protocol}
 	for _, limit := range limits {
