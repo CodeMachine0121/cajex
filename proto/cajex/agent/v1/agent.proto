@@ -131,10 +131,16 @@ message GetAgentResponse {
 
 message StopAgentRequest {
   string agent_id = 1;
+  // Stops every agent below it too: queued ones first, then the others, the caller itself last.
+  bool with_team = 2;
 }
 
 message StopAgentResponse {
   Agent agent = 1;
+  // The agents this stop ended.
+  repeated Agent stopped = 2;
+  // The agents below it that still run.
+  repeated Agent still_running = 3;
 }
 
 enum ResumeOutcome {

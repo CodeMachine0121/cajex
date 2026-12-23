@@ -80,10 +80,10 @@ func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDoma
 		if _, err := u.repository.FindByID(ctx, id); err != nil {
 			return nil, nil, err
 		}
-		kept = NewScrollbackDomain(u.scrollbackCapacity)
-		kept.Close()
+		kept.Scrollback = NewScrollbackDomain(u.scrollbackCapacity)
+		kept.Scrollback.Close()
 	}
-	replay, watcher := kept.Watch()
+	replay, watcher := kept.Scrollback.Watch()
 	return replay, watcher, nil
 }
 

@@ -188,3 +188,39 @@ func (m *MockAgentProgramChooser) Choose(dto agentprogram.ProgramChoiceDto) (age
 	launch, _ := args.Get(0).(agentprogram.ProgramLaunchVo)
 	return launch, args.Error(1)
 }
+
+// MockScreenProxy is a testify mock of IScreenProxy.
+type MockScreenProxy struct {
+	mock.Mock
+}
+
+func (m *MockScreenProxy) Open(size TerminalSizeVo) IScreen {
+	return m.Called(size).Get(0).(IScreen)
+}
+
+// MockScreen is a testify mock of IScreen.
+type MockScreen struct {
+	mock.Mock
+}
+
+func (m *MockScreen) Write(output []byte) { m.Called(output) }
+
+func (m *MockScreen) Resize(size TerminalSizeVo) { m.Called(size) }
+
+func (m *MockScreen) Shown() string { return m.Called().String(0) }
+
+func (m *MockScreen) Lines() []string {
+	lines, _ := m.Called().Get(0).([]string)
+	return lines
+}
+
+func (m *MockScreen) TakesPastes() bool { return m.Called().Bool(0) }
+
+func (m *MockScreen) Close() { m.Called() }
+
+// MockAgentEndListener is a testify mock of IAgentEndListener.
+type MockAgentEndListener struct {
+	mock.Mock
+}
+
+func (m *MockAgentEndListener) AgentEnded(ctx context.Context, ended AgentDto) { m.Called(ctx, ended) }

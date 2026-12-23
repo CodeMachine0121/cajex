@@ -44,6 +44,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/pty"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/tailscale"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/terminal"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/job"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
@@ -249,7 +250,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	agentUseCase, err := agent.Register(mux, agent.Deps{
 		AgentRepository: agentRepository, BoardRepository: boardRepository, ProcessProxy: pty.NewProcessProxy(),
 		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer, ProgramChooser: programUseCase,
-		FolderProxy: filesystem.NewFolderProxy(), ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
+		FolderProxy: filesystem.NewFolderProxy(), ScreenProxy: terminal.NewScreenProxy(), ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
 	})
 	if err != nil {
 		return servedFeatures{}, err

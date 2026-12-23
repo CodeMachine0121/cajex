@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,11 +34,16 @@ type runningAgent struct {
 	domain     *AgentDomain
 	process    IRunningProcess
 	scrollback *ScrollbackDomain
+	screen     *AgentScreenDomain
 	// programState moves running → stop requested (or daemon stop requested), or running → ended; a program that ended
 	// on its own is never counted as stopped, and a stop that reached a running program always keeps its kind.
 	programState atomic.Int32
 	// lastReportSeq is the highest Session Report sequence taken during this launch (guarded by AgentUseCase.mutex).
 	lastReportSeq int64
+	// typing keeps one typed text and its Enter together.
+	typing sync.Mutex
+	// typedAt is when the Parent Agent last typed to the agent (guarded by AgentUseCase.mutex).
+	typedAt time.Time
 	// done is closed once the exit has been recorded.
 	done chan struct{}
 }
@@ -83,6 +89,7 @@ type AgentUseCase struct {
 	preparer           IAgentLaunchPreparer
 	chooser            IAgentProgramChooser
 	folders            IFolderProxy
+	screens            IScreenProxy
 	stopGracePeriod    time.Duration
 	closerStopDelay    time.Duration
 	scrollbackCapacity int
@@ -98,6 +105,7 @@ type AgentUseCase struct {
 	// agents enqueue within the same clock tick.
 	lastQueuedAt time.Time
 	endedOutputs *EndedOutputsDomain
+	endListeners []IAgentEndListener
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
 	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
@@ -108,7 +116,7 @@ type AgentUseCase struct {
 // a polite stop waits before forcing the end; concurrencyCap is the most live agents a project may have (0 for no
 // limit).
 func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
-	chooser IAgentProgramChooser, folders IFolderProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
+	chooser IAgentProgramChooser, folders IFolderProxy, screens IScreenProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
 	return &AgentUseCase{
 		records:            newOrderedRecords(repository),
 		repository:         repository,
@@ -118,6 +126,7 @@ func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy
 		preparer:           preparer,
 		chooser:            chooser,
 		folders:            folders,
+		screens:            screens,
 		stopGracePeriod:    stopGracePeriod,
 		closerStopDelay:    closerStopDelay,
 		scrollbackCapacity: scrollbackCapacity,
@@ -127,6 +136,13 @@ func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy
 		resuming:           map[string]struct{}{},
 		endedOutputs:       NewEndedOutputsDomain(KeptEndedOutputCount),
 	}
+}
+
+// AddEndListener tells the listener whenever an agent ends by itself; only the composition root calls it.
+func (u *AgentUseCase) AddEndListener(listener IAgentEndListener) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.endListeners = append(u.endListeners, listener)
 }
 
 // isStartingLocked reports whether an agent with id is currently between process start and entering u.running.
@@ -337,6 +353,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		domain:     domain,
 		process:    process,
 		scrollback: NewScrollbackDomain(u.scrollbackCapacity),
+		screen:     NewAgentScreenDomain(u.screens, domain.ID(), domain.Size()),
 		done:       make(chan struct{}),
 	}
 	u.mutex.Lock()
@@ -345,6 +362,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	if u.queue.IsFrozen(domain.ProjectID()) {
 		_ = process.Signal(ProcessSignalPause)
 		domain.MarkFrozen()
+		live.screen.Freeze()
 		frozen = append(frozen, u.records.stage(domain, false))
 	}
 	started = domain.ToDto()
@@ -354,7 +372,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	slog.Info("agent started", "agent", started.ID, "program", started.Program, "permission_level", started.PermissionLevel)
 	u.records.writeAll(ctx, frozen, "record agent freeze")
 
-	// The pump copies the program's output into the scrollback until the output ends.
+	// The pump copies the program's output into the scrollback, then onto the screen, until the output ends.
 	pumped := make(chan struct{})
 	go func() {
 		defer close(pumped)
@@ -363,6 +381,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 			count, err := process.Read(buffer)
 			if count > 0 {
 				live.scrollback.Write(buffer[:count])
+				live.screen.Write(buffer[:count])
 			}
 			if err != nil {
 				return
@@ -395,15 +414,23 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		staged := u.records.stage(live.domain, false)
 		u.mutex.Unlock()
 		u.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent exit")
+		live.screen.End()
 		// The agent stays live until its exit is recorded, so it is never "running" in the store while unknown here.
 		u.mutex.Lock()
 		delete(u.running, live.domain.ID())
-		u.endedOutputs.Keep(live.domain.ID(), live.scrollback)
+		u.endedOutputs.Keep(live.domain.ID(), EndedOutputVo{Scrollback: live.scrollback, Screen: live.screen})
+		ended, listeners := live.domain.ToDto(), slices.Clone(u.endListeners)
+		if reason != ExitReasonProcessExited || u.stopping {
+			listeners = nil
+		}
 		u.mutex.Unlock()
 		live.scrollback.Close()
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
 		if err := u.preparer.Release(context.Background(), live.domain.LaunchRequest()); err != nil {
 			slog.Error("remove agent launch files", "agent", live.domain.ID(), "error", err)
+		}
+		for _, listener := range listeners {
+			listener.AgentEnded(context.Background(), ended)
 		}
 		close(live.done)
 	}()

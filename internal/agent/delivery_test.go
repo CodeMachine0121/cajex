@@ -46,7 +46,7 @@ func newDeliveryDeps(repository IAgentRepository, boards IBoardRepository, proxy
 	preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 	folders := new(MockFolderProxy)
 	folders.On("Exists", mock.Anything).Return(true).Maybe()
-	return Deps{AgentRepository: repository, BoardRepository: boards, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer, ProgramChooser: newChooser(), FolderProxy: folders}
+	return Deps{AgentRepository: repository, BoardRepository: boards, ProcessProxy: proxy, ProjectReader: projects, LaunchPreparer: preparer, ProgramChooser: newChooser(), FolderProxy: folders, ScreenProxy: newScreens()}
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -508,6 +508,33 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 		assert.Contains(t, err.Error(), "for the Developer only, or for an agent on itself and the agents it started")
 	}
 	size := &agentv1.TerminalSize{Columns: 100, Rows: 30}
+
+	t.Run("Fail: an agent sends keys to itself", func(t *testing.T) {
+		client, _, _ := newAgentClient(t, "r")
+
+		_, err := client.SendInput(context.Background(), connect.NewRequest(&agentv1.SendInputRequest{AgentId: "r", Data: []byte("x")}))
+
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		assert.ErrorContains(t, err, "an agent cannot type to itself")
+	})
+	t.Run("Success: a stop tells who was stopped and who still runs", func(t *testing.T) {
+		client, repository, _ := newAgentClient(t, "r")
+		repository.On("FindByID", mock.Anything, "h").Return(&records[1], nil)
+		repository.On("FindAll", mock.Anything, "p1").Return(append([]Agent{{ID: "x", ProjectID: "p1", ParentAgentID: "h", Status: "running"}}, records...), nil)
+
+		alone, err := client.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: "h"}))
+		require.NoError(t, err)
+		assert.Empty(t, alone.Msg.GetStopped())
+		require.Len(t, alone.Msg.GetStillRunning(), 1)
+		assert.Equal(t, "x", alone.Msg.GetStillRunning()[0].GetAgentId())
+
+		// x is recorded as running though nothing of it lives: its stop reports it as it is.
+		repository.On("FindByID", mock.Anything, "x").Return(&Agent{ID: "x", ProjectID: "p1", ParentAgentID: "h", Status: "exited"}, nil)
+		together, err := client.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: "h", WithTeam: true}))
+		require.NoError(t, err)
+		require.Len(t, together.Msg.GetStopped(), 1)
+		assert.Equal(t, "x", together.Msg.GetStopped()[0].GetAgentId())
+	})
 
 	refusals := []struct {
 		name string

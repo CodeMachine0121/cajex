@@ -94,10 +94,10 @@ func TestScrollbackDomain_SlowWatcherIsDroppedWithoutHurtingOthers(t *testing.T)
 }
 
 func TestEndedOutputsDomain(t *testing.T) {
-	scrollbackWith := func(text string) *ScrollbackDomain {
+	scrollbackWith := func(text string) EndedOutputVo {
 		scrollback := NewScrollbackDomain(64)
 		scrollback.Write([]byte(text))
-		return scrollback
+		return EndedOutputVo{Scrollback: scrollback}
 	}
 	tests := []struct {
 		name         string
@@ -126,7 +126,7 @@ func TestEndedOutputsDomain(t *testing.T) {
 
 			assert.Equal(t, tt.expectedKept, found)
 			if tt.expectedKept {
-				replay, _ := kept.Watch()
+				replay, _ := kept.Scrollback.Watch()
 				assert.Equal(t, "hello", string(replay))
 			}
 		})

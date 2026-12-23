@@ -53,6 +53,7 @@ type Deps struct {
 	LaunchPreparer  IAgentLaunchPreparer
 	ProgramChooser  IAgentProgramChooser
 	FolderProxy     IFolderProxy
+	ScreenProxy     IScreenProxy
 	// ConcurrencyCap is the most live agents a project may have; 0 for no limit.
 	ConcurrencyCap int
 }
@@ -223,16 +224,34 @@ func (h *Handler) GetAgent(ctx context.Context, request *connect.Request[agentv1
 	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: dto.ToProto()}), nil
 }
 
-// StopAgent stops an agent and everything it started; an agent may stop only its Agent Subtree.
+// ToProto turns what a stop did into the wire response.
+func (dto StopAgentResultDto) ToProto() *agentv1.StopAgentResponse {
+	response := &agentv1.StopAgentResponse{Agent: dto.Agent.ToProto()}
+	for _, stopped := range dto.Stopped {
+		response.Stopped = append(response.Stopped, stopped.ToProto())
+	}
+	for _, running := range dto.StillRunning {
+		response.StillRunning = append(response.StillRunning, running.ToProto())
+	}
+	return response
+}
+
+// StopAgent stops an agent, and every agent below it when asked; an agent may stop only its Agent Subtree.
 func (h *Handler) StopAgent(ctx context.Context, request *connect.Request[agentv1.StopAgentRequest]) (*connect.Response[agentv1.StopAgentResponse], error) {
 	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
 		return nil, err
 	}
-	dto, err := h.useCase.Stop(ctx, request.Msg.GetAgentId())
+	stop := h.useCase.StopAlone
+	if request.Msg.GetWithTeam() {
+		stop = func(ctx context.Context, id string) (StopAgentResultDto, error) {
+			return h.useCase.StopWithTeam(ctx, id, authorization.CallerFromContext(ctx).AgentID)
+		}
+	}
+	result, err := stop(ctx, request.Msg.GetAgentId())
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.StopAgentResponse{Agent: dto.ToProto()}), nil
+	return connect.NewResponse(result.ToProto()), nil
 }
 
 // ResumeProject resumes every Resumable Agent of an open Project; Developer-only (not in subtreeProcedures).
@@ -244,10 +263,13 @@ func (h *Handler) ResumeProject(ctx context.Context, request *connect.Request[ag
 	return connect.NewResponse(result.ToProto()), nil
 }
 
-// SendInput types into an agent.
+// SendInput sends raw keys to an agent; an agent may not type to itself.
 func (h *Handler) SendInput(ctx context.Context, request *connect.Request[agentv1.SendInputRequest]) (*connect.Response[agentv1.SendInputResponse], error) {
 	if err := authorization.RequireAgentInReach(ctx, request.Msg.GetAgentId()); err != nil {
 		return nil, err
+	}
+	if caller := authorization.CallerFromContext(ctx); caller.AgentID != "" && caller.AgentID == request.Msg.GetAgentId() {
+		return nil, ErrTypingToItself
 	}
 	if err := h.useCase.SendInput(ctx, request.Msg.GetAgentId(), request.Msg.GetData()); err != nil {
 		return nil, err
@@ -306,7 +328,7 @@ func (h *Handler) StreamOutput(ctx context.Context, request *connect.Request[age
 // Register recovers agents after a restart, mounts the agent service and returns the use case it builds
 // (its StopAll is the hook that stops every running agent).
 func Register(mux *http.ServeMux, deps Deps) (*AgentUseCase, error) {
-	useCase := NewAgentUseCase(deps.AgentRepository, deps.BoardRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, deps.ProgramChooser, deps.FolderProxy, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
+	useCase := NewAgentUseCase(deps.AgentRepository, deps.BoardRepository, deps.ProcessProxy, deps.ProjectReader, deps.LaunchPreparer, deps.ProgramChooser, deps.FolderProxy, deps.ScreenProxy, stopGracePeriod, ScrollbackCapacity, deps.ConcurrencyCap)
 	if err := useCase.RecoverAfterRestart(context.Background()); err != nil {
 		return nil, err
 	}

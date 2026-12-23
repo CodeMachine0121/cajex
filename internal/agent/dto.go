@@ -105,6 +105,44 @@ type AgentDto struct {
 	BoardID string
 	// BoardName is the name of the Board the agent is on; empty when it is on no Board.
 	BoardName string
+	// Task is the first message a Sub-agent was given; empty for a Root Agent.
+	Task string
+}
+
+// AgentLookDto is one agent as a look at it shows.
+type AgentLookDto struct {
+	Agent AgentDto
+	// QuietFor is how long the agent's screen has not changed; nil when it is not known, as for an agent that is not
+	// running.
+	QuietFor *time.Duration
+	// Output is the agent's newest output as plain text; OutputKept is false when there is none to show any more.
+	Output     []string
+	OutputKept bool
+}
+
+// QuietAgentDto is a running Sub-agent whose screen has not changed for a while.
+type QuietAgentDto struct {
+	Agent    AgentDto
+	QuietFor time.Duration
+	// ChangedAt is when the screen last changed; it names the quiet spell.
+	ChangedAt time.Time
+	// TypedAt is when its Parent Agent last typed to it; zero for never.
+	TypedAt time.Time
+}
+
+// TypeDto is a text to type into an agent; Submit follows it with Enter, and TypistID is the agent that types.
+type TypeDto struct {
+	AgentID  string
+	Text     string
+	Submit   bool
+	TypistID string
+}
+
+// StopAgentResultDto is what a stop did: the agent, the agents this stop ended, and those below it that still run.
+type StopAgentResultDto struct {
+	Agent        AgentDto
+	Stopped      []AgentDto
+	StillRunning []AgentDto
 }
 
 // BoardDto is one Board as clients see it.

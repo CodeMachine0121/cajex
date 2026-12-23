@@ -5,26 +5,32 @@ import (
 	"sync"
 )
 
+// EndedOutputVo is what is kept of an ended agent's output: the raw newest output and its screen as text.
+type EndedOutputVo struct {
+	Scrollback *ScrollbackDomain
+	Screen     *AgentScreenDomain
+}
+
 // EndedOutputsDomain keeps the output of the most recently ended agents only, so a long-running daemon does not grow
 // without limit. It is not safe for concurrent use; its owner guards it.
 type EndedOutputsDomain struct {
 	capacity int
 	// order lists the kept agents oldest ended first.
 	order []string
-	byID  map[string]*ScrollbackDomain
+	byID  map[string]EndedOutputVo
 }
 
 // NewEndedOutputsDomain keeps the output of at most capacity ended agents.
 func NewEndedOutputsDomain(capacity int) *EndedOutputsDomain {
-	return &EndedOutputsDomain{capacity: capacity, byID: map[string]*ScrollbackDomain{}}
+	return &EndedOutputsDomain{capacity: capacity, byID: map[string]EndedOutputVo{}}
 }
 
 // Keep remembers the output of an agent that just ended and drops the oldest kept outputs beyond the capacity.
-func (e *EndedOutputsDomain) Keep(id string, scrollback *ScrollbackDomain) {
+func (e *EndedOutputsDomain) Keep(id string, output EndedOutputVo) {
 	if _, kept := e.byID[id]; kept {
 		e.order = slices.DeleteFunc(e.order, func(candidate string) bool { return candidate == id })
 	}
-	e.byID[id] = scrollback
+	e.byID[id] = output
 	e.order = append(e.order, id)
 	for len(e.order) > e.capacity {
 		delete(e.byID, e.order[0])
@@ -33,9 +39,9 @@ func (e *EndedOutputsDomain) Keep(id string, scrollback *ScrollbackDomain) {
 }
 
 // Find returns the kept output of an ended agent.
-func (e *EndedOutputsDomain) Find(id string) (*ScrollbackDomain, bool) {
-	scrollback, kept := e.byID[id]
-	return scrollback, kept
+func (e *EndedOutputsDomain) Find(id string) (EndedOutputVo, bool) {
+	output, kept := e.byID[id]
+	return output, kept
 }
 
 // ScrollbackDomain keeps the newest output of one agent and fans live output out to its watchers.

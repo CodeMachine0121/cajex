@@ -83,6 +83,32 @@ type IRunningProcess interface {
 	ProcessID() int
 }
 
+// IScreenProxy opens the screens agents' output is drawn on, as a terminal would show it.
+type IScreenProxy interface {
+	Open(size TerminalSizeVo) IScreen
+}
+
+// IScreen is one screen with the lines that scrolled off it. It answers nothing the program asks its terminal. Its owner
+// guards it; its text is plain, without control sequences.
+type IScreen interface {
+	// Write draws a program's output.
+	Write(output []byte)
+	Resize(size TerminalSizeVo)
+	// Shown is the text on the screen right now.
+	Shown() string
+	// Lines is every line kept, oldest first: those that scrolled off, then the screen's rows.
+	Lines() []string
+	// TakesPastes reports whether the program asked for pasted text to be marked as pasted.
+	TakesPastes() bool
+	Close()
+}
+
+// IAgentEndListener is told that an agent ended by itself, once its exit is recorded. It is not told of agents that were
+// stopped, nor while the Daemon is stopping.
+type IAgentEndListener interface {
+	AgentEnded(ctx context.Context, ended AgentDto)
+}
+
 // IProjectReader finds a project by identifier or name and says whether it is open.
 type IProjectReader interface {
 	// Get returns project.ErrProjectNotFound for an unknown reference.

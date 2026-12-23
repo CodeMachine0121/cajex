@@ -830,8 +830,10 @@ func (x *GetAgentResponse) GetAgent() *Agent {
 }
 
 type StopAgentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// Stops every agent below it too: queued ones first, then the others, the caller itself last.
+	WithTeam      bool `protobuf:"varint,2,opt,name=with_team,json=withTeam,proto3" json:"with_team,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -873,9 +875,20 @@ func (x *StopAgentRequest) GetAgentId() string {
 	return ""
 }
 
+func (x *StopAgentRequest) GetWithTeam() bool {
+	if x != nil {
+		return x.WithTeam
+	}
+	return false
+}
+
 type StopAgentResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Agent         *Agent                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Agent *Agent                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	// The agents this stop ended.
+	Stopped []*Agent `protobuf:"bytes,2,rep,name=stopped,proto3" json:"stopped,omitempty"`
+	// The agents below it that still run.
+	StillRunning  []*Agent `protobuf:"bytes,3,rep,name=still_running,json=stillRunning,proto3" json:"still_running,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -913,6 +926,20 @@ func (*StopAgentResponse) Descriptor() ([]byte, []int) {
 func (x *StopAgentResponse) GetAgent() *Agent {
 	if x != nil {
 		return x.Agent
+	}
+	return nil
+}
+
+func (x *StopAgentResponse) GetStopped() []*Agent {
+	if x != nil {
+		return x.Stopped
+	}
+	return nil
+}
+
+func (x *StopAgentResponse) GetStillRunning() []*Agent {
+	if x != nil {
+		return x.StillRunning
 	}
 	return nil
 }
@@ -1985,11 +2012,14 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x0fGetAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"?\n" +
 	"\x10GetAgentResponse\x12+\n" +
-	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\"-\n" +
+	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\"J\n" +
 	"\x10StopAgentRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"@\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1b\n" +
+	"\twith_team\x18\x02 \x01(\bR\bwithTeam\"\xad\x01\n" +
 	"\x11StopAgentResponse\x12+\n" +
-	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\"0\n" +
+	"\x05agent\x18\x01 \x01(\v2\x15.cajex.agent.v1.AgentR\x05agent\x12/\n" +
+	"\astopped\x18\x02 \x03(\v2\x15.cajex.agent.v1.AgentR\astopped\x12:\n" +
+	"\rstill_running\x18\x03 \x03(\v2\x15.cajex.agent.v1.AgentR\fstillRunning\"0\n" +
 	"\x14ResumeProjectRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\"\x8c\x01\n" +
 	"\fResumedAgent\x12+\n" +
@@ -2153,43 +2183,45 @@ var file_cajex_agent_v1_agent_proto_depIdxs = []int32{
 	4,  // 5: cajex.agent.v1.ListAgentsResponse.agents:type_name -> cajex.agent.v1.Agent
 	4,  // 6: cajex.agent.v1.GetAgentResponse.agent:type_name -> cajex.agent.v1.Agent
 	4,  // 7: cajex.agent.v1.StopAgentResponse.agent:type_name -> cajex.agent.v1.Agent
-	4,  // 8: cajex.agent.v1.ResumedAgent.agent:type_name -> cajex.agent.v1.Agent
-	2,  // 9: cajex.agent.v1.ResumedAgent.outcome:type_name -> cajex.agent.v1.ResumeOutcome
-	14, // 10: cajex.agent.v1.ResumeProjectResponse.agents:type_name -> cajex.agent.v1.ResumedAgent
-	3,  // 11: cajex.agent.v1.ResizeAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
-	26, // 12: cajex.agent.v1.ListBoardsResponse.boards:type_name -> cajex.agent.v1.Board
-	26, // 13: cajex.agent.v1.OpenBoardResponse.board:type_name -> cajex.agent.v1.Board
-	5,  // 14: cajex.agent.v1.AgentService.StartAgent:input_type -> cajex.agent.v1.StartAgentRequest
-	7,  // 15: cajex.agent.v1.AgentService.ListAgents:input_type -> cajex.agent.v1.ListAgentsRequest
-	9,  // 16: cajex.agent.v1.AgentService.GetAgent:input_type -> cajex.agent.v1.GetAgentRequest
-	11, // 17: cajex.agent.v1.AgentService.StopAgent:input_type -> cajex.agent.v1.StopAgentRequest
-	13, // 18: cajex.agent.v1.AgentService.ResumeProject:input_type -> cajex.agent.v1.ResumeProjectRequest
-	16, // 19: cajex.agent.v1.AgentService.SendInput:input_type -> cajex.agent.v1.SendInputRequest
-	18, // 20: cajex.agent.v1.AgentService.ResizeAgent:input_type -> cajex.agent.v1.ResizeAgentRequest
-	20, // 21: cajex.agent.v1.AgentService.StreamOutput:input_type -> cajex.agent.v1.StreamOutputRequest
-	22, // 22: cajex.agent.v1.AgentService.FreezeProjects:input_type -> cajex.agent.v1.FreezeProjectsRequest
-	24, // 23: cajex.agent.v1.AgentService.ThawProjects:input_type -> cajex.agent.v1.ThawProjectsRequest
-	27, // 24: cajex.agent.v1.AgentService.ListBoards:input_type -> cajex.agent.v1.ListBoardsRequest
-	29, // 25: cajex.agent.v1.AgentService.OpenBoard:input_type -> cajex.agent.v1.OpenBoardRequest
-	31, // 26: cajex.agent.v1.AgentService.CloseBoard:input_type -> cajex.agent.v1.CloseBoardRequest
-	6,  // 27: cajex.agent.v1.AgentService.StartAgent:output_type -> cajex.agent.v1.StartAgentResponse
-	8,  // 28: cajex.agent.v1.AgentService.ListAgents:output_type -> cajex.agent.v1.ListAgentsResponse
-	10, // 29: cajex.agent.v1.AgentService.GetAgent:output_type -> cajex.agent.v1.GetAgentResponse
-	12, // 30: cajex.agent.v1.AgentService.StopAgent:output_type -> cajex.agent.v1.StopAgentResponse
-	15, // 31: cajex.agent.v1.AgentService.ResumeProject:output_type -> cajex.agent.v1.ResumeProjectResponse
-	17, // 32: cajex.agent.v1.AgentService.SendInput:output_type -> cajex.agent.v1.SendInputResponse
-	19, // 33: cajex.agent.v1.AgentService.ResizeAgent:output_type -> cajex.agent.v1.ResizeAgentResponse
-	21, // 34: cajex.agent.v1.AgentService.StreamOutput:output_type -> cajex.agent.v1.StreamOutputResponse
-	23, // 35: cajex.agent.v1.AgentService.FreezeProjects:output_type -> cajex.agent.v1.FreezeProjectsResponse
-	25, // 36: cajex.agent.v1.AgentService.ThawProjects:output_type -> cajex.agent.v1.ThawProjectsResponse
-	28, // 37: cajex.agent.v1.AgentService.ListBoards:output_type -> cajex.agent.v1.ListBoardsResponse
-	30, // 38: cajex.agent.v1.AgentService.OpenBoard:output_type -> cajex.agent.v1.OpenBoardResponse
-	32, // 39: cajex.agent.v1.AgentService.CloseBoard:output_type -> cajex.agent.v1.CloseBoardResponse
-	27, // [27:40] is the sub-list for method output_type
-	14, // [14:27] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	4,  // 8: cajex.agent.v1.StopAgentResponse.stopped:type_name -> cajex.agent.v1.Agent
+	4,  // 9: cajex.agent.v1.StopAgentResponse.still_running:type_name -> cajex.agent.v1.Agent
+	4,  // 10: cajex.agent.v1.ResumedAgent.agent:type_name -> cajex.agent.v1.Agent
+	2,  // 11: cajex.agent.v1.ResumedAgent.outcome:type_name -> cajex.agent.v1.ResumeOutcome
+	14, // 12: cajex.agent.v1.ResumeProjectResponse.agents:type_name -> cajex.agent.v1.ResumedAgent
+	3,  // 13: cajex.agent.v1.ResizeAgentRequest.size:type_name -> cajex.agent.v1.TerminalSize
+	26, // 14: cajex.agent.v1.ListBoardsResponse.boards:type_name -> cajex.agent.v1.Board
+	26, // 15: cajex.agent.v1.OpenBoardResponse.board:type_name -> cajex.agent.v1.Board
+	5,  // 16: cajex.agent.v1.AgentService.StartAgent:input_type -> cajex.agent.v1.StartAgentRequest
+	7,  // 17: cajex.agent.v1.AgentService.ListAgents:input_type -> cajex.agent.v1.ListAgentsRequest
+	9,  // 18: cajex.agent.v1.AgentService.GetAgent:input_type -> cajex.agent.v1.GetAgentRequest
+	11, // 19: cajex.agent.v1.AgentService.StopAgent:input_type -> cajex.agent.v1.StopAgentRequest
+	13, // 20: cajex.agent.v1.AgentService.ResumeProject:input_type -> cajex.agent.v1.ResumeProjectRequest
+	16, // 21: cajex.agent.v1.AgentService.SendInput:input_type -> cajex.agent.v1.SendInputRequest
+	18, // 22: cajex.agent.v1.AgentService.ResizeAgent:input_type -> cajex.agent.v1.ResizeAgentRequest
+	20, // 23: cajex.agent.v1.AgentService.StreamOutput:input_type -> cajex.agent.v1.StreamOutputRequest
+	22, // 24: cajex.agent.v1.AgentService.FreezeProjects:input_type -> cajex.agent.v1.FreezeProjectsRequest
+	24, // 25: cajex.agent.v1.AgentService.ThawProjects:input_type -> cajex.agent.v1.ThawProjectsRequest
+	27, // 26: cajex.agent.v1.AgentService.ListBoards:input_type -> cajex.agent.v1.ListBoardsRequest
+	29, // 27: cajex.agent.v1.AgentService.OpenBoard:input_type -> cajex.agent.v1.OpenBoardRequest
+	31, // 28: cajex.agent.v1.AgentService.CloseBoard:input_type -> cajex.agent.v1.CloseBoardRequest
+	6,  // 29: cajex.agent.v1.AgentService.StartAgent:output_type -> cajex.agent.v1.StartAgentResponse
+	8,  // 30: cajex.agent.v1.AgentService.ListAgents:output_type -> cajex.agent.v1.ListAgentsResponse
+	10, // 31: cajex.agent.v1.AgentService.GetAgent:output_type -> cajex.agent.v1.GetAgentResponse
+	12, // 32: cajex.agent.v1.AgentService.StopAgent:output_type -> cajex.agent.v1.StopAgentResponse
+	15, // 33: cajex.agent.v1.AgentService.ResumeProject:output_type -> cajex.agent.v1.ResumeProjectResponse
+	17, // 34: cajex.agent.v1.AgentService.SendInput:output_type -> cajex.agent.v1.SendInputResponse
+	19, // 35: cajex.agent.v1.AgentService.ResizeAgent:output_type -> cajex.agent.v1.ResizeAgentResponse
+	21, // 36: cajex.agent.v1.AgentService.StreamOutput:output_type -> cajex.agent.v1.StreamOutputResponse
+	23, // 37: cajex.agent.v1.AgentService.FreezeProjects:output_type -> cajex.agent.v1.FreezeProjectsResponse
+	25, // 38: cajex.agent.v1.AgentService.ThawProjects:output_type -> cajex.agent.v1.ThawProjectsResponse
+	28, // 39: cajex.agent.v1.AgentService.ListBoards:output_type -> cajex.agent.v1.ListBoardsResponse
+	30, // 40: cajex.agent.v1.AgentService.OpenBoard:output_type -> cajex.agent.v1.OpenBoardResponse
+	32, // 41: cajex.agent.v1.AgentService.CloseBoard:output_type -> cajex.agent.v1.CloseBoardResponse
+	29, // [29:42] is the sub-list for method output_type
+	16, // [16:29] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_cajex_agent_v1_agent_proto_init() }

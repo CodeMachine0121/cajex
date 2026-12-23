@@ -27,6 +27,10 @@ var (
 	ErrProjectNotOpen          = domainerror.New(domainerror.FailedPrecondition, "project is not open")
 	ErrAgentNotFound           = domainerror.New(domainerror.NotFound, "agent not found")
 	ErrAgentNotRunning         = domainerror.New(domainerror.FailedPrecondition, "agent is not running")
+	ErrAgentWaiting            = domainerror.New(domainerror.FailedPrecondition, "agent is waiting in the Spawn Queue")
+	ErrAgentFrozen             = domainerror.New(domainerror.FailedPrecondition, "agent is frozen")
+	ErrTypingToItself          = domainerror.New(domainerror.PermissionDenied, "an agent cannot type to itself")
+	ErrNothingToType           = domainerror.New(domainerror.InvalidArgument, "text is required")
 	ErrWatcherTooSlow          = domainerror.New(domainerror.ResourceExhausted, "watcher fell behind and was disconnected")
 	ErrDaemonStopping          = domainerror.New(domainerror.FailedPrecondition, "daemon is stopping")
 	ErrProjectFrozen           = domainerror.New(domainerror.FailedPrecondition, "project is frozen")
@@ -236,6 +240,16 @@ func (a *AgentDomain) ID() string {
 // ProjectID is the identifier of the project the agent belongs to.
 func (a *AgentDomain) ProjectID() string {
 	return a.projectID
+}
+
+// Size is the terminal size the agent starts with.
+func (a *AgentDomain) Size() TerminalSizeVo {
+	return a.size
+}
+
+// ParentAgentID is the agent that started this one; empty for a Root Agent.
+func (a *AgentDomain) ParentAgentID() string {
+	return a.parentAgentID
 }
 
 // WorkingDirectory is the folder the agent runs in.
@@ -509,6 +523,7 @@ func (a *AgentDomain) ToDto() AgentDto {
 		UnsupportedProgram: a.unsupportedProgram,
 		Resumable:          a.IsResumable(),
 		BoardID:            a.boardID,
+		Task:               a.task,
 	}
 }
 

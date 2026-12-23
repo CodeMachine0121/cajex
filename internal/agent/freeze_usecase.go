@@ -33,6 +33,7 @@ func (u *AgentUseCase) Freeze(ctx context.Context, dto FreezeDto) (FreezeResultD
 			if live.domain.ProjectID() == projectID && !live.domain.IsExited() && !live.domain.IsFrozen() {
 				_ = live.process.Signal(ProcessSignalPause)
 				live.domain.MarkFrozen()
+				live.screen.Freeze()
 				changed = append(changed, u.records.stage(live.domain, false))
 			}
 		}
@@ -57,6 +58,7 @@ func (u *AgentUseCase) Thaw(ctx context.Context, dto FreezeDto) (FreezeResultDto
 			if live.domain.ProjectID() == projectID && live.domain.IsFrozen() {
 				_ = live.process.Signal(ProcessSignalResume)
 				live.domain.MarkThawed()
+				live.screen.Thaw()
 				changed = append(changed, u.records.stage(live.domain, false))
 			}
 		}

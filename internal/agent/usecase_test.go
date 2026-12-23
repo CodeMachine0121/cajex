@@ -107,6 +107,31 @@ func newChooser() *MockAgentProgramChooser {
 	return chooser
 }
 
+// newScreen is a screen that takes everything and shows nothing; a test that looks at it says first what it shows.
+func newScreen() *MockScreen {
+	screen := new(MockScreen)
+	screen.On("Write", mock.Anything).Maybe()
+	screen.On("Resize", mock.Anything).Maybe()
+	screen.On("Close").Maybe()
+	return screen
+}
+
+// screensOf opens the same screen for every agent.
+func screensOf(screen *MockScreen) *MockScreenProxy {
+	screens := new(MockScreenProxy)
+	screens.On("Open", mock.Anything).Return(screen).Maybe()
+	return screens
+}
+
+// newScreens opens blank screens.
+func newScreens() *MockScreenProxy {
+	screen := newScreen()
+	screen.On("Shown").Return("").Maybe()
+	screen.On("Lines").Return([]string{}).Maybe()
+	screen.On("TakesPastes").Return(false).Maybe()
+	return screensOf(screen)
+}
+
 // newFixture builds the use case on mocks; every Update is reported on fixture.updates.
 func newFixture(t *testing.T) *useCaseFixture {
 	t.Helper()
@@ -115,6 +140,12 @@ func newFixture(t *testing.T) *useCaseFixture {
 
 // newFixtureWithCap is newFixture for a daemon whose projects may have at most concurrencyCap live agents.
 func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
+	t.Helper()
+	return newFixtureWithScreens(t, concurrencyCap, newScreens())
+}
+
+// newFixtureWithScreens is newFixtureWithCap whose agents' output is drawn on the given screens.
+func newFixtureWithScreens(t *testing.T, concurrencyCap int, screens IScreenProxy) *useCaseFixture {
 	t.Helper()
 	fixture := &useCaseFixture{
 		repository: new(MockAgentRepository), boards: new(MockBoardRepository), proxy: new(MockProcessProxy), projects: new(MockProjectReader),
@@ -128,7 +159,7 @@ func newFixtureWithCap(t *testing.T, concurrencyCap int) *useCaseFixture {
 	fixture.preparer.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
 	fixture.folders.On("Exists", mock.Anything).Return(true).Maybe()
 	expectWorkBoard(fixture.boards)
-	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.boards, fixture.proxy, fixture.projects, fixture.preparer, fixture.chooser, fixture.folders, testGrace, 1024, concurrencyCap)
+	fixture.useCase = NewAgentUseCase(fixture.repository, fixture.boards, fixture.proxy, fixture.projects, fixture.preparer, fixture.chooser, fixture.folders, screens, testGrace, 1024, concurrencyCap)
 	return fixture
 }
 
@@ -775,7 +806,7 @@ func TestAgentUseCase_RecoverAfterRestart(t *testing.T) {
 				released = append(released, args.Get(1).(LaunchDto).AgentID)
 			}).Return(tt.releaseError).Maybe()
 			proxy := new(MockProcessProxy)
-			useCase := NewAgentUseCase(repository, workBoards(), proxy, new(MockProjectReader), preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), proxy, new(MockProjectReader), preparer, newChooser(), new(MockFolderProxy), newScreens(), testGrace, 1024, 0)
 
 			err := useCase.RecoverAfterRestart(context.Background())
 
@@ -1135,7 +1166,7 @@ func TestAgentUseCase_NamesWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), newScreens(), testGrace, 1024, 0)
 
 			names, err := useCase.NamesWorkingIn(context.Background(), worktreeFolder)
 
@@ -1174,7 +1205,7 @@ func TestAgentUseCase_LiveAgentIDsWorkingIn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
-			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), newScreens(), testGrace, 1024, 0)
 
 			ids, err := useCase.LiveAgentIDsWorkingIn(context.Background(), worktreeFolder)
 
@@ -1226,7 +1257,7 @@ func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
 			tt.mockSetup(repository)
-			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), newScreens(), testGrace, 1024, 0)
 
 			nodes, err := useCase.ProjectAgentsOf(context.Background(), "h")
 
@@ -1302,7 +1333,7 @@ func TestAgentUseCase_RecordsAreWrittenOutsideTheLock(t *testing.T) {
 	running := newScriptedProcess(0)
 	running.On("Signal", ProcessSignalPause).Return(nil)
 	proxy.On("Start", mock.Anything).Return(running, nil)
-	useCase := NewAgentUseCase(repository, workBoards(), proxy, projects, preparer, newChooser(), new(MockFolderProxy), testGrace, 1024, 0)
+	useCase := NewAgentUseCase(repository, workBoards(), proxy, projects, preparer, newChooser(), new(MockFolderProxy), newScreens(), testGrace, 1024, 0)
 	_, err := useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Command: "sleep"})
 	require.NoError(t, err)
 	frozen := make(chan error, 1)
