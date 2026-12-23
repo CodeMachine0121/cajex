@@ -2,7 +2,7 @@
 
 - **Tests:** `test/acceptance/agent_team_*_test.go` (build tag `acceptance`)
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentTeam_ -timeout 15m`
-- **Prepared at:** 1786af2
+- **Prepared at:** b38969f
 - **Last verify:** not run
 - **In default test run:** no (CI runs the whole acceptance suite, so it is red until the feature lands on the same branch)
 
@@ -146,4 +146,8 @@ Agent is cut off with them, so nobody can look).
   found, and later runs of the same loop did not show it. The tests now look into an Inbox twice a second.
 
 ## Changes since prepared
-- none
+- `agent_team_observe_test.go`, US-03, three tests ("Looking at an agent of its own Agent Subtree", "Looking at an agent
+  outside its Agent Subtree", "The output is no longer kept"): `last_report` had to equal the summary. The PRD asks for the
+  last Result Report, which UL-MAP defines as the summary with the Change Counts. The tests now require that it names the
+  agent and ends with its exact summary. The test was wrong, not the code; approved by the lead on 2026-12-23. Not run
+  again yet.

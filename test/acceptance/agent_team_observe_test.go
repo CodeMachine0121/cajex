@@ -48,6 +48,15 @@ func waitQuietFor(t *testing.T, tools teamTools, agentID string, seconds float64
 	return seen
 }
 
+// requireResultReport checks the whole Result Report as the Parent Agent reads it: it names the agent, may give the
+// Change Counts, and ends with the agent's own summary.
+func requireResultReport(t *testing.T, agent, summary, report string) {
+	t.Helper()
+	before, ends := strings.CutSuffix(report, summary)
+	require.True(t, ends, "the report ends with %q: %q", summary, report)
+	require.Contains(t, before, agent, "the report names the agent")
+}
+
 func outputLines(output string) []string {
 	return strings.Split(strings.TrimRight(output, "\n"), "\n")
 }
@@ -71,7 +80,7 @@ touch `+shellQuote(filepath.Join(coder.run, "settled"))+"\n")
 		assert.Equal(t, "coder", seen.Name)
 		assert.Equal(t, "running", seen.Status)
 		assert.Equal(t, "add the login page", seen.Task)
-		assert.Equal(t, "the login page is half done", seen.LastReport)
+		requireResultReport(t, "coder", "the login page is half done", seen.LastReport)
 		assert.NotEmpty(t, seen.LastReportAt)
 		assert.Equal(t, "shown", seen.OutputState)
 		want := []string{}
@@ -96,7 +105,7 @@ touch `+shellQuote(filepath.Join(coder.run, "settled"))+"\n")
 
 		assert.Equal(t, "running", seen.Status)
 		assert.Equal(t, "write the handbook", seen.Task)
-		assert.Equal(t, "the handbook is written", seen.LastReport)
+		requireResultReport(t, "other", "the handbook is written", seen.LastReport)
 		assert.Equal(t, "withheld", seen.OutputState)
 		assert.Empty(t, seen.Output)
 	})
@@ -124,7 +133,7 @@ touch `+shellQuote(filepath.Join(coder.run, "settled"))+"\n")
 
 		assert.Equal(t, "exited", seen.Status)
 		assert.Equal(t, "add the login page", seen.Task)
-		assert.Equal(t, "the login page is done", seen.LastReport)
+		requireResultReport(t, "coder", "the login page is done", seen.LastReport)
 		assert.Equal(t, "not_kept", seen.OutputState)
 		assert.Empty(t, seen.Output)
 	})
