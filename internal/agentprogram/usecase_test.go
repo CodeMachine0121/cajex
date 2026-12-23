@@ -115,6 +115,14 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 			choice: ProgramChoiceDto{Model: "a b", SpawnerLevel: PermissionLevelAuto}, expectedError: "a b is not a model name", expectedKind: ErrNotAModelName,
 		},
 		{
+			name: "Fail: a text holding a NUL is no model name", installed: everything,
+			choice: ProgramChoiceDto{Model: "opus\x00x", SpawnerLevel: PermissionLevelAuto}, expectedError: "opusx is not a model name", expectedKind: ErrNotAModelName,
+		},
+		{
+			name: "Fail: a text holding an escape sequence is no model name, and the refusal does not repeat it", installed: everything,
+			choice: ProgramChoiceDto{Model: "opus\x1b[2J", SpawnerLevel: PermissionLevelAuto}, expectedError: "opus is not a model name", expectedKind: ErrNotAModelName,
+		},
+		{
 			name: "Success: exactly the Highest Permission Level is allowed", installed: everything,
 			choice:   ProgramChoiceDto{Program: "antigravity", PermissionLevel: "auto", SpawnerLevel: PermissionLevelAuto},
 			expected: ProgramLaunchVo{Kind: AgentProgramAntigravity, Executable: "/bin/agy", PermissionLevel: PermissionLevelAuto, TurnReminder: true},

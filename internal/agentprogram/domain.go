@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 // Business errors of the agentprogram feature. Each refusal is told in its own words (Reworded); errors.Is still
@@ -160,11 +161,11 @@ type ModelNameVo struct {
 }
 
 // NewModelNameVo trims the text and refuses what a program could read as something other than a model: a leading "-",
-// an "=" or a blank inside. An empty text names no model and is accepted.
+// an "=", a blank or a control character inside. An empty text names no model and is accepted.
 func NewModelNameVo(raw string) (ModelNameVo, error) {
 	name := strings.TrimSpace(raw)
-	if strings.HasPrefix(name, "-") || strings.Contains(name, "=") || strings.IndexFunc(name, unicode.IsSpace) >= 0 {
-		return ModelNameVo{}, ErrNotAModelName.Reworded(name + " is not a model name")
+	if strings.HasPrefix(name, "-") || strings.Contains(name, "=") || strings.ContainsFunc(name, unicode.IsSpace) || strings.ContainsFunc(name, unicode.IsControl) {
+		return ModelNameVo{}, ErrNotAModelName.Reworded(terminaltext.TerminalTextSanitizer{}.SanitizeLine(name) + " is not a model name")
 	}
 	return ModelNameVo{value: name}, nil
 }
