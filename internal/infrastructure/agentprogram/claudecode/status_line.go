@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/settingsfile"
 	"github.com/CodeMachine0121/cajex/internal/utilities/orderedjson"
 )
 
@@ -33,7 +34,7 @@ type StatusLineFolder string
 
 // Command is the Developer's status line command; empty when they set none.
 func (f StatusLineFolder) Command() (string, error) {
-	content, err := os.ReadFile(filepath.Join(string(f), statusLineFileName))
+	content, err := settingsfile.File(filepath.Join(string(f), statusLineFileName)).Content()
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -59,11 +60,11 @@ type developerStatusLine struct {
 	command string
 }
 
-// newDeveloperStatusLine reads the first status line set in the settings files; files that are missing or not
-// understood set none.
+// newDeveloperStatusLine reads the first status line set in the settings files; files that are missing, not
+// plain small files or not understood set none.
 func newDeveloperStatusLine(settingsPaths ...string) developerStatusLine {
 	for _, path := range settingsPaths {
-		content, err := os.ReadFile(path) // #nosec G304 -- Claude Code's own settings files of the agent's folder and user, only read
+		content, err := settingsfile.File(path).Content()
 		if err != nil {
 			continue
 		}

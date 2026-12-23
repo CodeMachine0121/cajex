@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -87,6 +89,32 @@ func TestAgentProgramProxy_Prepare_StatusLine(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, content, string(after), "the Developer's settings are only read")
 			}
+		})
+	}
+
+	unreadable := map[string]func(path string) error{
+		"a pipe":             func(path string) error { return syscall.Mkfifo(path, 0o600) },
+		"a link to a device": func(path string) error { return os.Symlink("/dev/zero", path) },
+		"too large": func(path string) error {
+			return os.WriteFile(path, []byte(`{"statusLine":{"type":"command","command":"folder"}}`+strings.Repeat(" ", 1<<20)), 0o600)
+		},
+	}
+	for name, create := range unreadable {
+		t.Run("folder settings that are "+name+" set none and the start goes on", func(t *testing.T) {
+			r := newRig(t)
+			require.NoError(t, os.WriteFile(filepath.Join(r.configDirectory, "settings.json"), []byte(`{"statusLine":{"type":"command","command":"user"}}`), 0o600))
+			require.NoError(t, os.MkdirAll(filepath.Join(r.work, ".claude"), 0o700))
+			require.NoError(t, create(filepath.Join(r.work, local)))
+			require.NoError(t, create(filepath.Join(r.work, folder)))
+			launch := r.launch(r.work, nil)
+			launch.TrustFolders = true
+
+			_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), r.configDirectory, "").Prepare(context.Background(), launch)
+
+			require.NoError(t, err)
+			command, err := StatusLineFolder(r.agentFiles).Command()
+			require.NoError(t, err)
+			assert.Equal(t, "user", command)
 		})
 	}
 
