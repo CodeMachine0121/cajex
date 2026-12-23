@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -190,24 +191,28 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 	})
 
 	t.Run("two looks at once share one question, which goes on when one of them goes away", func(t *testing.T) {
-		fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{}, time.Minute, "junie")
-		asked, answer := make(chan struct{}), make(chan struct{})
-		fixture.proxies[AgentProgramJunie].On("Models", mock.Anything, "/bin/junie").Run(func(mock.Arguments) { close(asked); <-answer }).Return([]string{"model-j"}, nil).Once()
-		impatient, leave := context.WithCancel(context.Background())
-		left := make(chan error, 1)
-		go func() {
-			_, err := fixture.useCase.Look(impatient, false)
-			left <- err
-		}()
-		<-asked
-		stayed := make(chan map[AgentProgramKind]ProgramReportDto, 1)
-		go func() { stayed <- fixture.look(t, false) }()
+		synctest.Test(t, func(t *testing.T) {
+			fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{}, time.Minute, "junie")
+			asked, answer := make(chan struct{}), make(chan struct{})
+			fixture.proxies[AgentProgramJunie].On("Models", mock.Anything, "/bin/junie").Run(func(mock.Arguments) { close(asked); <-answer }).Return([]string{"model-j"}, nil).Once()
+			impatient, leave := context.WithCancel(context.Background())
+			left := make(chan error, 1)
+			go func() {
+				_, err := fixture.useCase.Look(impatient, false)
+				left <- err
+			}()
+			<-asked
+			stayed := make(chan map[AgentProgramKind]ProgramReportDto, 1)
+			go func() { stayed <- fixture.look(t, false) }()
+			// Everyone waits now, so the second look has joined the question before it is answered.
+			synctest.Wait()
 
-		leave()
-		require.ErrorIs(t, <-left, context.Canceled)
-		close(answer)
+			leave()
+			require.ErrorIs(t, <-left, context.Canceled)
+			close(answer)
 
-		assert.Equal(t, []string{"model-j"}, (<-stayed)[AgentProgramJunie].Models.Names)
+			assert.Equal(t, []string{"model-j"}, (<-stayed)[AgentProgramJunie].Models.Names)
+		})
 	})
 
 	t.Run("stopping gives up on the questions still being asked", func(t *testing.T) {
