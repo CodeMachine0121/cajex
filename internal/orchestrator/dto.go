@@ -25,7 +25,7 @@ type SpawnAgentDto struct {
 	Branch string
 	// ShareWithAgentID is only for a shared worktree: the agent of the same project whose worktree the Sub-agent joins.
 	ShareWithAgentID string
-	// Model is optional: one of the Allowed Models of the chosen Agent Program; empty keeps the Developer's options.
+	// Model is optional: any model name, within the chosen Agent Program's Allowed Models when it has any; empty keeps the Developer's options.
 	Model string
 	// Program is optional: the Agent Program's id; empty is the Default Agent Program.
 	Program string

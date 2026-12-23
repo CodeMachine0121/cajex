@@ -94,8 +94,25 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 			choice: ProgramChoiceDto{Program: "codex", Model: "opus", SpawnerLevel: PermissionLevelAuto}, expectedError: "model opus is not allowed for Codex; allowed: gpt-5.5", expectedKind: ErrModelNotAllowed,
 		},
 		{
-			name: "Fail: a program without Allowed Models refuses every model", installed: everything, sources: codexModels,
-			choice: ProgramChoiceDto{Program: "opencode", Model: "sonnet", SpawnerLevel: PermissionLevelAuto}, expectedError: "no model may be chosen for OpenCode", expectedKind: ErrModelNotAllowed,
+			name: "Success: a program without Allowed Models takes any model", installed: everything, sources: AgentProgramSettingsSourcesDto{ChosenModels: []string{"codex=gpt-5.5"}},
+			choice:   ProgramChoiceDto{Model: "sonnet", SpawnerLevel: PermissionLevelAuto},
+			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", Model: "sonnet", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+		},
+		{
+			name: "Fail: a model outside the Developer's limit is refused", installed: everything, sources: codexModels,
+			choice: ProgramChoiceDto{Model: "sonnet", SpawnerLevel: PermissionLevelAuto}, expectedError: "model sonnet is not allowed for Claude Code; allowed: opus", expectedKind: ErrModelNotAllowed,
+		},
+		{
+			name: "Fail: an option is no model name", installed: everything,
+			choice: ProgramChoiceDto{Model: "--help", SpawnerLevel: PermissionLevelAuto}, expectedError: "--help is not a model name", expectedKind: ErrNotAModelName,
+		},
+		{
+			name: "Fail: a setting is no model name", installed: everything,
+			choice: ProgramChoiceDto{Model: "a=b", SpawnerLevel: PermissionLevelAuto}, expectedError: "a=b is not a model name", expectedKind: ErrNotAModelName,
+		},
+		{
+			name: "Fail: several words are no model name", installed: everything,
+			choice: ProgramChoiceDto{Model: "a b", SpawnerLevel: PermissionLevelAuto}, expectedError: "a b is not a model name", expectedKind: ErrNotAModelName,
 		},
 		{
 			name: "Success: exactly the Highest Permission Level is allowed", installed: everything,

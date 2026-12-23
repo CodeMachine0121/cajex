@@ -378,7 +378,7 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	chosenPaths, chosenArguments, chosenModels := repeatedFlag{}, repeatedFlag{}, repeatedFlag{}
 	flags.Var(&chosenPaths, "program-path", "<program>=<absolute place> of an Agent Program, repeatable (default $CAJEX_PROGRAM_PATH_<PROGRAM>, else its usual names on PATH)")
 	flags.Var(&chosenArguments, "program-args", "<program>=<extra options>, split like a shell splits words, repeatable (default $CAJEX_PROGRAM_ARGS_<PROGRAM>, else none)")
-	flags.Var(&chosenModels, "program-models", "<program>=<comma-separated Allowed Models> a spawner may choose, repeatable (default $CAJEX_PROGRAM_MODELS_<PROGRAM>, else none)")
+	flags.Var(&chosenModels, "program-models", "<program>=<comma-separated Allowed Models> a spawner is limited to, repeatable (default $CAJEX_PROGRAM_MODELS_<PROGRAM>, else any model)")
 	chosenHighestLevel := flags.String("highest-permission-level", "", "highest Permission Level a spawner may give a Sub-agent: ask_every_time, approve_edits, auto or approve_everything (default $CAJEX_HIGHEST_PERMISSION_LEVEL, else auto)")
 	chosenFolderTrust := flags.String("folder-trust", "", "mark each agent's starting folder trusted first, for every Agent Program that asks: on or off (default $CAJEX_FOLDER_TRUST, else on)")
 	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/shellwords"
 )
@@ -72,14 +71,13 @@ func NewAgentProgramSettingsDomain(sources AgentProgramSettingsSourcesDto) (Agen
 		}
 		allowedModels := []string{}
 		for entry := range strings.SplitSeq(cmp.Or(models[kind], sources.Environment[EnvironmentModelsPrefix+suffix]), ",") {
-			model := strings.TrimSpace(entry)
-			if model == "" {
-				continue
+			model, err := NewModelNameVo(entry)
+			if err != nil {
+				return AgentProgramSettingsDomain{}, fmt.Errorf("allowed model %q of %s is not a model name", strings.TrimSpace(entry), kind)
 			}
-			if strings.HasPrefix(model, "-") || strings.Contains(model, "=") || strings.IndexFunc(model, unicode.IsSpace) >= 0 {
-				return AgentProgramSettingsDomain{}, fmt.Errorf("allowed model %q of %s is not a model name", model, kind)
+			if model.String() != "" {
+				allowedModels = append(allowedModels, model.String())
 			}
-			allowedModels = append(allowedModels, model)
 		}
 		programs[kind] = programSettingsVo{place: place, options: words, allowedModels: allowedModels}
 	}
@@ -134,7 +132,7 @@ func (s AgentProgramSettingsDomain) Options(kind AgentProgramKind) []string {
 	return slices.Clone(s.programs[kind].options)
 }
 
-// AllowedModels is a copy of the models a spawner may choose for the program.
+// AllowedModels is a copy of the only models a spawner may choose for the program; empty means any model.
 func (s AgentProgramSettingsDomain) AllowedModels(kind AgentProgramKind) []string {
 	return slices.Clone(s.programs[kind].allowedModels)
 }

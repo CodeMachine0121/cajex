@@ -275,8 +275,8 @@ type SpawnAgentRequest struct {
 	Workspace string `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// Only for workspace "shared_worktree": an agent of the same project that works in a worktree.
 	ShareWithAgentId string `protobuf:"bytes,6,opt,name=share_with_agent_id,json=shareWithAgentId,proto3" json:"share_with_agent_id,omitempty"`
-	// Optional: one of the Allowed Models of the chosen Agent Program (cajex daemon start --program-models); empty keeps
-	// the Developer's options for that program unchanged.
+	// Optional: any model name, within the chosen Agent Program's Allowed Models when it has any (cajex daemon start
+	// --program-models); empty keeps the Developer's options for that program unchanged.
 	Model string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
 	// Only for workspace "new_worktree": a place inside the Project (absolute, or relative to the Project Folder) whose
 	// repository the worktree is cut from; empty means where the caller works. A folder inside a repository starts the

@@ -22,9 +22,9 @@ func NewAgentProgramCatalogDomain(settings AgentProgramSettingsDomain, installed
 
 // Choose checks a choice and returns what the agent is started with, in this order: the program (named, else the
 // default) must be supported and installed — only a Root Agent may name a program by its exact place, and is started
-// from that place, which the caller has checked; the model must be one of that program's Allowed Models; the level is the named one, else the
-// highest the program offers that is above neither auto nor, for a Sub-agent, the Highest Permission Level and the
-// spawner's own level. A Sub-agent's level may exceed neither of those two, and every level must be one the program
+// from that place, which the caller has checked; the model must be a model name and, when the Developer set Allowed
+// Models for that program, one of them; the level is the named one, else the highest the program offers that is above
+// neither auto nor, for a Sub-agent, the Highest Permission Level and the spawner's own level. A Sub-agent's level may exceed neither of those two, and every level must be one the program
 // offers.
 func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo, error) {
 	named := strings.TrimSpace(dto.Program)
@@ -55,10 +55,12 @@ func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo
 		return ProgramLaunchVo{}, ErrProgramNotInstalled.Reworded(kind.DisplayName() + " is not installed")
 	}
 
-	model := strings.TrimSpace(dto.Model)
-	if allowed := c.settings.AllowedModels(kind); model != "" && len(allowed) == 0 {
-		return ProgramLaunchVo{}, ErrModelNotAllowed.Reworded("no model may be chosen for " + kind.DisplayName())
-	} else if model != "" && !slices.Contains(allowed, model) {
+	modelName, err := NewModelNameVo(dto.Model)
+	if err != nil {
+		return ProgramLaunchVo{}, err
+	}
+	model := modelName.String()
+	if allowed := c.settings.AllowedModels(kind); model != "" && len(allowed) > 0 && !slices.Contains(allowed, model) {
 		return ProgramLaunchVo{}, ErrModelNotAllowed.Reworded(fmt.Sprintf(
 			"model %s is not allowed for %s; allowed: %s", model, kind.DisplayName(), strings.Join(allowed, ", ")))
 	}

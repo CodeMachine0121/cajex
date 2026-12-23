@@ -102,7 +102,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		shareWith = flags.String("share-with", "", "agent whose worktree a shared_worktree agent joins")
 		board = flags.String("board", "", "Board the new agent joins, opened when missing (default: your own Board)")
 		program = flags.String("program", "", "claude-code, codex, opencode, junie or antigravity (default: the Developer's default)")
-		model = flags.String("model", "", "model for the new agent, one of its program's Allowed Models (default: the Developer's options)")
+		model = flags.String("model", "", "model for the new agent, within the Developer's Allowed Models of its program, if any (default: the Developer's options)")
 		permissionLevel = flags.String("permission-level", "", "ask_every_time, approve_edits, auto or approve_everything (default: auto, at most your own)")
 	case "list":
 	case "send":

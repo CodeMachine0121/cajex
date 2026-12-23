@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
 )
@@ -17,6 +18,7 @@ var (
 	ErrProgramUnsupported        = domainerror.New(domainerror.InvalidArgument, "not a supported agent program")
 	ErrProgramNotInstalled       = domainerror.New(domainerror.FailedPrecondition, "agent program is not installed")
 	ErrModelNotAllowed           = domainerror.New(domainerror.InvalidArgument, "model not allowed")
+	ErrNotAModelName             = domainerror.New(domainerror.InvalidArgument, "not a model name")
 	ErrPermissionLevelUnknown    = domainerror.New(domainerror.InvalidArgument, "permission level must be one of ask_every_time, approve_edits, auto, approve_everything")
 	ErrPermissionLevelTooHigh    = domainerror.New(domainerror.PermissionDenied, "permission level is too high")
 	ErrPermissionLevelNotOffered = domainerror.New(domainerror.InvalidArgument, "permission level is not offered")
@@ -143,6 +145,27 @@ func (k AgentProgramKind) offeredText() string {
 		words = append(words, level.Text())
 	}
 	return strings.Join(words, ", ")
+}
+
+// ModelNameVo is a text an Agent Program can be given as its model. Whether the program knows the model is the
+// program's business; Cajex holds no list of models.
+type ModelNameVo struct {
+	value string
+}
+
+// NewModelNameVo trims the text and refuses what a program could read as something other than a model: a leading "-",
+// an "=" or a blank inside. An empty text names no model and is accepted.
+func NewModelNameVo(raw string) (ModelNameVo, error) {
+	name := strings.TrimSpace(raw)
+	if strings.HasPrefix(name, "-") || strings.Contains(name, "=") || strings.IndexFunc(name, unicode.IsSpace) >= 0 {
+		return ModelNameVo{}, ErrNotAModelName.Reworded(name + " is not a model name")
+	}
+	return ModelNameVo{value: name}, nil
+}
+
+// String is the model's name, empty when none is named.
+func (m ModelNameVo) String() string {
+	return m.value
 }
 
 // NewPermissionLevel parses a level by its id ("approve_edits") or its words ("approve edits"), trimmed and in any

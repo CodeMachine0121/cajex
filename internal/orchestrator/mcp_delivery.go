@@ -25,7 +25,7 @@ type SpawnAgentInput struct {
 	Branch     string `json:"branch,omitempty" jsonschema:"only with workspace new_worktree: the branch the worktree works on. A branch that does not exist is started from base_branch; one that exists is taken over as it is (one only on the remote becomes a local branch following it); one in use elsewhere is refused. Omit to get a new branch under cajex/"`
 	// ShareWithAgentID names the agent whose worktree a shared_worktree agent joins.
 	ShareWithAgentID string `json:"share_with_agent_id,omitempty" jsonschema:"only with workspace shared_worktree: agent id (from cajex_list_agents, or your own) whose worktree the new agent joins"`
-	Model            string `json:"model,omitempty" jsonschema:"optional: model for the new agent, one of the Allowed Models of its agent program; omit to keep the Developer's options for that program"`
+	Model            string `json:"model,omitempty" jsonschema:"optional: model for the new agent, any its agent program knows, within the Developer's Allowed Models when there are any; omit to keep the Developer's options for that program"`
 	Program          string `json:"program,omitempty" jsonschema:"optional: the agent program the new agent runs: claude-code, codex, opencode, junie or antigravity; omit for the Developer's default. It must be installed"`
 	PermissionLevel  string `json:"permission_level,omitempty" jsonschema:"optional: how freely the new agent may act: ask_every_time, approve_edits, auto or approve_everything; never above the Developer's highest allowed level nor your own. Omit for auto (or your own level when it is lower, or the program's highest below that)"`
 	Board            string `json:"board,omitempty" jsonschema:"board the new agent joins, opened when it does not exist; omitted = your own board"`
@@ -167,7 +167,7 @@ func NewToolServer(client orchestratorv1connect.OrchestratorServiceClient, token
 			"project_folder: works directly in the project folder on whatever branch is checked out there, where the Developer " +
 			"works too; no branch of its own and no change counts; best for read-only work such as research or review. " +
 			"program (optional) picks its agent program (claude-code, codex, opencode, junie, antigravity), for example a " +
-			"reviewer on a different program than the author; model (optional) is one of that program's Allowed Models; " +
+			"reviewer on a different program than the author; model (optional) is any model that program knows, within the Developer's Allowed Models when there are any; " +
 			"permission_level (optional) is how freely it may act (ask_every_time < approve_edits < auto < " +
 			"approve_everything), never above the Developer's highest allowed level nor your own. " +
 			"board (optional) names the Board the new agent joins, opened when it does not exist; omitted joins your own Board.",
