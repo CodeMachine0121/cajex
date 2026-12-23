@@ -80,6 +80,42 @@ None new in round 2 (both round 1 spec gaps were documented in `ARCH.md` at `f0c
 
 ---
 
+## Round 3 — PASS
+
+- Date: 2026-12-23
+- Reviewer: Claude Sonnet — fresh context: yes
+- Reviewed: `dfd44b0441058e47b10f13e3514929371eee34c7..536eb9840b091d3531eb24dd2ca7bc50e284f5a9` · working tree clean
+- Files reviewed: the test changes (1 unit test, 5 new and 4 changed files under `test/acceptance/`) and `.sdd/ac.json`; `AC-PLAN.md` read for the recorded decisions. No production code changed.
+- Scope note: unlike a standard `/review`, this round was asked to judge the tests against `PRD.md`, `ARCH.md` section 7 and `AC-PLAN.md`, so those were read.
+- Scanners: none run by the reviewer
+- Ceiling: nothing was built or executed (a complete run was in progress on the same machine, and its result is not part of this verdict), so green status, flakiness under load, behaviour on Linux CI and the suite's duration against the CI `-timeout 20m` are not verified. Portability was judged by reading only.
+- Actively exploited (KEV), anywhere in the repo: not checked
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R3-1 | Nit | | `test/acceptance/agent_team_lead_test.go:142`, `:153` | "Nothing typed" is read from the file the stand-in's background `cat` writes, right after the refusal, with no companion input in the same test. A `TypeToAgent` that writes to the PTY and then answers with the refusal can pass, because `cat` may not have written the bytes yet. The refusal text itself is asserted. | open |
+| R3-2 | Nit | | `test/acceptance/agent_team_observe_test.go:334` | The "no notice while Quiet" check of "The Developer turns Quiet Notices off" looks after about 6 s, while the default Quiet Time is 2 minutes, so it cannot fail if `0` is ignored for quiet spells. Only the ended-without-report half of the test would catch an ignored setting: a change where `0` switches off the ended notice but leaves quiet notices at the default passes. | open |
+| R3-3 | Nit | | `test/acceptance/agent_team_harness_test.go:392` | `Connect` to the `cajex mcp` Bridge uses a context with no deadline, while `ListTools` and `CallTool` are bounded. A Bridge that never answers `initialize` (`AC-PLAN.md` records `cajex mcp` processes that stopped answering) hangs until the whole suite's `-timeout` panics, without naming the test or running cleanups. | open |
+| R3-4 | Nit | | `test/acceptance/agent_team_observe_test.go:53-58` | `last_report` was decided to be the whole Result Report, but the helper only requires the agent's name before the summary. A regression answering `coder: <summary>`, without the Change Counts that are part of a Result Report, passes all three US-03 tests. | open |
+
+### Checked with no finding
+
+- **No production code** in the delta.
+- **Unit test made deterministic** (`internal/agentprogram/report_usecase_test.go`): `synctest.Wait` makes the second look join the question before it is answered; the `.Once()` expectation and the assertions are unchanged. This fixes `R2-2`.
+- **Changed existing tests** follow approved behaviour: any model without Allowed Models (PRD, Changes to Earlier Behavior; the refusal with a list set stays covered), the exact list of 15 tools moved to US-10 (the older test keeps a subset check of its five), and the run book test looks for `cajex_close_board` with the same order checks.
+- **Lead decisions, both agreed:** `last_report` as the whole Result Report matches `UL-MAP.md` and the PRD wording; `exec` in the status line helper removes a shell that only the script stand-in would be confused with (the Agent's program and the intermediate shell are both `sh`), and changes no assertion.
+- **Isolation and cleanup:** each Daemon has its own Cajex Home, `HOME` and `CLAUDE_CONFIG_DIR`; `CAJEX_*` of the caller, including `CAJEX_AGENT_TOKEN`, is stripped; only stand-ins are on the team rig's `PATH`; the redraw loop ends with its folder. No wall-clock performance assertion (elapsed time is only checked as "not before"). The stand-in script reads as valid under `dash`. No company name or personal email found.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R2-2 | open | fixed | `b98959f`, by reading; the test was not run by the reviewer. |
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -92,7 +128,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 2 of max 3)
+- Current verdict: PASS (round 3 of max 3)
 - Open Important: none
 - Security findings, all rounds: 3 found · 3 fixed · 0 dismissed
 - Pre-existing recorded: 2 (`R1-5`, `R2-1`)
+- Open Nit: 4 (`R3-1` to `R3-4`)

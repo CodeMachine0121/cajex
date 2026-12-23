@@ -3,8 +3,8 @@
 - **Tests:** `test/acceptance/agent_team_*_test.go` (build tag `acceptance`)
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentTeam_ -timeout 15m`
 - **Prepared at:** b38969f
-- **Last verify:** not run
-- **In default test run:** no (CI runs the whole acceptance suite, so it is red until the feature lands on the same branch)
+- **Last verify:** PASS at 536eb98 on 2026-12-23 (macOS): 100 of 100 green; the other 855 acceptance results green too
+- **In default test run:** no (build tag `acceptance`); CI runs the whole acceptance suite
 
 First run on 2026-12-23, twice with the same result: 100 tests — **93 red, 7 already green, 0 broken**. Every PRD
 scenario is covered end to end; the exact time boundaries noted in the table are left to unit tests as well.
@@ -157,5 +157,4 @@ Agent is cut off with them, so nobody can look).
 - `boards_test.go` › "The run book names the Board at team start and closes it at wind-down": step 8 of the run book now
   closes the Board with `cajex_close_board`, so the test looks for that instead of `board close`. The order checks are
   unchanged. Decided by the lead on 2026-12-23.
-- After these changes US-01, US-03 and the run book test were run three times: all green. The full suite was not run
-  again.
+- After these changes US-01, US-03 and the run book test were run three times, then the full suite once: all green.
