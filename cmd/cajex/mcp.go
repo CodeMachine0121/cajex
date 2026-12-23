@@ -37,7 +37,7 @@ func runMcp(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	transport := &mcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{stdout}}
-	err = orchestrator.NewToolServer(session.client, session.token, version).Run(ctx, transport)
+	err = orchestrator.NewToolServer(session.toolServices(), session.token, version).Run(ctx, transport)
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, io.EOF) {
 		_, _ = fmt.Fprintf(stderr, "cajex mcp: %v\n", err)
 		return 1

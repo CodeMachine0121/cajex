@@ -12,8 +12,11 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
@@ -49,6 +52,17 @@ func newOrchestratorSession(chosenHome string) orchestratorSession {
 		client:     orchestratorv1connect.NewOrchestratorServiceClient(uds.NewHTTPClient(socketPath), "http://cajex"),
 		socketPath: socketPath,
 		token:      os.Getenv(agent.EnvironmentToken),
+	}
+}
+
+// toolServices are the clients the agent bridge calls the same daemon with.
+func (s orchestratorSession) toolServices() orchestrator.ToolServices {
+	client := uds.NewHTTPClient(s.socketPath)
+	return orchestrator.ToolServices{
+		Orchestrator: s.client,
+		Agents:       agentv1connect.NewAgentServiceClient(client, "http://cajex"),
+		Worktrees:    worktreev1connect.NewWorktreeServiceClient(client, "http://cajex"),
+		Changes:      changev1connect.NewChangeServiceClient(client, "http://cajex"),
 	}
 }
 

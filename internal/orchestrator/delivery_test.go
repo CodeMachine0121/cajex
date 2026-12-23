@@ -35,6 +35,9 @@ type deliveryFixture struct {
 	chooser       *MockAgentProgramChooser
 	reports       *MockProgramReporter
 	tree          *authorization.MockAgentTreeReader
+	agentCalls    *mockAgentServiceClient
+	worktreeCalls *mockWorktreeServiceClient
+	changeCalls   *mockChangeServiceClient
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -44,6 +47,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		projects: new(MockProjectReader), worktrees: new(MockWorktreeProvisioner), counter: new(MockWorktreeChangeCounter), agents: new(MockAgentRunner),
 		sessions: new(MockProgramSessionRecorder), messages: new(MockMessageRepository), links: new(MockAgentWorktreeRepository), chooser: new(MockAgentProgramChooser),
 		reports: new(MockProgramReporter), tree: new(authorization.MockAgentTreeReader),
+		agentCalls: new(mockAgentServiceClient), worktreeCalls: new(mockWorktreeServiceClient), changeCalls: new(mockChangeServiceClient),
 		token: key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1", SpawnDepth: 1, ExpiresAt: time.Now().Add(time.Hour)}),
 	}
 	fixture.agents.On("IsProjectFrozen", mock.Anything).Return(false).Maybe()
