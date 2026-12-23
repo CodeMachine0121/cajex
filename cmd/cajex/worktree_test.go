@@ -156,7 +156,7 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 
 		code, _, errOut := run("remove", identifier)
 		assert.Equal(t, 1, code)
-		assert.Equal(t, "cajex worktree: worktree has uncommitted changes\n", errOut)
+		assert.Equal(t, "cajex worktree: worktree has uncommitted changes: notes.txt\n", errOut)
 
 		code, out, _ := run("remove", identifier, "--force")
 		assert.Equal(t, 0, code)
