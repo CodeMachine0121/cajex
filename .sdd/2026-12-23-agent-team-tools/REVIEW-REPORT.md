@@ -48,6 +48,38 @@ Business rules a finding revealed that the PRD does not explicitly state:
 
 ---
 
+## Round 2 — PASS
+
+- Date: 2026-12-23
+- Reviewer: Gemini (Antigravity) — fresh context: yes
+- Reviewed: `638187b444acd18f32a03400b368176cc5d20952..dfd44b0441058e47b10f13e3514929371eee34c7` · working tree clean
+- Files reviewed: 15 (ignored: 3 under `.sdd/**`)
+- Scanners: `gosec` ran on changed packages (40 files, 0 issues; Go 1.27 SSA export-version errors printed by gosec on some imports) · `golangci-lint` ran (0 issues) · `go build ./... && go vet ./...` passed · `go test -race` passed on `internal/agentprogram`, `internal/orchestrator`, `internal/infrastructure/agentprogram/settingsfile`, `internal/infrastructure/agentprogram/claudecode` (note `R2-2` timing flake under `-count=10`) · `govulncheck` not run offline (runs in CI) · KEV data: unavailable (offline / external services disallowed)
+- Ceiling: `govulncheck` and KEV catalog lookup were not run offline; live external Agent Program binaries were not invoked against real user config or live trust dialogs; acceptance tests were neither read nor run per review rules.
+- Actively exploited (KEV), anywhere in the repo: unavailable (offline)
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Pre-existing | | `internal/infrastructure/agentprogram/settingsfile/json_file.go:57-62` | Confirmed predates this feature and is unchanged (`git diff main...dfd44b0` empty; last touched in `122383e`). `JSONFile.Edit` calls unbounded `os.ReadFile(target)` without `O_NONBLOCK` or `IsRegular()` on user-home settings (`~/.claude.json`, `~/.gemini/...`). If a process with write access to `$HOME` (e.g., an unsandboxed `approve_everything` agent) replaces `~/.claude.json` or `~/.gemini/antigravity-cli/settings.json` with a FIFO or symlink to `/dev/zero`, the next Claude Code or Antigravity launch hangs or OOMs in the Daemon. | recorded |
+| R2-2 | Nit | | `internal/agentprogram/report_usecase_test.go:192-211` | In `TestProgramReportUseCase_Look/two_looks_at_once_share_one_question`, `go func() { stayed <- fixture.look(t, false) }()` is started without waiting for `stayed` to enter `singleflight.DoChan` before `close(answer)` unblocks the first call. Running `go test -race -count=10 -run 'TestProgramReportUseCase_Look/two_looks_at_once' ./internal/agentprogram/...` panics when `stayed` sees `ModelsDue == true` before the first call writes its result and enters `DoChan` right after the first call leaves it, triggering a second `Models` call against `.Once()`. | open |
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open | fixed | `AgentProgramCapabilitiesVo.AllowanceFromAgents` (`internal/agentprogram/domain.go:77,83`) is true only for `claude-code`; `ProgramReportUseCase.RecordAllowance` (`internal/agentprogram/report_usecase.go:130-139`) refuses all other programs (and unknown/empty kinds) with `ErrAllowanceNotFromAgents` without modifying held reports; `OrchestratorUseCase.ReportAllowance` (`internal/orchestrator/program_usecase.go:41`) propagates the error. Verified across Codex, OpenCode, Junie, Antigravity (`report_usecase_test.go:228-249`, `program_usecase_test.go:62-72`). No other callers of `RecordAllowance` exist in the feature. |
+| R1-2 | open | fixed | `settingsfile.File.Content()` (`internal/infrastructure/agentprogram/settingsfile/file.go:14-42`) opens with `os.O_RDONLY\|syscall.O_NONBLOCK`, checks `file.Stat().Mode().IsRegular()` on the open fd (preventing TOCTOU symlink swaps, FIFOs, devices, sockets, directories), and caps reads at 1 MiB via `io.LimitReader(file, maximumFileBytes+1)`. Used by both `newDeveloperStatusLine` and `StatusLineFolder.Command()` (`claudecode/status_line.go:34-40,61-68`). Verified by `file_test.go:15-61` and `status_line_test.go:100-124`. Audited all other file reads in `git diff main...dfd44b0`: no other Daemon-side unbounded reads on agent-writable paths exist in this feature. |
+| R1-3 | open | fixed | `claudecode.AgentProgramProxy.Prepare` (`internal/infrastructure/agentprogram/claudecode/agent_program_proxy.go:108-116`) only appends `<WorkingDirectory>/.claude/settings.local.json` and `.claude/settings.json` when `dto.TrustFolders` is true; with `--folder-trust off`, only the user's `settings.json` is consulted. Verified by `status_line_test.go:53-59`. |
+| R1-4 | open | fixed | `NewModelNameVo` (`internal/agentprogram/domain.go:167-174`) now rejects `unicode.IsControl` (including `\x00` and `\x1b`) and sanitizes the rejected value in the error message via `terminaltext.TerminalTextSanitizer.SanitizeLine`. Verified by `usecase_test.go:118-124`. |
+
+### Spec gaps
+
+None new in round 2 (both round 1 spec gaps were documented in `ARCH.md` at `f0cc735`).
+
+---
+
 ## Dismissals
 
 Human-only. A dismissed `Important` finding no longer blocks.
@@ -60,7 +92,7 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: `R1-1`, `R1-2`, `R1-3`
-- Security findings, all rounds: 3 found · 0 fixed · 0 dismissed
-- Pre-existing recorded: 1 (`R1-5`)
+- Current verdict: PASS (round 2 of max 3)
+- Open Important: none
+- Security findings, all rounds: 3 found · 3 fixed · 0 dismissed
+- Pre-existing recorded: 2 (`R1-5`, `R2-1`)
