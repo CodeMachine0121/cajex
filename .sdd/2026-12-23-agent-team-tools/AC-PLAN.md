@@ -2,7 +2,7 @@
 
 - **Tests:** `test/acceptance/agent_team_*_test.go` (build tag `acceptance`)
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentTeam_ -timeout 15m`
-- **Prepared at:** PREPARED
+- **Prepared at:** 1786af2
 - **Last verify:** not run
 - **In default test run:** no (CI runs the whole acceptance suite, so it is red until the feature lands on the same branch)
 
