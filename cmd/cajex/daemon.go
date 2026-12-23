@@ -309,12 +309,8 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	projectUseCase.AddRegisterListener(worktreeUseCase)
 	projectUseCase.AddUnregisterListener(orchestratorUseCase)
 
-	// Without background jobs nobody looks for quiet agents, so no Quiet Notice is sent at all.
-	quietTime := settings.QuietTime.QuietTime()
-	if !settings.Jobs.Enabled() {
-		quietTime = 0
-	}
-	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, messageRepository, quietTime, time.Now)
+	quietTime := settings.QuietTime.WithBackgroundJobs(settings.Jobs.Enabled())
+	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, messageRepository, quietTime.QuietTime(), time.Now)
 	agentUseCase.AddEndListener(quietNoticeUseCase)
 
 	shellRepository, err := sqlite.NewShellRepository(store)
@@ -349,7 +345,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 
 	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
-		job.NewQuietNoticeJob(quietNoticeUseCase, settings.QuietTime.CheckInterval()),
+		job.NewQuietNoticeJob(quietNoticeUseCase, quietTime.CheckInterval()),
 	}
 	guard := authorization.NewCallerGuard(process.NewProcessTreeProxy(), agentUseCase, shellUseCase, orchestratorUseCase,
 		authorization.NewReachUseCase(agentUseCase, orchestratorUseCase, worktreeUseCase),
