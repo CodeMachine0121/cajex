@@ -19,6 +19,7 @@ import (
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
@@ -216,7 +217,7 @@ func (c *agentCommand) logs(id string) error {
 }
 
 // agentLine is one tab-separated agent row: id, project, name, status, exit, queue, program, level, model and a note
-// for a Degraded Agent ("no turn reminder") or an agent with an unsupported program.
+// for an agent that cannot be woken, a Degraded Agent ("no turn reminder") or an agent with an unsupported program.
 func agentLine(listed *agentv1.Agent) string {
 	exit := "-"
 	switch {
@@ -239,6 +240,8 @@ func agentLine(listed *agentv1.Agent) string {
 		note = "resumable"
 	case listed.GetUnsupportedProgram():
 		note = "unsupported program"
+	case listed.GetWake() == string(agentprogram.WakeOutlookCannotBeWoken):
+		note = cannotBeWokenNote
 	case !listed.GetTurnReminder():
 		note = "no turn reminder"
 	}

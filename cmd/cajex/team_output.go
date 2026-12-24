@@ -7,13 +7,18 @@ import (
 	"time"
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 // messageKindNames say what a message is to a reader; a kind of a newer Daemon reads as a message.
 var messageKindNames = map[orchestratorv1.MessageKind]string{
-	orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT: "result report",
-	orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE:  "quiet notice",
+	orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE:             "request",
+	orchestratorv1.MessageKind_MESSAGE_KIND_REPLY:               "reply",
+	orchestratorv1.MessageKind_MESSAGE_KIND_NOTE:                "note",
+	orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT:       "result report",
+	orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE:        "quiet notice",
+	orchestratorv1.MessageKind_MESSAGE_KIND_WAKE_FAILURE_NOTICE: "wake failure notice",
 }
 
 func messageKindName(kind orchestratorv1.MessageKind) string {
@@ -21,6 +26,14 @@ func messageKindName(kind orchestratorv1.MessageKind) string {
 		return name
 	}
 	return "message"
+}
+
+// cannotBeWokenNote is what an agent list says about an agent that three tries did not wake.
+const cannotBeWokenNote = "cannot be woken"
+
+// wakeText is whether something is woken, in words: "not woken".
+func wakeText(outlook string) string {
+	return strings.ReplaceAll(dash(outlook), "_", " ")
 }
 
 // stateText is a report's state and, when it gives one, the reason.
@@ -43,8 +56,12 @@ func printPrograms(stdout io.Writer, seen *orchestratorv1.LookAtProgramsResponse
 			_, _ = fmt.Fprintln(stdout, heading+", not installed")
 			continue
 		}
+		wake := wakeText(program.GetWake())
+		if program.GetWake() == string(agentprogram.WakeOutlookWoken) && !program.GetWakeTried() {
+			wake += ", not yet tried"
+		}
 		models, allowance := program.GetModels(), program.GetAllowance()
-		_, _ = fmt.Fprintf(stdout, "%s\n  permission levels: %s\n  models: %s\n", heading, dash(strings.Join(program.GetPermissionLevels(), ", ")), stateText(models.GetState(), models.GetReason()))
+		_, _ = fmt.Fprintf(stdout, "%s\n  permission levels: %s\n  idle agents: %s\n  models: %s\n", heading, dash(strings.Join(program.GetPermissionLevels(), ", ")), wake, stateText(models.GetState(), models.GetReason()))
 		for _, name := range models.GetNames() {
 			_, _ = fmt.Fprintf(stdout, "    %s\n", dash(name))
 		}
@@ -70,6 +87,9 @@ func printLook(stdout io.Writer, seen *orchestratorv1.LookAtAgentResponse) {
 	_, _ = fmt.Fprintf(stdout, "%s (%s)\nstatus: %s\n", dash(seen.GetName()), dash(seen.GetAgentId()), stateText(seen.GetStatus(), seen.GetExitReason()))
 	if seen.QuietMilli != nil {
 		_, _ = fmt.Fprintf(stdout, "quiet for: %s\n", (time.Duration(seen.GetQuietMilli()) * time.Millisecond).Truncate(time.Second))
+	}
+	if seen.GetWake() != "" {
+		_, _ = fmt.Fprintf(stdout, "when idle: %s\n", wakeText(seen.GetWake()))
 	}
 	_, _ = fmt.Fprintf(stdout, "task: %s\n", dash(sanitizer.Sanitize(seen.GetTask())))
 	if seen.GetLastReportAtUnixMilli() != 0 {

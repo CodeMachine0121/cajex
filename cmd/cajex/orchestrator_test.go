@@ -188,7 +188,7 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 
 		assert.Equal(t, 0, first.code, first.stderr)
 		assert.Contains(t, first.stdout, "[cajex] 1 unread message(s)")
-		assert.Regexp(t, `--- message from R1 \(`+rig.rootAgentID+`\) at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ---\nuse JWT`, first.stdout)
+		assert.Regexp(t, `--- request from R1 \(`+rig.rootAgentID+`\) at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, message msg-[0-9a-f]{12} ---\nuse JWT`, first.stdout)
 		assert.Equal(t, "no unread messages\n", again.stdout)
 	})
 	t.Run("an empty message is refused", func(t *testing.T) {
@@ -254,7 +254,7 @@ func TestRunInbox(t *testing.T) {
 		held := rig.inbox(t, worker, `{"hook_event_name":"Stop"}`, "--hook")
 
 		assert.Equal(t, 0, held.code)
-		assert.JSONEq(t, `{"decision":"block","reason":"[cajex] 1 unread message(s)\n--- message from R1 (`+rig.rootAgentID+`) at `+
+		assert.JSONEq(t, `{"decision":"block","reason":"[cajex] 1 unread message(s)\n--- request from R1 (`+rig.rootAgentID+`) at `+
 			strings.TrimSpace(strings.SplitN(strings.SplitN(held.stdout, " at ", 2)[1], " ---", 2)[0])+` ---\nuse JWT"}`, held.stdout)
 	})
 	t.Run("hook: nothing is shown and nobody is held back when there is nothing unread", func(t *testing.T) {

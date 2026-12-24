@@ -94,27 +94,33 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	if sessionID == "" {
 		return 0
 	}
-	deadline := time.Now().Add(reportSessionRetryWindow)
-	var callErr error
-	for {
-		attemptTimeout := min(reportSessionRPCTimeout, max(time.Until(deadline), time.Millisecond))
-		ctx, cancel := context.WithTimeout(context.Background(), attemptTimeout)
-		_, callErr = session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
+	err = whileAgentStarts(func(left time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), min(reportSessionRPCTimeout, max(left, time.Millisecond)))
+		defer cancel()
+		_, err := session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
 			ProgramSessionId: sessionID,
 			Seq:              seq,
 			HookProtocol:     *protocol,
 		}))
-		cancel()
-		if callErr == nil {
-			return 0
-		}
-		code := connect.CodeOf(callErr)
-		retryable := code == connect.CodeUnauthenticated || code == connect.CodeNotFound || code == connect.CodeFailedPrecondition
+		return err
+	})
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", err))
+	}
+	return 0
+}
+
+// whileAgentStarts makes a hook's call again for a while when the Daemon does not know the agent as running yet: a
+// program may run its first hooks before its start is recorded. call is told how much of that while is left.
+func whileAgentStarts(call func(left time.Duration) error) error {
+	deadline := time.Now().Add(reportSessionRetryWindow)
+	for {
+		err := call(time.Until(deadline))
+		code := connect.CodeOf(err)
+		retryable := err != nil && (code == connect.CodeUnauthenticated || code == connect.CodeNotFound || code == connect.CodeFailedPrecondition)
 		if !retryable || time.Until(deadline) <= reportSessionRetryInterval {
-			break
+			return err
 		}
 		time.Sleep(reportSessionRetryInterval)
 	}
-	_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", callErr))
-	return 0
 }

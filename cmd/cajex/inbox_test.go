@@ -1,0 +1,160 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
+)
+
+// mockInboxService is the Daemon's side of the inbox command; a call is matched on its token and hook fields.
+type mockInboxService struct {
+	mock.Mock
+	orchestratorv1connect.UnimplementedOrchestratorServiceHandler
+}
+
+func (m *mockInboxService) ReadInbox(_ context.Context, request *connect.Request[orchestratorv1.ReadInboxRequest]) (*connect.Response[orchestratorv1.ReadInboxResponse], error) {
+	args := m.Called(request.Header().Get("Authorization"), request.Msg.GetHookProtocol(), request.Msg.GetTurnMoment())
+	return connect.NewResponse(args.Get(0).(*orchestratorv1.ReadInboxResponse)), args.Error(1)
+}
+
+func (m *mockInboxService) AwaitWake(_ context.Context, request *connect.Request[orchestratorv1.AwaitWakeRequest]) (*connect.Response[orchestratorv1.AwaitWakeResponse], error) {
+	args := m.Called(request.Header().Get("Authorization"), request.Msg.GetHookProtocol())
+	return connect.NewResponse(args.Get(0).(*orchestratorv1.AwaitWakeResponse)), args.Error(1)
+}
+
+// quickStartRetries makes the retries of a starting agent quick for the test.
+func quickStartRetries(t *testing.T) {
+	t.Helper()
+	interval, window := reportSessionRetryInterval, reportSessionRetryWindow
+	reportSessionRetryInterval, reportSessionRetryWindow = 5*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { reportSessionRetryInterval, reportSessionRetryWindow = interval, window })
+}
+
+var (
+	startingAgent = connect.NewError(connect.CodeUnauthenticated, assert.AnError)
+	oneRequest    = &orchestratorv1.ReadInboxResponse{Messages: []*orchestratorv1.InboxMessage{
+		{MessageId: "m1", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, SenderName: "lead", SenderAgentId: "r1", Body: "use JWT"},
+	}}
+)
+
+func TestRunInbox_TellsTheTurnMoment(t *testing.T) {
+	const text = "[cajex] 1 unread message(s)\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\nuse JWT\n"
+	const reason = `"reason":"[cajex] 1 unread message(s)\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\nuse JWT"}` + "\n"
+	const injected = `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message(s)\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\nuse JWT"}}]}` + "\n"
+	tests := []struct {
+		name           string
+		protocol       string
+		input          string
+		expectedMoment string
+		untold         bool
+		expected       string
+	}{
+		{name: "Claude Code starts", protocol: "claude-code", input: `{"hook_event_name":"SessionStart"}`, expectedMoment: "session_started", expected: text},
+		{name: "Claude Code begins", protocol: "claude-code", input: `{"hook_event_name":"UserPromptSubmit"}`, expectedMoment: "turn_began", expected: text},
+		{name: "Claude Code ends", protocol: "claude-code", input: `{"hook_event_name":"Stop"}`, expectedMoment: "turn_ended", expected: `{"decision":"block",` + reason},
+		{name: "Claude Code is interrupted", protocol: "claude-code", input: `{"hook_event_name":"Interrupt"}`, expectedMoment: "interrupted", expected: text},
+		{name: "Codex starts", protocol: "codex", input: `{"hook_event_name":"SessionStart"}`, expectedMoment: "session_started", expected: text},
+		{name: "Codex begins", protocol: "codex", input: `{"hook_event_name":"UserPromptSubmit"}`, expectedMoment: "turn_began", expected: text},
+		{name: "Codex ends", protocol: "codex", input: `{"hook_event_name":"Stop"}`, expectedMoment: "turn_ended", expected: `{"decision":"block",` + reason},
+		{name: "Codex is interrupted", protocol: "codex", input: `{"hook_event_name":"Interrupt"}`, expectedMoment: "interrupted", expected: text},
+		{name: "Antigravity starts", protocol: "antigravity", input: `{"hookEventName":"SessionStart"}`, expectedMoment: "session_started", expected: injected},
+		{name: "Antigravity begins with the first model call", protocol: "antigravity", input: `{"hookEventName":"PreInvocation","invocationNum":0}`, expectedMoment: "turn_began", expected: injected},
+		{name: "a later model call of Antigravity says nothing", protocol: "antigravity", input: `{"hookEventName":"PreInvocation","invocationNum":2}`, untold: true, expected: "{}\n"},
+		{name: "Antigravity ends", protocol: "antigravity", input: `{"hookEventName":"Stop"}`, expectedMoment: "turn_ended", expected: `{"decision":"continue",` + reason},
+		{name: "Antigravity ends a turn that was kept going, and cannot be kept going again", protocol: "antigravity", input: `{"hookEventName":"Stop","continuationActive":true}`, expectedMoment: "interrupted", expected: injected},
+		{name: "OpenCode starts", protocol: "opencode", input: `{"type":"session.created"}`, expectedMoment: "session_started", expected: text},
+		{name: "OpenCode begins", protocol: "opencode", input: `{"type":"session.execution.started"}`, expectedMoment: "turn_began", expected: text},
+		{name: "OpenCode ends", protocol: "opencode", input: `{"type":"session.execution.succeeded"}`, expectedMoment: "turn_ended", expected: text},
+		{name: "OpenCode ends in a failure", protocol: "opencode", input: `{"type":"session.execution.failed"}`, expectedMoment: "turn_ended", expected: text},
+		{name: "OpenCode is interrupted", protocol: "opencode", input: `{"type":"session.execution.interrupted"}`, expectedMoment: "interrupted", expected: text},
+		{name: "any other event of OpenCode says nothing", protocol: "opencode", input: `{"type":"session.renamed"}`, untold: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := new(mockInboxService)
+			if !tt.untold {
+				service.On("ReadInbox", "Bearer tok", tt.protocol, tt.expectedMoment).Return(oneRequest, nil).Once()
+			}
+			home := startStandInSessionDaemon(t, service)
+			t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+			var stdout, stderr strings.Builder
+
+			code := runInbox([]string{"--home", home, "--hook=" + tt.protocol}, strings.NewReader(tt.input), &stdout, &stderr)
+
+			assert.Equal(t, 0, code)
+			assert.Empty(t, stderr.String())
+			assert.Equal(t, tt.expected, stdout.String())
+			service.AssertExpectations(t)
+		})
+	}
+	t.Run("a session start is told again while the agent is not known to run yet; a turn is not", func(t *testing.T) {
+		quickStartRetries(t)
+		service := new(mockInboxService)
+		service.On("ReadInbox", "Bearer tok", "claude-code", "session_started").Return(&orchestratorv1.ReadInboxResponse{}, startingAgent).Twice()
+		service.On("ReadInbox", "Bearer tok", "claude-code", "session_started").Return(oneRequest, nil).Once()
+		service.On("ReadInbox", "Bearer tok", "claude-code", "turn_began").Return(&orchestratorv1.ReadInboxResponse{}, startingAgent).Once()
+		home := startStandInSessionDaemon(t, service)
+		t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+		var stdout, stderr strings.Builder
+
+		started := runInbox([]string{"--home", home, "--hook"}, strings.NewReader(`{"hook_event_name":"SessionStart"}`), &stdout, &stderr)
+		began := runInbox([]string{"--home", home, "--hook"}, strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`), &stdout, &stderr)
+
+		assert.Equal(t, []int{0, 0}, []int{started, began})
+		assert.Equal(t, text, stdout.String())
+		assert.Contains(t, stderr.String(), assert.AnError.Error())
+		service.AssertExpectations(t)
+	})
+}
+
+func TestRunInbox_Wait(t *testing.T) {
+	woken := &orchestratorv1.AwaitWakeResponse{Outcome: "wake", Text: "nudge"}
+	tests := []struct {
+		name           string
+		protocol       string
+		answer         *orchestratorv1.AwaitWakeResponse
+		err            error
+		expectedCode   int
+		expectedStdout string
+		expectedStderr string
+	}{
+		{name: "Claude Code begins a turn with the error output of exit code 2", protocol: "claude-code", answer: woken, expectedCode: 2, expectedStderr: "nudge\n"},
+		{name: "OpenCode's plugin reads the output", protocol: "opencode", answer: woken, expectedStdout: "nudge\n"},
+		{name: "a command that is no longer needed ends without a word", protocol: "claude-code", answer: &orchestratorv1.AwaitWakeResponse{Outcome: "replaced"}},
+		{name: "so does one the Daemon left", protocol: "claude-code", answer: &orchestratorv1.AwaitWakeResponse{}, err: connect.NewError(connect.CodeUnavailable, assert.AnError)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			quickStartRetries(t)
+			service := new(mockInboxService)
+			service.On("AwaitWake", "Bearer tok", tt.protocol).Return(&orchestratorv1.AwaitWakeResponse{}, startingAgent).Once()
+			service.On("AwaitWake", "Bearer tok", tt.protocol).Return(tt.answer, tt.err).Once()
+			home := startStandInSessionDaemon(t, service)
+			t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+			var stdout, stderr strings.Builder
+
+			code := runInbox([]string{"--home", home, "--wait", "--hook", tt.protocol}, strings.NewReader(""), &stdout, &stderr)
+
+			assert.Equal(t, tt.expectedCode, code)
+			assert.Equal(t, tt.expectedStdout, stdout.String())
+			assert.Equal(t, tt.expectedStderr, stderr.String())
+			service.AssertExpectations(t)
+		})
+	}
+	t.Run("only programs that keep a command waiting have one", func(t *testing.T) {
+		for _, args := range [][]string{{"--wait"}, {"--wait", "--hook", "codex"}, {"--wait", "--hook=antigravity"}} {
+			var stdout, stderr strings.Builder
+
+			assert.Equal(t, 2, runInbox(args, strings.NewReader(""), &stdout, &stderr))
+			assert.Equal(t, inboxUsage, stderr.String())
+		}
+	})
+}

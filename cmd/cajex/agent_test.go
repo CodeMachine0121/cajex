@@ -252,6 +252,8 @@ func TestAgentLine(t *testing.T) {
 		{name: "frozen is named", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_FROZEN}, expected: []string{"a", "p", "n", "frozen", "-", "-", "-", "claude-code", "auto", "-", "-"}},
 		{name: "a Degraded Agent is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "junie", PermissionLevel: "approve_edits", Model: "sonnet", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING},
 			expected: []string{"a", "p", "n", "running", "-", "-", "-", "junie", "approve_edits", "sonnet", "no", "turn", "reminder"}},
+		{name: "an agent that cannot be woken is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "claude-code", PermissionLevel: "auto", TurnReminder: true, Wake: "cannot_be_woken", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING},
+			expected: []string{"a", "p", "n", "running", "-", "-", "-", "claude-code", "auto", "-", "cannot", "be", "woken"}},
 		{name: "an earlier agent on an unsupported program is noted", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "n", Program: "bash", UnsupportedProgram: true, Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &code},
 			expected: []string{"a", "p", "n", "exited", "3", "-", "-", "bash", "-", "-", "unsupported", "program"}},
 		{name: "terminal escape sequences in agent name and model are stripped", listed: &agentv1.Agent{AgentId: "a", ProjectId: "p", Name: "\x1b]52;c;aGk=\x07evil\x1b[2J", Program: "claude-code", PermissionLevel: "auto", Model: "\x1b[31mopus\x1b[0m", TurnReminder: true, Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING},

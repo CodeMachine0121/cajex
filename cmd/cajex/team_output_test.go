@@ -45,6 +45,16 @@ func (m *mockTeamService) TypeToAgent(_ context.Context, request *connect.Reques
 	return connect.NewResponse(&orchestratorv1.TypeToAgentResponse{}), args.Error(0)
 }
 
+func (m *mockTeamService) SendMessage(_ context.Context, request *connect.Request[orchestratorv1.SendMessageRequest]) (*connect.Response[orchestratorv1.SendMessageResponse], error) {
+	args := m.Called(request.Header().Get("Authorization"), request.Msg.GetTargetAgentId(), request.Msg.GetBody(), request.Msg.GetKind(), request.Msg.GetReplyTo())
+	return connect.NewResponse(args.Get(0).(*orchestratorv1.SendMessageResponse)), args.Error(1)
+}
+
+func (m *mockTeamService) ListAgents(_ context.Context, request *connect.Request[orchestratorv1.ListAgentsRequest]) (*connect.Response[orchestratorv1.ListAgentsResponse], error) {
+	args := m.Called(request.Header().Get("Authorization"))
+	return connect.NewResponse(args.Get(0).(*orchestratorv1.ListAgentsResponse)), args.Error(1)
+}
+
 func TestRunOrchestrator_WatchingATeam(t *testing.T) {
 	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC).UnixMilli()
 	refusal := connect.NewError(connect.CodeFailedPrecondition, assert.AnError)
@@ -61,27 +71,27 @@ func TestRunOrchestrator_WatchingATeam(t *testing.T) {
 			setup: func(service *mockTeamService) {
 				service.On("LookAtPrograms", "Bearer tok", true).Return(&orchestratorv1.LookAtProgramsResponse{HighestPermissionLevel: "auto", Programs: []*orchestratorv1.ProgramReport{
 					{
-						Id: "antigravity", Name: "Antigravity", Installed: true, Default: true, PermissionLevels: []string{"ask_every_time", "auto"},
+						Id: "antigravity", Name: "Antigravity", Installed: true, Default: true, PermissionLevels: []string{"ask_every_time", "auto"}, Wake: "woken", WakeTried: true,
 						Models: &orchestratorv1.ProgramModels{State: "listed", Names: []string{"m-1", "m\x1b[2J-2"}},
 						Allowance: &orchestratorv1.ProgramAllowance{State: "known", LearnedAgoMilli: 61500, Limits: []*orchestratorv1.AllowanceLimit{
 							{Name: "Weekly limit", PercentLeft: 22.5, ResetsAtUnixMilli: at}, {Name: "Other limit", PercentLeft: 100},
 						}},
 					},
 					{
-						Id: "claude-code", Name: "Claude Code", Installed: true, PermissionLevels: []string{"auto"},
+						Id: "claude-code", Name: "Claude Code", Installed: true, PermissionLevels: []string{"auto"}, Wake: "woken",
 						Models: &orchestratorv1.ProgramModels{State: "not_listed"}, Allowance: &orchestratorv1.ProgramAllowance{State: "failed", Reason: "no answer"},
 					},
 					{
-						Id: "opencode", Name: "OpenCode", Installed: true, Models: &orchestratorv1.ProgramModels{State: "limited", Names: []string{"m-3"}},
+						Id: "opencode", Name: "OpenCode", Installed: true, Wake: "not_woken", Models: &orchestratorv1.ProgramModels{State: "limited", Names: []string{"m-3"}},
 						Allowance: &orchestratorv1.ProgramAllowance{State: "unknown"},
 					},
 					{Id: "junie", Name: "Junie"},
 				}}, nil)
 			},
-			expectedOutput: "antigravity (Antigravity), default\n  permission levels: ask_every_time, auto\n  models: listed\n    m-1\n    m-2\n" +
+			expectedOutput: "antigravity (Antigravity), default\n  permission levels: ask_every_time, auto\n  idle agents: woken\n  models: listed\n    m-1\n    m-2\n" +
 				"  allowance: known, learned 1m1s ago\n    Weekly limit: 22.5% left, resets at 2026-12-01T09:30:00Z\n    Other limit: 100% left\n" +
-				"claude-code (Claude Code)\n  permission levels: auto\n  models: not listed\n  allowance: failed: no answer\n" +
-				"opencode (OpenCode)\n  permission levels: -\n  models: limited\n    m-3\n  allowance: unknown\n" +
+				"claude-code (Claude Code)\n  permission levels: auto\n  idle agents: woken, not yet tried\n  models: not listed\n  allowance: failed: no answer\n" +
+				"opencode (OpenCode)\n  permission levels: -\n  idle agents: not woken\n  models: limited\n    m-3\n  allowance: unknown\n" +
 				"junie (Junie), not installed\nhighest permission level: auto\n",
 		},
 		{
@@ -96,10 +106,10 @@ func TestRunOrchestrator_WatchingATeam(t *testing.T) {
 			setup: func(service *mockTeamService) {
 				service.On("LookAtAgent", "Bearer tok", "c1", int32(2)).Return(&orchestratorv1.LookAtAgentResponse{
 					AgentId: "c1", Name: "coder", Status: "running", Task: "add login", QuietMilli: new(int64(90500)), LastReport: "half\x1b[2J done", LastReportAtUnixMilli: at,
-					OutputState: "shown", Output: []string{"  a", "b\x1b]0;x\a"},
+					Wake: "cannot_be_woken", OutputState: "shown", Output: []string{"  a", "b\x1b]0;x\a"},
 				}, nil)
 			},
-			expectedOutput: "coder (c1)\nstatus: running\nquiet for: 1m30s\ntask: add login\nlast result report at 2026-12-01T09:30:00Z:\nhalf done\noutput: shown\n  a\nb\n",
+			expectedOutput: "coder (c1)\nstatus: running\nquiet for: 1m30s\nwhen idle: cannot be woken\ntask: add login\nlast result report at 2026-12-01T09:30:00Z:\nhalf done\noutput: shown\n  a\nb\n",
 		},
 		{
 			name: "a look at an ended agent asks for every line kept", args: []string{"look", "c1"},
@@ -153,6 +163,20 @@ func TestRunOrchestrator_WatchingATeam(t *testing.T) {
 				}, nil)
 			},
 			expectedOutput: "w1\t-\t/w\t-\n", expectedErrors: "reminder: Junie did not report the model nova-9\n",
+		},
+		{
+			name: "a note, and what its sender should know", args: []string{"send", "c1", "main moved", "--kind", "note"},
+			setup: func(service *mockTeamService) {
+				service.On("SendMessage", "Bearer tok", "c1", "main moved", "note", "").Return(&orchestratorv1.SendMessageResponse{MessageId: "m1", Notice: "coder has ended and will not answer"}, nil)
+			},
+			expectedOutput: "sent m1\n", expectedErrors: "notice: coder has ended and will not answer\n",
+		},
+		{
+			name: "a reply", args: []string{"send", "c1", "8080", "--reply-to", "m1"},
+			setup: func(service *mockTeamService) {
+				service.On("SendMessage", "Bearer tok", "c1", "8080", "", "m1").Return(&orchestratorv1.SendMessageResponse{MessageId: "m2"}, nil)
+			},
+			expectedOutput: "sent m2\n",
 		},
 		{name: "look needs an agent", args: []string{"look"}, setup: func(*mockTeamService) {}, expectedCode: 2, expectedErrors: orchestratorUsage},
 		{name: "type needs a text", args: []string{"type", "c1"}, setup: func(*mockTeamService) {}, expectedCode: 2, expectedErrors: orchestratorUsage},
@@ -227,14 +251,38 @@ func TestRunAgent_StopWithTeam(t *testing.T) {
 	assert.NotContains(t, stdout, "still running")
 }
 
-func TestReminderText_NamesEveryKind(t *testing.T) {
-	text := reminderText([]*orchestratorv1.InboxMessage{
-		{Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, SenderName: "a", SenderAgentId: "a1", Body: "1"},
-		{Kind: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT, SenderName: "a", SenderAgentId: "a1", Body: "2"},
-		{Kind: orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE, SenderName: "a", SenderAgentId: "a1", Body: "3"},
-	})
+func TestReminderText_NamesEveryKindAndWhatAReplyAnswers(t *testing.T) {
+	names := map[orchestratorv1.MessageKind]string{
+		orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE:             "request",
+		orchestratorv1.MessageKind_MESSAGE_KIND_REPLY:               "reply",
+		orchestratorv1.MessageKind_MESSAGE_KIND_NOTE:                "note",
+		orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT:       "result report",
+		orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE:        "quiet notice",
+		orchestratorv1.MessageKind_MESSAGE_KIND_WAKE_FAILURE_NOTICE: "wake failure notice",
+	}
+	for kind, name := range names {
+		assert.Equal(t, "[cajex] 1 unread message(s)\n--- "+name+" from a (a1) at 1970-01-01T00:00:00Z, message m1 ---\nbody", reminderText([]*orchestratorv1.InboxMessage{
+			{MessageId: "m1", Kind: kind, SenderName: "a", SenderAgentId: "a1", Body: "body"},
+		}))
+	}
+	assert.Equal(t, "[cajex] 1 unread message(s)\n--- reply from a (a1) at 1970-01-01T00:00:00Z, message m2 ---\nanswers message m1: which port?\n8080", reminderText([]*orchestratorv1.InboxMessage{
+		{MessageId: "m2", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY, SenderName: "a", SenderAgentId: "a1", Body: "8080", ReplyTo: "m1", ReplyToExcerpt: "which port?"},
+	}))
+}
 
-	assert.Contains(t, text, "--- message from a (a1)")
-	assert.Contains(t, text, "--- result report from a (a1)")
-	assert.Contains(t, text, "--- quiet notice from a (a1)")
+func TestRunOrchestrator_ListNotesAnAgentThatCannotBeWoken(t *testing.T) {
+	service := new(mockTeamService)
+	service.On("ListAgents", "Bearer tok").Return(&orchestratorv1.ListAgentsResponse{Agents: []*orchestratorv1.TeamAgent{
+		{AgentId: "c1", Name: "coder", TurnReminder: true, Wake: "cannot_be_woken"}, {AgentId: "t1", Name: "tester", TurnReminder: true, Wake: "woken"},
+	}}, nil)
+	home := startStandInSessionDaemon(t, service)
+	t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+	var stdout, stderr strings.Builder
+
+	require.Equal(t, 0, runOrchestrator([]string{"list", "--home", home}, &stdout, &stderr), stderr.String())
+
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	require.Len(t, lines, 3, "a heading and two agents")
+	assert.Contains(t, lines[1], "cannot be woken")
+	assert.NotContains(t, lines[2], "woken")
 }

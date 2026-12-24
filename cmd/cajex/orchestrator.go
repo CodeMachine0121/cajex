@@ -19,6 +19,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
@@ -35,7 +36,7 @@ const orchestratorUsage = `usage: cajex orchestrator <spawn|list|programs|look|t
   programs [--fresh]                                                  list the agent programs, their models and allowance
   look <agent-id> [--lines <n>]                                       see how an agent is doing and its newest output
   type <agent-id> <text> [--no-submit]                                type to an agent below you, and press Enter
-  send <agent-id> <body>                                              send a message to an agent
+  send <agent-id> <body> [--kind request|note] [--reply-to <message>] send a message to an agent; a note asks for nothing
   report <summary>                                                    report your finished task to your parent
 
 these act as the agent holding $CAJEX_AGENT_TOKEN; all sub-commands accept --home <folder>
@@ -108,7 +109,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	subCommand := args[0]
 	flags := flag.NewFlagSet("cajex orchestrator "+subCommand, flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
-	var name, role, task, base, workspace, shareWith, board, model, program, permissionLevel *string
+	var name, role, task, base, workspace, shareWith, board, model, program, permissionLevel, kind, replyTo *string
 	var fresh, noSubmit *bool
 	var lines *int
 	wantedPositionals := 0
@@ -134,6 +135,8 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		noSubmit = flags.Bool("no-submit", false, "do not press Enter after the text")
 		wantedPositionals = 2
 	case "send":
+		kind = flags.String("kind", "", "request (default): the agent has something to do; note: it has not, and is not woken")
+		replyTo = flags.String("reply-to", "", "id of a message you received from the agent, which this one answers")
 		wantedPositionals = 2
 	case "report":
 		wantedPositionals = 1
@@ -177,7 +180,10 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(table, "ID\tNAME\tBOARD\tROLE\tSTATUS\tPARENT\tDEPTH\tBRANCH\tWORKTREE\tMODEL\tPROGRAM\tLEVEL\tNOTE")
 			for _, listed := range response.Msg.GetAgents() {
 				note := "-"
-				if !listed.GetTurnReminder() {
+				switch {
+				case listed.GetWake() == string(agentprogram.WakeOutlookCannotBeWoken):
+					note = cannotBeWokenNote
+				case !listed.GetTurnReminder():
 					note = "no turn reminder"
 				}
 				_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetBoard()), dash(listed.GetRole()),
@@ -207,9 +213,12 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		}
 	case "send":
 		var response *connect.Response[orchestratorv1.SendMessageResponse]
-		response, callErr = session.client.SendMessage(ctx, authorize(session, &orchestratorv1.SendMessageRequest{TargetAgentId: positionals[0], Body: positionals[1]}))
+		response, callErr = session.client.SendMessage(ctx, authorize(session, &orchestratorv1.SendMessageRequest{TargetAgentId: positionals[0], Body: positionals[1], Kind: *kind, ReplyTo: *replyTo}))
 		if callErr == nil {
 			_, _ = fmt.Fprintf(stdout, "sent %s\n", response.Msg.GetMessageId())
+			if notice := response.Msg.GetNotice(); notice != "" {
+				_, _ = fmt.Fprintf(stderr, "notice: %s\n", dash(notice))
+			}
 		}
 	case "report":
 		var response *connect.Response[orchestratorv1.ReportResultResponse]

@@ -1,19 +1,24 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
-const inboxUsage = "usage: cajex inbox [--home <folder>] [--hook [claude-code|codex|antigravity]]\n"
+const inboxUsage = "usage: cajex inbox [--home <folder>] [--hook [claude-code|codex|antigravity|opencode]]\n       cajex inbox [--home <folder>] --wait --hook <claude-code|opencode>\n"
 
 // Hook protocols "cajex inbox --hook" speaks; a bare --hook is Claude Code's, which launch files written before
 // Agent Programs were known still name.
@@ -45,12 +50,46 @@ func (h *hookFlag) Set(value string) error {
 func (h *hookFlag) IsBoolFlag() bool { return true }
 
 // hookInput is the part of a hook's input the inbox command reads: Claude Code and Codex name the event in snake case,
-// Antigravity in camel case with the model call's number and whether a Stop hook already kept the agent going.
+// Antigravity in camel case with the model call's number and whether a Stop hook already kept the agent going, and
+// Cajex's own plugin in OpenCode passes OpenCode's event.
 type hookInput struct {
 	EventName          string `json:"hook_event_name"`
 	EventNameCamel     string `json:"hookEventName"`
 	InvocationNumber   int    `json:"invocationNum"`
 	ContinuationActive bool   `json:"continuationActive"`
+	OpenCodeEvent      string `json:"type"`
+}
+
+// openCodeMoments are the turn moments of the OpenCode events the plugin passes on.
+var openCodeMoments = map[string]orchestrator.TurnMoment{
+	"session.created":               orchestrator.TurnMomentSessionStarted,
+	"session.execution.started":     orchestrator.TurnMomentTurnBegan,
+	"session.execution.interrupted": orchestrator.TurnMomentInterrupted,
+	"session.execution.succeeded":   orchestrator.TurnMomentTurnEnded,
+	"session.execution.failed":      orchestrator.TurnMomentTurnEnded,
+}
+
+// moment is what the event says about the agent's turn; false when it says nothing. Input without an event is treated
+// like a turn that begins.
+func (i hookInput) moment(protocol string) (orchestrator.TurnMoment, bool) {
+	if protocol == hookProtocolOpenCode {
+		moment, known := openCodeMoments[i.OpenCodeEvent]
+		return moment, known
+	}
+	switch cmp.Or(i.EventName, i.EventNameCamel) {
+	case "SessionStart":
+		return orchestrator.TurnMomentSessionStarted, true
+	case "Interrupt":
+		return orchestrator.TurnMomentInterrupted, true
+	case "Stop":
+		if i.ContinuationActive {
+			// Antigravity keeps an agent going only once: what is unread now has to begin a turn of its own.
+			return orchestrator.TurnMomentInterrupted, true
+		}
+		return orchestrator.TurnMomentTurnEnded, true
+	}
+	// A turn has many model calls; it begins with the first.
+	return orchestrator.TurnMomentTurnBegan, i.InvocationNumber == 0
 }
 
 // stopDecision tells Claude Code or Codex not to stop yet ("block"), or Antigravity to go on ("continue").
@@ -77,26 +116,34 @@ func reminderText(messages []*orchestratorv1.InboxMessage) string {
 	text := strings.Builder{}
 	_, _ = fmt.Fprintf(&text, "[cajex] %d unread message(s)\n", len(messages))
 	for _, message := range messages {
-		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s ---\n%s\n", messageKindName(message.GetKind()), message.GetSenderName(), message.GetSenderAgentId(),
-			time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339), message.GetBody())
+		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s, message %s ---\n", messageKindName(message.GetKind()), message.GetSenderName(), message.GetSenderAgentId(),
+			time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339), message.GetMessageId())
+		if message.GetReplyTo() != "" {
+			_, _ = fmt.Fprintf(&text, "answers message %s: %s\n", message.GetReplyTo(), dash(message.GetReplyToExcerpt()))
+		}
+		_, _ = fmt.Fprintf(&text, "%s\n", message.GetBody())
 	}
 	return strings.TrimRight(text.String(), "\n")
 }
 
 // runInbox shows the calling agent's unread messages and returns the exit code. With --hook it speaks an Agent
-// Program's hook protocol and never fails the agent: every problem goes to stderr and the exit code stays 0. In
-// Antigravity's protocol, nothing is read but at a turn's first model call or at a stop no Stop hook caused, and
-// "nothing to say" is an empty JSON object, which Antigravity reads strictly.
+// Program's hook protocol, tells the Daemon what the hook's event says about the agent's turn, and never fails the
+// agent: every problem goes to stderr and the exit code stays 0. In Antigravity's protocol "nothing to say" is an empty
+// JSON object, which Antigravity reads strictly. With --wait it shows nothing but waits until the agent is to be woken.
 func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex inbox", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
 	hook := &hookFlag{}
-	flags.Var(hook, "hook", "speak an Agent Program's hook protocol: claude-code (alone), codex or antigravity")
+	flags.Var(hook, "hook", "speak an Agent Program's hook protocol: claude-code (alone), codex, antigravity or opencode")
+	wait := flags.Bool("wait", false, "wait until the agent is to be woken, then tell its program so")
 	positionals, err := parseInterspersed(flags, args)
 	if err == nil && hook.protocol == hookProtocolClaudeCode && len(positionals) == 1 {
 		hook.protocol, positionals = positionals[0], nil
 	}
-	known := hook.protocol == "" || hook.protocol == hookProtocolClaudeCode || hook.protocol == hookProtocolCodex || hook.protocol == hookProtocolAntigravity
+	known := slices.Contains([]string{"", hookProtocolClaudeCode, hookProtocolCodex, hookProtocolAntigravity, hookProtocolOpenCode}, hook.protocol)
+	if *wait {
+		known = hook.protocol == hookProtocolClaudeCode || hook.protocol == hookProtocolOpenCode
+	}
 	if err != nil || len(positionals) != 0 || !known {
 		_, _ = io.WriteString(stderr, inboxUsage)
 		return 2
@@ -119,17 +166,34 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if session.token == "" {
 		return fail(fmt.Sprintf("cajex inbox: %s is not set", agent.EnvironmentToken))
 	}
-	input := hookInput{}
+	if *wait {
+		return waitForWake(session, hook.protocol, stdout, stderr)
+	}
+	input, moment := hookInput{}, orchestrator.TurnMomentNone
 	if hooked {
 		// Best effort: a hook with no readable input is treated like a turn that begins.
 		_ = json.NewDecoder(stdin).Decode(&input)
+		seen, told := input.moment(hook.protocol)
+		if !told {
+			if antigravity {
+				_, _ = fmt.Fprintln(stdout, "{}")
+			}
+			return 0
+		}
+		moment = seen
 	}
-	stopping := input.EventName == "Stop" || input.EventNameCamel == "Stop"
-	if antigravity && ((stopping && input.ContinuationActive) || (!stopping && input.InvocationNumber > 0)) {
-		_, _ = fmt.Fprintln(stdout, "{}")
-		return 0
+	stopping := moment == orchestrator.TurnMomentTurnEnded && hook.protocol != hookProtocolOpenCode
+	var response *connect.Response[orchestratorv1.ReadInboxResponse]
+	read := func(time.Duration) error {
+		var err error
+		response, err = session.client.ReadInbox(context.Background(), authorize(session, &orchestratorv1.ReadInboxRequest{HookProtocol: hook.protocol, TurnMoment: string(moment)}))
+		return err
 	}
-	response, err := session.client.ReadInbox(context.Background(), authorize(session, &orchestratorv1.ReadInboxRequest{HookProtocol: hook.protocol}))
+	if moment == orchestrator.TurnMomentSessionStarted {
+		err = whileAgentStarts(read)
+	} else {
+		err = read(0)
+	}
 	if err != nil {
 		return fail(session.describeFailure("inbox", err))
 	}
@@ -153,5 +217,28 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	default:
 		_, _ = fmt.Fprintln(stdout, reminderText(messages))
 	}
+	return 0
+}
+
+// wakeExitCode makes Claude Code begin a turn with what a waiting command wrote to its error output.
+const wakeExitCode = 2
+
+// waitForWake waits until the agent is to be woken and tells its program so: Claude Code by the exit code and the error
+// output, OpenCode's plugin by the output. When there is nothing to wait for any more it ends without a word.
+func waitForWake(session orchestratorSession, protocol string, stdout, stderr io.Writer) int {
+	var response *connect.Response[orchestratorv1.AwaitWakeResponse]
+	err := whileAgentStarts(func(time.Duration) error {
+		var err error
+		response, err = session.client.AwaitWake(context.Background(), authorize(session, &orchestratorv1.AwaitWakeRequest{HookProtocol: protocol}))
+		return err
+	})
+	if err != nil || response.Msg.GetOutcome() != string(orchestrator.WakeCallWake) {
+		return 0
+	}
+	if protocol == hookProtocolClaudeCode {
+		_, _ = fmt.Fprintln(stderr, response.Msg.GetText())
+		return wakeExitCode
+	}
+	_, _ = fmt.Fprintln(stdout, response.Msg.GetText())
 	return 0
 }
