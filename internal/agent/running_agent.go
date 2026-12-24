@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+const (
+	outputReadBytes = 32 * 1024
+	// drainWindow is how long output may keep flowing after the program ended: a helper that inherited the terminal
+	// would otherwise keep the agent running forever.
+	drainWindow = time.Second
+)
+
 // programState is how far an agent's program is on its way to its end.
 type programState int32
 
@@ -16,6 +23,19 @@ const (
 	programDaemonStopRequested
 	programEnded
 )
+
+// exitReasons is what each state a program can end in says about why it ended.
+var exitReasons = map[programState]ExitReason{
+	programStopRequested:       ExitReasonStopped,
+	programDaemonStopRequested: ExitReasonDaemonStopped,
+	programEnded:               ExitReasonProcessExited,
+}
+
+// programExitVo is how an agent's program ended.
+type programExitVo struct {
+	code   int
+	reason ExitReason
+}
 
 // runningAgent is the live bookkeeping of one agent that has not exited yet.
 type runningAgent struct {
@@ -38,8 +58,19 @@ type runningAgent struct {
 	// restWatch numbers the newest watch for the program to come to rest; an older one gives up (guarded by
 	// liveAgents.mutex).
 	restWatch int
+	// collected is closed once the program's output has ended.
+	collected chan struct{}
 	// done is closed once the exit has been recorded.
 	done chan struct{}
+}
+
+// newRunningAgent is the bookkeeping of an agent whose program was just started.
+func newRunningAgent(domain *AgentDomain, process IRunningProcess, screens IScreenProxy, scrollbackCapacity int, resumed bool) *runningAgent {
+	return &runningAgent{
+		domain: domain, process: process, resumed: resumed,
+		scrollback: NewScrollbackDomain(scrollbackCapacity), screen: NewAgentScreenDomain(screens, domain.ID(), domain.Size()),
+		collected: make(chan struct{}), done: make(chan struct{}),
+	}
 }
 
 // RequestStop reports whether the program was still running when a stop reached it; the first stop decides which kind it
@@ -47,19 +78,6 @@ type runningAgent struct {
 func (r *runningAgent) RequestStop(kind programState) bool {
 	r.programState.CompareAndSwap(int32(programRunning), int32(kind))
 	return programState(r.programState.Load()) != programEnded
-}
-
-// markProgramEnded records that the program ended and returns the ExitReason for how it ended.
-func (r *runningAgent) markProgramEnded() ExitReason {
-	r.programState.CompareAndSwap(int32(programRunning), int32(programEnded))
-	switch programState(r.programState.Load()) {
-	case programDaemonStopRequested:
-		return ExitReasonDaemonStopped
-	case programStopRequested:
-		return ExitReasonStopped
-	default:
-		return ExitReasonProcessExited
-	}
 }
 
 // isProgramRunning reports whether the program can still take input.
@@ -95,5 +113,34 @@ func (r *runningAgent) AwaitEnd(ctx context.Context, gracePeriod time.Duration) 
 	default:
 		_ = r.process.Signal(ProcessSignalKill)
 		<-r.done
+	}
+}
+
+// CollectOutput copies the program's output into the scrollback, then onto the screen, until the output ends.
+func (r *runningAgent) CollectOutput() {
+	defer close(r.collected)
+	buffer := make([]byte, outputReadBytes)
+	for {
+		count, err := r.process.Read(buffer)
+		if count > 0 {
+			r.scrollback.Write(buffer[:count])
+			r.screen.Write(buffer[:count])
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// CollectRest gives the output of an ended program time to end, then closes the terminal and gives it time once more.
+func (r *runningAgent) CollectRest() {
+	select {
+	case <-r.collected:
+	case <-time.After(drainWindow):
+	}
+	_ = r.process.Close()
+	select {
+	case <-r.collected:
+	case <-time.After(drainWindow):
 	}
 }

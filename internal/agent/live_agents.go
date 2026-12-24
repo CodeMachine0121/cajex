@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -55,6 +56,75 @@ func (l *liveAgents) verifiedLocked(agentID string, origin HookOriginVo) (*runni
 		return nil, ErrAgentNotRunning.Reworded(fmt.Sprintf("agent %s is not running", agentID))
 	}
 	return live, live.domain.VerifyHookOrigin(origin, live.process.ProcessID())
+}
+
+// Announce makes the process known as the program of an agent being launched, so that its calls are matched to the agent,
+// until forget is called.
+func (l *liveAgents) Announce(processID int, agentID string) (forget func()) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	l.starting[processID] = agentID
+	return func() {
+		l.mutex.Lock()
+		defer l.mutex.Unlock()
+		delete(l.starting, processID)
+	}
+}
+
+// Change changes an agent's state and records it.
+func (l *liveAgents) Change(ctx context.Context, domain *AgentDomain, change func()) error {
+	l.mutex.Lock()
+	change()
+	staged := l.records.stage(domain)
+	l.mutex.Unlock()
+	return l.records.write(ctx, staged)
+}
+
+// Enter makes a launched agent live and returns it as it is then; in a frozen project it is paused at once, which
+// recordFreeze records.
+func (l *liveAgents) Enter(live *runningAgent) (entered AgentDto, recordFreeze func(ctx context.Context)) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	l.running[live.domain.ID()] = live
+	paused := []stagedRecord{}
+	if l.queue.IsFrozen(live.domain.ProjectID()) {
+		live.Pause()
+		paused = append(paused, l.records.stage(live.domain))
+	}
+	return live.domain.ToDto(), func(ctx context.Context) { l.records.writeAll(ctx, paused, "record agent freeze") }
+}
+
+// AwaitProgramEnd returns how the program ended, once it has. The agent's place is free from then on: collecting its last
+// output must not delay the next agent.
+func (l *liveAgents) AwaitProgramEnd(live *runningAgent) programExitVo {
+	code := live.process.Wait()
+	live.programState.CompareAndSwap(int32(programRunning), int32(programEnded))
+	l.Release(live.domain.ProjectID())
+	return programExitVo{code: code, reason: exitReasons[programState(live.programState.Load())]}
+}
+
+// Retire collects the last output of an agent whose program has ended, records its exit, and lets go of the agent but
+// keeps its output. byItself is false for an agent that was stopped, and for every agent while the Daemon stops.
+func (l *liveAgents) Retire(live *runningAgent, exit programExitVo) (ended EndedAgentDto, byItself bool) {
+	live.CollectRest()
+	id := live.domain.ID()
+	err := l.Change(context.Background(), live.domain, func() { live.domain.MarkExited(exit.code, exit.reason, time.Now()) })
+	if err != nil {
+		slog.Error("record agent exit", "agent", id, "error", err)
+	}
+	live.screen.End()
+
+	// The agent stays live until its exit is recorded, so it is never "running" in the store while unknown here.
+	l.mutex.Lock()
+	delete(l.running, id)
+	l.endedOutputs.Keep(id, EndedOutputVo{Scrollback: live.scrollback, Screen: live.screen})
+	ended = EndedAgentDto{Agent: live.domain.ToDto(), WorkGivenAt: live.workGivenAt}
+	byItself = exit.reason == ExitReasonProcessExited && !l.stopping
+	l.mutex.Unlock()
+
+	l.listeners.Gone(id)
+	live.scrollback.Close()
+	return ended, byItself
 }
 
 // Lookup returns the agent when it is live, else nil, and whether it is being launched. Both are read together: an agent

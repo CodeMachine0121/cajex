@@ -11,14 +11,8 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 )
 
-const (
-	outputReadBytes = 32 * 1024
-	// drainWindow is how long output may keep flowing after the program ended: a helper that inherited the terminal
-	// would otherwise keep the agent running forever.
-	drainWindow = time.Second
-	// startRaceInterval is how often Stop looks again for an agent that left the Spawn Queue as it was being stopped.
-	startRaceInterval = 5 * time.Millisecond
-)
+// startRaceInterval is how often Stop looks again for an agent that left the Spawn Queue as it was being stopped.
+const startRaceInterval = 5 * time.Millisecond
 
 // AgentUseCase starts, stops, lists and watches agents. It coordinates the Boards (openBoards) and the agents that have not
 // ended (liveAgents), which guard themselves; a lock on the Boards is always taken before one on the live agents.
@@ -180,9 +174,8 @@ func (u *AgentUseCase) waitInLine(ctx context.Context, domain *AgentDomain, comm
 	return queued, err
 }
 
-// launch starts the program of an admitted agent, verifies or creates its Board and records it atomically under
-// boardMutex (created, or updated when it waited in the queue), and begins following its output and its end. A project
-// that is frozen by the time the agent is running freezes it too.
+// launch starts the program of an admitted agent, puts the agent on its Board, records it as running and follows its
+// output and its end. A project that is frozen by the time the agent is running freezes it too.
 func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boardPlanVo) (started AgentDto, err error) {
 	request := domain.LaunchRequest()
 	additions, err := u.preparer.Prepare(ctx, request)
@@ -201,47 +194,21 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 	if err != nil {
 		return AgentDto{}, err
 	}
-	// The program runs from now on: register its pid immediately before taking boardMutex so calls from the new
-	// process are matched to this agent even while waiting on boardMutex.
-	u.live.mutex.Lock()
-	u.live.starting[process.ProcessID()] = domain.ID()
-	u.live.mutex.Unlock()
-	defer func() {
-		u.live.mutex.Lock()
-		delete(u.live.starting, process.ProcessID())
-		u.live.mutex.Unlock()
-	}()
+	// The program runs from now on, and may call before the Boards are free.
+	defer u.live.Announce(process.ProcessID(), domain.ID())()
 
-	live := &runningAgent{
-		domain:     domain,
-		process:    process,
-		scrollback: NewScrollbackDomain(u.scrollbackCapacity),
-		resumed:    request.Resume,
-		done:       make(chan struct{}),
-	}
-	frozen := []stagedRecord{}
+	live, recordFreeze := (*runningAgent)(nil), func(context.Context) {}
 	err = u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) error {
 		board, err := commit()
 		if err != nil {
 			return err
 		}
 		domain.AssignBoard(board.ID())
-		u.live.mutex.Lock()
-		domain.MarkRunning()
-		staged := u.live.records.stage(domain)
-		u.live.mutex.Unlock()
-		if err := u.live.records.write(ctx, staged); err != nil {
+		if err := u.live.Change(ctx, domain, domain.MarkRunning); err != nil {
 			return err
 		}
-		live.screen = NewAgentScreenDomain(u.screens, domain.ID(), domain.Size())
-		u.live.mutex.Lock()
-		defer u.live.mutex.Unlock()
-		u.live.running[domain.ID()] = live
-		if u.live.queue.IsFrozen(domain.ProjectID()) {
-			live.Pause()
-			frozen = append(frozen, u.live.records.stage(domain))
-		}
-		started = domain.ToDto()
+		live = newRunningAgent(domain, process, u.screens, u.scrollbackCapacity, request.Resume)
+		started, recordFreeze = u.live.Enter(live)
 		started.BoardName = board.Name()
 		return nil
 	})
@@ -253,68 +220,24 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		return AgentDto{}, err
 	}
 	slog.Info("agent started", "agent", started.ID, "program", started.Program, "permission_level", started.PermissionLevel)
-	u.live.records.writeAll(ctx, frozen, "record agent freeze")
+	recordFreeze(ctx)
 	if live.resumed {
 		// A resumed program goes on with nothing by itself.
 		u.live.WatchForRest(live, resumeRestPatience)
 	}
 
-	// The pump copies the program's output into the scrollback, then onto the screen, until the output ends.
-	pumped := make(chan struct{})
+	go live.CollectOutput()
+	// The record says exited before any watcher's stream ends, and before Stop or StopAll return.
 	go func() {
-		defer close(pumped)
-		buffer := make([]byte, outputReadBytes)
-		for {
-			count, err := process.Read(buffer)
-			if count > 0 {
-				live.scrollback.Write(buffer[:count])
-				live.screen.Write(buffer[:count])
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	// The waiter records the end of the program once its output is collected; the record says exited before any
-	// watcher's stream ends, and before Stop or StopAll return.
-	go func() {
-		code := live.process.Wait()
-		reason := live.markProgramEnded()
-		projectID := live.domain.ProjectID()
-		// The place is free as soon as the program is over; collecting its last output must not delay the next one.
-		u.live.Release(projectID)
-		go u.startWaiting(projectID)
-		select {
-		case <-pumped:
-		case <-time.After(drainWindow):
-		}
-		_ = live.process.Close()
-		select {
-		case <-pumped:
-		case <-time.After(drainWindow):
-		}
-
-		u.live.mutex.Lock()
-		live.domain.MarkExited(code, reason, time.Now())
-		staged := u.live.records.stage(live.domain)
-		u.live.mutex.Unlock()
-		u.live.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent exit")
-		live.screen.End()
-		// The agent stays live until its exit is recorded, so it is never "running" in the store while unknown here.
-		u.live.mutex.Lock()
-		delete(u.live.running, live.domain.ID())
-		u.live.endedOutputs.Keep(live.domain.ID(), EndedOutputVo{Scrollback: live.scrollback, Screen: live.screen})
-		ended := EndedAgentDto{Agent: live.domain.ToDto(), WorkGivenAt: live.workGivenAt}
-		byItself := reason == ExitReasonProcessExited && !u.live.stopping
-		u.live.mutex.Unlock()
-		u.listeners.Gone(live.domain.ID())
-		live.scrollback.Close()
+		defer close(live.done)
+		exit := u.live.AwaitProgramEnd(live)
+		go u.startWaiting(domain.ProjectID())
+		ended, byItself := u.live.Retire(live, exit)
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
-		u.releaseLaunchFiles(context.Background(), live.domain)
+		u.releaseLaunchFiles(context.Background(), domain)
 		if byItself {
 			u.listeners.Ended(context.Background(), ended)
 		}
-		close(live.done)
 	}()
 	return started, nil
 }
