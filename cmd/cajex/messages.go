@@ -66,7 +66,7 @@ func messageListText(list *orchestratorv1.ListMessagesResponse) string {
 	for _, message := range list.GetMessages() {
 		text += fmt.Sprintf("--- %s %s from %s (%s) to %s (%s) ---\n%s\n", utcTime(message.GetSentAtUnixMilli()),
 			messageKindName(message.GetKind()), sanitizer.SanitizeLine(message.GetSenderName()), sanitizer.SanitizeLine(message.GetSenderAgentId()),
-			sanitizer.SanitizeLine(message.GetRecipientName()), sanitizer.SanitizeLine(message.GetRecipientAgentId()), messageBody(sanitizer.Sanitize(message.GetBody())))
+			sanitizer.SanitizeLine(message.GetRecipientName()), sanitizer.SanitizeLine(message.GetRecipientAgentId()), messageBody(message.GetBody()))
 	}
 	return text
 }

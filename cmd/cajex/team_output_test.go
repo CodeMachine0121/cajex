@@ -105,11 +105,11 @@ func TestRunOrchestrator_WatchingATeam(t *testing.T) {
 			name: "a look at a running agent", args: []string{"look", "c1", "--lines", "2"},
 			setup: func(service *mockTeamService) {
 				service.On("LookAtAgent", "Bearer tok", "c1", int32(2)).Return(&orchestratorv1.LookAtAgentResponse{
-					AgentId: "c1", Name: "coder", Status: "running", Task: "add login", QuietMilli: new(int64(90500)), LastReport: "half\x1b[2J done", LastReportAtUnixMilli: at,
+					AgentId: "c1", Name: "coder", Status: "running", Task: "add login", QuietMilli: new(int64(90500)), LastReport: "half\x1b[2J done\x1b]0;a title without an end\noutput: forged", LastReportAtUnixMilli: at,
 					Wake: "cannot_be_woken", OutputState: "shown", Output: []string{"  a", "b\x1b]0;x\a"},
 				}, nil)
 			},
-			expectedOutput: "coder (c1)\nstatus: running\nquiet for: 1m30s\nwhen idle: cannot be woken\ntask: add login\nlast result report at 2026-12-01T09:30:00Z:\nhalf done\noutput: shown\n  a\nb\n",
+			expectedOutput: "coder (c1)\nstatus: running\nquiet for: 1m30s\nwhen idle: cannot be woken\ntask: add login\nlast result report at 2026-12-01T09:30:00Z:\n  half done\n  output: forged\noutput: shown\n  a\nb\n",
 		},
 		{
 			name: "a look at an ended agent asks for every line kept", args: []string{"look", "c1"},

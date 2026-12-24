@@ -5,6 +5,7 @@ import (
 	"time"
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 // messageKindNames say what a message is to a reader; a kind of a newer Daemon reads as a message.
@@ -50,7 +51,12 @@ func stateText(state, reason string) string {
 var everyLineBreak = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
 
 // messageBody is a message's text as it stands below its heading: every line is indented, so that none can pass for the
-// heading of another message.
+// heading of another message, and nothing in it is left for a terminal to act on. The lines are cleaned one by one: a
+// sequence without an end then hides no more than the rest of its line.
 func messageBody(body string) string {
-	return "  " + strings.ReplaceAll(everyLineBreak.Replace(body), "\n", "\n  ")
+	lines := strings.Split(everyLineBreak.Replace(body), "\n")
+	for index, line := range lines {
+		lines[index] = "  " + terminaltext.TerminalTextSanitizer{}.SanitizeLineKeepingTabs(line)
+	}
+	return strings.Join(lines, "\n")
 }

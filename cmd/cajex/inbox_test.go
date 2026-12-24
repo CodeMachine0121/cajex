@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
@@ -139,6 +141,43 @@ func TestReminderText_NothingAnAgentWroteStandsAtTheMargin(t *testing.T) {
 			assert.True(t, strings.HasSuffix(lines[1], " (h1) at 1970-01-01T00:00:00Z, message m2 ---"))
 			assert.True(t, strings.HasPrefix(lines[2], "answers message m1: which port?"))
 			assert.Equal(t, []string{"  first", "  " + forged, "  ", "  \tlast"}, lines[3:], "the body is complete, and every line of it indented")
+		})
+	}
+}
+
+func TestRunInbox_ShowsNoTerminalSequences(t *testing.T) {
+	hostile := &orchestratorv1.ReadInboxResponse{Messages: []*orchestratorv1.InboxMessage{{
+		MessageId: "m2", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY, SenderName: "co\x1b[2Kder", SenderAgentId: "h1", ReplyTo: "m1", ReplyToExcerpt: "which\x1b[1A port?",
+		Body: "\x1b[2Kfunc a() {\n\treturn\x1b]52;c;aGk=\a 1\n}\x1b]0;a title without an end\nlast\x07 \u009b31mline",
+	}}}
+	const shown = "[cajex] 1 unread message\n--- reply from coder (h1) at 1970-01-01T00:00:00Z, message m2 ---\nanswers message m1: which port?\n" +
+		"  func a() {\n  \treturn 1\n  }\n  last 31mline"
+	reason, err := json.Marshal(shown)
+	require.NoError(t, err)
+	tests := []struct {
+		name     string
+		args     []string
+		protocol string
+		moment   string
+		input    string
+		expected string
+	}{
+		{name: "a person at a terminal", expected: shown + "\n"},
+		{name: "a hook that prints text", args: []string{"--hook"}, protocol: "claude-code", moment: "turn_began", input: `{"hook_event_name":"UserPromptSubmit"}`, expected: shown + "\n"},
+		{name: "a hook that answers in JSON", args: []string{"--hook=codex"}, protocol: "codex", moment: "turn_ended", input: `{"hook_event_name":"Stop"}`, expected: `{"decision":"block","reason":` + string(reason) + "}\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := new(mockInboxService)
+			service.On("ReadInbox", "Bearer tok", tt.protocol, tt.moment).Return(hostile, nil).Once()
+			home := startStandInSessionDaemon(t, service)
+			t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+			var stdout, stderr strings.Builder
+
+			code := runInbox(append([]string{"--home", home}, tt.args...), strings.NewReader(tt.input), &stdout, &stderr)
+
+			assert.Equal(t, 0, code, stderr.String())
+			assert.Equal(t, tt.expected, stdout.String())
 		})
 	}
 }

@@ -234,7 +234,7 @@ func lookAtAgent(flags *flag.FlagSet) actionRun {
 		}
 		_, _ = fmt.Fprintf(session.stdout, "task: %s\n", dash(sanitizer.Sanitize(response.Msg.GetTask())))
 		if response.Msg.GetLastReportAtUnixMilli() != 0 {
-			_, _ = fmt.Fprintf(session.stdout, "last result report at %s:\n%s\n", utcTime(response.Msg.GetLastReportAtUnixMilli()), sanitizer.Sanitize(response.Msg.GetLastReport()))
+			_, _ = fmt.Fprintf(session.stdout, "last result report at %s:\n%s\n", utcTime(response.Msg.GetLastReportAtUnixMilli()), messageBody(response.Msg.GetLastReport()))
 		}
 		_, _ = fmt.Fprintf(session.stdout, "output: %s\n", stateText(response.Msg.GetOutputState(), ""))
 		for _, line := range response.Msg.GetOutput() {

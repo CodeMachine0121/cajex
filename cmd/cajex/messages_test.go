@@ -110,7 +110,7 @@ func TestMessagesOutput_ShowsAgentTextInert(t *testing.T) {
 		Messages: []*orchestratorv1.ProjectMessage{{
 			SenderAgentId: "r1", SenderName: "R1\x1b[2K\nforged line", RecipientAgentId: "h1", RecipientName: "H1\x1b]52;c;aGk=\x07",
 			Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, SentAtUnixMilli: 0,
-			Body: "\x1b[2K\x1b[1A\x1b[2Khidden\r\x1b]52;c;aGVsbG8=\x07 done\nsecond line",
+			Body: "\x1b[2K\x1b[1A\x1b[2Khidden\r\x1b]52;c;aGVsbG8=\x07 done\n\tsecond line\x1b]0;a title without an end\nthird line",
 		}},
 	}
 
@@ -118,5 +118,5 @@ func TestMessagesOutput_ShowsAgentTextInert(t *testing.T) {
 
 	assert.NotContains(t, output, "\x1b")
 	assert.NotContains(t, output, "\r")
-	assert.Equal(t, "--- 1970-01-01T00:00:00Z request from R1 forged line (r1) to H1 (h1) ---\n  hidden done\n  second line\n", output)
+	assert.Equal(t, "--- 1970-01-01T00:00:00Z request from R1 forged line (r1) to H1 (h1) ---\n  hidden\n   done\n  \tsecond line\n  third line\n", output)
 }

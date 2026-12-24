@@ -459,6 +459,9 @@ Where they differ from the sections above, they count.
 | The unreachable Daemon | `describeFailure` asks `rpcerror.FromClient`; `unreachableDaemonVo` is gone. `FromClient` also takes an answer that ends halfway (`io.ErrUnexpectedEOF`) for a lost Daemon, which every command told as a protocol error |
 | The unknown action | `refuseUnknownAction`, used by `actionTable`, `agent` and `daemon`; `unknownActionWord` and `parsedWhenUnknown` are gone. `cajex: unknown command` stays: that is a command, not an action |
 | "1 agent(s)" | `utilities/plural`, for the commands, the TUI and the Result Report; the line of git's counts is `worktree.DiffStatsDto.Summary()`. No program reads these lines back |
+| Messages on a terminal | `messageBody` cleans every line by itself, for `inbox` (also the hooks' answers), `messages` and the last report of `orchestrator look`. Cleaning the whole text at once let a sequence without an end hide all lines after it |
+| Remote status and pairing | the values go through `SanitizeLine` |
+| A Daemon whose answer broke off | `daemon.ErrDaemonConnectionLost`; only a failed dial is "not running" |
 | Test 6 | `heldHome` owns the jobs next to the store: `StartJobs`, `StopJobs`, and `Close`, which ends them first. `ServeUntil` still stops them before the features. A failed start of remote access needs no stop of its own any more |
 
 `attach` keeps "connection to the cajex daemon was lost" for a session that breaks after it began: the agent was reached.
