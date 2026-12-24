@@ -17,7 +17,7 @@ import (
 // bottom edge.
 const autoScrollInterval = 60 * time.Millisecond
 
-// selectionScrollMsg asks the page that owns a selection to scroll it once more past the edge its pointer is beyond.
+// SelectionScrollMsg asks the page that owns a selection to scroll it once more past the edge its pointer is beyond.
 type SelectionScrollMsg struct{}
 
 // selectionScrollTick schedules the next edge scroll of a selection.
@@ -30,11 +30,6 @@ func selectionScrollTick() tea.Cmd {
 // view scrolls.
 type ContentPointVo struct{ Line, Column int }
 
-// before is true when the point comes earlier in reading order.
-func (p ContentPointVo) before(other ContentPointVo) bool {
-	return p.Line < other.Line || (p.Line == other.Line && p.Column < other.Column)
-}
-
 // CellRangeVo is the cells From up to, not including, To of a line.
 type CellRangeVo struct{ From, To int }
 
@@ -44,8 +39,8 @@ type graphemeSpanVo struct {
 	from, to int
 }
 
-// spans splits a plain line into its graphemes, a wide character covering two cells.
-func (r CellRangeVo) spans(plain string) []graphemeSpanVo {
+// graphemesOf splits a plain line into its graphemes, a wide character covering two cells.
+func graphemesOf(plain string) []graphemeSpanVo {
 	var spans []graphemeSpanVo
 	column := 0
 	for position := 0; position < len(plain); {
@@ -64,7 +59,7 @@ func (r CellRangeVo) spans(plain string) []graphemeSpanVo {
 // cells does.
 func (r CellRangeVo) Cut(plain string) string {
 	var cut strings.Builder
-	for _, span := range r.spans(plain) {
+	for _, span := range graphemesOf(plain) {
 		if span.from < r.To && span.to > r.From {
 			cut.WriteString(span.text)
 		}
@@ -77,7 +72,7 @@ func (r CellRangeVo) Cut(plain string) string {
 func (r CellRangeVo) Paint(styled string) string {
 	width := ansi.StringWidth(styled)
 	from, to := max(r.From, 0), min(r.To, width)
-	for _, span := range r.spans(ansi.Strip(styled)) {
+	for _, span := range graphemesOf(ansi.Strip(styled)) {
 		if span.from < from && span.to > from {
 			from = span.from
 		}
@@ -162,7 +157,7 @@ func (s *TextSelectionDomain) Selected() bool { return s.anchor != s.head }
 
 // ordered is the selection's first and last cell in reading order.
 func (s *TextSelectionDomain) ordered() (ContentPointVo, ContentPointVo) {
-	if s.head.before(s.anchor) {
+	if s.head.Line < s.anchor.Line || (s.head.Line == s.anchor.Line && s.head.Column < s.anchor.Column) {
 		return s.head, s.anchor
 	}
 	return s.anchor, s.head

@@ -63,7 +63,7 @@ func (s *TerminalScreenDomain) SetSink(sink func([]byte) error) {
 // after each one. It ends with nothing once the screen is closed.
 func (s *TerminalScreenDomain) NextInputFailure() tea.Cmd { return s.input.nextFailure }
 
-// Write feeds the agent's output to the emulator, with the non-ASCII text of its control strings (window titles, …)
+// Write feeds the program's output to the emulator, with the non-ASCII text of its control strings (window titles, …)
 // made safe for the emulator's parser, which would otherwise print part of a title on the screen. New output does not
 // bring a scrolled-back screen to the bottom: the view stays on the lines the Developer reads while the output that
 // pushes more lines into the scrollback moves them further up, as a terminal does.
@@ -179,10 +179,10 @@ func (s *TerminalScreenDomain) Resize(width, height int) {
 // Size is the emulator's size.
 func (s *TerminalScreenDomain) Size() (int, int) { return s.emulator.Width(), s.emulator.Height() }
 
-// Cursor is where the agent left its text cursor on its screen and whether it hid it, and false when there is no cell
+// Cursor is where the program left its text cursor on its screen and whether it hid it, and false when there is no cell
 // to put a cursor on: the cursor lies outside the screen, or the screen shows earlier output. The window puts its own
-// cursor on that cell while the Developer types, so an input method draws its composition where the agent expects the
-// text; an agent that hid its cursor to draw one of its own (Junie) gets the cell but no second visible cursor.
+// cursor on that cell while the Developer types, so an input method draws its composition where the program expects the
+// text; a program that hid its cursor to draw one of its own (Junie) gets the cell but no second visible cursor.
 func (s *TerminalScreenDomain) Cursor() (canvas.TextCursorVo, bool) {
 	position := s.emulator.CursorPosition()
 	width, height := s.Size()
@@ -191,10 +191,10 @@ func (s *TerminalScreenDomain) Cursor() (canvas.TextCursorVo, bool) {
 	return cursor, inside && s.scrolledBack == 0
 }
 
-// lockModifiers are the modifiers a key carries from the keyboard's lock state, not from what the Developer pressed.
+// LockModifiers are the modifiers a key carries from the keyboard's lock state, not from what the Developer pressed.
 const LockModifiers = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
 
-// SendKey encodes a typed key for the agent's current terminal modes (application cursor keys, …). The lock modifiers
+// SendKey encodes a typed key for the program's current terminal modes (application cursor keys, …). The lock modifiers
 // are dropped, since the emulator has no encoding for them and would send nothing for a key that carries one.
 // Shift+Enter goes out as Alt+Enter (ESC CR), the newline an agent's prompt takes: the emulator has no encoding of its
 // own for Shift+Enter and would send a plain CR, which submits the prompt. A typed key brings a scrolled-back screen
@@ -208,15 +208,15 @@ func (s *TerminalScreenDomain) SendKey(key tea.KeyPressMsg) {
 	s.emulator.SendKey(cvt.KeyPressEvent(key))
 }
 
-// Paste sends pasted text, bracketed when the agent asked for that, and brings the screen back to the live output.
+// Paste sends pasted text, bracketed when the program asked for that, and brings the screen back to the live output.
 func (s *TerminalScreenDomain) Paste(text string) {
 	s.scrolledBack = 0
 	s.emulator.Paste(text)
 }
 
 // Lines is the screen as exactly height rows of width cells: the live screen, or, while scrolled back, the lines of the
-// scrollback above it. Live screens keep the styles the emulator produced from its cells, never the agent's raw bytes;
-// dimmed screens (a finished agent) are plain text in the muted colour.
+// scrollback above it. Live screens keep the styles the emulator produced from its cells, never the program's raw bytes;
+// dimmed screens (a finished agent or shell) are plain text in the muted colour.
 func (s *TerminalScreenDomain) Lines(dimmed bool) []string {
 	width, height := s.Size()
 	source := s.emulator.Render()

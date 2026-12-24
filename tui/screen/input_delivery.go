@@ -71,14 +71,16 @@ func newInputDelivery() *inputDelivery {
 	return delivery
 }
 
-// start reads the emulator's input until it is closed and delivers it; owner is the screen failures are reported for.
+// start reads the emulator's input until it is closed, and sends it in batches from a goroutine of its own; owner is the
+// screen failures are reported for. After a failure the input that was already waiting is dropped with it and counted,
+// so the program never gets later input after a gap it does not know of.
 func (d *inputDelivery) start(source io.Reader, owner *TerminalScreenDomain) {
 	go func() {
 		buffer := make([]byte, inputReadSize)
 		for {
 			count, err := source.Read(buffer)
-			if count > 0 {
-				d.enqueue(owner, buffer[:count])
+			if count > 0 && !d.enqueue(buffer[:count]) {
+				d.fail(owner, errInputOverflow, count)
 			}
 			if err != nil {
 				d.pendingLock.Lock()
@@ -89,40 +91,35 @@ func (d *inputDelivery) start(source io.Reader, owner *TerminalScreenDomain) {
 			}
 		}
 	}()
-	go d.deliver(owner)
+	go func() {
+		for {
+			batch, open := d.take()
+			if !open {
+				return
+			}
+			send := d.sink.Load()
+			if send == nil {
+				continue
+			}
+			if err := (*send)(batch); err != nil {
+				d.fail(owner, err, len(batch)+d.drop())
+			}
+		}
+	}()
 }
 
-// enqueue adds input behind what is waiting; input that does not fit, and all input after it until the pending input
-// drained, is counted and reported instead.
-func (d *inputDelivery) enqueue(owner *TerminalScreenDomain, data []byte) {
+// enqueue adds input behind what is waiting; false for input that does not fit, and for all input after it until the
+// pending input drained: that input is not kept.
+func (d *inputDelivery) enqueue(data []byte) bool {
 	d.pendingLock.Lock()
+	defer d.pendingLock.Unlock()
 	if d.overflowing || len(d.pending)+len(data) > inputPendingLimit {
 		d.overflowing = true
-		d.pendingLock.Unlock()
-		d.fail(owner, errInputOverflow, len(data))
-		return
+		return false
 	}
 	d.pending = append(d.pending, data...)
-	d.pendingLock.Unlock()
 	d.arrived.Signal()
-}
-
-// deliver sends the pending input in batches until the source is done; after a failure the input that was already
-// waiting is dropped with it and counted, so the program never gets later input after a gap it does not know of.
-func (d *inputDelivery) deliver(owner *TerminalScreenDomain) {
-	for {
-		batch, open := d.take()
-		if !open {
-			return
-		}
-		send := d.sink.Load()
-		if send == nil {
-			continue
-		}
-		if err := (*send)(batch); err != nil {
-			d.fail(owner, err, len(batch)+d.drop())
-		}
-	}
+	return true
 }
 
 // take waits for input and takes up to one batch of it; false once the source is done and nothing waits.

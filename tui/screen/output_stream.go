@@ -40,7 +40,15 @@ func NewOutputStream(id string, screen *TerminalScreenDomain, follow func(ctx co
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := &OutputStream{id: id, screen: screen, cancel: cancel, channel: make(chan []byte, outputBuffer)}
 	return stream, func() tea.Msg {
-		go stream.pump(ctx, follow)
+		go func() {
+			defer close(stream.channel)
+			_ = follow(ctx, func(data []byte) {
+				select {
+				case stream.channel <- slices.Clone(data):
+				case <-ctx.Done():
+				}
+			})
+		}()
 		return stream.next()
 	}
 }
@@ -67,17 +75,6 @@ func (s *OutputStream) End() { s.ended = true }
 func (s *OutputStream) Close() {
 	s.cancel()
 	s.screen.Close()
-}
-
-// pump copies the output into the channel until the stream ends or is cancelled, then closes the channel.
-func (s *OutputStream) pump(ctx context.Context, follow func(ctx context.Context, onOutput func([]byte)) error) {
-	defer close(s.channel)
-	_ = follow(ctx, func(data []byte) {
-		select {
-		case s.channel <- slices.Clone(data):
-		case <-ctx.Done():
-		}
-	})
 }
 
 // next blocks for the next chunk, then takes everything already queued so a burst is one message. Output queued before
