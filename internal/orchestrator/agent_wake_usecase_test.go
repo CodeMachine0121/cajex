@@ -73,7 +73,7 @@ func newWakeFixture() *wakeFixture {
 
 // hasUnreadWaking answers the next question whether something that wakes is unread for the agent.
 func (f *wakeFixture) hasUnreadWaking(agentID string, unread bool) {
-	f.messages.On("HasUnreadWaking", mock.Anything, "p1", agentID).Return(unread, nil).Once()
+	f.messages.On("HasUnreadWakingMessage", mock.Anything, "p1", agentID).Return(unread, nil).Once()
 }
 
 // handsOut lets the store give the bodies as the agent's unread messages, once.
@@ -262,7 +262,7 @@ func TestAgentWakeUseCase_AtTheEndOfATurn(t *testing.T) {
 				var store sync.Mutex
 				stored := false
 				f.messages.On("Create", mock.Anything, mock.Anything).Run(func(mock.Arguments) { store.Lock(); stored = true; store.Unlock() }).Return(nil)
-				unread := f.messages.On("HasUnreadWaking", mock.Anything, "p1", "h1")
+				unread := f.messages.On("HasUnreadWakingMessage", mock.Anything, "p1", "h1")
 				unread.RunFn = func(mock.Arguments) {
 					store.Lock()
 					unread.ReturnArguments = mock.Arguments{stored, nil}
@@ -426,7 +426,7 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 			f.agents.On("IsProjectFrozen", "p1").Return(false)
 			f.agents.On("Get", mock.Anything, "h1").Return(nil, errBoom)
 			f.messages.On("TakeUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, errBoom)
-			f.messages.On("HasUnreadWaking", mock.Anything, mock.Anything, mock.Anything).Return(false, errBoom)
+			f.messages.On("HasUnreadWakingMessage", mock.Anything, mock.Anything, mock.Anything).Return(false, errBoom)
 
 			_, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: hookOrigin, Moment: moment})
 
@@ -745,7 +745,7 @@ func TestAgentWakeUseCase_CheckTries(t *testing.T) {
 				func(f *wakeFixture) { f.agents.On("Get", mock.Anything, "h1").Return(nil, errBoom) },
 				func(f *wakeFixture) {
 					f.agents.On("Get", mock.Anything, "h1").Return(coderAgent, nil)
-					f.messages.On("HasUnreadWaking", mock.Anything, "p1", "h1").Return(false, errBoom).Once()
+					f.messages.On("HasUnreadWakingMessage", mock.Anything, "p1", "h1").Return(false, errBoom).Once()
 				},
 			} {
 				f := onWith(AgentWakeSettingsVo{Enabled: true, WakeWait: wakeWait, Retries: true})
@@ -783,7 +783,7 @@ func TestAgentWakeUseCase_CheckTries(t *testing.T) {
 			f.proxy.On("Wake", mock.Anything, mock.Anything).Return(nil)
 			f.becomesIdle(t, coderClaims)
 			f.delivers(t, message(t, leadAgent, "h1", MessageKindRequest))
-			f.messages.On("HasUnreadWaking", mock.Anything, "p1", "h1").Return(true, nil)
+			f.messages.On("HasUnreadWakingMessage", mock.Anything, "p1", "h1").Return(true, nil)
 
 			errs := []error{}
 			for range 3 {
@@ -848,11 +848,11 @@ func TestAgentWakeUseCase_AgentsThatMayNotWork(t *testing.T) {
 		f := newWakeFixture()
 		f.useCase.AgentThawed(context.Background(), coderAgent)
 		f.becomesIdle(t, coderClaims)
-		f.messages.On("HasUnreadWaking", mock.Anything, "p1", "h1").Return(false, errBoom)
+		f.messages.On("HasUnreadWakingMessage", mock.Anything, "p1", "h1").Return(false, errBoom)
 
 		f.useCase.AgentThawed(context.Background(), coderAgent)
 
-		f.messages.AssertNumberOfCalls(t, "HasUnreadWaking", 2)
+		f.messages.AssertNumberOfCalls(t, "HasUnreadWakingMessage", 2)
 		f.proxy.AssertNotCalled(t, "Wake", mock.Anything, mock.Anything)
 	})
 	t.Run("an agent in the Spawn Queue is not woken: its first turn hands the message out", func(t *testing.T) {
@@ -882,7 +882,7 @@ func TestAgentWakeUseCase_AgentCameToRest(t *testing.T) {
 			f.useCase.AgentCameToRest(context.Background(), coderAgent, now.Add(2*time.Second))
 
 			f.proxy.AssertExpectations(t)
-			f.messages.AssertNumberOfCalls(t, "HasUnreadWaking", 1)
+			f.messages.AssertNumberOfCalls(t, "HasUnreadWakingMessage", 1)
 		})
 	})
 	t.Run("a turn begun since then overrules it", func(t *testing.T) {
@@ -892,11 +892,11 @@ func TestAgentWakeUseCase_AgentCameToRest(t *testing.T) {
 
 		f.useCase.AgentCameToRest(context.Background(), coderAgent, now.Add(-time.Second))
 
-		f.messages.AssertNotCalled(t, "HasUnreadWaking", mock.Anything, mock.Anything, mock.Anything)
+		f.messages.AssertNotCalled(t, "HasUnreadWakingMessage", mock.Anything, mock.Anything, mock.Anything)
 	})
 	t.Run("a store that fails is only logged", func(t *testing.T) {
 		f := newWakeFixture()
-		f.messages.On("HasUnreadWaking", mock.Anything, "p1", "h1").Return(false, errBoom)
+		f.messages.On("HasUnreadWakingMessage", mock.Anything, "p1", "h1").Return(false, errBoom)
 
 		f.useCase.AgentCameToRest(context.Background(), coderAgent, now)
 
@@ -947,7 +947,7 @@ func TestAgentWakeUseCase_WhereNobodyIsWoken(t *testing.T) {
 			f.agents.On("IsProjectFrozen", "p1").Return(false)
 			f.agents.On("HasProgramEnded", mock.Anything).Return(false)
 			f.programs.On("WakeOutlook", mock.Anything).Return(agentprogram.WakeOutlookWoken)
-			f.messages.On("HasUnreadWaking", mock.Anything, "p1", mock.Anything).Return(true, nil)
+			f.messages.On("HasUnreadWakingMessage", mock.Anything, "p1", mock.Anything).Return(true, nil)
 
 			for _, stuck := range []agent.AgentDto{noWay, gone} {
 				f.useCase.AgentCameToRest(context.Background(), stuck, now)

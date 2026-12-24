@@ -193,8 +193,8 @@ func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		{"finding between an agent and nobody", func() error { _, err := repository.FindLastBetween(ctx, "p1", "r1", "", "message"); return err }},
 		{"finding in no project", func() error { _, err := repository.FindLastBetween(ctx, "", "r1", "c1", "message"); return err }},
 		{"finding no message", func() error { _, err := repository.FindByID(ctx, ""); return err }},
-		{"asking in no project", func() error { _, err := repository.HasUnreadWaking(ctx, "", "c1"); return err }},
-		{"asking for no recipient", func() error { _, err := repository.HasUnreadWaking(ctx, "p1", ""); return err }},
+		{"asking in no project", func() error { _, err := repository.HasUnreadWakingMessage(ctx, "", "c1"); return err }},
+		{"asking for no recipient", func() error { _, err := repository.HasUnreadWakingMessage(ctx, "p1", ""); return err }},
 		{"making unread in no project", func() error { return repository.MarkUnread(ctx, "", "c1", []string{"m1"}) }},
 		{"making unread for no recipient", func() error { return repository.MarkUnread(ctx, "p1", "", []string{"m1"}) }},
 		{"deleting no project", func() error { return repository.DeleteByProject(ctx, "") }},
@@ -284,7 +284,7 @@ func TestMessageRepository_HasUnreadWaking(t *testing.T) {
 	repository := newMessageRepository(t)
 	ask := func(projectID, agentID string) bool {
 		t.Helper()
-		found, err := repository.HasUnreadWaking(ctx, projectID, agentID)
+		found, err := repository.HasUnreadWakingMessage(ctx, projectID, agentID)
 		require.NoError(t, err)
 		return found
 	}
@@ -308,7 +308,7 @@ func TestMessageRepository_FindByIDAndHasUnreadWaking_StoreFailure(t *testing.T)
 	cancel()
 
 	_, findErr := repository.FindByID(ctx, "m1")
-	_, askErr := repository.HasUnreadWaking(ctx, "p1", "h1")
+	_, askErr := repository.HasUnreadWakingMessage(ctx, "p1", "h1")
 
 	assert.ErrorIs(t, findErr, context.Canceled)
 	assert.ErrorIs(t, askErr, context.Canceled)

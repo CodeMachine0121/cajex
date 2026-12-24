@@ -286,7 +286,7 @@ func (m *MockMessageRepository) FindByID(ctx context.Context, id string) (*Messa
 	return record, args.Error(1)
 }
 
-func (m *MockMessageRepository) HasUnreadWaking(ctx context.Context, projectID, recipientAgentID string) (bool, error) {
+func (m *MockMessageRepository) HasUnreadWakingMessage(ctx context.Context, projectID, recipientAgentID string) (bool, error) {
 	args := m.Called(ctx, projectID, recipientAgentID)
 	return args.Bool(0), args.Error(1)
 }

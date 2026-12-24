@@ -83,8 +83,8 @@ func (r *MessageRepository) FindByID(ctx context.Context, id string) (*orchestra
 	return &records[0], nil
 }
 
-// HasUnreadWaking reports whether something that wakes is unread in the recipient's Inbox.
-func (r *MessageRepository) HasUnreadWaking(ctx context.Context, projectID, recipientAgentID string) (bool, error) {
+// HasUnreadWakingMessage reports whether something that wakes is unread in the recipient's Inbox.
+func (r *MessageRepository) HasUnreadWakingMessage(ctx context.Context, projectID, recipientAgentID string) (bool, error) {
 	if projectID == "" || recipientAgentID == "" {
 		return false, ErrEmptyIdentifier
 	}

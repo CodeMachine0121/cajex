@@ -153,7 +153,7 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 		return messages, err
 	case TurnMomentTurnEnded:
 		wakeState.current = wakeState.current.WithTurnEnded()
-		wakes, err := u.messages.HasUnreadWaking(ctx, claims.ProjectID, claims.AgentID)
+		wakes, err := u.messages.HasUnreadWakingMessage(ctx, claims.ProjectID, claims.AgentID)
 		if err != nil || !wakes {
 			return nil, err
 		}
@@ -211,7 +211,7 @@ func (u *AgentWakeUseCase) takeUnreadLocked(ctx context.Context, claims AgentTok
 // agent's state.
 func (u *AgentWakeUseCase) recordRestLocked(ctx context.Context, projectID, agentID string, wakeState *agentWakeState) error {
 	wakeState.current = wakeState.current.AtRest()
-	wakes, err := u.messages.HasUnreadWaking(ctx, projectID, agentID)
+	wakes, err := u.messages.HasUnreadWakingMessage(ctx, projectID, agentID)
 	if err != nil {
 		return err
 	}
@@ -335,7 +335,7 @@ func (u *AgentWakeUseCase) followUpTry(ctx context.Context, agentID string, wake
 	if !wakeState.current.HasTryFailed(u.settings.WakeWait) {
 		return nil, nil
 	}
-	wakes, err := u.messages.HasUnreadWaking(ctx, recipient.ProjectID, agentID)
+	wakes, err := u.messages.HasUnreadWakingMessage(ctx, recipient.ProjectID, agentID)
 	if err != nil {
 		return nil, err
 	}

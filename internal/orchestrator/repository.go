@@ -20,8 +20,8 @@ type IMessageRepository interface {
 	MarkUnread(ctx context.Context, projectID, recipientAgentID string, ids []string) error
 	// FindByID returns ErrMessageNotFound when there is no such message.
 	FindByID(ctx context.Context, id string) (*Message, error)
-	// HasUnreadWaking reports whether something that wakes its recipient is unread in the recipient's Inbox.
-	HasUnreadWaking(ctx context.Context, projectID, recipientAgentID string) (bool, error)
+	// HasUnreadWakingMessage reports whether something that wakes its recipient is unread in the recipient's Inbox.
+	HasUnreadWakingMessage(ctx context.Context, projectID, recipientAgentID string) (bool, error)
 	// ListByProject returns the newest limit messages of the project, oldest first, without marking anything read.
 	ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error)
 	// FindLastBetween returns the newest message of the kind the sender sent to the recipient, or ErrMessageNotFound.
