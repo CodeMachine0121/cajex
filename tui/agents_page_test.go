@@ -56,6 +56,17 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		assert.True(t, found, h.screen())
 		assert.Equal(t, 1, strings.Count(h.screen(), "no turn reminder"))
 	})
+	t.Run("The title of an agent that three tries did not wake says so", func(t *testing.T) {
+		h := newHarness(t)
+		silent := liveAgent("o", "r", 2)
+		silent.CannotBeWoken = true
+
+		h.show(alphaWith(liveAgent("r", "", 1), silent))
+
+		_, _, found := h.where("● o RUN · main · cannot be woken")
+		assert.True(t, found, h.screen())
+		assert.Equal(t, 1, strings.Count(h.screen(), "cannot be woken"))
+	})
 	t.Run("A single root agent fills the page and is labelled root", func(t *testing.T) {
 		h := newHarness(t)
 
@@ -930,6 +941,20 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		assert.Equal(t, 3, strings.Count(screen, "not installed"), "OpenCode, Junie and Antigravity")
 		assert.Contains(t, screen, "▌Claude Code", "Claude Code is chosen beforehand")
 		assert.Contains(t, screen, "‹ auto ›", "auto is chosen beforehand")
+	})
+	t.Run("The picker says of every installed program whether its idle agents are woken", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(team())
+		offered := programs("claude-code", "codex", "junie")
+		offered[0].Woken, offered[0].WakeTried = true, true
+		offered[1].Woken = true
+		h.daemon.On("ListAgentPrograms", mock.Anything).Return(offered, nil)
+
+		h.press("s")
+
+		for name, note := range map[string]string{"Claude Code": "woken", "Codex": "woken, not yet tried", "Junie": "not woken"} {
+			assert.Regexp(t, name+` {2,}`+note+` `, h.screen())
+		}
 	})
 	t.Run("A program and level are chosen, then the options; enter starts it", func(t *testing.T) {
 		h := newHarness(t)
