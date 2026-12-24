@@ -100,7 +100,6 @@ type Model struct {
 	messageCursor int
 
 	width, height int
-	loaded        bool
 	away          bool
 	refreshing    bool
 	refreshQueued bool
@@ -147,7 +146,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	case snapshotMsg:
-		m.refreshing, m.away, m.loaded = false, false, true
+		m.refreshing, m.away = false, false
 		m.window.Apply(msg.snapshot)
 		m.palette.SetBoards(m.window.BoardsOfCurrent())
 		m.applyRemovals(msg.snapshot.RemovalRequests)
@@ -159,7 +158,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.afterRefresh(), m.broadcast(page.SnapshotChangedMsg{}))
 	case refreshFailedMsg:
-		m.refreshing, m.loaded = false, true
+		m.refreshing = false
 		if errors.Is(msg.err, ErrDaemonUnreachable) {
 			m.away = true
 			return m, tea.Batch(m.afterRefresh(), m.stopTyping())

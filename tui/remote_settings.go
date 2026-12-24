@@ -34,9 +34,6 @@ func NewRemoteSettingsDomain() *RemoteSettingsDomain {
 	}
 }
 
-// Loaded reports whether the first status and device snapshot has arrived.
-func (r *RemoteSettingsDomain) Loaded() bool { return r.loaded }
-
 // Busy reports whether a toggle or revoke request is currently in flight.
 func (r *RemoteSettingsDomain) Busy() bool { return r.busy }
 
@@ -165,8 +162,7 @@ func (r *RemoteSettingsDomain) ApplyStatus(status window.RemoteStatusDto) {
 
 // ApplyPairingCode stores a newly generated one-time 6-digit pairing code.
 func (r *RemoteSettingsDomain) ApplyPairingCode(code window.PairingCodeDto) {
-	copyCode := code
-	r.pairingCode = &copyCode
+	r.pairingCode = &code
 	r.codePending = false
 	r.notice = ""
 }

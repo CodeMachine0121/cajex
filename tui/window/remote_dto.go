@@ -39,12 +39,6 @@ func (r RemoteStatusDto) DisplayAuthURL() string {
 	return strings.TrimSpace(sanitizer.SanitizeLine(r.AuthURL))
 }
 
-// DisplayHostname returns the sanitized Tailscale node hostname.
-func (r RemoteStatusDto) DisplayHostname() string {
-	var sanitizer terminaltext.TerminalTextSanitizer
-	return strings.TrimSpace(sanitizer.SanitizeLine(r.Hostname))
-}
-
 // PairingCodeDto is a freshly minted one-time 6-digit pairing code and its expiration time.
 type PairingCodeDto struct {
 	Code               string

@@ -161,7 +161,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(), NoTurnReminder: !listed.GetTurnReminder(),
 			CannotBeWoken:      listed.GetWake() == wakeCannotBeWoken,
 			UnsupportedProgram: listed.GetUnsupportedProgram(), Resumable: listed.GetResumable(),
-			BoardID: listed.GetBoardId(), BoardName: listed.GetBoardName(),
+			BoardID: listed.GetBoardId(),
 		}
 		if listed.ExitCode != nil {
 			code := int(listed.GetExitCode())
