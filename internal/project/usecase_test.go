@@ -597,3 +597,43 @@ func TestProjectUseCase_ReportNestedProjects(t *testing.T) {
 		assert.Contains(t, logged.String(), "store down")
 	})
 }
+
+func TestProjectUseCase_ListenersMayCallBack(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture()
+	f.repository.On("List", mock.Anything).Return([]Project{}, nil)
+	f.repository.On("FindByName", mock.Anything, "shop").Return(nil, ErrProjectNotFound)
+	f.repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	f.repository.On("FindByID", mock.Anything, mock.Anything).Return(shopRecord, nil)
+	f.repository.On("Delete", mock.Anything, "id-shop").Return(nil)
+	f.proxy.On("ResolveFolder", mock.Anything, "/w/shop").Return("/w/shop", nil)
+	registerListener, openListener := new(MockProjectRegisterListener), new(MockProjectOpenListener)
+	closeListener, unregisterListener := new(MockProjectCloseListener), new(MockProjectUnregisterListener)
+	f.useCase.AddRegisterListener(registerListener)
+	f.useCase.AddOpenListener(openListener)
+	f.useCase.AddCloseListener(closeListener)
+	f.useCase.AddUnregisterListener(unregisterListener)
+	// Opening and closing wait for the same lock as the call that tells the listener.
+	registerListener.On("ProjectRegistered", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		opened, err := f.useCase.Open(ctx, args.String(1))
+		assert.NoError(t, err)
+		assert.True(t, opened.IsOpen)
+	}).Once()
+	openListener.On("ProjectOpened", mock.Anything, "id-shop").Run(func(mock.Arguments) {
+		_, err := f.useCase.Open(ctx, "id-shop")
+		assert.NoError(t, err)
+	}).Once()
+	closeAgain := func(mock.Arguments) {
+		closed, err := f.useCase.Close(ctx, "id-shop")
+		assert.NoError(t, err)
+		assert.False(t, closed.IsOpen)
+	}
+	closeListener.On("ProjectClosed", mock.Anything, "id-shop").Run(closeAgain).Once()
+	unregisterListener.On("ProjectUnregistered", mock.Anything, "id-shop").Run(closeAgain).Once()
+
+	_, err := f.useCase.Register(ctx, RegisterProjectDto{Path: "/w/shop"})
+	require.NoError(t, err)
+	require.NoError(t, f.useCase.Unregister(ctx, "id-shop"))
+
+	mock.AssertExpectationsForObjects(t, registerListener, openListener, closeListener, unregisterListener)
+}
