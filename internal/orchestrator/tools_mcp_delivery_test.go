@@ -34,7 +34,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 			setup: func(f *deliveryFixture) {
 				f.reports.On("LookAfresh", mock.Anything).Return(agentprogram.ProgramReportsDto{HighestLevel: "auto", Programs: []agentprogram.ProgramReportDto{
 					{
-						AgentProgramDto: agentprogram.AgentProgramDto{ID: "antigravity", DisplayName: "Antigravity", Installed: true, Default: true, OfferedLevels: []agentprogram.PermissionLevel{"auto"}, Wake: "woken", WakeTried: true},
+						AgentProgramDto: agentprogram.AgentProgramDto{ID: "antigravity", DisplayName: "Antigravity", Installed: true, IsDefault: true, OfferedLevels: []agentprogram.PermissionLevel{"auto"}, Wake: "woken", WakeTried: true},
 						Models:          agentprogram.ModelsReportDto{State: "listed", Names: []string{"m-1"}},
 						Allowance: agentprogram.AllowanceReportDto{State: "known", LearnedAgo: 40*time.Minute + 900*time.Millisecond, Limits: []agentprogram.AllowanceLimitVo{
 							{Name: "Weekly limit", PercentLeft: 22, ResetsAt: opened}, {Name: "Other limit", PercentLeft: 100},
@@ -127,7 +127,8 @@ func calledWith[Message interface{ String() string }](expected Message) any {
 func TestNewToolServer_TeamActions(t *testing.T) {
 	opened := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	section := &changev1.ChangedSection{OldStart: 1, OldCount: 2, NewStart: 1, NewCount: 2, Lines: []*changev1.DiffLine{
-		{Kind: changev1.LineKind_LINE_KIND_UNCHANGED, Text: "same"}, {Kind: changev1.LineKind_LINE_KIND_REMOVED, Text: "old"},
+		{Kind: changev1.LineKind_LINE_KIND_UNCHANGED, Text: "same"},
+		{Kind: changev1.LineKind_LINE_KIND_REMOVED, Text: "old"},
 		{Kind: changev1.LineKind_LINE_KIND_ADDED, Text: "new", NoFinalNewline: true},
 	}}
 	const hunk = "@@ -1,2 +1,2 @@\n same\n-old\n+new\n\\ No newline at end of file\n"
@@ -312,10 +313,15 @@ func TestNewToolServer_TeamActions(t *testing.T) {
 		}
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 		for _, call := range []mcp.CallToolParams{
-			{Name: "cajex_stop_agent", Arguments: map[string]any{"agent_id": "x"}}, {Name: "cajex_list_boards"}, {Name: "cajex_close_board", Arguments: map[string]any{"name": "x"}},
-			{Name: "cajex_merge_worktree", Arguments: map[string]any{"worktree_id": "x"}}, {Name: "cajex_remove_worktree", Arguments: map[string]any{"worktree_id": "x"}},
-			{Name: "cajex_diff_worktree", Arguments: map[string]any{"worktree_id": "x"}}, {Name: "cajex_diff_worktree", Arguments: readA},
-			{Name: "cajex_mark_viewed", Arguments: readA}, {Name: "cajex_mark_viewed", Arguments: map[string]any{"worktree_id": "x", "path": "a.go", "viewed": false}},
+			{Name: "cajex_stop_agent", Arguments: map[string]any{"agent_id": "x"}},
+			{Name: "cajex_list_boards"},
+			{Name: "cajex_close_board", Arguments: map[string]any{"name": "x"}},
+			{Name: "cajex_merge_worktree", Arguments: map[string]any{"worktree_id": "x"}},
+			{Name: "cajex_remove_worktree", Arguments: map[string]any{"worktree_id": "x"}},
+			{Name: "cajex_diff_worktree", Arguments: map[string]any{"worktree_id": "x"}},
+			{Name: "cajex_diff_worktree", Arguments: readA},
+			{Name: "cajex_mark_viewed", Arguments: readA},
+			{Name: "cajex_mark_viewed", Arguments: map[string]any{"worktree_id": "x", "path": "a.go", "viewed": false}},
 		} {
 			result, err := session.CallTool(context.Background(), &call)
 

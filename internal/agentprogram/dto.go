@@ -69,7 +69,7 @@ type AgentProgramDto struct {
 	Installed             bool
 	OfferedLevels         []PermissionLevel
 	ReceivesTurnReminders bool
-	Default               bool
+	IsDefault             bool
 	// Wake tells whether agents on the program are woken, and WakeTried whether that was ever tried on a real
 	// installation.
 	Wake      WakeOutlook

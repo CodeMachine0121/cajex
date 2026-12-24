@@ -105,7 +105,7 @@ func (c AgentProgramCatalogDomain) Programs() AgentProgramsDto {
 		row := kind.Capabilities()
 		programs = append(programs, AgentProgramDto{
 			ID: kind, DisplayName: row.DisplayName, Installed: installed, OfferedLevels: slices.Clone(row.OfferedLevels),
-			ReceivesTurnReminders: row.ReceivesTurnReminders, Default: kind == c.settings.DefaultProgram(),
+			ReceivesTurnReminders: row.ReceivesTurnReminders, IsDefault: kind == c.settings.DefaultProgram(),
 			Wake: row.Wake.Outlook(ProgramVersionVo{}), WakeTried: row.Wake.Tried || !row.Wake.Supported,
 		})
 	}

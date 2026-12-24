@@ -99,7 +99,7 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 			Models:          ModelsReportDto{State: ModelsStateListed, Names: []string{"model-a"}},
 			Allowance:       AllowanceReportDto{State: AllowanceStateKnown, Limits: []AllowanceLimitVo{{Name: "weekly", PercentLeft: 22, ResetsAt: reset}}},
 		}, antigravity)
-		assert.True(t, reports.Programs[0].Default)
+		assert.True(t, reports.Programs[0].IsDefault)
 	})
 
 	t.Run("Claude Code cannot list its models, and its Allowance is unknown until an agent tells it", func(t *testing.T) {

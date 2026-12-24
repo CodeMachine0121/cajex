@@ -88,7 +88,7 @@ func TestHandler_LookAtPrograms(t *testing.T) {
 	fixture.reports.On("LookAfresh", mock.Anything).Return(agentprogram.ProgramReportsDto{
 		HighestLevel: agentprogram.PermissionLevelAuto,
 		Programs: []agentprogram.ProgramReportDto{{
-			AgentProgramDto: agentprogram.AgentProgramDto{ID: agentprogram.AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, Default: true, OfferedLevels: []agentprogram.PermissionLevel{agentprogram.PermissionLevelAuto}},
+			AgentProgramDto: agentprogram.AgentProgramDto{ID: agentprogram.AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, IsDefault: true, OfferedLevels: []agentprogram.PermissionLevel{agentprogram.PermissionLevelAuto}},
 			Models:          agentprogram.ModelsReportDto{State: agentprogram.ModelsStateListed, Names: []string{"m-1"}},
 			Allowance: agentprogram.AllowanceReportDto{State: agentprogram.AllowanceStateKnown, LearnedAgo: 40 * time.Minute, Limits: []agentprogram.AllowanceLimitVo{
 				{Group: "Group A", Name: "Weekly limit", PercentLeft: 22, ResetsAt: resetsAt}, {Name: "Alone", PercentLeft: 100},

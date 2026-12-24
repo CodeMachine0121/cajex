@@ -242,7 +242,7 @@ func TestAgentProgramUseCase_List(t *testing.T) {
 	for _, program := range listed.Programs {
 		order = append(order, program.ID)
 		installed[program.ID] = program.Installed
-		if program.Default {
+		if program.IsDefault {
 			defaults = append(defaults, program.ID)
 		}
 	}
