@@ -226,8 +226,6 @@ checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode s
 - The two seconds a wake waits for a waiting command do not look again at whether the agent is idle: a prompt typed in them
   leaves the agent without a waiting command until its next turn
   (`internal/infrastructure/agentwake/waitingline/waiting_line_wake_proxy.go`).
-- Name `wakes` / `Wakes` of a message `wakesRecipient` / `WakesRecipient` (`internal/orchestrator/message_domain.go`,
-  `entity.go`); the stored column is renamed with it.
 - Turn Reminders and waking for Junie: Junie 26.12.1 runs `UserPromptSubmit` and `Stop` hooks from the same `--config-location`
   file (checked on a real installation), so `cajex inbox --hook junie` could join `junie-config.json`
   (`internal/infrastructure/agentprogram/junie/`) and Junie agents stop being Degraded Agents. Needs the Stop hook's
