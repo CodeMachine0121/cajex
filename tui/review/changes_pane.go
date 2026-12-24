@@ -101,6 +101,12 @@ func (c *ChangesPaneDomain) Open(path string, jump fileJumpVo) {
 	c.cursor.Reset()
 }
 
+// Close leaves no file open: the Changes are empty, and so is what the search looks through.
+func (c *ChangesPaneDomain) Close() {
+	c.file.Close()
+	c.search.Refresh(c.rows())
+}
+
 // Leave says the open file is no longer among the Changes; its lines stay.
 func (c *ChangesPaneDomain) Leave() {
 	c.file.Leave()

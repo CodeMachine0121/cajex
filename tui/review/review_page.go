@@ -221,7 +221,7 @@ func (p *ReviewPage) rereadWithSettings() tea.Cmd {
 func (p *ReviewPage) openSelected(jump fileJumpVo) tea.Cmd {
 	file, selected := p.files.Selected()
 	if !selected {
-		p.changes.File().Close()
+		p.changes.Close()
 		p.reader.File.Cancel()
 		return nil
 	}

@@ -54,6 +54,21 @@ func TestReviewPage_SearchWithoutADocument(t *testing.T) {
 			assert.Contains(t, rig.screen(), "No changes")
 		})
 	}
+	t.Run("a range without Changes has no matches, and they come back with a range that has some", func(t *testing.T) {
+		rig := searchIntoAFold(t)
+
+		rig.press("c")
+
+		require.Contains(t, rig.screen(), "No changes")
+		assert.Contains(t, rig.lines()[rigHeight-1], "no matches")
+
+		rig.press("a", "]")
+
+		require.Contains(t, rig.screen(), "unchanged lines · enter to expand")
+		assert.Contains(t, rig.lines()[rigHeight-1], "match 1 of 1")
+		rig.press("n")
+		assert.Contains(t, rig.screen(), "line 10")
+	})
 	t.Run("enter in the search line while the wheel opens another file waits for its lines", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
