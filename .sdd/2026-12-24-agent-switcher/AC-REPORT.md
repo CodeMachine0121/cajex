@@ -1,17 +1,18 @@
 # Acceptance Report — Agent Switcher
 
-- **Verified commit:** d9b73fb on `feat/agent-switcher-ac`, which is `feat/agent-switcher` at 906350a plus one commit that
-  changes only acceptance tests and their rules; 2026-12-25, macOS (arm64)
-- **This feature:** PASS — 37/37 scenarios, 19/19 further cases, 0 skipped
-- **Whole acceptance suite:** PASS — two runs, one after the other, 198 of 198 test functions each. An earlier run had one
-  failure; its cause is repaired, see below.
-- **Tests changed since prepared (69ad70e):** 5bc58fe (two tests added) and d9b73fb (how stand-in programs are written),
-  both approved by the lead; no expectation and no time limit was changed or removed
-- **Not run:** Linux. There, "What a Mac terminal types for Option+0" expects the other outcome.
+- **Verified commit:** eb11cf0 on `feat/agent-switcher`, 2026-12-25, macOS (arm64)
+- **This feature:** PASS — 41/41 scenarios, 21/21 further cases, 0 skipped
+- **Whole acceptance suite:** PASS — one run, 199 of 199 test functions. An earlier run had one failure; its cause is
+  repaired, see below.
+- **Tests changed since prepared (69ad70e), all approved by the lead:** 5bc58fe (two tests added), 0821dc2 (how stand-in
+  programs are written) and eb11cf0 (six tests added; "Open from another page" chooses a worktree first). No expected
+  outcome and no time limit was changed or removed.
+- **Not run:** Linux; `go vet` with GOOS=linux is clean. There, "What a Mac terminal types for Option+0" expects the other
+  outcome.
 
 ## This feature
 
-`go test -count=1 -v -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 15m`
+`go test -count=1 -v -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 5m`
 
 | Scenario | Test | Result |
 |---|---|---|
@@ -52,6 +53,10 @@
 | Keys work again after a pause | `TestAgentSwitcher_US06_StoppedAgents` | pass |
 | The stopped agent was zoomed | `TestAgentSwitcher_US06_StoppedAgents` | pass |
 | The focused agent is stopped by another agent while the Developer navigates | `TestAgentSwitcher_US06_StoppedAgents` | pass |
+| A pop-up of the page is open | `TestAgentSwitcher_US01_Open` | pass |
+| The agent that was replaced is stopped | `TestAgentSwitcher_US04_GoToAnAgent` | pass |
+| A new agent starts while there is no room | `TestAgentSwitcher_US04_GoToAnAgent` | pass |
+| The Board of a focused finished agent is closed from elsewhere | `TestAgentSwitcher_US06_StoppedAgents` | pass |
 
 | Further case | Test | Result |
 |---|---|---|
@@ -74,17 +79,20 @@
 | The last agent of the page is stopped | `TestAgentSwitcher_Rules_StoppedAgents` | pass |
 | No key does anything before the pause, not even ctrl+c | `TestAgentSwitcher_Rules_StoppedAgents` | pass |
 | A tile without the focus that closes holds no key back | `TestAgentSwitcher_Rules_StoppedAgents` | pass |
+| The focused agent keeps its tile in a smaller window | `TestAgentSwitcher_Rules_GoToAnAgent` | pass |
+| The choice of a new Terminal is open | `TestAgentSwitcher_Rules_Open` | pass |
 
 ## Whole suite
 
-`go run ./tools/testshards -tags acceptance ./test/acceptance`: six processes, 33 test functions each, 198 in all, which is
-the number in `test/acceptance`.
+`go run ./tools/testshards -tags acceptance ./test/acceptance`: six processes, each test function in exactly one
+of them. The numbers add up to those in `test/acceptance`: 198, and 199 since eb11cf0.
 
 | Run | Commit | Result | Slowest shard |
 |---|---|---|---|
-| Before the repair | 1717d3a (5bc58fe after the rebase) | 197 passed, 1 failed | 3 min 42 s |
-| First after the repair | d9b73fb | 198 passed | 3 min 9 s |
-| Second after the repair | d9b73fb | 198 passed | 3 min 11 s |
+| Before the repair of the stand-ins | 5bc58fe | 197 passed, 1 failed | 3 min 42 s |
+| First after that repair | 0821dc2 | 198 passed | 3 min 9 s |
+| Second after that repair | 0821dc2 | 198 passed | 3 min 11 s |
+| **This verification** | eb11cf0 | **199 passed** | 2 min 41 s |
 
 ## The earlier failure
 
@@ -115,7 +123,7 @@ The window lost no output in any of the 54 runs in which the agent printed.
 
 ### Repair
 
-d9b73fb writes each stand-in script to one file per test process and starts it once with `--version`, before a test waits
+0821dc2 writes each stand-in script to one file per test process and starts it once with `--version`, before a test waits
 for it. Every test gets a hard link to that file in a folder of its own. Measured while many other new programs started:
 
 | Program file | Start to end |

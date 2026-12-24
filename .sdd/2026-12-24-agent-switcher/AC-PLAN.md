@@ -3,7 +3,7 @@
 - **Tests:** `test/acceptance/agent_switcher_test.go` (scenarios), `agent_switcher_rules_test.go` (rules of the PRD no scenario shows), `agent_switcher_harness_test.go` (team, stand-in program, reading the pop-up)
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 15m`
 - **Prepared at:** 69ad70e
-- **Last verify:** 2026-12-25 at 0821dc2 — PASS, 37/37 scenarios and 19/19 further cases green, and the whole suite green twice; see `AC-REPORT.md`. The tests added after e8ce563 are not verified yet
+- **Last verify:** 2026-12-25 at eb11cf0 — PASS, 41/41 scenarios and 21/21 further cases green, and the whole suite green; see `AC-REPORT.md`
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so this branch is not pushed before the feature is in)
 
 First run on 2026-12-24 (macOS): 36 scenarios, all `e2e`: **36 red, 0 already green, 0 broken**. 18 further cases:
@@ -142,12 +142,12 @@ cases (21 in all). First run at e8ce563: **6 red, 0 already green, 0 broken**.
 
 | Scenario or rule (from PRD) | Level | Expected outcome | Data (from Given) | Test | First run | Verify |
 |---|---|---|---|---|---|---|
-| A pop-up of the page is open | e2e | alt+0 leaves the list open and it takes the next key (j moves its selection); no agent list; companion: alt+0 opens it once a worktree is chosen | Review page, nothing chosen yet | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
-| The agent that was replaced is stopped | e2e | web is `current` in the pop-up and focused in its tile after core left the list; x stops web and nobody else | web chosen into the tile of core, lead stops core | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
-| A new agent starts while there is no room | e2e | once core-test is listed, api is `current` and focused in its tile; still three tiles | api focused, three tiles, core starts core-test | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
-| The Board of a focused finished agent is closed from elsewhere | e2e | x right after the tile closed stops nobody; the tab of release is gone and lead has a tile; companion: after 1.5 s without a key x stops the focused agent, and only that one | audit alone on release ended with code 3, lead closes release | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
-| The focused agent keeps its tile in a smaller window (§4) | e2e | fewer than three tiles, api focused; x stops api and nobody else | api focused, window from 160 to 100 columns | `agent_switcher_rules_test.go` › `TestAgentSwitcher_Rules_GoToAnAgent` | red | — |
-| The choice of a new Terminal is open (§4 Edge Cases) | e2e | after alt+0, enter still belongs to the choice and opens a Terminal; no agent list; companion: alt+0 opens it after ctrl+g | Terminals page, ctrl+t | `agent_switcher_rules_test.go` › `TestAgentSwitcher_Rules_Open` | red | — |
+| A pop-up of the page is open | e2e | alt+0 leaves the list open and it takes the next key (j moves its selection); no agent list; companion: alt+0 opens it once a worktree is chosen | Review page, nothing chosen yet | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | green |
+| The agent that was replaced is stopped | e2e | web is `current` in the pop-up and focused in its tile after core left the list; x stops web and nobody else | web chosen into the tile of core, lead stops core | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | green |
+| A new agent starts while there is no room | e2e | once core-test is listed, api is `current` and focused in its tile; still three tiles | api focused, three tiles, core starts core-test | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | green |
+| The Board of a focused finished agent is closed from elsewhere | e2e | x right after the tile closed stops nobody; the tab of release is gone and lead has a tile; companion: after 1.5 s without a key x stops the focused agent, and only that one | audit alone on release ended with code 3, lead closes release | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | green |
+| The focused agent keeps its tile in a smaller window (§4) | e2e | fewer than three tiles, api focused; x stops api and nobody else | api focused, window from 160 to 100 columns | `agent_switcher_rules_test.go` › `TestAgentSwitcher_Rules_GoToAnAgent` | red | green |
+| The choice of a new Terminal is open (§4 Edge Cases) | e2e | after alt+0, enter still belongs to the choice and opens a Terminal; no agent list; companion: alt+0 opens it after ctrl+g | Terminals page, ctrl+t | `agent_switcher_rules_test.go` › `TestAgentSwitcher_Rules_Open` | red | green |
 
 Why they are red: alt+0 opens the Agent Switcher over the list of worktrees and over the choice of a Terminal; web and api
 lose their tile, in the smaller window too; x stops lead right after the Board closed.
