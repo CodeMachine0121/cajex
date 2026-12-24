@@ -16,7 +16,7 @@ concurrency:
 # step 7). The checks run as parallel jobs so the slowest one, not their sum, sets the wall time.
 jobs:
   static:
-    name: build, vet, lint, govulncheck
+    name: build, vet, lint, single use, govulncheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,6 +38,9 @@ jobs:
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
+
+      - name: Private functions used in one place only
+        run: go run ./tools/singleuse
 
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
