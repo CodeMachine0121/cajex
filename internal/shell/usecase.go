@@ -133,7 +133,7 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 		}
 		if err == nil {
 			if _, err = u.start(ctx, record.ToStart(place)); err != nil {
-				slog.Warn("bring back a terminal", "project", projectID, "shell", record.ID, "error", err)
+				slog.Warn("bring back a terminal", "project", projectID, "terminal", record.ID, "error", err)
 			}
 		}
 		// A Terminal that cannot come back is forgotten, except while the Daemon stops (Forget keeps it then).

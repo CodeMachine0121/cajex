@@ -27,7 +27,7 @@ func (r *shellRecords) List(ctx context.Context, projectID string) ([]Shell, err
 // Delete forgets a Terminal.
 func (r *shellRecords) Delete(ctx context.Context, shellID string) {
 	if err := r.shells.Delete(ctx, shellID); err != nil {
-		slog.Error("forget a terminal", "shell", shellID, "error", err)
+		slog.Error("forget a terminal", "terminal", shellID, "error", err)
 	}
 }
 

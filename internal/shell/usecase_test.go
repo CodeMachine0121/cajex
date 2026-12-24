@@ -1,9 +1,11 @@
 package shell
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -583,6 +585,23 @@ func TestShellUseCase_HasLiveShellAmongProcessIDs(t *testing.T) {
 
 		assert.False(t, f.useCase.HasLiveShellAmongProcessIDs([]int{1234}))
 	})
+}
+
+func TestShellUseCase_LogsNameATerminalAsOne(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	f := newShellFixture()
+	f.strictRepository()
+	f.repository.On("ListByProject", mock.Anything, "alpha").Return([]Shell{{ID: "sh-1", ProjectID: "alpha", PlaceName: "alpha", Name: "alpha", Number: 1}}, nil)
+	f.processProxy.On("Start", mock.Anything).Return(nil, errors.New("no such shell"))
+	f.repository.On("Delete", mock.Anything, "sh-1").Return(errors.New("database is locked"))
+
+	f.useCase.ProjectOpened(context.Background(), "alpha")
+
+	assert.Contains(t, logged.String(), `msg="bring back a terminal" project=alpha terminal=sh-1 error="no such shell"`)
+	assert.Contains(t, logged.String(), `msg="forget a terminal" terminal=sh-1 error="database is locked"`)
 }
 
 func TestShellUseCase_StopAllWhileShellsOpen(t *testing.T) {
