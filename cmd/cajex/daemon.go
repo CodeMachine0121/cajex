@@ -39,6 +39,8 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/junie"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/opencode"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/reportcommand"
+	antigravitywake "github.com/CodeMachine0121/cajex/internal/infrastructure/agentwake/antigravity"
+	codexwake "github.com/CodeMachine0121/cajex/internal/infrastructure/agentwake/codex"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentwake/waitingline"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
@@ -108,6 +110,7 @@ type featureSettings struct {
 	ShellProgram string
 	FolderTrust  daemon.FolderTrustSettingsDomain
 	QuietTime    daemon.QuietTimeSettingsDomain
+	AgentWake    daemon.AgentWakeSettingsDomain
 	// ClaudeConfigDirectory ($CLAUDE_CONFIG_DIR) and UserHome locate the Agent Programs' own settings.
 	ClaudeConfigDirectory string
 	UserHome              string
@@ -248,6 +251,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		HomeDirectory:       settings.Home.Directory(),
 		AgentFilesDirectory: settings.Home.AgentFilesDirectory(),
 		TrustFolders:        settings.FolderTrust.Enabled(),
+		WakeAgents:          settings.AgentWake.Enabled(),
 	}, time.Now)
 
 	agentRepository, err := sqlite.NewAgentRepository(store)
@@ -297,8 +301,15 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
-	agentWakeUseCase := orchestrator.NewAgentWakeUseCase(agentUseCase, messageRepository, programReportUseCase, nil,
-		waitingline.NewWaitingLineWakeProxy(), orchestrator.AgentWakeSettingsVo{}, time.Now)
+	waitingLine := waitingline.NewWaitingLineWakeProxy()
+	agentWakeUseCase := orchestrator.NewAgentWakeUseCase(agentUseCase, messageRepository, programReportUseCase, map[agentprogram.AgentProgramKind]orchestrator.IAgentWakeProxy{
+		agentprogram.AgentProgramClaudeCode:  waitingLine,
+		agentprogram.AgentProgramOpenCode:    waitingLine,
+		agentprogram.AgentProgramCodex:       codexwake.NewCodexWakeProxy(reportCommand, settings.Home.AgentFilesDirectory()),
+		agentprogram.AgentProgramAntigravity: antigravitywake.NewAntigravityWakeProxy(reportCommand, settings.UserHome),
+	}, waitingLine, orchestrator.AgentWakeSettingsVo{
+		Enabled: settings.AgentWake.Enabled(), WakeWait: settings.AgentWake.WakeWait(), Retries: settings.Jobs.Enabled(),
+	}, time.Now)
 	agentUseCase.AddActivityListener(agentWakeUseCase)
 	agentUseCase.UseWakeOutlookReader(agentWakeUseCase)
 	orchestratorUseCase := orchestrator.Register(mux, orchestrator.Deps{
@@ -351,6 +362,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	jobs := []job.IBackgroundJob{
 		job.NewWorktreeGarbageCollectionJob(worktreeUseCase, settings.Jobs.WorktreeGarbageCollectionInterval()),
 		job.NewQuietNoticeJob(quietNoticeUseCase, quietTime.CheckInterval()),
+		job.NewAgentWakeJob(agentWakeUseCase, settings.AgentWake.CheckInterval()),
 	}
 	guard := authorization.NewCallerGuard(process.NewProcessTreeProxy(), agentUseCase, shellUseCase, orchestratorUseCase,
 		authorization.NewReachUseCase(agentUseCase, orchestratorUseCase, worktreeUseCase),
@@ -384,6 +396,7 @@ type daemonSettings struct {
 	programs           agentprogram.AgentProgramSettingsDomain
 	folderTrust        daemon.FolderTrustSettingsDomain
 	quietTime          daemon.QuietTimeSettingsDomain
+	agentWake          daemon.AgentWakeSettingsDomain
 	jobs               job.BackgroundJobSettingsDomain
 	remote             remote.RemoteSettingsDomain
 }
@@ -405,6 +418,8 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	chosenHighestLevel := flags.String("highest-permission-level", "", "highest Permission Level a spawner may give a Sub-agent: ask_every_time, approve_edits, auto or approve_everything (default $CAJEX_HIGHEST_PERMISSION_LEVEL, else auto)")
 	chosenFolderTrust := flags.String("folder-trust", "", "mark each agent's starting folder trusted first, for every Agent Program that asks: on or off (default $CAJEX_FOLDER_TRUST, else on)")
 	chosenQuietTime := flags.String("quiet-time", "", "how long a Sub-agent's screen may stand still before its Parent Agent is told, 0 turns quiet notices off (default $CAJEX_QUIET_TIME, else 2m)")
+	chosenAgentWake := flags.String("agent-wake", "", "wake idle agents when something arrives for them: on or off (default $CAJEX_AGENT_WAKE, else on)")
+	chosenWakeWait := flags.String("wake-wait", "", "how long a woken agent may take to begin before it is tried again (default $CAJEX_WAKE_WAIT, else 30s)")
 	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")
 	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 24)")
 	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
@@ -448,6 +463,10 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	if err != nil {
 		return refuse(err)
 	}
+	agentWake, err := daemon.NewAgentWakeSettingsDomain(*chosenAgentWake, os.Getenv("CAJEX_AGENT_WAKE"), *chosenWakeWait, os.Getenv("CAJEX_WAKE_WAIT"))
+	if err != nil {
+		return refuse(err)
+	}
 	jobSettings, err := job.NewBackgroundJobSettingsDomain(*chosenBackgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
 		*chosenWorktreeInterval, os.Getenv("CAJEX_WORKTREE_GC_INTERVAL"))
 	if err != nil {
@@ -472,7 +491,7 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 	}
 	return daemonSettings{
 		chosenHome: *chosenHome, chosenDatabase: *chosenDatabase, chosenWorktreeHome: *chosenWorktreeHome,
-		guardrails: guardrails, programs: programs, folderTrust: folderTrust, quietTime: quietTime, jobs: jobSettings, remote: remoteSettings,
+		guardrails: guardrails, programs: programs, folderTrust: folderTrust, quietTime: quietTime, agentWake: agentWake, jobs: jobSettings, remote: remoteSettings,
 	}, true
 }
 
@@ -565,7 +584,7 @@ func serveDaemon(args []string, stderr io.Writer) int {
 
 	served, err := registerFeatures(store, featureSettings{
 		Version: version, Jobs: settings.jobs, Home: home, ProgramPath: programPath, Guardrails: settings.guardrails, ShellProgram: shellProgram,
-		Programs: settings.programs, FolderTrust: settings.folderTrust, QuietTime: settings.quietTime, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
+		Programs: settings.programs, FolderTrust: settings.folderTrust, QuietTime: settings.quietTime, AgentWake: settings.agentWake, ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: userHome,
 		WorktreeHome: worktreeHome, StopRequester: stopRequest(requestStop),
 	})
 	if err != nil {
@@ -607,7 +626,8 @@ func serveDaemon(args []string, stderr io.Writer) int {
 
 	logger.Info("cajex daemon listening on " + home.SocketPath())
 	logger.Info("guardrails", "max_spawn_depth", settings.guardrails.MaxSpawnDepth(), "project_concurrency", settings.guardrails.ProjectConcurrency(),
-		"message_rate_per_minute", settings.guardrails.MessageRatePerMinute(), "quiet_time", settings.quietTime.QuietTime())
+		"message_rate_per_minute", settings.guardrails.MessageRatePerMinute(), "quiet_time", settings.quietTime.QuietTime(),
+		"agent_wake", settings.agentWake.Enabled(), "wake_wait", settings.agentWake.WakeWait())
 	logger.Info("agent programs", "default_program", settings.programs.DefaultProgram(),
 		"highest_permission_level", settings.programs.HighestLevel(), "folder_trust", settings.folderTrust.Enabled())
 	serveContext, cancelServe := context.WithCancel(context.Background())

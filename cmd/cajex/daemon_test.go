@@ -135,6 +135,8 @@ func TestServeDaemon_Refusals(t *testing.T) {
 			{name: "highest permission level", args: []string{"--highest-permission-level", "root"}, fragment: `highest permission level "root"`},
 			{name: "default program", args: []string{"--default-program", "aider"}, fragment: `default agent program "aider"`},
 			{name: "quiet time", args: []string{"--quiet-time", "-1m"}, fragment: `invalid quiet time "-1m"`},
+			{name: "agent wake switch", args: []string{"--agent-wake", "maybe"}, fragment: `invalid agent wake "maybe" (use on or off)`},
+			{name: "wake wait", args: []string{"--wake-wait", "0"}, fragment: `invalid wake wait "0" (use a duration such as 30s)`},
 			{name: "folder trust switch", args: []string{"--folder-trust", "maybe"}, fragment: "invalid folder trust switch"},
 		}
 		for _, tt := range tests {
