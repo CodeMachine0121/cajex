@@ -113,7 +113,7 @@ next agent that verifies it.
 | Request | `MessageKind` `message` (shown as `request`) | request | A Message whose receiver has to do something. The kind of every Message whose sender says nothing else. Wakes an idle receiver; from its Parent Agent it makes a Sub-agent owe a Result Report again. | Confirmed |
 | Reply | `MessageKind` `reply`, `ReplyToMessageID` | reply | A Message that answers something its sender received. Wakes the receiver only when it answers a Request, so conversations end by themselves. | Confirmed |
 | Note | `MessageKind` `note` | note | A Message for information only. Wakes nobody; seen the next time the receiver works. | Confirmed |
-| Messages View | `overlayMessages` (`v` on the Agents Page) / `cajex messages` | Messages | The Developer's read-only list of a Project's Messages and Result Reports; never marks them read. | Confirmed |
+| Messages View | `MessagesDomain` (`v` on the Agents Page) / `cajex messages` | Messages | The Developer's read-only list of a Project's Messages and Result Reports; never marks them read. | Confirmed |
 
 ### Caller and authorization
 
@@ -163,8 +163,8 @@ next agent that verifies it.
 | :--- | :--- | :--- | :--- | :--- |
 | Terminal UI | `tui.Model` / `cajex tui` | — | The full-screen terminal window that shows and drives everything the Daemon holds. A Developer's client of the Daemon only. | Confirmed |
 | Page | `tui.IPage` | 1 Agents · 2 Terminals · 3 Review | One full screen of the Terminal UI, switched with alt+1-3 (opt+1-3 on macOS) or a click on its tab. Opens on the Agents Page. | Confirmed |
-| Project Switcher | `ProjectSwitcherDomain` | Projects (ctrl+p) | Searchable overlay listing every Project; choosing one makes it the Current Project (opening it if closed); also offers Add project. | Confirmed |
-| Command Palette | `PaletteDomain` | Cajex Everywhere (ctrl+k) | Overlay listing every Terminal UI action by name, filtered as the Developer types. | Confirmed |
+| Project Switcher | `ProjectSwitcherDomain` | Projects (ctrl+p) | Searchable pop-up listing every Project; choosing one makes it the Current Project (opening it if closed); also offers Add project. | Confirmed |
+| Command Palette | `PaletteDomain` | Cajex Everywhere (ctrl+k) | Pop-up listing every Terminal UI action by name, filtered as the Developer types. | Confirmed |
 | Live Agent Count | `window.WindowDomain.LiveAgentCount` | ● daemon · N live | Number of the Current Project's Live Agents, on the top bar. | Confirmed |
 | Agents Page | `AgentsPage` | 1 Agents | Page showing every agent of the Current Project live, each in an Agent Tile, arranged by the Tile Layout. | Confirmed |
 | Agent Tile | `screen.TerminalScreenDomain` + tile view (`tui/agents`) | tile | Bordered area showing one agent's live screen; title: status dot, name, status word, Repository Place (none for `.` or an agent in no repository), branch, `+N −M` (line totals of the worktree's Changes, range All: committed, uncommitted and new files, the same numbers the Review Page shows; refreshed every few seconds), `root` label. The agent's terminal is sized to the tile's inside. | Confirmed |
@@ -224,7 +224,7 @@ next agent that verifies it.
 | Paired Device | `remote.PairedDevice` / `PairedDeviceDomain` / `PairedDeviceDto` (`cajex remote devices`) | paired device | A remote client (such as the Swift iPhone App) authorized to act over the Remote Listener. Persisted via GORM `AutoMigrate` storing only SHA-256 digests of its credentials. | Confirmed |
 | Device Token | `AccessToken` / `RefreshToken` (`cjx_at_*`, `cjx_rt_*`) | access_token / refresh_token | Device-scoped bearer credential issued by `PairDevice` and rotated atomically by `RefreshDeviceToken`. Stored in iOS Keychain on the client and as SHA-256 hashes on the Daemon; immediately invalidated on revocation (`cajex remote revoke`). | Confirmed |
 | Remote Caller Guard | `remote.RemoteCallerGuard` + `RemoteAccessPolicyDomain` | — | Authentication gate wrapping the Connect-RPC mux on the Remote Listener: never trusts OS peer PIDs, allows only `HealthService.Check`, `PairDevice` and `RefreshDeviceToken` unauthenticated, forbids `CreatePairingCode`, `EnableRemote`, `DisableRemote` and `OrchestratorService` remotely, and requires a valid non-revoked Device Token for every protected RPC. | Confirmed |
-| Remote Settings Pop-up | `tui.RemoteSettingsDomain` / `overlayRemoteSettings` (`R`, Command Palette `ctrl+k`) | Remote Access (Tailscale) | Dedicated Terminal UI overlay for toggling Tailscale remote access ON/OFF at runtime, viewing live endpoint or sanitized login URL, showing an auto-minted 6-digit Pairing Code with live countdown, and navigating/revoking Paired Devices (`d`/`x`/`D`). | Confirmed |
+| Remote Settings Pop-up | `tui.RemoteSettingsPopUp` / `tui.RemoteSettingsDomain` (`R`, Command Palette `ctrl+k`) | Remote Access (Tailscale) | Dedicated Terminal UI pop-up for toggling Tailscale remote access ON/OFF at runtime, viewing live endpoint or sanitized login URL, showing an auto-minted 6-digit Pairing Code with live countdown, and navigating/revoking Paired Devices (`d`/`x`/`D`). | Confirmed |
 
 ### Retired terms
 
@@ -299,7 +299,7 @@ next agent that verifies it.
 | Session | Claude Code session inside an agent | Terminal multiplexer session | Not a domain term; say **Agent** for the process, **Terminal** for the Developer's shell |
 | Merge | Git merge of branches | "Merge Ready" readiness | **Merge** = the Developer's action producing a Merged Change; readiness is a **Result Report** |
 | Project | Cajex registered project | Go module / proto package | **Project** only means a registered repository in domain code |
-| Workspace | The TUI's snapshot of the Daemon and Current Project (formerly `tui/workspace`) | **Agent Workspace** (where a spawned agent works) | **Agent Workspace** is the domain term. The TUI's model is package `tui/window` (`WindowDomain`, `WindowSnapshotDto`, `IWindowProxy`, `page.SnapshotChangedMsg`) (done in the TUI follow-up PR); "workspace" alone is not used |
+| Workspace | The TUI's snapshot of the Daemon and Current Project (formerly `tui/workspace`) | **Agent Workspace** (where a spawned agent works) | **Agent Workspace** is the domain term. The TUI's model is package `tui/window` (`WindowDomain`, `WindowSnapshotDto`, joined from `WindowOverviewDto` and `ProjectDetailsDto`; `IWindowProxy`, `page.SnapshotChangedMsg`) (done in the TUI follow-up PR); "workspace" alone is not used |
 | Pass / token | "pass" in the agent-authorization brief | `AgentToken…` in code (`AgentTokenKeyDomain`, `AgentTokenClaimsVo`) | **Agent Token** everywhere |
 | User / Developer | "user" in early specs | "Developer" in UI and code | **Developer** for the person at the keyboard; agents are never "users" |
 | Running | `AgentStatus` `running` | The top bar's agent count, which also counts starting and frozen agents | The top bar counts **Live Agents**: `● daemon · N live` (`WindowDomain.LiveAgentCount`) (done in the TUI follow-up PR) |

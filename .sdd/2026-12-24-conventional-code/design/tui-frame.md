@@ -493,4 +493,10 @@ Each one builds, lints and passes on its own. "after theirs" means the numbered 
 | 9 | `QRCodeRow()` | the QR code goes between the address and the notice, so `RemoteSettingsPopUp` joins what is above and below it and needs no row number |
 | 9 | painting the selection as a method of `PaneTextVo` | inline in `RemoteSettingsPopUp.View`, its only caller |
 | 10 | `MergeOutcomeDto.ToMessage(name)` | `Summary(name)` already is that text; the case picks done or failed |
-| 10 | private `Model.resumeProject` | inline in `offerResume`, its only caller; new private `isPopUpOpen(focus)` with five callers. Still 11 private methods |
+| 13, 14 | 13 before 14 | 14 first: `ShownAgentsDomain` hands its terminals to `LiveTerminalsDomain` |
+| 12 | `AgentTreeDomain.Groups()` | the groups are made in the constructor; `PlaceIn(area)` is all a caller needs |
+| 13 | `ShownAgentsDomain.Reset()`, `AreaBelowTabs`; `AgentsPage.move` | `Follow` resets on a project change; `BoardTabsDomain.AreaBelow`; the neighbour is a question to `LayoutVo`; also `TerminalOf`, `NameOf`, `Count`, `ProjectID` |
+| 16 | the memo holds the clock | the proxy does and passes the time in, so a search still counts from when it began |
+| 16 | tests keep their steps | `Init asks for a snapshot…` ran on Boards that no Daemon sends before a project is known; it now also gets the next tick. What it expects is unchanged |
+| 17 | private `Model.quit` | inline in `runAction`, its only production caller; tests close the pages |
+| 10 | private `Model.resumeProject` | inline in `offerResume`, its only caller; new private `isPopUpOpen(focus)` with five callers. 11 private methods, 10 after commit 17 |
