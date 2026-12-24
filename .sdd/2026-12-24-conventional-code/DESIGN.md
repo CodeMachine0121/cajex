@@ -115,10 +115,6 @@ before it. An expected value changes only in such a commit, and only where the f
 
 A problem of 6 to 8 that cannot be reproduced is reported as such, with what was tried, and is not "fixed" blindly.
 
-**Not decided yet:** names other programs or stored data depend on (flags, environment variables, columns, the fields of
-MCP and proto, log keys): section 7 of each area file. The owner chose on 2026-12-24 to leave them; whether the later
-decision covers them too has been asked.
-
 Three more were fixed during phase 3, each in a commit of its own with a test that fails before it:
 
 - `fix(shell)`: the data race in the start of a Terminal.
@@ -127,6 +123,20 @@ Three more were fixed during phase 3, each in a commit of its own with a test th
   2026-12-24.
 - `fix(review)`: after a change to a range without Changes, the search line still showed the count of the file before. It
   now says "no matches". Agreed by the owner on 2026-12-24.
+
+Found and fixed while the areas were put together:
+
+- `fix(remote)`: half characters that older versions stored in the names of devices are dropped when they are shown.
+- The freeze entries of the Command Palette, which offered to freeze what was frozen already.
+
+Found by two independent reviewers, on another model than the author's, in 870a29a; all fixed:
+
+- `fix(daemon)`: `daemon stop` and `start` took a Daemon whose answer broke off for one that is not running.
+- `fix(cli)`: `inbox`, `remote status` and `remote pair` printed terminal sequences; in `messages` and `orchestrator look` a
+  sequence without an end hid every line after it.
+- `fix`: three places still said "1 files changed".
+- `fix(tui)`: the Command Palette no longer found remote access by "settings".
+- `test(git)`: the branch for a link swapped before it is read had lost its test. Old names in tests and comments.
 
 ## Names seen from outside: renamed, the old ones keep working
 
@@ -154,7 +164,7 @@ Rules for all of them:
 | `--program-args`, `CAJEX_PROGRAM_ARGS_<PROGRAM>` | `--program-arguments`, `CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>` | `edges` |
 | `agent start --dir` | `--directory` | `edges` |
 | `worktree changes --scope`, `--large` | `--range`, `--show-large` | `edges` |
-| `--hook` of `inbox`, `agent report-session`, `agent status-line` | `--hook-protocol <program>`; the bare `--hook` stays Claude Code's old form | `edges` |
+| `--hook` of `inbox`, `agent report-session`, `agent status-line` | `--hook-protocol <program>`; the bare `--hook` stays Claude Code's old form. The commands Cajex writes keep `--hook`, see below | `edges` |
 | log key `state_dir` | `state_directory` | `edges` |
 | proto and MCP `turn_reminder` | `receives_turn_reminders` | `agents` |
 | proto and MCP `default` of a program | `is_default` | `agents` |
@@ -169,3 +179,8 @@ Rules for all of them:
 | log key `shell` | `terminal` | `core` |
 
 Log keys have no old form: a log line has one name for a thing.
+
+Exception to the first rule: the commands that Cajex writes into launch files and into the settings of Agent Programs keep
+`--hook`. The old form has to work for good anyway, as agents that already run were started with it; nobody types these
+commands; and that no program asks the Developer to trust a changed hook again was found by reading, not by trying.
+`--hook-protocol` is the documented name for people.

@@ -215,6 +215,8 @@ The daemon answers with the old and the new name of these fields, for the agent 
 | `seq` of a session report (sent to the daemon; either is read) | `sequence` |
 | `MESSAGE_KIND_MESSAGE` | `MESSAGE_KIND_REQUEST`; JSON still says the old one |
 
+One old word is gone: `AwaitWake` answers `ended` where it answered `replaced`; only its `wake` asks for anything.
+
 The daemon's log has the new names only: `state_directory` was `state_dir`, and `terminal` was `shell`.
 
 ### Going back to v1.6.0 or earlier
