@@ -243,6 +243,21 @@ func (w *window) focusCore() {
 	w.waitFocus("core")
 }
 
+// waitAnyFocus waits until an agent of lead's team is focused and returns its name.
+func (w *window) waitAnyFocus() string {
+	w.t.Helper()
+	focused := ""
+	w.waitFor("an agent to have focus", func() bool {
+		names := []string{"lead", "core", "api", "api-test", "web", "docs"}
+		at := slices.IndexFunc(names, w.focused)
+		if at >= 0 {
+			focused = names[at]
+		}
+		return at >= 0
+	})
+	return focused
+}
+
 func (w *window) startTyping(name string) {
 	w.t.Helper()
 	w.enter()

@@ -614,6 +614,27 @@ func TestAgentSwitcher_US06_StoppedAgents(t *testing.T) {
 		w.waitSwitcher()
 	})
 
+	t.Run("The focused agent is stopped by another agent while the Developer navigates", func(t *testing.T) {
+		t.Parallel()
+		team := newSwitcherTeam(t)
+		w := team.window(t)
+		w.focusCore()
+		tools := team.toolsOf(t, "lead")
+
+		stopped := tools.callLater(context.Background(), t, "cajex_stop_agent", map[string]any{"agent_id": team.members["core"].ID})
+		w.waitNoTile("core")
+		w.typeText("x")
+
+		require.False(t, waitOutcome(t, stopped).IsError)
+		time.Sleep(switcherPause)
+		team.requireOthersRunning(t, "core")
+
+		next := w.waitAnyFocus()
+		w.typeText("x")
+		team.waitStatus(t, team.members[next].ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+		team.requireOthersRunning(t, "core", next)
+	})
+
 	t.Run("The stopped agent was zoomed", func(t *testing.T) {
 		t.Parallel()
 		team := newSwitcherTeam(t)

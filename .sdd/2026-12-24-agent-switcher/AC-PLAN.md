@@ -126,4 +126,9 @@ The owner was not available; each is the recommended option.
 
 ## Changes since prepared
 
-- none
+Added on 2026-12-25 after a change of the PRD, approved by the lead. First run: both red, because the tile does not close.
+
+| Scenario or rule (from PRD) | Level | Expected outcome | Data (from Given) | Test | First run | Verify |
+|---|---|---|---|---|---|---|
+| The focused agent is stopped by another agent while the Developer navigates | e2e | x right after the tile closed stops nobody; companion: after 1.5 s without a key x stops the agent that is focused now, and only that one | core focused, lead stops it | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+| A tile without the focus that closes holds no key back (§4 Pause) | e2e | z right after the tile of core closed zooms lead | lead focused, lead stops core | `agent_switcher_rules_test.go` › `TestAgentSwitcher_Rules_StoppedAgents` | red | — |

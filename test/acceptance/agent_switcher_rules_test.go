@@ -284,6 +284,18 @@ func TestAgentSwitcher_Rules_StoppedAgents(t *testing.T) {
 		w.waitShows("No agents")
 	})
 
+	t.Run("A tile without the focus that closes holds no key back", func(t *testing.T) {
+		t.Parallel()
+		team := newSwitcherTeam(t)
+		w := team.window(t)
+		team.leadStops(t, "core")
+		w.waitNoTile("core")
+
+		w.typeText("z")
+
+		w.waitZoomed("lead")
+	})
+
 	t.Run("No key does anything before the pause, not even ctrl+c", func(t *testing.T) {
 		t.Parallel()
 		team := newSwitcherTeam(t)
