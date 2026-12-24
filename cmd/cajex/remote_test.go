@@ -15,14 +15,18 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	remotev1 "github.com/CodeMachine0121/cajex/gen/cajex/remote/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/job"
 	"github.com/CodeMachine0121/cajex/internal/remote"
 )
@@ -191,6 +195,86 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 		"refreshToken": refreshResp.RefreshToken,
 	}, "")
 	assert.Equal(t, http.StatusUnauthorized, revokedRefreshRec.Code)
+}
+
+// A device paired before names were cut at whole characters may be stored with half a character at the end, which no
+// answer could carry.
+func TestRegisterFeatures_ADeviceStoredWithHalfACharacterIsShownWithoutIt(t *testing.T) {
+	homeDir := shortHome(t)
+	store, err := sqlite.Open("file::memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if connection, err := store.DB(); err == nil {
+			_ = connection.Close()
+		}
+	})
+	guardrails, err := daemon.NewGuardrailSettingsDomain(daemon.GuardrailSettingsSourcesDto{})
+	require.NoError(t, err)
+	programs, err := agentprogram.NewAgentProgramSettingsDomain(agentprogram.AgentProgramSettingsSourcesDto{})
+	require.NoError(t, err)
+	folderTrust, err := daemon.NewFolderTrustSettingsDomain("off", "")
+	require.NoError(t, err)
+	jobs, err := job.NewBackgroundJobSettingsDomain("off", "", "0", "")
+	require.NoError(t, err)
+	served, err := registerFeatures(store, featureSettings{
+		Version: "test", Jobs: jobs, Home: daemon.NewHomeDomain(homeDir, "", ""), ProgramPath: "/bin/true",
+		Guardrails: guardrails, ShellProgram: "/bin/sh", Programs: programs, FolderTrust: folderTrust, WorktreeHome: filepath.Join(homeDir, "worktrees"),
+	})
+	require.NoError(t, err)
+	devices, err := sqlite.NewPairedDeviceRepository(store)
+	require.NoError(t, err)
+	ctx, stopServing := context.WithCancel(context.Background())
+	t.Cleanup(stopServing)
+	later := time.Now().Add(time.Hour).UnixMilli()
+	require.NoError(t, devices.Create(ctx, remote.PairedDevice{
+		DeviceID: "dev-1", Name: "Phone \xe6\x89", Platform: "ios \xc3", PairedAtUnixMilli: 1,
+		AccessTokenHash: remote.RawSecretVo{Value: "access"}.SHA256Hex(), AccessTokenExpiresMilli: later,
+		RefreshTokenHash: remote.RawSecretVo{Value: "refresh"}.SHA256Hex(), RefreshTokenExpiresMilli: later,
+	}))
+	listener, err := uds.Listen(filepath.Join(homeDir, "cajex.sock"), filepath.Join(homeDir, "test.lock"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() { _ = uds.Serve(ctx, listener.NetListener(), served.Handler, served.ConnContext) }()
+	local := remotev1connect.NewRemoteServiceClient(uds.NewHTTPClient(filepath.Join(homeDir, "cajex.sock")), "http://cajex")
+	remoteServer := httptest.NewServer(served.RemoteHandler)
+	t.Cleanup(remoteServer.Close)
+	phone := remotev1connect.NewRemoteServiceClient(remoteServer.Client(), remoteServer.URL)
+	assertWhole := func(t *testing.T, device *remotev1.PairedDevice) {
+		assert.Equal(t, "dev-1", device.GetDeviceId())
+		assert.Equal(t, "Phone ", device.GetName())
+		assert.Equal(t, "ios ", device.GetPlatform())
+	}
+
+	t.Run("the status the device asks for", func(t *testing.T) {
+		request := connect.NewRequest(&remotev1.GetRemoteStatusRequest{})
+		request.Header().Set("Authorization", "Bearer access")
+		status, err := phone.GetRemoteStatus(ctx, request)
+		require.NoError(t, err)
+		assertWhole(t, status.Msg.GetCurrentDevice())
+	})
+	t.Run("the refresh of its tokens", func(t *testing.T) {
+		refreshed, err := phone.RefreshDeviceToken(ctx, connect.NewRequest(&remotev1.RefreshDeviceTokenRequest{RefreshToken: "refresh"}))
+		require.NoError(t, err)
+		assertWhole(t, refreshed.Msg.GetDevice())
+	})
+	t.Run("the list of the Developer", func(t *testing.T) {
+		listed, err := local.ListPairedDevices(ctx, connect.NewRequest(&remotev1.ListPairedDevicesRequest{}))
+		require.NoError(t, err)
+		require.Len(t, listed.Msg.GetDevices(), 1)
+		assertWhole(t, listed.Msg.GetDevices()[0])
+	})
+	t.Run("cajex remote devices", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runRemote([]string{"devices", "--home", homeDir}, &stdout, &stderr)
+		assert.Equal(t, 0, code, stderr.String())
+		assert.Contains(t, stdout.String(), "dev-1")
+	})
+	t.Run("its revocation", func(t *testing.T) {
+		revoked, err := local.RevokePairedDevice(ctx, connect.NewRequest(&remotev1.RevokePairedDeviceRequest{DeviceId: "dev-1"}))
+		require.NoError(t, err)
+		assertWhole(t, revoked.Msg.GetDevice())
+		assert.True(t, revoked.Msg.GetDevice().GetRevoked())
+	})
 }
 
 type pipeAddr string

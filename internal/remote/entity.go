@@ -1,7 +1,10 @@
 // Package remote manages Tailscale remote connectivity, one-time device pairing, and paired device credentials.
 package remote
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // PairedDevice is the persisted record of a mobile or remote client paired with this Cajex daemon.
 // Only SHA-256 digests of the access and refresh tokens are stored; raw credentials are never persisted.
@@ -34,12 +37,13 @@ func (d PairedDevice) ToDomain() PairedDeviceDomain {
 	}
 }
 
-// ToDto converts the persisted entity to the external DTO shape.
+// ToDto converts the persisted entity to the external DTO shape, which every answer about a device is made from. Older
+// records may end in half a character, which no answer can carry: it is left out.
 func (d PairedDevice) ToDto() PairedDeviceDto {
 	return PairedDeviceDto{
 		DeviceID:            d.DeviceID,
-		Name:                d.Name,
-		Platform:            d.Platform,
+		Name:                strings.ToValidUTF8(d.Name, ""),
+		Platform:            strings.ToValidUTF8(d.Platform, ""),
 		PairedAtUnixMilli:   d.PairedAtUnixMilli,
 		LastSeenAtUnixMilli: d.LastSeenAtUnixMilli,
 		Revoked:             d.Revoked,
