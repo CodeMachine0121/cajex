@@ -1009,7 +1009,7 @@ func TestAgentWakeUseCase_Await(t *testing.T) {
 		call, err := f.useCase.Await(context.Background(), coderClaims, hookOrigin)
 
 		require.NoError(t, err)
-		assert.Equal(t, WakeCallVo{Outcome: WakeCallReplaced}, call)
+		assert.Equal(t, WakeCallVo{Outcome: WakeCallEnded}, call)
 	})
 }
 

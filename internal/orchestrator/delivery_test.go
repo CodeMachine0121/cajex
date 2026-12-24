@@ -294,7 +294,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		_, foreign := fixture.awaitWake(ctx, "codex")
 
 		require.NoError(t, err)
-		assert.Equal(t, "replaced", released.GetOutcome())
+		assert.Equal(t, "ended", released.GetOutcome())
 		assert.Empty(t, released.GetText())
 		assert.Equal(t, agent.ErrReportOriginNotProgram.Error(), connectMessage(t, foreign))
 		assert.Equal(t, agent.ErrReportOriginNotProgram.Error(), connectMessage(t, outside), "the token alone is not the agent's own work")

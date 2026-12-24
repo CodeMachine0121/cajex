@@ -244,8 +244,8 @@ type WakeCallOutcome string
 
 const (
 	WakeCallWake WakeCallOutcome = "wake"
-	// WakeCallReplaced: a newer waiting call took over, the agent has ended, or nobody is woken.
-	WakeCallReplaced WakeCallOutcome = "replaced"
+	// WakeCallEnded: a newer waiting call took over, the agent has ended, or nobody is woken.
+	WakeCallEnded WakeCallOutcome = "ended"
 )
 
 // WakeCallVo is the answer to a waiting call; Text is set only for WakeCallWake.

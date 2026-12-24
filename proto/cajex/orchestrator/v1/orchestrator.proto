@@ -169,7 +169,8 @@ message AwaitWakeRequest {
 }
 
 message AwaitWakeResponse {
-  // "wake" | "replaced" (a newer waiting command took over, the agent ended, or nobody is woken).
+  // "wake" | "ended" (a newer waiting command took over, the agent ended, or nobody is woken; an older Daemon says
+  // "replaced"). Only "wake" gives something to do.
   string outcome = 1;
   // What to give the program to start its turn with; only for "wake".
   string text = 2;

@@ -50,15 +50,15 @@ func NewWaitingLineWakeProxy() *WaitingLineWakeProxy {
 // Await holds the call until its agent is woken; a newer call of the same agent takes its place. When ctx ends the call
 // leaves the line.
 func (p *WaitingLineWakeProxy) Await(ctx context.Context, agentID string) (orchestrator.WakeCallVo, error) {
-	replaced := orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallReplaced}
+	ended := orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallEnded}
 	own := waiter{calls: make(chan orchestrator.WakeCallVo), gone: ctx.Done()}
 	p.mutex.Lock()
 	if p.closed {
 		p.mutex.Unlock()
-		return replaced, nil
+		return ended, nil
 	}
 	if older, found := p.waiters[agentID]; found {
-		older.end(replaced)
+		older.end(ended)
 	}
 	p.waiters[agentID] = own
 	close(p.joined)
@@ -96,7 +96,7 @@ func (p *WaitingLineWakeProxy) Wake(ctx context.Context, dto orchestrator.WakeAg
 
 // Dismiss lets the call of an agent that has ended go.
 func (p *WaitingLineWakeProxy) Dismiss(agentID string) {
-	p.release(agentID, orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallReplaced})
+	p.release(agentID, orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallEnded})
 }
 
 // Close lets every call go, now and from now on.
@@ -105,7 +105,7 @@ func (p *WaitingLineWakeProxy) Close() {
 	defer p.mutex.Unlock()
 	p.closed = true
 	for agentID, waiting := range p.waiters {
-		waiting.end(orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallReplaced})
+		waiting.end(orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallEnded})
 		delete(p.waiters, agentID)
 	}
 }

@@ -28,7 +28,7 @@ func waits(ctx context.Context, proxy *WaitingLineWakeProxy, agentID string) <-c
 
 func TestWaitingLineWakeProxy(t *testing.T) {
 	ctx := context.Background()
-	replaced := answer{call: orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallReplaced}}
+	ended := answer{call: orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallEnded}}
 	woken := answer{call: orchestrator.WakeCallVo{Outcome: orchestrator.WakeCallWake, Text: "nudge"}}
 	wake := func(proxy *WaitingLineWakeProxy, agentID string) error {
 		return proxy.Wake(ctx, orchestrator.WakeAgentDto{AgentID: agentID, Text: "nudge"})
@@ -48,7 +48,7 @@ func TestWaitingLineWakeProxy(t *testing.T) {
 		"a newer command takes the place of the older one": func(t *testing.T, proxy *WaitingLineWakeProxy) {
 			older, newer := waits(ctx, proxy, "coder"), waits(ctx, proxy, "coder")
 
-			assert.Equal(t, replaced, <-older)
+			assert.Equal(t, ended, <-older)
 			assert.NoError(t, wake(proxy, "coder"))
 			assert.Equal(t, woken, <-newer)
 		},
@@ -66,7 +66,7 @@ func TestWaitingLineWakeProxy(t *testing.T) {
 			proxy.Dismiss("coder")
 			proxy.Dismiss("nobody")
 
-			assert.Equal(t, replaced, <-coder)
+			assert.Equal(t, ended, <-coder)
 		},
 		"a wake just before the command waits still reaches it": func(t *testing.T, proxy *WaitingLineWakeProxy) {
 			woke := make(chan error, 1)
@@ -99,9 +99,9 @@ func TestWaitingLineWakeProxy(t *testing.T) {
 
 			proxy.Close()
 
-			assert.Equal(t, replaced, <-coder)
-			assert.Equal(t, replaced, <-tester)
-			assert.Equal(t, replaced, <-waits(ctx, proxy, "coder"))
+			assert.Equal(t, ended, <-coder)
+			assert.Equal(t, ended, <-tester)
+			assert.Equal(t, ended, <-waits(ctx, proxy, "coder"))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

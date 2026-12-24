@@ -195,7 +195,8 @@ func TestRunInbox_Wait(t *testing.T) {
 	}{
 		{name: "Claude Code begins a turn with the error output of exit code 2", protocol: "claude-code", answer: woken, expectedCode: 2, expectedStderr: "nudge\n"},
 		{name: "OpenCode's plugin reads the output", protocol: "opencode", answer: woken, expectedStdout: "nudge\n"},
-		{name: "a command that is no longer needed ends without a word", protocol: "claude-code", answer: &orchestratorv1.AwaitWakeResponse{Outcome: "replaced"}},
+		{name: "a command that is no longer needed ends without a word", protocol: "claude-code", answer: &orchestratorv1.AwaitWakeResponse{Outcome: "ended"}},
+		{name: "also when an older Daemon says it", protocol: "claude-code", answer: &orchestratorv1.AwaitWakeResponse{Outcome: "replaced"}},
 		{name: "so does one the Daemon left", protocol: "claude-code", answer: &orchestratorv1.AwaitWakeResponse{}, err: connect.NewError(connect.CodeUnavailable, assert.AnError)},
 	}
 	for _, tt := range tests {

@@ -231,7 +231,7 @@ func (u *AgentWakeUseCase) Await(ctx context.Context, claims AgentTokenClaimsVo,
 		return WakeCallVo{}, err
 	}
 	if !u.settings.Enabled {
-		return WakeCallVo{Outcome: WakeCallReplaced}, nil
+		return WakeCallVo{Outcome: WakeCallEnded}, nil
 	}
 	return u.line.Await(ctx, claims.AgentID)
 }

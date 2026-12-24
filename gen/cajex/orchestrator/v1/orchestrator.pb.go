@@ -960,7 +960,8 @@ func (x *AwaitWakeRequest) GetHookProtocol() string {
 
 type AwaitWakeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// "wake" | "replaced" (a newer waiting command took over, the agent ended, or nobody is woken).
+	// "wake" | "ended" (a newer waiting command took over, the agent ended, or nobody is woken; an older Daemon says
+	// "replaced"). Only "wake" gives something to do.
 	Outcome string `protobuf:"bytes,1,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	// What to give the program to start its turn with; only for "wake".
 	Text          string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
