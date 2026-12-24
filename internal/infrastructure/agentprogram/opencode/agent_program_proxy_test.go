@@ -124,6 +124,7 @@ const holds = ([text, times]) => readFileSync(calls, "utf8").split(text).length 
 log("begin");
 let opened = false;
 let aborted = false;
+let refusals = 0;
 const context = {
   options: { cajex: "%s", session: "ses_root", wake: %t },
   event: {
@@ -137,6 +138,7 @@ const context = {
   },
   session: {
     synthetic: async ({ sessionID, text }) => {
+      if (sessionID === "ses_busy" && ++refusals <= 2) throw new Error("busy");
       if (!opened) throw new Error("no such session");
       log("synthetic " + sessionID + " " + text);
     },
@@ -165,8 +167,13 @@ func TestPlugin(t *testing.T) {
 		t.Helper()
 		root := t.TempDir()
 		calls, cajex := filepath.Join(root, "calls.log"), filepath.Join(root, "cajex.sh")
+		wakeAfter := ""
+		if strings.Contains(events, "ses_busy") {
+			// The wake comes once the turn has begun.
+			wakeAfter = "until grep -q execution.started '" + calls + "'; do sleep 0.02; done; "
+		}
 		script := "#!/bin/sh\ninput=$(cat)\necho \"$*|$input\" >> '" + calls + "'\n" +
-			"case \"$*|$input\" in\n*--wait*) mkdir '" + root + "/woken' 2>/dev/null && echo nudge && exit; exec sleep 20 ;;\n*execution.started*) echo hello ;;\nesac\n"
+			"case \"$*|$input\" in\n*--wait*) " + wakeAfter + "mkdir '" + root + "/woken' 2>/dev/null && echo nudge && exit; exec sleep 20 ;;\n*execution.started*) echo hello ;;\n*succeeded*ses_busy*) echo bye ;;\nesac\n"
 		require.NoError(t, os.WriteFile(cajex, []byte(script), 0o700)) // #nosec G306 -- test executable
 		require.NoError(t, os.WriteFile(filepath.Join(root, "index.js"), plugin, 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"type":"module"}`), 0o600))
@@ -202,6 +209,24 @@ func TestPlugin(t *testing.T) {
 		assert.Contains(t, recorded, "synthetic ses_root nudge")
 		waiting := slices.DeleteFunc(recorded, func(line string) bool { return line != `inbox --wait --hook opencode|{}` })
 		assert.Len(t, waiting, 2)
+	})
+	given := func(recorded []string) []string {
+		return slices.DeleteFunc(recorded, func(line string) bool { return !strings.HasPrefix(line, "synthetic") })
+	}
+	t.Run("a text the conversation refused is given at the next moment, before what is newer, and once", func(t *testing.T) {
+		recorded := run(t, false, `[["session.execution.started", { sessionID: "ses_busy" }], ["session.execution.succeeded", { sessionID: "ses_busy" }]]`, `[["synthetic ses_busy bye", 1]]`)
+
+		assert.Equal(t, []string{"synthetic ses_busy hello", "synthetic ses_busy bye"}, given(recorded))
+	})
+	t.Run("without a next moment it is given by itself", func(t *testing.T) {
+		recorded := run(t, false, `[["session.execution.started", { sessionID: "ses_busy" }]]`, `[["synthetic ses_busy hello", 1]]`)
+
+		assert.Equal(t, []string{"synthetic ses_busy hello"}, given(recorded))
+	})
+	t.Run("a wake gives it before the nudge", func(t *testing.T) {
+		recorded := run(t, true, `[["session.execution.started", { sessionID: "ses_busy" }]]`, `[["synthetic ses_busy hello", 1], ["--wait", 2]]`)
+
+		assert.Equal(t, "synthetic ses_busy hello", given(recorded)[0])
 	})
 	t.Run("a text that cannot be given to the conversation keeps nothing later from being told", func(t *testing.T) {
 		recorded := run(t, false, `[["session.execution.started", { sessionID: "ses_lost" }], ["session.execution.succeeded", { sessionID: "ses_lost" }]]`, `[["succeeded", 1]]`)

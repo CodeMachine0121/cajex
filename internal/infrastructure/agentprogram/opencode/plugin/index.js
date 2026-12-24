@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 // OpenCode may load the plugin once per folder it works in; only the first one speaks for the agent.
 const loaded = Symbol.for("cajex.plugin");
 const waitAgainAfter = 1000;
+const tryAgainAfter = 1000;
 
 const turnEvents = new Set([
   "session.execution.started",
@@ -49,21 +50,58 @@ export default {
         }
       });
 
-    const say = async (sessionID, text) => {
-      if (!text || unloading.signal.aborted) {
-        return;
-      }
+    // give hands a text to the conversation and tells whether the conversation took it.
+    const give = async (sessionID, text) => {
       try {
         await ctx.session.synthetic({ sessionID, text });
+        return true;
       } catch {
         try {
           // OpenCode opens a conversation only with its first message, and so far there was none.
           await ctx.session.create({ id: sessionID });
           await ctx.session.synthetic({ sessionID, text });
+          return true;
         } catch {
-          // What cannot be said is lost here; what happens next must still be told.
+          return false;
         }
       }
+    };
+
+    // Cajex counts what it handed out as read, so a text the conversation refused is held here and given again before
+    // anything newer: at the next moment or wake, and by itself, since an idle agent may have no next moment.
+    const held = [];
+    let retry;
+    let saying = Promise.resolve();
+    const flush = async (sessionID) => {
+      while (held.length > 0 && !unloading.signal.aborted) {
+        if (!(await give(sessionID, held[0]))) {
+          retry ??= setTimeout(() => {
+            retry = undefined;
+            say(current, "");
+          }, tryAgainAfter);
+          return false;
+        }
+        held.shift();
+      }
+      return !unloading.signal.aborted;
+    };
+    const say = (sessionID, text) => {
+      saying = saying.then(async () => {
+        if (text) {
+          held.push(text);
+        }
+        await flush(sessionID);
+      });
+      return saying;
+    };
+    // A nudge is not held: Cajex tries again by itself, and nothing was marked read for it.
+    const nudge = (sessionID, text) => {
+      saying = saying.then(async () => {
+        if ((await flush(sessionID)) && text) {
+          await give(sessionID, text);
+        }
+      });
+      return saying;
     };
 
     const tell = (type, sessionID) => {
@@ -97,9 +135,9 @@ export default {
 
     const wait = async () => {
       while (!unloading.signal.aborted) {
-        const nudge = await run(["inbox", "--wait", "--hook", "opencode"], {});
-        await say(current, nudge);
-        if (!nudge) {
+        const text = await run(["inbox", "--wait", "--hook", "opencode"], {});
+        await nudge(current, text);
+        if (!text) {
           await new Promise((resolve) => setTimeout(resolve, waitAgainAfter));
         }
       }
@@ -112,6 +150,7 @@ export default {
     }
     return () => {
       unloading.abort();
+      clearTimeout(retry);
       running.forEach((child) => child.kill());
       delete globalThis[loaded];
     };
