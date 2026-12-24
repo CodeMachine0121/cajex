@@ -1,10 +1,20 @@
 package review
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/window"
+)
+
+const (
+	pickerTitle        = "Pick a worktree to review"
+	pickerMinimumWidth = 58
+	pickerColumnGap    = 3
 )
 
 // PickerRowVo is one worktree of the picker with what it changed.
@@ -19,6 +29,32 @@ type PickerRowVo struct {
 	Added     int
 	Removed   int
 	HasCounts bool
+}
+
+// View draws the row with its owner and branch in columns of these widths; the selected row stands on a bar.
+func (r PickerRowVo) View(ownerWidth, branchWidth int, isSelected bool) string {
+	var background color.Color
+	paintOwner := paint
+	if isSelected {
+		background, paintOwner = canvas.ColourBar, paintBold
+	}
+	mark := paint(" ", canvas.ColourText, background)
+	if isSelected {
+		mark = paint("▌", canvas.ColourAmber, background)
+	}
+	owner, branch := sanitizer.SanitizeLine(r.Owner), sanitizer.SanitizeLine(r.Branch)
+	line := mark + paint(" ", canvas.ColourText, background) + paintOwner(owner, canvas.ColourText, background) +
+		paint(strings.Repeat(" ", ownerWidth-ansi.StringWidth(owner)+pickerColumnGap), canvas.ColourText, background) +
+		paint(branch, canvas.ColourTextMuted, background) +
+		paint(strings.Repeat(" ", branchWidth-ansi.StringWidth(branch)+pickerColumnGap), canvas.ColourText, background)
+	switch {
+	case !r.HasCounts:
+		return line + paint(r.Summary, canvas.ColourText, background)
+	case r.Summary == "no changes":
+		return line + paint(r.Summary, canvas.ColourTextMuted, background)
+	}
+	return line + paint(r.Summary, canvas.ColourText, background) + paint("  ", canvas.ColourText, background) +
+		paintCounts(r.Added, r.Removed, canvas.ColourEmerald, canvas.ColourRose, background)
 }
 
 // WorktreePickerDomain lists the Current Project's worktrees with what each changed.
@@ -91,4 +127,36 @@ func (p *WorktreePickerDomain) Selected() (window.WorktreeDto, bool) {
 		return window.WorktreeDto{}, false
 	}
 	return p.worktree[p.selected], true
+}
+
+// View is the picker as a pop-up for a page of pageWidth columns, naming the project its worktrees belong to.
+func (p *WorktreePickerDomain) View(pageWidth int, projectName string) []string {
+	widest := pageWidth - 4
+	if len(p.rows) == 0 {
+		empty := paint(sanitizer.SanitizeLine("No worktrees in "+projectName+" yet."), canvas.ColourTextMuted, nil)
+		return canvas.PopUp(pickerTitle, []string{"", " " + empty}, min(widest, pickerMinimumWidth))
+	}
+	ownerWidth, branchWidth := 0, 0
+	for _, row := range p.rows {
+		ownerWidth = max(ownerWidth, ansi.StringWidth(sanitizer.SanitizeLine(row.Owner)))
+		branchWidth = max(branchWidth, ansi.StringWidth(sanitizer.SanitizeLine(row.Branch)))
+	}
+	width, rows := pickerMinimumWidth, make([]string, 0, len(p.rows))
+	for index, row := range p.rows {
+		rows = append(rows, row.View(ownerWidth, branchWidth, index == p.selected))
+		width = max(width, ansi.StringWidth(rows[index])+6)
+	}
+	width = min(widest, width)
+	lines := []string{""}
+	for index, row := range rows {
+		if heading, shown := p.HeadingBefore(index); shown {
+			lines = append(lines, " "+paintBold(sanitizer.SanitizeLine(heading), canvas.ColourTextMuted, nil))
+		}
+		if index == p.selected {
+			row = padOn(row, width-2, canvas.ColourBar)
+		}
+		lines = append(lines, row, "")
+	}
+	lines = append(lines, "", " "+paint(sanitizer.SanitizeLine("Only worktrees of "+projectName+" are listed."), canvas.ColourTextMuted, nil))
+	return canvas.PopUp(pickerTitle, lines, width)
 }

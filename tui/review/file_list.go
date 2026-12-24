@@ -2,8 +2,14 @@ package review
 
 import (
 	"fmt"
+	"image/color"
 	"path"
 	"slices"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
 // FileListRowKindVo says what a row of the file list is.
@@ -33,6 +39,43 @@ type FileListRowVo struct {
 	Name      string
 	Note      string
 	NoteAmber bool
+}
+
+// View draws the row, padded to width columns; the selected file stands on a bar.
+func (r FileListRowVo) View(width int, isSelected bool) string {
+	switch r.Kind {
+	case FileListFolder:
+		return padOn("  "+paint("▾", canvas.ColourTextSecondary, nil)+" "+paint(sanitizer.SanitizeLine(r.Folder)+"/", canvas.ColourTextSecondary, nil), width, nil)
+	case FileListNote:
+		colour := canvas.ColourTextMuted
+		if r.NoteAmber {
+			colour = canvas.ColourAmber
+		}
+		return padOn("      "+paint(r.Note, colour, nil), width, nil)
+	}
+	var background color.Color
+	paintName := paint
+	if isSelected {
+		background, paintName = canvas.ColourBar, paintBold
+	}
+	space := paint(" ", canvas.ColourText, background)
+	mark, tick, nameColour := space, space, canvas.ColourText
+	binaryColour, addedColour, removedColour := canvas.ColourTextSecondary, canvas.ColourEmerald, canvas.ColourRose
+	if isSelected {
+		mark = paint("▌", canvas.ColourAmber, background)
+	}
+	if r.File.Viewed {
+		tick, nameColour = paint("✓", canvas.ColourEmerald, background), canvas.ColourTextMuted
+		binaryColour, addedColour, removedColour = canvas.ColourTextMuted, canvas.ColourTextMuted, canvas.ColourTextMuted
+	}
+	counts := paint("binary", binaryColour, background)
+	if !r.File.Binary {
+		counts = paintCounts(r.File.AddedLines, r.File.RemovedLines, addedColour, removedColour, background)
+	}
+	name := ansi.Truncate(sanitizer.SanitizeLine(r.Name), max(width-6-ansi.StringWidth(counts)-2, 1), "…")
+	left := mark + space + tick + space + paintStatus(r.File.StatusLetter(), background) + space + paintName(name, nameColour, background)
+	gap := max(width-ansi.StringWidth(left)-ansi.StringWidth(counts)-1, 1)
+	return padOn(left+paint(strings.Repeat(" ", gap), canvas.ColourText, background)+counts, width, background)
 }
 
 // FileListDomain is the file list: files grouped under their folder, the selection kept by path, the viewed counts.
@@ -175,4 +218,18 @@ func (f *FileListDomain) Rows() []FileListRowVo {
 		}
 	}
 	return rows
+}
+
+// View draws the rows that fit into height lines; a selected file below them is scrolled to the last line.
+func (f *FileListDomain) View(width, height int) []string {
+	rows := f.Rows()
+	selectedRow := slices.IndexFunc(rows, func(row FileListRowVo) bool {
+		return row.Kind == FileListFile && f.selected != "" && row.File.Path == f.selected
+	})
+	top := max(selectedRow-height+1, 0)
+	lines := make([]string, 0, height)
+	for index := top; index < min(len(rows), top+height); index++ {
+		lines = append(lines, rows[index].View(width, index == selectedRow))
+	}
+	return lines
 }

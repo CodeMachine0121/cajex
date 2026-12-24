@@ -9,6 +9,14 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
+const (
+	// reviewChangesPane names the changes area as the pane a selection is made in.
+	reviewChangesPane    = "changes"
+	numberColumnsMinimum = 2
+	// prefixPadding is the columns around a line number: the cursor bar, a space, the marker and a space.
+	prefixPadding = 4
+)
+
 // renderChanges is the inside of the changes pane: the file bar, then the rows or a screen.
 func (p *ReviewPage) renderChanges(width, height int) []string {
 	if p.openPath == "" {
@@ -26,12 +34,9 @@ func (p *ReviewPage) renderFileBar(width int) string {
 	if listed, found := p.files.Lookup(p.openPath); found {
 		file = listed
 	}
-	letter := file.StatusLetter()
-	letterColour := statusColours[letter]
-	left := canvas.OnBar(canvas.StyleText, " ") + paintBold(letter, letterColour, canvas.ColourBar) + canvas.OnBar(canvas.StyleText, " ") + paintBold(sanitizer.SanitizeLine(file.DisplayPath()), canvas.ColourText, canvas.ColourBar)
+	left := canvas.OnBar(canvas.StyleText, " ") + paintStatus(file.StatusLetter(), canvas.ColourBar) + canvas.OnBar(canvas.StyleText, " ") + paintBold(sanitizer.SanitizeLine(file.DisplayPath()), canvas.ColourText, canvas.ColourBar)
 	if !file.Binary {
-		left += canvas.OnBar(canvas.StyleText, " ") + paint(fmt.Sprintf("+%d", file.AddedLines), canvas.ColourEmerald, canvas.ColourBar) +
-			canvas.OnBar(canvas.StyleText, " ") + paint(fmt.Sprintf("−%d", file.RemovedLines), canvas.ColourRose, canvas.ColourBar)
+		left += canvas.OnBar(canvas.StyleText, " ") + paintCounts(file.AddedLines, file.RemovedLines, canvas.ColourEmerald, canvas.ColourRose, canvas.ColourBar)
 	}
 	language := p.colourer.Language(file.Path)
 	if file.Binary {
