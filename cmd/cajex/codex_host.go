@@ -12,6 +12,8 @@ import (
 	"slices"
 	"syscall"
 	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/codex"
 )
 
 const (
@@ -20,9 +22,9 @@ const (
 	codexServerStartLimit = 10 * time.Second
 	codexServerLookDelay  = 50 * time.Millisecond
 	// codexEndLimit is how long one half may take to end after it was asked to, before it is ended.
-	codexEndLimit     = 2 * time.Second
-	codexServerLog    = "codex-server.log"
-	codexRemoteOption = "--remote"
+	codexEndLimit      = 2 * time.Second
+	codexRemoteOption  = "--remote"
+	codexResumeCommand = "resume"
 	// codexPrivateOption keeps Codex off the background server that all Codex sessions of the user share.
 	codexPrivateOption = "--no-daemon"
 	// codexHookTrustOption lets the hooks Cajex sets run without a review.
@@ -47,12 +49,25 @@ func runCodexHost(args []string, stderr io.Writer) int {
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
 	defer signal.Stop(signals)
 
+	// withServer puts the option that says which server to use where Codex reads it: behind its own sub-command.
+	withServer := func(option ...string) []string {
+		place := 0
+		if len(arguments) > 0 && arguments[0] == codexResumeCommand {
+			place = 1
+		}
+		return slices.Insert(slices.Clone(arguments), place, option...)
+	}
 	server, serverEnded, err := startCodexServer(socket, program, arguments, codexServerStartLimit)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex: this agent cannot be woken: %v\n", err)
-		arguments = slices.Concat([]string{codexPrivateOption}, arguments)
+		// The UI soon covers the terminal; the log keeps the reason.
+		if log, logErr := os.OpenFile(filepath.Join(filepath.Dir(socket), codex.ServerLogFileName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); logErr == nil { // #nosec G304 G703 -- in the agent's own files folder
+			_, _ = fmt.Fprintf(log, "cajex: this agent cannot be woken: %v\n", err)
+			_ = log.Close()
+		}
+		arguments = withServer(codexPrivateOption)
 	} else {
-		arguments = slices.Concat([]string{codexRemoteOption, "unix://" + socket}, arguments)
+		arguments = withServer(codexRemoteOption, "unix://"+socket)
 		defer func() { endCodexHalf(server, serverEnded) }()
 	}
 
@@ -96,7 +111,7 @@ func startCodexServer(socket, program string, arguments []string, patience time.
 	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
 	}
-	output, err := os.OpenFile(filepath.Join(filepath.Dir(socket), codexServerLog), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- in the agent's own files folder
+	output, err := os.OpenFile(filepath.Join(filepath.Dir(socket), codex.ServerLogFileName), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- in the agent's own files folder
 	if err != nil {
 		return nil, nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
@@ -72,7 +73,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			additions, err := NewAgentProgramProxy().Prepare(context.Background(), orchestrator.ProgramLaunchDto{
+			additions, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
 				AgentID: "a1", Token: "token-1", CajexProgram: `/opt/it's "cajex"`, WorkingDirectory: link, Options: tt.options,
 				Model: tt.model, PermissionLevel: tt.level, Task: tt.task, TrustFolders: tt.trustFolders,
 			})
@@ -85,7 +86,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		})
 	}
 	t.Run("Success: resume places resume first, keeps framed options, appends session id and omits task", func(t *testing.T) {
-		additions, err := NewAgentProgramProxy().Prepare(context.Background(), orchestrator.ProgramLaunchDto{
+		additions, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
 			AgentID: "a1", Token: "token-1", CajexProgram: `/opt/it's "cajex"`, WorkingDirectory: link,
 			Options: []string{"resume", "--last", "--search"}, Model: "gpt-5.5",
 			PermissionLevel: agentprogram.PermissionLevelAuto, Task: "first task must not repeat",
@@ -104,28 +105,54 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 	})
 	t.Run("Success: an agent that can be woken runs below a host, fresh and resumed", func(t *testing.T) {
 		for _, resume := range []bool{false, true} {
-			additions, err := NewAgentProgramProxy().Prepare(context.Background(), orchestrator.ProgramLaunchDto{
-				CajexProgram: "/opt/cajex", WorkingDirectory: link, AgentFilesFolder: "/home/.cajex/agents/a1", PermissionLevel: agentprogram.PermissionLevelAuto,
+			folder := filepath.Join(shortFolder(t), "agents", "a1")
+			additions, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
+				CajexProgram: "/opt/cajex", WorkingDirectory: link, AgentFilesFolder: folder, PermissionLevel: agentprogram.PermissionLevelAuto,
 				ProgramSessionID: "s1", Resume: resume, Wake: true, Options: []string{"--no-daemon"},
 			})
 
 			require.NoError(t, err)
-			assert.Equal(t, []string{"/opt/cajex", "codex-host", "--socket", "/home/.cajex/agents/a1/codex.sock"}, additions.Host)
+			assert.Equal(t, []string{"/opt/cajex", "codex-host", "--socket", filepath.Join(folder, "codex.sock")}, additions.Host)
 			assert.NotContains(t, additions.Arguments, "--no-daemon", "it cannot stand beside the agent's own server")
+			made, err := os.Stat(folder)
+			require.NoError(t, err, "the host finds the folder for its socket and log")
+			assert.Equal(t, os.FileMode(0o700), made.Mode().Perm())
 		}
 	})
-	t.Run("Fail: a socket no system can listen on is refused by its place; an agent that is not woken needs none", func(t *testing.T) {
-		launch := orchestrator.ProgramLaunchDto{AgentFilesFolder: "/" + strings.Repeat("a", 92), PermissionLevel: agentprogram.PermissionLevelAuto, Wake: true}
+	t.Run("Fail: a socket no system can listen on is refused by its place; an agent that is not woken needs neither it nor a folder", func(t *testing.T) {
+		root := shortFolder(t)
+		longest := filepath.Join(root, strings.Repeat("a", 103-len(root)-len("//codex.sock")))
+		launch := orchestrator.ProgramLaunchDto{AgentFilesFolder: longest + "a", PermissionLevel: agentprogram.PermissionLevelAuto, Wake: true}
 
-		_, err := NewAgentProgramProxy().Prepare(context.Background(), launch)
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), launch)
 		launch.Wake = false
-		additions, unwokenErr := NewAgentProgramProxy().Prepare(context.Background(), launch)
-		launch.Wake, launch.AgentFilesFolder = true, "/"+strings.Repeat("a", 91)
-		_, fittingErr := NewAgentProgramProxy().Prepare(context.Background(), launch)
+		additions, unwokenErr := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), launch)
+		launch.Wake, launch.AgentFilesFolder = true, longest
+		_, fittingErr := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), launch)
 
-		assert.ErrorContains(t, err, "/"+strings.Repeat("a", 92)+"/codex.sock")
+		assert.ErrorContains(t, err, longest+"a/codex.sock")
 		require.NoError(t, unwokenErr)
 		assert.Empty(t, additions.Host)
+		assert.NoDirExists(t, longest+"a")
 		assert.NoError(t, fittingErr)
 	})
+	t.Run("Fail: a files folder that cannot be made fails the launch", func(t *testing.T) {
+		blocker := filepath.Join(shortFolder(t), "file")
+		require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
+			AgentFilesFolder: filepath.Join(blocker, "a1"), PermissionLevel: agentprogram.PermissionLevelAuto, Wake: true,
+		})
+
+		assert.ErrorContains(t, err, blocker)
+	})
+}
+
+// shortFolder is a temporary folder whose place leaves room for a socket's.
+func shortFolder(t *testing.T) string {
+	t.Helper()
+	folder, err := os.MkdirTemp("/tmp", "cajex")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(folder) })
+	return folder
 }

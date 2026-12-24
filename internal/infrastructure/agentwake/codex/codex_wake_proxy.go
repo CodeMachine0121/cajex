@@ -3,6 +3,7 @@ package codex
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/codex"
@@ -22,14 +23,19 @@ func NewCodexWakeProxy(command reportcommand.ReportCommand, agentFilesDirectory 
 	return &CodexWakeProxy{command: command, agentFilesDirectory: agentFilesDirectory}
 }
 
-// Wake queues the text in the agent's conversation, at the agent's own server and no other.
+// Wake queues the text in the agent's conversation, at the agent's own server and no other. A failure names the log that
+// tells what became of the server.
 func (p *CodexWakeProxy) Wake(ctx context.Context, dto orchestrator.WakeAgentDto) error {
 	conversation, err := dto.Conversation()
 	if err != nil {
 		return err
 	}
+	folder := filepath.Join(p.agentFilesDirectory, dto.AgentID)
 	_, err = p.command.WithEnvironment(dto.Program.Environment).Output(ctx, dto.Program.Executable, "queue",
 		"--thread", conversation, "--message", dto.Text,
-		"--remote", codex.ServerAddress(filepath.Join(p.agentFilesDirectory, dto.AgentID)))
-	return err
+		"--remote", codex.ServerAddress(folder))
+	if err != nil {
+		return fmt.Errorf("%w (see %s)", err, filepath.Join(folder, codex.ServerLogFileName))
+	}
+	return nil
 }

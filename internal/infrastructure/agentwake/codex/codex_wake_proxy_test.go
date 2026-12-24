@@ -29,7 +29,7 @@ func TestCodexWakeProxy_Wake(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "/own|queue|--thread|s1|--message|nudge|--remote|unix:///home/.cajex/agents/a1/codex.sock|", string(recorded))
 
-	assert.ErrorContains(t, wake("s1", "broken"), "no such thread")
+	assert.ErrorContains(t, wake("s1", "broken"), "no such thread (see /home/.cajex/agents/a1/codex-server.log)")
 	assert.ErrorIs(t, wake("", ""), orchestrator.ErrNoConversation)
 	assert.ErrorIs(t, wake("--last", ""), orchestrator.ErrNoConversation, "never read as an option")
 }

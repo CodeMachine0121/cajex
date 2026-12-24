@@ -28,6 +28,8 @@ const (
 	newConversation = "startup|resume|clear"
 	// HostCommand is the sub-command of cajex that runs a Codex agent with a server of its own.
 	HostCommand = "codex-host"
+	// ServerLogFileName is the file in the agent's files folder where its server's output goes, and why there is none.
+	ServerLogFileName = "codex-server.log"
 	// longestSocketPath is the longest place of a socket every supported system takes.
 	longestSocketPath = 103
 )
@@ -44,7 +46,9 @@ var permissionOptions = map[agentprogram.PermissionLevel][]string{
 // AgentProgramProxy implements orchestrator.IAgentProgramProxy for Codex. Everything reaches Codex as configuration
 // overrides for this run only ("-c key=value", the value read as TOML), so no file of the Developer's is touched; any
 // such override also makes Codex run a private server instead of a shared one, so the overrides always apply.
-type AgentProgramProxy struct{}
+type AgentProgramProxy struct {
+	files orchestrator.IPrivateFileProxy
+}
 
 // bridgeToolTimeoutSeconds is how long Codex waits for an agent tool (60 s unless told): longer than the 5 minutes a
 // worktree removal waits for the Developer.
@@ -60,9 +64,9 @@ func ServerAddress(agentFilesFolder string) string {
 	return "unix://" + SocketPath(agentFilesFolder)
 }
 
-// NewAgentProgramProxy creates the proxy.
-func NewAgentProgramProxy() *AgentProgramProxy {
-	return &AgentProgramProxy{}
+// NewAgentProgramProxy creates the proxy; files writes the owner-only files of an agent.
+func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramProxy {
+	return &AgentProgramProxy{files: files}
 }
 
 // Prepare frames the agent's options: the bridge (run "<cajex> mcp", passing the agent's token and the Cajex Home
@@ -132,6 +136,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if dto.Wake {
 		if socketPath := SocketPath(dto.AgentFilesFolder); len(socketPath) > longestSocketPath {
 			return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("the place of Codex's socket is too long for this system (at most %d characters): %s", longestSocketPath, socketPath)
+		}
+		// The host needs the agent's files folder for the socket and the log, and nothing else of Codex's makes it.
+		if err := p.files.WriteFile(filepath.Join(dto.AgentFilesFolder, ServerLogFileName), nil); err != nil {
+			return orchestrator.ProgramLaunchAdditionsDto{}, err
 		}
 		host = []string{dto.CajexProgram, HostCommand, "--socket", SocketPath(dto.AgentFilesFolder)}
 	}

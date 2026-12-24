@@ -168,6 +168,20 @@ func TestRunCodexHost(t *testing.T) {
 			assert.Equal(t, "--no-daemon --search", calls[len(calls)-1].arguments, "never on the server all sessions share")
 		}
 	})
+	t.Run("a resumed conversation goes on with a server and without one; why there is none stays in the log", func(t *testing.T) {
+		for server, expected := range map[string]string{"listen": "resume --remote unix://%s --search s1", "refuse": "resume --no-daemon --search s1"} {
+			program, folder, socket := standInCodex(t, server, "exit 7")
+			var stderr lockedBuffer
+
+			code := runCodexHost([]string{"--socket", socket, program, "resume", "--search", "s1"}, &stderr)
+
+			assert.Equal(t, 7, code)
+			assert.Equal(t, strings.ReplaceAll(expected, "%s", socket), codexCalls(t, folder)[1].arguments)
+			log, err := os.ReadFile(filepath.Join(folder, "codex-server.log")) // #nosec G304 -- the test's own file
+			require.NoError(t, err)
+			assert.Equal(t, server == "refuse", strings.Contains(string(log), "this agent cannot be woken: the server of Codex ended at once"))
+		}
+	})
 	t.Run("a Codex that cannot stay off the shared server does not run at all", func(t *testing.T) {
 		program, folder, socket := standInCodex(t, "refuse", "only shared")
 		var stderr lockedBuffer

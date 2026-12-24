@@ -179,7 +179,9 @@ Every Codex agent therefore gets a private server.
 - The server gets the `-c` settings and the hook trust of the UI as well, since it runs the hooks and the agent tools. When
   it does not start, Codex runs with `--no-daemon` instead of `--remote`: the agent works and cannot be woken, and never uses
   the shared background server. A Codex too old for that option refuses to start, and so does the agent, visibly. A
-  `--remote` in the Developer's extra options is dropped.
+  `--remote` in the Developer's extra options is dropped. Either option stands behind `resume`.
+- The launch proxy makes the agent's files folder with an empty `codex-server.log` before the host starts. The server's
+  output goes there, and so does the reason when there is no server; a failed wake in `daemon.log` names that file.
 - `VerifyHookOrigin`: below a host, the hook must come from a Codex process that is the host's **direct child** (or what a
   `node` launcher in that place started directly), with no other Codex process nearer to the caller. A program whose
   capability row says that it runs hooks in a server of its own (OpenCode) may also call from a **direct child** of the
@@ -369,7 +371,9 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
   - Two agents sending each other new Requests are not stopped (accepted in the PRD).
   - **Freezing OpenCode** stops the process Cajex started, as before this feature; its second process is not looked after.
     Nothing is handed out or woken while a Project is frozen.
-  - A text OpenCode refuses to take into the conversation is lost: it was marked read when it was handed out.
+  - **A text OpenCode refuses** to take into the conversation was already marked read when it was handed out. The plugin
+    holds it and gives it again, in order and once: every second, and before anything newer. It is held in memory only: when
+    OpenCode ends before it takes the text, the agent does not see it; the Messages View still shows it.
 - **Decided by trials (2026-12-24):**
   1. OpenCode 2.3.2 still applies the `permission` form Cajex writes; nothing to fix.
   2. OpenCode: text from `synthetic` just after `execution.started` joins the same run.
