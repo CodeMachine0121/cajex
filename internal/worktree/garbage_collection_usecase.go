@@ -38,15 +38,15 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 	result := GarbageCollectionDto{}
 	var failures error
 	for _, repositoryPath := range repositoryOrder {
-		unlock := u.repositoryLocks.Lock(repositoryPath)
+		repository := u.lockRepository(repositoryPath)
 		if !u.proxy.PathExists(ctx, repositoryPath) {
-			unlock()
+			repository.Unlock()
 			continue
 		}
 		current, err := u.repository.ListByRepository(ctx, repositoryPath)
 		if err != nil {
 			failures = errors.Join(failures, err)
-			unlock()
+			repository.Unlock()
 			continue
 		}
 
@@ -54,9 +54,9 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 		forget := func(domain WorktreeDomain) (bool, error) {
 			if !domain.OwnsBranch() {
 				// The branch is kept whatever it holds, so forgetting the worktree loses nothing.
-				return true, u.removeLocked(ctx, domain)
+				return true, repository.Remove(ctx, domain)
 			}
-			domain, err := u.liveBaseLocked(ctx, domain)
+			domain, err := repository.LiveBase(ctx, domain)
 			if err != nil {
 				return false, err
 			}
@@ -65,11 +65,11 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 				return false, err
 			}
 			if branchExists {
-				if merged, err := u.isMergedLocked(ctx, domain); err != nil || !merged {
+				if merged, err := repository.isMerged(ctx, domain); err != nil || !merged {
 					return false, err
 				}
 			}
-			return true, u.removeLocked(ctx, domain)
+			return true, repository.Remove(ctx, domain)
 		}
 		for _, record := range current {
 			if u.proxy.PathExists(ctx, record.CheckoutPath) {
@@ -81,7 +81,7 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 				result.ForgottenCount++
 			}
 		}
-		unlock()
+		repository.Unlock()
 	}
 	return result, failures
 }

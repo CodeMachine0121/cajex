@@ -43,6 +43,13 @@ func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, ag
 	}
 }
 
+// lockRepository waits until nothing else works on the repository, and holds it until it is unlocked.
+func (u *WorktreeUseCase) lockRepository(root string) *lockedRepository {
+	return &lockedRepository{
+		unlock: u.repositoryLocks.Lock(root), records: u.repository, proxy: u.proxy, home: u.home, listeners: &u.listeners,
+	}
+}
+
 // CreateAtPlace cuts a worktree, for the Developer, of the Project Repository holding the folder: the folder must lie
 // inside a Project (ErrNotInProject) and in a repository of it. See Create for the branch and the folder.
 func (u *WorktreeUseCase) CreateAtPlace(ctx context.Context, dto CreateAtPlaceDto) (WorktreeDto, error) {
@@ -134,7 +141,8 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	if err != nil {
 		return WorktreeDto{}, err
 	}
-	defer u.repositoryLocks.Lock(root)()
+	repository := u.lockRepository(root)
+	defer repository.Unlock()
 
 	baseBranch := dto.BaseBranch
 	if baseBranch == "" {
@@ -305,14 +313,15 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 		return err
 	}
 	domain := record.ToDomain()
-	defer u.repositoryLocks.Lock(domain.RepositoryPath())()
+	repository := u.lockRepository(domain.RepositoryPath())
+	defer repository.Unlock()
 
 	if err := u.refuseInUse(ctx, domain); err != nil {
 		return err
 	}
 
 	if dto.ApprovedLoss != nil {
-		loss, err := u.removalLossLocked(ctx, domain)
+		loss, err := repository.RemovalLoss(ctx, domain)
 		if err != nil {
 			return err
 		}
@@ -329,39 +338,7 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 			return err
 		}
 	}
-	return u.removeLocked(ctx, domain)
-}
-
-// removeLocked removes the folder, the branch when Cajex started it, and the record; the caller holds the repository
-// lock. A branch that was taken over is never deleted.
-func (u *WorktreeUseCase) removeLocked(ctx context.Context, domain WorktreeDomain) error {
-	if err := u.proxy.RemoveWorktree(ctx, domain.RepositoryPath(), domain.CheckoutPath()); err != nil {
-		return err
-	}
-	u.proxy.RemoveEmptyFolders(ctx, u.home.FoldersAbove(domain.CheckoutPath()))
-	if domain.OwnsBranch() {
-		if err := u.proxy.DeleteBranch(ctx, domain.RepositoryPath(), domain.Branch()); err != nil {
-			return err
-		}
-	}
-	// Worktrees cut from this branch are re-pointed while this record still exists, so a failure here leaves the
-	// lineage intact for the next base lookup to walk.
-	records, err := u.repository.ListByRepository(ctx, domain.RepositoryPath())
-	if err != nil {
-		return err
-	}
-	for _, record := range records {
-		if repointed, moved := record.ToDomain().RepointedPast(domain); moved {
-			if err := u.repository.UpdateBaseBranch(ctx, repointed.WorktreeID(), repointed.BaseBranch()); err != nil {
-				return err
-			}
-		}
-	}
-	if err := u.repository.Delete(ctx, domain.WorktreeID()); err != nil {
-		return err
-	}
-	u.listeners.TellRemoved(ctx, domain.WorktreeID())
-	return nil
+	return repository.Remove(ctx, domain)
 }
 
 // withLiveBase finds the worktree, counted from a base branch that exists. The recorded base is kept while it exists;
@@ -376,53 +353,12 @@ func (u *WorktreeUseCase) withLiveBase(ctx context.Context, worktreeID string) (
 	if err != nil || baseExists {
 		return domain, err
 	}
-	defer u.repositoryLocks.Lock(domain.RepositoryPath())()
+	repository := u.lockRepository(domain.RepositoryPath())
+	defer repository.Unlock()
 	// Another request may have corrected the base, or a removal re-pointed it, while this one waited for the lock.
 	current, err := u.repository.FindByID(ctx, domain.WorktreeID())
 	if err != nil {
 		return WorktreeDomain{}, err
 	}
-	return u.liveBaseLocked(ctx, current.ToDomain())
-}
-
-// liveBaseLocked keeps the recorded base branch while it exists. Once it is gone the worktree falls back to the branch
-// that one was cut from, up the recorded chain, and finally to the repository's default branch; the new base is
-// stored. The caller holds the repository lock.
-func (u *WorktreeUseCase) liveBaseLocked(ctx context.Context, domain WorktreeDomain) (WorktreeDomain, error) {
-	baseExists, err := u.proxy.BranchExists(ctx, domain.RepositoryPath(), domain.BaseBranch())
-	if err != nil || baseExists {
-		return domain, err
-	}
-	records, err := u.repository.ListByRepository(ctx, domain.RepositoryPath())
-	if err != nil {
-		return WorktreeDomain{}, err
-	}
-	recorded := make([]WorktreeDomain, 0, len(records))
-	for _, record := range records {
-		recorded = append(recorded, record.ToDomain())
-	}
-	base := ""
-	for _, candidate := range NewBaseLineageDomain(recorded).Candidates(domain.BaseBranch()) {
-		// The recorded base itself is known to be gone.
-		if candidate == domain.BaseBranch() {
-			continue
-		}
-		exists, err := u.proxy.BranchExists(ctx, domain.RepositoryPath(), candidate)
-		if err != nil {
-			return WorktreeDomain{}, err
-		}
-		if exists {
-			base = candidate
-			break
-		}
-	}
-	if base == "" {
-		if base, err = u.proxy.DefaultBranch(ctx, domain.RepositoryPath()); err != nil {
-			return WorktreeDomain{}, err
-		}
-	}
-	if err := u.repository.UpdateBaseBranch(ctx, domain.WorktreeID(), base); err != nil {
-		return WorktreeDomain{}, err
-	}
-	return domain.WithBaseBranch(base), nil
+	return repository.LiveBase(ctx, current.ToDomain())
 }

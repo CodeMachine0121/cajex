@@ -37,7 +37,8 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 	if err != nil {
 		return MergeResultDto{}, err
 	}
-	defer u.repositoryLocks.Lock(record.RepositoryPath)()
+	repository := u.lockRepository(record.RepositoryPath)
+	defer repository.Unlock()
 	// A removal that held the lock meanwhile may have re-pointed the base: read the record again under the lock.
 	if record, err = u.repository.FindByID(ctx, dto.WorktreeID); err != nil {
 		return MergeResultDto{}, err
@@ -59,7 +60,7 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 			return MergeResultDto{}, ErrWorktreeHasUncommittedChanges
 		}
 	}
-	if domain, err = u.liveBaseLocked(ctx, domain); err != nil {
+	if domain, err = repository.LiveBase(ctx, domain); err != nil {
 		return MergeResultDto{}, err
 	}
 	if dto.ApprovedBaseBranch != "" && domain.BaseBranch() != dto.ApprovedBaseBranch {
@@ -116,7 +117,7 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 
 	result := MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: domain.BaseBranch(), MergedCommitID: commitID}
 	if dto.Remove {
-		if err := u.removeLocked(ctx, domain); err != nil {
+		if err := repository.Remove(ctx, domain); err != nil {
 			return result, result.NotRemoved(err)
 		}
 		result.Removed = true
