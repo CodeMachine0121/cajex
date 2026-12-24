@@ -1136,7 +1136,7 @@ func TestAgentsPage_Streams(t *testing.T) {
 		h.press("z")
 		other := liveAgent("b1", "", 2)
 		other.ProjectID, other.WorkingDirectory = "p2", "/beta"
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: two().Projects, Agents: []window.AgentDto{liveAgent("a1", "", 1), other}}, nil)
+		h.answerRefresh("p2", window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: two().Projects, Agents: []window.AgentDto{liveAgent("a1", "", 1), other}}, nil)
 		h.expectStream("b1", "beta screen")
 
 		h.press("ctrl+p", "down", "enter")
@@ -1154,7 +1154,7 @@ func TestAgentsPage_Streams(t *testing.T) {
 		h.show(snapshot)
 		h.press("right", "x")
 		require.NotContains(t, h.screen(), "EXIT 0")
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: snapshot.Projects, Agents: snapshot.Agents}, nil)
+		h.answerRefresh("p2", window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: snapshot.Projects, Agents: snapshot.Agents}, nil)
 
 		h.press("ctrl+p", "down", "enter")
 		h.press("ctrl+p", "up", "enter")

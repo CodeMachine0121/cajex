@@ -134,7 +134,6 @@ func (h harness) expectStream(agentID, output string) {
 	}).Return(nil).Maybe()
 }
 
-// show applies a snapshot; agents nobody set a stream expectation for get a silent one.
 // unsetCalls drops the expected calls the test no longer wants, one at a time through Call.Unset, which holds the mock's
 // own lock: the window's goroutines (streams, refreshes) may be calling the mock meanwhile, and writing ExpectedCalls
 // directly would race with them.
@@ -156,15 +155,22 @@ func ofMethod(method string) func(call *mock.Call) bool {
 // anyCall matches every expected call.
 func anyCall(*mock.Call) bool { return true }
 
+// answerRefresh makes the Daemon answer every refresh of the project ("" for none) with the snapshot or the error from
+// now on.
+func (h harness) answerRefresh(projectID string, snapshot window.WindowSnapshotDto, err error) {
+	unsetCalls(&h.daemon.Mock, func(call *mock.Call) bool {
+		return call.Method == "Snapshot" && call.Arguments[1] == projectID
+	})
+	h.daemon.On("Snapshot", mock.Anything, projectID).Return(snapshot, err).Maybe()
+}
+
+// show applies a snapshot and keeps answering refreshes with it; agents nobody set a stream expectation for get a
+// silent one.
 func (h harness) show(snapshot window.WindowSnapshotDto) {
 	for _, agent := range snapshot.Agents {
 		h.expectStream(agent.AgentID, "")
 	}
-	// The Daemon from now on answers refreshes of this repository with this snapshot.
-	unsetCalls(&h.daemon.Mock, func(call *mock.Call) bool {
-		return call.Method == "Snapshot" && len(call.Arguments) == 2 && call.Arguments[1] == snapshot.ProjectID
-	})
-	h.daemon.On("Snapshot", mock.Anything, snapshot.ProjectID).Return(snapshot, nil).Maybe()
+	h.answerRefresh(snapshot.ProjectID, snapshot, nil)
 	_, cmd := h.model.Update(snapshotMsg{snapshot: snapshot})
 	settle(h.model, cmd)
 }

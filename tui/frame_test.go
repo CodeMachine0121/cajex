@@ -272,7 +272,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("Choosing a project in the switcher makes it current", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1), other("b1", "p2", 4)))
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: two().Projects, Agents: two(liveAgent("a1", "", 1), other("b1", "p2", 4)).Agents}, nil)
+		h.answerRefresh("p2", window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p2", Projects: two().Projects, Agents: two(liveAgent("a1", "", 1), other("b1", "p2", 4)).Agents}, nil)
 		h.expectStream("b1", "")
 
 		h.press("ctrl+p")
@@ -288,7 +288,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil)
-		h.daemon.On("Snapshot", mock.Anything, "p3").Return(window.WindowSnapshotDto{ProjectID: "p3", Projects: two().Projects}, nil)
+		h.answerRefresh("p3", window.WindowSnapshotDto{ProjectID: "p3", Projects: two().Projects}, nil)
 
 		h.press("ctrl+p")
 		h.typeText("gam")
@@ -311,7 +311,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("A project whose Board has no agents says so", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects, Boards: []window.BoardDto{{ID: "brd-beta", Name: "beta"}}}, nil)
+		h.answerRefresh("p2", window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects, Boards: []window.BoardDto{{ID: "brd-beta", Name: "beta"}}}, nil)
 
 		h.press("ctrl+p")
 		h.typeText("be")
@@ -324,7 +324,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(errors.New("repository is missing"))
-		h.daemon.On("Snapshot", mock.Anything, "p3").Return(window.WindowSnapshotDto{ProjectID: "p3", Projects: two().Projects}, nil)
+		h.answerRefresh("p3", window.WindowSnapshotDto{ProjectID: "p3", Projects: two().Projects}, nil)
 
 		h.press("ctrl+p")
 		h.typeText("gam")
@@ -345,7 +345,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("A project that disappears hands the window to the first project", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two(liveAgent("a1", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p2").Return(window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects}, nil)
+		h.answerRefresh("p2", window.WindowSnapshotDto{ProjectID: "p2", Projects: two().Projects}, nil)
 		h.press("ctrl+p", "down", "enter")
 		h.show(window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject}, Agents: []window.AgentDto{liveAgent("a1", "", 1)}})
 
@@ -354,9 +354,8 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("ctrl+d opens delete confirmation: wrong name keeps the form, exact name unregisters and switches project", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two())
-		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("UnregisterProject", mock.Anything, "p1").Return(nil).Once()
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{beta, gamma}}, nil)
+		h.answerRefresh("p1", window.WindowSnapshotDto{ProjectID: "p1", Projects: []window.ProjectDto{beta, gamma}}, nil)
 
 		h.press("ctrl+p", "ctrl+d")
 		assert.Contains(t, h.screen(), "Delete project alpha")
@@ -379,7 +378,7 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		h := newHarness(t)
 		h.show(two())
 		h.daemon.On("UnregisterProject", mock.Anything, "p1").Return(errors.New("project alpha still has active agents; stop them first")).Once()
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(two(), nil)
+		h.answerRefresh("p1", two(), nil)
 
 		h.press("ctrl+p", "ctrl+d")
 		h.typeText("alpha")
@@ -404,9 +403,8 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 		resumableB := window.AgentDto{AgentID: "a2", ProjectID: "p3", Name: "coder", Status: window.AgentStatusExited, ExitReason: window.ExitReasonDaemonStopped, Resumable: true}
 		snapshot := window.WindowSnapshotDto{Boards: []window.BoardDto{workBoard}, ProjectID: "p1", Projects: []window.ProjectDto{alphaProject, beta, gamma}, Agents: []window.AgentDto{resumableA, resumableB}}
 		h.show(snapshot)
-		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
-		h.daemon.On("Snapshot", mock.Anything, "p3").Return(window.WindowSnapshotDto{
+		h.answerRefresh("p3", window.WindowSnapshotDto{
 			ProjectID: "p3",
 			Projects:  []window.ProjectDto{alphaProject, beta, {ProjectID: "p3", Name: "gamma", RootPath: "/gamma", Open: true}},
 			Agents:    []window.AgentDto{resumableA, resumableB},
@@ -441,10 +439,9 @@ func TestModel_ProjectSwitcher(t *testing.T) {
 	t.Run("ctrl+r on a closed project with no resumable agents opens it and reports no agent to resume", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(two())
-		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
 		h.daemon.On("ResumeProject", mock.Anything, "p3").Return(window.ResumeProjectDto{}, nil).Once()
-		h.daemon.On("Snapshot", mock.Anything, "p3").Return(two(), nil)
+		h.answerRefresh("p3", two(), nil)
 
 		h.press("ctrl+p", "down", "down", "ctrl+r")
 
@@ -589,7 +586,7 @@ func TestModel_Messages(t *testing.T) {
 	t.Run("The project's messages show in a panel and esc closes it", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("a", "", 1), liveAgent("b", "a", 2)))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(liveAgent("a", "", 1), liveAgent("b", "a", 2)), nil)
+		h.answerRefresh("p1", alphaWith(liveAgent("a", "", 1), liveAgent("b", "a", 2)), nil)
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]window.MessageDto{
 			{SenderName: "a", RecipientName: "b", Body: "use JWT", SentAtUnixMilli: 1000},
 			{SenderName: "b", RecipientName: "a", Body: "done \x1b[2Jwith it", Kind: "report", SentAtUnixMilli: 2000},
@@ -612,7 +609,7 @@ func TestModel_Messages(t *testing.T) {
 	t.Run("v closes the panel too, and an empty project says so", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("a", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(liveAgent("a", "", 1)), nil)
+		h.answerRefresh("p1", alphaWith(liveAgent("a", "", 1)), nil)
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]window.MessageDto{}, nil)
 
 		h.press("v")
@@ -628,7 +625,7 @@ func TestModel_Messages(t *testing.T) {
 		for index := 0; index < 60; index++ {
 			messages = append(messages, window.MessageDto{SenderName: "a", RecipientName: "b", Body: "message-" + string(rune('A'+index%26)) + strings.Repeat("x", index), SentAtUnixMilli: int64(index)})
 		}
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(liveAgent("a", "", 1)), nil)
+		h.answerRefresh("p1", alphaWith(liveAgent("a", "", 1)), nil)
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return(messages, nil)
 
 		h.press("v")
@@ -639,7 +636,7 @@ func TestModel_Messages(t *testing.T) {
 	t.Run("A project that cannot list messages fails the refresh and the window says why", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("a", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(liveAgent("a", "", 1)), nil)
+		h.answerRefresh("p1", alphaWith(liveAgent("a", "", 1)), nil)
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return(nil, errors.New("project not found"))
 
 		h.press("v")
@@ -803,7 +800,7 @@ func TestStatusVo_Render(t *testing.T) {
 func TestModel_DaemonAway(t *testing.T) {
 	t.Run("Without a Daemon the window says where it looked and how to start it", func(t *testing.T) {
 		h := newHarness(t)
-		h.daemon.On("Snapshot", mock.Anything, "").Return(window.WindowSnapshotDto{}, ErrDaemonUnreachable)
+		h.answerRefresh("", window.WindowSnapshotDto{}, ErrDaemonUnreachable)
 
 		_, cmd := h.model.Update(refreshFailedMsg{err: ErrDaemonUnreachable})
 		settle(h.model, cmd)
@@ -825,7 +822,7 @@ func TestModel_DaemonAway(t *testing.T) {
 	t.Run("r retries at once and q quits", func(t *testing.T) {
 		h := newHarness(t)
 		h.model.Update(refreshFailedMsg{err: ErrDaemonUnreachable})
-		h.daemon.On("Snapshot", mock.Anything, "").Return(alphaWith(), nil).Once()
+		h.answerRefresh("", alphaWith(), nil)
 
 		_, retry := h.model.Update(tuitest.Key("r"))
 		_, quit := h.model.Update(tuitest.Key("q"))
@@ -867,7 +864,7 @@ func TestModel_DaemonAway(t *testing.T) {
 	t.Run("A failed action loses the Daemon: the reason is the unreachable error", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(), nil).Maybe()
+		h.answerRefresh("p1", alphaWith(), nil)
 
 		h.model.Update(page.ActionFailedMsg{Err: errors.Join(ErrDaemonUnreachable, errors.New("socket closed"))})
 
@@ -878,7 +875,7 @@ func TestModel_DaemonAway(t *testing.T) {
 func TestModel_RefreshLoop(t *testing.T) {
 	t.Run("Init asks for a snapshot, the window size and starts the page", func(t *testing.T) {
 		h := newHarness(t)
-		h.daemon.On("Snapshot", mock.Anything, "").Return(alphaWith(liveAgent("r", "", 1)), nil).Once()
+		h.answerRefresh("", alphaWith(liveAgent("r", "", 1)), nil)
 		h.expectStream("r", "")
 
 		settle(h.model, h.model.Init())
@@ -888,7 +885,7 @@ func TestModel_RefreshLoop(t *testing.T) {
 	t.Run("A tick refreshes the current project's repository and schedules the next tick", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(liveAgent("r", "", 1)), nil)
+		h.answerRefresh("p1", alphaWith(liveAgent("r", "", 1)), nil)
 
 		_, cmd := h.model.Update(tickMsg{})
 		settle(h.model, cmd)
@@ -897,8 +894,8 @@ func TestModel_RefreshLoop(t *testing.T) {
 	})
 	t.Run("A refresh asked for while one is in flight runs right after it", func(t *testing.T) {
 		h := newHarness(t)
-		h.daemon.On("Snapshot", mock.Anything, "").Return(alphaWith(), nil)
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(), nil)
+		h.answerRefresh("", alphaWith(), nil)
+		h.answerRefresh("p1", alphaWith(), nil)
 		_, first := h.model.Update(tickMsg{})
 		_, second := h.model.Update(tickMsg{})
 		assert.NotNil(t, first)
@@ -961,7 +958,7 @@ func TestModel_Quit(t *testing.T) {
 	t.Run("Refresh from the palette asks the Daemon again", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(liveAgent("r", "", 1)), nil)
+		h.answerRefresh("p1", alphaWith(liveAgent("r", "", 1)), nil)
 		h.press("ctrl+k")
 		h.typeText("refresh")
 

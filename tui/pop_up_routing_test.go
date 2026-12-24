@@ -466,7 +466,7 @@ func TestProjectSwitcher_Resume(t *testing.T) {
 		answered := make(chan time.Time)
 		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
 		h.daemon.On("ResumeProject", mock.Anything, "p3").Return(window.ResumeProjectDto{}, nil).WaitUntil(answered)
-		h.daemon.On("Snapshot", mock.Anything, "p3").Return(window.WindowSnapshotDto{ProjectID: "p3", Projects: snapshot.Projects}, nil)
+		h.answerRefresh("p3", window.WindowSnapshotDto{ProjectID: "p3", Projects: snapshot.Projects}, nil)
 
 		h.press("ctrl+p", "down", "ctrl+r")
 
@@ -519,8 +519,7 @@ func TestModel_ABoardOpenedFromAnotherPageIsShownOnTheAgentsPage(t *testing.T) {
 	h.show(alphaWith(liveAgent("r", "", 1)))
 	search := window.BoardDto{ID: "b-search", Name: "search"}
 	h.daemon.On("OpenBoard", mock.Anything, "p1", "search").Return(search, nil)
-	unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
-	h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{workBoard, search}, liveAgent("r", "", 1)), nil)
+	h.answerRefresh("p1", alphaWithBoards([]window.BoardDto{workBoard, search}, liveAgent("r", "", 1)), nil)
 
 	h.press("alt+3")
 	h.runFromPalette("open board")

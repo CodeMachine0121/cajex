@@ -81,8 +81,7 @@ func TestModel_Boards(t *testing.T) {
 
 		releaseBoard := window.BoardDto{ID: "b-release", Name: "release"}
 		h.daemon.On("OpenBoard", mock.Anything, "p1", "release").Return(releaseBoard, nil).Once()
-		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{leadBoard, searchBoard, releaseBoard}, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
+		h.answerRefresh("p1", alphaWithBoards([]window.BoardDto{leadBoard, searchBoard, releaseBoard}, boardAgent("m1", "", "b-lead", 1)), nil)
 
 		h.press("ctrl+k")
 		h.typeText("open board")
@@ -138,8 +137,7 @@ func TestModel_Boards(t *testing.T) {
 
 		// Confirming calls CloseBoard with the exact Board ID (not the name), even if another Board with the same name appears.
 		h.daemon.On("CloseBoard", mock.Anything, "p1", "b-search").Return(nil).Once()
-		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards([]window.BoardDto{leadBoard}, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
+		h.answerRefresh("p1", alphaWithBoards([]window.BoardDto{leadBoard}, boardAgent("m1", "", "b-lead", 1)), nil)
 		h.press("ctrl+k")
 		h.typeText("close board")
 		h.press("enter")
@@ -157,7 +155,7 @@ func TestModel_Boards(t *testing.T) {
 			boardAgent("billing-lead", "concierge", "b-billing", 2),
 		)
 		h.show(snap)
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(snap, nil).Maybe()
+		h.answerRefresh("p1", snap, nil)
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]window.MessageDto{
 			{SenderAgentID: "billing-lead", SenderName: "billing-lead", RecipientAgentID: "concierge", RecipientName: "concierge", Body: "invoice ready", SentAtUnixMilli: 1000},
 		}, nil)
@@ -206,8 +204,7 @@ func TestModel_Boards(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWithBoards([]window.BoardDto{leadBoard}, boardAgent("m1", "", "b-lead", 1)))
 		h.daemon.On("CloseBoard", mock.Anything, "p1", "b-lead").Return(nil).Once()
-		unsetCalls(&h.daemon.Mock, ofMethod("Snapshot"))
-		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWithBoards(nil, boardAgent("m1", "", "b-lead", 1)), nil).Maybe()
+		h.answerRefresh("p1", alphaWithBoards(nil, boardAgent("m1", "", "b-lead", 1)), nil)
 
 		h.press("ctrl+k")
 		h.typeText("close board")
