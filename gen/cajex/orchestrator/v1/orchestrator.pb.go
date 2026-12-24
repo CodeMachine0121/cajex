@@ -699,8 +699,8 @@ type ReadInboxRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Optional hook protocol (claude-code, codex, antigravity, opencode) when called by a Turn Reminder hook.
 	HookProtocol string `protobuf:"bytes,1,opt,name=hook_protocol,json=hookProtocol,proto3" json:"hook_protocol,omitempty"`
-	// What the hook saw: "session_started" | "turn_began" | "turn_ended" | "interrupted"; empty outside a hook. It
-	// decides what is handed out.
+	// What the hook saw: "session_started" | "turn_began" | "turn_ended" | "interrupted" | "hand_out_refused"; empty
+	// outside a hook. It decides what is handed out; after "hand_out_refused" what was handed out last is unread again.
 	TurnMoment    string `protobuf:"bytes,2,opt,name=turn_moment,json=turnMoment,proto3" json:"turn_moment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

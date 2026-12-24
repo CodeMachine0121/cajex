@@ -76,6 +76,7 @@ func TestRunInbox_TellsTheTurnMoment(t *testing.T) {
 		{name: "OpenCode ends", protocol: "opencode", input: `{"type":"session.execution.succeeded"}`, expectedMoment: "turn_ended", expected: text},
 		{name: "OpenCode ends in a failure", protocol: "opencode", input: `{"type":"session.execution.failed"}`, expectedMoment: "turn_ended", expected: text},
 		{name: "OpenCode is interrupted", protocol: "opencode", input: `{"type":"session.execution.interrupted"}`, expectedMoment: "interrupted", expected: text},
+		{name: "OpenCode's conversation refused the last text", protocol: "opencode", input: `{"type":"cajex.handout.refused","sessionID":"ses_1"}`, expectedMoment: "hand_out_refused", nothing: true},
 		{name: "any other event of OpenCode says nothing", protocol: "opencode", input: `{"type":"session.renamed"}`, untold: true},
 	}
 	for _, tt := range tests {

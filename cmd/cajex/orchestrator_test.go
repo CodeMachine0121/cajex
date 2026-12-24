@@ -406,6 +406,15 @@ func TestRunInbox(t *testing.T) {
 		assert.Equal(t, 0, refused.code)
 		assert.Equal(t, "{}\n", refused.stdout)
 	})
+	t.Run("hook: a call from outside the agent's work still shows the messages, but cannot wait in the agent's place", func(t *testing.T) {
+		deliver("for the agent")
+
+		waited := rig.inbox(t, worker, "", "--wait", "--hook", "claude-code")
+		shown := rig.inbox(t, worker, `{"hook_event_name":"UserPromptSubmit"}`, "--hook")
+
+		assert.Equal(t, commandResult{}, waited)
+		assert.Contains(t, shown.stdout, "for the agent")
+	})
 	t.Run("hook: an unknown protocol is a usage error", func(t *testing.T) {
 		assert.Equal(t, 2, rig.inbox(t, worker, "", "--hook", "aider").code)
 		assert.Equal(t, 2, rig.inbox(t, worker, "", "--hook=aider").code)

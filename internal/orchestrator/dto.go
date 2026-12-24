@@ -163,11 +163,13 @@ const (
 	TurnMomentTurnEnded      TurnMoment = "turn_ended"
 	// TurnMomentInterrupted: the Developer ended the turn.
 	TurnMomentInterrupted TurnMoment = "interrupted"
+	// TurnMomentHandOutRefused: the agent's conversation did not take what was just handed out.
+	TurnMomentHandOutRefused TurnMoment = "hand_out_refused"
 )
 
 // IsKnown reports whether the moment is one of those above.
 func (m TurnMoment) IsKnown() bool {
-	return slices.Contains([]TurnMoment{TurnMomentNone, TurnMomentSessionStarted, TurnMomentTurnBegan, TurnMomentTurnEnded, TurnMomentInterrupted}, m)
+	return slices.Contains([]TurnMoment{TurnMomentNone, TurnMomentSessionStarted, TurnMomentTurnBegan, TurnMomentTurnEnded, TurnMomentInterrupted, TurnMomentHandOutRefused}, m)
 }
 
 // HandOutDto asks for what an agent is to see now; Origin tells where the call comes from.

@@ -27,6 +27,10 @@ func (m *MockMessageRepository) TakeUnread(ctx context.Context, projectID, recip
 	return records, args.Error(1)
 }
 
+func (m *MockMessageRepository) MarkUnread(ctx context.Context, projectID, recipientAgentID string, ids []string) error {
+	return m.Called(ctx, projectID, recipientAgentID, ids).Error(0)
+}
+
 func (m *MockMessageRepository) ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error) {
 	args := m.Called(ctx, projectID, limit)
 	records, _ := args.Get(0).([]Message)

@@ -121,8 +121,8 @@ message SendMessageResponse {
 message ReadInboxRequest {
   // Optional hook protocol (claude-code, codex, antigravity, opencode) when called by a Turn Reminder hook.
   string hook_protocol = 1;
-  // What the hook saw: "session_started" | "turn_began" | "turn_ended" | "interrupted"; empty outside a hook. It
-  // decides what is handed out.
+  // What the hook saw: "session_started" | "turn_began" | "turn_ended" | "interrupted" | "hand_out_refused"; empty
+  // outside a hook. It decides what is handed out; after "hand_out_refused" what was handed out last is unread again.
   string turn_moment = 2;
 }
 

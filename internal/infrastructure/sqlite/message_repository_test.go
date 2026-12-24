@@ -195,6 +195,8 @@ func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		{"finding no message", func() error { _, err := repository.FindByID(ctx, ""); return err }},
 		{"asking in no project", func() error { _, err := repository.HasUnreadWaking(ctx, "", "c1"); return err }},
 		{"asking for no recipient", func() error { _, err := repository.HasUnreadWaking(ctx, "p1", ""); return err }},
+		{"making unread in no project", func() error { return repository.MarkUnread(ctx, "", "c1", []string{"m1"}) }},
+		{"making unread for no recipient", func() error { return repository.MarkUnread(ctx, "p1", "", []string{"m1"}) }},
 		{"deleting no project", func() error { return repository.DeleteByProject(ctx, "") }},
 	}
 	for _, tt := range tests {
@@ -243,6 +245,38 @@ func TestMessageRepository_FindByID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"8080", "m1"}, []string{found.Body, found.ReplyToMessageID})
 	assert.ErrorIs(t, missing, orchestrator.ErrMessageNotFound)
+}
+
+func TestMessageRepository_MarkUnread(t *testing.T) {
+	ctx := context.Background()
+	repository := newMessageRepository(t)
+	sent := time.Now()
+	for index, record := range []*orchestrator.Message{
+		message("m1", "p1", "h1", "first", sent), message("m2", "p1", "h1", "second", sent), message("m3", "p1", "h1", "third", sent),
+		message("m4", "p1", "h2", "another agent's", sent), message("m5", "p2", "h1", "another project's", sent),
+	} {
+		record.CreatedAt = sent.Add(time.Duration(index) * time.Second)
+		require.NoError(t, repository.Create(ctx, record))
+	}
+	take := func(projectID, agentID string) []string {
+		t.Helper()
+		records, err := repository.TakeUnread(ctx, projectID, agentID, time.Now())
+		require.NoError(t, err)
+		ids := []string{}
+		for _, record := range records {
+			ids = append(ids, record.ID)
+		}
+		return ids
+	}
+	take("p1", "h1")
+	take("p1", "h2")
+	take("p2", "h1")
+
+	require.NoError(t, repository.MarkUnread(ctx, "p1", "h1", []string{"m3", "m1", "m4", "m5"}))
+
+	assert.Equal(t, []string{"m1", "m3"}, take("p1", "h1"), "exactly those, oldest first")
+	assert.Empty(t, take("p1", "h2"), "never another agent's")
+	assert.Empty(t, take("p2", "h1"), "never another project's")
 }
 
 func TestMessageRepository_HasUnreadWaking(t *testing.T) {

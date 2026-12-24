@@ -60,13 +60,15 @@ type hookInput struct {
 	OpenCodeEvent      string `json:"type"`
 }
 
-// openCodeMoments are the turn moments of the OpenCode events the plugin passes on.
+// openCodeMoments are the turn moments of the OpenCode events the plugin passes on, and of its own word that the
+// conversation did not take what this command printed last.
 var openCodeMoments = map[string]orchestrator.TurnMoment{
 	"session.created":               orchestrator.TurnMomentSessionStarted,
 	"session.execution.started":     orchestrator.TurnMomentTurnBegan,
 	"session.execution.interrupted": orchestrator.TurnMomentInterrupted,
 	"session.execution.succeeded":   orchestrator.TurnMomentTurnEnded,
 	"session.execution.failed":      orchestrator.TurnMomentTurnEnded,
+	"cajex.handout.refused":         orchestrator.TurnMomentHandOutRefused,
 }
 
 // moment is what the event says about the agent's turn; false when it says nothing. Input without an event is treated

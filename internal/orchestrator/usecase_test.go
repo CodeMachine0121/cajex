@@ -1151,6 +1151,7 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newUseCaseFixture(t)
 			tt.setup(fixture)
+			fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1"}, nil).Maybe()
 			var stored *Message
 			if tt.expectedError == nil {
 				fixture.messages.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { stored = args.Get(1).(*Message) }).Return(nil)

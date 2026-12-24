@@ -75,6 +75,24 @@ func (w AgentWakeDomain) WithTryRefused(serial int) AgentWakeDomain {
 	return w
 }
 
+// WithHandOutRefused is the agent after its conversation did not take what was handed out: that is a failed try. before is
+// the agent as it was when the messages were handed out, so that no turn begun in between starts the count anew: the try
+// that led to the turn is the one that failed. An agent already given up on is not tried again by itself.
+func (w AgentWakeDomain) WithHandOutRefused(before AgentWakeDomain, now time.Time) AgentWakeDomain {
+	refused := before
+	switch {
+	case before.IsWaking():
+	case before.marked:
+		refused = before.Marked()
+	default:
+		refused = before.WithTry(now)
+	}
+	refused.refused = refused.IsWaking()
+	refused.serial = w.serial + 1
+	refused.turnBegunAt = w.turnBegunAt
+	return refused
+}
+
 // WithTimePassed counts the time up to now for the running try, or leaves it out when the agent could not have begun.
 func (w AgentWakeDomain) WithTimePassed(now time.Time, counts bool) AgentWakeDomain {
 	if counts {

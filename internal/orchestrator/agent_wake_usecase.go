@@ -21,6 +21,22 @@ const WakeNudge = "[cajex] Something arrived in your inbox. If it is not shown h
 type agentWake struct {
 	mutex sync.Mutex
 	state AgentWakeDomain
+	// handOut is what the last call of a hook was given, until the next one: only that can still be refused.
+	handOut handOutVo
+}
+
+// handOutVo is one hand-out to a hook: the messages, and the agent as it was before.
+type handOutVo struct {
+	messageIDs []string
+	before     AgentWakeDomain
+}
+
+// with is the hand-out with the messages.
+func (h handOutVo) with(messages []InboxMessageDto) handOutVo {
+	for _, message := range messages {
+		h.messageIDs = append(h.messageIDs, message.MessageID)
+	}
+	return h
 }
 
 // AgentWakeUseCase owns every Inbox: it puts Messages in, hands them out, and wakes the recipient when it is idle. What
@@ -72,6 +88,15 @@ func (u *AgentWakeUseCase) wakeOf(agentID string) *agentWake {
 
 // Deliver puts a Message in its recipient's Inbox, and wakes the recipient when the Message wakes and it is idle.
 func (u *AgentWakeUseCase) Deliver(ctx context.Context, message MessageDomain) error {
+	u.mutex.Lock()
+	_, known := u.states[message.recipientID]
+	u.mutex.Unlock()
+	if !known {
+		// An agent that has ended keeps its messages, but there is nothing to remember about waking it.
+		if recipient, err := u.agents.Get(ctx, message.recipientID); err == nil && recipient.Status == agent.AgentStatusExited {
+			return u.messages.Create(ctx, message.ToEntity())
+		}
+	}
 	wake := u.wakeOf(message.recipientID)
 	wake.mutex.Lock()
 	defer wake.mutex.Unlock()
@@ -122,7 +147,13 @@ func (u *AgentWakeUseCase) tryLocked(recipient agent.AgentDto, wake *agentWake) 
 	go func() {
 		bounded, cancel := context.WithTimeout(u.waking, u.settings.WakeWait)
 		defer cancel()
-		err := u.handOver(bounded, recipient)
+		err := error(ErrNoWayToWake)
+		if proxy, found := u.proxies[recipient.Program]; found {
+			running, runningErr := u.agents.RunningProgram(recipient.ID)
+			if err = runningErr; err == nil {
+				err = proxy.Wake(bounded, WakeAgentDto{AgentID: recipient.ID, Program: running, Text: WakeNudge})
+			}
+		}
 		if err == nil || u.waking.Err() != nil {
 			return
 		}
@@ -133,21 +164,10 @@ func (u *AgentWakeUseCase) tryLocked(recipient agent.AgentDto, wake *agentWake) 
 	}()
 }
 
-// handOver gives the nudge to the agent the way its program takes it.
-func (u *AgentWakeUseCase) handOver(ctx context.Context, recipient agent.AgentDto) error {
-	proxy, found := u.proxies[recipient.Program]
-	if !found {
-		return ErrNoWayToWake
-	}
-	running, err := u.agents.RunningProgram(recipient.ID)
-	if err != nil {
-		return err
-	}
-	return proxy.Wake(ctx, WakeAgentDto{AgentID: recipient.ID, Program: running, Text: WakeNudge})
-}
-
 // HandOut returns what the agent is to see now, oldest first, and marks it read. A moment of a turn also tells whether
-// the agent works. A hook call must come from the agent's own program; a paused agent is handed nothing.
+// the agent works, when it comes from inside the agent's own work. A hook call must come from the agent's own program; a
+// paused agent is handed nothing.
+// When the conversation refused what the hook was given last, exactly that is unread again.
 func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsVo, dto HandOutDto) ([]InboxMessageDto, error) {
 	if !dto.Moment.IsKnown() {
 		return nil, ErrTurnMomentUnknown
@@ -157,15 +177,43 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 			return nil, err
 		}
 	}
+	if !dto.Origin.FromAgentWork {
+		// Whoever only holds the token may read the Inbox, but knows nothing about the agent's turns.
+		if dto.Moment == TurnMomentHandOutRefused {
+			return nil, nil
+		}
+		dto.Moment = TurnMomentNone
+	}
 	wake := u.wakeOf(claims.AgentID)
 	wake.mutex.Lock()
 	defer wake.mutex.Unlock()
-	switch dto.Moment {
-	case TurnMomentNone:
+	if dto.Moment == TurnMomentNone {
 		return u.takeLocked(ctx, claims)
+	}
+	last := wake.handOut
+	wake.handOut = handOutVo{before: wake.state}
+	switch dto.Moment {
+	case TurnMomentHandOutRefused:
+		if len(last.messageIDs) == 0 {
+			return nil, nil
+		}
+		if err := u.messages.MarkUnread(ctx, claims.ProjectID, claims.AgentID, last.messageIDs); err != nil {
+			wake.handOut = last
+			return nil, err
+		}
+		refusing, err := u.agents.Get(ctx, claims.AgentID)
+		if err != nil || !u.canBeWoken(refusing) {
+			// Nobody tries again; what is unread is handed out at the next moment.
+			wake.state = wake.state.AtRest()
+			return nil, err
+		}
+		wake.state = wake.state.WithHandOutRefused(last.before, u.clock())
+		return nil, nil
 	case TurnMomentTurnBegan:
 		wake.state = wake.state.WithTurnBegun(u.clock())
-		return u.takeLocked(ctx, claims)
+		messages, err := u.takeLocked(ctx, claims)
+		wake.handOut = wake.handOut.with(messages)
+		return messages, err
 	case TurnMomentTurnEnded:
 		wake.state = wake.state.WithTurnEnded()
 		wakes, err := u.messages.HasUnreadWaking(ctx, claims.ProjectID, claims.AgentID)
@@ -173,6 +221,7 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 			return nil, err
 		}
 		messages, err := u.takeLocked(ctx, claims)
+		wake.handOut = wake.handOut.with(messages)
 		if len(messages) > 0 {
 			wake.state = wake.state.WithTurnBegun(u.clock())
 		}
@@ -238,7 +287,7 @@ func (u *AgentWakeUseCase) restLocked(ctx context.Context, projectID, agentID st
 // Await holds the call of a waiting command of the caller's own program until the agent is to be woken. With Agent Wake
 // off nobody is ever woken, so it is let go at once.
 func (u *AgentWakeUseCase) Await(ctx context.Context, claims AgentTokenClaimsVo, origin agent.HookOriginVo) (WakeCallVo, error) {
-	if origin.Protocol == "" {
+	if origin.Protocol == "" || !origin.FromAgentWork {
 		return WakeCallVo{}, agent.ErrReportOriginNotProgram
 	}
 	if err := u.agents.VerifyHookOrigin(claims.AgentID, origin); err != nil {

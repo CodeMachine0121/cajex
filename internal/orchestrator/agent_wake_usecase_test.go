@@ -43,7 +43,7 @@ var (
 	leadClaims  = AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
 	coderAgent  = agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "coder", ParentAgentID: "r1", Status: agent.AgentStatusRunning, Program: agentprogram.AgentProgramClaudeCode, Task: "add login"}
 	leadAgent   = agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusRunning, Program: agentprogram.AgentProgramClaudeCode}
-	hookOrigin  = agent.HookOriginVo{Protocol: "claude-code"}
+	hookOrigin  = agent.HookOriginVo{Protocol: "claude-code", FromAgentWork: true}
 )
 
 // onWith is a wakeFixture with the settings; the test arms every agent itself.
@@ -371,14 +371,48 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 		f := newWakeFixture()
 		foreign := agent.HookOriginVo{Protocol: "codex", FromAgentWork: true}
 		f.agents.On("VerifyHookOrigin", "h1", foreign).Return(agent.ErrReportOriginNotProgram)
-		f.agents.On("VerifyHookOrigin", "h1", agent.HookOriginVo{}).Return(agent.ErrReportOriginNotProgram)
+		within := agent.HookOriginVo{FromAgentWork: true}
+		f.agents.On("VerifyHookOrigin", "h1", within).Return(agent.ErrReportOriginNotProgram)
 
 		_, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: foreign})
-		_, momentErr := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Moment: TurnMomentTurnBegan})
-
+		_, momentErr := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: within, Moment: TurnMomentTurnBegan})
 		assert.ErrorIs(t, err, agent.ErrReportOriginNotProgram)
 		assert.ErrorIs(t, momentErr, agent.ErrReportOriginNotProgram, "a moment without a protocol is checked too")
 		f.messages.AssertNotCalled(t, "TakeUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+	for _, moment := range []TurnMoment{TurnMomentSessionStarted, TurnMomentTurnBegan, TurnMomentTurnEnded, TurnMomentInterrupted} {
+		t.Run("a call from outside the agent's work shows what is unread and is no turn moment: "+string(moment), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newWakeFixture()
+				f.becomesIdle(t, coderClaims)
+				outside := agent.HookOriginVo{Protocol: "claude-code"}
+				f.agents.On("VerifyHookOrigin", "h1", outside).Return(nil)
+				f.handsOut("h1", "a")
+
+				messages, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: outside, Moment: moment})
+				require.NoError(t, err)
+				_, refusedErr := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: outside, Moment: TurnMomentHandOutRefused})
+				require.NoError(t, refusedErr)
+
+				assert.Len(t, messages, 1)
+				f.messages.AssertNotCalled(t, "MarkUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				f.proxy.On("Wake", mock.Anything, mock.Anything).Return(nil).Once()
+				f.delivers(t, message(t, leadAgent, "h1", MessageKindRequest))
+				f.proxy.AssertExpectations(t)
+			})
+		})
+	}
+	t.Run("a refusal told from outside the agent's work leaves the agent's own hand-out read", func(t *testing.T) {
+		f := newWakeFixture()
+		outside := agent.HookOriginVo{Protocol: "claude-code"}
+		f.agents.On("VerifyHookOrigin", "h1", outside).Return(nil)
+		f.handsOut("h1", "a")
+		f.moment(t, coderClaims, TurnMomentTurnBegan)
+
+		_, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: outside, Moment: TurnMomentHandOutRefused})
+
+		require.NoError(t, err)
+		f.messages.AssertNotCalled(t, "MarkUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 	t.Run("an unknown moment is refused", func(t *testing.T) {
 		_, err := newWakeFixture().useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: hookOrigin, Moment: "lunch"})
@@ -406,6 +440,114 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 		_, err := f.useCase.HandOut(context.Background(), AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h3"}, HandOutDto{Origin: hookOrigin, Moment: TurnMomentSessionStarted})
 
 		assert.ErrorIs(t, err, agent.ErrAgentNotRunning)
+	})
+}
+
+// refuses tells that the agent's conversation did not take what it was handed last; the messages become unread.
+func (f *wakeFixture) refuses(t *testing.T, bodies ...string) {
+	t.Helper()
+	ids := []string{}
+	for _, body := range bodies {
+		ids = append(ids, "msg-"+body)
+	}
+	putBack := f.messages.On("MarkUnread", mock.Anything, "p1", "h1", ids).Return(nil).Once()
+	assert.Empty(t, f.moment(t, coderClaims, TurnMomentHandOutRefused))
+	assert.Equal(t, -1, putBack.Repeatability, "exactly these are unread again")
+}
+
+func TestAgentWakeUseCase_WhatTheConversationRefused(t *testing.T) {
+	t.Run("exactly the last hand-out is unread again, once, and the agent is woken for it", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newWakeFixture()
+			f.handsOut("h1", "old")
+			f.moment(t, coderClaims, TurnMomentTurnBegan)
+			f.hasUnreadWaking("h1", true)
+			f.handsOut("h1", "a", "b")
+			f.moment(t, coderClaims, TurnMomentTurnEnded)
+
+			f.refuses(t, "a", "b")
+			assert.Empty(t, f.moment(t, coderClaims, TurnMomentHandOutRefused), "a second word about it changes nothing")
+
+			f.messages.AssertNumberOfCalls(t, "MarkUnread", 1)
+			f.proxy.AssertNotCalled(t, "Wake", mock.Anything, mock.Anything)
+			f.hasUnreadWaking("h1", true)
+			f.proxy.On("Wake", mock.Anything, mock.Anything).Return(nil).Once()
+			f.passes(t, time.Second)
+			f.proxy.AssertExpectations(t)
+			f.handsOut("h1", "a", "b")
+			assert.Equal(t, []string{"a", "b"}, f.moment(t, coderClaims, TurnMomentTurnBegan))
+		})
+	})
+	t.Run("what an earlier moment handed out, or the agent read by itself, stays read", func(t *testing.T) {
+		f := newWakeFixture()
+		f.handsOut("h1", "a")
+		f.moment(t, coderClaims, TurnMomentTurnBegan)
+		f.becomesIdle(t, coderClaims)
+		f.handsOut("h1", "b")
+		_, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{})
+		require.NoError(t, err)
+
+		assert.Empty(t, f.moment(t, coderClaims, TurnMomentHandOutRefused))
+
+		f.messages.AssertNotCalled(t, "MarkUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+	t.Run("a conversation that refuses every time ends in cannot be woken after three tries, and the Parent Agent is told once", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newWakeFixture()
+			f.becomesIdle(t, coderClaims)
+			f.proxy.On("Wake", mock.Anything, mock.Anything).Return(nil)
+			f.messages.On("Create", mock.Anything, mock.MatchedBy(isFailureNotice)).Return(nil).Once()
+			f.delivers(t, message(t, leadAgent, "h1", MessageKindRequest))
+			for range 3 {
+				f.handsOut("h1", "a")
+				assert.Equal(t, []string{"a"}, f.moment(t, coderClaims, TurnMomentTurnBegan))
+				f.refuses(t, "a")
+				f.hasUnreadWaking("h1", true)
+				f.handsOut("h1", "a")
+				assert.Equal(t, []string{"a"}, f.moment(t, coderClaims, TurnMomentTurnEnded), "the end of the same turn shows it again")
+				f.refuses(t, "a")
+				f.hasUnreadWaking("h1", true)
+				f.passes(t, time.Second)
+			}
+
+			f.proxy.AssertNumberOfCalls(t, "Wake", 3)
+			assert.Equal(t, agentprogram.WakeOutlookCannotBeWoken, f.useCase.Outlook(coderAgent))
+			f.messages.AssertExpectations(t)
+
+			f.handsOut("h1", "a")
+			f.moment(t, coderClaims, TurnMomentTurnBegan)
+			f.refuses(t, "a")
+			f.passes(t, time.Hour)
+
+			assert.Equal(t, agentprogram.WakeOutlookCannotBeWoken, f.useCase.Outlook(coderAgent), "a turn that shows it nothing does not take the mark away")
+			f.proxy.AssertNumberOfCalls(t, "Wake", 3)
+		})
+	})
+	t.Run("a store that fails is reported, and the hand-out can still be refused", func(t *testing.T) {
+		f := newWakeFixture()
+		f.handsOut("h1", "a")
+		f.moment(t, coderClaims, TurnMomentTurnBegan)
+		f.messages.On("MarkUnread", mock.Anything, "p1", "h1", []string{"msg-a"}).Return(errBoom).Once()
+
+		_, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: hookOrigin, Moment: TurnMomentHandOutRefused})
+
+		assert.ErrorIs(t, err, errBoom)
+		f.refuses(t, "a")
+	})
+	t.Run("with Agent Wake off nobody is woken for it", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := onWith(AgentWakeSettingsVo{WakeWait: wakeWait, Retries: true})
+			f.agents.On("Get", mock.Anything, "h1").Return(coderAgent, nil)
+			f.agents.On("IsProjectFrozen", "p1").Return(false)
+			f.agents.On("HasProgramEnded", "h1").Return(false)
+			f.handsOut("h1", "a")
+			f.moment(t, coderClaims, TurnMomentTurnBegan)
+
+			f.refuses(t, "a")
+			f.passes(t, time.Hour)
+
+			f.proxy.AssertNotCalled(t, "Wake", mock.Anything, mock.Anything)
+		})
 	})
 }
 
@@ -532,6 +674,52 @@ func TestAgentWakeUseCase_CheckTries(t *testing.T) {
 
 			f.proxy.AssertNumberOfCalls(t, "Wake", 1)
 			assert.Equal(t, agentprogram.WakeOutlookWoken, f.useCase.Outlook(coderAgent))
+		})
+	})
+	t.Run("a program whose Allowance is used up begins no turn: it ends in cannot be woken, and what is unread stays so", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newWakeFixture()
+			f.becomesIdle(t, coderClaims)
+			f.messages.On("Create", mock.Anything, mock.MatchedBy(isFailureNotice)).Return(nil).Once()
+
+			f.failsThreeTries(t)
+
+			assert.Equal(t, agentprogram.WakeOutlookCannotBeWoken, f.useCase.Outlook(coderAgent))
+			f.messages.AssertExpectations(t)
+			f.messages.AssertNotCalled(t, "TakeUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
+	t.Run("a Daemon that stops while an agent is being woken leaves the message unread", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newWakeFixture()
+			f.becomesIdle(t, coderClaims)
+			f.line.On("Close").Return().Once()
+			ended := make(chan error, 1)
+			f.proxy.On("Wake", mock.Anything, mock.Anything).Run(func(arguments mock.Arguments) {
+				ctx := arguments.Get(0).(context.Context)
+				<-ctx.Done()
+				ended <- ctx.Err()
+			}).Return(context.Canceled).Once()
+			f.delivers(t, message(t, leadAgent, "h1", MessageKindRequest))
+
+			f.useCase.Stop()
+
+			assert.ErrorIs(t, <-ended, context.Canceled)
+			f.messages.AssertNotCalled(t, "TakeUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
+	t.Run("a message to an agent that has ended is kept, and nothing is remembered about waking it", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := onWith(AgentWakeSettingsVo{Enabled: true, WakeWait: wakeWait, Retries: true})
+			ended := coderAgent
+			ended.Status = agent.AgentStatusExited
+			f.agents.On("Get", mock.Anything, "h1").Return(ended, nil)
+
+			f.delivers(t, message(t, leadAgent, "h1", MessageKindRequest))
+			f.delivers(t, message(t, leadAgent, "h1", MessageKindRequest))
+
+			f.messages.AssertNumberOfCalls(t, "Create", 2)
+			f.agents.AssertNumberOfCalls(t, "Get", 2) // it is as unknown to the second message as to the first
 		})
 	})
 	t.Run("an agent that ends while it is being woken is forgotten", func(t *testing.T) {

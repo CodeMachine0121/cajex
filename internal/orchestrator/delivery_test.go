@@ -38,6 +38,8 @@ type deliveryFixture struct {
 	agentCalls    *mockAgentServiceClient
 	worktreeCalls *mockWorktreeServiceClient
 	changeCalls   *mockChangeServiceClient
+	// caller is who the authorization guard says is calling; nobody unless a test says so.
+	caller authorization.CallerVo
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
@@ -61,7 +63,12 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		ProgramReporter: fixture.reports, AgentTreeReader: fixture.tree,
 		Inboxes: newQuietInboxes(fixture.agents, fixture.messages), Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if fixture.caller != (authorization.CallerVo{}) {
+			request = request.WithContext(authorization.ContextWithCaller(request.Context(), fixture.caller))
+		}
+		mux.ServeHTTP(writer, request)
+	}))
 	t.Cleanup(server.Close)
 	fixture.client = orchestratorv1connect.NewOrchestratorServiceClient(server.Client(), server.URL)
 	fixture.messageClient = orchestratorv1connect.NewMessageServiceClient(server.Client(), server.URL)
@@ -278,6 +285,8 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture.agents.On("VerifyHookOrigin", "h1", mock.MatchedBy(func(origin agent.HookOriginVo) bool { return origin.Protocol == "claude-code" })).Return(nil)
 		fixture.agents.On("VerifyHookOrigin", "h1", mock.Anything).Return(agent.ErrReportOriginNotProgram)
 
+		_, outside := fixture.awaitWake(ctx, "claude-code")
+		fixture.caller = authorization.CallerVo{Kind: authorization.CallerKindAgent, Source: authorization.CallerSourceAgentWork, AgentID: "h1"}
 		released, err := fixture.awaitWake(ctx, "claude-code")
 		_, foreign := fixture.awaitWake(ctx, "codex")
 
@@ -285,6 +294,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		assert.Equal(t, "replaced", released.GetOutcome())
 		assert.Empty(t, released.GetText())
 		assert.Equal(t, agent.ErrReportOriginNotProgram.Error(), connectMessage(t, foreign))
+		assert.Equal(t, agent.ErrReportOriginNotProgram.Error(), connectMessage(t, outside), "the token alone is not the agent's own work")
 	})
 	t.Run("inbox", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
@@ -309,6 +319,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 	t.Run("report", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Name: "H1", ParentAgentID: "r1"}, nil)
+		fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1"}, nil)
 		fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(&AgentWorktree{WorktreeID: "wt-1"}, nil)
 		fixture.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3, Deletions: 2}, nil)
 		fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)

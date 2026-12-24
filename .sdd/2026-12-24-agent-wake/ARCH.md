@@ -176,9 +176,12 @@ Every Codex agent therefore gets a private server.
   stay in the agent's process group. When either ends the host ends the other and exits with the UI's exit code.
 - The socket lives in the agent's owner-only folder and goes with it. If its path exceeds the system's limit for socket
   paths, the start is refused with a message naming the path.
-- The server gets the `-c` settings and the hook trust of the UI as well, since it runs the hooks and the agent tools. When
+- The server gets the `-c` settings and the hook trust of the UI as well, since it runs the hooks and the agent tools, and
+  the Permission Level as `-c sandbox_mode`, `approval_policy` and `approvals_reviewer`, since it runs the commands: these
+  stand behind `--socket <path>` in the host's own arguments and are not given to the UI. When
   it does not start, Codex runs with `--no-daemon` instead of `--remote`: the agent works and cannot be woken, and never uses
-  the shared background server. A Codex too old for that option refuses to start, and so does the agent, visibly. A
+  the shared background server. A Codex too old for that option refuses to start, and so does the agent, visibly. With
+  Agent Wake off there is no host, and Codex runs with `--no-daemon` for the same reason. A
   `--remote` in the Developer's extra options is dropped. Either option stands behind `resume`.
 - The launch proxy makes the agent's files folder with an empty `codex-server.log` before the host starts. The server's
   output goes there, and so does the reason when there is no server; a failed wake in `daemon.log` names that file.
@@ -270,6 +273,20 @@ flowchart TD
   `session_started`; `session.execution.started` → `turn_began`; `session.execution.interrupted` → `interrupted`;
   `session.execution.succeeded` and `.failed` → `turn_ended`. Output: plain text on stdout, exit 0, nothing when there is
   nothing to hand out.
+- **A refused hand-out (OpenCode).** When the conversation does not take the text, the plugin calls the same command at once
+  with `{"type": "cajex.handout.refused", "sessionID": "ses_..."}` → `hand_out_refused`. It prints nothing, exit 0. Exactly
+  the messages of the last hand-out to a hook of that agent are unread again, once. After another turn moment there
+  is nothing left to refuse, and what the agent read with `cajex_read_inbox` is never part of it. It counts as a failed try: the try that began the turn, or the first of a new
+  series. The next try follows at the next check, and after the third the agent is `cannot be woken` and its Parent Agent is
+  told. A turn whose hand-out was refused neither starts the count anew nor takes the mark away. With Agent Wake off nobody
+  tries: the next turn moment hands the messages out.
+- **Where these calls come from.** Turn moments, refusals and `AwaitWake` count only from inside the agent's own work, and
+  there only from its own program. With the Agent Token alone, from outside, `cajex inbox --hook <protocol>` shows what is
+  unread like a plain `cajex inbox` and changes nothing else, a refusal does nothing, and `AwaitWake` is refused, so it never
+  takes the place of the agent's own command.
+- **Text of a hand-out.** Only Cajex's own lines (the count, the headings, `answers message …`) begin at the margin. Every
+  line of a message's body is indented by two spaces, whatever kind of line break ends it, and names and excerpts are kept
+  on one line, so no body can pass for another message. `cajex messages` does the same.
 - **Message id.** The hook text shows each message's id, and `cajex_read_inbox` returns it as `message_id`: without it
   nobody could send a Reply.
 - **Antigravity.** Port and token reach `agy agentapi send-message` in its environment only; the conversation id and the
@@ -371,9 +388,9 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
   - Two agents sending each other new Requests are not stopped (accepted in the PRD).
   - **Freezing OpenCode** stops the process Cajex started, as before this feature; its second process is not looked after.
     Nothing is handed out or woken while a Project is frozen.
-  - **A text OpenCode refuses** to take into the conversation was already marked read when it was handed out. The plugin
-    holds it and gives it again, in order and once: every second, and before anything newer. It is held in memory only: when
-    OpenCode ends before it takes the text, the agent does not see it; the Messages View still shows it.
+  - **A text OpenCode refuses** to take into the conversation is unread again at once (§7.4). What stays: when OpenCode ends
+    in the moment between the hand-out and that word, the messages count as read; the Messages View still shows them. When
+    OpenCode takes a text and reports an error all the same, the agent sees it twice.
 - **Decided by trials (2026-12-24):**
   1. OpenCode 2.3.2 still applies the `permission` form Cajex writes; nothing to fix.
   2. OpenCode: text from `synthetic` just after `execution.started` joins the same run.

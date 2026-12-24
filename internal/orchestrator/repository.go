@@ -16,6 +16,8 @@ type IMessageRepository interface {
 	// TakeUnread returns, in one transaction, the recipient's unread messages of that project oldest first and marks
 	// them read at readAt.
 	TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]Message, error)
+	// MarkUnread makes those of the messages unread again that are the recipient's in that project.
+	MarkUnread(ctx context.Context, projectID, recipientAgentID string, ids []string) error
 	// FindByID returns ErrMessageNotFound when there is no such message.
 	FindByID(ctx context.Context, id string) (*Message, error)
 	// HasUnreadWaking reports whether something that wakes its recipient is unread in the recipient's Inbox.

@@ -58,6 +58,16 @@ func (r *MessageRepository) TakeUnread(ctx context.Context, projectID, recipient
 	return records, nil
 }
 
+// MarkUnread makes those of the messages unread again that are the recipient's in the project.
+func (r *MessageRepository) MarkUnread(ctx context.Context, projectID, recipientAgentID string, ids []string) error {
+	if projectID == "" || recipientAgentID == "" {
+		return ErrEmptyIdentifier
+	}
+	return r.db.WithContext(ctx).Model(&orchestrator.Message{}).
+		Where("project_id = ? AND recipient_agent_id = ? AND id IN ?", projectID, recipientAgentID, ids).
+		Update("read_at", nil).Error
+}
+
 // FindByID returns the message or orchestrator.ErrMessageNotFound.
 func (r *MessageRepository) FindByID(ctx context.Context, id string) (*orchestrator.Message, error) {
 	if id == "" {
