@@ -32,7 +32,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 		{
 			name: "programs show their models and allowance", tool: "cajex_list_programs", arguments: map[string]any{"fresh": true},
 			setup: func(f *deliveryFixture) {
-				f.reports.On("Look", mock.Anything, true).Return(agentprogram.ProgramReportsDto{HighestLevel: "auto", Programs: []agentprogram.ProgramReportDto{
+				f.reports.On("LookAfresh", mock.Anything).Return(agentprogram.ProgramReportsDto{HighestLevel: "auto", Programs: []agentprogram.ProgramReportDto{
 					{
 						AgentProgramDto: agentprogram.AgentProgramDto{ID: "antigravity", DisplayName: "Antigravity", Installed: true, Default: true, OfferedLevels: []agentprogram.PermissionLevel{"auto"}, Wake: "woken", WakeTried: true},
 						Models:          agentprogram.ModelsReportDto{State: "listed", Names: []string{"m-1"}},

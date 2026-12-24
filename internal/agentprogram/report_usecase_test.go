@@ -63,7 +63,11 @@ func newReportFixture(t *testing.T, sources AgentProgramSettingsSourcesDto, pati
 // look looks at the programs and returns them by id.
 func (f *reportFixture) look(t *testing.T, fresh bool) map[AgentProgramKind]ProgramReportDto {
 	t.Helper()
-	reports, err := f.useCase.Look(context.Background(), fresh)
+	look := f.useCase.Look
+	if fresh {
+		look = f.useCase.LookAfresh
+	}
+	reports, err := look(context.Background())
 	require.NoError(t, err)
 	byKind := map[AgentProgramKind]ProgramReportDto{}
 	for _, report := range reports.Programs {
@@ -84,7 +88,7 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 		fixture.proxies[AgentProgramAntigravity].On("Models", mock.Anything, "/bin/agy").Return([]string{"model-a"}, nil)
 		fixture.proxies[AgentProgramAntigravity].On("Allowance", mock.Anything, "/bin/agy").Return(weekly(22, reset), nil)
 
-		reports, err := fixture.useCase.Look(context.Background(), false)
+		reports, err := fixture.useCase.Look(context.Background())
 
 		require.NoError(t, err)
 		require.Len(t, reports.Programs, 5)
@@ -201,7 +205,7 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 			impatient, leave := context.WithCancel(context.Background())
 			left := make(chan error, 1)
 			go func() {
-				_, err := fixture.useCase.Look(impatient, false)
+				_, err := fixture.useCase.Look(impatient)
 				left <- err
 			}()
 			<-asked

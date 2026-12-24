@@ -214,8 +214,13 @@ type MockProgramReporter struct {
 	mock.Mock
 }
 
-func (m *MockProgramReporter) Look(ctx context.Context, fresh bool) (agentprogram.ProgramReportsDto, error) {
-	args := m.Called(ctx, fresh)
+func (m *MockProgramReporter) Look(ctx context.Context) (agentprogram.ProgramReportsDto, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(agentprogram.ProgramReportsDto), args.Error(1)
+}
+
+func (m *MockProgramReporter) LookAfresh(ctx context.Context) (agentprogram.ProgramReportsDto, error) {
+	args := m.Called(ctx)
 	return args.Get(0).(agentprogram.ProgramReportsDto), args.Error(1)
 }
 

@@ -60,13 +60,14 @@ func (u *ProgramReportUseCase) learn(kind AgentProgramKind, change func(ProgramR
 	u.reports[kind] = change(u.reports[kind])
 }
 
-// ask puts one question to a program, or joins the one already being asked, and waits until it is answered or the
-// caller goes away. A question goes on when one of its callers goes away.
-func (u *ProgramReportUseCase) ask(ctx context.Context, question string, answer func(ctx context.Context)) {
-	answered := u.questions.DoChan(question, func() (any, error) {
+// askAndLearn puts one question to a program, or joins the one already being asked, and waits until what the program
+// answered is held or the caller goes away. A question goes on when one of its callers goes away.
+func (u *ProgramReportUseCase) askAndLearn(ctx context.Context, kind AgentProgramKind, subject string,
+	answer func(ctx context.Context) func(ProgramReportDomain) ProgramReportDomain) {
+	answered := u.questions.DoChan(string(kind)+" "+subject, func() (any, error) {
 		bounded, cancel := context.WithTimeout(u.asking, u.patience)
 		defer cancel()
-		answer(bounded)
+		u.learn(kind, answer(bounded))
 		return nil, nil // the answer is kept in the reports; the group only shares the wait
 	})
 	select {
@@ -77,16 +78,29 @@ func (u *ProgramReportUseCase) ask(ctx context.Context, question string, answer 
 
 // askModels asks the program for its models and keeps the answer.
 func (u *ProgramReportUseCase) askModels(ctx context.Context, kind AgentProgramKind, executable string) {
-	u.ask(ctx, string(kind)+" models", func(ctx context.Context) {
+	u.askAndLearn(ctx, kind, "models", func(ctx context.Context) func(ProgramReportDomain) ProgramReportDomain {
 		models, err := u.proxies[kind].Models(ctx, executable)
-		u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain { return held.WithModels(models, err, u.now()) })
+		return func(held ProgramReportDomain) ProgramReportDomain { return held.WithModels(models, err, u.now()) }
 	})
 }
 
-// Look tells what every supported Agent Program reports. The installed programs whose answers are too old, or all of
-// them for a fresh look, are asked at the same time; one that fails or does not answer in time hides no other. The
-// versions are asked for on the side: nobody waits for them, and the next look knows them.
-func (u *ProgramReportUseCase) Look(ctx context.Context, fresh bool) (ProgramReportsDto, error) {
+// Look tells what every supported Agent Program reports, asking the installed programs whose answers are too old.
+func (u *ProgramReportUseCase) Look(ctx context.Context) (ProgramReportsDto, error) {
+	return u.lookAt(ctx, func(held ProgramReportDomain) (models, allowance bool) {
+		now := u.now()
+		return held.NeedsModels(now), held.NeedsAllowance(now)
+	})
+}
+
+// LookAfresh tells what every supported Agent Program reports, asking every installed program again.
+func (u *ProgramReportUseCase) LookAfresh(ctx context.Context) (ProgramReportsDto, error) {
+	return u.lookAt(ctx, func(ProgramReportDomain) (models, allowance bool) { return true, true })
+}
+
+// lookAt asks the installed programs, all at the same time, for what needs tells of each from what is held of it; one
+// that fails or does not answer in time hides no other. The versions are asked for on the side: nobody waits for them,
+// and the next look knows them.
+func (u *ProgramReportUseCase) lookAt(ctx context.Context, needs func(held ProgramReportDomain) (models, allowance bool)) (ProgramReportsDto, error) {
 	listed := u.programs.List()
 	asked := sync.WaitGroup{}
 	for _, program := range listed.Programs {
@@ -95,28 +109,29 @@ func (u *ProgramReportUseCase) Look(ctx context.Context, fresh bool) (ProgramRep
 		if !installed {
 			continue
 		}
-		held, now := u.report(kind), u.now()
+		held := u.report(kind)
+		needsModels, needsAllowance := needs(held)
 		// The Developer's Allowed Models are shown instead of the program's, so it need not be asked for them.
-		if len(u.programs.catalog.AllowedModels(kind)) == 0 && (fresh || held.ModelsDue(now)) {
+		if needsModels && len(u.programs.catalog.AllowedModels(kind)) == 0 {
 			asked.Go(func() { u.askModels(ctx, kind, executable) })
 		}
-		if held.VersionDue(now) {
-			go u.ask(u.asking, string(kind)+" version", func(ctx context.Context) {
+		if held.NeedsVersion(u.now()) {
+			go u.askAndLearn(u.asking, kind, "version", func(ctx context.Context) func(ProgramReportDomain) ProgramReportDomain {
 				// A program that does not tell counts as one that can be woken.
 				text, err := u.versions.Version(ctx, executable)
 				if err != nil {
 					text = ""
 				}
-				u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain {
+				return func(held ProgramReportDomain) ProgramReportDomain {
 					return held.WithVersion(NewProgramVersionVo(text), u.now())
-				})
+				}
 			})
 		}
-		if fresh || held.AllowanceDue(now) {
+		if needsAllowance {
 			asked.Go(func() {
-				u.ask(ctx, string(kind)+" allowance", func(ctx context.Context) {
+				u.askAndLearn(ctx, kind, "allowance", func(ctx context.Context) func(ProgramReportDomain) ProgramReportDomain {
 					allowance, err := u.proxies[kind].Allowance(ctx, executable)
-					u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain { return held.WithAllowance(allowance, err, u.now()) })
+					return func(held ProgramReportDomain) ProgramReportDomain { return held.WithAllowance(allowance, err, u.now()) }
 				})
 			})
 		}
@@ -142,7 +157,7 @@ func (u *ProgramReportUseCase) WakeOutlook(kind AgentProgramKind) WakeOutlook {
 // from working. The Allowance held is used as it is; only for a model named is the program asked, when its list is not
 // held. Not knowing gives no reminder.
 func (u *ProgramReportUseCase) Reminders(ctx context.Context, kind AgentProgramKind, model string) []string {
-	if executable, installed := u.programs.catalog.Executable(kind); model != "" && installed && u.report(kind).ModelsDue(u.now()) {
+	if executable, installed := u.programs.catalog.Executable(kind); model != "" && installed && u.report(kind).NeedsModels(u.now()) {
 		u.askModels(ctx, kind, executable)
 	}
 	return u.report(kind).Reminders(model, u.now())
@@ -152,7 +167,7 @@ func (u *ProgramReportUseCase) Reminders(ctx context.Context, kind AgentProgramK
 // only for a program whose Allowance is learned that way; for any other nothing changes and ErrAllowanceNotFromAgents
 // is returned.
 func (u *ProgramReportUseCase) RecordAllowance(kind AgentProgramKind, allowance AllowanceVo) error {
-	if !kind.Capabilities().AllowanceFromAgents {
+	if !kind.Capabilities().LearnsAllowanceFromAgents {
 		return ErrAllowanceNotFromAgents
 	}
 	u.learn(kind, func(held ProgramReportDomain) ProgramReportDomain { return held.WithAllowance(allowance, nil, u.now()) })

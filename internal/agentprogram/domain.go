@@ -76,8 +76,8 @@ type AgentProgramCapabilitiesVo struct {
 	AsksFolderTrust bool
 	// Resumable is true for a program that reports its session so Cajex can resume it later.
 	Resumable bool
-	// AllowanceFromAgents is true for a program whose Allowance only its running agents can tell.
-	AllowanceFromAgents bool
+	// LearnsAllowanceFromAgents is true for a program whose Allowance only its running agents can tell.
+	LearnsAllowanceFromAgents bool
 	// Wake tells whether an idle agent on the program can be made to start a turn from outside.
 	Wake WakeSupportVo
 	// HookServer is true for a program that runs its hooks below a second process of its own, the direct child of the
@@ -101,7 +101,7 @@ type WakeSupportVo struct {
 var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramClaudeCode: {
 		DisplayName: "Claude Code", UsualNames: []string{"claude"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true, Resumable: true, AllowanceFromAgents: true,
+		TurnReminder: true, AsksFolderTrust: true, Resumable: true, LearnsAllowanceFromAgents: true,
 		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.1.335"},
 	},
 	AgentProgramCodex: {

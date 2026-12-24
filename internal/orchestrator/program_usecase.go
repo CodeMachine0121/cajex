@@ -16,7 +16,10 @@ const (
 
 // LookAtPrograms tells what every supported Agent Program reports about its models and its Allowance.
 func (u *OrchestratorUseCase) LookAtPrograms(ctx context.Context, fresh bool) (agentprogram.ProgramReportsDto, error) {
-	return u.reports.Look(ctx, fresh)
+	if fresh {
+		return u.reports.LookAfresh(ctx)
+	}
+	return u.reports.Look(ctx)
 }
 
 // ReportAllowance keeps the Allowance the caller's own Agent Program told; a report from any other process, for a

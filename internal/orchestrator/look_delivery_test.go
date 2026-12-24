@@ -85,7 +85,7 @@ func TestHandler_LookAtPrograms(t *testing.T) {
 	resetsAt := time.UnixMilli(1_760_000_000_000)
 	fixture := newDeliveryFixture(t)
 	fixture.callerIsLive()
-	fixture.reports.On("Look", mock.Anything, true).Return(agentprogram.ProgramReportsDto{
+	fixture.reports.On("LookAfresh", mock.Anything).Return(agentprogram.ProgramReportsDto{
 		HighestLevel: agentprogram.PermissionLevelAuto,
 		Programs: []agentprogram.ProgramReportDto{{
 			AgentProgramDto: agentprogram.AgentProgramDto{ID: agentprogram.AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, Default: true, OfferedLevels: []agentprogram.PermissionLevel{agentprogram.PermissionLevelAuto}},
@@ -99,7 +99,7 @@ func TestHandler_LookAtPrograms(t *testing.T) {
 			Allowance:       agentprogram.AllowanceReportDto{State: agentprogram.AllowanceStateFailed, Reason: "not signed in"},
 		}},
 	}, nil)
-	fixture.reports.On("Look", mock.Anything, false).Return(agentprogram.ProgramReportsDto{}, errBoom)
+	fixture.reports.On("Look", mock.Anything).Return(agentprogram.ProgramReportsDto{}, errBoom)
 
 	response, err := fixture.client.LookAtPrograms(ctx, authorized(fixture, &orchestratorv1.LookAtProgramsRequest{Fresh: true}))
 

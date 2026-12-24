@@ -75,19 +75,19 @@ func NewProgramReportDomain(kind AgentProgramKind) ProgramReportDomain {
 	return ProgramReportDomain{kind: kind, modelsState: ModelsStateNotListed, allowanceState: AllowanceStateUnknown}
 }
 
-// ModelsDue tells whether the program has to be asked for its models: nothing listed is held, or it is too old.
-func (r ProgramReportDomain) ModelsDue(now time.Time) bool {
+// NeedsModels tells whether the program has to be asked for its models: nothing listed is held, or it is too old.
+func (r ProgramReportDomain) NeedsModels(now time.Time) bool {
 	return r.modelsState != ModelsStateListed || now.Sub(r.modelsLearnedAt) > modelsFreshFor
 }
 
-// AllowanceDue tells whether the program has to be asked for its Allowance: none is held, or it is too old.
-func (r ProgramReportDomain) AllowanceDue(now time.Time) bool {
+// NeedsAllowance tells whether the program has to be asked for its Allowance: none is held, or it is too old.
+func (r ProgramReportDomain) NeedsAllowance(now time.Time) bool {
 	return r.allowanceState != AllowanceStateKnown || now.Sub(r.allowanceLearnedAt) > allowanceFreshFor
 }
 
-// VersionDue tells whether the program has to be asked for its version: waking its agents depends on it, and it was not
+// NeedsVersion tells whether the program has to be asked for its version: waking its agents depends on it, and it was not
 // asked, or too long ago.
-func (r ProgramReportDomain) VersionDue(now time.Time) bool {
+func (r ProgramReportDomain) NeedsVersion(now time.Time) bool {
 	return r.kind.Capabilities().Wake.MinimumVersion != "" && (r.versionLearnedAt.IsZero() || now.Sub(r.versionLearnedAt) > versionFreshFor)
 }
 

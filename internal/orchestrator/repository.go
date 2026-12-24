@@ -123,8 +123,10 @@ type IAgentRunner interface {
 
 // IProgramReporter tells what the Agent Programs report about themselves, and keeps what a running agent told.
 type IProgramReporter interface {
-	// Look asks the installed programs whose answers are too old, or all of them for a fresh look.
-	Look(ctx context.Context, fresh bool) (agentprogram.ProgramReportsDto, error)
+	// Look asks the installed programs whose answers are too old.
+	Look(ctx context.Context) (agentprogram.ProgramReportsDto, error)
+	// LookAfresh asks every installed program again.
+	LookAfresh(ctx context.Context) (agentprogram.ProgramReportsDto, error)
 	// Reminders tells what may keep an agent started on the program, on the model named (empty for none), from working.
 	Reminders(ctx context.Context, kind agentprogram.AgentProgramKind, model string) []string
 	// RecordAllowance keeps what a running agent of the program told; it refuses a program whose Allowance is not
