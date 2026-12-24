@@ -168,3 +168,36 @@ func TestNewQuietTimeSettingsDomain(t *testing.T) {
 		})
 	}
 }
+
+func TestNewAgentWakeSettingsDomain(t *testing.T) {
+	tests := []struct {
+		name                                             string
+		chosen, environment, chosenWait, environmentWait string
+		expectedEnabled                                  bool
+		expectedWait, expectedInterval                   time.Duration
+		expectedError                                    string
+	}{
+		{name: "on, thirty seconds, unless told otherwise", expectedEnabled: true, expectedWait: 30 * time.Second, expectedInterval: time.Second},
+		{name: "off from the environment", environment: "off", expectedWait: 30 * time.Second},
+		{name: "the chosen values beat the environment", chosen: "on", environment: "off", chosenWait: "1m", environmentWait: "5s", expectedEnabled: true, expectedWait: time.Minute, expectedInterval: time.Second},
+		{name: "a short wait from the environment is looked at as often", environmentWait: "200ms", expectedEnabled: true, expectedWait: 200 * time.Millisecond, expectedInterval: 200 * time.Millisecond},
+		{name: "anything but on or off is refused", chosen: "maybe", expectedError: `invalid agent wake "maybe" (use on or off)`},
+		{name: "no duration is refused", chosenWait: "soon", expectedError: `invalid wake wait "soon" (use a duration such as 30s)`},
+		{name: "no time at all is refused", environmentWait: "0", expectedError: `invalid wake wait "0" (use a duration such as 30s)`},
+		{name: "a negative time is refused", chosenWait: "-1s", expectedError: `invalid wake wait "-1s" (use a duration such as 30s)`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, err := NewAgentWakeSettingsDomain(tt.chosen, tt.environment, tt.chosenWait, tt.environmentWait)
+
+			if tt.expectedError != "" {
+				assert.EqualError(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedEnabled, settings.Enabled())
+			assert.Equal(t, tt.expectedWait, settings.WakeWait())
+			assert.Equal(t, tt.expectedInterval, settings.CheckInterval())
+		})
+	}
+}

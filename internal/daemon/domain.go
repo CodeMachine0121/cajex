@@ -227,6 +227,54 @@ func (q QuietTimeSettingsDomain) CheckInterval() time.Duration {
 	return quietCheckInterval
 }
 
+const (
+	defaultWakeWait = 30 * time.Second
+	// wakeCheckInterval is the longest time between two looks at the agents being woken.
+	wakeCheckInterval = time.Second
+)
+
+// AgentWakeSettingsDomain is whether idle agents are woken when something arrives for them, and how long a woken agent
+// may take to begin.
+type AgentWakeSettingsDomain struct {
+	enabled  bool
+	wakeWait time.Duration
+}
+
+// NewAgentWakeSettingsDomain resolves Agent Wake: each value chosen at start-up, else from the environment, else on and
+// 30 seconds. Anything but on or off, and a wait that is not positive, is refused.
+func NewAgentWakeSettingsDomain(chosen, environment, chosenWait, environmentWait string) (AgentWakeSettingsDomain, error) {
+	settings := AgentWakeSettingsDomain{enabled: true, wakeWait: defaultWakeWait}
+	switch value := cmp.Or(chosen, environment); value {
+	case "", "on":
+	case "off":
+		settings.enabled = false
+	default:
+		return AgentWakeSettingsDomain{}, fmt.Errorf("invalid agent wake %q (use on or off)", value)
+	}
+	if text := cmp.Or(chosenWait, environmentWait); text != "" {
+		wakeWait, err := time.ParseDuration(text)
+		if err != nil || wakeWait <= 0 {
+			return AgentWakeSettingsDomain{}, fmt.Errorf("invalid wake wait %q (use a duration such as 30s)", text)
+		}
+		settings.wakeWait = wakeWait
+	}
+	return settings, nil
+}
+
+// Enabled reports whether idle agents are woken.
+func (a AgentWakeSettingsDomain) Enabled() bool { return a.enabled }
+
+// WakeWait is how long a woken agent may take to begin its turn.
+func (a AgentWakeSettingsDomain) WakeWait() time.Duration { return a.wakeWait }
+
+// CheckInterval is the time between two looks at the agents being woken; 0 when nobody is woken.
+func (a AgentWakeSettingsDomain) CheckInterval() time.Duration {
+	if !a.enabled {
+		return 0
+	}
+	return min(a.wakeWait, wakeCheckInterval)
+}
+
 // ErrDaemonUnreachable means no Daemon answers on the home's socket.
 var ErrDaemonUnreachable = errors.New("no daemon answers")
 

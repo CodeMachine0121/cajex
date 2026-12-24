@@ -25,3 +25,8 @@ type IWorktreeGarbageCollector interface {
 type IQuietNoticeGiver interface {
 	GiveDueNotices(ctx context.Context) error
 }
+
+// IAgentWakeChecker looks at the agents being woken: it ends tries that came to nothing and begins the next ones.
+type IAgentWakeChecker interface {
+	CheckTries(ctx context.Context) error
+}

@@ -136,3 +136,15 @@ func TestJobScheduler(t *testing.T) {
 		assert.Zero(t, runs.Load())
 	})
 }
+
+func TestAgentWakeJob(t *testing.T) {
+	failure := errors.New("boom")
+	checker := new(MockAgentWakeChecker)
+	checker.On("CheckTries", mock.Anything).Return(failure).Once()
+	backgroundJob := NewAgentWakeJob(checker, time.Second)
+
+	assert.ErrorIs(t, backgroundJob.Run(context.Background()), failure)
+	assert.Equal(t, "agent-wake", backgroundJob.Name())
+	assert.Equal(t, time.Second, backgroundJob.Interval())
+	checker.AssertExpectations(t)
+}
