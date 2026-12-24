@@ -34,7 +34,7 @@ type MockAgentWakeChecker struct {
 	mock.Mock
 }
 
-func (m *MockAgentWakeChecker) CheckTries(ctx context.Context) error {
+func (m *MockAgentWakeChecker) FollowUpTries(ctx context.Context) error {
 	return m.Called(ctx).Error(0)
 }
 

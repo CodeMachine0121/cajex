@@ -124,7 +124,7 @@ func (f *wakeFixture) delivers(t *testing.T, message MessageDomain) {
 func (f *wakeFixture) passes(t *testing.T, elapsed time.Duration) {
 	t.Helper()
 	f.clock = f.clock.Add(elapsed)
-	require.NoError(t, f.useCase.CheckTries(context.Background()))
+	require.NoError(t, f.useCase.FollowUpTries(context.Background()))
 	synctest.Wait()
 }
 
@@ -763,7 +763,7 @@ func TestAgentWakeUseCase_CheckTries(t *testing.T) {
 				f.hasUnreadWaking("r1", true)
 				f.clock = f.clock.Add(wakeWait)
 
-				err := f.useCase.CheckTries(context.Background())
+				err := f.useCase.FollowUpTries(context.Background())
 				synctest.Wait()
 
 				assert.ErrorIs(t, err, errBoom)
@@ -787,7 +787,7 @@ func TestAgentWakeUseCase_CheckTries(t *testing.T) {
 
 			errs := []error{}
 			for range 3 {
-				errs = append(errs, f.useCase.CheckTries(context.Background()))
+				errs = append(errs, f.useCase.FollowUpTries(context.Background()))
 				synctest.Wait()
 			}
 

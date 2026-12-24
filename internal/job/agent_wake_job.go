@@ -24,5 +24,5 @@ func (j *AgentWakeJob) Interval() time.Duration { return j.interval }
 
 // Run looks at every agent being woken.
 func (j *AgentWakeJob) Run(ctx context.Context) error {
-	return j.checker.CheckTries(ctx)
+	return j.checker.FollowUpTries(ctx)
 }

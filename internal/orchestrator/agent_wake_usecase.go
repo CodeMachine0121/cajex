@@ -54,7 +54,8 @@ type AgentWakeUseCase struct {
 
 // NewAgentWakeUseCase creates the use case; proxies holds the way of waking of every Agent Program that has one.
 func NewAgentWakeUseCase(agents IAgentRunner, messages IMessageRepository, programs IWakeOutlookReader, proxies map[agentprogram.AgentProgramKind]IAgentWakeProxy,
-	line IWaitingLine, settings AgentWakeSettingsVo, clock func() time.Time) *AgentWakeUseCase {
+	line IWaitingLine, settings AgentWakeSettingsVo, clock func() time.Time,
+) *AgentWakeUseCase {
 	waking, stop := context.WithCancel(context.Background())
 	return &AgentWakeUseCase{
 		agents: agents, messages: messages, line: line, settings: settings, clock: clock, states: map[string]*agentWakeState{},
@@ -295,15 +296,15 @@ func (u *AgentWakeUseCase) ParentToTell(ctx context.Context, about agent.AgentDt
 	return parent.ID, err
 }
 
-// CheckTries ends the tries that came to nothing and begins the next ones; after the third the agent is marked and its
+// FollowUpTries ends the tries that came to nothing and begins the next ones; after the third the agent is marked and its
 // Parent Agent is told. One agent that cannot be checked keeps none of the others from it.
-func (u *AgentWakeUseCase) CheckTries(ctx context.Context) error {
+func (u *AgentWakeUseCase) FollowUpTries(ctx context.Context) error {
 	u.mutex.Lock()
 	states := maps.Clone(u.states)
 	u.mutex.Unlock()
 	var failures []error
 	for _, agentID := range slices.Sorted(maps.Keys(states)) {
-		notice, err := u.checkTry(ctx, agentID, states[agentID])
+		notice, err := u.followUpTry(ctx, agentID, states[agentID])
 		if err == nil && notice != nil {
 			// Its own state is let go by now: the notice may wake the Parent Agent.
 			err = u.Deliver(ctx, *notice)
@@ -315,8 +316,8 @@ func (u *AgentWakeUseCase) CheckTries(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// checkTry looks at one agent's running try and returns the notice its Parent Agent is to get, if any.
-func (u *AgentWakeUseCase) checkTry(ctx context.Context, agentID string, wakeState *agentWakeState) (*MessageDomain, error) {
+// followUpTry looks at one agent's running try and returns the notice its Parent Agent is to get, if any.
+func (u *AgentWakeUseCase) followUpTry(ctx context.Context, agentID string, wakeState *agentWakeState) (*MessageDomain, error) {
 	wakeState.mutex.Lock()
 	defer wakeState.mutex.Unlock()
 	if !wakeState.current.IsWaking() {
