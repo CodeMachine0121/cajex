@@ -14,7 +14,7 @@ no byte of a drawn line changes.
 | S1 | Pages | `IPage` and the optional page interfaces keep their names and signatures |
 | S2 | Part of a screen | A struct with its own state, `XxxDomain`, in the package of its page. It draws itself: `View(width, height int) []string`, without `height` when its height is fixed. No base type, no interface. It never talks to the Daemon |
 | S3 | Pop-up | A part that takes keys: `HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd)`; `PopUpPending`, `PopUpAccepted`, `PopUpDismissed` (new in `tui/page`, theirs). Ours are fields of their page, which closes them, reads the choice and acts. The frame's ten sit behind its own `IPopUp` and act themselves |
-| S4 | Live terminals | `screen.LiveTerminalsDomain` (ours) replaces the streams / sent sizes / typing code both pages carry; they move `AgentsPage` after we landed it. `Show([]ShownTerminalVo) tea.Cmd` drops, starts, then calls `Fit`; `Fit` resizes the screens and tells the Daemon a new size. `ShownTerminalVo{ID, Size *TerminalSizeVo, Runs, TakesSize}`: no `Size` for a strip card, `TakesSize` false for a queued agent, both false for an exited one. A start takes the pane's size, else the old screen's, else 80×24. `TerminalsPage` calls only `Fit` on a window resize, as it restarts no stream there today. `BeginTyping` scrolls to the bottom before it sets the sink and works without a screen: a later start sets the sink. `Show` and `Drop` keep the typing id, `Reset` clears it |
+| S4 | Live terminals | `screen.LiveTerminalsDomain` (ours) replaces the streams / sent sizes / typing code both pages carry; they move `AgentsPage` after we landed it. `Follow(shown []LiveTerminalVo, ended func(id string) tea.Cmd) tea.Cmd` does four things: drops what is not shown; starts what has no stream, or an ended one that is not `LiveEnded`; `Fit`; ends typing into a terminal that is gone or ended and asks `ended` for the command that says so. `Fit(shown)` resizes the screens and tells the Daemon a new size of a `LiveRunning` one. `LiveTerminalVo{ID, Area canvas.RectVo, State}` with `LiveRunning`, `LiveQueued`, `LiveEnded`; only the zero `Area` means "not drawn". A start takes the area's size, else the old screen's, else 80×24. An ended one forgets its sent size on both pages (no exited shell runs again under its id). `TerminalsPage` uses `Start` and `Fit` after an open, `Fit` on a window resize: it restarts no ended stream there today. `BeginTyping` scrolls to the bottom before it sets the sink and works without a screen: a later start sets the sink. `Drop` keeps the typing id, `Reset` clears it |
 | S5 | A question to the Daemon with a deadline | `page.DaemonCmd(timeout, ask)` (theirs). Used by `TerminalsPage` and `LiveTerminalsDomain`. **Not by `tui/review`:** `client.DaemonProxy` already sets the deadline of every question about Changes (5 s, 10 s for a file) |
 | S6 | Box as high as its lines | `canvas.PopUp(title, lines, width) []string` (ours): chooser, prompt, picker, and eight places in the frame |
 
@@ -52,11 +52,11 @@ five things. A handler used by one case is written in that case, after its rules
 | review `reviewListMsg` | apply the list; select the open file again; read it again after a setting changed; mark that it left; else open the selected file (5) |
 | review `reviewFileMsg` | update the listed data of an equal answer, or show the new one (2; `ChangesPaneDomain.Show`: anchor, state, folds, cursor, search: 5) |
 | review picker, viewed, window size | 1, 2, 1 |
-| terminals `shellsMsg` | ask again when outdated; apply; close the prompt of a gone Terminal; `live.Show`; say that typing ended (5) |
+| terminals `shellsMsg` | ask again when outdated; apply; close the prompt of a gone Terminal; `live.Follow`, which also ends typing (4) |
 | terminals `shellOpenedMsg` | count the answer; add the tab; start the stream; `live.Fit`; begin typing (5) |
 | terminals renamed, closed, window size, stream ended | 2, 1, 2, 2 |
 
-For `shellsMsg` to stay at five, the shells whose close is not answered yet (`closing`) move from the page into
+So that `shellsMsg` only applies the list, the shells whose close is not answered yet (`closing`) move from the page into
 `TerminalTabsDomain`: `Remove` remembers them, `Apply` leaves them out, `CloseAnswered(shellID)` and `Reset` forget them.
 
 ### review
@@ -93,7 +93,7 @@ For `shellsMsg` to stay at five, the shells whose close is not answered yet (`cl
 | Function | Steps today | Where they go |
 |---|---|---|
 | `terminals_page.go: Update` + `handleShells`, `handleOpened`, `handleRenamed`, `handleClosed` | dispatch | cases; streams, sizes and typing → `LiveTerminalsDomain`, `closing` → `TerminalTabsDomain` |
-| `terminals_page.go: handleShells` | drop stale; ask again; apply; close the prompt; streams; sizes; say that typing ended | `live.Show(p.shownTerminals())`; the ended test inline |
+| `terminals_page.go: handleShells` | drop stale; ask again; apply; close the prompt; streams; sizes; say that typing ended | `live.Follow(p.shownTerminals(), ended)`; `ended` holds the name read before the list is applied |
 | `terminals_page_keys.go: HandleKey`, `handlePromptKey`, `handleChooserKey` | dispatch | pop-ups answer by S3, the page acts on Accepted |
 | `terminals_page_keys.go: split` | focused; room; ask | `TerminalTabsDomain.SplitRequest(direction, area) (OpenShellDto, bool)`, rest inline |
 | `terminals_page_keys.go: closeTab` | remove; end typing; drop screens; ask; sizes | five: stays, with `live.Drop` |
@@ -327,11 +327,12 @@ No log keys in this area.
 | Answers out of order | `An answer that is no longer the latest is dropped`, `A reload is not started while one is in flight`, `TestTerminalsPage_LateAnswers`, `AListAskedForBeforeAnOpen…` | — |
 | Reader's place: anchor taken before the document is swapped, search refreshed after the cursor is placed | `TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay`, `TestReviewPage_StaysCurrent…` | — |
 | Closing the search changes the rows' height before the cursor is fitted | `The search line narrows the changes area by one row` | — |
-| Ended while typed into: name read before the list is applied | `a shell that exits while typed into…`, `a tab closed in another window…` | `Show` and `Drop` must not end typing: `AgentsPage` says "ended" later |
+| Ended while typed into: name read before the list is applied | `a shell that exits while typed into…`, `a tab closed in another window…` | `Drop` must not end typing: `Follow` says "ended" as its last step |
 | The frame sends page messages to every page. A resize answer carries only an id today | nothing | T3: it carries its `LiveTerminalsDomain`, and another one ignores it |
 | Refused size is sent again; exited shells are not resized at the Daemon | `a resize the Daemon refused is sent again…`; second half nothing | T4 |
 | A closed Terminal stays away while stale lists still carry it (`closing` moves) | `the tab goes at once, before the Daemon has answered…`, `the Daemon cannot close the terminal…` | — |
 | Edge scroll never ticks twice; a sideways wheel during a drag leaves the head alone | first `selection_routing_test.go`; second nothing | T5 |
+| A terminal starts in its final size instead of being resized before any output | nothing | T7, with `LiveTerminalsDomain` |
 | Input order and overflow, locks | `input_delivery_test.go`, run with `-race` | — |
 | `ctrl+v` in the rename prompt: its command must still be returned | nothing | T6 |
 
@@ -345,7 +346,7 @@ Each one builds, lints and passes on its own.
 
 | # | Commit |
 |---|---|
-| 1 | `test(tui)`: T1, T3–T6 against today's code (T3 with commit 3) |
+| 1 | `test(tui)`: T1, T3–T6 against today's code (T3 and T7 with commit 3) |
 | 2 | `refactor(canvas)`: `Centre`, `PopUp`; comments |
 | 3 | `refactor(screen)`: `MousePaneVo.Wheel`, `WheelStep`, `encode(event)`; then `LiveTerminalsDomain` with its tests (needs `page.DaemonCmd`) |
 | 4 | `refactor(screen)`: input delivery and output stream |
