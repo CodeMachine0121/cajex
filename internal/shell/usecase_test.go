@@ -108,8 +108,9 @@ func newShellFixture() shellFixture {
 	worktreeLister.On("ListByProject", mock.Anything, "alpha").Return([]worktree.WorktreeDto{
 		{WorktreeID: "w1", OwnerName: "auth-worker", CheckoutPath: "/wt/auth"},
 	}, nil).Maybe()
-	useCase := NewShellUseCase(processProxy, repository, tabRepository, projectReader, worktreeLister, "/bin/zsh", 1024, 50*time.Millisecond, time.Now)
-	useCase.exitForgetDelay = 10 * time.Millisecond
+	useCase := NewShellUseCase(processProxy, repository, tabRepository, projectReader, worktreeLister, ShellSettingsVo{
+		Program: "/bin/zsh", ScrollbackCapacity: 1024, CloseGracePeriod: 50 * time.Millisecond, ExitForgetDelay: 10 * time.Millisecond,
+	}, time.Now)
 	return shellFixture{processProxy, repository, tabRepository, projectReader, worktreeLister, useCase}
 }
 
@@ -236,7 +237,7 @@ func TestShellUseCase_Close(t *testing.T) {
 	t.Run("Success: a running shell is hung up without a kill", func(t *testing.T) {
 		f := newShellFixture()
 		// A shell that ends on the hang-up is never killed however slowly it is noticed: the grace period must not race.
-		f.useCase.closeGracePeriod = 30 * time.Second
+		f.useCase.settings.CloseGracePeriod = 30 * time.Second
 		shellProcess := newScriptedShell(true)
 		f.startsShell("/w/alpha", shellProcess)
 		opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
@@ -428,7 +429,7 @@ func TestShellUseCase_ProjectClosedAndStopAll(t *testing.T) {
 func TestShellUseCase_CloseDoesNotWaitOutTheGracePeriodWhenTheShellEndsPromptly(t *testing.T) {
 	ctx := context.Background()
 	f := newShellFixture()
-	f.useCase.closeGracePeriod = 30 * time.Second
+	f.useCase.settings.CloseGracePeriod = 30 * time.Second
 	shellProcess := newScriptedShell(true)
 	f.startsShell("/w/alpha", shellProcess)
 	opened, _ := f.useCase.Open(ctx, OpenShellDto{ProjectID: "alpha"})
@@ -797,7 +798,7 @@ func TestShellUseCase_ForgetsTerminals(t *testing.T) {
 	})
 	t.Run("Success: a shell that ended just before the Daemon began to stop is kept, without waiting out the delay", func(t *testing.T) {
 		f := newShellFixture()
-		f.useCase.exitForgetDelay = time.Hour
+		f.useCase.settings.ExitForgetDelay = time.Hour
 		shellProcess := newScriptedShell(true)
 		released := shellProcess.released()
 		f.startsShell("/w/alpha", shellProcess)
@@ -814,7 +815,7 @@ func TestShellUseCase_ForgetsTerminals(t *testing.T) {
 	})
 	t.Run("Success: closing the tab during the wait is quick and forgets the shell once", func(t *testing.T) {
 		f := newShellFixture()
-		f.useCase.exitForgetDelay = time.Hour
+		f.useCase.settings.ExitForgetDelay = time.Hour
 		shellProcess := newScriptedShell(true)
 		released := shellProcess.released()
 		f.startsShell("/w/alpha", shellProcess)

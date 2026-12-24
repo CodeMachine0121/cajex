@@ -11,7 +11,6 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/utilities/keyedmutex"
-	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
 const (
@@ -51,18 +50,14 @@ func (s *liveShell) resize(size agent.TerminalSizeVo) error {
 // ShellUseCase opens, lists, feeds and closes the Developer's shells. Shells live in memory for as long as the Daemon;
 // the Terminals left open are remembered in the record store and come back when their Project is next opened.
 type ShellUseCase struct {
-	processProxy       IShellProcessProxy
-	repository         IShellRepository
-	tabRepository      IShellTabRepository
-	projectReader      IProjectReader
-	worktreeLister     IWorktreeLister
-	program            string
-	scrollbackCapacity int
-	closeGracePeriod   time.Duration
-	// exitForgetDelay is how long a shell that ended by itself waits before it is forgotten (drainWindow).
-	exitForgetDelay time.Duration
-	clock           func() time.Time
-	naming          ShellNamingDomain
+	processProxy   IShellProcessProxy
+	repository     IShellRepository
+	tabRepository  IShellTabRepository
+	projectReader  IProjectReader
+	worktreeLister IWorktreeLister
+	settings       ShellSettingsVo
+	clock          func() time.Time
+	naming         ShellNamingDomain
 
 	mutex  sync.Mutex
 	shells map[string]*liveShell
@@ -82,14 +77,13 @@ type ShellUseCase struct {
 	opening sync.WaitGroup
 }
 
-// NewShellUseCase creates the use case; program is the shell every terminal runs.
+// NewShellUseCase creates the use case around its outside dependencies; clock is what a new shell's opening is stamped
+// with.
 func NewShellUseCase(processProxy IShellProcessProxy, repository IShellRepository, tabRepository IShellTabRepository,
-	projectReader IProjectReader, worktreeLister IWorktreeLister, program string, scrollbackCapacity int, closeGracePeriod time.Duration,
-	clock func() time.Time) *ShellUseCase {
+	projectReader IProjectReader, worktreeLister IWorktreeLister, settings ShellSettingsVo, clock func() time.Time) *ShellUseCase {
 	return &ShellUseCase{
 		processProxy: processProxy, repository: repository, tabRepository: tabRepository, projectReader: projectReader,
-		worktreeLister: worktreeLister, program: program, scrollbackCapacity: scrollbackCapacity, closeGracePeriod: closeGracePeriod,
-		exitForgetDelay: drainWindow, clock: clock, tabs: map[string]*ShellTabsDomain{},
+		worktreeLister: worktreeLister, settings: settings, clock: clock, tabs: map[string]*ShellTabsDomain{},
 		shells: map[string]*liveShell{}, pending: map[string][]ShellDto{}, stopBegun: make(chan struct{}),
 	}
 }
@@ -98,28 +92,14 @@ func NewShellUseCase(processProxy IShellProcessProxy, repository IShellRepositor
 // splitting a running shell, in that shell's place, and remembers it while it stays open. A new shell gets a tab of its
 // own; a split one takes the second half of the shell it splits.
 func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, error) {
-	if dto.WorktreeID != "" && dto.RepositoryPlace != "" {
-		return ShellDto{}, ErrPlaceAmbiguous
+	if err := dto.Validate(); err != nil {
+		return ShellDto{}, err
 	}
-	if dto.SplitOf != nil && (dto.WorktreeID != "" || dto.RepositoryPlace != "") {
-		return ShellDto{}, ErrSplitAmbiguous
-	}
-	if dto.SplitOf != nil && dto.SplitOf.Direction != SplitSideBySide && dto.SplitOf.Direction != SplitStacked {
-		return ShellDto{}, ErrSplitDirectionUnknown
-	}
-	if dto.SplitOf != nil && dto.Size != nil && (dto.Size.Columns < MinSplitColumns || dto.Size.Rows < MinSplitRows) {
-		return ShellDto{}, ErrSplitNoRoom
-	}
-	owner, err := u.projectReader.Get(ctx, dto.ProjectID)
+	owner, err := u.openProject(ctx, dto.ProjectID)
 	if err != nil {
 		return ShellDto{}, err
 	}
-	if !owner.IsOpen {
-		return ShellDto{}, ErrProjectNotOpen
-	}
-	place := NewProjectFolderPlaceVo(owner.RootPath)
-	switch {
-	case dto.SplitOf != nil:
+	if dto.SplitOf != nil {
 		split, err := u.runningShell(dto.SplitOf.ShellID)
 		if err != nil {
 			return ShellDto{}, err
@@ -127,33 +107,38 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 		if split.domain.ProjectID() != owner.ProjectID {
 			return ShellDto{}, ErrShellNotFound
 		}
-		place = split.domain.Place()
-	case dto.WorktreeID != "":
-		worktrees, err := u.worktreeLister.ListByProject(ctx, owner.ProjectID)
-		if err != nil {
-			return ShellDto{}, err
-		}
-		worktreePlace, found := u.worktreePlace(worktrees, dto.WorktreeID)
-		if !found {
-			return ShellDto{}, ErrWorktreeNotInProject
-		}
-		place = worktreePlace
-	case dto.RepositoryPlace != "":
-		repositories, err := u.projectReader.Repositories(ctx, owner.ProjectID)
-		if err != nil {
-			return ShellDto{}, err
-		}
-		repositoryPlace, found := u.repositoryPlace(owner, repositories, dto.RepositoryPlace)
-		if !found {
-			return ShellDto{}, ErrRepositoryNotInProject
-		}
-		place = repositoryPlace
+		return u.start(ctx, owner.ProjectID, split.domain.Place(), dto.TerminalSize(), nil, dto.SplitOf)
 	}
-	size := agent.DefaultTerminalSize
-	if dto.Size != nil {
-		size = *dto.Size
+	place, err := u.placesFor(ctx, owner, dto.PlaceReference()).PlaceOf(dto.PlaceReference())
+	if err != nil {
+		return ShellDto{}, err
 	}
-	return u.start(ctx, owner.ProjectID, place, size, nil, dto.SplitOf)
+	return u.start(ctx, owner.ProjectID, place, dto.TerminalSize(), nil, nil)
+}
+
+// openProject reads the Project, or refuses with ErrProjectNotOpen when it is closed.
+func (u *ShellUseCase) openProject(ctx context.Context, projectID string) (project.ProjectDto, error) {
+	owner, err := u.projectReader.Get(ctx, projectID)
+	if err != nil {
+		return project.ProjectDto{}, err
+	}
+	if !owner.IsOpen {
+		return project.ProjectDto{}, ErrProjectNotOpen
+	}
+	return owner, nil
+}
+
+// placesFor looks up the places of the Project the references may mean: its worktrees and its repositories each only
+// when a reference names one.
+func (u *ShellUseCase) placesFor(ctx context.Context, owner project.ProjectDto, references ...ShellPlaceReferenceVo) ProjectPlacesDomain {
+	places := NewProjectPlacesDomain(owner.RootPath)
+	if slices.ContainsFunc(references, func(reference ShellPlaceReferenceVo) bool { return reference.WorktreeID != "" }) {
+		places = places.WithWorktrees(u.worktreeLister.ListByProject(ctx, owner.ProjectID))
+	}
+	if slices.ContainsFunc(references, func(reference ShellPlaceReferenceVo) bool { return reference.RepositoryPlace != "" }) {
+		places = places.WithRepositories(u.projectReader.Repositories(ctx, owner.ProjectID))
+	}
+	return places
 }
 
 // ProjectOpened brings back, in their opening order, the Terminals the Developer left open in a Project that has just
@@ -167,8 +152,8 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 
 	// Bringing the Terminals back does not depend on the caller that opened the Project staying.
 	ctx = context.WithoutCancel(ctx)
-	owner, err := u.projectReader.Get(ctx, projectID)
-	if err != nil || !owner.IsOpen {
+	owner, err := u.openProject(ctx, projectID)
+	if err != nil {
 		return
 	}
 	records, err := u.repository.ListByProject(ctx, projectID)
@@ -176,20 +161,16 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 		slog.Error("list the terminals to bring back", "project", projectID, "error", err)
 		return
 	}
-	// The worktrees and repositories are only looked up when a Terminal worked in one.
-	worktrees, worktreesErr := []worktree.WorktreeDto(nil), error(nil)
-	if slices.ContainsFunc(records, func(record Shell) bool { return record.WorktreeID != "" }) {
-		worktrees, worktreesErr = u.worktreeLister.ListByProject(ctx, owner.ProjectID)
+	references := make([]ShellPlaceReferenceVo, 0, len(records))
+	for _, record := range records {
+		references = append(references, record.PlaceReference())
 	}
-	if worktreesErr != nil {
-		slog.Error("list the worktrees of the terminals to bring back", "project", projectID, "error", worktreesErr)
+	places := u.placesFor(ctx, owner, references...)
+	if err := places.WorktreesError(); err != nil {
+		slog.Error("list the worktrees of the terminals to bring back", "project", projectID, "error", err)
 	}
-	repositories, repositoriesErr := []project.ProjectRepositoryDto(nil), error(nil)
-	if slices.ContainsFunc(records, func(record Shell) bool { return record.RepositoryPlace != "" }) {
-		repositories, repositoriesErr = u.projectReader.Repositories(ctx, owner.ProjectID)
-	}
-	if repositoriesErr != nil {
-		slog.Error("find the repositories of the terminals to bring back", "project", projectID, "error", repositoriesErr)
+	if err := places.RepositoriesError(); err != nil {
+		slog.Error("find the repositories of the terminals to bring back", "project", projectID, "error", err)
 	}
 	// waiting are the Terminals kept for the next open; their tabs keep them too.
 	waiting := []string{}
@@ -200,36 +181,19 @@ func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
 		if held {
 			continue
 		}
-		place := NewProjectFolderPlaceVo(owner.RootPath)
-		switch {
-		case record.WorktreeID != "":
-			if worktreesErr != nil {
-				// Whether the worktree is still there is unknown: the Terminal is kept for the next open.
-				waiting = append(waiting, record.ID)
-				continue
+		place, err := places.PlaceOf(record.PlaceReference())
+		if err != nil && !places.IsGone(err) {
+			// Whether the place is still there is unknown: the Terminal is kept for the next open.
+			waiting = append(waiting, record.ID)
+			continue
+		}
+		if err == nil {
+			if _, err = u.start(ctx, projectID, place, agent.DefaultTerminalSize, &record, nil); err != nil {
+				slog.Warn("bring back a terminal", "project", projectID, "shell", record.ID, "error", err)
 			}
-			worktreePlace, found := u.worktreePlace(worktrees, record.WorktreeID)
-			if !found {
-				u.forget(ctx, record.ID)
-				continue
-			}
-			place = worktreePlace
-		case record.RepositoryPlace != "":
-			if repositoriesErr != nil {
-				// Whether the repository is still there is unknown: the Terminal is kept for the next open.
-				waiting = append(waiting, record.ID)
-				continue
-			}
-			repositoryPlace, found := u.repositoryPlace(owner, repositories, record.RepositoryPlace)
-			if !found {
-				u.forget(ctx, record.ID)
-				continue
-			}
-			place = repositoryPlace
 		}
 		// A Terminal that cannot come back is forgotten, except while the Daemon stops (forget keeps it then).
-		if _, err := u.start(ctx, projectID, place, agent.DefaultTerminalSize, &record, nil); err != nil {
-			slog.Warn("bring back a terminal", "project", projectID, "shell", record.ID, "error", err)
+		if err != nil {
 			u.forget(ctx, record.ID)
 		}
 	}
@@ -282,31 +246,6 @@ func (u *ShellUseCase) remember(ctx context.Context, change ShellTabChangeVo) {
 	}
 }
 
-// worktreePlace is the place of a shell in the worktree with that identifier, when the worktree is in the list.
-func (u *ShellUseCase) worktreePlace(worktrees []worktree.WorktreeDto, worktreeID string) (ShellPlaceVo, bool) {
-	for _, candidate := range worktrees {
-		if candidate.WorktreeID == worktreeID {
-			return NewWorktreePlaceVo(candidate.WorktreeID, candidate.CheckoutPath, candidate.OwnerName), true
-		}
-	}
-	return ShellPlaceVo{}, false
-}
-
-// repositoryPlace is the place of a shell in the folder of the Project Repository at that Repository Place, when it is
-// one of the Project's. The repository at the Project Folder's own place is the Project Folder.
-func (u *ShellUseCase) repositoryPlace(owner project.ProjectDto, repositories []project.ProjectRepositoryDto, repositoryPlace string) (ShellPlaceVo, bool) {
-	for _, candidate := range repositories {
-		if candidate.Place != repositoryPlace {
-			continue
-		}
-		if candidate.Place == "." {
-			return NewProjectFolderPlaceVo(owner.RootPath), true
-		}
-		return NewRepositoryPlaceVo(candidate.Place, candidate.Folder), true
-	}
-	return ShellPlaceVo{}, false
-}
-
 // start runs a shell in its place: a new Terminal when remembered is nil, else a remembered one coming back with its
 // identity (and a new number only when another shell of its place took its number meanwhile). The record is written
 // before the shell can end by itself, so the end of a shell always forgets it. A new Terminal is put in a tab of its
@@ -332,7 +271,7 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 	u.pending[projectID] = append(u.pending[projectID], reservation)
 	u.mutex.Unlock()
 	process, err := u.processProxy.Start(agent.ProcessSpecDto{
-		Command: u.program, WorkingDirectory: place.Directory, Size: size,
+		Command: u.settings.Program, WorkingDirectory: place.Directory, Size: size,
 		Environment: map[string]string{agent.EnvironmentToken: ""},
 	})
 	domain := NewShellDomain(projectID, place, name, number, u.clock())
@@ -351,7 +290,7 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 	live := &liveShell{
 		domain:     domain,
 		process:    process,
-		scrollback: agent.NewScrollbackDomain(u.scrollbackCapacity),
+		scrollback: agent.NewScrollbackDomain(u.settings.ScrollbackCapacity),
 		done:       make(chan struct{}),
 		dropped:    make(chan struct{}),
 	}
@@ -390,13 +329,9 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 
 	// A project closed while the program was starting has already looked for its shells; look at the project again now
 	// that this one can be found, and end the shell when the project is gone.
-	stillOwner, err := u.projectReader.Get(ctx, projectID)
-	if err != nil || !stillOwner.IsOpen {
+	if _, err := u.openProject(ctx, projectID); err != nil {
 		_ = u.Close(context.WithoutCancel(ctx), live.domain.ID())
-		if err != nil {
-			return ShellDto{}, err
-		}
-		return ShellDto{}, ErrProjectNotOpen
+		return ShellDto{}, err
 	}
 	return opened, nil
 }
@@ -453,7 +388,7 @@ func (u *ShellUseCase) run(live *liveShell) {
 	// moment before the Daemon is told to stop, and those must come back. The record is decided before the shell shows
 	// as exited, so a shell seen exited is never brought back.
 	select {
-	case <-time.After(u.exitForgetDelay):
+	case <-time.After(u.settings.ExitForgetDelay):
 	case <-live.dropped:
 	case <-u.stopBegun:
 	}
@@ -576,7 +511,7 @@ func (u *ShellUseCase) Close(ctx context.Context, shellID string) error {
 	select {
 	case <-live.done:
 		return nil
-	case <-time.After(u.closeGracePeriod):
+	case <-time.After(u.settings.CloseGracePeriod):
 	case <-ctx.Done():
 	}
 	_ = live.process.Signal(agent.ProcessSignalKill)

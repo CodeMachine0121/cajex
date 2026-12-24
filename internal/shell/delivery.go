@@ -190,8 +190,9 @@ func (h *Handler) StreamShellOutput(ctx context.Context, request *connect.Reques
 // Register mounts the shell service and returns the use case it builds (its StopAll is the Daemon's stop hook and
 // the use case is the project close listener).
 func Register(mux *http.ServeMux, deps Deps) *ShellUseCase {
-	useCase := NewShellUseCase(deps.ProcessProxy, deps.ShellRepository, deps.TabRepository, deps.ProjectReader, deps.WorktreeLister, deps.Program,
-		agent.ScrollbackCapacity, CloseGracePeriod, time.Now)
+	useCase := NewShellUseCase(deps.ProcessProxy, deps.ShellRepository, deps.TabRepository, deps.ProjectReader, deps.WorktreeLister, ShellSettingsVo{
+		Program: deps.Program, ScrollbackCapacity: agent.ScrollbackCapacity, CloseGracePeriod: CloseGracePeriod, ExitForgetDelay: drainWindow,
+	}, time.Now)
 	path, handler := shellv1connect.NewShellServiceHandler(NewHandler(useCase),
 		connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor()))
 	mux.Handle(path, handler)

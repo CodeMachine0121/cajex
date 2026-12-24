@@ -17,6 +17,48 @@ type OpenShellDto struct {
 	SplitOf *ShellSplitDto
 }
 
+// Validate refuses a request that names two places, or splits in a way that is not possible.
+func (d OpenShellDto) Validate() error {
+	namesPlace := d.WorktreeID != "" || d.RepositoryPlace != ""
+	switch {
+	case d.WorktreeID != "" && d.RepositoryPlace != "":
+		return ErrPlaceAmbiguous
+	case d.SplitOf == nil:
+		return nil
+	case namesPlace:
+		return ErrSplitAmbiguous
+	case d.SplitOf.Direction != SplitSideBySide && d.SplitOf.Direction != SplitStacked:
+		return ErrSplitDirectionUnknown
+	case d.Size != nil && (d.Size.Columns < MinSplitColumns || d.Size.Rows < MinSplitRows):
+		return ErrSplitNoRoom
+	}
+	return nil
+}
+
+// TerminalSize is the size asked for, else the default one.
+func (d OpenShellDto) TerminalSize() agent.TerminalSizeVo {
+	if d.Size == nil {
+		return agent.DefaultTerminalSize
+	}
+	return *d.Size
+}
+
+// PlaceReference is the place asked for.
+func (d OpenShellDto) PlaceReference() ShellPlaceReferenceVo {
+	return ShellPlaceReferenceVo{WorktreeID: d.WorktreeID, RepositoryPlace: d.RepositoryPlace}
+}
+
+// ShellSettingsVo is what every shell runs with.
+type ShellSettingsVo struct {
+	// Program is the shell program of every Terminal.
+	Program            string
+	ScrollbackCapacity int
+	// CloseGracePeriod is how long a closed shell may take to end before it is forced to.
+	CloseGracePeriod time.Duration
+	// ExitForgetDelay is how long a shell that ended by itself waits before it is forgotten.
+	ExitForgetDelay time.Duration
+}
+
 // ShellSplitDto names the shell a new one splits, and which way.
 type ShellSplitDto struct {
 	ShellID   string

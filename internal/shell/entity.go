@@ -24,6 +24,11 @@ func (s Shell) ToDomain(place ShellPlaceVo) *ShellDomain {
 	}
 }
 
+// PlaceReference is the place the Terminal ran in.
+func (s Shell) PlaceReference() ShellPlaceReferenceVo {
+	return ShellPlaceReferenceVo{WorktreeID: s.WorktreeID, RepositoryPlace: s.RepositoryPlace}
+}
+
 // ShellTab is the remembered tab of a Project's Terminals: where it sits in the tab row and how it is split, so the
 // layout comes back with its Terminals after the Daemon restarts.
 type ShellTab struct {
