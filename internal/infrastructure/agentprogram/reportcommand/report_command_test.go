@@ -47,6 +47,14 @@ func TestReportCommand_Output(t *testing.T) {
 		})
 	}
 
+	t.Run("variables given win over the Daemon's own", func(t *testing.T) {
+		command := NewReportCommand(folder).WithEnvironment(map[string]string{"CAJEX_REPORT_TEST": "given"})
+
+		output, err := command.Output(context.Background(), "/bin/sh", "-c", `printf '%s,%s' "$CAJEX_REPORT_TEST" "$CAJEX_AGENT_TOKEN"`)
+
+		require.NoError(t, err)
+		assert.Equal(t, "given,", string(output))
+	})
 	t.Run("a program that is gone cannot be run", func(t *testing.T) {
 		_, err := NewReportCommand(folder).Output(context.Background(), filepath.Join(folder, "nothing"))
 
@@ -79,6 +87,16 @@ func TestReportCommand_Output(t *testing.T) {
 		assert.Equal(t, "done\n", string(output))
 		requireEnded(t, processIDFile)
 	})
+}
+
+func TestReportCommand_Version(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "program")
+	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\necho \"$1 1.2.3\"\n"), 0o700)) // #nosec G306 -- a program the test runs
+
+	text, err := NewReportCommand(t.TempDir()).Version(context.Background(), program)
+
+	require.NoError(t, err)
+	assert.Equal(t, "--version 1.2.3\n", text)
 }
 
 // requireEnded waits until the process whose number the file holds is gone.

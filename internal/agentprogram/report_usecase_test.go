@@ -19,7 +19,9 @@ var reportStart = time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 type reportFixture struct {
 	useCase *ProgramReportUseCase
 	proxies map[AgentProgramKind]*MockProgramReportProxy
-	clock   *testClock
+	// versions knows no version unless a test says so.
+	versions *MockProgramVersionProxy
+	clock    *testClock
 }
 
 type testClock struct {
@@ -43,7 +45,7 @@ func (c *testClock) advance(by time.Duration) {
 // really do about what they cannot report.
 func newReportFixture(t *testing.T, sources AgentProgramSettingsSourcesDto, patience time.Duration, installed ...string) *reportFixture {
 	t.Helper()
-	fixture := &reportFixture{proxies: map[AgentProgramKind]*MockProgramReportProxy{}, clock: &testClock{now: reportStart}}
+	fixture := &reportFixture{proxies: map[AgentProgramKind]*MockProgramReportProxy{}, versions: new(MockProgramVersionProxy), clock: &testClock{now: reportStart}}
 	proxies := map[AgentProgramKind]IProgramReportProxy{}
 	for _, kind := range AgentProgramKinds {
 		fixture.proxies[kind] = new(MockProgramReportProxy)
@@ -52,7 +54,8 @@ func newReportFixture(t *testing.T, sources AgentProgramSettingsSourcesDto, pati
 	fixture.proxies[AgentProgramClaudeCode].On("Models", mock.Anything, "/bin/claude").Return(nil, ErrNotReported).Maybe()
 	fixture.proxies[AgentProgramClaudeCode].On("Allowance", mock.Anything, "/bin/claude").Return(AllowanceVo{}, ErrNotReported).Maybe()
 	fixture.proxies[AgentProgramJunie].On("Allowance", mock.Anything, "/bin/junie").Return(AllowanceVo{}, ErrNotReported).Maybe()
-	fixture.useCase = NewProgramReportUseCase(newUseCase(t, sources, installed, nil), proxies, fixture.clock.Now, patience)
+	fixture.useCase = NewProgramReportUseCase(newUseCase(t, sources, installed, nil), proxies, fixture.versions, fixture.clock.Now, patience)
+	fixture.versions.On("Version", mock.Anything, mock.Anything).Return("", errors.New("no version")).Maybe()
 	t.Cleanup(fixture.useCase.Stop)
 	return fixture
 }
@@ -88,7 +91,7 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 		assert.Equal(t, PermissionLevelApproveEdits, reports.HighestLevel)
 		antigravity := reports.Programs[4]
 		assert.Equal(t, ProgramReportDto{
-			AgentProgramDto: AgentProgramDto{ID: AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, OfferedLevels: permissionLevelOrder, TurnReminder: true},
+			AgentProgramDto: AgentProgramDto{ID: AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, OfferedLevels: permissionLevelOrder, TurnReminder: true, Wake: WakeOutlookWoken, WakeTried: true},
 			Models:          ModelsReportDto{State: ModelsStateListed, Names: []string{"model-a"}},
 			Allowance:       AllowanceReportDto{State: AllowanceStateKnown, Limits: []AllowanceLimitVo{{Name: "weekly", PercentLeft: 22, ResetsAt: reset}}},
 		}, antigravity)
@@ -334,5 +337,62 @@ func TestProgramReportUseCase_Reminders(t *testing.T) {
 				fixture.proxies[AgentProgramAntigravity].AssertNotCalled(t, "Allowance", mock.Anything, mock.Anything)
 			})
 		}
+	})
+}
+
+func TestProgramReportUseCase_WakeOutlook(t *testing.T) {
+	tests := []struct {
+		name     string
+		printed  string
+		failure  error
+		expected WakeOutlook
+	}{
+		{name: "new enough", printed: "2.1.335 (Claude Code)", expected: WakeOutlookWoken},
+		{name: "known to be too old", printed: "2.1.334 (Claude Code)", expected: WakeOutlookNotWoken},
+		{name: "a version nobody can read", printed: "development build", expected: WakeOutlookWoken},
+		{name: "no answer", failure: context.DeadlineExceeded, expected: WakeOutlookWoken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{}, time.Minute, "claude")
+				fixture.versions.ExpectedCalls = nil
+				fixture.versions.On("Version", mock.Anything, "/bin/claude").Return(tt.printed, tt.failure).Once()
+				assert.Equal(t, WakeOutlookWoken, fixture.useCase.WakeOutlook(AgentProgramClaudeCode), "nothing is known before it is asked")
+
+				fixture.look(t, false)
+				synctest.Wait()
+
+				assert.Equal(t, tt.expected, fixture.useCase.WakeOutlook(AgentProgramClaudeCode))
+				assert.Equal(t, tt.expected, fixture.look(t, false)[AgentProgramClaudeCode].Wake, "asked once, and shown from then on")
+				fixture.versions.AssertExpectations(t)
+			})
+		})
+	}
+
+	t.Run("nobody waits for a program that keeps its version to itself", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{}, time.Hour, "claude")
+			fixture.versions.ExpectedCalls = nil
+			fixture.versions.On("Version", mock.Anything, "/bin/claude").Run(func(args mock.Arguments) { <-args.Get(0).(context.Context).Done() }).Return("", context.Canceled).Once()
+
+			assert.Equal(t, WakeOutlookWoken, fixture.look(t, false)[AgentProgramClaudeCode].Wake)
+
+			fixture.useCase.Stop()
+			synctest.Wait()
+		})
+	})
+
+	t.Run("only a program with a minimum version is asked", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			fixture := newReportFixture(t, AgentProgramSettingsSourcesDto{ChosenModels: []string{"junie=opus"}}, time.Minute, "junie")
+
+			junie := fixture.look(t, false)[AgentProgramJunie]
+			synctest.Wait()
+
+			assert.Equal(t, WakeOutlookNotWoken, junie.Wake)
+			assert.True(t, junie.WakeTried, "there is nothing to try")
+			fixture.versions.AssertNotCalled(t, "Version", mock.Anything, mock.Anything)
+		})
 	})
 }

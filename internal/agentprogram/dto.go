@@ -12,6 +12,17 @@ const (
 	EnvironmentModelsPrefix    = "CAJEX_PROGRAM_MODELS_"
 )
 
+// WakeOutlook tells whether an idle agent starts working when something arrives for it.
+type WakeOutlook string
+
+const (
+	WakeOutlookWoken WakeOutlook = "woken"
+	// WakeOutlookNotWoken: it sees what arrived when it reads its Inbox, or at its next turn.
+	WakeOutlookNotWoken WakeOutlook = "not_woken"
+	// WakeOutlookCannotBeWoken: three tries in a row failed, and it has not worked since.
+	WakeOutlookCannotBeWoken WakeOutlook = "cannot_be_woken"
+)
+
 // AgentProgramSettingsSourcesDto is where each Agent Program setting may come from when the Daemon starts. The chosen
 // per-program values are "<id>=<value>", one per flag given.
 type AgentProgramSettingsSourcesDto struct {
@@ -59,6 +70,10 @@ type AgentProgramDto struct {
 	OfferedLevels []PermissionLevel
 	TurnReminder  bool
 	Default       bool
+	// Wake tells whether agents on the program are woken, and WakeTried whether that was ever tried on a real
+	// installation.
+	Wake      WakeOutlook
+	WakeTried bool
 }
 
 // AgentProgramsDto is every supported Agent Program, in picker order, with the Highest Permission Level.

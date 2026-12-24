@@ -65,7 +65,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: a program the Developer pointed to runs from there", installed: []string{"claude"}, places: []string{"/apps/opencode-cli"},
 			sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"opencode=/apps/opencode-cli"}}, choice: ProgramChoiceDto{Program: "opencode", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode-cli", PermissionLevel: PermissionLevelApproveEdits},
+			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode-cli", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
 		},
 		{
 			name: "Fail: a program that is only a personal shell shortcut is not installed", installed: []string{"claude"},
@@ -160,7 +160,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: with no level named, a program without auto runs at its highest level below auto", installed: everything,
 			choice:   ProgramChoiceDto{Program: "opencode", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/bin/opencode", PermissionLevel: PermissionLevelApproveEdits},
+			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/bin/opencode", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
 		},
 		{
 			name: "Fail: with no level named, a program offering nothing that low is refused as above the spawner", installed: everything,
@@ -178,7 +178,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: a Root Agent started by a program's exact place runs that program", installed: []string{"claude"}, places: []string{"/apps/opencode"},
 			choice:   ProgramChoiceDto{Program: "/apps/opencode", Root: true},
-			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode", PermissionLevel: PermissionLevelApproveEdits},
+			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
 		},
 		{
 			name: "Fail: an exact place that holds no program is refused", installed: everything, choice: ProgramChoiceDto{Program: "/apps/opencode", Root: true},
@@ -254,7 +254,8 @@ func TestAgentProgramUseCase_List(t *testing.T) {
 	assert.Equal(t, PermissionLevelApproveEdits, listed.HighestLevel)
 	assert.Equal(t, []PermissionLevel{PermissionLevelApproveEdits, PermissionLevelApproveEverything}, listed.Programs[3].OfferedLevels)
 	assert.Equal(t, "Junie", listed.Programs[3].DisplayName)
-	assert.False(t, listed.Programs[2].TurnReminder, "OpenCode cannot receive Turn Reminders")
+	assert.True(t, listed.Programs[2].TurnReminder)
+	assert.False(t, listed.Programs[3].TurnReminder, "Junie cannot receive Turn Reminders")
 	assert.Contains(t, logged.String(), "junie: no program at the place given")
 	assert.Contains(t, logged.String(), "agent program not installed")
 }

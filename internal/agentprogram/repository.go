@@ -21,3 +21,9 @@ type IProgramReportProxy interface {
 	// that tells.
 	Allowance(ctx context.Context, executable string) (AllowanceVo, error)
 }
+
+// IProgramVersionProxy asks an installed Agent Program for its version.
+type IProgramVersionProxy interface {
+	// Version returns what the program at executable prints about its version.
+	Version(ctx context.Context, executable string) (string, error)
+}

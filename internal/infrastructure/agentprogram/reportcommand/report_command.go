@@ -36,13 +36,20 @@ var (
 
 // ReportCommand runs report commands in one folder.
 type ReportCommand struct {
-	folder string
+	folder      string
+	environment map[string]string
 }
 
 // NewReportCommand creates the runner; folder is where the commands run, a folder of Cajex's own so that no project
 // setting changes what a program tells.
 func NewReportCommand(folder string) ReportCommand {
 	return ReportCommand{folder: folder}
+}
+
+// WithEnvironment is the runner whose commands get the variables on top of the Daemon's own.
+func (c ReportCommand) WithEnvironment(environment map[string]string) ReportCommand {
+	c.environment = environment
+	return c
 }
 
 // cappedBuffer keeps what is written to it up to a limit and refuses more.
@@ -70,6 +77,9 @@ func (c ReportCommand) Output(ctx context.Context, executable string, arguments 
 			command.Env = append(command.Env, variable)
 		}
 	}
+	for name, value := range c.environment {
+		command.Env = append(command.Env, name+"="+value)
+	}
 	output, complaint := &cappedBuffer{limit: outputLimit}, &cappedBuffer{limit: outputLimit}
 	command.Stdout, command.Stderr = output, complaint
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -94,6 +104,15 @@ func (c ReportCommand) Output(ctx context.Context, executable string, arguments 
 		return nil, fmt.Errorf("%w: %s", err, string(said[:min(len(said), complaintLimit)]))
 	}
 	return output.kept, nil
+}
+
+// versionOption makes every Agent Program print its version and end.
+const versionOption = "--version"
+
+// Version implements agentprogram.IProgramVersionProxy: every Agent Program is asked the same way.
+func (c ReportCommand) Version(ctx context.Context, executable string) (string, error) {
+	output, err := c.Output(ctx, executable, versionOption)
+	return string(output), err
 }
 
 // DecodeObject reads the JSON object in a program's answer, after any lines the program printed before it.

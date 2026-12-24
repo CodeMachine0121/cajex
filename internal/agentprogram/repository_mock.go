@@ -35,3 +35,13 @@ func (m *MockProgramReportProxy) Allowance(ctx context.Context, executable strin
 	args := m.Called(ctx, executable)
 	return args.Get(0).(AllowanceVo), args.Error(1)
 }
+
+// MockProgramVersionProxy is a testify mock of IProgramVersionProxy.
+type MockProgramVersionProxy struct {
+	mock.Mock
+}
+
+func (m *MockProgramVersionProxy) Version(ctx context.Context, executable string) (string, error) {
+	args := m.Called(ctx, executable)
+	return args.String(0), args.Error(1)
+}

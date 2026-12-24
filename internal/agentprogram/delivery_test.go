@@ -36,5 +36,11 @@ func TestHandler_ListAgentPrograms(t *testing.T) {
 	assert.Equal(t, "opencode", programs[2].GetId())
 	assert.False(t, programs[2].GetInstalled())
 	assert.False(t, programs[2].GetDefault())
-	assert.False(t, programs[2].GetTurnReminder())
+	assert.True(t, programs[2].GetTurnReminder())
+	wakes, tried := []string{}, []bool{}
+	for _, program := range programs {
+		wakes, tried = append(wakes, program.GetWake()), append(tried, program.GetWakeTried())
+	}
+	assert.Equal(t, []string{"woken", "woken", "woken", "not_woken", "woken"}, wakes, "all but Junie")
+	assert.Equal(t, []bool{true, false, true, true, true}, tried, "waking Codex was never tried")
 }

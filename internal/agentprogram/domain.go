@@ -5,7 +5,9 @@ package agentprogram
 
 import (
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -75,6 +77,23 @@ type AgentProgramCapabilitiesVo struct {
 	Resumable bool
 	// AllowanceFromAgents is true for a program whose Allowance only its running agents can tell.
 	AllowanceFromAgents bool
+	// Wake tells whether an idle agent on the program can be made to start a turn from outside.
+	Wake WakeSupportVo
+	// HookServer is true for a program that runs its hooks below a second process of its own, the direct child of the
+	// process Cajex started.
+	HookServer bool
+	// HidesIdleness is true for a program that has no hook for a turn the Developer interrupts, nor for a conversation it
+	// was resumed into: that it waits is read from its screen.
+	HidesIdleness bool
+}
+
+// WakeSupportVo is what is known of waking agents on one Agent Program.
+type WakeSupportVo struct {
+	Supported bool
+	// Tried is false while it has never been tried on a real installation.
+	Tried bool
+	// MinimumVersion is the first version that can be woken; empty when it is not known.
+	MinimumVersion string
 }
 
 // capabilities is the capability table: the one place program facts live.
@@ -82,15 +101,18 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramClaudeCode: {
 		DisplayName: "Claude Code", UsualNames: []string{"claude"}, OfferedLevels: permissionLevelOrder,
 		TurnReminder: true, AsksFolderTrust: true, Resumable: true, AllowanceFromAgents: true,
+		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.1.335"},
 	},
 	AgentProgramCodex: {
 		DisplayName: "Codex", UsualNames: []string{"codex"}, OfferedLevels: permissionLevelOrder,
 		TurnReminder: true, AsksFolderTrust: true, Resumable: true,
+		Wake: WakeSupportVo{Supported: true},
 	},
 	AgentProgramOpenCode: {
 		DisplayName: "OpenCode", UsualNames: []string{"opencode", "opencode-cli"},
 		OfferedLevels: []PermissionLevel{PermissionLevelAskEveryTime, PermissionLevelApproveEdits, PermissionLevelApproveEverything},
-		TurnReminder:  false, AsksFolderTrust: false, Resumable: true,
+		TurnReminder:  true, AsksFolderTrust: false, Resumable: true, HookServer: true,
+		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.0"},
 	},
 	AgentProgramJunie: {
 		DisplayName: "Junie", UsualNames: []string{"junie"},
@@ -99,7 +121,8 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	},
 	AgentProgramAntigravity: {
 		DisplayName: "Antigravity", UsualNames: []string{"agy"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true, Resumable: true,
+		TurnReminder: true, AsksFolderTrust: true, Resumable: true, HidesIdleness: true,
+		Wake: WakeSupportVo{Supported: true, Tried: true},
 	},
 }
 
@@ -116,6 +139,15 @@ func NewAgentProgramKind(nameOrPlace string) (kind AgentProgramKind, found bool)
 		}
 	}
 	return "", false
+}
+
+// IsRunBy reports whether an executable is the program: it carries one of the names the program is installed under, by
+// itself or followed by the platform it was built for ("codex-aarch64-apple-darwin").
+func (k AgentProgramKind) IsRunBy(executable string) bool {
+	base := filepath.Base(executable)
+	return slices.ContainsFunc(capabilities[k].UsualNames, func(name string) bool {
+		return base == name || strings.HasPrefix(base, name+"-")
+	})
 }
 
 // Capabilities is the program's row of the capability table.
@@ -152,6 +184,54 @@ func (k AgentProgramKind) offeredText() string {
 		words = append(words, level.Text())
 	}
 	return strings.Join(words, ", ")
+}
+
+// versionNumber finds the first dotted number in what a program prints about its version.
+var versionNumber = regexp.MustCompile(`\d+(?:\.\d+)+`)
+
+// ProgramVersionVo is the version of an installed Agent Program; without parts it is not known.
+type ProgramVersionVo struct {
+	parts []int
+}
+
+// NewProgramVersionVo reads the version out of what a program prints: "2.1.357 (Claude Code)", "opencode v2.3.2". A text
+// without one is a version that is not known.
+func NewProgramVersionVo(text string) ProgramVersionVo {
+	version := ProgramVersionVo{}
+	for part := range strings.SplitSeq(versionNumber.FindString(text), ".") {
+		number, err := strconv.Atoi(part)
+		if err != nil {
+			return ProgramVersionVo{}
+		}
+		version.parts = append(version.parts, number)
+	}
+	return version
+}
+
+// IsBefore reports whether the version is known and older than the other; a missing part counts as 0.
+func (v ProgramVersionVo) IsBefore(other ProgramVersionVo) bool {
+	for index := range max(len(v.parts), len(other.parts)) {
+		own, others := 0, 0
+		if index < len(v.parts) {
+			own = v.parts[index]
+		}
+		if index < len(other.parts) {
+			others = other.parts[index]
+		}
+		if own != others {
+			return len(v.parts) > 0 && own < others
+		}
+	}
+	return false
+}
+
+// Outlook tells whether agents on a program with the support, of the version, are woken: only a version known to be too
+// old is not.
+func (w WakeSupportVo) Outlook(version ProgramVersionVo) WakeOutlook {
+	if !w.Supported || version.IsBefore(NewProgramVersionVo(w.MinimumVersion)) {
+		return WakeOutlookNotWoken
+	}
+	return WakeOutlookWoken
 }
 
 // ModelNameVo is a text an Agent Program can be given as its model. Whether the program knows the model is the

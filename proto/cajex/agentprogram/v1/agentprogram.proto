@@ -29,4 +29,8 @@ message AgentProgram {
   bool turn_reminder = 5;
   // True for the Default Agent Program.
   bool default = 6;
+  // "woken" | "not_woken": whether agents on the program are woken when something arrives.
+  string wake = 7;
+  // False while waking agents on the program has never been tried on a real installation.
+  bool wake_tried = 8;
 }

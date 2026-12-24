@@ -234,7 +234,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		agentprogram.AgentProgramOpenCode:    opencode.NewReportProxy(reportCommand),
 		agentprogram.AgentProgramJunie:       junie.NewReportProxy(reportCommand),
 		agentprogram.AgentProgramAntigravity: antigravity.NewReportProxy(reportCommand),
-	}, time.Now, agentprogram.ReportPatience)
+	}, reportCommand, time.Now, agentprogram.ReportPatience)
 	programProxies := map[agentprogram.AgentProgramKind]orchestrator.IAgentProgramProxy{
 		agentprogram.AgentProgramClaudeCode:  claudecode.NewAgentProgramProxy(privateFiles, settings.ClaudeConfigDirectory, settings.UserHome),
 		agentprogram.AgentProgramCodex:       codex.NewAgentProgramProxy(),

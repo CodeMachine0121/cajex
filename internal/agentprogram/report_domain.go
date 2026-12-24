@@ -11,6 +11,8 @@ import (
 const (
 	// modelsFreshFor is how long the models a program reported are reused before it is asked again.
 	modelsFreshFor = time.Hour
+	// versionFreshFor is how long a program's version is taken for the installed one before it is asked again.
+	versionFreshFor = time.Hour
 	// allowanceFreshFor is how long an Allowance a program reported is reused before it is asked again.
 	allowanceFreshFor = time.Minute
 )
@@ -63,6 +65,9 @@ type ProgramReportDomain struct {
 	allowanceState     AllowanceState
 	allowanceReason    string
 	allowanceLearnedAt time.Time
+
+	version          ProgramVersionVo
+	versionLearnedAt time.Time
 }
 
 // NewProgramReportDomain is a program that has told nothing yet.
@@ -78,6 +83,23 @@ func (r ProgramReportDomain) ModelsDue(now time.Time) bool {
 // AllowanceDue tells whether the program has to be asked for its Allowance: none is held, or it is too old.
 func (r ProgramReportDomain) AllowanceDue(now time.Time) bool {
 	return r.allowanceState != AllowanceStateKnown || now.Sub(r.allowanceLearnedAt) > allowanceFreshFor
+}
+
+// VersionDue tells whether the program has to be asked for its version: waking its agents depends on it, and it was not
+// asked, or too long ago.
+func (r ProgramReportDomain) VersionDue(now time.Time) bool {
+	return r.kind.Capabilities().Wake.MinimumVersion != "" && (r.versionLearnedAt.IsZero() || now.Sub(r.versionLearnedAt) > versionFreshFor)
+}
+
+// WithVersion is the report after the program was asked for its version; one it did not tell is not known.
+func (r ProgramReportDomain) WithVersion(version ProgramVersionVo, at time.Time) ProgramReportDomain {
+	r.version, r.versionLearnedAt = version, at
+	return r
+}
+
+// WakeOutlook tells whether agents on the program are woken, as far as its version is known.
+func (r ProgramReportDomain) WakeOutlook() WakeOutlook {
+	return r.kind.Capabilities().Wake.Outlook(r.version)
 }
 
 // WithModels is the report after the program answered with its models, or failed to.
@@ -142,6 +164,7 @@ func (r ProgramReportDomain) ToDto(program AgentProgramDto, allowedModels []stri
 		Models:          ModelsReportDto{State: r.modelsState, Reason: r.modelsReason, Names: slices.Clone(r.models)},
 		Allowance:       AllowanceReportDto{State: r.allowanceState, Reason: r.allowanceReason, Limits: slices.Clone(r.allowance.Limits)},
 	}
+	report.Wake = r.WakeOutlook()
 	if len(allowedModels) > 0 {
 		report.Models = ModelsReportDto{State: ModelsStateLimited, Names: allowedModels}
 	}

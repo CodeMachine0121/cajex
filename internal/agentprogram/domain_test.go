@@ -35,3 +35,34 @@ func TestAgentProgramCapabilities_Resumable(t *testing.T) {
 		assert.True(t, kind.Capabilities().Resumable, "every supported program is resumable: %s", kind)
 	}
 }
+
+func TestProgramVersionVo_IsBefore(t *testing.T) {
+	tests := []struct {
+		name     string
+		printed  string
+		minimum  string
+		expected bool
+	}{
+		{name: "older", printed: "2.1.334 (Claude Code)", minimum: "2.1.335", expected: true},
+		{name: "the same", printed: "2.1.335 (Claude Code)", minimum: "2.1.335"},
+		{name: "compared as numbers", printed: "2.1.1000", minimum: "2.1.335"},
+		{name: "a higher first number", printed: "opencode v3.0.0", minimum: "2.1"},
+		{name: "a missing part is zero", printed: "2.0.0", minimum: "2.0"},
+		{name: "one release before", printed: "1.18.3", minimum: "2.0", expected: true},
+		{name: "not known", printed: "nightly", minimum: "2.0"},
+		{name: "no minimum", printed: "0.0.1", minimum: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, NewProgramVersionVo(tt.printed).IsBefore(NewProgramVersionVo(tt.minimum)))
+		})
+	}
+}
+
+func TestAgentProgramKind_IsRunBy(t *testing.T) {
+	for executable, expected := range map[string]bool{
+		"/opt/bin/codex": true, "/lib/codex-aarch64-apple-darwin": true, "/opt/bin/codexlike": false, "/opt/bin/claude": false, "": false,
+	} {
+		assert.Equal(t, expected, AgentProgramCodex.IsRunBy(executable), executable)
+	}
+}
