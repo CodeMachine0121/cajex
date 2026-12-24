@@ -3,14 +3,15 @@
 What has shipped, what was decided along the way, and what is scheduled next. Plan of record: [mvp-plan.md](mvp-plan.md);
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
-**Status (2026-12-24):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
-**v1.6.0 released (2026-12-24).**
+**Status (2026-12-25):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
+**v1.7.0 released (2026-12-25).**
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on Linux; macOS is checked locally before shipping.
 
 ## Releases
 
 | Version | Date | Commit | Notes |
 |---|---|---|---|
+| [v1.7.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.7.0) | 2026-12-25 | after #52 | Minor release: the Agent Switcher (`alt+0`), tiles of stopped agents close by themselves, a worktree removal is asked at once, clearer names of flags and fields (the old ones keep working); renames stored columns, see [Going back](cli.md#going-back-to-v160-or-earlier) |
 | [v1.6.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.6.0) | 2026-12-24 | after #48 | Minor release: Agent Wake (an idle agent starts working by itself when something arrives for it), requests, replies and notes between agents |
 | [v1.5.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.5.0) | 2026-12-23 | after #47 | Minor release: agent team tools (fifteen MCP tools, reported models and allowance, quiet notices; any model may be named while no Allowed Models are set) and the Developer's approval of every worktree removal an agent asks for |
 | [v1.4.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.4.0) | 2026-12-22 | `03d23d0` (after #45) | Minor release: the Terminals page splits, renames and is driven like the Agents page |
@@ -84,8 +85,10 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Agent team tools: ten more agent tools (fifteen in all) to choose a program by its reported models and allowance, look at, stop and type to teammates, review, merge and remove worktrees, and list and close Boards; a quiet notice when a Sub-agent stands still or ends without a report (`--quiet-time`, default `2m`); any model may be named unless `--program-models` limits it; files an agent viewed show its name on the Review page; `cajex orchestrator programs\|look\|type`, `cajex agent stop --with-team` (`.sdd/2026-12-23-agent-team-tools/`) | branch `feat/agent-team-tools` |
 | Worktree removal approval: an agent may ask to remove any idle worktree of its Project, also when that loses work; the window asks the Developer (`y` approve, `n` refuse, `esc` not now), who sees what is lost; unanswered after 5 minutes nothing is removed | [#47](https://github.com/CodeMachine0121/cajex/pull/47) |
 | Agent Wake: an idle Claude Code, Antigravity, Codex or OpenCode agent is woken by a request, a reply to its request, a result report or a quiet notice, never while it works or waits for a permission; three failed tries tell its Parent Agent once. Messages are requests, replies or notes. Codex agents run on an app-server of their own, not yet tried with a real Codex. An agent that cannot be woken shows as `cannot be woken`. OpenCode agents get Turn Reminders and their Session Reports work again on OpenCode 2. On by default (`--agent-wake`, `--wake-wait`; `.sdd/2026-12-24-agent-wake/`) | [#48](https://github.com/CodeMachine0121/cajex/pull/48) |
-| Conventional code: one name for one thing in the whole code base, functions of at most five steps, no private function with one use (`go run ./tools/singleuse` in CI, agreed exceptions in `tools/singleuse/exceptions.go`); the problems found on the way are fixed; flags, environment variables, stored columns and fields got full names while the old ones keep working ([Old names](cli.md#old-names); `.sdd/2026-12-24-conventional-code/`) | branch `refactor/conventional-code` |
-| Agent Switcher: `alt+0` lists the agents of every Board as a tree of who started whom, finds one by its name or its Board and gives it the focused tile; it replaces the strip below the tiles and `tab`. The tile of an agent that somebody other than the Developer stopped closes by itself. The focused agent keeps a tile whatever others do; when its tile closes without a key of the Developer, no key counts until none was pressed for a second (`.sdd/2026-12-24-agent-switcher/`) | branch `feat/agent-switcher` |
+| Conventional code: one name for one thing in the whole code base, functions of at most five steps, no private function with one use (`go run ./tools/singleuse` in CI, agreed exceptions in `tools/singleuse/exceptions.go`); the problems found on the way are fixed; flags, environment variables, stored columns and fields got full names while the old ones keep working ([Old names](cli.md#old-names); `.sdd/2026-12-24-conventional-code/`) | [#49](https://github.com/CodeMachine0121/cajex/pull/49) |
+| A worktree removal an agent asks for is shown at once, also while the Developer types; no word typed on answers it | [#50](https://github.com/CodeMachine0121/cajex/pull/50) |
+| Faster checks: `tools/testshards` spreads the slow test packages over several processes, on one Mac or on several machines of CI | [#51](https://github.com/CodeMachine0121/cajex/pull/51) |
+| Agent Switcher: `alt+0` lists the agents of every Board as a tree of who started whom, finds one by its name or its Board and gives it the focused tile; it replaces the strip below the tiles and `tab`. The tile of an agent that somebody other than the Developer stopped closes by itself. The focused agent keeps a tile whatever others do; when its tile closes without a key of the Developer, no key counts until none was pressed for a second (`.sdd/2026-12-24-agent-switcher/`) | [#52](https://github.com/CodeMachine0121/cajex/pull/52) |
 
 ## Try it
 
