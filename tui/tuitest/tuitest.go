@@ -12,11 +12,14 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
-// deadline is how long a command may take before it counts as one that waits (a tick, an open stream).
-const deadline = raceSlowdown * 100 * time.Millisecond
+// patience is how long a command may take before MessagesOf looks whether it waits (a tick, an open stream) or works.
+const patience = raceSlowdown * 100 * time.Millisecond
 
-// MessagesOf runs a command and returns what it produced, flattening batches. Commands that wait longer than the
-// deadline (ticks, open streams) are dropped.
+// hangLimit only guards against a command that neither answers nor waits.
+const hangLimit = 2 * time.Minute
+
+// MessagesOf runs a command and returns what it produced, flattening batches. Commands that wait (ticks, open streams)
+// are dropped; one that works is waited for, however busy the machine is.
 func MessagesOf(cmd tea.Cmd) []tea.Msg { return collect(cmd, nil) }
 
 // MessagesNowOrLater is MessagesOf for a test that also wants what waiting commands produce: they keep running, and
@@ -27,24 +30,35 @@ func collect(cmd tea.Cmd, late chan<- tea.Msg) []tea.Msg {
 	if cmd == nil {
 		return nil
 	}
-	produced := make(chan tea.Msg, 1)
-	go func() { produced <- cmd() }()
-	select {
-	case msg := <-produced:
-		return flatten(msg, late)
-	case <-time.After(deadline):
-		if late != nil {
-			go func() {
-				for _, msg := range flatten(<-produced, late) {
-					select {
-					case late <- msg:
-					default:
-					}
-				}
-			}()
+	produced, started := make(chan tea.Msg, 1), make(chan goroutineVo, 1)
+	go func() {
+		started <- currentGoroutine()
+		produced <- cmd()
+	}()
+	worker, hangs := <-started, time.After(hangLimit)
+	for {
+		select {
+		case msg := <-produced:
+			return flatten(msg, late)
+		case <-hangs:
+			panic("a command neither answered nor waited for " + hangLimit.String())
+		case <-time.After(patience):
 		}
-		return nil
+		if worker.IsWaiting() {
+			break
+		}
 	}
+	if late != nil {
+		go func() {
+			for _, msg := range flatten(<-produced, late) {
+				select {
+				case late <- msg:
+				default:
+				}
+			}
+		}()
+	}
+	return nil
 }
 
 // flatten runs the commands of a batch side by side and gathers what they produced; any other message is itself.
