@@ -151,7 +151,7 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 		queued := domain.ToDto()
 		queued.QueuePosition = position
 		queued.BoardName = boardName
-		staged := u.records.stage(domain, false)
+		staged := u.records.stage(domain)
 		u.mutex.Unlock()
 
 		writeErr := u.records.write(ctx, staged)
@@ -170,7 +170,7 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 	}
 	u.mutex.Unlock()
 
-	started, err := u.launch(ctx, domain, false, boardPlanVo{boardID: domain.BoardID()})
+	started, err := u.launch(ctx, domain, boardPlanVo{boardID: domain.BoardID()})
 	if err != nil {
 		u.mutex.Lock()
 		u.queue.Release(projectID)

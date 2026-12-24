@@ -32,7 +32,7 @@ func (u *AgentUseCase) RecordProgramSession(ctx context.Context, dto ProgramSess
 	live.lastReportSeq = dto.Seq
 	var staged []stagedRecord
 	if changed {
-		staged = append(staged, u.records.stage(live.domain, false))
+		staged = append(staged, u.records.stage(live.domain))
 	}
 	u.mutex.Unlock()
 	u.records.writeAll(ctx, staged, "record agent session")

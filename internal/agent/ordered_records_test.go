@@ -23,6 +23,11 @@ func TestOrderedRecords(t *testing.T) {
 		domain.MarkRunning()
 		return domain
 	}
+	newRecordedAgent := func(t *testing.T) *AgentDomain {
+		t.Helper()
+		record := newAgent(t).ToEntity()
+		return record.ToDomain()
+	}
 	statuses := func(repository *MockAgentRepository) []string {
 		written := []string{}
 		for _, call := range repository.Calls {
@@ -39,8 +44,8 @@ func TestOrderedRecords(t *testing.T) {
 		{
 			name: "Success: states written in order are all stored",
 			run: func(records *orderedRecords, domain *AgentDomain) error {
-				frozen := records.stage(domainWith(domain, (*AgentDomain).MarkFrozen), false)
-				exited := records.stage(domainWith(domain, func(a *AgentDomain) { a.MarkExited(0, ExitReasonStopped, time.Now()) }), false)
+				frozen := records.stage(domainWith(domain, (*AgentDomain).MarkFrozen))
+				exited := records.stage(domainWith(domain, func(a *AgentDomain) { a.MarkExited(0, ExitReasonStopped, time.Now()) }))
 				return errors.Join(records.write(context.Background(), frozen), records.write(context.Background(), exited))
 			},
 			updateOK: true,
@@ -49,8 +54,8 @@ func TestOrderedRecords(t *testing.T) {
 		{
 			name: "Success: an older state written after a newer one is skipped",
 			run: func(records *orderedRecords, domain *AgentDomain) error {
-				frozen := records.stage(domainWith(domain, (*AgentDomain).MarkFrozen), false)
-				exited := records.stage(domainWith(domain, func(a *AgentDomain) { a.MarkExited(0, ExitReasonStopped, time.Now()) }), false)
+				frozen := records.stage(domainWith(domain, (*AgentDomain).MarkFrozen))
+				exited := records.stage(domainWith(domain, func(a *AgentDomain) { a.MarkExited(0, ExitReasonStopped, time.Now()) }))
 				return errors.Join(records.write(context.Background(), exited), records.write(context.Background(), frozen))
 			},
 			updateOK: true,
@@ -59,8 +64,8 @@ func TestOrderedRecords(t *testing.T) {
 		{
 			name: "Fail: a state that could not be stored does not hold back an older one",
 			run: func(records *orderedRecords, domain *AgentDomain) error {
-				frozen := records.stage(domainWith(domain, (*AgentDomain).MarkFrozen), false)
-				thawed := records.stage(domainWith(domain, (*AgentDomain).MarkThawed), false)
+				frozen := records.stage(domainWith(domain, (*AgentDomain).MarkFrozen))
+				thawed := records.stage(domainWith(domain, (*AgentDomain).MarkThawed))
 				return errors.Join(records.write(context.Background(), thawed), records.write(context.Background(), frozen))
 			},
 			expected: []string{"running", "frozen"},
@@ -76,7 +81,7 @@ func TestOrderedRecords(t *testing.T) {
 			}
 			records := newOrderedRecords(repository)
 
-			err := tt.run(records, newAgent(t))
+			err := tt.run(records, newRecordedAgent(t))
 
 			if tt.updateOK {
 				assert.NoError(t, err)
@@ -93,10 +98,10 @@ func TestOrderedRecords(t *testing.T) {
 		records := newOrderedRecords(repository)
 		domain := newAgent(t)
 
-		require.NoError(t, records.write(context.Background(), records.stage(domain, true)))
+		require.NoError(t, records.write(context.Background(), records.stage(domain)))
 		assert.Len(t, records.logs, 1, "a live agent's order is kept")
 		domain.MarkExited(0, ExitReasonProcessExited, time.Now())
-		require.NoError(t, records.write(context.Background(), records.stage(domain, false)))
+		require.NoError(t, records.write(context.Background(), records.stage(domain)))
 
 		assert.Empty(t, records.logs)
 	})

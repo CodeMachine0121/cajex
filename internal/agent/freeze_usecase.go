@@ -35,7 +35,7 @@ func (u *AgentUseCase) Freeze(ctx context.Context, dto FreezeDto) (FreezeResultD
 				_ = live.process.Signal(ProcessSignalPause)
 				live.domain.MarkFrozen()
 				live.screen.Freeze()
-				changed = append(changed, u.records.stage(live.domain, false))
+				changed = append(changed, u.records.stage(live.domain))
 			}
 		}
 	}
@@ -60,7 +60,7 @@ func (u *AgentUseCase) Thaw(ctx context.Context, dto FreezeDto) (FreezeResultDto
 				_ = live.process.Signal(ProcessSignalResume)
 				live.domain.MarkThawed()
 				live.screen.Thaw()
-				changed = append(changed, u.records.stage(live.domain, false))
+				changed = append(changed, u.records.stage(live.domain))
 				thawed = append(thawed, live.domain.ToDto())
 			}
 		}

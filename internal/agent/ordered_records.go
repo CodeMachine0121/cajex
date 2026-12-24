@@ -38,8 +38,9 @@ func newOrderedRecords(repository IAgentRepository) *orderedRecords {
 	return &orderedRecords{repository: repository, logs: map[string]*agentRecordLog{}}
 }
 
-// stage numbers the agent's current state. The caller holds the lock that guards the agent's changes.
-func (o *orderedRecords) stage(domain *AgentDomain, create bool) stagedRecord {
+// stage numbers the agent's current state; the first state of an agent without a record creates it. The caller holds the
+// lock that guards the agent's changes.
+func (o *orderedRecords) stage(domain *AgentDomain) stagedRecord {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
 	log, found := o.logs[domain.ID()]
@@ -49,6 +50,8 @@ func (o *orderedRecords) stage(domain *AgentDomain, create bool) stagedRecord {
 	}
 	log.staged++
 	log.pending++
+	create := !domain.recorded
+	domain.recorded = true
 	return stagedRecord{log: log, number: log.staged, record: domain.ToEntity(), create: create}
 }
 

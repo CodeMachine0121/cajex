@@ -153,6 +153,8 @@ type AgentDomain struct {
 	boardID            string
 	// hosted is true while the agent's process is a host of Cajex that runs the program below itself.
 	hosted bool
+	// recorded is true once the agent has a record, or is about to have one (guarded like the agent's state).
+	recorded bool
 }
 
 // NewAgentDomain validates the request, takes the checked launch (program, options, model, level), fills in the

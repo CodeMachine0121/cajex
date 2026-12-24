@@ -49,7 +49,7 @@ func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (Ag
 			var staged stagedRecord
 			if removed {
 				domain.MarkStoppedWhileQueued(time.Now())
-				staged = u.records.stage(domain, false)
+				staged = u.records.stage(domain)
 			}
 			u.mutex.Unlock()
 			if removed {

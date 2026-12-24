@@ -56,6 +56,7 @@ func (a *Agent) ToDomain() *AgentDomain {
 		}
 	}
 	return &AgentDomain{
+		recorded:           true,
 		program:            program,
 		unsupportedProgram: unsupported,
 		permissionLevel:    agentprogram.PermissionLevel(a.PermissionLevel),
