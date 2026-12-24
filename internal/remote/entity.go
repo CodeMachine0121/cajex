@@ -9,17 +9,17 @@ import (
 // PairedDevice is the persisted record of a mobile or remote client paired with this Cajex daemon.
 // Only SHA-256 digests of the access and refresh tokens are stored; raw credentials are never persisted.
 type PairedDevice struct {
-	DeviceID                 string `gorm:"primaryKey"`
-	Name                     string `gorm:"not null"`
-	Platform                 string `gorm:"not null"`
-	AccessTokenHash          string `gorm:"index"`
-	AccessTokenExpiresMilli  int64  `gorm:"not null"`
-	RefreshTokenHash         string `gorm:"index"`
-	RefreshTokenExpiresMilli int64  `gorm:"not null"`
-	PairedAtUnixMilli        int64  `gorm:"not null"`
-	LastSeenAtUnixMilli      int64  `gorm:"not null"`
-	Revoked                  bool   `gorm:"not null;default:false"`
-	RevokedAtUnixMilli       int64  `gorm:"not null;default:0"`
+	DeviceID                       string `gorm:"primaryKey"`
+	Name                           string `gorm:"not null"`
+	Platform                       string `gorm:"not null"`
+	AccessTokenHash                string `gorm:"index"`
+	AccessTokenExpiresAtUnixMilli  int64  `gorm:"not null"`
+	RefreshTokenHash               string `gorm:"index"`
+	RefreshTokenExpiresAtUnixMilli int64  `gorm:"not null"`
+	PairedAtUnixMilli              int64  `gorm:"not null"`
+	LastSeenAtUnixMilli            int64  `gorm:"not null"`
+	Revoked                        bool   `gorm:"not null;default:false"`
+	RevokedAtUnixMilli             int64  `gorm:"not null;default:0"`
 }
 
 // ToDomain converts the persisted entity to its domain model.
@@ -28,8 +28,8 @@ func (d PairedDevice) ToDomain() PairedDeviceDomain {
 		deviceID:   d.DeviceID,
 		name:       d.Name,
 		platform:   d.Platform,
-		access:     tokenCredentialVo{hash: d.AccessTokenHash, expiresAt: time.UnixMilli(d.AccessTokenExpiresMilli)},
-		refresh:    tokenCredentialVo{hash: d.RefreshTokenHash, expiresAt: time.UnixMilli(d.RefreshTokenExpiresMilli)},
+		access:     tokenCredentialVo{hash: d.AccessTokenHash, expiresAt: time.UnixMilli(d.AccessTokenExpiresAtUnixMilli)},
+		refresh:    tokenCredentialVo{hash: d.RefreshTokenHash, expiresAt: time.UnixMilli(d.RefreshTokenExpiresAtUnixMilli)},
 		pairedAt:   time.UnixMilli(d.PairedAtUnixMilli),
 		lastSeenAt: time.UnixMilli(d.LastSeenAtUnixMilli),
 		revoked:    d.Revoked,

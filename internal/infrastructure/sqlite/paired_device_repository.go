@@ -14,8 +14,15 @@ type PairedDeviceRepository struct {
 	db *gorm.DB
 }
 
-// NewPairedDeviceRepository creates the repository and syncs the PairedDevice table via GORM AutoMigrate.
+// NewPairedDeviceRepository creates the repository and syncs the PairedDevice table via GORM AutoMigrate, after giving
+// the columns of a store written by v1.6.0 or earlier their present names.
 func NewPairedDeviceRepository(db *gorm.DB) (*PairedDeviceRepository, error) {
+	if err := renameColumn[remote.PairedDevice](db, "access_token_expires_milli", "access_token_expires_at_unix_milli"); err != nil {
+		return nil, err
+	}
+	if err := renameColumn[remote.PairedDevice](db, "refresh_token_expires_milli", "refresh_token_expires_at_unix_milli"); err != nil {
+		return nil, err
+	}
 	if err := db.AutoMigrate(&remote.PairedDevice{}); err != nil {
 		return nil, fmt.Errorf("migrate paired devices: %w", err)
 	}
@@ -84,11 +91,11 @@ func (r *PairedDeviceRepository) RotateTokens(ctx context.Context, rotation remo
 		Model(&remote.PairedDevice{}).
 		Where("device_id = ? AND revoked = ? AND refresh_token_hash = ?", rotation.DeviceID, false, rotation.ExpectedRefreshTokenHash).
 		Updates(map[string]any{
-			"access_token_hash":           rotation.AccessTokenHash,
-			"access_token_expires_milli":  rotation.AccessTokenExpiresMilli,
-			"refresh_token_hash":          rotation.RefreshTokenHash,
-			"refresh_token_expires_milli": rotation.RefreshTokenExpiresMilli,
-			"last_seen_at_unix_milli":     rotation.LastSeenAtUnixMilli,
+			"access_token_hash":                   rotation.AccessTokenHash,
+			"access_token_expires_at_unix_milli":  rotation.AccessTokenExpiresAtUnixMilli,
+			"refresh_token_hash":                  rotation.RefreshTokenHash,
+			"refresh_token_expires_at_unix_milli": rotation.RefreshTokenExpiresAtUnixMilli,
+			"last_seen_at_unix_milli":             rotation.LastSeenAtUnixMilli,
 		})
 	return result.RowsAffected == 1, result.Error
 }

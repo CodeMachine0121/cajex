@@ -2,10 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/CodeMachine0121/cajex/internal/remote"
 )
@@ -18,26 +20,26 @@ func TestPairedDeviceRepository_CRUDAndRevokeAll(t *testing.T) {
 
 	ctx := context.Background()
 	first := remote.PairedDevice{
-		DeviceID:                 "dev-1",
-		Name:                     "iPhone A",
-		Platform:                 "ios",
-		AccessTokenHash:          "hash-access-1",
-		AccessTokenExpiresMilli:  2000,
-		RefreshTokenHash:         "hash-refresh-1",
-		RefreshTokenExpiresMilli: 5000,
-		PairedAtUnixMilli:        1000,
-		LastSeenAtUnixMilli:      1000,
+		DeviceID:                       "dev-1",
+		Name:                           "iPhone A",
+		Platform:                       "ios",
+		AccessTokenHash:                "hash-access-1",
+		AccessTokenExpiresAtUnixMilli:  2000,
+		RefreshTokenHash:               "hash-refresh-1",
+		RefreshTokenExpiresAtUnixMilli: 5000,
+		PairedAtUnixMilli:              1000,
+		LastSeenAtUnixMilli:            1000,
 	}
 	second := remote.PairedDevice{
-		DeviceID:                 "dev-2",
-		Name:                     "iPhone B",
-		Platform:                 "ios",
-		AccessTokenHash:          "hash-access-2",
-		AccessTokenExpiresMilli:  2000,
-		RefreshTokenHash:         "hash-refresh-2",
-		RefreshTokenExpiresMilli: 5000,
-		PairedAtUnixMilli:        1500,
-		LastSeenAtUnixMilli:      1500,
+		DeviceID:                       "dev-2",
+		Name:                           "iPhone B",
+		Platform:                       "ios",
+		AccessTokenHash:                "hash-access-2",
+		AccessTokenExpiresAtUnixMilli:  2000,
+		RefreshTokenHash:               "hash-refresh-2",
+		RefreshTokenExpiresAtUnixMilli: 5000,
+		PairedAtUnixMilli:              1500,
+		LastSeenAtUnixMilli:            1500,
 	}
 	require.NoError(t, repo.Create(ctx, first))
 	require.NoError(t, repo.Create(ctx, second))
@@ -84,39 +86,39 @@ func TestPairedDeviceRepository_AtomicRotationAndRevocationInterleaving(t *testi
 
 	ctx := context.Background()
 	device := remote.PairedDevice{
-		DeviceID:                 "dev-race",
-		Name:                     "Race iPhone",
-		Platform:                 "ios",
-		AccessTokenHash:          "at-hash-1",
-		AccessTokenExpiresMilli:  5000,
-		RefreshTokenHash:         "rt-hash-1",
-		RefreshTokenExpiresMilli: 9000,
-		PairedAtUnixMilli:        1000,
-		LastSeenAtUnixMilli:      1000,
+		DeviceID:                       "dev-race",
+		Name:                           "Race iPhone",
+		Platform:                       "ios",
+		AccessTokenHash:                "at-hash-1",
+		AccessTokenExpiresAtUnixMilli:  5000,
+		RefreshTokenHash:               "rt-hash-1",
+		RefreshTokenExpiresAtUnixMilli: 9000,
+		PairedAtUnixMilli:              1000,
+		LastSeenAtUnixMilli:            1000,
 	}
 	require.NoError(t, repo.Create(ctx, device))
 
 	// First rotation succeeds via CAS; second rotation with the stale expected refresh hash loses cleanly.
 	firstWon, err := repo.RotateTokens(ctx, remote.TokenRotationDto{
-		DeviceID:                 "dev-race",
-		ExpectedRefreshTokenHash: "rt-hash-1",
-		AccessTokenHash:          "at-hash-2",
-		AccessTokenExpiresMilli:  6000,
-		RefreshTokenHash:         "rt-hash-2",
-		RefreshTokenExpiresMilli: 10000,
-		LastSeenAtUnixMilli:      2000,
+		DeviceID:                       "dev-race",
+		ExpectedRefreshTokenHash:       "rt-hash-1",
+		AccessTokenHash:                "at-hash-2",
+		AccessTokenExpiresAtUnixMilli:  6000,
+		RefreshTokenHash:               "rt-hash-2",
+		RefreshTokenExpiresAtUnixMilli: 10000,
+		LastSeenAtUnixMilli:            2000,
 	})
 	require.NoError(t, err)
 	assert.True(t, firstWon)
 
 	secondWon, err := repo.RotateTokens(ctx, remote.TokenRotationDto{
-		DeviceID:                 "dev-race",
-		ExpectedRefreshTokenHash: "rt-hash-1",
-		AccessTokenHash:          "at-hash-3",
-		AccessTokenExpiresMilli:  7000,
-		RefreshTokenHash:         "rt-hash-3",
-		RefreshTokenExpiresMilli: 11000,
-		LastSeenAtUnixMilli:      2500,
+		DeviceID:                       "dev-race",
+		ExpectedRefreshTokenHash:       "rt-hash-1",
+		AccessTokenHash:                "at-hash-3",
+		AccessTokenExpiresAtUnixMilli:  7000,
+		RefreshTokenHash:               "rt-hash-3",
+		RefreshTokenExpiresAtUnixMilli: 11000,
+		LastSeenAtUnixMilli:            2500,
 	})
 	require.NoError(t, err)
 	assert.False(t, secondWon)
@@ -128,13 +130,13 @@ func TestPairedDeviceRepository_AtomicRotationAndRevocationInterleaving(t *testi
 
 	require.NoError(t, repo.TouchLastSeen(ctx, "dev-race", 4000))
 	postRevokeRotate, err := repo.RotateTokens(ctx, remote.TokenRotationDto{
-		DeviceID:                 "dev-race",
-		ExpectedRefreshTokenHash: "rt-hash-2",
-		AccessTokenHash:          "at-hash-resurrected",
-		AccessTokenExpiresMilli:  9999,
-		RefreshTokenHash:         "rt-hash-resurrected",
-		RefreshTokenExpiresMilli: 9999,
-		LastSeenAtUnixMilli:      4000,
+		DeviceID:                       "dev-race",
+		ExpectedRefreshTokenHash:       "rt-hash-2",
+		AccessTokenHash:                "at-hash-resurrected",
+		AccessTokenExpiresAtUnixMilli:  9999,
+		RefreshTokenHash:               "rt-hash-resurrected",
+		RefreshTokenExpiresAtUnixMilli: 9999,
+		LastSeenAtUnixMilli:            4000,
 	})
 	require.NoError(t, err)
 	assert.False(t, postRevokeRotate)
@@ -145,4 +147,82 @@ func TestPairedDeviceRepository_AtomicRotationAndRevocationInterleaving(t *testi
 	assert.Empty(t, persisted.AccessTokenHash)
 	assert.Empty(t, persisted.RefreshTokenHash)
 	assert.Equal(t, int64(2000), persisted.LastSeenAtUnixMilli)
+}
+
+func TestNewPairedDeviceRepository_KeepsTheTokensOfAnOlderStore(t *testing.T) {
+	closeStore := func(t *testing.T, store *gorm.DB) {
+		connection, err := store.DB()
+		require.NoError(t, err)
+		require.NoError(t, connection.Close())
+	}
+	// The table as v1.6.0 wrote it.
+	type pairedDevice struct {
+		DeviceID                 string `gorm:"primaryKey"`
+		Name                     string `gorm:"not null"`
+		Platform                 string `gorm:"not null"`
+		AccessTokenHash          string `gorm:"index"`
+		AccessTokenExpiresMilli  int64  `gorm:"not null"`
+		RefreshTokenHash         string `gorm:"index"`
+		RefreshTokenExpiresMilli int64  `gorm:"not null"`
+		PairedAtUnixMilli        int64  `gorm:"not null"`
+		LastSeenAtUnixMilli      int64  `gorm:"not null"`
+		Revoked                  bool   `gorm:"not null;default:false"`
+		RevokedAtUnixMilli       int64  `gorm:"not null;default:0"`
+	}
+	written := pairedDevice{
+		DeviceID: "dev-1", Name: "Phone", Platform: "ios", AccessTokenHash: "at", AccessTokenExpiresMilli: 2000,
+		RefreshTokenHash: "rt", RefreshTokenExpiresMilli: 5000, PairedAtUnixMilli: 1000, LastSeenAtUnixMilli: 1500,
+	}
+	kept := remote.PairedDevice{
+		DeviceID: "dev-1", Name: "Phone", Platform: "ios", AccessTokenHash: "at", AccessTokenExpiresAtUnixMilli: 2000,
+		RefreshTokenHash: "rt", RefreshTokenExpiresAtUnixMilli: 5000, PairedAtUnixMilli: 1000, LastSeenAtUnixMilli: 1500,
+	}
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, store *gorm.DB)
+	}{
+		{name: "both columns have the old name", prepare: func(*testing.T, *gorm.DB) {}},
+		{name: "the start before ended between the two columns", prepare: func(t *testing.T, store *gorm.DB) {
+			require.NoError(t, store.Migrator().RenameColumn(&pairedDevice{}, "access_token_expires_milli", "access_token_expires_at_unix_milli"))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "cajex.db")
+			older, err := Open(path)
+			require.NoError(t, err)
+			require.NoError(t, older.AutoMigrate(&pairedDevice{}))
+			require.NoError(t, older.Create(&written).Error)
+			tt.prepare(t, older)
+			closeStore(t, older)
+
+			for _, opening := range []string{"first", "second"} {
+				store, err := Open(path)
+				require.NoError(t, err, opening)
+				repository, err := NewPairedDeviceRepository(store)
+				require.NoError(t, err, opening)
+
+				found, err := repository.FindByAccessTokenHash(ctx, "at")
+				require.NoError(t, err, opening)
+				assert.Equal(t, kept, *found, opening)
+				assert.False(t, store.Migrator().HasColumn(&pairedDevice{}, "access_token_expires_milli"), opening)
+				assert.False(t, store.Migrator().HasColumn(&pairedDevice{}, "refresh_token_expires_milli"), opening)
+				closeStore(t, store)
+			}
+
+			store, err := Open(path)
+			require.NoError(t, err)
+			defer closeStore(t, store)
+			repository, err := NewPairedDeviceRepository(store)
+			require.NoError(t, err)
+			rotated, err := repository.RotateTokens(ctx, remote.TokenRotationDto{
+				DeviceID: "dev-1", ExpectedRefreshTokenHash: "rt", AccessTokenHash: "at-2", AccessTokenExpiresAtUnixMilli: 6000,
+				RefreshTokenHash: "rt-2", RefreshTokenExpiresAtUnixMilli: 9000, LastSeenAtUnixMilli: 3000,
+			})
+			require.NoError(t, err)
+			assert.True(t, rotated, "the device refreshes its tokens as before")
+			require.NoError(t, repository.Create(ctx, remote.PairedDevice{DeviceID: "dev-2", Name: "Tablet", Platform: "ios"}), "another device can be paired")
+		})
+	}
 }

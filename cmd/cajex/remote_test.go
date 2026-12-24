@@ -228,8 +228,8 @@ func TestRegisterFeatures_ADeviceStoredWithHalfACharacterIsShownWithoutIt(t *tes
 	later := time.Now().Add(time.Hour).UnixMilli()
 	require.NoError(t, devices.Create(ctx, remote.PairedDevice{
 		DeviceID: "dev-1", Name: "Phone \xe6\x89", Platform: "ios \xc3", PairedAtUnixMilli: 1,
-		AccessTokenHash: remote.RawSecretVo{Value: "access"}.SHA256Hex(), AccessTokenExpiresMilli: later,
-		RefreshTokenHash: remote.RawSecretVo{Value: "refresh"}.SHA256Hex(), RefreshTokenExpiresMilli: later,
+		AccessTokenHash: remote.RawSecretVo{Value: "access"}.SHA256Hex(), AccessTokenExpiresAtUnixMilli: later,
+		RefreshTokenHash: remote.RawSecretVo{Value: "refresh"}.SHA256Hex(), RefreshTokenExpiresAtUnixMilli: later,
 	}))
 	listener, err := uds.Listen(filepath.Join(homeDir, "cajex.sock"), filepath.Join(homeDir, "test.lock"))
 	require.NoError(t, err)

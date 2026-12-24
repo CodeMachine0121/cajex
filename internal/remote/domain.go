@@ -340,17 +340,17 @@ func (d PairedDeviceDomain) ToEntity() PairedDevice {
 		revokedMilli = d.revokedAt.UnixMilli()
 	}
 	return PairedDevice{
-		DeviceID:                 d.deviceID,
-		Name:                     d.name,
-		Platform:                 d.platform,
-		AccessTokenHash:          d.access.hash,
-		AccessTokenExpiresMilli:  d.access.expiresAt.UnixMilli(),
-		RefreshTokenHash:         d.refresh.hash,
-		RefreshTokenExpiresMilli: d.refresh.expiresAt.UnixMilli(),
-		PairedAtUnixMilli:        d.pairedAt.UnixMilli(),
-		LastSeenAtUnixMilli:      d.lastSeenAt.UnixMilli(),
-		Revoked:                  d.revoked,
-		RevokedAtUnixMilli:       revokedMilli,
+		DeviceID:                       d.deviceID,
+		Name:                           d.name,
+		Platform:                       d.platform,
+		AccessTokenHash:                d.access.hash,
+		AccessTokenExpiresAtUnixMilli:  d.access.expiresAt.UnixMilli(),
+		RefreshTokenHash:               d.refresh.hash,
+		RefreshTokenExpiresAtUnixMilli: d.refresh.expiresAt.UnixMilli(),
+		PairedAtUnixMilli:              d.pairedAt.UnixMilli(),
+		LastSeenAtUnixMilli:            d.lastSeenAt.UnixMilli(),
+		Revoked:                        d.revoked,
+		RevokedAtUnixMilli:             revokedMilli,
 	}
 }
 
@@ -362,24 +362,24 @@ func (d PairedDeviceDomain) ToDto() PairedDeviceDto {
 // ToIssuedSessionDto packages the paired device and raw issued credentials for one-time delivery to the caller.
 func (d PairedDeviceDomain) ToIssuedSessionDto(tokens DeviceTokensVo) IssuedSessionDto {
 	return IssuedSessionDto{
-		Device:                     d.ToDto(),
-		AccessToken:                tokens.Access,
-		AccessTokenExpiresAtMilli:  d.access.expiresAt.UnixMilli(),
-		RefreshToken:               tokens.Refresh,
-		RefreshTokenExpiresAtMilli: d.refresh.expiresAt.UnixMilli(),
+		Device:                         d.ToDto(),
+		AccessToken:                    tokens.Access,
+		AccessTokenExpiresAtUnixMilli:  d.access.expiresAt.UnixMilli(),
+		RefreshToken:                   tokens.Refresh,
+		RefreshTokenExpiresAtUnixMilli: d.refresh.expiresAt.UnixMilli(),
 	}
 }
 
 // ToTokenRotationDto builds the compare-and-swap rotation payload against the expected previous refresh token digest.
 func (d PairedDeviceDomain) ToTokenRotationDto(expectedRefreshTokenHash string) TokenRotationDto {
 	return TokenRotationDto{
-		DeviceID:                 d.deviceID,
-		ExpectedRefreshTokenHash: expectedRefreshTokenHash,
-		AccessTokenHash:          d.access.hash,
-		AccessTokenExpiresMilli:  d.access.expiresAt.UnixMilli(),
-		RefreshTokenHash:         d.refresh.hash,
-		RefreshTokenExpiresMilli: d.refresh.expiresAt.UnixMilli(),
-		LastSeenAtUnixMilli:      d.lastSeenAt.UnixMilli(),
+		DeviceID:                       d.deviceID,
+		ExpectedRefreshTokenHash:       expectedRefreshTokenHash,
+		AccessTokenHash:                d.access.hash,
+		AccessTokenExpiresAtUnixMilli:  d.access.expiresAt.UnixMilli(),
+		RefreshTokenHash:               d.refresh.hash,
+		RefreshTokenExpiresAtUnixMilli: d.refresh.expiresAt.UnixMilli(),
+		LastSeenAtUnixMilli:            d.lastSeenAt.UnixMilli(),
 	}
 }
 

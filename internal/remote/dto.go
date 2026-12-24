@@ -50,11 +50,11 @@ type PairDeviceInputDto struct {
 
 // IssuedSessionDto carries a paired device along with freshly issued access and refresh credentials.
 type IssuedSessionDto struct {
-	Device                     PairedDeviceDto
-	AccessToken                string
-	AccessTokenExpiresAtMilli  int64
-	RefreshToken               string
-	RefreshTokenExpiresAtMilli int64
+	Device                         PairedDeviceDto
+	AccessToken                    string
+	AccessTokenExpiresAtUnixMilli  int64
+	RefreshToken                   string
+	RefreshTokenExpiresAtUnixMilli int64
 }
 
 // RemoteEndpointVo is the live state reported by the remote Tailscale listener.
@@ -82,13 +82,13 @@ type RawSecretVo struct {
 
 // TokenRotationDto carries the compare-and-swap fields for atomically rotating a paired device's credentials.
 type TokenRotationDto struct {
-	DeviceID                 string
-	ExpectedRefreshTokenHash string
-	AccessTokenHash          string
-	AccessTokenExpiresMilli  int64
-	RefreshTokenHash         string
-	RefreshTokenExpiresMilli int64
-	LastSeenAtUnixMilli      int64
+	DeviceID                       string
+	ExpectedRefreshTokenHash       string
+	AccessTokenHash                string
+	AccessTokenExpiresAtUnixMilli  int64
+	RefreshTokenHash               string
+	RefreshTokenExpiresAtUnixMilli int64
+	LastSeenAtUnixMilli            int64
 }
 
 // SHA256Hex returns the lowercase hexadecimal SHA-256 digest of the trimmed secret.

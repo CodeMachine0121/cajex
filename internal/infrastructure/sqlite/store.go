@@ -43,6 +43,20 @@ func Open(dsn string) (*gorm.DB, error) {
 	return db, nil
 }
 
+// renameColumn gives a column of T's table its present name and keeps what is in it. It does nothing when the old column
+// is not there or the new one is already, so it may run at every start; it belongs before the table's AutoMigrate, which
+// would add the new column empty.
+func renameColumn[T any](db *gorm.DB, oldName, newName string) error {
+	table := new(T)
+	if !db.Migrator().HasColumn(table, oldName) || db.Migrator().HasColumn(table, newName) {
+		return nil
+	}
+	if err := db.Migrator().RenameColumn(table, oldName, newName); err != nil {
+		return fmt.Errorf("rename column %s to %s: %w", oldName, newName, err)
+	}
+	return nil
+}
+
 // find returns the first record of the query, or notFound when it has none.
 func find[T any](query *gorm.DB, notFound error) (*T, error) {
 	record := new(T)

@@ -97,9 +97,9 @@ func (h *Handler) PairDevice(ctx context.Context, request *connect.Request[remot
 	return connect.NewResponse(&remotev1.PairDeviceResponse{
 		Device:                         session.Device.ToProto(),
 		AccessToken:                    session.AccessToken,
-		AccessTokenExpiresAtUnixMilli:  session.AccessTokenExpiresAtMilli,
+		AccessTokenExpiresAtUnixMilli:  session.AccessTokenExpiresAtUnixMilli,
 		RefreshToken:                   session.RefreshToken,
-		RefreshTokenExpiresAtUnixMilli: session.RefreshTokenExpiresAtMilli,
+		RefreshTokenExpiresAtUnixMilli: session.RefreshTokenExpiresAtUnixMilli,
 	}), nil
 }
 
@@ -112,9 +112,9 @@ func (h *Handler) RefreshDeviceToken(ctx context.Context, request *connect.Reque
 	return connect.NewResponse(&remotev1.RefreshDeviceTokenResponse{
 		Device:                         session.Device.ToProto(),
 		AccessToken:                    session.AccessToken,
-		AccessTokenExpiresAtUnixMilli:  session.AccessTokenExpiresAtMilli,
+		AccessTokenExpiresAtUnixMilli:  session.AccessTokenExpiresAtUnixMilli,
 		RefreshToken:                   session.RefreshToken,
-		RefreshTokenExpiresAtUnixMilli: session.RefreshTokenExpiresAtMilli,
+		RefreshTokenExpiresAtUnixMilli: session.RefreshTokenExpiresAtUnixMilli,
 	}), nil
 }
 
