@@ -20,7 +20,7 @@ func (u *AgentUseCase) ProjectIDOf(ctx context.Context, projectReference string)
 
 // List returns the agents oldest first, queued ones with their place in line; an empty projectID lists every project.
 func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, error) {
-	records, err := u.repository.FindAll(ctx, projectID)
+	records, err := u.repository.List(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDoma
 // NamesWorkingIn returns the names, oldest first, of the agents that have not ended and start in the folder or in a
 // folder inside it.
 func (u *AgentUseCase) NamesWorkingIn(ctx context.Context, folder string) ([]string, error) {
-	active, err := u.repository.FindActive(ctx)
+	active, err := u.repository.ListActive(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (u *AgentUseCase) NamesWorkingIn(ctx context.Context, folder string) ([]str
 // LiveAgentIDsWorkingIn returns the identifiers, oldest first, of the agents of any project that have not exited and
 // start in the folder or in a folder inside it.
 func (u *AgentUseCase) LiveAgentIDsWorkingIn(ctx context.Context, folder string) ([]string, error) {
-	active, err := u.repository.FindActive(ctx)
+	active, err := u.repository.ListActive(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (u *AgentUseCase) ProjectAgentsOf(ctx context.Context, agentID string) ([]a
 	if err != nil {
 		return nil, err
 	}
-	records, err := u.repository.FindAll(ctx, owner.ProjectID)
+	records, err := u.repository.List(ctx, owner.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (u *AgentUseCase) ProjectAgentsOf(ctx context.Context, agentID string) ([]a
 // becomes exited (interrupted by the restart) and its launch files are removed; every agent recorded as queued is put
 // back into its project's Spawn Queue in the order it originally entered the queue, ready to start once its project opens.
 func (u *AgentUseCase) RecoverAfterRestart(ctx context.Context) error {
-	records, err := u.repository.FindActive(ctx)
+	records, err := u.repository.ListActive(ctx)
 	if err != nil {
 		return err
 	}

@@ -105,7 +105,7 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 		fixture := newFixture(t)
 		record := resumableRecord("a-lead", "lead", "daemon_stopped", 0, time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
 		record.ProgramSessionID = "session-B"
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{record}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{record}, nil)
 		process := newScriptedProcess(0)
 		defer process.end()
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()

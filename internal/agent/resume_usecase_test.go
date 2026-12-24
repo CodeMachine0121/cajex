@@ -37,7 +37,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		child.ParentAgentID = "a-lead"
 		// Child appears first in repository order to prove depth sorting puts parent first.
 		fixture.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{child, parent}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{child, parent}, nil)
 
 		fixture.preparer.ExpectedCalls = nil
 		var launchOrder []string
@@ -93,7 +93,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		ended := resumableRecord("a-end", "ended", "process_exited", 0, baseTime.Add(5*time.Second))
 		running := Agent{ID: "a-run", ProjectID: "p1", Name: "running", Program: "claude-code", Status: "running", CreatedAt: baseTime.Add(6 * time.Second)}
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{lead, retired, old, gone, stopped, ended, running}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{lead, retired, old, gone, stopped, ended, running}, nil)
 		fixture.folders.ExpectedCalls = nil
 		fixture.folders.On("Exists", "/work/shop").Return(true)
 		fixture.folders.On("Exists", "/work/deleted").Return(false)
@@ -132,7 +132,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		a := resumableRecord("a", "a", "daemon_stopped", 0, baseTime)
 		b := resumableRecord("b", "b", "daemon_stopped", 0, baseTime.Add(time.Second))
 		c := resumableRecord("c", "c", "daemon_stopped", 0, baseTime.Add(2*time.Second))
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b, c}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{a, b, c}, nil)
 
 		fixture.preparer.ExpectedCalls = nil
 		launched := make(chan LaunchDto, 3)
@@ -177,7 +177,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		fixture := newFixtureWithCap(t, 1)
 		a := resumableRecord("a", "a", "daemon_stopped", 0, baseTime)
 		b := resumableRecord("b", "b", "daemon_stopped", 0, baseTime.Add(time.Second))
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{a, b}, nil)
 
 		pA := newScriptedProcess(0)
 		fixture.proxy.On("Start", mock.Anything).Return(pA, nil).Once()
@@ -204,7 +204,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		b := resumableRecord("b", "b", "daemon_stopped", 0, baseTime.Add(time.Second))
 		b.WorkingDirectory = "/work/disappearing"
 		c := resumableRecord("c", "c", "daemon_stopped", 0, baseTime.Add(2*time.Second))
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b, c}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{a, b, c}, nil)
 
 		fixture.folders.ExpectedCalls = nil
 		fixture.folders.On("Exists", "/work/shop").Return(true)
@@ -234,7 +234,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 
 	t.Run("Success: nothing to resume returns empty list", func(t *testing.T) {
 		fixture := newFixture(t)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{}, nil)
 
 		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
 
@@ -246,7 +246,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		fixture := newFixtureWithCap(t, 1)
 		a := resumableRecord("a", "broken", "daemon_stopped", 0, baseTime)
 		b := resumableRecord("b", "healthy", "daemon_stopped", 0, baseTime.Add(time.Second))
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{a, b}, nil)
 
 		pB := newScriptedProcess(0)
 		defer pB.end()
@@ -269,7 +269,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 	t.Run("Success: a resumed agent stopped by StopAll is resumable again with the same session", func(t *testing.T) {
 		fixture := newFixture(t)
 		record := resumableRecord("a1", "lead", "interrupted_by_restart", 0, baseTime)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{record}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{record}, nil)
 		fixture.repository.On("FindByID", mock.Anything, "a1").Return(&record, nil).Maybe()
 		process := newScriptedProcess(143)
 		process.endsOn(ProcessSignalTerminate)
@@ -312,7 +312,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 		fixture := newFixture(t)
 		_, err := fixture.useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
 		require.NoError(t, err)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{resumableRecord("a1", "lead", "daemon_stopped", 0, baseTime)}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{resumableRecord("a1", "lead", "daemon_stopped", 0, baseTime)}, nil)
 
 		result, err := fixture.useCase.ResumeProject(context.Background(), "p1")
 
@@ -325,7 +325,7 @@ func TestAgentUseCase_ResumeProject(t *testing.T) {
 
 	t.Run("Success: concurrent double ResumeProject resumes each agent once", func(t *testing.T) {
 		fixture := newFixture(t)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{resumableRecord("a1", "lead", "daemon_stopped", 0, baseTime)}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{resumableRecord("a1", "lead", "daemon_stopped", 0, baseTime)}, nil)
 		inStart, release := make(chan struct{}), make(chan struct{})
 		process := newScriptedProcess(0)
 		defer process.end()

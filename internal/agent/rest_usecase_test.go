@@ -203,7 +203,7 @@ func TestAgentUseCase_TheWatchForRest(t *testing.T) {
 			record := resumableRecord("a1", "coder", "daemon_stopped", 1, time.Now())
 			record.Program, record.Command = "antigravity", "/bin/agy"
 			rig.projects.On("Get", mock.Anything, "shop").Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil)
-			rig.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{record}, nil)
+			rig.repository.On("List", mock.Anything, "p1").Return([]Agent{record}, nil)
 			process := newScriptedProcess(0)
 			defer process.end()
 			rig.proxy.On("Start", mock.Anything).Return(process, nil).Once()

@@ -52,7 +52,7 @@ func newDeliveryDeps(repository IAgentRepository, boards IBoardRepository, proxy
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	t.Helper()
 	fixture := &deliveryFixture{repository: new(MockAgentRepository), boards: new(MockBoardRepository), proxy: new(MockProcessProxy)}
-	fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+	fixture.repository.On("ListActive", mock.Anything).Return([]Agent{}, nil)
 	expectWorkBoard(fixture.boards)
 	mux := http.NewServeMux()
 	deps := newDeliveryDeps(fixture.repository, fixture.boards, fixture.proxy)
@@ -68,7 +68,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 
 func TestRegister_RecoversInterruptedAgentsBeforeServing(t *testing.T) {
 	repository := new(MockAgentRepository)
-	repository.On("FindActive", mock.Anything).Return([]Agent{{ID: "a", Status: "running"}}, nil)
+	repository.On("ListActive", mock.Anything).Return([]Agent{{ID: "a", Status: "running"}}, nil)
 	repository.On("Update", mock.Anything, mock.MatchedBy(func(record *Agent) bool {
 		return record.ID == "a" && record.Status == "exited" && record.ExitReason == "interrupted_by_restart"
 	})).Return(nil)
@@ -82,7 +82,7 @@ func TestRegister_RecoversInterruptedAgentsBeforeServing(t *testing.T) {
 
 func TestRegister_FailsWhenRecordsCannotBeRecovered(t *testing.T) {
 	repository := new(MockAgentRepository)
-	repository.On("FindActive", mock.Anything).Return(nil, errStorage)
+	repository.On("ListActive", mock.Anything).Return(nil, errStorage)
 
 	_, err := Register(http.NewServeMux(), newDeliveryDeps(repository, new(MockBoardRepository), new(MockProcessProxy)))
 
@@ -108,7 +108,8 @@ func TestHandler_ErrorsKeepTheirMeaning(t *testing.T) {
 			name: "Fail: start with a zero terminal size",
 			call: func(c agentv1connect.AgentServiceClient) error {
 				_, err := c.StartAgent(context.Background(), connect.NewRequest(&agentv1.StartAgentRequest{
-					ProjectId: "p1", Size: &agentv1.TerminalSize{Columns: 0, Rows: 24}}))
+					ProjectId: "p1", Size: &agentv1.TerminalSize{Columns: 0, Rows: 24},
+				}))
 				return err
 			},
 			expectedCode: connect.CodeInvalidArgument, expectedText: "invalid terminal size",
@@ -191,7 +192,7 @@ func TestHandler_ErrorsKeepTheirMeaning(t *testing.T) {
 
 func TestHandler_ListFailsWhenRecordsCannotBeRead(t *testing.T) {
 	fixture := newDeliveryFixture(t)
-	fixture.repository.On("FindAll", mock.Anything, "").Return(nil, errStorage)
+	fixture.repository.On("List", mock.Anything, "").Return(nil, errStorage)
 
 	_, err := fixture.client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{}))
 
@@ -214,14 +215,14 @@ func TestHandler_ListAgentsOfOneProject(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newDeliveryFixture(t)
-			fixture.repository.On("FindAll", mock.Anything, "p1").Return(records, nil).Maybe()
+			fixture.repository.On("List", mock.Anything, "p1").Return(records, nil).Maybe()
 
 			listed, err := fixture.client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: tt.project}))
 
 			if tt.expectedError != "" {
 				assert.Equal(t, tt.expectedCode, connect.CodeOf(err))
 				assert.ErrorContains(t, err, tt.expectedError)
-				fixture.repository.AssertNotCalled(t, "FindAll", mock.Anything, mock.Anything)
+				fixture.repository.AssertNotCalled(t, "List", mock.Anything, mock.Anything)
 				return
 			}
 			require.NoError(t, err)
@@ -269,7 +270,7 @@ func TestHandler_StartListGetAndStop(t *testing.T) {
 	exitedAt := time.UnixMilli(1700000000000)
 	exited := &Agent{ID: agent.GetAgentId(), ProjectID: "p1", Status: "exited", ExitCode: &exitedCode, ExitReason: "stopped", ExitedAt: &exitedAt}
 	fixture.repository.On("FindByID", mock.Anything, agent.GetAgentId()).Return(exited, nil)
-	fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{*exited}, nil)
+	fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{*exited}, nil)
 
 	stopped, err := fixture.client.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: agent.GetAgentId()}))
 	require.NoError(t, err)
@@ -384,7 +385,7 @@ func TestHandler_ResumeProject(t *testing.T) {
 		process := newScriptedProcess(0)
 		defer process.end()
 		updated := make(chan Agent, 2)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 			{
 				ID: "a1", ProjectID: "p1", BoardID: workBoard.ID, Name: "lead", WorkingDirectory: "/work", Command: "/bin/claude",
 				Program: "claude-code", PermissionLevel: "auto", Status: "exited", ExitReason: "daemon_stopped", ProgramSessionID: "sess-1",
@@ -430,7 +431,7 @@ func TestHandler_FreezeAndThaw(t *testing.T) {
 	assert.Equal(t, []string{"p1"}, frozen.Msg.GetProjectIds())
 	assert.Equal(t, uint32(0), frozen.Msg.GetAgentCount())
 
-	fixture.repository.On("FindAll", mock.Anything, "").Return([]Agent{}, nil)
+	fixture.repository.On("List", mock.Anything, "").Return([]Agent{}, nil)
 	listed, err := fixture.client.ListAgents(ctx, connect.NewRequest(&agentv1.ListAgentsRequest{}))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"p1"}, listed.Msg.GetFrozenProjectIds())
@@ -487,7 +488,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 	newAgentClient := func(t *testing.T, agentID string) (agentv1connect.AgentServiceClient, *MockAgentRepository, *AgentUseCase) {
 		t.Helper()
 		repository := new(MockAgentRepository)
-		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		repository.On("ListActive", mock.Anything).Return([]Agent{}, nil)
 		mux := http.NewServeMux()
 		useCase, err := Register(mux, newDeliveryDeps(repository, new(MockBoardRepository), new(MockProcessProxy)))
 		require.NoError(t, err)
@@ -520,7 +521,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 	t.Run("Success: a stop tells who was stopped and who still runs", func(t *testing.T) {
 		client, repository, _ := newAgentClient(t, "r")
 		repository.On("FindByID", mock.Anything, "h").Return(&records[1], nil)
-		repository.On("FindAll", mock.Anything, "p1").Return(append([]Agent{{ID: "x", ProjectID: "p1", ParentAgentID: "h", Status: "running"}}, records...), nil)
+		repository.On("List", mock.Anything, "p1").Return(append([]Agent{{ID: "x", ProjectID: "p1", ParentAgentID: "h", Status: "running"}}, records...), nil)
 
 		alone, err := client.StopAgent(context.Background(), connect.NewRequest(&agentv1.StopAgentRequest{AgentId: "h"}))
 		require.NoError(t, err)
@@ -589,7 +590,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 
 			requireOutsideReach(t, tt.call(client))
 			repository.AssertNotCalled(t, "FindByID", mock.Anything, mock.Anything)
-			repository.AssertNotCalled(t, "FindAll", mock.Anything, mock.Anything)
+			repository.AssertNotCalled(t, "List", mock.Anything, mock.Anything)
 		})
 	}
 
@@ -605,7 +606,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 	for reference, projectID := range map[string]string{"": "", "p1": "p1", "shop": "p1"} {
 		t.Run("Success: a list of project "+strconv.Quote(reference)+" shows only the Agent Subtree", func(t *testing.T) {
 			client, repository, _ := newAgentClient(t, "r")
-			repository.On("FindAll", mock.Anything, projectID).Return(records, nil)
+			repository.On("List", mock.Anything, projectID).Return(records, nil)
 
 			listed, err := client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{ProjectId: reference}))
 
@@ -619,7 +620,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 	}
 	t.Run("Success: a list shows only the frozen projects in reach", func(t *testing.T) {
 		client, repository, useCase := newAgentClient(t, "b")
-		repository.On("FindAll", mock.Anything, "").Return(records, nil)
+		repository.On("List", mock.Anything, "").Return(records, nil)
 		_, err := useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
 		require.NoError(t, err)
 
@@ -630,7 +631,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 	})
 	t.Run("Success: a list keeps its own frozen project", func(t *testing.T) {
 		client, repository, useCase := newAgentClient(t, "r")
-		repository.On("FindAll", mock.Anything, "").Return(records, nil)
+		repository.On("List", mock.Anything, "").Return(records, nil)
 		_, err := useCase.Freeze(context.Background(), FreezeDto{ProjectReference: "p1"})
 		require.NoError(t, err)
 
@@ -641,7 +642,7 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 	})
 	t.Run("Fail: an agent's call the guard did not let through reaches nothing", func(t *testing.T) {
 		repository := new(MockAgentRepository)
-		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		repository.On("ListActive", mock.Anything).Return([]Agent{}, nil)
 		mux := http.NewServeMux()
 		_, err := Register(mux, newDeliveryDeps(repository, new(MockBoardRepository), new(MockProcessProxy)))
 		require.NoError(t, err)
@@ -652,6 +653,6 @@ func TestHandler_AnAgentActsOnlyOnItsAgentSubtree(t *testing.T) {
 		_, err = client.ListAgents(context.Background(), connect.NewRequest(&agentv1.ListAgentsRequest{}))
 
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-		repository.AssertNotCalled(t, "FindAll", mock.Anything, mock.Anything)
+		repository.AssertNotCalled(t, "List", mock.Anything, mock.Anything)
 	})
 }

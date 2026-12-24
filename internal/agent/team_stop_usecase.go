@@ -10,7 +10,7 @@ import (
 
 // unendedBelow lists, oldest first, the agents the given one started, directly or through others, that have not ended.
 func (u *AgentUseCase) unendedBelow(ctx context.Context, top AgentDto) ([]AgentDto, error) {
-	records, err := u.repository.FindAll(ctx, top.ProjectID)
+	records, err := u.repository.List(ctx, top.ProjectID)
 	if err != nil {
 		return nil, err
 	}

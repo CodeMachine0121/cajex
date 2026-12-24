@@ -87,7 +87,7 @@ func TestAgentRepository_FindAll(t *testing.T) {
 				require.NoError(t, repository.Create(context.Background(), created))
 			}
 
-			found, err := repository.FindAll(context.Background(), tt.projectID)
+			found, err := repository.List(context.Background(), tt.projectID)
 
 			require.NoError(t, err)
 			ids := make([]string, 0, len(found))
@@ -112,7 +112,7 @@ func TestAgentRepository_FindActive(t *testing.T) {
 		require.NoError(t, repository.Create(context.Background(), created))
 	}
 
-	found, err := repository.FindActive(context.Background())
+	found, err := repository.ListActive(context.Background())
 
 	require.NoError(t, err)
 	ids := []string{}
@@ -134,10 +134,10 @@ func TestAgentRepository_DeleteByProject(t *testing.T) {
 	require.NoError(t, repository.DeleteByProject(ctx, "p1"))
 	require.NoError(t, repository.DeleteByProject(ctx, "p-empty"))
 
-	p1, err := repository.FindAll(ctx, "p1")
+	p1, err := repository.List(ctx, "p1")
 	require.NoError(t, err)
 	assert.Empty(t, p1)
-	p2, err := repository.FindAll(ctx, "p2")
+	p2, err := repository.List(ctx, "p2")
 	require.NoError(t, err)
 	require.Len(t, p2, 1)
 	assert.Equal(t, "b1", p2[0].ID)

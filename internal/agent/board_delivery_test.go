@@ -41,7 +41,7 @@ func TestHandler_Boards(t *testing.T) {
 		assert.Equal(t, "release", listed.Msg.GetBoards()[0].GetName())
 
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "release").Return(&created, nil).Once()
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil).Once()
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{}, nil).Once()
 		fixture.boards.On("Update", mock.Anything, mock.Anything).Return(nil).Once()
 		closed, err := fixture.client.CloseBoard(context.Background(), connect.NewRequest(&agentv1.CloseBoardRequest{
 			ProjectId: "shop", Name: "release",
@@ -53,9 +53,9 @@ func TestHandler_Boards(t *testing.T) {
 	t.Run("Agent caller omits project_id and defaults to its own project, refused for another project", func(t *testing.T) {
 		repository := new(MockAgentRepository)
 		boards := new(MockBoardRepository)
-		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		repository.On("ListActive", mock.Anything).Return([]Agent{}, nil)
 		repository.On("FindByID", mock.Anything, "a1").Return(&Agent{ID: "a1", ProjectID: "p1", Status: "running"}, nil)
-		repository.On("FindAll", mock.Anything, "p1").Return([]Agent{{ID: "a1", ProjectID: "p1", Status: "running"}}, nil)
+		repository.On("List", mock.Anything, "p1").Return([]Agent{{ID: "a1", ProjectID: "p1", Status: "running"}}, nil)
 		boards.On("ListOpenByProject", mock.Anything, "p1").Return([]Board{}, nil)
 
 		mux := http.NewServeMux()

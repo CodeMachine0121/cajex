@@ -14,10 +14,10 @@ type IAgentRepository interface {
 	Update(ctx context.Context, record *Agent) error
 	// FindByID returns ErrAgentNotFound when the agent does not exist.
 	FindByID(ctx context.Context, id string) (*Agent, error)
-	// FindAll lists agents oldest first; an empty projectID lists every project.
-	FindAll(ctx context.Context, projectID string) ([]Agent, error)
-	// FindActive lists the agents recorded as queued, starting, running or frozen, oldest first.
-	FindActive(ctx context.Context) ([]Agent, error)
+	// List lists agents oldest first; an empty projectID lists every project.
+	List(ctx context.Context, projectID string) ([]Agent, error)
+	// ListActive lists the agents recorded as queued, starting, running or frozen, oldest first.
+	ListActive(ctx context.Context) ([]Agent, error)
 	// DeleteByProject removes every agent record of the project; a project without agents is fine.
 	DeleteByProject(ctx context.Context, projectID string) error
 }

@@ -298,7 +298,7 @@ func TestAgentUseCase_List_ShowsQueuePositions(t *testing.T) {
 	fixture := newFixtureWithCap(t, 1)
 	_, queued, process := startQueued(t, fixture)
 	defer fixture.finish(process)
-	fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+	fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 		{ID: "r", ProjectID: "p1", BoardID: workBoard.ID, Status: "running"}, {ID: queued.ID, ProjectID: "p1", Status: "queued"},
 	}, nil)
 

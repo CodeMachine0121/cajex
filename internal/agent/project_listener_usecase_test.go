@@ -13,7 +13,7 @@ import (
 func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 	t.Run("ProjectOpened starts recovered waiting agents in order", func(t *testing.T) {
 		fixture := newFixtureWithCap(t, 1)
-		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{
+		fixture.repository.On("ListActive", mock.Anything).Return([]Agent{
 			{ID: "q1", ProjectID: "p1", BoardID: workBoard.ID, Name: "a", Command: "a", Program: "claude-code", PermissionLevel: "auto", Status: "queued"},
 			{ID: "q2", ProjectID: "p1", BoardID: workBoard.ID, Name: "b", Command: "b", Program: "claude-code", PermissionLevel: "auto", Status: "queued"},
 		}, nil)
@@ -35,8 +35,8 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 		day2 := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 		yQueuedAt := day2.Add(time.Second)
 		xQueuedAt := day2.Add(2 * time.Second)
-		// FindActive returns created_at ASC so older resumed agent X appears before newer spawned agent Y.
-		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{
+		// ListActive returns created_at ASC so older resumed agent X appears before newer spawned agent Y.
+		fixture.repository.On("ListActive", mock.Anything).Return([]Agent{
 			{ID: "x", ProjectID: "p1", BoardID: workBoard.ID, Name: "x", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day1, QueuedAt: &xQueuedAt, ProgramSessionID: "sess-x"},
 			{ID: "y", ProjectID: "p1", BoardID: workBoard.ID, Name: "y", Program: "claude-code", PermissionLevel: "auto", Status: "queued", CreatedAt: day2, QueuedAt: &yQueuedAt},
 		}, nil)
@@ -68,7 +68,7 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 
 	t.Run("CountActive counts queued, starting, running and frozen of the project only", func(t *testing.T) {
 		fixture := newFixture(t)
-		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{
+		fixture.repository.On("ListActive", mock.Anything).Return([]Agent{
 			{ID: "1", ProjectID: "p1", Status: "running"},
 			{ID: "2", ProjectID: "p1", BoardID: workBoard.ID, Status: "queued"},
 			{ID: "3", ProjectID: "p1", Status: "frozen"},
@@ -86,7 +86,7 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 	t.Run("CountActive counts an in-flight launch before its record is written", func(t *testing.T) {
 		fixture := newFixture(t)
 		fixture.expectCreate()
-		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		fixture.repository.On("ListActive", mock.Anything).Return([]Agent{}, nil)
 		inStart, release := make(chan struct{}), make(chan struct{})
 		process := newScriptedProcess(0)
 		defer fixture.finish(process)
@@ -112,7 +112,7 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 
 	t.Run("CountActive propagates storage errors", func(t *testing.T) {
 		fixture := newFixture(t)
-		fixture.repository.On("FindActive", mock.Anything).Return(nil, errStorage)
+		fixture.repository.On("ListActive", mock.Anything).Return(nil, errStorage)
 
 		_, err := fixture.useCase.CountActive(context.Background(), "p1")
 

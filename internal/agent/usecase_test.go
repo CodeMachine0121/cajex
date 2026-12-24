@@ -738,9 +738,9 @@ func TestAgentUseCase_Watch(t *testing.T) {
 func TestAgentUseCase_ListAndGet(t *testing.T) {
 	fixture := newFixture(t)
 	records := []Agent{{ID: "a", ProjectID: "p1", Status: "running"}, {ID: "b", ProjectID: "p2", Status: "exited"}}
-	fixture.repository.On("FindAll", mock.Anything, "").Return(records, nil)
-	fixture.repository.On("FindAll", mock.Anything, "p9").Return([]Agent{}, nil)
-	fixture.repository.On("FindAll", mock.Anything, "broken").Return(nil, errStorage)
+	fixture.repository.On("List", mock.Anything, "").Return(records, nil)
+	fixture.repository.On("List", mock.Anything, "p9").Return([]Agent{}, nil)
+	fixture.repository.On("List", mock.Anything, "broken").Return(nil, errStorage)
 	fixture.repository.On("FindByID", mock.Anything, "a").Return(&records[0], nil)
 	fixture.repository.On("FindByID", mock.Anything, "nope").Return(nil, ErrAgentNotFound)
 
@@ -815,7 +815,7 @@ func TestAgentUseCase_RecoverAfterRestart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
-			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
+			repository.On("ListActive", mock.Anything).Return(tt.active, tt.findError)
 			var updated []Agent
 			repository.On("Update", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				updated = append(updated, *args.Get(1).(*Agent))
@@ -1198,7 +1198,7 @@ func TestAgentUseCase_NamesWorkingIn(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
-			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
+			repository.On("ListActive", mock.Anything).Return(tt.active, tt.findError)
 			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), newScreens(), testGrace, 1024, 0)
 
 			names, err := useCase.NamesWorkingIn(context.Background(), worktreeFolder)
@@ -1237,7 +1237,7 @@ func TestAgentUseCase_LiveAgentIDsWorkingIn(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockAgentRepository)
-			repository.On("FindActive", mock.Anything).Return(tt.active, tt.findError)
+			repository.On("ListActive", mock.Anything).Return(tt.active, tt.findError)
 			useCase := NewAgentUseCase(repository, workBoards(), new(MockProcessProxy), new(MockProjectReader), new(MockAgentLaunchPreparer), newChooser(), new(MockFolderProxy), newScreens(), testGrace, 1024, 0)
 
 			ids, err := useCase.LiveAgentIDsWorkingIn(context.Background(), worktreeFolder)
@@ -1263,7 +1263,7 @@ func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
 			name: "Success: every agent of the agent's project, whatever its status",
 			mockSetup: func(repository *MockAgentRepository) {
 				repository.On("FindByID", mock.Anything, "h").Return(&shopAgents[1], nil)
-				repository.On("FindAll", mock.Anything, "shop").Return(shopAgents, nil)
+				repository.On("List", mock.Anything, "shop").Return(shopAgents, nil)
 			},
 			expectedNodes: []authorization.AgentNodeVo{
 				{AgentID: "r", ProjectID: "shop"},
@@ -1281,7 +1281,7 @@ func TestAgentUseCase_ProjectAgentsOf(t *testing.T) {
 			name: "Fail: records that cannot be read are reported",
 			mockSetup: func(repository *MockAgentRepository) {
 				repository.On("FindByID", mock.Anything, "h").Return(&shopAgents[1], nil)
-				repository.On("FindAll", mock.Anything, "shop").Return(nil, errStorage)
+				repository.On("List", mock.Anything, "shop").Return(nil, errStorage)
 			},
 			expectedError: errStorage,
 		},

@@ -21,7 +21,7 @@ func (u *AgentUseCase) ProjectUnregistered(ctx context.Context, projectID string
 // CountActive counts the project's active agents (queued, starting, running or frozen), including any launches
 // currently in flight before their record is written (project.IActiveAgentCounter).
 func (u *AgentUseCase) CountActive(ctx context.Context, projectID string) (int, error) {
-	records, err := u.repository.FindActive(ctx)
+	records, err := u.repository.ListActive(ctx)
 	if err != nil {
 		return 0, err
 	}

@@ -37,8 +37,8 @@ func (r *AgentRepository) FindByID(ctx context.Context, id string) (*agent.Agent
 	return find[agent.Agent](r.db.WithContext(ctx).Where("id = ?", id), agent.ErrAgentNotFound)
 }
 
-// FindAll lists agents oldest first; an empty projectID lists every project.
-func (r *AgentRepository) FindAll(ctx context.Context, projectID string) ([]agent.Agent, error) {
+// List lists agents oldest first; an empty projectID lists every project.
+func (r *AgentRepository) List(ctx context.Context, projectID string) ([]agent.Agent, error) {
 	query := r.db.WithContext(ctx).Order("created_at ASC").Order("id ASC")
 	if projectID != "" {
 		query = query.Where("project_id = ?", projectID)
@@ -50,8 +50,8 @@ func (r *AgentRepository) FindAll(ctx context.Context, projectID string) ([]agen
 	return records, nil
 }
 
-// FindActive lists the agents recorded as queued, starting, running or frozen, oldest first.
-func (r *AgentRepository) FindActive(ctx context.Context) ([]agent.Agent, error) {
+// ListActive lists the agents recorded as queued, starting, running or frozen, oldest first.
+func (r *AgentRepository) ListActive(ctx context.Context) ([]agent.Agent, error) {
 	var records []agent.Agent
 	err := r.db.WithContext(ctx).Order("created_at ASC").Order("id ASC").
 		Where("status IN ?", []string{

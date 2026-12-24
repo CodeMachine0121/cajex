@@ -120,7 +120,7 @@ func TestAgentUseCase_StopAloneAndStopWithTeam(t *testing.T) {
 					found := fixture.repository.On("FindByID", mock.Anything, record.ID)
 					found.Run(func(mock.Arguments) { found.ReturnArguments = mock.Arguments{find(record.ID), nil} }).Maybe()
 				}).Return(nil)
-				listed := fixture.repository.On("FindAll", mock.Anything, "p1")
+				listed := fixture.repository.On("List", mock.Anything, "p1")
 				listed.Run(func(mock.Arguments) {
 					team.mutex.Lock()
 					defer team.mutex.Unlock()
@@ -203,7 +203,7 @@ func TestAgentUseCase_StopAloneAndStopWithTeam_StorageFailures(t *testing.T) {
 			t.Run("Fail: stop "+kind+": "+tt.name, func(t *testing.T) {
 				fixture := newFixture(t)
 				fixture.repository.On("FindByID", mock.Anything, "h").Return(&Agent{ID: "h", ProjectID: "p1", Status: "exited"}, tt.recordError)
-				fixture.repository.On("FindAll", mock.Anything, "p1").Return(nil, tt.listError)
+				fixture.repository.On("List", mock.Anything, "p1").Return(nil, tt.listError)
 
 				assert.ErrorIs(t, stop(fixture.useCase), tt.expectedError)
 			})

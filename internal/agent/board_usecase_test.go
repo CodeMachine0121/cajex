@@ -490,7 +490,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		fixture := newFixture(t)
 		mainBoard := &Board{ID: "brd-m", ProjectID: "p1", Name: "main", NameKey: "main"}
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "main").Return(mainBoard, nil)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{}, nil)
 		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool { return b.ID == "brd-m" && b.ClosedAt != nil })).Return(nil)
 
 		result, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "Main", Reach: developerReach()})
@@ -512,7 +512,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 	t.Run("Fail: agent cannot close a Board holding an outsider agent", func(t *testing.T) {
 		fixture := newFixture(t)
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}, nil)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 			{ID: "lead", ProjectID: "p1", BoardID: "brd-1", Status: "running"},
 			{ID: "outsider", ProjectID: "p1", BoardID: "brd-1", Status: "exited"},
 		}, nil)
@@ -550,7 +550,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		worker, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "worker", ParentAgentID: lead.ID, Board: "boards"})
 		require.NoError(t, err)
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 			{ID: lead.ID, ProjectID: "p1", BoardID: "brd-1", Status: "running"},
 			{ID: worker.ID, ProjectID: "p1", ParentAgentID: lead.ID, BoardID: "brd-1", Status: "running"},
 		}, nil)
@@ -600,7 +600,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, AgentStatusQueued, queued.Status)
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 			{ID: queued.ID, ProjectID: "p1", BoardID: "brd-s", Status: "queued"},
 		}, nil)
 		fixture.repository.On("FindByID", mock.Anything, queued.ID).Return(&Agent{
@@ -625,7 +625,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		fixture := newFixture(t)
 		release := &Board{ID: "brd-empty", ProjectID: "p1", Name: "release", NameKey: "release"}
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "release").Return(release, nil)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 			{ID: "lead", ProjectID: "p1", BoardID: "", Status: "running"},
 		}, nil)
 		agentReach := authorization.NewReachDomain("lead", []authorization.AgentNodeVo{{AgentID: "lead", ProjectID: "p1"}})
@@ -660,7 +660,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 
 		openBoard := Board{ID: "brd-new", ProjectID: "p1", Name: "search", NameKey: "search"}
 		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-new"}).Return([]Board{openBoard}, nil).Once()
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{}, nil).Once()
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{}, nil).Once()
 		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool {
 			return b.ID == "brd-new" && b.ClosedAt != nil
 		})).Return(nil).Once()
@@ -676,7 +676,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		process := newScriptedProcess(0)
 		defer process.end()
 		worker := fixture.startAgent(t, "worker", process, false)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{{ID: worker.ID, ProjectID: "p1", BoardID: workBoard.ID, Status: "running"}}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{{ID: worker.ID, ProjectID: "p1", BoardID: workBoard.ID, Status: "running"}}, nil)
 		fixture.boards.On("Update", mock.Anything, mock.Anything).Return(errStorage)
 
 		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "work", Reach: developerReach()})
@@ -690,7 +690,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		process := newScriptedProcess(0)
 		process.endsOn(ProcessSignalTerminate)
 		worker := fixture.startAgent(t, "worker", process, false)
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 			{ID: "unreadable", ProjectID: "p1", BoardID: workBoard.ID, Status: "running"},
 			{ID: worker.ID, ProjectID: "p1", BoardID: workBoard.ID, Status: "running"},
 		}, nil)
@@ -745,7 +745,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		a2, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "s2", Board: "parallel"})
 		require.NoError(t, err)
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{
 			{ID: a1.ID, ProjectID: "p1", BoardID: "brd-p", Status: "running"},
 			{ID: a2.ID, ProjectID: "p1", BoardID: "brd-p", Status: "running"},
 		}, nil)
@@ -788,7 +788,7 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		mainAgent := resumableRecord("a-main", "main-lead", "daemon_stopped", 0, baseTime.Add(2*time.Second))
 		mainAgent.BoardID = "" // started before Boards became flat
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent, mainAgent}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent, mainAgent}, nil)
 		fixture.repository.On("FindByID", mock.Anything, "a-closed").Return(&closedAgent, nil)
 		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed", "brd-open"}).Return([]Board{
 			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
@@ -821,7 +821,7 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		openAgent := resumableRecord("a-open", "billing-lead", "daemon_stopped", 0, baseTime.Add(time.Second))
 		openAgent.BoardID = "brd-open"
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent}, nil)
 		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
 			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
 		}, nil)
@@ -852,7 +852,7 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		closedBoard := openBoard
 		closedBoard.ClosedAt = &closedAt
 
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{racer}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{racer}, nil)
 		// First FindByIDs (top of resumeOne) sees the Board open; second (commitBoardLocked in launch) sees it closed.
 		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{openBoard}, nil).Once()
 		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()

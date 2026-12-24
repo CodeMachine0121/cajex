@@ -95,7 +95,7 @@ func TestAgentUseCase_ResumeProject_AnAgentThatHasToWait(t *testing.T) {
 		a := resumableRecord("a", "a", "daemon_stopped", 0, createdAt)
 		b := resumableRecord("b", "b", "daemon_stopped", 0, createdAt.Add(time.Second))
 		b.BoardID = searchBoard.ID
-		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{a, b}, nil)
+		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{a, b}, nil)
 		fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil).Maybe()
 		process := newScriptedProcess(0)
 		process.endsOn(ProcessSignalTerminate)
@@ -150,7 +150,7 @@ func TestAgentUseCase_ResumeProject_AnAgentThatHasToWait(t *testing.T) {
 		assert.Equal(t, "storage failed", result.Agents[1].Reason)
 		assert.Equal(t, AgentStatusExited, result.Agents[1].Agent.Status)
 		assert.Equal(t, "search", result.Agents[1].Agent.BoardName)
-		fixture.repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
+		fixture.repository.On("ListActive", mock.Anything).Return([]Agent{}, nil)
 		inLine, err := fixture.useCase.CountActive(context.Background(), "p1")
 		require.NoError(t, err)
 		assert.Equal(t, 1, inLine, "only a is left; b has left the line again")
@@ -160,7 +160,7 @@ func TestAgentUseCase_ResumeProject_AnAgentThatHasToWait(t *testing.T) {
 func TestAgentUseCase_ResumeProject_EndsWhenTheDaemonIsStoppingBeforeAnAgentIsClaimed(t *testing.T) {
 	fixture := newFixture(t)
 	record := resumableRecord("a", "a", "daemon_stopped", 0, time.Now())
-	fixture.repository.On("FindAll", mock.Anything, "p1").Run(func(mock.Arguments) {
+	fixture.repository.On("List", mock.Anything, "p1").Run(func(mock.Arguments) {
 		go fixture.useCase.StopAll(context.Background())
 		fixture.awaitStopping(t) // the resume was accepted before, so StopAll waits for it
 	}).Return([]Agent{record}, nil)
@@ -185,7 +185,7 @@ func TestAgentUseCase_AWaitingAgentWithoutAnOpenBoardNeverStarts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newFixture(t)
 			fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-s"}).Return([]Board{{ID: "brd-s", ProjectID: "p1", Name: "search", ClosedAt: &closedAt}}, nil).Maybe()
-			fixture.repository.On("FindActive", mock.Anything).Return([]Agent{{ID: "w1", ProjectID: "p1", BoardID: tt.boardID, Status: "queued", Program: "claude-code", CreatedAt: closedAt}}, nil)
+			fixture.repository.On("ListActive", mock.Anything).Return([]Agent{{ID: "w1", ProjectID: "p1", BoardID: tt.boardID, Status: "queued", Program: "claude-code", CreatedAt: closedAt}}, nil)
 			require.NoError(t, fixture.useCase.RecoverAfterRestart(context.Background()))
 
 			fixture.useCase.ProjectOpened(context.Background(), "p1")

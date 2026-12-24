@@ -167,7 +167,7 @@ func (b *openBoards) Close(ctx context.Context, dto CloseBoardDto) (BoardDomain,
 	if err != nil {
 		return BoardDomain{}, RecordedAgentsDomain{}, err
 	}
-	agents, err := b.agents.FindAll(ctx, dto.ProjectID)
+	agents, err := b.agents.List(ctx, dto.ProjectID)
 	if err != nil {
 		return BoardDomain{}, RecordedAgentsDomain{}, err
 	}

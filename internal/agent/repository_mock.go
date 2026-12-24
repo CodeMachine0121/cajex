@@ -31,7 +31,7 @@ func (m *MockAgentRepository) FindByID(ctx context.Context, id string) (*Agent, 
 	return args.Get(0).(*Agent), args.Error(1)
 }
 
-func (m *MockAgentRepository) FindAll(ctx context.Context, projectID string) ([]Agent, error) {
+func (m *MockAgentRepository) List(ctx context.Context, projectID string) ([]Agent, error) {
 	args := m.Called(ctx, projectID)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -39,7 +39,7 @@ func (m *MockAgentRepository) FindAll(ctx context.Context, projectID string) ([]
 	return args.Get(0).([]Agent), args.Error(1)
 }
 
-func (m *MockAgentRepository) FindActive(ctx context.Context) ([]Agent, error) {
+func (m *MockAgentRepository) ListActive(ctx context.Context) ([]Agent, error) {
 	args := m.Called(ctx)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)

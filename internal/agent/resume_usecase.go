@@ -29,7 +29,7 @@ func (u *AgentUseCase) ResumeProject(ctx context.Context, projectReference strin
 		return ResumeProjectDto{}, ErrProjectNotOpen.Reworded("the project is not open")
 	}
 
-	records, err := u.repository.FindAll(ctx, owner.ProjectID)
+	records, err := u.repository.List(ctx, owner.ProjectID)
 	if err != nil {
 		return ResumeProjectDto{}, err
 	}
