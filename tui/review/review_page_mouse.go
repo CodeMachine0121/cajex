@@ -33,7 +33,7 @@ func (p *ReviewPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
 
 // HandleMouseMotion follows a drag that started in the changes area.
 func (p *ReviewPage) HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd {
-	return p.changes.Selection().Motion(motion)
+	return p.changes.Selection().Drag(motion)
 }
 
 // HandleMouseRelease ends a drag: the selected text is copied.

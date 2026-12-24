@@ -69,9 +69,9 @@ func (d *MouseSelectionDomain) Press(pane MousePaneVo, press tea.MouseClickMsg) 
 	return nil
 }
 
-// Motion follows the pointer during a drag: the program gets it, or the selection's head moves under the pointer, and
+// Drag follows the pointer during a drag: the program gets it, or the selection's head moves under the pointer, and
 // past the pane's top or bottom edge the pane starts scrolling.
-func (d *MouseSelectionDomain) Motion(motion tea.MouseMotionMsg) tea.Cmd {
+func (d *MouseSelectionDomain) Drag(motion tea.MouseMotionMsg) tea.Cmd {
 	switch {
 	case d.forwarding:
 		return d.forward(motion)

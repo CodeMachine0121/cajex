@@ -86,7 +86,7 @@ func (p *TerminalsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
 
 // HandleMouseMotion follows a drag that started in a terminal.
 func (p *TerminalsPage) HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd {
-	return p.mouse.Motion(motion)
+	return p.mouse.Drag(motion)
 }
 
 // HandleMouseRelease ends a drag: the selected text is copied.

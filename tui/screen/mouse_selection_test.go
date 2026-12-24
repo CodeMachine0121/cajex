@@ -22,7 +22,7 @@ func TestMouseSelectionDomain_WheelDuringADrag(t *testing.T) {
 			screen := screenShowing(t, numberedOutput(10))
 			mouse := MouseSelectionDomain{}
 			mouse.Press(MousePaneVo{ID: "sh-1", Text: screen, Area: wholeScreen, Screen: screen}, tea.MouseClickMsg{Button: tea.MouseLeft, X: 0, Y: 2})
-			mouse.Motion(tea.MouseMotionMsg{Button: tea.MouseLeft, X: 5, Y: 2})
+			mouse.Drag(tea.MouseMotionMsg{Button: tea.MouseLeft, X: 5, Y: 2})
 			before := mouse.Highlight("sh-1", screen.Lines(false))
 
 			taken := mouse.Wheel(tea.MouseWheelMsg{Button: tt.button, X: 5, Y: 2})

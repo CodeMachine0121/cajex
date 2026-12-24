@@ -53,7 +53,7 @@ func (p *AgentsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
 
 // HandleMouseMotion follows a drag that started in a tile.
 func (p *AgentsPage) HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd {
-	return p.mouse.Motion(motion)
+	return p.mouse.Drag(motion)
 }
 
 // HandleMouseRelease ends a drag: the selected text is copied.
