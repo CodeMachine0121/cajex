@@ -280,7 +280,7 @@ func TestNewAgentProgramSettingsDomain(t *testing.T) {
 			name: "Success: the environment is used when nothing is chosen",
 			sources: AgentProgramSettingsSourcesDto{Environment: map[string]string{
 				"CAJEX_DEFAULT_PROGRAM": "codex", "CAJEX_HIGHEST_PERMISSION_LEVEL": "approve_edits", "CAJEX_PROGRAM_PATH_CODEX": "/opt/codex",
-				"CAJEX_PROGRAM_ARGS_CODEX": `-c "a b"`, "CAJEX_PROGRAM_MODELS_CODEX": " gpt-5.5, ,o4 ",
+				"CAJEX_PROGRAM_ARGUMENTS_CODEX": `-c "a b"`, "CAJEX_PROGRAM_MODELS_CODEX": " gpt-5.5, ,o4 ",
 			}},
 			expectedDefault: AgentProgramCodex, expectedHighest: PermissionLevelApproveEdits, expectedPlace: "/opt/codex",
 			expectedOptions: []string{"-c", "a b"}, expectedModels: []string{"gpt-5.5", "o4"}, expectedOtherOpts: []string{},
@@ -295,10 +295,18 @@ func TestNewAgentProgramSettingsDomain(t *testing.T) {
 			expectedDefault: AgentProgramAntigravity, expectedHighest: PermissionLevelAuto, expectedPlace: "/b/codex",
 			expectedOptions: []string{"--search"}, expectedModels: []string{"gpt-5.5"}, expectedOtherOpts: []string{"--verbose"},
 		},
+		{
+			name: "Success: the old variable of a program's options counts where the new one is not set",
+			sources: AgentProgramSettingsSourcesDto{Environment: map[string]string{
+				"CAJEX_PROGRAM_ARGS_CODEX": "--old", "CAJEX_PROGRAM_ARGS_CLAUDE_CODE": "--old", "CAJEX_PROGRAM_ARGUMENTS_CLAUDE_CODE": "--new",
+			}},
+			expectedDefault: AgentProgramClaudeCode, expectedHighest: PermissionLevelAuto,
+			expectedOptions: []string{"--old"}, expectedModels: []string{}, expectedOtherOpts: []string{"--new"},
+		},
 		{name: "Fail: an unknown default program", sources: AgentProgramSettingsSourcesDto{ChosenDefaultProgram: "aider"}, expectedError: `default agent program "aider" is not one of claude-code, codex, opencode, junie, antigravity`},
 		{name: "Fail: an unknown level", sources: AgentProgramSettingsSourcesDto{ChosenHighestLevel: "root"}, expectedError: `highest permission level "root"`},
 		{name: "Fail: a per-program choice without a program", sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"/opt/codex"}}, expectedError: `--program-path "/opt/codex" must be <program>=<value>`},
-		{name: "Fail: a per-program choice for an unknown program", sources: AgentProgramSettingsSourcesDto{ChosenArguments: []string{"aider=--x"}}, expectedError: `--program-args "aider=--x" must be <program>=<value>`},
+		{name: "Fail: a per-program choice for an unknown program", sources: AgentProgramSettingsSourcesDto{ChosenArguments: []string{"aider=--x"}}, expectedError: `--program-arguments "aider=--x" must be <program>=<value>`},
 		{name: "Fail: Allowed Models without a program", sources: AgentProgramSettingsSourcesDto{ChosenModels: []string{"o4"}}, expectedError: `--program-models "o4" must be <program>=<value>`},
 		{name: "Fail: a relative place", sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"codex=bin/codex"}}, expectedError: `place of codex "bin/codex" must be an absolute path`},
 		{name: "Fail: options a shell could not split", sources: AgentProgramSettingsSourcesDto{ChosenArguments: []string{`codex=--x "open`}}, expectedError: `options of codex "--x \"open"`},

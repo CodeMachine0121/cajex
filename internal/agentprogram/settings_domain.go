@@ -71,7 +71,7 @@ func NewAgentProgramSettingsDomain(sources AgentProgramSettingsSourcesDto) (Agen
 	if err != nil {
 		return AgentProgramSettingsDomain{}, err
 	}
-	options, err := choicesByProgram("--program-args", sources.ChosenArguments)
+	options, err := choicesByProgram("--program-arguments", sources.ChosenArguments)
 	if err != nil {
 		return AgentProgramSettingsDomain{}, err
 	}
@@ -85,7 +85,7 @@ func NewAgentProgramSettingsDomain(sources AgentProgramSettingsSourcesDto) (Agen
 		suffix := strings.ToUpper(strings.ReplaceAll(string(kind), "-", "_"))
 		settings, err := newProgramSettingsVo(kind,
 			cmp.Or(places[kind], sources.Environment[EnvironmentPathPrefix+suffix]),
-			cmp.Or(options[kind], sources.Environment[EnvironmentArgumentsPrefix+suffix]),
+			cmp.Or(options[kind], sources.Environment[EnvironmentArgumentsPrefix+suffix], sources.Environment[EnvironmentOldArgumentsPrefix+suffix]),
 			cmp.Or(models[kind], sources.Environment[EnvironmentModelsPrefix+suffix]))
 		if err != nil {
 			return AgentProgramSettingsDomain{}, err

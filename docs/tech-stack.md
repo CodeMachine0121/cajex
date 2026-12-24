@@ -85,7 +85,7 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    `--model` in `--spawn-args` for that Sub-agent and is shown in the team list. Program choice stays one per Daemon.
    **Amended by 11 (2026-12-11):** Allowed Models are per Agent Program (`--program-models <program>=<models>`), and
    the program is chosen per spawn too; `--spawn-models` and `--spawn-args` are replaced by `--program-models` and
-   `--program-args`.
+   `--program-arguments`.
    **Amended by 12 (2026-12-23):** with no Allowed Models set, every model may be named.
 8. **Claude Code's folder trust is answered by the Daemon (2026-12-10).** Claude Code asks "do you trust this folder?"
    in every interactive session started in an untrusted folder and has no per-launch option to skip it without also

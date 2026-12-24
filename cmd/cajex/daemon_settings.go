@@ -90,7 +90,7 @@ func newDaemonFlags(flags *flag.FlagSet) *daemonFlags {
 	flags.StringVar(&chosen.worktreeInterval, "worktree-cleanup-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_CLEANUP_INTERVAL, else 10m)")
 	flags.StringVar(&chosen.defaultProgram, "default-program", "", "Agent Program run when none is named: claude-code, codex, opencode, junie or antigravity (default $CAJEX_DEFAULT_PROGRAM, else claude-code)")
 	flags.Var(&chosen.programPaths, "program-path", "<program>=<absolute place> of an Agent Program, repeatable (default $CAJEX_PROGRAM_PATH_<PROGRAM>, else its usual names on PATH)")
-	flags.Var(&chosen.programArguments, "program-args", "<program>=<extra options>, split like a shell splits words, repeatable (default $CAJEX_PROGRAM_ARGS_<PROGRAM>, else none)")
+	flags.Var(&chosen.programArguments, "program-arguments", "<program>=<extra options>, split like a shell splits words, repeatable (default $CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>, else none)")
 	flags.Var(&chosen.programModels, "program-models", "<program>=<comma-separated Allowed Models> a spawner is limited to, repeatable (default $CAJEX_PROGRAM_MODELS_<PROGRAM>, else any model)")
 	flags.StringVar(&chosen.highestLevel, "highest-permission-level", "", "highest Permission Level a spawner may give a Sub-agent: ask_every_time, approve_edits, auto or approve_everything (default $CAJEX_HIGHEST_PERMISSION_LEVEL, else auto)")
 	flags.StringVar(&chosen.folderTrust, "folder-trust", "", "mark each agent's starting folder trusted first, for every Agent Program that asks: on or off (default $CAJEX_FOLDER_TRUST, else on)")
@@ -108,6 +108,7 @@ func newDaemonFlags(flags *flag.FlagSet) *daemonFlags {
 	flags.StringVar(&chosen.tailscaleAddress, "tailscale-address", "", "Tailscale listener address (default $CAJEX_TAILSCALE_ADDRESS, else :41643 or :443 with TLS)")
 	flags.StringVar(&chosen.tailscaleTLS, "tailscale-tls", "", "serve HTTPS with Tailscale automatic certificates: on or off (default $CAJEX_TAILSCALE_TLS, else off)")
 	renamedFlags{
+		"program-args":         "program-arguments",
 		"worktree-gc-interval": "worktree-cleanup-interval",
 		"tailscale-addr":       "tailscale-address",
 		"tailscale-state-dir":  "tailscale-state-directory",

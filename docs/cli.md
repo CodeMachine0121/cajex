@@ -79,7 +79,7 @@ cajex daemon <start|stop> [flags]
 | `--quiet-time <duration>` before a parent agent is told that a Sub-agent stands still (0 turns the notices off) | `CAJEX_QUIET_TIME` | `2m` |
 | `--background-jobs on\|off` (`off` also turns quiet notices off) | `CAJEX_BACKGROUND_JOBS` | `on` |
 
-The Agent Program settings (`--default-program`, `--program-path`, `--program-args`, `--program-models`,
+The Agent Program settings (`--default-program`, `--program-path`, `--program-arguments`, `--program-models`,
 `--highest-permission-level`, `--folder-trust`) are in [agent-programs.md](agent-programs.md). The daemon logs to
 `daemon.log` in the Cajex home.
 
@@ -199,3 +199,4 @@ of two environment variables the new one counts.
 | `--worktree-gc-interval`, `CAJEX_WORKTREE_GC_INTERVAL` | `--worktree-cleanup-interval`, `CAJEX_WORKTREE_CLEANUP_INTERVAL` |
 | `--tailscale-addr`, `CAJEX_TAILSCALE_ADDR` | `--tailscale-address`, `CAJEX_TAILSCALE_ADDRESS` |
 | `--tailscale-state-dir`, `CAJEX_TAILSCALE_STATE_DIR` | `--tailscale-state-directory`, `CAJEX_TAILSCALE_STATE_DIRECTORY` |
+| `--program-args`, `CAJEX_PROGRAM_ARGS_<PROGRAM>` | `--program-arguments`, `CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>` |

@@ -3,13 +3,15 @@ package agentprogram
 import "time"
 
 // Environment variables the Developer may set instead of the Daemon's start-up flags. The per-program ones end with
-// the program id in capitals, dashes as underscores: CAJEX_PROGRAM_PATH_CLAUDE_CODE, CAJEX_PROGRAM_ARGS_CODEX, …
+// the program id in capitals, dashes as underscores: CAJEX_PROGRAM_PATH_CLAUDE_CODE, CAJEX_PROGRAM_ARGUMENTS_CODEX, …
 const (
 	EnvironmentDefaultProgram  = "CAJEX_DEFAULT_PROGRAM"
 	EnvironmentHighestLevel    = "CAJEX_HIGHEST_PERMISSION_LEVEL"
 	EnvironmentPathPrefix      = "CAJEX_PROGRAM_PATH_"
-	EnvironmentArgumentsPrefix = "CAJEX_PROGRAM_ARGS_"
-	EnvironmentModelsPrefix    = "CAJEX_PROGRAM_MODELS_"
+	EnvironmentArgumentsPrefix = "CAJEX_PROGRAM_ARGUMENTS_"
+	// EnvironmentOldArgumentsPrefix is the name EnvironmentArgumentsPrefix had before; it counts where the new one is not set.
+	EnvironmentOldArgumentsPrefix = "CAJEX_PROGRAM_ARGS_"
+	EnvironmentModelsPrefix       = "CAJEX_PROGRAM_MODELS_"
 )
 
 // WakeOutlook tells whether an idle agent starts working when something arrives for it.

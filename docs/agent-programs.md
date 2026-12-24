@@ -15,7 +15,7 @@ Pass these to `cajex daemon start` (or set the environment variable before the d
 |---|---|---|
 | `--default-program <program>` | `CAJEX_DEFAULT_PROGRAM` | `claude-code` |
 | `--program-path <program>=<place>` (repeatable) | `CAJEX_PROGRAM_PATH_<PROGRAM>` (`_CLAUDE_CODE`, `_CODEX`, ...) | the usual names on `PATH` |
-| `--program-args <program>=<options>` (repeatable) | `CAJEX_PROGRAM_ARGS_<PROGRAM>` | none |
+| `--program-arguments <program>=<options>` (repeatable) | `CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>` | none |
 | `--program-models <program>=<m1,m2>` (repeatable) | `CAJEX_PROGRAM_MODELS_<PROGRAM>` | none (every model may be named) |
 | `--highest-permission-level <level>` | `CAJEX_HIGHEST_PERMISSION_LEVEL` | `auto` |
 | `--folder-trust on\|off` | `CAJEX_FOLDER_TRUST` | `on` |

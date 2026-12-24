@@ -118,7 +118,7 @@ that waits for a teammate polls `cajex inbox`.
 Useful daemon options (each also has a `CAJEX_*` environment variable):
 - `--default-program claude-code` (or `codex`, `opencode`, `junie`, `antigravity`): the program a Sub-agent runs when
   its spawner names none. `--program-path opencode=/Applications/OpenCode.app/Contents/Resources/opencode-cli` points
-  to a program that is not on `PATH` (a shell alias does not count). `--program-args claude-code="--strict-mcp-config"`
+  to a program that is not on `PATH` (a shell alias does not count). `--program-arguments claude-code="--strict-mcp-config"`
   gives one program extra options (`--strict-mcp-config` keeps Claude Code agents from loading your global MCP servers).
 - `--max-spawn-depth 2 --project-concurrency 24 --message-rate 20` (0 = no limit).
 - `--program-models claude-code=opus,sonnet` (repeatable, per program): models an agent may name for one Sub-agent on
