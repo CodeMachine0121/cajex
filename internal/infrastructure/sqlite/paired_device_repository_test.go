@@ -149,27 +149,31 @@ func TestPairedDeviceRepository_AtomicRotationAndRevocationInterleaving(t *testi
 	assert.Equal(t, int64(2000), persisted.LastSeenAtUnixMilli)
 }
 
+// pairedDeviceOfV160 is a paired device as Cajex 1.6.0 stored it.
+type pairedDeviceOfV160 struct {
+	DeviceID                 string `gorm:"primaryKey"`
+	Name                     string `gorm:"not null"`
+	Platform                 string `gorm:"not null"`
+	AccessTokenHash          string `gorm:"index"`
+	AccessTokenExpiresMilli  int64  `gorm:"not null"`
+	RefreshTokenHash         string `gorm:"index"`
+	RefreshTokenExpiresMilli int64  `gorm:"not null"`
+	PairedAtUnixMilli        int64  `gorm:"not null"`
+	LastSeenAtUnixMilli      int64  `gorm:"not null"`
+	Revoked                  bool   `gorm:"not null;default:false"`
+	RevokedAtUnixMilli       int64  `gorm:"not null;default:0"`
+}
+
+// TableName is the table they were kept in.
+func (pairedDeviceOfV160) TableName() string { return "paired_devices" }
+
 func TestNewPairedDeviceRepository_KeepsTheTokensOfAnOlderStore(t *testing.T) {
 	closeStore := func(t *testing.T, store *gorm.DB) {
 		connection, err := store.DB()
 		require.NoError(t, err)
 		require.NoError(t, connection.Close())
 	}
-	// The table as v1.6.0 wrote it.
-	type pairedDevice struct {
-		DeviceID                 string `gorm:"primaryKey"`
-		Name                     string `gorm:"not null"`
-		Platform                 string `gorm:"not null"`
-		AccessTokenHash          string `gorm:"index"`
-		AccessTokenExpiresMilli  int64  `gorm:"not null"`
-		RefreshTokenHash         string `gorm:"index"`
-		RefreshTokenExpiresMilli int64  `gorm:"not null"`
-		PairedAtUnixMilli        int64  `gorm:"not null"`
-		LastSeenAtUnixMilli      int64  `gorm:"not null"`
-		Revoked                  bool   `gorm:"not null;default:false"`
-		RevokedAtUnixMilli       int64  `gorm:"not null;default:0"`
-	}
-	written := pairedDevice{
+	written := pairedDeviceOfV160{
 		DeviceID: "dev-1", Name: "Phone", Platform: "ios", AccessTokenHash: "at", AccessTokenExpiresMilli: 2000,
 		RefreshTokenHash: "rt", RefreshTokenExpiresMilli: 5000, PairedAtUnixMilli: 1000, LastSeenAtUnixMilli: 1500,
 	}
@@ -183,7 +187,7 @@ func TestNewPairedDeviceRepository_KeepsTheTokensOfAnOlderStore(t *testing.T) {
 	}{
 		{name: "both columns have the old name", prepare: func(*testing.T, *gorm.DB) {}},
 		{name: "the start before ended between the two columns", prepare: func(t *testing.T, store *gorm.DB) {
-			require.NoError(t, store.Migrator().RenameColumn(&pairedDevice{}, "access_token_expires_milli", "access_token_expires_at_unix_milli"))
+			require.NoError(t, store.Migrator().RenameColumn(&pairedDeviceOfV160{}, "access_token_expires_milli", "access_token_expires_at_unix_milli"))
 		}},
 	}
 	for _, tt := range tests {
@@ -192,7 +196,7 @@ func TestNewPairedDeviceRepository_KeepsTheTokensOfAnOlderStore(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "cajex.db")
 			older, err := Open(path)
 			require.NoError(t, err)
-			require.NoError(t, older.AutoMigrate(&pairedDevice{}))
+			require.NoError(t, older.AutoMigrate(&pairedDeviceOfV160{}))
 			require.NoError(t, older.Create(&written).Error)
 			tt.prepare(t, older)
 			closeStore(t, older)
@@ -206,8 +210,8 @@ func TestNewPairedDeviceRepository_KeepsTheTokensOfAnOlderStore(t *testing.T) {
 				found, err := repository.FindByAccessTokenHash(ctx, "at")
 				require.NoError(t, err, opening)
 				assert.Equal(t, kept, *found, opening)
-				assert.False(t, store.Migrator().HasColumn(&pairedDevice{}, "access_token_expires_milli"), opening)
-				assert.False(t, store.Migrator().HasColumn(&pairedDevice{}, "refresh_token_expires_milli"), opening)
+				assert.False(t, store.Migrator().HasColumn(&pairedDeviceOfV160{}, "access_token_expires_milli"), opening)
+				assert.False(t, store.Migrator().HasColumn(&pairedDeviceOfV160{}, "refresh_token_expires_milli"), opening)
 				closeStore(t, store)
 			}
 
@@ -225,4 +229,36 @@ func TestNewPairedDeviceRepository_KeepsTheTokensOfAnOlderStore(t *testing.T) {
 			require.NoError(t, repository.Create(ctx, remote.PairedDevice{DeviceID: "dev-2", Name: "Tablet", Platform: "ios"}), "another device can be paired")
 		})
 	}
+}
+
+func TestNewPairedDeviceRepository_AfterGoingBackToV160(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open("file::memory:")
+	require.NoError(t, err)
+	fresh, err := Open("file::memory:")
+	require.NoError(t, err)
+	_, err = NewPairedDeviceRepository(fresh)
+	require.NoError(t, err)
+	// v1.6.0 starts on the renamed columns only while no device is paired, and puts its own beside them.
+	require.NoError(t, store.AutoMigrate(&pairedDeviceOfV160{}))
+	_, err = NewPairedDeviceRepository(store)
+	require.NoError(t, err)
+	require.NoError(t, store.AutoMigrate(&pairedDeviceOfV160{}))
+	require.True(t, store.Migrator().HasColumn(&pairedDeviceOfV160{}, "access_token_expires_milli"))
+
+	repository, err := NewPairedDeviceRepository(store)
+	require.NoError(t, err)
+	device := remote.PairedDevice{
+		DeviceID: "dev-1", Name: "Phone", Platform: "ios", AccessTokenHash: "at", AccessTokenExpiresAtUnixMilli: 2000,
+		RefreshTokenHash: "rt", RefreshTokenExpiresAtUnixMilli: 5000, PairedAtUnixMilli: 1000, LastSeenAtUnixMilli: 1500,
+	}
+	require.NoError(t, repository.Create(ctx, device), "a device can be paired")
+	assert.Equal(t, tableShape(t, fresh, &remote.PairedDevice{}), tableShape(t, store, &remote.PairedDevice{}))
+
+	repository, err = NewPairedDeviceRepository(store)
+	require.NoError(t, err)
+	found, err := repository.FindByAccessTokenHash(ctx, "at")
+	require.NoError(t, err)
+	assert.Equal(t, device, *found, "opening it once more changes nothing")
+	assert.Equal(t, tableShape(t, fresh, &remote.PairedDevice{}), tableShape(t, store, &remote.PairedDevice{}))
 }

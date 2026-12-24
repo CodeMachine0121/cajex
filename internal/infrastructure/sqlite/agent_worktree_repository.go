@@ -17,7 +17,7 @@ type AgentWorktreeRepository struct {
 // NewAgentWorktreeRepository creates the repository and syncs its table from the entity, after giving the column of a store
 // written by v1.6.0 or earlier its present name.
 func NewAgentWorktreeRepository(db *gorm.DB) (*AgentWorktreeRepository, error) {
-	if err := renameColumn[orchestrator.AgentWorktree](db, "cut", "created_for_agent"); err != nil {
+	if err := moveColumn[orchestrator.AgentWorktree](db, "cut", "created_for_agent"); err != nil {
 		return nil, err
 	}
 	if err := db.AutoMigrate(&orchestrator.AgentWorktree{}); err != nil {

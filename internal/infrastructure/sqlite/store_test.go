@@ -1,9 +1,11 @@
 package sqlite
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +16,26 @@ import (
 type probeRecord struct {
 	ID   uint
 	Name string
+}
+
+// tableShape describes the columns and the indexes of a record's table, whatever the order of its columns.
+func tableShape[T any](t *testing.T, store *gorm.DB, record *T) []string {
+	columns, err := store.Migrator().ColumnTypes(record)
+	require.NoError(t, err)
+	indexes, err := store.Migrator().GetIndexes(record)
+	require.NoError(t, err)
+	shape := make([]string, 0, len(columns)+len(indexes))
+	for _, column := range columns {
+		nullable, _ := column.Nullable()
+		primaryKey, _ := column.PrimaryKey()
+		defaultValue, hasDefault := column.DefaultValue()
+		shape = append(shape, fmt.Sprintf("column %s %s nullable=%t primary=%t default=%t %q", column.Name(), column.DatabaseTypeName(), nullable, primaryKey, hasDefault, defaultValue))
+	}
+	for _, index := range indexes {
+		shape = append(shape, fmt.Sprintf("index %s %v", index.Name(), index.Columns()))
+	}
+	slices.Sort(shape)
+	return shape
 }
 
 func TestOpen(t *testing.T) {

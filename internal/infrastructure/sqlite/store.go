@@ -10,6 +10,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -43,16 +44,30 @@ func Open(dsn string) (*gorm.DB, error) {
 	return db, nil
 }
 
-// renameColumn gives a column of T's table its present name and keeps what is in it. It does nothing when the old column
-// is not there or the new one is already, so it may run at every start; it belongs before the table's AutoMigrate, which
-// would add the new column empty.
-func renameColumn[T any](db *gorm.DB, oldName, newName string) error {
+// moveColumn brings what the column oldName of T's table holds under newName and leaves only newName. Both are there when
+// an older Cajex opened the store again: a value under newName counts, and where there is none the older Cajex wrote the
+// row under oldName. It does nothing without oldName, so it may run at every start. It belongs before the table's
+// AutoMigrate, which would add newName empty and which makes the indexes again that dropping a column loses.
+func moveColumn[T any](db *gorm.DB, oldName, newName string) error {
 	table := new(T)
-	if !db.Migrator().HasColumn(table, oldName) || db.Migrator().HasColumn(table, newName) {
+	if !db.Migrator().HasColumn(table, oldName) {
 		return nil
 	}
-	if err := db.Migrator().RenameColumn(table, oldName, newName); err != nil {
-		return fmt.Errorf("rename column %s to %s: %w", oldName, newName, err)
+	if !db.Migrator().HasColumn(table, newName) {
+		if err := db.Migrator().RenameColumn(table, oldName, newName); err != nil {
+			return fmt.Errorf("rename column %s to %s: %w", oldName, newName, err)
+		}
+		return nil
+	}
+	err := db.Transaction(func(transaction *gorm.DB) error {
+		withoutValue := transaction.Model(table).Where(clause.Eq{Column: clause.Column{Name: newName}})
+		if err := withoutValue.UpdateColumn(newName, clause.Column{Name: oldName}).Error; err != nil {
+			return err
+		}
+		return transaction.Migrator().DropColumn(table, oldName)
+	})
+	if err != nil {
+		return fmt.Errorf("move column %s to %s: %w", oldName, newName, err)
 	}
 	return nil
 }

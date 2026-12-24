@@ -17,10 +17,10 @@ type PairedDeviceRepository struct {
 // NewPairedDeviceRepository creates the repository and syncs the PairedDevice table via GORM AutoMigrate, after giving
 // the columns of a store written by v1.6.0 or earlier their present names.
 func NewPairedDeviceRepository(db *gorm.DB) (*PairedDeviceRepository, error) {
-	if err := renameColumn[remote.PairedDevice](db, "access_token_expires_milli", "access_token_expires_at_unix_milli"); err != nil {
+	if err := moveColumn[remote.PairedDevice](db, "access_token_expires_milli", "access_token_expires_at_unix_milli"); err != nil {
 		return nil, err
 	}
-	if err := renameColumn[remote.PairedDevice](db, "refresh_token_expires_milli", "refresh_token_expires_at_unix_milli"); err != nil {
+	if err := moveColumn[remote.PairedDevice](db, "refresh_token_expires_milli", "refresh_token_expires_at_unix_milli"); err != nil {
 		return nil, err
 	}
 	if err := db.AutoMigrate(&remote.PairedDevice{}); err != nil {

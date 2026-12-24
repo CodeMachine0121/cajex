@@ -362,4 +362,17 @@ func TestNewMessageRepository_AStoreOfV160(t *testing.T) {
 	assert.Equal(t, []string{"request", "note"}, []string{unread[0].Kind, unread[1].Kind})
 	assert.Equal(t, "unread", unread[0].Body)
 	assert.True(t, unread[0].CreatedAt.Equal(sent.Add(time.Second)))
+
+	// A Request that v1.6.0 stores after going back to it becomes one at the next start.
+	require.NoError(t, db.AutoMigrate(&messageOfV160{}))
+	require.NoError(t, db.Create(&messageOfV160{ID: "m4", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "message", Body: "later", CreatedAt: sent.Add(time.Hour), WakesRecipient: true}).Error)
+	repository, err = NewMessageRepository(db)
+	require.NoError(t, err)
+	last, err = repository.FindLastBetween(ctx, "p1", "r1", "h1", "request")
+	require.NoError(t, err)
+	assert.Equal(t, "m4", last.ID)
+	unread, err = repository.TakeUnread(ctx, "p1", "h1", sent.Add(2*time.Hour))
+	require.NoError(t, err)
+	require.Len(t, unread, 1)
+	assert.Equal(t, "request", unread[0].Kind)
 }

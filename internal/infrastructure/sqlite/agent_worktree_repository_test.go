@@ -182,3 +182,53 @@ func TestNewAgentWorktreeRepository_AStoreOfV160(t *testing.T) {
 	assert.False(t, sharer.CreatedForAgent)
 	assert.False(t, db.Migrator().HasColumn(&orchestrator.AgentWorktree{}, "cut"))
 }
+
+func TestNewAgentWorktreeRepository_AfterGoingBackToV160(t *testing.T) {
+	ctx := context.Background()
+	created := time.UnixMilli(1700000000000)
+	fresh, err := Open("file::memory:")
+	require.NoError(t, err)
+	_, err = NewAgentWorktreeRepository(fresh)
+	require.NoError(t, err)
+	db, err := Open("file::memory:")
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&agentWorktreeOfV160{}))
+	require.NoError(t, db.Create(&agentWorktreeOfV160{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Cut: true, CreatedAt: created}).Error)
+	repository, err := NewAgentWorktreeRepository(db)
+	require.NoError(t, err)
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h2", ProjectID: "p1", WorktreeID: "wt-2", CreatedForAgent: true, CreatedAt: created}))
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "s2", ProjectID: "p1", WorktreeID: "wt-2", CreatedAt: created}))
+	// v1.6.0 puts its own column beside the new one, empty in the links that are there.
+	require.NoError(t, db.AutoMigrate(&agentWorktreeOfV160{}))
+	require.NoError(t, db.Create([]agentWorktreeOfV160{
+		{AgentID: "h3", ProjectID: "p1", WorktreeID: "wt-3", Cut: true, CreatedAt: created},
+		{AgentID: "s3", ProjectID: "p1", WorktreeID: "wt-3", CreatedAt: created},
+	}).Error)
+	// A value under the new name counts, whatever the old one says.
+	require.NoError(t, db.Model(&agentWorktreeOfV160{}).Where("agent_id = ?", "h2").Update("cut", false).Error)
+	require.NoError(t, db.Model(&agentWorktreeOfV160{}).Where("agent_id = ?", "s2").Update("cut", true).Error)
+
+	// A start that cannot finish the move, here because the name of the table made anew is taken, changes nothing.
+	require.NoError(t, db.Table("agent_worktrees__temp").Migrator().CreateTable(&messageOfV160{}))
+	_, err = NewAgentWorktreeRepository(db)
+	require.Error(t, err)
+	var moved int64
+	require.NoError(t, db.Model(&orchestrator.AgentWorktree{}).Where("agent_id = ? AND created_for_agent IS NOT NULL", "h3").Count(&moved).Error)
+	assert.Zero(t, moved)
+	assert.True(t, db.Migrator().HasColumn(&agentWorktreeOfV160{}, "cut"))
+	require.NoError(t, db.Migrator().DropTable("agent_worktrees__temp"))
+
+	for _, opening := range []string{"first", "second"} {
+		repository, err = NewAgentWorktreeRepository(db)
+		require.NoError(t, err, opening)
+
+		listed, err := repository.ListByProject(ctx, "p1")
+		require.NoError(t, err, opening)
+		createdForAgent := map[string]bool{}
+		for _, link := range listed {
+			createdForAgent[link.AgentID] = link.CreatedForAgent
+		}
+		assert.Equal(t, map[string]bool{"h1": true, "h2": true, "s2": false, "h3": true, "s3": false}, createdForAgent, opening)
+		assert.Equal(t, tableShape(t, fresh, &orchestrator.AgentWorktree{}), tableShape(t, db, &orchestrator.AgentWorktree{}), opening)
+	}
+}
