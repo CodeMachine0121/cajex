@@ -16,7 +16,7 @@ concurrency:
 # step 7). The checks run as parallel jobs so the slowest one, not their sum, sets the wall time.
 jobs:
   static:
-    name: build, vet, lint, single use, govulncheck
+    name: build, vet, lint, govulncheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

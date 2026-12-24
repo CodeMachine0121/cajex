@@ -54,7 +54,7 @@ the owner on 2026-12-24.
 ## Names used by more than one area
 
 Renamed by the lead alone at the end of phase 4, one commit per name, with every user and test. JSON, proto and stored
-names stay.
+names stayed then; what became of them is in the last section.
 
 | Today | New |
 |---|---|
