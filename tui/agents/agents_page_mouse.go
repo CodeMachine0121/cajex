@@ -5,9 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
-	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
 // paneAt is the screen of the tile under a cell of the page, drawn inside the tile's border; false over no screen.
@@ -16,19 +14,8 @@ func (p *AgentsPage) paneAt(column, row int) (screen.MousePaneVo, bool) {
 	if index < 0 {
 		return screen.MousePaneVo{}, false
 	}
-	tile := p.lastLayout.Tiles[index]
-	stream := p.streams[tile.AgentID]
-	if stream == nil {
-		return screen.MousePaneVo{}, false
-	}
-	pane := screen.MousePaneVo{
-		ID: tile.AgentID, Text: stream.Screen(), Screen: stream.Screen(),
-		Area: tile.ScreenArea(),
-	}
-	if agent, _ := p.agentByID(tile.AgentID); agent.Status != window.AgentStatusExited && agent.Status != window.AgentStatusQueued {
-		pane.Send = p.sendInput(tile.AgentID)
-	}
-	return pane, true
+	agent, _ := p.agentByID(p.lastLayout.Tiles[index].AgentID)
+	return p.live.Pane(p.terminalOf(agent))
 }
 
 // HandleWheel scrolls the tile under the pointer, or hands the wheel to its agent when the agent's program takes the
@@ -42,18 +29,7 @@ func (p *AgentsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	if !found {
 		return nil
 	}
-	inside := pane.Area.Inside(wheel.X, wheel.Y)
-	wheel.X, wheel.Y = inside.Column, inside.Row
-	input := pane.Screen.Wheel(wheel)
-	if len(input) == 0 || pane.Send == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		if err := pane.Send(input); err != nil {
-			return page.StatusMsg{Text: "the mouse did not reach the program: " + err.Error(), Level: page.LevelError}
-		}
-		return nil
-	}
+	return pane.Wheel(wheel)
 }
 
 // HandleMousePress switches Board on a click on the tab row, starts selecting text in the tile's screen under the

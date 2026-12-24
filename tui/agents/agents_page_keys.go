@@ -24,10 +24,8 @@ var (
 
 // HandleKey handles the keys of the Agents page while navigating, and sends every key to the agent while typing.
 func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
-	if p.typingID != "" {
-		if stream := p.streams[p.typingID]; stream != nil {
-			stream.Screen().SendKey(key)
-		}
+	if p.live.TypingID() != "" {
+		p.live.SendKey(key)
 		return nil
 	}
 	switch key.String() {
@@ -116,11 +114,7 @@ func (p *AgentsPage) enter() tea.Cmd {
 	if refusal := agent.TypingRefusal(); refusal != "" {
 		return page.StatusCmd(refusal, page.LevelWarning)
 	}
-	p.typingID = agent.AgentID
-	if stream := p.streams[agent.AgentID]; stream != nil {
-		stream.Screen().ScrollToBottom()
-		stream.Screen().SetSink(p.sendInput(agent.AgentID))
-	}
+	p.live.BeginTyping(agent.AgentID)
 	return nil
 }
 

@@ -95,7 +95,7 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 
 	right := ""
 	switch {
-	case tile.AgentID == p.typingID:
+	case tile.AgentID == p.live.TypingID():
 		right = lipgloss.NewStyle().Foreground(canvas.ColourOnAmber).Background(canvas.ColourAmber).Bold(true).Render(" TYPING · ctrl+g to leave ")
 	case agent.ParentAgentID == "":
 		right = canvas.StyleMuted.Render(" root ")
@@ -105,9 +105,9 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 	top := border.Render("┌─") + title + border.Render(strings.Repeat("─", fill)) + right + border.Render("─┐")
 
 	bottomText := ""
-	switch stream := p.streams[tile.AgentID]; {
-	case stream != nil && stream.Screen().ScrolledBack() > 0:
-		bottomText = canvas.StyleAmber.Render(" " + stream.Screen().ScrolledBackNote() + " ")
+	switch shown, hasScreen := p.live.Screen(tile.AgentID); {
+	case hasScreen && shown.ScrolledBack() > 0:
+		bottomText = canvas.StyleAmber.Render(" " + shown.ScrolledBackNote() + " ")
 	case p.lastLayout.Zoomed:
 		others := len(p.agents) - 1
 		noun := "agents"
@@ -132,14 +132,14 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 
 func (p *AgentsPage) renderBody(agent window.AgentDto, width, height int) []string {
 	lines := make([]string, height)
-	switch stream := p.streams[agent.AgentID]; {
+	switch shown, hasScreen := p.live.Screen(agent.AgentID); {
 	case agent.Status == window.AgentStatusQueued:
 		text := canvas.StyleMuted.Render(fmt.Sprintf("waiting in the spawn queue (#%d)", agent.QueuePosition))
 		if height > 0 {
 			lines[height/2] = strings.Repeat(" ", max((width-ansi.StringWidth(text))/2, 0)) + text
 		}
-	case stream != nil:
-		copy(lines, p.mouse.Highlight(agent.AgentID, stream.Screen().Lines(agent.Status == window.AgentStatusExited)))
+	case hasScreen:
+		copy(lines, p.mouse.Highlight(agent.AgentID, shown.Lines(agent.Status == window.AgentStatusExited)))
 	}
 	return lines
 }

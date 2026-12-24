@@ -14,11 +14,7 @@ import (
 
 const (
 	// countsTimeout is how long one fetch of the lines-changed counts may take.
-	countsTimeout    = 2 * time.Second
-	sendInputTimeout = 2 * time.Second
-	resizeTimeout    = 2 * time.Second
-	defaultScreenW   = 80
-	defaultScreenH   = 24
+	countsTimeout = 2 * time.Second
 )
 
 // Messages of the Agents page.
@@ -27,11 +23,6 @@ type (
 	CountsTickMsg struct{}
 	countsMsg     struct {
 		counts map[string]window.ChangeCountsVo
-	}
-	resizeResultMsg struct {
-		agentID string
-		size    [2]int
-		failed  bool
 	}
 )
 
@@ -49,14 +40,12 @@ type AgentsPage struct {
 	lastLayout    LayoutVo
 	agents        []window.AgentDto // the agents that have a tile or wait in the strip, oldest first
 
-	streams  map[string]*screen.OutputStream
-	sentSize map[string][2]int
+	live *screen.LiveTerminalsDomain
 
 	mouse screen.MouseSelectionDomain
 
 	focusedID  string
 	stripIndex int // -1: no card highlighted
-	typingID   string
 	closed     map[string]bool
 	seenLive   map[string]bool
 	openedAt   time.Time
@@ -72,6 +61,7 @@ func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt tim
 	agentsPage := &AgentsPage{
 		proxy: agents, countsInterval: countsInterval, window: window, layout: NewTileLayoutDomain(), tabs: NewBoardTabsDomain(),
 		width: page.DefaultWidth, height: page.DefaultHeight, openedAt: openedAt, closed: map[string]bool{}, seenLive: map[string]bool{},
+		live: screen.NewLiveTerminalsDomain(screen.TerminalLinkVo{Follow: agents.StreamOutput, Send: agents.SendInput, Resize: agents.ResizeAgent}),
 	}
 	agentsPage.resetForProject("")
 	return agentsPage
@@ -153,25 +143,8 @@ func (p *AgentsPage) Update(msg tea.Msg) tea.Cmd {
 		return p.sync()
 	case page.SnapshotChangedMsg:
 		return p.sync()
-	case screen.OutputMsg:
-		if stream := p.streams[msg.Stream.ID()]; stream == msg.Stream {
-			return stream.Show(msg)
-		}
-	case screen.OutputEndedMsg:
-		if stream := p.streams[msg.Stream.ID()]; stream == msg.Stream {
-			stream.End()
-		}
 	case screen.InputFailedMsg:
-		for agentID, stream := range p.streams {
-			if stream.Screen() != msg.Screen {
-				continue
-			}
-			name := agentID
-			if agent, shown := p.agentByID(agentID); shown {
-				name = agent.DisplayName()
-			}
-			return tea.Batch(page.StatusCmd(msg.Text(name), page.LevelError), msg.Screen.NextInputFailure())
-		}
+		return p.live.ReportInputFailure(msg, p.nameOf)
 	case CountsTickMsg:
 		if !p.visible {
 			p.countsTicking = false
@@ -184,29 +157,21 @@ func (p *AgentsPage) Update(msg tea.Msg) tea.Cmd {
 		}
 	case screen.SelectionScrollMsg:
 		return p.mouse.AutoScroll()
-	case resizeResultMsg:
-		if msg.failed && p.sentSize[msg.agentID] == msg.size {
-			delete(p.sentSize, msg.agentID)
-		}
 	}
-	return nil
+	return p.live.Update(msg)
 }
 
 // resetForProject forgets what belongs to the previous project; the closed tiles and the agents seen live are kept (by agent id) because they are facts about this window.
 func (p *AgentsPage) resetForProject(projectID string) {
-	for _, stream := range p.streams {
-		stream.Close()
-	}
+	p.live.Reset()
 	p.projectID = projectID
-	p.streams = map[string]*screen.OutputStream{}
-	p.sentSize = map[string][2]int{}
 	p.counts = map[string]window.ChangeCountsVo{}
 	p.countsAttempted = map[string]bool{}
 	p.layout = NewTileLayoutDomain()
 	p.tabs.Reset()
 	p.lastLayout = LayoutVo{}
 	p.agents = nil
-	p.focusedID, p.typingID, p.stripIndex = "", "", -1
+	p.focusedID, p.stripIndex = "", -1
 	p.mouse.Reset()
 }
 
@@ -256,17 +221,43 @@ func (p *AgentsPage) sync() tea.Cmd {
 	}
 	p.lastLayout = p.layout.Arrange(tileAgents, p.window.Ancestors(), canvas.RectVo{X: 0, Y: topRows, Width: p.width, Height: max(p.height-topRows, 1)})
 
-	var cmds []tea.Cmd
-	cmds = append(cmds, p.syncStreams()...)
-	cmds = append(cmds, p.syncSizes()...)
-	cmds = append(cmds, p.syncFocus()...)
-	cmds = append(cmds, p.fetchNewCounts())
-	return tea.Batch(cmds...)
+	terminals := make([]screen.LiveTerminalVo, 0, len(p.agents))
+	for _, agent := range p.agents {
+		terminals = append(terminals, p.terminalOf(agent))
+	}
+	follow := p.live.Follow(terminals, func(agentID string) tea.Cmd {
+		ended := page.TypingEndedMsg{Name: p.nameOf(agentID), Reason: "ended"}
+		return func() tea.Msg { return ended }
+	})
+	p.syncFocus()
+	return tea.Batch(follow, p.fetchNewCounts())
 }
 
-// syncFocus keeps the focus on the same agent; when it is gone the first tile has it. Typing into an agent that is gone
-// or has ended stops.
-func (p *AgentsPage) syncFocus() []tea.Cmd {
+// terminalOf is the agent's terminal, drawn inside its tile when it has one.
+func (p *AgentsPage) terminalOf(agent window.AgentDto) screen.LiveTerminalVo {
+	terminal := screen.LiveTerminalVo{ID: agent.AgentID}
+	if index := p.lastLayout.IndexOf(agent.AgentID); index >= 0 {
+		terminal.Area = p.lastLayout.Tiles[index].ScreenArea()
+	}
+	switch agent.Status {
+	case window.AgentStatusExited:
+		terminal.State = screen.LiveEnded
+	case window.AgentStatusQueued:
+		terminal.State = screen.LiveQueued
+	}
+	return terminal
+}
+
+// nameOf is the agent's name, or its id once it is not shown any more.
+func (p *AgentsPage) nameOf(agentID string) string {
+	if agent, shown := p.agentByID(agentID); shown {
+		return agent.DisplayName()
+	}
+	return agentID
+}
+
+// syncFocus keeps the focus on the same agent; when it is gone the first tile has it.
+func (p *AgentsPage) syncFocus() {
 	if p.lastLayout.IndexOf(p.focusedID) < 0 {
 		p.focusedID = ""
 		if len(p.lastLayout.Tiles) > 0 {
@@ -276,59 +267,30 @@ func (p *AgentsPage) syncFocus() []tea.Cmd {
 	if p.stripIndex >= len(p.lastLayout.Strip) {
 		p.stripIndex = -1
 	}
-	if p.typingID == "" {
-		return nil
-	}
-	agent, shown := p.agentByID(p.typingID)
-	if shown && agent.Status != window.AgentStatusExited {
-		return nil
-	}
-	name := p.typingID
-	if shown {
-		name = agent.DisplayName()
-	}
-	p.endTyping()
-	return []tea.Cmd{func() tea.Msg { return page.TypingEndedMsg{Name: name, Reason: "ended"} }}
 }
 
 func (p *AgentsPage) Typing() (string, bool) {
-	if p.typingID == "" {
+	if p.live.TypingID() == "" {
 		return "", false
 	}
-	if agent, shown := p.agentByID(p.typingID); shown {
-		return agent.DisplayName(), true
-	}
-	return p.typingID, true
+	return p.nameOf(p.live.TypingID()), true
 }
 
 // TextCursor is the cursor of the agent being typed into, placed inside its tile's border.
 func (p *AgentsPage) TextCursor() (canvas.TextCursorVo, bool) {
-	stream := p.streams[p.typingID]
-	index := p.lastLayout.IndexOf(p.typingID)
-	if stream == nil || index < 0 {
+	index := p.lastLayout.IndexOf(p.live.TypingID())
+	if index < 0 {
 		return canvas.TextCursorVo{}, false
 	}
-	cursor, active := stream.Screen().Cursor()
-	area := p.lastLayout.Tiles[index].ScreenArea()
-	position := canvas.CursorPositionVo{Column: area.X + cursor.Position.Column, Row: area.Y + cursor.Position.Row}
-	return canvas.TextCursorVo{Position: position, Hidden: cursor.Hidden}, active
+	return p.live.TextCursor(p.lastLayout.Tiles[index].ScreenArea())
 }
 
 func (p *AgentsPage) StopTyping() tea.Cmd {
-	p.endTyping()
+	p.live.EndTyping()
 	return nil
 }
 
-func (p *AgentsPage) endTyping() {
-	if stream := p.streams[p.typingID]; stream != nil {
-		stream.Screen().SetSink(nil)
-	}
-	p.typingID = ""
-}
-
 func (p *AgentsPage) HandlePaste(text string) tea.Cmd {
-	if stream := p.streams[p.typingID]; stream != nil {
-		stream.Screen().Paste(text)
-	}
+	p.live.Paste(text)
 	return nil
 }
