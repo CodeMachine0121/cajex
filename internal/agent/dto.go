@@ -166,6 +166,17 @@ type StopAgentResultDto struct {
 	StillRunning []AgentDto
 }
 
+// WithStopped adds agents that the stop ended; the agent itself, when it is among them, is shown as it ended.
+func (dto StopAgentResultDto) WithStopped(ended []AgentDto) StopAgentResultDto {
+	for _, one := range ended {
+		dto.Stopped = append(dto.Stopped, one)
+		if one.ID == dto.Agent.ID {
+			dto.Agent = one
+		}
+	}
+	return dto
+}
+
 // BoardDto is one Board as clients see it.
 type BoardDto struct {
 	ID        string

@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"log/slog"
-	"sync"
-	"time"
 )
 
 // ListBoards lists the Project's Boards in the order they were opened; a Project may have none.
@@ -44,45 +42,22 @@ func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (Close
 	if err != nil {
 		return CloseBoardResultDto{}, err
 	}
+	// A caller timeout must not leave a member running or queued on the closed Board.
+	ctx = context.WithoutCancel(ctx)
+	log := slog.With("board", board.Name())
 	unended := members.Unended()
-	callerOnBoard := unended.Includes(dto.CallerAgentID)
-	otherToStop := []string{}
-	for _, other := range unended.Except(dto.CallerAgentID).ToDtos() {
-		otherToStop = append(otherToStop, other.ID)
+	stopped := u.stopTogether(ctx, unended.Except(dto.CallerAgentID).ToDtos(), func(agentID string, stopErr error) {
+		log.Error("stop agent while closing board", "agent", agentID, "error", stopErr)
+	})
+	result := CloseBoardResultDto{StoppedAgentIDs: []string{}}
+	for _, ended := range stopped {
+		result.StoppedAgentIDs = append(result.StoppedAgentIDs, ended.ID)
 	}
-
-	// Every stop runs to completion on a detached context and in parallel so a caller timeout or a stubborn agent
-	// never leaves another member running or queued on the closed Board.
-	stopCtx := context.WithoutCancel(ctx)
-	stoppedFlags := make([]bool, len(otherToStop))
-	var group sync.WaitGroup
-	for index, agentID := range otherToStop {
-		group.Go(func() {
-			if _, stopErr := u.Stop(stopCtx, agentID); stopErr != nil {
-				slog.Error("stop agent while closing board", "board", board.Name(), "agent", agentID, "error", stopErr)
-				return
-			}
-			stoppedFlags[index] = true
+	if unended.Includes(dto.CallerAgentID) {
+		result.StoppedAgentIDs = append(result.StoppedAgentIDs, dto.CallerAgentID)
+		u.stopLast(ctx, dto.CallerAgentID, func(agentID string, stopErr error) {
+			log.Error("stop board closer", "agent", agentID, "error", stopErr)
 		})
 	}
-	group.Wait()
-
-	stoppedIDs := make([]string, 0, len(otherToStop)+1)
-	for index, agentID := range otherToStop {
-		if stoppedFlags[index] {
-			stoppedIDs = append(stoppedIDs, agentID)
-		}
-	}
-	if callerOnBoard {
-		stoppedIDs = append(stoppedIDs, dto.CallerAgentID)
-		delay := u.closerStopDelay
-		callerID := dto.CallerAgentID
-		go func() {
-			time.Sleep(delay)
-			if _, stopErr := u.Stop(context.Background(), callerID); stopErr != nil {
-				slog.Error("stop board closer", "board", board.Name(), "agent", callerID, "error", stopErr)
-			}
-		}()
-	}
-	return CloseBoardResultDto{StoppedAgentIDs: stoppedIDs}, nil
+	return result, nil
 }

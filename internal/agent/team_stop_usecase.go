@@ -46,32 +46,10 @@ func (u *AgentUseCase) StopWithTeam(ctx context.Context, id, callerAgentID strin
 	}
 	ctx = context.WithoutCancel(ctx)
 	result := StopAgentResultDto{Agent: top}
-	attempted := map[string]bool{}
-	stopEach := func(targets []AgentDto) {
-		outcomes := make([]*AgentDto, len(targets))
-		var group sync.WaitGroup
-		for index, target := range targets {
-			attempted[target.ID] = true
-			group.Go(func() {
-				ended, stopErr := u.Stop(ctx, target.ID)
-				if stopErr != nil {
-					slog.Error("stop agent with its team", "agent", target.ID, "error", stopErr)
-					return
-				}
-				outcomes[index] = &ended
-			})
-		}
-		group.Wait()
-		for _, ended := range outcomes {
-			if ended == nil {
-				continue
-			}
-			result.Stopped = append(result.Stopped, *ended)
-			if ended.ID == id {
-				result.Agent = *ended
-			}
-		}
+	failed := func(agentID string, stopErr error) {
+		slog.Error("stop agent with its team", "agent", agentID, "error", stopErr)
 	}
+	attempted := map[string]bool{}
 	for {
 		remaining, err := u.unendedBelow(ctx, top)
 		if err != nil {
@@ -86,24 +64,58 @@ func (u *AgentUseCase) StopWithTeam(ctx context.Context, id, callerAgentID strin
 		}
 		waiting, others := []AgentDto{}, []AgentDto{}
 		for _, candidate := range remaining {
+			attempted[candidate.ID] = true
 			if candidate.Status == AgentStatusQueued {
 				waiting = append(waiting, candidate)
 			} else {
 				others = append(others, candidate)
 			}
 		}
-		stopEach(waiting)
-		stopEach(others)
+		result = result.WithStopped(u.stopTogether(ctx, waiting, failed))
+		result = result.WithStopped(u.stopTogether(ctx, others, failed))
 	}
 	result.StillRunning, err = u.unendedBelow(ctx, top)
 	if id == callerAgentID {
 		result.Stopped = append(result.Stopped, top)
-		go func() {
-			time.Sleep(u.closerStopDelay)
-			if _, stopErr := u.Stop(ctx, id); stopErr != nil {
-				slog.Error("stop agent after its team", "agent", id, "error", stopErr)
-			}
-		}()
+		u.stopLast(ctx, id, func(agentID string, stopErr error) {
+			slog.Error("stop agent after its team", "agent", agentID, "error", stopErr)
+		})
 	}
 	return result, err
+}
+
+// stopTogether stops the agents at the same time and returns those it stopped, in the order given; failed is told of the
+// others.
+func (u *AgentUseCase) stopTogether(ctx context.Context, targets []AgentDto, failed func(agentID string, stopErr error)) []AgentDto {
+	outcomes := make([]*AgentDto, len(targets))
+	group := sync.WaitGroup{}
+	for index, target := range targets {
+		group.Go(func() {
+			ended, err := u.Stop(ctx, target.ID)
+			if err != nil {
+				failed(target.ID, err)
+				return
+			}
+			outcomes[index] = &ended
+		})
+	}
+	group.Wait()
+	stopped := []AgentDto{}
+	for _, ended := range outcomes {
+		if ended != nil {
+			stopped = append(stopped, *ended)
+		}
+	}
+	return stopped
+}
+
+// stopLast stops the agent that asked for a stop which includes itself, a moment later, so that it is answered first.
+func (u *AgentUseCase) stopLast(ctx context.Context, callerAgentID string, failed func(agentID string, stopErr error)) {
+	delay := u.closerStopDelay
+	go func() {
+		time.Sleep(delay)
+		if _, err := u.Stop(ctx, callerAgentID); err != nil {
+			failed(callerAgentID, err)
+		}
+	}()
 }
