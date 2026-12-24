@@ -13,48 +13,36 @@ import (
 
 // runningDaemon is a Daemon whose features are wired and whose background jobs run.
 type runningDaemon struct {
-	held          heldHome
+	held          *heldHome
 	settings      featureSettings
 	served        servedFeatures
-	scheduler     *job.JobScheduler
-	cancelJobs    context.CancelFunc
 	remoteRuntime *remoteRuntimeController
 	logger        *slog.Logger
 }
 
 // newRunningDaemon wires the features on the held home, starts the background jobs, and remote access when it is on.
-// Everything it starts ends with ctx at the latest.
-func newRunningDaemon(ctx context.Context, held heldHome, settings featureSettings, remoteSettings remote.RemoteSettingsDomain, logger *slog.Logger) (*runningDaemon, error) {
+// The jobs end with the held home, also when this fails.
+func newRunningDaemon(ctx context.Context, held *heldHome, settings featureSettings, remoteSettings remote.RemoteSettingsDomain, logger *slog.Logger) (*runningDaemon, error) {
 	served, err := registerFeatures(held.store, settings)
 	if err != nil {
 		return nil, err
 	}
 	// Worktrees made before they knew their Project are adopted before Clean-up first looks at them.
 	served.AdoptLegacyWorktrees(ctx)
-	jobContext, cancelJobs := context.WithCancel(ctx)
+	held.StartJobs(ctx, job.NewJobScheduler(served.Jobs, settings.Jobs, logger))
 	running := &runningDaemon{
 		held: held, settings: settings, served: served, logger: logger,
-		scheduler: job.NewJobScheduler(served.Jobs, settings.Jobs, logger), cancelJobs: cancelJobs,
 		remoteRuntime: newRemoteRuntimeController(settings.Home, remoteSettings, tailscale.NewListenerProxy(logger), served.RemoteHandler, logger,
 			func() { served.RemoteUseCase.SetEndpointReader(nil) }),
 	}
-	running.scheduler.Start(jobContext)
 	served.RemoteUseCase.SetRuntimeController(running.remoteRuntime)
 	if !remoteSettings.Enabled() {
 		return running, nil
 	}
 	if _, err := served.RemoteUseCase.EnableRemote(ctx); err != nil {
-		running.stopJobs()
 		return nil, err
 	}
 	return running, nil
-}
-
-// stopJobs ends the background jobs and waits for them. It has to come before the store closes, so that no job touches
-// a closed store.
-func (d *runningDaemon) stopJobs() {
-	d.cancelJobs()
-	d.scheduler.Wait()
 }
 
 // ServeUntil serves the features on the home's socket until ctx ends or serving fails, then stops everything in order:
@@ -81,7 +69,7 @@ func (d *runningDaemon) ServeUntil(ctx context.Context) error {
 	case <-serveEnded:
 	}
 
-	d.stopJobs()
+	d.held.StopJobs()
 	for _, begin := range d.served.StopBegins {
 		begin()
 	}

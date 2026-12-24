@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/job"
 )
 
 // daemonPlace is where one Daemon runs, every folder made ready.
@@ -46,35 +48,56 @@ func newDaemonPlace(settings daemonSettings) (daemonPlace, error) {
 }
 
 // Hold takes the home for this Daemon alone and opens its record store; a home another Daemon holds is refused.
-func (p daemonPlace) Hold(chosenDatabase string) (heldHome, error) {
+func (p daemonPlace) Hold(chosenDatabase string) (*heldHome, error) {
 	listener, err := uds.Listen(p.home.SocketPath(), p.home.LockPath())
 	if errors.Is(err, uds.ErrAlreadyRunning) {
-		return heldHome{}, fmt.Errorf("%w (home %s)", err, p.home.Directory())
+		return nil, fmt.Errorf("%w (home %s)", err, p.home.Directory())
 	}
 	if err != nil {
-		return heldHome{}, err
+		return nil, err
 	}
 	// Only the Daemon holding the home lock owns the snapshots: whatever a Daemon that crashed left there goes now.
 	if err := os.RemoveAll(p.home.SnapshotsDirectory()); err != nil {
 		_ = listener.Close()
-		return heldHome{}, fmt.Errorf("cannot clear %s: %w", p.home.SnapshotsDirectory(), err)
+		return nil, fmt.Errorf("cannot clear %s: %w", p.home.SnapshotsDirectory(), err)
 	}
 	store, err := sqlite.Open(p.home.DatabaseDsn(chosenDatabase, os.Getenv("CAJEX_DATABASE")))
 	if err != nil {
 		_ = listener.Close()
-		return heldHome{}, err
+		return nil, err
 	}
-	return heldHome{listener: listener, store: store}, nil
+	return &heldHome{listener: listener, store: store}, nil
 }
 
-// heldHome is what only the one Daemon of a home has: the socket with the home's lock, and the open record store.
+// heldHome is what only the one Daemon of a home has: the socket with the home's lock, the open record store, and the
+// background jobs that work on that store.
 type heldHome struct {
 	listener *uds.Listener
 	store    *gorm.DB
+	// scheduler runs the jobs until cancelJobs is called; both are nil before StartJobs.
+	scheduler  *job.JobScheduler
+	cancelJobs context.CancelFunc
 }
 
-// Close closes the store, then lets the home go.
-func (h heldHome) Close() {
+// StartJobs starts the scheduler's jobs, once. They end with StopJobs, with Close, or with ctx.
+func (h *heldHome) StartJobs(ctx context.Context, scheduler *job.JobScheduler) {
+	jobContext, cancelJobs := context.WithCancel(ctx)
+	h.scheduler, h.cancelJobs = scheduler, cancelJobs
+	scheduler.Start(jobContext)
+}
+
+// StopJobs ends the background jobs and waits for them. Without running jobs it does nothing.
+func (h *heldHome) StopJobs() {
+	if h.scheduler == nil {
+		return
+	}
+	h.cancelJobs()
+	h.scheduler.Wait()
+}
+
+// Close ends the jobs that still run, so that none touches a closed store, closes the store, then lets the home go.
+func (h *heldHome) Close() {
+	h.StopJobs()
 	if connection, err := h.store.DB(); err == nil {
 		_ = connection.Close()
 	}

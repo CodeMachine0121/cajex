@@ -3,13 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -59,6 +63,85 @@ func TestServeDaemon_RemoteAccessThatCannotStartEndsTheDaemon(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "cajex daemon: cannot create tailscale state directory "+filepath.Join(blocker, "state"))
 	assert.NoFileExists(t, filepath.Join(home, "cajex.sock"))
+}
+
+// holdHome holds a fresh home as a Daemon does.
+func holdHome(t *testing.T) (daemonPlace, *heldHome) {
+	t.Helper()
+	place := daemonPlace{home: daemon.NewHomeDomain(shortHome(t), "", ""), programPath: "/bin/true", shellProgram: "/bin/sh", worktreeHome: t.TempDir()}
+	held, err := place.Hold("file::memory:")
+	require.NoError(t, err)
+	return place, held
+}
+
+func TestHeldHome_Close_EndsTheJobsBeforeTheStoreCloses(t *testing.T) {
+	tests := []struct {
+		name  string
+		close func(held *heldHome)
+	}{
+		{name: "jobs that still run", close: func(held *heldHome) { held.Close() }},
+		{name: "jobs that were stopped before", close: func(held *heldHome) { held.StopJobs(); held.Close() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, held := holdHome(t)
+			connection, err := held.store.DB()
+			require.NoError(t, err)
+			begun, uses := make(chan struct{}), make(chan error, 100)
+			begin := sync.OnceFunc(func() { close(begun) })
+			backgroundJob := new(job.MockBackgroundJob)
+			backgroundJob.On("Interval").Return(time.Millisecond)
+			// A run that is told to end still uses the store for a while.
+			backgroundJob.On("Run", mock.Anything).Run(func(args mock.Arguments) {
+				begin()
+				<-args.Get(0).(context.Context).Done()
+				time.Sleep(50 * time.Millisecond)
+				uses <- connection.Ping()
+			}).Return(nil)
+			settings, err := job.NewBackgroundJobSettingsDomain("on", "", "", "")
+			require.NoError(t, err)
+			held.StartJobs(t.Context(), job.NewJobScheduler([]job.IBackgroundJob{backgroundJob}, settings, slog.New(slog.DiscardHandler)))
+			<-begun
+
+			tt.close(held)
+
+			require.NotEmpty(t, uses, "the home was let go while a job still ran")
+			for len(uses) > 0 {
+				assert.NoError(t, <-uses, "the store was closed while a job still ran")
+			}
+			assert.Error(t, connection.Ping(), "the store is closed")
+		})
+	}
+}
+
+func TestHeldHome_Close_WithoutJobs(t *testing.T) {
+	place, held := holdHome(t)
+
+	held.Close()
+
+	again, err := place.Hold("file::memory:")
+	require.NoError(t, err, "the home is free")
+	again.Close()
+}
+
+func TestNewRunningDaemon_RemoteAccessThatCannotStartLeavesNoJobBehind(t *testing.T) {
+	place, held := holdHome(t)
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	var parsed bytes.Buffer
+	settings, ok := parseDaemonSettings("cajex daemon serve", []string{
+		"--folder-trust", "off", "--worktree-gc-interval", "1ms", "--tailscale", "on", "--tailscale-state-dir", filepath.Join(blocker, "state"),
+	}, &parsed)
+	require.True(t, ok, parsed.String())
+	var logged lockedBuffer
+
+	_, err := newRunningDaemon(t.Context(), held, settings.FeaturesAt(place, stopRequest(func() {})), settings.remote, slog.New(slog.NewTextHandler(&logged, nil)))
+	held.Close()
+
+	require.ErrorContains(t, err, "cannot create tailscale state directory")
+	// A job left behind would run on the closed store, every millisecond.
+	time.Sleep(50 * time.Millisecond)
+	assert.NotContains(t, logged.String(), "background job failed")
 }
 
 func TestServeDaemon_ASecondDaemonLeavesTheSnapshotsAlone(t *testing.T) {
