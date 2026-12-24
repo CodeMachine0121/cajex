@@ -105,3 +105,24 @@ func TestTerminalsPage_AListAskedForBeforeAnOpenIsAskedForAgain(t *testing.T) {
 	assert.Equal(t, "main", typing)
 	proxy.AssertCalled(t, "ListShells", mock.Anything, "p1")
 }
+
+func TestTerminalsPage_OnlyRunningTerminalsAreResizedAtTheDaemon(t *testing.T) {
+	running := ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: "/alpha"}
+	exited := ShellDto{ShellID: "sh-2", ProjectID: "p1", Name: "main (2)", WorkingDirectory: "/alpha", Exited: true}
+	terminals, proxy := openPage(t, running, exited)
+
+	settle(terminals, terminals.Update(tea.WindowSizeMsg{Width: 80, Height: 30}))
+
+	proxy.AssertCalled(t, "ResizeShell", mock.Anything, "sh-1", 78, 27)
+	proxy.AssertNotCalled(t, "ResizeShell", mock.Anything, "sh-2", mock.Anything, mock.Anything)
+}
+
+func TestTerminalsPage_PasteKeyInTheRenamePromptAsksForTheClipboard(t *testing.T) {
+	terminals, _ := openPage(t, ShellDto{ShellID: "sh-1", ProjectID: "p1", Name: "main", WorkingDirectory: "/alpha"})
+	settle(terminals, terminals.HandleKey(tuitest.Key("n")))
+
+	cmd := terminals.HandleKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+
+	// The command is not run: it would read the clipboard of whoever runs the tests.
+	assert.NotNil(t, cmd)
+}
