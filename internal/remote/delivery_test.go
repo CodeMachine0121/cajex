@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	remotev1 "github.com/CodeMachine0121/cajex/gen/cajex/remote/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
@@ -194,4 +197,189 @@ func TestRemoteCallerGuard_EnforcesDeviceTokenAndPolicy(t *testing.T) {
 
 		controller.AssertExpectations(t)
 	})
+}
+
+func TestRemoteCallerGuard_AFailingTokenCheckIsAnInternalError(t *testing.T) {
+	policy := NewRemoteAccessPolicyDomain(nil, []string{"/cajex.project.v1.ProjectService/ListProjects"})
+	tests := []struct {
+		name        string
+		contentType string
+		wantInBody  string
+	}{
+		{name: "Connect-RPC request", contentType: "application/json", wantInBody: connect.CodeInternal.String()},
+		{name: "plain HTTP request", contentType: "text/plain", wantInBody: "internal error"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			authenticator := new(MockDeviceTokenAuthenticator)
+			authenticator.On("AuthenticateAccessToken", mock.Anything, "cjx_at_valid").Return(PairedDeviceDto{}, errStore).Once()
+			request := httptest.NewRequest(http.MethodPost, "/cajex.project.v1.ProjectService/ListProjects", nil)
+			request.Header.Set("Content-Type", tt.contentType)
+			request.Header.Set("Authorization", "Bearer cjx_at_valid")
+			recorder := httptest.NewRecorder()
+
+			NewRemoteCallerGuard(authenticator, policy).Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Fatal("the call must not be let through")
+			})).ServeHTTP(recorder, request)
+
+			assert.Equal(t, http.StatusInternalServerError, recorder.Code)
+			assert.Contains(t, recorder.Body.String(), tt.wantInBody)
+			assert.NotContains(t, recorder.Body.String(), errStore.Error(), "the cause stays in the log")
+			authenticator.AssertExpectations(t)
+		})
+	}
+}
+
+func TestRemoteCallerGuard_PlainHTTPWithoutTokenIsUnauthorized(t *testing.T) {
+	authenticator := new(MockDeviceTokenAuthenticator)
+	authenticator.On("AuthenticateAccessToken", mock.Anything, "").Return(PairedDeviceDto{}, ErrDeviceTokenInvalid).Once()
+	policy := NewRemoteAccessPolicyDomain(nil, []string{"/cajex.project.v1.ProjectService/ListProjects"})
+	request := httptest.NewRequest(http.MethodPost, "/cajex.project.v1.ProjectService/ListProjects", nil)
+	request.Header.Set("Authorization", "Basic cjx_at_valid")
+	recorder := httptest.NewRecorder()
+
+	NewRemoteCallerGuard(authenticator, policy).Wrap(http.NotFoundHandler()).ServeHTTP(recorder, request)
+
+	assert.Equal(t, http.StatusUnauthorized, recorder.Code)
+	authenticator.AssertExpectations(t)
+}
+
+func TestRegister_ServesRemoteServiceToTheLocalDeveloper(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 12, 2, 0, 0, 0, time.UTC)
+	// serve starts the service on a local server and returns a client for it.
+	serve := func(t *testing.T, repository *MockPairedDeviceRepository, controller IRemoteRuntimeController) remotev1connect.RemoteServiceClient {
+		reader := new(MockRemoteEndpointReader)
+		reader.On("EndpointStatus").Return(RemoteEndpointVo{Endpoint: "http://cajex:41643"}).Maybe()
+		mux := http.NewServeMux()
+		Register(mux, Deps{PairedDeviceRepository: repository, EndpointReader: reader, RuntimeController: controller, Now: func() time.Time { return now }})
+		server := httptest.NewServer(mux)
+		t.Cleanup(server.Close)
+		return remotev1connect.NewRemoteServiceClient(server.Client(), server.URL)
+	}
+
+	t.Run("Success: a device is paired with a code and refreshes its tokens", func(t *testing.T) {
+		repository := new(MockPairedDeviceRepository)
+		saved := PairedDevice{}
+		repository.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			saved = args.Get(1).(PairedDevice)
+		}).Return(nil).Once()
+		client := serve(t, repository, nil)
+
+		code, err := client.CreatePairingCode(ctx, connect.NewRequest(&remotev1.CreatePairingCodeRequest{TtlSeconds: 60}))
+		require.NoError(t, err)
+		assert.Equal(t, now.Add(time.Minute).UnixMilli(), code.Msg.GetExpiresAtUnixMilli())
+		assert.Equal(t, "http://cajex:41643", code.Msg.GetEndpoint())
+		assert.True(t, strings.HasPrefix(code.Msg.GetPairingUri(), "cajex://pair?code="+code.Msg.GetCode()))
+
+		paired, err := client.PairDevice(ctx, connect.NewRequest(&remotev1.PairDeviceRequest{
+			Code: code.Msg.GetCode(), DeviceName: "Phone", DevicePlatform: "android",
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, saved.DeviceID, paired.Msg.GetDevice().GetDeviceId())
+		assert.Equal(t, "Phone", paired.Msg.GetDevice().GetName())
+		assert.Equal(t, "android", paired.Msg.GetDevice().GetPlatform())
+		assert.Equal(t, now.UnixMilli(), paired.Msg.GetDevice().GetPairedAtUnixMilli())
+		assert.True(t, strings.HasPrefix(paired.Msg.GetAccessToken(), "cjx_at_"))
+		assert.Equal(t, now.Add(time.Hour).UnixMilli(), paired.Msg.GetAccessTokenExpiresAtUnixMilli())
+		assert.Equal(t, now.Add(30*24*time.Hour).UnixMilli(), paired.Msg.GetRefreshTokenExpiresAtUnixMilli())
+
+		repository.On("FindByRefreshTokenHash", mock.Anything, saved.RefreshTokenHash).Return(&saved, nil).Once()
+		repository.On("RotateTokens", mock.Anything, mock.Anything).Return(true, nil).Once()
+		refreshed, err := client.RefreshDeviceToken(ctx, connect.NewRequest(&remotev1.RefreshDeviceTokenRequest{RefreshToken: paired.Msg.GetRefreshToken()}))
+		require.NoError(t, err)
+		assert.Equal(t, saved.DeviceID, refreshed.Msg.GetDevice().GetDeviceId())
+		assert.True(t, strings.HasPrefix(refreshed.Msg.GetRefreshToken(), "cjx_rt_"))
+		assert.NotEqual(t, paired.Msg.GetRefreshToken(), refreshed.Msg.GetRefreshToken())
+		repository.AssertExpectations(t)
+	})
+
+	devices := []PairedDevice{{DeviceID: "dev-1", Name: "Phone"}, {DeviceID: "dev-2", Name: "Tablet", Revoked: true, RevokedAtUnixMilli: 7}}
+	for _, tt := range []struct {
+		name           string
+		includeRevoked bool
+		found          []PairedDevice
+		wantIDs        []string
+	}{
+		{name: "Success: the active devices are listed", found: devices[:1], wantIDs: []string{"dev-1"}},
+		{name: "Success: the revoked devices are listed too when asked for", includeRevoked: true, found: devices, wantIDs: []string{"dev-1", "dev-2"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := new(MockPairedDeviceRepository)
+			repository.On("List", mock.Anything, tt.includeRevoked).Return(tt.found, nil).Once()
+
+			listed, err := serve(t, repository, nil).ListPairedDevices(ctx, connect.NewRequest(&remotev1.ListPairedDevicesRequest{IncludeRevoked: tt.includeRevoked}))
+
+			require.NoError(t, err)
+			ids := []string{}
+			for _, device := range listed.Msg.GetDevices() {
+				ids = append(ids, device.GetDeviceId())
+			}
+			assert.Equal(t, tt.wantIDs, ids)
+			repository.AssertExpectations(t)
+		})
+	}
+
+	t.Run("Success: devices are revoked", func(t *testing.T) {
+		repository := new(MockPairedDeviceRepository)
+		repository.On("FindByID", mock.Anything, "dev-1").Return(&PairedDevice{DeviceID: "dev-1"}, nil).Once()
+		repository.On("Revoke", mock.Anything, "dev-1", now.UnixMilli()).Return(true, nil).Once()
+		repository.On("RevokeAll", mock.Anything, now.UnixMilli()).Return(int64(3), nil).Once()
+		client := serve(t, repository, nil)
+
+		revoked, err := client.RevokePairedDevice(ctx, connect.NewRequest(&remotev1.RevokePairedDeviceRequest{DeviceId: "dev-1"}))
+		require.NoError(t, err)
+		assert.True(t, revoked.Msg.GetDevice().GetRevoked())
+		assert.Equal(t, now.UnixMilli(), revoked.Msg.GetDevice().GetRevokedAtUnixMilli())
+
+		all, err := client.RevokeAllPairedDevices(ctx, connect.NewRequest(&remotev1.RevokeAllPairedDevicesRequest{}))
+		require.NoError(t, err)
+		assert.Equal(t, uint32(3), all.Msg.GetRevokedCount())
+		repository.AssertExpectations(t)
+	})
+
+	t.Run("Fail: refusals keep their code", func(t *testing.T) {
+		repository := new(MockPairedDeviceRepository)
+		repository.On("FindByID", mock.Anything, "ghost").Return(nil, ErrDeviceNotFound)
+		repository.On("List", mock.Anything, false).Return(nil, errStore)
+		repository.On("RevokeAll", mock.Anything, mock.Anything).Return(int64(0), errStore)
+		controller := new(MockRemoteRuntimeController)
+		controller.On("Enable", mock.Anything).Return(nil, errStore)
+		controller.On("Disable", mock.Anything).Return(errStore)
+		client := serve(t, repository, controller)
+
+		_, pairErr := client.PairDevice(ctx, connect.NewRequest(&remotev1.PairDeviceRequest{Code: "000-000", DeviceName: "Phone"}))
+		_, namelessErr := client.PairDevice(ctx, connect.NewRequest(&remotev1.PairDeviceRequest{Code: "000-000"}))
+		_, refreshErr := client.RefreshDeviceToken(ctx, connect.NewRequest(&remotev1.RefreshDeviceTokenRequest{}))
+		_, revokeErr := client.RevokePairedDevice(ctx, connect.NewRequest(&remotev1.RevokePairedDeviceRequest{DeviceId: "ghost"}))
+		_, listErr := client.ListPairedDevices(ctx, connect.NewRequest(&remotev1.ListPairedDevicesRequest{}))
+		_, revokeAllErr := client.RevokeAllPairedDevices(ctx, connect.NewRequest(&remotev1.RevokeAllPairedDevicesRequest{}))
+		_, enableErr := client.EnableRemote(ctx, connect.NewRequest(&remotev1.EnableRemoteRequest{}))
+		_, disableErr := client.DisableRemote(ctx, connect.NewRequest(&remotev1.DisableRemoteRequest{}))
+
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(pairErr))
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(namelessErr))
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(refreshErr))
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(revokeErr))
+		for _, err := range []error{listErr, revokeAllErr, enableErr, disableErr} {
+			assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+		}
+	})
+}
+
+func TestHandler_ARemoteDeviceRevokesItself(t *testing.T) {
+	repository := new(MockPairedDeviceRepository)
+	repository.On("FindByID", mock.Anything, "dev-self").Return(&PairedDevice{DeviceID: "dev-self"}, nil).Once()
+	repository.On("Revoke", mock.Anything, "dev-self", mock.Anything).Return(true, nil).Once()
+	ctx := authorization.ContextWithCaller(context.Background(), authorization.CallerVo{
+		Kind: authorization.CallerKindDeveloper, Source: authorization.CallerSourceRemoteDevice,
+	})
+	ctx = ContextWithRemoteDevice(ctx, PairedDeviceDto{DeviceID: "dev-self"})
+	handler := &Handler{useCase: NewRemoteUseCase(repository, nil, nil)}
+
+	revoked, err := handler.RevokePairedDevice(ctx, connect.NewRequest(&remotev1.RevokePairedDeviceRequest{DeviceId: " dev-self "}))
+
+	require.NoError(t, err)
+	assert.True(t, revoked.Msg.GetDevice().GetRevoked())
+	repository.AssertExpectations(t)
 }

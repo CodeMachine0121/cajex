@@ -215,3 +215,127 @@ func TestRemoteAccessPolicyDomain_Decide(t *testing.T) {
 		})
 	}
 }
+
+func TestNewPairingCodeDomain_KeepsTheLifetimeInBounds(t *testing.T) {
+	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name         string
+		ttlSeconds   uint32
+		wantLifetime time.Duration
+	}{
+		{name: "none asked for: five minutes", ttlSeconds: 0, wantLifetime: 300 * time.Second},
+		{name: "too short: half a minute", ttlSeconds: 1, wantLifetime: 30 * time.Second},
+		{name: "shortest", ttlSeconds: 30, wantLifetime: 30 * time.Second},
+		{name: "between the bounds: as asked", ttlSeconds: 120, wantLifetime: 120 * time.Second},
+		{name: "longest", ttlSeconds: 900, wantLifetime: 900 * time.Second},
+		{name: "too long: a quarter of an hour", ttlSeconds: 901, wantLifetime: 900 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, err := NewPairingCodeDomain(tt.ttlSeconds, now)
+
+			require.NoError(t, err)
+			assert.Equal(t, now.Add(tt.wantLifetime).UnixMilli(), code.ToDto("").ExpiresAtUnixMilli)
+		})
+	}
+}
+
+func TestPairingCodeDomain_AnEmptyCandidateCountsAsAnAttempt(t *testing.T) {
+	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	code, err := NewPairingCodeDomain(300, now)
+	require.NoError(t, err)
+
+	for range maxPairingAttempts {
+		assert.ErrorIs(t, code.Redeem(" - ", now), ErrPairingCodeInvalid)
+	}
+
+	assert.ErrorIs(t, code.Redeem(code.ToDto("").Code, now), ErrPairingCodeInvalid)
+}
+
+func TestNewPairedDeviceDomain_Metadata(t *testing.T) {
+	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name         string
+		deviceName   string
+		platform     string
+		wantName     string
+		wantPlatform string
+		wantErr      error
+	}{
+		{name: "surrounding space is dropped", deviceName: "  Phone ", platform: " android ", wantName: "Phone", wantPlatform: "android"},
+		{name: "no platform: ios", deviceName: "Phone", wantName: "Phone", wantPlatform: "ios"},
+		{name: "too long: cut", deviceName: strings.Repeat("n", 121), platform: strings.Repeat("p", 61),
+			wantName: strings.Repeat("n", 120), wantPlatform: strings.Repeat("p", 60)},
+		{name: "no name: refused", deviceName: "  ", wantErr: ErrDeviceNameRequired},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			device, _, _, err := NewPairedDeviceDomain("dev-1", tt.deviceName, tt.platform, now)
+
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantName, device.ToDto().Name)
+			assert.Equal(t, tt.wantPlatform, device.ToDto().Platform)
+		})
+	}
+}
+
+func TestPairedDeviceDomain_ARevokedDevice(t *testing.T) {
+	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	device, _, _, err := NewPairedDeviceDomain("dev-1", "Phone", "ios", now)
+	require.NoError(t, err)
+	device.Revoke(now.Add(time.Minute))
+
+	t.Run("keeps the time it was first revoked", func(t *testing.T) {
+		device.Revoke(now.Add(time.Hour))
+		assert.Equal(t, now.Add(time.Minute).UnixMilli(), device.ToDto().RevokedAtUnixMilli)
+	})
+
+	t.Run("gets no new tokens", func(t *testing.T) {
+		accessToken, refreshToken, err := device.RotateTokens(now.Add(time.Hour))
+		assert.ErrorIs(t, err, ErrDeviceTokenInvalid)
+		assert.Empty(t, accessToken)
+		assert.Empty(t, refreshToken)
+	})
+}
+
+func TestRemoteSettingsDomain_FormatEndpoint(t *testing.T) {
+	tests := []struct {
+		name          string
+		listenAddress string
+		tls           string
+		host          string
+		want          string
+	}{
+		{name: "the default port is shown", host: "cajex.tailnet.ts.net.", want: "http://cajex.tailnet.ts.net:41643"},
+		{name: "port 80 of http is left out", listenAddress: ":80", host: "cajex", want: "http://cajex"},
+		{name: "port 443 of http is shown", listenAddress: ":443", host: "cajex", want: "http://cajex:443"},
+		{name: "port 443 of https is left out", tls: "on", host: "cajex", want: "https://cajex"},
+		{name: "another port of https is shown", listenAddress: ":9443", tls: "on", host: "cajex", want: "https://cajex:9443"},
+		{name: "an IPv6 address is put in brackets", host: "fd7a::1", want: "http://[fd7a::1]:41643"},
+		{name: "no host: no endpoint", host: " ", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, err := NewRemoteSettingsDomain(RemoteSettingsSourcesDto{ChosenListenAddr: tt.listenAddress, ChosenTLS: tt.tls})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, settings.FormatEndpoint(tt.host))
+		})
+	}
+}
+
+func TestRemoteSettingsDomain_StateDirectoryAndAuthKey(t *testing.T) {
+	settings, err := NewRemoteSettingsDomain(RemoteSettingsSourcesDto{
+		ChosenStateDir: " /chosen ", EnvStateDir: "/environment", EnvAuthKey: " key ",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, "/chosen", settings.StateDirectory())
+	assert.Equal(t, "key", settings.AuthKey())
+	assert.Equal(t, "/resolved", settings.WithResolvedStateDirectory("/resolved").StateDirectory())
+	assert.Equal(t, "/chosen", settings.StateDirectory(), "the copy leaves the settings alone")
+}
