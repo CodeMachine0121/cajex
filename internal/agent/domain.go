@@ -399,7 +399,7 @@ func (a *AgentDomain) CheckHookOrigin(origin HookOriginVo, agentProcessID int) e
 		}
 		ownExecutables = append(ownExecutables, between[child].Executable, "")
 		between = between[:child]
-	case a.program.Capabilities().HookServer && child >= 0 && between[child].Executable == program.Executable:
+	case a.program.Capabilities().HasHookServer && child >= 0 && between[child].Executable == program.Executable:
 		ownExecutables = append(ownExecutables, "")
 		between = between[:child]
 	}

@@ -80,9 +80,9 @@ type AgentProgramCapabilitiesVo struct {
 	LearnsAllowanceFromAgents bool
 	// Wake tells whether an idle agent on the program can be made to start a turn from outside.
 	Wake WakeSupportVo
-	// HookServer is true for a program that runs its hooks below a second process of its own, the direct child of the
+	// HasHookServer is true for a program that runs its hooks below a second process of its own, the direct child of the
 	// process Cajex started.
-	HookServer bool
+	HasHookServer bool
 	// HidesIdleness is true for a program that has no hook for a turn the Developer interrupts, nor for a conversation it
 	// was resumed into: that it waits is read from its screen.
 	HidesIdleness bool
@@ -112,7 +112,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramOpenCode: {
 		DisplayName: "OpenCode", UsualNames: []string{"opencode", "opencode-cli"},
 		OfferedLevels:         []PermissionLevel{PermissionLevelAskEveryTime, PermissionLevelApproveEdits, PermissionLevelApproveEverything},
-		ReceivesTurnReminders: true, AsksFolderTrust: false, Resumable: true, HookServer: true,
+		ReceivesTurnReminders: true, AsksFolderTrust: false, Resumable: true, HasHookServer: true,
 		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.0"},
 	},
 	AgentProgramJunie: {
