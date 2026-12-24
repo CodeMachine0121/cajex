@@ -62,8 +62,7 @@ func NewProgramPickerDomain(programs []window.AgentProgramDto, choose func(chose
 
 func (p *ProgramPickerDomain) Focus() FocusVo { return FocusForm }
 
-// KeyHints are those of the form that follows; the picker's own keys are in its box.
-func (p *ProgramPickerDomain) KeyHints() []page.KeyHintVo { return hintsForm }
+func (p *ProgramPickerDomain) KeyHints() []page.KeyHintVo { return hintsProgramPicker }
 
 // HandleKey moves between the programs and the levels; enter confirms the choice when the program is installed.
 func (p *ProgramPickerDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd) {

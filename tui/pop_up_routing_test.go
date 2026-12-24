@@ -409,6 +409,13 @@ func TestProgramPicker_Keys(t *testing.T) {
 		h.press("right", "right")
 		assert.Contains(t, h.screen(), "‹ approve everything ›")
 	})
+	t.Run("the bottom line shows the keys of the picker, then those of the form", func(t *testing.T) {
+		t.Parallel()
+		h := picker(t)
+		assert.Equal(t, " ↑↓ program · ←→ level · enter choose · esc cancel", h.bottomLine())
+		h.press("enter")
+		assert.Equal(t, " tab next field · enter submit · esc cancel", h.bottomLine())
+	})
 	t.Run("esc starts nothing", func(t *testing.T) {
 		t.Parallel()
 		h := picker(t)
