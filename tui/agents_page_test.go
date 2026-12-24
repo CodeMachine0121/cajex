@@ -314,11 +314,12 @@ func TestAgentsPage_Focus(t *testing.T) {
 		assert.Equal(t, "b", name)
 	})
 	t.Run("When the focused agent is gone the first tile has focus", func(t *testing.T) {
-		h := newHarness(t)
+		h, waitForKeys := newTimedHarness(t)
 		h.show(team("a", "b"))
 		h.press("right", "down")
 
 		h.show(team("a"))
+		waitForKeys()
 		h.press("enter")
 
 		name, _ := h.model.pages.Current().Typing()

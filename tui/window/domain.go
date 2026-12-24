@@ -120,6 +120,11 @@ func (w *WindowDomain) forgetProjectLists() {
 // Projects lists every registered project.
 func (w *WindowDomain) Projects() []ProjectDto { return w.snapshot.Projects }
 
+// HasProject reports whether the Daemon still knows the project.
+func (w *WindowDomain) HasProject(projectID string) bool {
+	return slices.ContainsFunc(w.snapshot.Projects, func(project ProjectDto) bool { return project.ProjectID == projectID })
+}
+
 // CurrentProject is the project every page shows.
 func (w *WindowDomain) CurrentProject() (ProjectDto, bool) {
 	for _, project := range w.snapshot.Projects {

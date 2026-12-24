@@ -108,7 +108,15 @@ func (p *AgentsPage) Update(msg tea.Msg) tea.Cmd {
 		p.width, p.height = msg.Width, msg.Height
 		return p.sync()
 	case page.SnapshotChangedMsg:
-		return p.sync()
+		focusedID, projectID := p.focus.AgentID(), p.shown.ProjectID()
+		cmd := p.sync()
+		// When a refresh closed the focused tile, another agent has the focus: a key that was on its way must not stop it. A
+		// project that is still there was left by the Developer.
+		wasProjectLeft := projectID != p.shown.ProjectID() && p.window.HasProject(projectID)
+		if p.visible && focusedID != "" && focusedID != p.focus.AgentID() && !wasProjectLeft {
+			p.pause.Begin()
+		}
+		return cmd
 	case screen.InputFailedMsg:
 		return p.live.ReportInputFailure(msg, p.shown.NameOf)
 	case CountsTickMsg:
@@ -138,14 +146,10 @@ func (p *AgentsPage) forgetProject() {
 	p.mouse.Reset()
 }
 
-// follow takes over the agents the window shows now. When the focused tile on screen closes by itself the focus goes to
-// another agent, and the next keys were not meant for that one: none of them may stop it.
+// follow takes over the agents the window shows now.
 func (p *AgentsPage) follow() {
 	if switched := p.shown.Follow(); switched {
 		p.forgetProject()
-	}
-	if p.visible && p.shown.IsStoppedByOthers(p.focus.AgentID()) {
-		p.pause.Begin()
 	}
 }
 

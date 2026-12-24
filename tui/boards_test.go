@@ -115,7 +115,7 @@ func TestModel_Boards(t *testing.T) {
 	})
 
 	t.Run("Closing a Board asks to confirm with live count; declining changes nothing; confirming closes", func(t *testing.T) {
-		h := newHarness(t)
+		h, waitForKeys := newTimedHarness(t)
 		snap := alphaWithBoards(
 			[]window.BoardDto{leadBoard, searchBoard},
 			boardAgent("m1", "", "b-lead", 1),
@@ -143,6 +143,7 @@ func TestModel_Boards(t *testing.T) {
 		h.press("enter")
 		// Simulate a concurrent replacement Board with the same name before pressing y.
 		h.show(alphaWithBoards([]window.BoardDto{leadBoard, {ID: "b-search-2", Name: "search"}}, boardAgent("m1", "", "b-lead", 1)))
+		waitForKeys() // the replacement closed the focused tile
 		h.press("y")
 		h.daemon.AssertCalled(t, "CloseBoard", mock.Anything, "p1", "b-search")
 	})

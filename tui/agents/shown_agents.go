@@ -61,16 +61,10 @@ func (s *ShownAgentsDomain) Follow() bool {
 // IsOpen reports whether the agent has a tile when there is room for one: not one whose tile was closed, nor one that had
 // ended before the window opened, nor one that somebody other than this window's Developer stopped.
 func (s *ShownAgentsDomain) IsOpen(agent window.AgentDto) bool {
-	if s.closedTiles[agent.AgentID] || s.IsStoppedByOthers(agent.AgentID) {
+	if s.closedTiles[agent.AgentID] || agent.WasStopped() && !s.stoppedHere[agent.AgentID] {
 		return false
 	}
 	return s.seenLive[agent.AgentID] || !agent.EndedBefore(s.openedAt)
-}
-
-// IsStoppedByOthers reports whether somebody other than this window's Developer stopped the agent, which closes its tile.
-func (s *ShownAgentsDomain) IsStoppedByOthers(agentID string) bool {
-	agent, found := s.window.AgentOfCurrent(agentID)
-	return found && agent.WasStopped() && !s.stoppedHere[agentID]
 }
 
 // Choices are the open agents of every Board as a tree for each: the shown Board first, then the others in the order of

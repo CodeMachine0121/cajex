@@ -716,6 +716,57 @@ func TestAgentsPage_FocusedTileCloses(t *testing.T) {
 		assert.True(t, h.isSwitcherOpen())
 		assert.NotContains(t, strings.Join(h.listed(), "\n"), "● api ")
 	})
+	t.Run("The Board of a focused finished agent is closed from elsewhere", func(t *testing.T) {
+		h, pause := newSwitcherHarness(t)
+		finished := ended(searchAndRelease(), "audit", window.ExitReasonProcessExited, 0)
+		h.show(finished)
+		h.choose("audit")
+
+		finished.Boards = []window.BoardDto{searchBoard}
+		h.show(finished)
+		h.press("x")
+
+		_, isLeadShown := h.placeOf("lead")
+		assert.True(t, isLeadShown)
+		h.agents.AssertNotCalled(t, "StopAgent", mock.Anything, mock.Anything)
+		pause(page.KeyPauseLength)
+		h.agents.On("StopAgent", mock.Anything, "lead").Return(nil).Once()
+		h.press("x")
+		h.agents.AssertNumberOfCalls(t, "StopAgent", 1)
+	})
+	t.Run("A finished tile the Developer closes, a zoom and another project hold nothing back", func(t *testing.T) {
+		actions := map[string]func(h harness){
+			"closing a finished tile": func(h harness) { h.press("x") },
+			"zooming":                 func(h harness) { h.press("z") },
+			"changing the project":    func(h harness) { h.press("ctrl+p"); h.typeText("beta"); h.press("enter") },
+		}
+		for name, act := range actions {
+			h, _ := newSwitcherHarness(t)
+			h.daemon.On("ProjectDetails", mock.Anything, "p2").Return(window.ProjectDetailsDto{}, nil).Maybe()
+			snapshot := ended(searchAndRelease(), "core", window.ExitReasonProcessExited, 0)
+			snapshot.Projects = append(slices.Clone(snapshot.Projects), window.ProjectDto{ProjectID: "p2", Name: "beta", Open: true})
+			h.show(snapshot)
+			h.choose("core")
+
+			act(h)
+			h.show(snapshot)
+			h.press("alt+0")
+
+			assert.True(t, h.isSwitcherOpen(), name)
+		}
+	})
+	t.Run("The project is deleted from elsewhere", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.choose("core")
+		snapshot := searchAndRelease()
+		snapshot.ProjectID = "p2"
+		snapshot.Projects = []window.ProjectDto{{ProjectID: "p2", Name: "beta", Open: true}}
+
+		h.show(snapshot)
+		h.press("alt+0")
+
+		assert.False(t, h.isSwitcherOpen())
+	})
 	t.Run("Going to another Board holds nothing back", func(t *testing.T) {
 		h, _ := newSwitcherHarness(t)
 

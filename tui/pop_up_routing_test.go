@@ -335,7 +335,7 @@ func TestRemoteSettingsPopup_Refusals(t *testing.T) {
 
 func TestRemovalPrompt_BeforeTheWindowKnowsItsSize(t *testing.T) {
 	t.Parallel()
-	h, read := newRemovalHarness(t)
+	h, read := newTimedHarness(t)
 	h.resize(0, 0)
 	h.show(alphaWaiting(removalOf("r1")))
 	read()

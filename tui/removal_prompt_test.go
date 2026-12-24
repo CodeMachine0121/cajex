@@ -21,8 +21,8 @@ func removalOf(requestID string, lost ...string) window.RemovalRequestDto {
 	}
 }
 
-// newRemovalHarness is a harness whose clock the test moves on: read lets the question be on screen long enough.
-func newRemovalHarness(t *testing.T) (h harness, read func()) {
+// newTimedHarness is a harness whose clock the test moves on: read lets as much time pass as keys are held back for.
+func newTimedHarness(t *testing.T) (h harness, read func()) {
 	now := openedAt
 	h = newHarness(t, func(cfg *Config) { cfg.Clock = func() time.Time { return now } })
 	return h, func() { now = now.Add(page.KeyPauseLength) }
@@ -53,7 +53,7 @@ func TestRemovalPrompt(t *testing.T) {
 	})
 
 	t.Run("One question never turns into another, and a y meant for the last one approves nothing", func(t *testing.T) {
-		h, read := newRemovalHarness(t)
+		h, read := newTimedHarness(t)
 		h.show(alphaWaiting(removalOf("r1"), removalOf("r2")))
 		read()
 
@@ -71,7 +71,7 @@ func TestRemovalPrompt(t *testing.T) {
 	})
 
 	t.Run("Long names never push what is lost off a small window", func(t *testing.T) {
-		h, read := newRemovalHarness(t)
+		h, read := newTimedHarness(t)
 		h.resize(80, 24)
 		request := removalOf(strings.Repeat("long", 60), "a.go", "b", "c", "d", "e", "f", "g")
 		request.AgentName, request.LosesUnmergedCommits = strings.Repeat("name", 60), true
@@ -90,7 +90,7 @@ func TestRemovalPrompt(t *testing.T) {
 
 	for key, approved := range map[string]bool{"y": true, "n": false} {
 		t.Run(key+" answers, and an old snapshot does not ask again", func(t *testing.T) {
-			h, read := newRemovalHarness(t)
+			h, read := newTimedHarness(t)
 			h.show(alphaWaiting(removalOf("r1")))
 			read()
 			h.daemon.On("AnswerRemoval", mock.Anything, "r1", approved).Return(nil).Once()
@@ -161,7 +161,7 @@ func TestRemovalPrompt(t *testing.T) {
 	})
 
 	t.Run("It opens while typing to an agent, no word answers it, and typing goes on after the answer", func(t *testing.T) {
-		h, read := newRemovalHarness(t)
+		h, read := newTimedHarness(t)
 		h.show(team())
 		h.press("enter")
 		snapshot := team()
