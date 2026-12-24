@@ -133,10 +133,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		slog.Warn("give Antigravity the turn reminders", "agent", dto.AgentID, "error", err)
 	}
 	if dto.TrustFolders {
-		folder := dto.WorkingDirectory
-		if resolved, err := filepath.EvalSymlinks(folder); err == nil {
-			folder = resolved
-		}
+		folder := launch.Folder(dto.WorkingDirectory).Resolved()
 		settingsPath, listed := filepath.Join(home, cliSettingsFile), false
 		err := p.editTrusted(settingsPath, func(trusted []string) []string {
 			listed = slices.Contains(trusted, folder)

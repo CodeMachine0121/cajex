@@ -67,26 +67,26 @@ func (o Options) BeforeEndOfOptions() Options {
 	return append(Options{}, o...)
 }
 
+// WithoutLeading is the options without the named words at their start.
+func (o Options) WithoutLeading(names ...string) Options {
+	first := slices.IndexFunc(o, func(option string) bool { return !slices.Contains(names, option) })
+	if first < 0 {
+		return Options{}
+	}
+	return slices.Clone(o[first:])
+}
+
 // WithoutLists is the options with every occurrence of the named options that take a list removed, with every word
 // of the list up to the next option ("name a b c"), or the list written "name=a,b".
 func (o Options) WithoutLists(names ...string) Options {
 	kept := make(Options, 0, len(o))
-	for index := 0; index < len(o); index++ {
-		option, matched := o[index], false
-		for _, name := range names {
-			if option == name {
-				for index+1 < len(o) && !strings.HasPrefix(o[index+1], "-") {
-					index++
-				}
-				matched = true
-				break
-			}
-			if strings.HasPrefix(option, name+"=") {
-				matched = true
-				break
-			}
+	inList := false
+	for _, option := range o {
+		if inList && !strings.HasPrefix(option, "-") {
+			continue
 		}
-		if !matched {
+		inList = slices.Contains(names, option)
+		if !inList && !slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(option, name+"=") }) {
 			kept = append(kept, option)
 		}
 	}

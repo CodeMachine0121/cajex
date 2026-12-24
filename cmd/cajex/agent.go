@@ -17,6 +17,7 @@ import (
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
@@ -123,10 +124,7 @@ func (c *agentCommand) start(request *agentv1.StartAgentRequest, directory strin
 	}
 	// The daemon tells which Worktree an agent works in by its folder, and Worktree folders are recorded with links
 	// resolved: so is the agent's. A folder that cannot be resolved is sent as it is, for the daemon to refuse.
-	if resolved, err := filepath.EvalSymlinks(absoluteDirectory); err == nil {
-		absoluteDirectory = resolved
-	}
-	request.WorkingDirectory = absoluteDirectory
+	request.WorkingDirectory = launch.Folder(absoluteDirectory).Resolved()
 	if len(program) > 0 {
 		request.Command, request.Args = program[0], program[1:]
 	}

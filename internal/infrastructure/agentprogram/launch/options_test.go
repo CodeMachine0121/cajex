@@ -47,6 +47,23 @@ func TestOptions_BeforeEndOfOptions(t *testing.T) {
 	assert.Equal(t, Options{"--verbose"}, Options{"--verbose"}.BeforeEndOfOptions())
 }
 
+func TestOptions_WithoutLeading(t *testing.T) {
+	tests := []struct {
+		name     string
+		options  Options
+		expected Options
+	}{
+		{name: "Success: every named word at the start goes", options: Options{"resume", "fork", "--search"}, expected: Options{"--search"}},
+		{name: "Edge: a named word further on stays", options: Options{"--search", "resume"}, expected: Options{"--search", "resume"}},
+		{name: "Edge: nothing else is given", options: Options{"resume"}, expected: Options{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.options.WithoutLeading("resume", "fork"))
+		})
+	}
+}
+
 func TestOptions_WithoutLists(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -55,6 +72,7 @@ func TestOptions_WithoutLists(t *testing.T) {
 	}{
 		{name: "Success: a list goes up to the next option", options: Options{"--allowedTools", "Bash", "Edit", "--verbose"}, expected: Options{"--verbose"}},
 		{name: "Success: a list written with = goes", options: Options{"--allowedTools=Bash,Edit", "x"}, expected: Options{"x"}},
+		{name: "Edge: a word after a list written with = stays", options: Options{"--allowedTools", "Bash", "--allowedTools=Edit", "x"}, expected: Options{"x"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

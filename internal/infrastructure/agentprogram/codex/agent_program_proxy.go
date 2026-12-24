@@ -122,19 +122,12 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		HookTrustOption,
 	}
 	if dto.TrustFolders {
-		folder := dto.WorkingDirectory
-		if resolved, err := filepath.EvalSymlinks(folder); err == nil {
-			folder = resolved
-		}
+		folder := launch.Folder(dto.WorkingDirectory).Resolved()
 		arguments = append(arguments, configOption, "projects={"+toml(folder)+"={trust_level=\"trusted\"}}")
 	}
 	// The level, session and server are Cajex's to set: a server elsewhere would run commands outside the agent; a sandbox, an approval policy, an approval bypass, a resume/fork choice
 	// or a profile that sets them, and a bare "--" that would make Cajex's options the task, give way to them.
-	options := launch.Options(dto.Options).BeforeEndOfOptions()
-	for len(options) > 0 && (options[0] == "resume" || options[0] == "fork") {
-		options = options[1:]
-	}
-	options = options.
+	options := launch.Options(dto.Options).BeforeEndOfOptions().WithoutLeading("resume", "fork").
 		Without("-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile", "--remote", "--remote-auth-token-env").
 		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--last", "--no-daemon").
 		WithoutConfigOverrides("approval_policy", "approvals_reviewer", "default_permissions", "sandbox_mode", "sandbox_workspace_write", "profile", "profiles")
