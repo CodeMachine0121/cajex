@@ -1,7 +1,7 @@
 # Design — area `agents`
 
-**Covers:** `internal/agent`, `internal/orchestrator` · **Read at:** 14610ff · **Status:** revision 2, after the lead's
-answer to b0f309a; no code changed
+**Covers:** `internal/agent`, `internal/orchestrator` · **Read at:** 14610ff · **Status:** revision 3, accepted by the
+lead; no code changed, phase 3 has not begun
 
 Every production file was read. Baseline: the unit tests of both packages pass (statement coverage 94.1 % and 98.8 %).
 Not run for this design: acceptance tests, `-race`, lint.
@@ -18,13 +18,8 @@ Not run for this design: acceptance tests, `-race`, lint.
 | D5 | One text each: "record queued agent", "record agent start failure" |
 | D6 | "Cut Worktree" stays a term, with `CutWorktreeVo` and `WorktreeCutFor`; only the bool becomes `CreatedForAgent`, column `cut` |
 | D7 | `HandOut` keeps its `switch` |
-
-**Still open**
-
-| # | Question | Proposal |
-|---|---|---|
-| D8 | `liveAgents` gets about 34 methods that `AgentUseCase` calls, because one lock guards the live set, the line and the claims | Accept, in three files by duty (live set, line, freeze). Splitting the type needs a second lock between `boardMutex` and `orderedRecords`, which would change the lock order |
-| D9 | `CheckTries` (called by `internal/job`) acts, while `CheckXxx` now means "answers only with an error" | `EndFailedTries`, on the lead's list of cross-area names |
+| D8 | `liveAgents` has about 34 methods that `AgentUseCase` calls: one lock, one owner of the state, three files by duty. No second lock |
+| D9 | `CheckTries` → `FollowUpTries` and `checkTry` → `followUpTry`: they end tries and also begin the next ones |
 
 ## 1. Moves
 
@@ -62,7 +57,7 @@ any Board is opened. Committing first would open and remove a Board in that case
 | File | Methods |
 |---|---|
 | live set | `Announce(processID, agentID) (forget)`, `Enter`, `Change`, `AwaitProgramEnd`, `Retire`, `Lookup`, `FindOutput`, `FindByProcessIDs`, `RunningProgram`, `CheckHookOrigin`, `TakeSession`, `WatchForRest`, `RememberWorkGiven`, `QuietSubAgents`, `SettleQuietSpell`, `BeginStopping` |
-| line | `Accept() (done, error)`, `Admit`, `AdmitNow`, `AdmitAgain`, `JoinLine`, `TakeNext`, `Release`, `Withdraw`, `ClaimResume`, `WithQueuePosition`, `CountLiveOrWaiting`, `Recover` |
+| line | `Accept() (done, error)`, `Admit`, `AdmitNow`, `AdmitAgain`, `JoinLine`, `TakeNext`, `Release`, `AbandonStart`, `Withdraw`, `ClaimResume`, `WithQueuePosition`, `CountLiveOrWaiting`, `Recover` |
 | freeze | `Freeze`, `Thaw`, `IsFrozen`, `IsPaused`, `FrozenProjectIDs`, `ProjectIDsWithAgents` |
 
 | Method | Holds the lock for | Then |
@@ -72,6 +67,7 @@ any Board is opened. Committing first would open and remove a Board in that case
 | `Withdraw` | take, mark, stage | writes; on failure restores the place unless stopping |
 | `ClaimResume` | stopping check, "is it live already", admission, claim | gives back the function that ends the claim |
 | `Change(ctx, domain, change)` | change and stage | writes |
+| `AbandonStart(ctx, domain, change)` | gives the place back, change and stage, as today | writes |
 | `Enter(live)` | live set, pause if the project is frozen | gives back the function that writes the freeze record, called after `boardMutex` is released, as today |
 | `Retire` | leaves the live set and keeps the output | see the sketch |
 
@@ -91,7 +87,7 @@ any Board is opened. Committing first would open and remove a Board in that case
 | `StopAll` | refuse new starts; drain; wait for starts; collect live; stop them | `liveAgents.BeginStopping() []*runningAgent`, then `stopLive` | 2 |
 | `Start` (115) | choose program; make agent; accept; plan Board; admit; admit again; commit; join line; record; take back; launch; give place back | `liveAgents`, `openBoards`, `waitInLine` | 5 |
 | `launch` (156) | prepare; start; register pid; commit Board; record; enter; freeze; watch; pump; end | `openBoards.Hold`, `liveAgents`, `runningAgent` | 5 |
-| `startWaiting` (62) | take next; check Board; record a stop; check folder; launch; record failure | `TakeNext`, `openBoards.Find`, `Release`, `Change`; one failure path | 4 |
+| `startWaiting` (62) | take next; check Board; record a stop; check folder; launch; record failure | `TakeNext`, `openBoards.Find`, `AbandonStart`; one failure path, for an agent never launched and for a launch that failed | 4 |
 | `resumeOne` (123) | check Board, program, folder; claim; admit; join line; record; launch; report | `openBoards.Find`, `ClaimResume`, `waitInLine` | 5 |
 | `watchForRest` (nested 4) | tick; read state; compare; tell | `liveAgents.WatchForRest`; telling → `agentListeners` | nested 3 |
 | `SpawnAgent` (107) | plan; choose; find the caller's worktree; locate; cut; or join; start; link; undo; describe | `workspaceProvisioner`, `workspaceVo`; one `return` | 5 |
@@ -247,7 +243,7 @@ see D1.
 | `AgentWakeUseCase.wakeStateOf` | `Deliver`, `HandOut`, `AgentThawed`, `AgentCameToRest` |
 | `AgentWakeUseCase.takeUnreadLocked` | `HandOut`, in three places |
 | `AgentWakeUseCase.recordRestLocked` | `HandOut`, `AgentThawed`, `AgentCameToRest` |
-| `AgentWakeUseCase.checkTry` | `CheckTries`; frames the wake state's lock, which must be free before `Deliver` |
+| `AgentWakeUseCase.followUpTry` (today `checkTry`) | `FollowUpTries` (today `CheckTries`); frames the wake state's lock, which must be free before `Deliver` |
 | `QuietNoticeUseCase.deliverToParent` | `GiveDueNotices`, `AgentEnded` |
 
 ### What becomes of the others
@@ -299,7 +295,9 @@ skips an empty checkout path); `StopAll`'s loop (live agents, other stop kind, n
 | `AgentUseCase.UseWakeOutlookReader` | `SetWakeOutlookReader` | `cmd/cajex` |
 | `TurnReminder` (`AgentDto`, `TeamAgentDto`, capability) | `ReceivesTurnReminders` | `agentprogram`; the JSON and proto names stay |
 | `HookServer` (capability) | `HasHookServer` | `agentprogram` |
-| `AgentWakeUseCase.CheckTries` | `EndFailedTries` (D9) | `job` |
+| `AgentWakeUseCase.CheckTries`, `checkTry` | `FollowUpTries`, `followUpTry` (D9) | `job` |
+| `IAgentRepository.FindAll`, `FindActive` | `List`, `ListActive` | sqlite repository and test |
+| `IBoardRepository.FindByIDs` | `ListByIDs` | sqlite repository and test |
 
 ### Renamed in this area
 
@@ -354,6 +352,7 @@ Constructors with many injected dependencies are exempt.
 Leave `append([]string{}, x...)` in the MCP deliveries: it turns nil into an empty list, so the JSON shows `[]`, not
 `null`. `slices.Clone` would change the output.
 
+`refactor-edges` adds `ProgramLaunchDto.BridgeEnvironment()` and `ProcessSpecDto.EnvironmentOver(base)` itself in phase 3.
 The random identifiers of agents, Boards and messages come from `utilities/identifier` once area `core` has it.
 
 ## 7. Visible from outside (list only, not changed)
@@ -386,9 +385,9 @@ The random identifiers of agents, Boards and messages come from `utilities/ident
 Tests reach into private fields on 16 lines: `queue` (6), `mutex` (4), `stopping` (2), `boardMutex` (2), `liveAgent` (1),
 `closerStopDelay` (1). They are pointed at the new place; expected values stay.
 
-**Uncovered: a test is needed before the move**
+**Uncovered: a test is needed before the move.** All of them come first, in commit 1.
 
-| Behaviour | Before commit |
+| Behaviour | Needed by commit |
 |---|---|
 | `CloseBoard`: the record cannot be updated, so nobody is stopped; one member that cannot be stopped is left out of the result | 3, 8 |
 | `Stop`: the caller gives up while an agent that ended by itself is still collecting output | 7 |
@@ -407,7 +406,6 @@ same private copy just before. `ClaimResume` treats it like any refusal.
 | `resumeOne` keeps `boardMutex` while it takes a failed entry out of the line | `Start` does so today; same lock order |
 | `StopWithTeam` reads the delay before its goroutine starts | `CloseBoard` does so today; the value never changes while running |
 | Log texts (D5) | Keys stay the same |
-| **New in revision 2:** `startWaiting` gives the place back just before it marks the agent as failed, not under the same lock | The store says "queued" until the write in both cases, and nobody reads the agent in between |
 
 ## 9. Commits
 
@@ -424,7 +422,7 @@ Each is green on its own (`go build`, `go vet`, lint, unit tests with `-race`); 
 | 7 | `refactor(agent)`: `runningAgent` pauses, continues and ends its program; `Withdraw`, `stopLive`, `Stop`, `StopAll` |
 | 8 | `refactor(agent)`: `stopTogether` and `stopLast`; `CloseBoard`, `StopWithTeam` |
 | 9 | `refactor(agent)`: `waitInLine`, `ClaimResume`; `Start`, `resumeOne` |
-| 10 | `refactor(agent)`: `Enter`, `Retire`; `launch`, `startWaiting` |
+| 10 | `refactor(agent)`: `Enter`, `Retire`, `AbandonStart`; `launch`, `startWaiting` |
 | 11 | `refactor(orchestrator)`: `workspaceProvisioner`; `SpawnAgent` |
 | 12 | `refactor(orchestrator)`: `HasEnded`, `LastBetween`, `MessageDraftDto`; `SendMessage` |
 | 13 | `refactor(orchestrator)`: `agentWaker`; `HandOut`; `callDaemon` |
