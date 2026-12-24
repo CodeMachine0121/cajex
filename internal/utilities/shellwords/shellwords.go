@@ -15,7 +15,7 @@ var (
 	ErrTrailingEscape = errors.New("the line ends with a backslash")
 )
 
-// wordReader walks a line character by character, collecting the words.
+// wordReader is how far a line has been read: the words so far, and the one being read.
 type wordReader struct {
 	words   []string
 	word    strings.Builder
@@ -34,7 +34,27 @@ type wordReader struct {
 func Split(line string) ([]string, error) {
 	reader := wordReader{words: []string{}}
 	for _, character := range line {
-		reader.read(character)
+		switch {
+		case reader.escaped:
+			if reader.quote == '"' && !strings.ContainsRune(`\"$`+"`", character) {
+				reader.word.WriteRune('\\')
+			}
+			reader.word.WriteRune(character)
+			reader.escaped = false
+		case reader.quote != 0 && character == reader.quote:
+			reader.quote = 0
+		case character == '\\' && reader.quote != '\'':
+			reader.inWord, reader.escaped = true, true
+		case reader.quote != 0:
+			reader.word.WriteRune(character)
+		case character == '"' || character == '\'':
+			reader.inWord, reader.quote = true, character
+		case character == ' ' || character == '\t' || character == '\n':
+			reader.endWord()
+		default:
+			reader.inWord = true
+			reader.word.WriteRune(character)
+		}
 	}
 	switch {
 	case reader.escaped:
@@ -46,38 +66,7 @@ func Split(line string) ([]string, error) {
 	return reader.words, nil
 }
 
-func (r *wordReader) read(character rune) {
-	switch {
-	case r.escaped:
-		if r.quote == '"' && !strings.ContainsRune(`\"$`+"`", character) {
-			r.word.WriteRune('\\')
-		}
-		r.word.WriteRune(character)
-		r.escaped = false
-	case r.quote == '\'':
-		if character == '\'' {
-			r.quote = 0
-		} else {
-			r.word.WriteRune(character)
-		}
-	case character == '\\':
-		r.inWord, r.escaped = true, true
-	case r.quote == '"':
-		if character == '"' {
-			r.quote = 0
-		} else {
-			r.word.WriteRune(character)
-		}
-	case character == '"' || character == '\'':
-		r.inWord, r.quote = true, character
-	case character == ' ' || character == '\t' || character == '\n':
-		r.endWord()
-	default:
-		r.inWord = true
-		r.word.WriteRune(character)
-	}
-}
-
+// endWord keeps the word read so far, if there is one, and begins the next.
 func (r *wordReader) endWord() {
 	if r.inWord {
 		r.words = append(r.words, r.word.String())
