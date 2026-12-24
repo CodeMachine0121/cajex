@@ -85,6 +85,14 @@ func TestRunRemote_ShowsTheAnswer(t *testing.T) {
 			TailscaleIps: []string{"100.1.1.1", "fd7a::1"}, Endpoint: "https://c.ts.net", AuthUrl: "https://login",
 		}, expected: "tailscale remote receiver: enabled\nhostname:   cajex\nlisten:     :443\nstate_dir:  /s\nmagic_dns:  c.ts.net\n" +
 			"ips:        100.1.1.1, fd7a::1\nendpoint:   https://c.ts.net\nlogin_url:  https://login\n"},
+		{name: "status with terminal sequences", args: "status", method: "GetRemoteStatus", answer: &remotev1.GetRemoteStatusResponse{
+			Enabled: true, Hostname: "ca\x1b[2Kjex", ListenAddress: ":4\x1b[1A43", StateDirectory: "/s\x1b[31m\nforged: x", MagicDnsName: "c.\x1b[2Kts.net",
+			TailscaleIps: []string{"100.1\x1b[2K.1.1"}, Endpoint: "https://c\x1b]52;c;aGk=\a.ts.net", AuthUrl: "https://lo\rgin",
+		}, expected: "tailscale remote receiver: enabled\nhostname:   cajex\nlisten:     :443\nstate_dir:  /s forged: x\nmagic_dns:  c.ts.net\n" +
+			"ips:        100.1.1.1\nendpoint:   https://c.ts.net\nlogin_url:  https://login\n"},
+		{name: "pair with terminal sequences", args: "pair", method: "CreatePairingCode", with: []any{uint32(0)},
+			answer:   &remotev1.CreatePairingCodeResponse{Code: "123", ExpiresAtUnixMilli: moment.UnixMilli(), Endpoint: "https://\x1b[2Ke", PairingUri: "cajex://\x1b[1Ap"},
+			expected: "pairing_code: 123\nexpires_at:   " + shownMoment + "\nendpoint:     https://e\npairing_uri:  cajex://p\n"},
 		{name: "enable", args: "enable", method: "EnableRemote", answer: &remotev1.EnableRemoteResponse{Status: &remotev1.GetRemoteStatusResponse{Enabled: true, Hostname: "h"}},
 			expected: "tailscale remote receiver: enabled\nhostname:   h\nlisten:     \nstate_dir:  \n"},
 		{name: "disable", args: "disable", method: "DisableRemote", answer: &remotev1.DisableRemoteResponse{}, expected: disabled},

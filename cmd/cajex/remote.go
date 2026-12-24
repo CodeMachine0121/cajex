@@ -98,12 +98,13 @@ func pairRemoteDevice(client remotev1connect.RemoteServiceClient, call remoteCal
 		return err
 	}
 	created := response.Msg
+	var sanitizer terminaltext.TerminalTextSanitizer
 	_, _ = fmt.Fprintf(call.stdout, "pairing_code: %s\n", created.GetCode())
 	_, _ = fmt.Fprintf(call.stdout, "expires_at:   %s\n", time.UnixMilli(created.GetExpiresAtUnixMilli()).Local().Format(time.RFC3339))
 	if created.GetEndpoint() != "" {
-		_, _ = fmt.Fprintf(call.stdout, "endpoint:     %s\n", created.GetEndpoint())
+		_, _ = fmt.Fprintf(call.stdout, "endpoint:     %s\n", sanitizer.SanitizeLine(created.GetEndpoint()))
 	}
-	_, _ = fmt.Fprintf(call.stdout, "pairing_uri:  %s\n", created.GetPairingUri())
+	_, _ = fmt.Fprintf(call.stdout, "pairing_uri:  %s\n", sanitizer.SanitizeLine(created.GetPairingUri()))
 	return nil
 }
 
@@ -150,22 +151,23 @@ func formatRemoteStatus(status *remotev1.GetRemoteStatusResponse) string {
 	if status == nil || !status.GetEnabled() {
 		return "tailscale remote receiver: disabled (enable with 'cajex remote enable', '--tailscale on', or TUI 'R')\n"
 	}
+	var sanitizer terminaltext.TerminalTextSanitizer
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "tailscale remote receiver: enabled\n")
-	fmt.Fprintf(&builder, "hostname:   %s\n", status.GetHostname())
-	fmt.Fprintf(&builder, "listen:     %s\n", status.GetListenAddress())
-	fmt.Fprintf(&builder, "state_dir:  %s\n", status.GetStateDirectory())
+	fmt.Fprintf(&builder, "hostname:   %s\n", sanitizer.SanitizeLine(status.GetHostname()))
+	fmt.Fprintf(&builder, "listen:     %s\n", sanitizer.SanitizeLine(status.GetListenAddress()))
+	fmt.Fprintf(&builder, "state_dir:  %s\n", sanitizer.SanitizeLine(status.GetStateDirectory()))
 	if status.GetMagicDnsName() != "" {
-		fmt.Fprintf(&builder, "magic_dns:  %s\n", status.GetMagicDnsName())
+		fmt.Fprintf(&builder, "magic_dns:  %s\n", sanitizer.SanitizeLine(status.GetMagicDnsName()))
 	}
 	if len(status.GetTailscaleIps()) > 0 {
-		fmt.Fprintf(&builder, "ips:        %s\n", strings.Join(status.GetTailscaleIps(), ", "))
+		fmt.Fprintf(&builder, "ips:        %s\n", sanitizer.SanitizeLine(strings.Join(status.GetTailscaleIps(), ", ")))
 	}
 	if status.GetEndpoint() != "" {
-		fmt.Fprintf(&builder, "endpoint:   %s\n", status.GetEndpoint())
+		fmt.Fprintf(&builder, "endpoint:   %s\n", sanitizer.SanitizeLine(status.GetEndpoint()))
 	}
 	if status.GetAuthUrl() != "" {
-		fmt.Fprintf(&builder, "login_url:  %s\n", status.GetAuthUrl())
+		fmt.Fprintf(&builder, "login_url:  %s\n", sanitizer.SanitizeLine(status.GetAuthUrl()))
 	}
 	return builder.String()
 }
