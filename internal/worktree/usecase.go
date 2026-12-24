@@ -46,7 +46,7 @@ func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, ag
 // lockRepository waits until nothing else works on the repository, and holds it until it is unlocked.
 func (u *WorktreeUseCase) lockRepository(root string) *lockedRepository {
 	return &lockedRepository{
-		unlock: u.repositoryLocks.Lock(root), records: u.repository, proxy: u.proxy, home: u.home, listeners: &u.listeners,
+		root: root, unlock: u.repositoryLocks.Lock(root), records: u.repository, proxy: u.proxy, home: u.home, listeners: &u.listeners,
 	}
 }
 
@@ -115,16 +115,12 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	if dto.ProjectID == "" || dto.ProjectName == "" {
 		return WorktreeDto{}, ErrNotInProject
 	}
-	// A branch is made up for the owner only when none is named, so only then must the owner's name make one.
-	branch, madeUp := strings.TrimSpace(dto.Branch), false
-	if branch == "" {
-		madeUpBranch, err := NewOwnerNameDomain(dto.OwnerName).MadeUpBranch()
-		if err != nil {
-			return WorktreeDto{}, err
-		}
-		branch, madeUp = madeUpBranch, true
-	} else {
-		valid, err := u.proxy.IsValidBranchName(ctx, branch)
+	choice, err := dto.ChooseBranch()
+	if err != nil {
+		return WorktreeDto{}, err
+	}
+	if !choice.IsMadeUp {
+		valid, err := u.proxy.IsValidBranchName(ctx, choice.Branch)
 		if err != nil {
 			return WorktreeDto{}, err
 		}
@@ -132,7 +128,7 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 			return WorktreeDto{}, ErrBranchNameInvalid
 		}
 	}
-	checkoutPath, err := u.home.CheckoutPath(dto.ProjectName, dto.RepositoryPlace, branch)
+	checkoutPath, err := u.home.CheckoutPath(dto.ProjectName, dto.RepositoryPlace, choice.Branch)
 	if err != nil {
 		return WorktreeDto{}, err
 	}
@@ -143,90 +139,20 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	}
 	repository := u.lockRepository(root)
 	defer repository.Unlock()
-
-	baseBranch := dto.BaseBranch
-	if baseBranch == "" {
-		baseBranch, err = u.proxy.CurrentBranch(ctx, root)
-		if err != nil {
-			return WorktreeDto{}, err
-		}
-	} else {
-		baseExists, err := u.proxy.BranchExists(ctx, root, baseBranch)
-		if err != nil {
-			return WorktreeDto{}, err
-		}
-		if !baseExists {
-			return WorktreeDto{}, ErrBaseBranchNotFound
-		}
-	}
-
-	plan := BranchPlanDomain{}
-	if madeUp {
-		// A made-up branch is always started: one that exists already is refused, as before.
-		branchTaken, err := u.proxy.BranchExists(ctx, root, branch)
-		if err != nil {
-			return WorktreeDto{}, err
-		}
-		if branchTaken {
-			return WorktreeDto{}, ErrWorktreeBranchExists
-		}
-		plan, _ = NewBranchPlanDomain(branch, BranchStateVo{})
-	} else {
-		state, err := u.branchState(ctx, root, branch)
-		if err != nil {
-			return WorktreeDto{}, err
-		}
-		if plan, err = NewBranchPlanDomain(branch, state); err != nil {
-			return WorktreeDto{}, err
-		}
+	branches, err := repository.ResolveBranches(ctx, choice, dto.BaseBranch)
+	if err != nil {
+		return WorktreeDto{}, err
 	}
 	// An empty folder is free: one left by an earlier worktree whose branch name nested inside it.
 	if u.proxy.FolderIsTaken(ctx, checkoutPath) {
 		return WorktreeDto{}, ErrWorktreeFolderExists.WithDetail(checkoutPath)
 	}
 
-	domain := NewWorktreeDomain(identifier.New(worktreeIDPrefix, worktreeIdentityBytes), dto, root, branch, plan.Origin(), baseBranch, checkoutPath)
-	if err := u.proxy.AddWorktree(ctx, AddWorktreeDto{
-		RepositoryPath: root,
-		CheckoutPath:   checkoutPath,
-		Branch:         branch,
-		Mode:           plan.Mode(),
-		BaseBranch:     baseBranch,
-		RemoteRef:      plan.RemoteRef(),
-	}); err != nil {
+	domain := NewWorktreeDomain(identifier.New(worktreeIDPrefix, worktreeIdentityBytes), dto, branches, checkoutPath)
+	if err := repository.Add(ctx, domain, branches); err != nil {
 		return WorktreeDto{}, err
 	}
-	// The worktree now exists on disk: a client that goes away from here on must not leave it without a record.
-	persistContext := context.WithoutCancel(ctx)
-	if err := u.repository.Create(persistContext, domain.ToEntity()); err != nil {
-		rollbackErr := u.proxy.RemoveWorktree(persistContext, root, checkoutPath)
-		if domain.OwnsBranch() {
-			rollbackErr = errors.Join(rollbackErr, u.proxy.DeleteBranch(persistContext, root, branch))
-		}
-		return WorktreeDto{}, errors.Join(err, rollbackErr)
-	}
 	return domain.ToDto(), nil
-}
-
-// branchState reads what the repository knows of a named branch: on this machine (and where it is checked out), else
-// on the shared remote.
-func (u *WorktreeUseCase) branchState(ctx context.Context, root, branch string) (BranchStateVo, error) {
-	localExists, err := u.proxy.BranchExists(ctx, root, branch)
-	if err != nil {
-		return BranchStateVo{}, err
-	}
-	if localExists {
-		folder, inUse, err := u.proxy.CheckoutOfBranch(ctx, root, branch)
-		if err != nil || !inUse {
-			return BranchStateVo{LocalExists: true}, err
-		}
-		return BranchStateVo{LocalExists: true, InUseAt: folder}, nil
-	}
-	remoteRef, found, err := u.proxy.RemoteBranch(ctx, root, branch)
-	if err != nil || !found {
-		return BranchStateVo{}, err
-	}
-	return BranchStateVo{RemoteRef: remoteRef}, nil
 }
 
 // ListByProject returns the worktrees of every repository of the Project, oldest first.

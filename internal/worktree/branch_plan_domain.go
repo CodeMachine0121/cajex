@@ -12,6 +12,23 @@ const (
 	AddWorktreeModeTrack AddWorktreeMode = "track"
 )
 
+// BranchChoiceVo is the branch a worktree is asked for: the caller's own name for it, or one Cajex made up.
+type BranchChoiceVo struct {
+	Branch   string
+	IsMadeUp bool
+}
+
+// WorktreeBranchesVo is the settled branch of a new worktree, its base branch, and how the branch comes to be.
+type WorktreeBranchesVo struct {
+	RepositoryPath string
+	Branch         string
+	Origin         BranchOrigin
+	Mode           AddWorktreeMode
+	BaseBranch     string
+	// RemoteRef is the remote branch a tracked branch follows; empty for the other modes.
+	RemoteRef string
+}
+
 // BranchStateVo is what the repository knows of a branch: whether it exists on this machine, the remote branch of
 // the same name (empty when none), and the folder where it is checked out (empty when nowhere).
 type BranchStateVo struct {

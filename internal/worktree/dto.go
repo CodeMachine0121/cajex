@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
@@ -17,6 +18,18 @@ type CreateWorktreeDto struct {
 	OwnerName       string
 	Branch          string
 	BaseBranch      string
+}
+
+// ChooseBranch is the branch named, else one made up for the owner. Only then must the owner's name make one.
+func (d CreateWorktreeDto) ChooseBranch() (BranchChoiceVo, error) {
+	if named := strings.TrimSpace(d.Branch); named != "" {
+		return BranchChoiceVo{Branch: named}, nil
+	}
+	madeUp, err := NewOwnerNameDomain(d.OwnerName).MadeUpBranch()
+	if err != nil {
+		return BranchChoiceVo{}, err
+	}
+	return BranchChoiceVo{Branch: madeUp, IsMadeUp: true}, nil
 }
 
 // CreateAtPlaceDto is what the Developer gives to cut a worktree at a folder inside a Project. Branch and BaseBranch

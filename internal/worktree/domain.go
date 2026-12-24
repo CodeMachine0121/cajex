@@ -71,11 +71,19 @@ type WorktreeDomain struct {
 	checkoutPath    string
 }
 
-// NewWorktreeDomain is a new worktree of the requested repository on the resolved branch, at its folder.
-func NewWorktreeDomain(worktreeID string, request CreateWorktreeDto, repositoryPath, branch string, origin BranchOrigin, baseBranch, checkoutPath string) WorktreeDomain {
+// NewWorktreeDomain is a new worktree of the requested repository on the settled branches, at its folder.
+func NewWorktreeDomain(worktreeID string, request CreateWorktreeDto, branches WorktreeBranchesVo, checkoutPath string) WorktreeDomain {
 	return WorktreeDomain{
-		worktreeID: worktreeID, projectID: request.ProjectID, repositoryPath: repositoryPath, repositoryPlace: request.RepositoryPlace,
-		ownerName: request.OwnerName, branch: branch, branchOrigin: origin, baseBranch: baseBranch, checkoutPath: checkoutPath,
+		worktreeID: worktreeID, projectID: request.ProjectID, repositoryPath: branches.RepositoryPath, repositoryPlace: request.RepositoryPlace,
+		ownerName: request.OwnerName, branch: branches.Branch, branchOrigin: branches.Origin, baseBranch: branches.BaseBranch, checkoutPath: checkoutPath,
+	}
+}
+
+// ToAddWorktree is what cuts the worktree on disk.
+func (w WorktreeDomain) ToAddWorktree(branches WorktreeBranchesVo) AddWorktreeDto {
+	return AddWorktreeDto{
+		RepositoryPath: w.repositoryPath, CheckoutPath: w.checkoutPath, Branch: w.branch,
+		Mode: branches.Mode, BaseBranch: w.baseBranch, RemoteRef: branches.RemoteRef,
 	}
 }
 

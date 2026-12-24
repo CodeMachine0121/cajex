@@ -2,11 +2,13 @@ package worktree
 
 import (
 	"context"
+	"errors"
 )
 
 // lockedRepository is one repository while its lock is held: nothing else works on it, and it cannot be locked again.
 // It must be unlocked by whoever got it from WorktreeUseCase.lockRepository.
 type lockedRepository struct {
+	root      string
 	unlock    func()
 	records   IWorktreeRepository
 	proxy     IWorktreeProxy
@@ -17,6 +19,73 @@ type lockedRepository struct {
 // Unlock lets the next piece of work on the repository begin.
 func (r *lockedRepository) Unlock() {
 	r.unlock()
+}
+
+// ResolveBranches settles the base branch, which must exist when it is named and else is the one the repository is on,
+// and how the worktree gets onto the chosen branch.
+func (r *lockedRepository) ResolveBranches(ctx context.Context, choice BranchChoiceVo, baseBranch string) (WorktreeBranchesVo, error) {
+	if baseBranch == "" {
+		current, err := r.proxy.CurrentBranch(ctx, r.root)
+		if err != nil {
+			return WorktreeBranchesVo{}, err
+		}
+		baseBranch = current
+	} else {
+		baseExists, err := r.proxy.BranchExists(ctx, r.root, baseBranch)
+		if err != nil {
+			return WorktreeBranchesVo{}, err
+		}
+		if !baseExists {
+			return WorktreeBranchesVo{}, ErrBaseBranchNotFound
+		}
+	}
+
+	// What the repository knows of the branch: on this machine (and where it is checked out), else on the shared remote.
+	localExists, err := r.proxy.BranchExists(ctx, r.root, choice.Branch)
+	if err != nil {
+		return WorktreeBranchesVo{}, err
+	}
+	state := BranchStateVo{LocalExists: localExists}
+	switch {
+	case choice.IsMadeUp && localExists:
+		return WorktreeBranchesVo{}, ErrWorktreeBranchExists
+	case choice.IsMadeUp:
+		// A made-up branch is always started, whatever the shared remote has.
+	case localExists:
+		// The folder is empty when the branch is checked out nowhere.
+		state.InUseAt, _, err = r.proxy.CheckoutOfBranch(ctx, r.root, choice.Branch)
+	default:
+		state.RemoteRef, _, err = r.proxy.RemoteBranch(ctx, r.root, choice.Branch)
+	}
+	if err != nil {
+		return WorktreeBranchesVo{}, err
+	}
+	plan, err := NewBranchPlanDomain(choice.Branch, state)
+	if err != nil {
+		return WorktreeBranchesVo{}, err
+	}
+	return WorktreeBranchesVo{
+		RepositoryPath: r.root, Branch: choice.Branch, Origin: plan.Origin(), Mode: plan.Mode(), BaseBranch: baseBranch, RemoteRef: plan.RemoteRef(),
+	}, nil
+}
+
+// Add cuts the worktree and records it; one that cannot be recorded is taken back, with the branch when Cajex started
+// it.
+func (r *lockedRepository) Add(ctx context.Context, domain WorktreeDomain, branches WorktreeBranchesVo) error {
+	if err := r.proxy.AddWorktree(ctx, domain.ToAddWorktree(branches)); err != nil {
+		return err
+	}
+	// The worktree now exists on disk: a client that goes away from here on must not leave it without a record.
+	persistContext := context.WithoutCancel(ctx)
+	err := r.records.Create(persistContext, domain.ToEntity())
+	if err == nil {
+		return nil
+	}
+	rollbackErr := r.proxy.RemoveWorktree(persistContext, domain.RepositoryPath(), domain.CheckoutPath())
+	if domain.OwnsBranch() {
+		rollbackErr = errors.Join(rollbackErr, r.proxy.DeleteBranch(persistContext, domain.RepositoryPath(), domain.Branch()))
+	}
+	return errors.Join(err, rollbackErr)
 }
 
 // LiveBase keeps the recorded base branch while it exists. Once it is gone the worktree falls back to the branch

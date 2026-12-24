@@ -37,7 +37,9 @@ func TestOwnerNameDomain_MadeUpBranch(t *testing.T) {
 
 func TestWorktreeDomain_ConvertsBetweenShapes(t *testing.T) {
 	request := CreateWorktreeDto{ProjectID: "id-workspace", ProjectName: "workspace", RepositoryPlace: "backend", OwnerName: "Alice"}
-	domain := NewWorktreeDomain("wt-1234abcd", request, "/repo", "feature/login", BranchOriginTakenOver, "main", "/trees/workspace/backend/feature/login")
+	domain := NewWorktreeDomain("wt-1234abcd", request, WorktreeBranchesVo{
+		RepositoryPath: "/repo", Branch: "feature/login", Origin: BranchOriginTakenOver, BaseBranch: "main",
+	}, "/trees/workspace/backend/feature/login")
 
 	entity := domain.ToEntity()
 	dto := domain.ToDto()
