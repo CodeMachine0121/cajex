@@ -73,7 +73,7 @@ type AgentWorktree struct {
 	CheckoutPath string
 	// CreatedForAgent is true when the spawn made the worktree for this agent, false when it was given one to share. Links
 	// stored before this was recorded read false.
-	CreatedForAgent bool `gorm:"column:cut"`
+	CreatedForAgent bool
 	CreatedAt       time.Time
 }
 

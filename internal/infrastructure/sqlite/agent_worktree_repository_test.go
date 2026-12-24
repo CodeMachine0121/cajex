@@ -139,3 +139,46 @@ func TestAgentWorktreeRepository_DeleteByWorktreeID(t *testing.T) {
 		assert.Equal(t, "x1", p2[0].AgentID)
 	})
 }
+
+// agentWorktreeOfV160 is the link between an agent and its worktree as Cajex 1.6.0 stored it.
+type agentWorktreeOfV160 struct {
+	AgentID      string `gorm:"primaryKey"`
+	ProjectID    string `gorm:"index"`
+	WorktreeID   string `gorm:"index"`
+	Branch       string
+	BaseBranch   string
+	CheckoutPath string
+	Cut          bool
+	CreatedAt    time.Time
+}
+
+// TableName is the table they were kept in.
+func (agentWorktreeOfV160) TableName() string { return "agent_worktrees" }
+
+func TestNewAgentWorktreeRepository_AStoreOfV160(t *testing.T) {
+	ctx := context.Background()
+	created := time.UnixMilli(1700000000000)
+	db, err := Open("file::memory:")
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&agentWorktreeOfV160{}))
+	require.NoError(t, db.Create([]agentWorktreeOfV160{
+		{AgentID: "s1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", CreatedAt: created},
+		{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", Cut: true, CreatedAt: created.Add(time.Second)},
+	}).Error)
+
+	// Opening it a second time changes nothing more.
+	_, err = NewAgentWorktreeRepository(db)
+	require.NoError(t, err)
+	repository, err := NewAgentWorktreeRepository(db)
+	require.NoError(t, err)
+
+	owner, err := repository.FindCutByWorktreeID(ctx, "wt-1")
+	require.NoError(t, err)
+	assert.Equal(t, "h1", owner.AgentID, "an agent keeps the worktree that was made for it")
+	assert.True(t, owner.CreatedForAgent)
+	assert.Equal(t, "/c/1", owner.CheckoutPath)
+	sharer, err := repository.FindByAgentID(ctx, "s1")
+	require.NoError(t, err)
+	assert.False(t, sharer.CreatedForAgent)
+	assert.False(t, db.Migrator().HasColumn(&orchestrator.AgentWorktree{}, "cut"))
+}

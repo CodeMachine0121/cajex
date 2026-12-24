@@ -14,8 +14,12 @@ type AgentWorktreeRepository struct {
 	db *gorm.DB
 }
 
-// NewAgentWorktreeRepository creates the repository and syncs its table from the entity.
+// NewAgentWorktreeRepository creates the repository and syncs its table from the entity, after giving the column of a store
+// written by v1.6.0 or earlier its present name.
 func NewAgentWorktreeRepository(db *gorm.DB) (*AgentWorktreeRepository, error) {
+	if err := renameColumn[orchestrator.AgentWorktree](db, "cut", "created_for_agent"); err != nil {
+		return nil, err
+	}
 	if err := db.AutoMigrate(&orchestrator.AgentWorktree{}); err != nil {
 		return nil, fmt.Errorf("sync agent worktree records: %w", err)
 	}
@@ -41,7 +45,7 @@ func (r *AgentWorktreeRepository) FindCutByWorktreeID(ctx context.Context, workt
 	if worktreeID == "" {
 		return nil, ErrEmptyIdentifier
 	}
-	return find[orchestrator.AgentWorktree](r.db.WithContext(ctx).Where("worktree_id = ? AND cut = ?", worktreeID, true).Order("created_at ASC"), orchestrator.ErrAgentWorktreeNotFound)
+	return find[orchestrator.AgentWorktree](r.db.WithContext(ctx).Where("worktree_id = ? AND created_for_agent = ?", worktreeID, true).Order("created_at ASC"), orchestrator.ErrAgentWorktreeNotFound)
 }
 
 // ListByProject returns the links of the project's agents, oldest first.
