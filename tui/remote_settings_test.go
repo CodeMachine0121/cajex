@@ -24,12 +24,12 @@ func TestRemoteSettingsDomain_NavigationAndCountdown(t *testing.T) {
 			},
 		)
 
-		assert.True(t, domain.OnToggle())
+		assert.True(t, domain.IsOnSwitch())
 		domain.Move(-1)
-		assert.True(t, domain.OnToggle(), "moving up from toggle stays on toggle")
+		assert.True(t, domain.IsOnSwitch(), "moving up from toggle stays on toggle")
 
 		domain.Move(1)
-		assert.False(t, domain.OnToggle())
+		assert.False(t, domain.IsOnSwitch())
 		assert.Equal(t, 0, domain.DeviceCursor())
 
 		domain.Move(1)
@@ -45,10 +45,10 @@ func TestRemoteSettingsDomain_NavigationAndCountdown(t *testing.T) {
 		assert.Equal(t, 0, domain.DeviceCursor())
 
 		domain.Move(-1)
-		assert.True(t, domain.OnToggle(), "moving up from first device returns to toggle")
+		assert.True(t, domain.IsOnSwitch(), "moving up from first device returns to toggle")
 
 		domain.ApplyDevices(nil)
-		assert.True(t, domain.OnToggle())
+		assert.True(t, domain.IsOnSwitch())
 		_, ok = domain.SelectedDevice()
 		assert.False(t, ok)
 	})

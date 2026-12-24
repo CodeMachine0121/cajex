@@ -92,7 +92,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.pages.Current().StopTyping()
 		case TargetGlobal:
 			return m, m.runAction(target.Action)
-		case TargetOverlay:
+		case TargetPopUp:
 			open := m.popUp
 			answer, cmd := open.HandleKey(msg)
 			if answer != page.PopUpPending && m.popUp == open { // it may have opened the next one
@@ -173,7 +173,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// answer it. The one after an ended question waits for the next look, so one never turns into another under the
 		// Developer's eyes.
 		owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
-		if ended := m.removals.Apply(msg.snapshot.RemovalRequests); ended && m.isPopUpOpen(FocusRemoval) {
+		if ended := m.removals.Follow(msg.snapshot.RemovalRequests); ended && m.isPopUpOpen(FocusRemoval) {
 			m.popUp = nil
 		} else if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext(m.cfg.Clock()) {
 			m.popUp = m.removals

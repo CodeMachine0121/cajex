@@ -129,7 +129,7 @@ func TestAgentsPage_Wheel(t *testing.T) {
 
 		assert.Eventually(t, func() bool { return h.input.of("a1") == "\x1b[A\x1b[A\x1b[A" }, 5*time.Second, 5*time.Millisecond)
 	})
-	t.Run("Edge: the wheel does nothing over the top bar, the bottom line or an open overlay", func(t *testing.T) {
+	t.Run("Edge: the wheel does nothing over the top bar, the bottom line or an open pop-up", func(t *testing.T) {
 		h := agentsWindow(t, taggedOutput("alpha", 80), taggedOutput("beta", 80))
 		column, row := h.insideTile("a1")
 

@@ -72,7 +72,7 @@ func (p *RemoteSettingsPopUp) Load() tea.Cmd {
 // Refresh asks again, except while a change is in flight, and asks for a new pairing code once the last one expired.
 func (p *RemoteSettingsPopUp) Refresh() tea.Cmd {
 	var cmds []tea.Cmd
-	if !p.settings.Busy() {
+	if !p.settings.IsBusy() {
 		cmds = append(cmds, p.Load())
 	}
 	if p.settings.NeedsCode(p.clock()) {
@@ -128,7 +128,7 @@ func (p *RemoteSettingsPopUp) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo
 	case "esc", "R":
 		return page.PopUpDismissed, nil
 	case "c":
-		if label, address, found := p.settings.ActiveURL(); found {
+		if label, address, found := p.settings.AddressToCopy(); found {
 			return page.PopUpPending, tea.Batch(tea.SetClipboard(address), p.show("copied "+label, page.LevelSuccess))
 		}
 	case "up", "k":
@@ -136,7 +136,7 @@ func (p *RemoteSettingsPopUp) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo
 	case "down", "j":
 		p.settings.Move(1)
 	case "space", " ", "enter":
-		if !p.settings.OnToggle() || p.settings.Busy() {
+		if !p.settings.IsOnSwitch() || p.settings.IsBusy() {
 			return page.PopUpPending, nil
 		}
 		change, busy := p.proxy.EnableRemote, busyStarting
@@ -152,12 +152,12 @@ func (p *RemoteSettingsPopUp) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo
 			return remoteToggledMsg{status: status}
 		})
 	case "g", "r":
-		if p.settings.Status().Enabled && !p.settings.Busy() && !p.settings.CodePending() {
+		if p.settings.Status().Enabled && !p.settings.IsBusy() && !p.settings.IsCodePending() {
 			return page.PopUpPending, p.requestPairingCode()
 		}
 	case "d", "x", "D":
 		device, found := p.settings.SelectedDevice()
-		if !found || p.settings.Busy() {
+		if !found || p.settings.IsBusy() {
 			return page.PopUpPending, nil
 		}
 		revoke, busy := func(ctx context.Context) (string, error) {

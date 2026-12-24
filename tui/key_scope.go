@@ -39,7 +39,7 @@ const (
 	TargetLeave
 	TargetPage
 	TargetGlobal
-	TargetOverlay
+	TargetPopUp
 	TargetPageKey
 )
 
@@ -129,12 +129,12 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 		if text == "ctrl+c" {
 			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		}
-		return KeyTargetVo{Kind: TargetOverlay}
+		return KeyTargetVo{Kind: TargetPopUp}
 	case FocusKeyList, FocusMessages:
 		if isGlobal {
 			return KeyTargetVo{Kind: TargetGlobal, Action: action}
 		}
-		return KeyTargetVo{Kind: TargetOverlay}
+		return KeyTargetVo{Kind: TargetPopUp}
 	default:
 		if isGlobal {
 			return KeyTargetVo{Kind: TargetGlobal, Action: action}

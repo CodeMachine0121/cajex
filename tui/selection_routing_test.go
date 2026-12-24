@@ -120,7 +120,7 @@ func TestAgentsPage_MouseSelection(t *testing.T) {
 		assert.True(t, h.isTyping())
 		assert.Eventually(t, func() bool { return h.input.of("a1") == "x" }, 5*time.Second, 5*time.Millisecond)
 	})
-	t.Run("Edge: a press over an open overlay or the bottom line selects nothing", func(t *testing.T) {
+	t.Run("Edge: a press over an open pop-up or the bottom line selects nothing", func(t *testing.T) {
 		h := agentsWindow(t, "hello world", "beta output")
 		start := h.at("hello", 0)
 		h.press("ctrl+k")

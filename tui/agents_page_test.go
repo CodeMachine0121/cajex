@@ -621,7 +621,7 @@ func TestAgentsPage_Typing(t *testing.T) {
 		h.press("alt+1")
 		assert.NotContains(t, h.screen(), "TYPING")
 	})
-	t.Run("alt+1 while typing on the Agents page also ends typing, and closes an overlay", func(t *testing.T) {
+	t.Run("alt+1 while typing on the Agents page also ends typing, and closes a pop-up", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
 		h.press("enter")

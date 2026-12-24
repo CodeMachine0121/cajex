@@ -708,7 +708,7 @@ func TestModel_Palette(t *testing.T) {
 
 		assert.Contains(t, h.screen(), "/pasted/path")
 	})
-	t.Run("Pasting outside typing and overlays does nothing", func(t *testing.T) {
+	t.Run("Pasting outside typing and pop-ups does nothing", func(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
 		before := h.screen()

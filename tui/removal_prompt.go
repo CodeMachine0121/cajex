@@ -116,9 +116,9 @@ func (p *RemovalPromptDomain) View(width, _ int) []string {
 	return canvas.PopUp("Remove worktree?", lines, boxWidth)
 }
 
-// Apply takes over what waits now; what the window knew of requests that ended is forgotten. It reports whether the
+// Follow takes over what waits now; what the window knew of requests that ended is forgotten. It reports whether the
 // shown request ended.
-func (p *RemovalPromptDomain) Apply(waiting []window.RemovalRequestDto) bool {
+func (p *RemovalPromptDomain) Follow(waiting []window.RemovalRequestDto) bool {
 	p.waiting = waiting
 	settled := map[string]bool{}
 	for _, request := range waiting {

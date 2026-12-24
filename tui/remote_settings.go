@@ -39,23 +39,23 @@ type RemoteSettingsDomain struct {
 	status       window.RemoteStatusDto
 	pairingCode  *window.PairingCodeDto
 	devices      []window.PairedDeviceDto
-	onToggle     bool
+	onSwitch     bool
 	deviceCursor int
 }
 
 // NewRemoteSettingsDomain starts focused on the remote toggle switch while loading initial state from the Daemon.
 func NewRemoteSettingsDomain() *RemoteSettingsDomain {
 	return &RemoteSettingsDomain{
-		onToggle: true,
+		onSwitch: true,
 		busy:     busyLoading,
 	}
 }
 
-// Busy reports whether a toggle or revoke request is currently in flight.
-func (r *RemoteSettingsDomain) Busy() bool { return r.busy != busyNot }
+// IsBusy reports whether a toggle or revoke request is currently in flight.
+func (r *RemoteSettingsDomain) IsBusy() bool { return r.busy != busyNot }
 
-// CodePending reports whether a fresh pairing code is currently being generated.
-func (r *RemoteSettingsDomain) CodePending() bool { return r.codePending }
+// IsCodePending reports whether a fresh pairing code is currently being generated.
+func (r *RemoteSettingsDomain) IsCodePending() bool { return r.codePending }
 
 // Notice returns the latest error or warning message inside the pop-up, if any.
 func (r *RemoteSettingsDomain) Notice() string { return r.notice }
@@ -66,8 +66,8 @@ func (r *RemoteSettingsDomain) Status() window.RemoteStatusDto { return r.status
 // Devices returns the active paired devices list.
 func (r *RemoteSettingsDomain) Devices() []window.PairedDeviceDto { return r.devices }
 
-// OnToggle reports whether the cursor is currently on the Tailscale toggle switch.
-func (r *RemoteSettingsDomain) OnToggle() bool { return r.onToggle }
+// IsOnSwitch reports whether the cursor is currently on the Tailscale toggle switch.
+func (r *RemoteSettingsDomain) IsOnSwitch() bool { return r.onSwitch }
 
 // DeviceCursor returns the highlighted device index (meaningful when Devices() is non-empty).
 func (r *RemoteSettingsDomain) DeviceCursor() int { return r.deviceCursor }
@@ -97,9 +97,9 @@ func (r *RemoteSettingsDomain) PairingURI() string {
 	return "cajex://pair?" + query.Encode()
 }
 
-// ActiveURL is the address the Developer needs to copy: the Endpoint when ready, else the Login URL while awaiting the
+// AddressToCopy is the address the Developer needs to copy: the Endpoint when ready, else the Login URL while awaiting the
 // Tailscale login; false when remote access is off or has neither.
-func (r *RemoteSettingsDomain) ActiveURL() (label, address string, ok bool) {
+func (r *RemoteSettingsDomain) AddressToCopy() (label, address string, ok bool) {
 	if !r.status.Enabled {
 		return "", "", false
 	}
@@ -189,7 +189,7 @@ func (r *RemoteSettingsDomain) setDevices(devices []window.PairedDeviceDto) {
 	r.devices = slices.Clone(devices)
 	if len(r.devices) == 0 {
 		r.deviceCursor = 0
-		r.onToggle = true
+		r.onSwitch = true
 		return
 	}
 	if r.deviceCursor >= len(r.devices) {
@@ -203,20 +203,20 @@ func (r *RemoteSettingsDomain) setDevices(devices []window.PairedDeviceDto) {
 // Move moves selection between the toggle switch (top) and the paired devices list below it.
 func (r *RemoteSettingsDomain) Move(delta int) {
 	if len(r.devices) == 0 {
-		r.onToggle = true
+		r.onSwitch = true
 		r.deviceCursor = 0
 		return
 	}
-	if r.onToggle {
+	if r.onSwitch {
 		if delta > 0 {
-			r.onToggle = false
+			r.onSwitch = false
 			r.deviceCursor = 0
 		}
 		return
 	}
 	next := r.deviceCursor + delta
 	if next < 0 {
-		r.onToggle = true
+		r.onSwitch = true
 		r.deviceCursor = 0
 		return
 	}
@@ -241,7 +241,7 @@ func (r *RemoteSettingsDomain) CodeRemaining(now time.Time) (time.Duration, bool
 
 // NeedsCode reports whether remote is ON and needs an initial or freshly regenerated pairing code at now.
 func (r *RemoteSettingsDomain) NeedsCode(now time.Time) bool {
-	if !r.loaded || !r.status.Enabled || r.Busy() || r.codePending {
+	if !r.loaded || !r.status.Enabled || r.IsBusy() || r.codePending {
 		return false
 	}
 	_, valid := r.CodeRemaining(now)
@@ -274,12 +274,12 @@ func (r *RemoteSettingsDomain) FormatDeviceTime(unixMilli int64) string {
 // SwitchLine is the row that turns remote access on and off, with what is in flight.
 func (r *RemoteSettingsDomain) SwitchLine(width int) string {
 	pill := canvas.StyleMuted.Render("[ OFF ]")
-	if r.Busy() {
+	if r.IsBusy() {
 		pill = canvas.StyleAmberBold.Render("[ " + r.busy.Label() + " ]")
 	} else if r.status.Enabled {
 		pill = canvas.StyleEmerald.Bold(true).Render("[ ON ]")
 	}
-	return canvas.Spread(canvas.Gutter(r.onToggle, true)+canvas.RowText("Tailscale Remote Access", r.onToggle, true), pill+" ", width)
+	return canvas.Spread(canvas.Gutter(r.onSwitch, true)+canvas.RowText("Tailscale Remote Access", r.onSwitch, true), pill+" ", width)
 }
 
 // AddressLines tell where the Daemon is reached and the pairing code, or how to turn remote access on.
@@ -323,7 +323,7 @@ func (r *RemoteSettingsDomain) DeviceLines(width int) []string {
 		return append(lines, "  "+canvas.StyleMuted.Render("No paired devices"))
 	}
 	for index, device := range r.devices {
-		isSelected := !r.onToggle && index == r.deviceCursor
+		isSelected := !r.onSwitch && index == r.deviceCursor
 		left := canvas.Gutter(isSelected, true) + canvas.RowText(device.DisplayName(), isSelected, true)
 		if platform := device.DisplayPlatform(); platform != "" {
 			left += " " + canvas.StyleMuted.Render("("+platform+")")
