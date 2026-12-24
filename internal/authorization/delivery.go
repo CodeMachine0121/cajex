@@ -49,37 +49,44 @@ func (g *CallerGuard) ConnContext(ctx context.Context, conn net.Conn) context.Co
 // request, so one that has ended no longer counts.
 func (g *CallerGuard) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		// A connection that was never identified has the zero lineage, which is unknown: fail closed.
-		lineage, _ := request.Context().Value(lineageContextKey{}).(ProcessLineageVo)
-		agentID, found, inTerminal := "", false, false
-		if lineage.Known {
-			candidates := lineage.CandidateIDs()
-			agentID, found = g.directory.LiveAgentByProcessIDs(candidates)
-			inTerminal = !found && g.terminals.HasLiveShellAmongProcessIDs(candidates)
-		}
-		authorizationHeader := request.Header.Get("Authorization")
-		caller := g.policy.Classify(lineage, agentID, found, inTerminal, authorizationHeader != "")
 		ctx := request.Context()
-		switch g.policy.Decide(caller, request.URL.Path) {
-		case AccessDenied:
+		authorizationHeader := request.Header.Get("Authorization")
+		// A connection that was never identified has the zero lineage, which is unknown: fail closed.
+		evidence := CallerEvidenceVo{Lineage: LineageFromContext(ctx), HasToken: authorizationHeader != ""}
+		if evidence.Lineage.Known {
+			candidates := evidence.Lineage.CandidateIDs()
+			agentID, found := g.directory.LiveAgentByProcessIDs(candidates)
+			evidence.WorkingAgentID = agentID
+			evidence.InTerminal = !found && g.terminals.HasLiveShellAmongProcessIDs(candidates)
+		}
+		caller := g.policy.Classify(evidence)
+		verdict := g.policy.Decide(caller, request.URL.Path)
+		if verdict == AccessDenied {
 			g.refuse(writer, request, connect.NewError(connect.CodePermissionDenied, ErrDeveloperOnly))
 			return
-		case AccessSubtree:
-			// The call acts for the agent of its work; a token it carries must be that agent's (no borrowing), and from
-			// outside every agent's work the token names the agent.
-			if authorizationHeader != "" {
-				raw := ""
-				if strings.HasPrefix(authorizationHeader, bearerPrefix) {
-					raw = strings.TrimPrefix(authorizationHeader, bearerPrefix)
-				}
-				tokenAgentID, err := g.tokens.AgentOfToken(ctx, raw, caller)
-				if err != nil {
-					g.refuse(writer, request, tokenRefusal(err))
-					return
-				}
-				caller.AgentID = tokenAgentID
-			}
+		}
+		if verdict == AccessSubtree {
 			ctx = ContextWithReach(ctx, g.reach)
+		}
+		// On a Subtree Action the call acts for the agent of its work; a token it carries must be that agent's (no
+		// borrowing), and from outside every agent's work the token names the agent.
+		if verdict == AccessSubtree && evidence.HasToken {
+			token, isBearer := strings.CutPrefix(authorizationHeader, bearerPrefix)
+			if !isBearer {
+				token = ""
+			}
+			tokenAgentID, err := g.tokens.AgentOfToken(ctx, token, caller)
+			var domainError *domainerror.Error
+			if errors.As(err, &domainError) && domainError.Kind == domainerror.Unauthenticated {
+				g.refuse(writer, request, connect.NewError(connect.CodeUnauthenticated, domainError))
+				return
+			}
+			if err != nil {
+				slog.Error("check agent token", "error", err)
+				g.refuse(writer, request, connect.NewError(connect.CodeInternal, errors.New("internal error")))
+				return
+			}
+			caller.AgentID = tokenAgentID
 		}
 		next.ServeHTTP(writer, request.WithContext(ContextWithCaller(ctx, caller)))
 	})
@@ -97,16 +104,6 @@ func (g *CallerGuard) refuse(writer http.ResponseWriter, request *http.Request, 
 		status = http.StatusUnauthorized
 	}
 	http.Error(writer, refusal.Message(), status)
-}
-
-// tokenRefusal is the Connect error of a token that was not accepted; anything but a refused token is internal.
-func tokenRefusal(err error) *connect.Error {
-	var domainError *domainerror.Error
-	if errors.As(err, &domainError) && domainError.Kind == domainerror.Unauthenticated {
-		return connect.NewError(connect.CodeUnauthenticated, domainError)
-	}
-	slog.Error("check agent token", "error", err)
-	return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 }
 
 // ContextWithCaller is the context of a request made by the caller.

@@ -37,15 +37,16 @@ func NewCallerPolicyDomain(agentServices, subtreeProcedures []string, daemonProc
 // agent's work is that agent; a program the Daemon runs outside a live Terminal (the Daemon is its ancestor, process
 // group or session) is an agent, as it runs repository content agents control, though the Daemon itself is not; a call
 // carrying an Agent Token is an agent; anything else is the Developer.
-func (p CallerPolicyDomain) Classify(lineage ProcessLineageVo, processAgentID string, found bool, inTerminal bool, hasToken bool) CallerVo {
+func (p CallerPolicyDomain) Classify(evidence CallerEvidenceVo) CallerVo {
+	lineage := evidence.Lineage
 	switch {
 	case !lineage.Known:
 		return CallerVo{Kind: CallerKindAgent, Source: CallerSourceUnknown}
-	case found:
-		return CallerVo{Kind: CallerKindAgent, AgentID: processAgentID, Source: CallerSourceAgentWork}
-	case lineage.ProcessID != p.daemonProcessID && slices.Contains(lineage.CandidateIDs(), p.daemonProcessID) && !inTerminal:
+	case evidence.WorkingAgentID != "":
+		return CallerVo{Kind: CallerKindAgent, AgentID: evidence.WorkingAgentID, Source: CallerSourceAgentWork}
+	case lineage.ProcessID != p.daemonProcessID && slices.Contains(lineage.CandidateIDs(), p.daemonProcessID) && !evidence.InTerminal:
 		return CallerVo{Kind: CallerKindAgent, Source: CallerSourceDaemonHelper}
-	case hasToken:
+	case evidence.HasToken:
 		return CallerVo{Kind: CallerKindAgent, Source: CallerSourceToken}
 	default:
 		return CallerVo{Kind: CallerKindDeveloper, Source: CallerSourceDeveloper}

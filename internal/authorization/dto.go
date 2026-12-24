@@ -42,6 +42,17 @@ type CallerVo struct {
 	Source  CallerSource
 }
 
+// CallerEvidenceVo is what is known about where a call came from.
+type CallerEvidenceVo struct {
+	Lineage ProcessLineageVo
+	// WorkingAgentID is the live agent whose work the process is in; empty when it is in none.
+	WorkingAgentID string
+	// InTerminal is whether the process runs in one of the Developer's Terminals.
+	InTerminal bool
+	// HasToken is whether the call carries an Agent Token, valid or not.
+	HasToken bool
+}
+
 // AccessVerdict is what the policy lets a caller do with one procedure.
 type AccessVerdict int
 

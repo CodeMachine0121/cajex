@@ -47,18 +47,17 @@ func TestCallerPolicyDomain_Classify(t *testing.T) {
 	tests := []struct {
 		name           string
 		lineage        ProcessLineageVo
-		processAgentID string
-		found          bool
+		workingAgentID string
 		inTerminal     bool
 		hasToken       bool
 		expected       CallerVo
 	}{
 		{name: "an unknown process is an agent with no agent, even without a token", lineage: ProcessLineageVo{}, expected: CallerVo{Kind: CallerKindAgent, Source: CallerSourceUnknown}},
 		{name: "an unknown process with a token is an agent with no agent", lineage: ProcessLineageVo{}, hasToken: true, expected: CallerVo{Kind: CallerKindAgent, Source: CallerSourceUnknown}},
-		{name: "a process in a live agent's work is that agent", lineage: known, processAgentID: "a1", found: true, expected: CallerVo{Kind: CallerKindAgent, AgentID: "a1", Source: CallerSourceAgentWork}},
-		{name: "a process in a live agent's work with a token is still that agent", lineage: known, processAgentID: "a1", found: true, hasToken: true, expected: CallerVo{Kind: CallerKindAgent, AgentID: "a1", Source: CallerSourceAgentWork}},
+		{name: "a process in a live agent's work is that agent", lineage: known, workingAgentID: "a1", expected: CallerVo{Kind: CallerKindAgent, AgentID: "a1", Source: CallerSourceAgentWork}},
+		{name: "a process in a live agent's work with a token is still that agent", lineage: known, workingAgentID: "a1", hasToken: true, expected: CallerVo{Kind: CallerKindAgent, AgentID: "a1", Source: CallerSourceAgentWork}},
 		{name: "a program the Daemon runs is an agent with no agent", lineage: daemonHelper, expected: CallerVo{Kind: CallerKindAgent, Source: CallerSourceDaemonHelper}},
-		{name: "a program the Daemon runs in an agent's work is that agent", lineage: daemonHelper, processAgentID: "a1", found: true, expected: CallerVo{Kind: CallerKindAgent, AgentID: "a1", Source: CallerSourceAgentWork}},
+		{name: "a program the Daemon runs in an agent's work is that agent", lineage: daemonHelper, workingAgentID: "a1", expected: CallerVo{Kind: CallerKindAgent, AgentID: "a1", Source: CallerSourceAgentWork}},
 		{name: "a command run in a Terminal is the Developer", lineage: daemonHelper, inTerminal: true, expected: CallerVo{Kind: CallerKindDeveloper, Source: CallerSourceDeveloper}},
 		{name: "a command run in a Terminal with a token is an agent with no agent", lineage: daemonHelper, inTerminal: true, hasToken: true, expected: CallerVo{Kind: CallerKindAgent, Source: CallerSourceToken}},
 		{name: "a token from outside every agent's work is an agent with no agent", lineage: known, hasToken: true, expected: CallerVo{Kind: CallerKindAgent, Source: CallerSourceToken}},
@@ -71,7 +70,9 @@ func TestCallerPolicyDomain_Classify(t *testing.T) {
 	policy := NewCallerPolicyDomain(nil, nil, daemonProcessID)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, policy.Classify(tt.lineage, tt.processAgentID, tt.found, tt.inTerminal, tt.hasToken))
+			assert.Equal(t, tt.expected, policy.Classify(CallerEvidenceVo{
+				Lineage: tt.lineage, WorkingAgentID: tt.workingAgentID, InTerminal: tt.inTerminal, HasToken: tt.hasToken,
+			}))
 		})
 	}
 }
