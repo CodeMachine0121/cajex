@@ -261,7 +261,7 @@ func TestRemovalRequestUseCase_Remove(t *testing.T) {
 	})
 }
 
-func TestRemovalRequestUseCase_Merge(t *testing.T) {
+func TestRemovalRequestUseCase_MergeAndRemove(t *testing.T) {
 	mergeable := func() removalRig {
 		rig := newRemovalRig(BranchOriginStarted)
 		rig.nobodyWorks()
@@ -279,7 +279,7 @@ func TestRemovalRequestUseCase_Merge(t *testing.T) {
 	merge := func(ctx context.Context, rig removalRig) <-chan merged {
 		done := make(chan merged, 1)
 		go func() {
-			result, err := rig.removals.Merge(ctx, "lead-id", MergeWorktreeDto{WorktreeID: "wt-1", Remove: true})
+			result, err := rig.removals.MergeAndRemove(ctx, "lead-id", MergeWorktreeDto{WorktreeID: "wt-1"})
 			done <- merged{result, err}
 		}()
 		synctest.Wait()

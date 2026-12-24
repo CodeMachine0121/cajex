@@ -39,6 +39,7 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 	tests := []struct {
 		name           string
 		input          MergeWorktreeDto
+		andRemove      bool
 		setup          func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy)
 		expected       MergeResultDto
 		expectedError  error
@@ -125,8 +126,9 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			expected: MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: "main", MergedCommitID: "new-commit"},
 		},
 		{
-			name:  "Success: removal is done when asked",
-			input: MergeWorktreeDto{WorktreeID: "wt-1", Message: "m", Remove: true},
+			name:      "Success: removal is done when asked",
+			input:     MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"},
+			andRemove: true,
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				ready(repository, proxy)
 				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil)
@@ -152,8 +154,9 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			expected: MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: "main", MergedCommitID: "new-commit"},
 		},
 		{
-			name:  "Conflict: the files come back and nothing else is called",
-			input: MergeWorktreeDto{WorktreeID: "wt-1", Remove: true},
+			name:      "Conflict: the files come back and nothing else is called",
+			input:     MergeWorktreeDto{WorktreeID: "wt-1"},
+			andRemove: true,
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
 				proxy.On("PathExists", mock.Anything, record.CheckoutPath).Return(true)
@@ -314,8 +317,9 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			expectedError: errBoom,
 		},
 		{
-			name:  "Fail: the base branch moved meanwhile",
-			input: MergeWorktreeDto{WorktreeID: "wt-1", Message: "m", Remove: true},
+			name:      "Fail: the base branch moved meanwhile",
+			input:     MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"},
+			andRemove: true,
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				ready(repository, proxy)
 				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil)
@@ -337,8 +341,9 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			expectedError: ErrUntrackedFileWouldBeOverwritten,
 		},
 		{
-			name:  "Fail: removal after the merge fails and the merge stands",
-			input: MergeWorktreeDto{WorktreeID: "wt-1", Message: "m", Remove: true},
+			name:      "Fail: removal after the merge fails and the merge stands",
+			input:     MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"},
+			andRemove: true,
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
 				ready(repository, proxy)
 				proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil)
@@ -357,7 +362,13 @@ func TestWorktreeUseCase_Merge(t *testing.T) {
 			repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
 			tt.setup(repository, proxy)
 
-			result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), new(MockProjectReader), testHome).Merge(context.Background(), tt.input)
+			useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), new(MockProjectReader), testHome)
+			merge := useCase.Merge
+			if tt.andRemove {
+				merge = useCase.MergeAndRemove
+			}
+
+			result, err := merge(context.Background(), tt.input)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)

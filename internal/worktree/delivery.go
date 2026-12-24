@@ -169,13 +169,16 @@ func (h *Handler) MergeWorktree(ctx context.Context, request *connect.Request[wo
 	dto := MergeWorktreeDto{
 		WorktreeID:         request.Msg.GetWorktreeId(),
 		Message:            request.Msg.GetMessage(),
-		Remove:             request.Msg.GetRemove(),
 		ApprovedBaseBranch: approvedBaseBranch,
 	}
-	merge := h.useCase.Merge
-	if caller := authorization.CallerFromContext(ctx); caller.Kind != authorization.CallerKindDeveloper {
+	caller, merge := authorization.CallerFromContext(ctx), h.useCase.Merge
+	switch {
+	case !request.Msg.GetRemove():
+	case caller.Kind == authorization.CallerKindDeveloper:
+		merge = h.useCase.MergeAndRemove
+	default:
 		merge = func(ctx context.Context, dto MergeWorktreeDto) (MergeResultDto, error) {
-			return h.removals.Merge(ctx, caller.AgentID, dto)
+			return h.removals.MergeAndRemove(ctx, caller.AgentID, dto)
 		}
 	}
 	result, err := merge(ctx, dto)

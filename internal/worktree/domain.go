@@ -224,6 +224,13 @@ func (w WorktreeDomain) MergeMessage(given string) string {
 	return fmt.Sprintf("Merge work of %s (%s)", w.ownerName, w.branch)
 }
 
+// ToCommitTree is the change that lands the tried merge on the base branch.
+func (w WorktreeDomain) ToCommitTree(trial mergeTrialVo, message string) CommitTreeDto {
+	return CommitTreeDto{
+		RepositoryPath: w.repositoryPath, TreeID: trial.merge.TreeID(), ParentCommitID: trial.base.CommitID(), Message: w.MergeMessage(message),
+	}
+}
+
 // MergeTreeVo is the outcome of a dry-run merge: the tree the merge would produce and the files that conflict.
 type MergeTreeVo struct {
 	treeID           string
@@ -266,4 +273,15 @@ func (b BranchTipVo) TreeID() string { return b.treeID }
 // AlreadyContains reports whether the merge would leave the branch's files as they are, so there is nothing to merge.
 func (b BranchTipVo) AlreadyContains(merge MergeTreeVo) bool {
 	return b.treeID == merge.treeID
+}
+
+// mergeTrialVo is a merge tried in memory: the base branch's tip it was made against, and what it would give.
+type mergeTrialVo struct {
+	base  BranchTipVo
+	merge MergeTreeVo
+}
+
+// ChangesNothing reports whether the base branch already holds all of the work; work that conflicts is not in it.
+func (t mergeTrialVo) ChangesNothing() bool {
+	return !t.merge.HasConflicts() && t.base.AlreadyContains(t.merge)
 }

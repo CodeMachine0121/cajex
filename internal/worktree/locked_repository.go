@@ -127,16 +127,86 @@ func (r *lockedRepository) Remove(ctx context.Context, domain WorktreeDomain) er
 	return nil
 }
 
-// isMerged reports whether merging the worktree's branch into its base branch, which must exist, would change
-// nothing.
-func (r *lockedRepository) isMerged(ctx context.Context, domain WorktreeDomain) (bool, error) {
+// Merge lands the worktree's saved work on its base branch as one change, or answers the files that conflict. The
+// result names the base branch the work was meant for, which may be another one than the recorded.
+func (r *lockedRepository) Merge(ctx context.Context, domain WorktreeDomain, dto MergeWorktreeDto) (MergeResultDto, error) {
+	if r.proxy.PathExists(ctx, domain.CheckoutPath()) {
+		dirty, err := r.proxy.HasUncommittedChanges(ctx, domain.CheckoutPath())
+		if err != nil {
+			return MergeResultDto{}, err
+		}
+		if dirty {
+			return MergeResultDto{}, ErrWorktreeHasUncommittedChanges
+		}
+	}
+	domain, err := r.LiveBase(ctx, domain)
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if dto.ApprovedBaseBranch != "" && domain.BaseBranch() != dto.ApprovedBaseBranch {
+		return MergeResultDto{}, ErrMergeBaseChanged.WithDetail(domain.BaseBranch())
+	}
+
+	trial, err := r.tryMerge(ctx, domain)
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if trial.merge.HasConflicts() {
+		return MergeResultDto{Outcome: MergeOutcomeConflict, BaseBranch: domain.BaseBranch(), ConflictingPaths: trial.merge.ConflictingPaths()}, nil
+	}
+	if trial.ChangesNothing() {
+		return MergeResultDto{}, ErrNothingToMerge
+	}
+	folder, open, err := r.proxy.CheckoutOfBranch(ctx, domain.RepositoryPath(), domain.BaseBranch())
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if open {
+		dirty, err := r.proxy.HasUncommittedTrackedChanges(ctx, folder)
+		if err != nil {
+			return MergeResultDto{}, err
+		}
+		if dirty {
+			return MergeResultDto{}, ErrBaseCheckoutHasUncommittedChanges.WithDetail(folder)
+		}
+	}
+
+	commitID, err := r.proxy.CommitTree(ctx, domain.ToCommitTree(trial, dto.Message))
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+	if open {
+		err = r.proxy.FastForwardCheckout(ctx, folder, commitID)
+	} else {
+		err = r.proxy.UpdateBranch(ctx, domain.RepositoryPath(), domain.BaseBranch(), commitID, trial.base.CommitID())
+	}
+	if err != nil {
+		return MergeResultDto{}, err
+	}
+
+	return MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: domain.BaseBranch(), MergedCommitID: commitID}, nil
+}
+
+// tryMerge merges the worktree's branch into its base branch, which must exist, without touching anything. The tip is
+// read first and the merge made against that exact change, so the tree, the parent and the compare-and-swap value all
+// come from the same commit even when someone commits on the base branch meanwhile.
+func (r *lockedRepository) tryMerge(ctx context.Context, domain WorktreeDomain) (mergeTrialVo, error) {
 	base, err := r.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
 	if err != nil {
-		return false, err
+		return mergeTrialVo{}, err
 	}
 	merge, err := r.proxy.MergeTree(ctx, domain.RepositoryPath(), base.CommitID(), domain.Branch())
 	if err != nil {
+		return mergeTrialVo{}, err
+	}
+	return mergeTrialVo{base: base, merge: merge}, nil
+}
+
+// isMerged reports whether merging the worktree's branch into its base branch, which must exist, would change nothing.
+func (r *lockedRepository) isMerged(ctx context.Context, domain WorktreeDomain) (bool, error) {
+	trial, err := r.tryMerge(ctx, domain)
+	if err != nil {
 		return false, err
 	}
-	return !merge.HasConflicts() && base.AlreadyContains(merge), nil
+	return trial.ChangesNothing(), nil
 }

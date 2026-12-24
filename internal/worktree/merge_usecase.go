@@ -29,99 +29,52 @@ func (u *WorktreeUseCase) MergeTargetOf(ctx context.Context, worktreeID string) 
 	return target, nil
 }
 
-// Merge lands the worktree's saved work on its base branch as one change. A conflict is an answer, not a refusal:
-// nothing changes and the conflicting files come back. A merge that would also remove the worktree is refused up
-// front while an agent works in it, so nothing is merged.
-func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (MergeResultDto, error) {
-	record, err := u.repository.FindByID(ctx, dto.WorktreeID)
+// lockRecorded finds the worktree and locks its repository, which the caller must unlock.
+func (u *WorktreeUseCase) lockRecorded(ctx context.Context, worktreeID string) (*lockedRepository, WorktreeDomain, error) {
+	record, err := u.repository.FindByID(ctx, worktreeID)
 	if err != nil {
-		return MergeResultDto{}, err
+		return nil, WorktreeDomain{}, err
 	}
 	repository := u.lockRepository(record.RepositoryPath)
-	defer repository.Unlock()
 	// A removal that held the lock meanwhile may have re-pointed the base: read the record again under the lock.
-	if record, err = u.repository.FindByID(ctx, dto.WorktreeID); err != nil {
-		return MergeResultDto{}, err
+	if record, err = u.repository.FindByID(ctx, worktreeID); err != nil {
+		repository.Unlock()
+		return nil, WorktreeDomain{}, err
 	}
-	domain := record.ToDomain()
+	return repository, record.ToDomain(), nil
+}
 
-	if dto.Remove {
-		if err := u.refuseInUse(ctx, domain); err != nil {
-			return MergeResultDto{}, err
-		}
-	}
-
-	if u.proxy.PathExists(ctx, domain.CheckoutPath()) {
-		dirty, err := u.proxy.HasUncommittedChanges(ctx, domain.CheckoutPath())
-		if err != nil {
-			return MergeResultDto{}, err
-		}
-		if dirty {
-			return MergeResultDto{}, ErrWorktreeHasUncommittedChanges
-		}
-	}
-	if domain, err = repository.LiveBase(ctx, domain); err != nil {
-		return MergeResultDto{}, err
-	}
-	if dto.ApprovedBaseBranch != "" && domain.BaseBranch() != dto.ApprovedBaseBranch {
-		return MergeResultDto{}, ErrMergeBaseChanged.WithDetail(domain.BaseBranch())
-	}
-
-	// Read the tip first and merge against that exact change, so the tree, the parent and the compare-and-swap value
-	// all come from the same commit even when someone commits on the base branch meanwhile.
-	tip, err := u.proxy.BranchTip(ctx, domain.RepositoryPath(), domain.BaseBranch())
+// Merge lands the worktree's saved work on its base branch as one change. A conflict is an answer, not a refusal:
+// nothing changes and the conflicting files come back.
+func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (MergeResultDto, error) {
+	repository, domain, err := u.lockRecorded(ctx, dto.WorktreeID)
 	if err != nil {
 		return MergeResultDto{}, err
 	}
-	merge, err := u.proxy.MergeTree(ctx, domain.RepositoryPath(), tip.CommitID(), domain.Branch())
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-	if merge.HasConflicts() {
-		return MergeResultDto{Outcome: MergeOutcomeConflict, BaseBranch: domain.BaseBranch(), ConflictingPaths: merge.ConflictingPaths()}, nil
-	}
-	if tip.AlreadyContains(merge) {
-		return MergeResultDto{}, ErrNothingToMerge
-	}
-	folder, open, err := u.proxy.CheckoutOfBranch(ctx, domain.RepositoryPath(), domain.BaseBranch())
-	if err != nil {
-		return MergeResultDto{}, err
-	}
-	if open {
-		dirty, err := u.proxy.HasUncommittedTrackedChanges(ctx, folder)
-		if err != nil {
-			return MergeResultDto{}, err
-		}
-		if dirty {
-			return MergeResultDto{}, ErrBaseCheckoutHasUncommittedChanges.WithDetail(folder)
-		}
-	}
+	defer repository.Unlock()
+	return repository.Merge(ctx, domain, dto)
+}
 
-	commitID, err := u.proxy.CommitTree(ctx, CommitTreeDto{
-		RepositoryPath: domain.RepositoryPath(),
-		TreeID:         merge.TreeID(),
-		ParentCommitID: tip.CommitID(),
-		Message:        domain.MergeMessage(dto.Message),
-	})
+// MergeAndRemove merges like Merge and removes the worktree once its work has landed. It is refused up front while an
+// agent works in the worktree, so nothing is merged then.
+func (u *WorktreeUseCase) MergeAndRemove(ctx context.Context, dto MergeWorktreeDto) (MergeResultDto, error) {
+	repository, domain, err := u.lockRecorded(ctx, dto.WorktreeID)
 	if err != nil {
 		return MergeResultDto{}, err
 	}
-	if open {
-		err = u.proxy.FastForwardCheckout(ctx, folder, commitID)
-	} else {
-		err = u.proxy.UpdateBranch(ctx, domain.RepositoryPath(), domain.BaseBranch(), commitID, tip.CommitID())
-	}
-	if err != nil {
+	defer repository.Unlock()
+	if err := u.refuseInUse(ctx, domain); err != nil {
 		return MergeResultDto{}, err
 	}
-
-	result := MergeResultDto{Outcome: MergeOutcomeMerged, BaseBranch: domain.BaseBranch(), MergedCommitID: commitID}
-	if dto.Remove {
-		if err := repository.Remove(ctx, domain); err != nil {
-			return result, result.NotRemoved(err)
-		}
-		result.Removed = true
+	result, err := repository.Merge(ctx, domain, dto)
+	if err != nil || result.Outcome != MergeOutcomeMerged {
+		return result, err
 	}
+	// The merge may have found another base branch than the recorded one.
+	if err := repository.Remove(ctx, domain.WithBaseBranch(result.BaseBranch)); err != nil {
+		return result, result.NotRemoved(err)
+	}
+	result.Removed = true
 	return result, nil
 }
 

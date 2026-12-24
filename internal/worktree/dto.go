@@ -91,11 +91,10 @@ type GarbageCollectionDto struct {
 	ForgottenCount int
 }
 
-// MergeWorktreeDto is what a caller gives to merge a worktree. Message may be empty; Remove drops the worktree after.
+// MergeWorktreeDto is what a caller gives to merge a worktree. Message may be empty.
 type MergeWorktreeDto struct {
 	WorktreeID string
 	Message    string
-	Remove     bool
 	// ApprovedBaseBranch, when set, is the only base branch the merge may write into: the one the caller was allowed
 	// to write into when it was checked. Empty for the Developer.
 	ApprovedBaseBranch string

@@ -816,7 +816,7 @@ func TestWorktreeUseCase_RefusesAWorktreeInUse(t *testing.T) {
 		{
 			name: "Fail: a merge with removal is refused before anything is merged",
 			act: func(useCase *WorktreeUseCase) error {
-				_, err := useCase.Merge(context.Background(), MergeWorktreeDto{WorktreeID: "wt-1", Remove: true})
+				_, err := useCase.MergeAndRemove(context.Background(), MergeWorktreeDto{WorktreeID: "wt-1"})
 				return err
 			},
 			names: []string{"coder"}, expectedError: ErrWorktreeInUse, expectedMessage: "worktree is in use by an agent: coder",
@@ -831,7 +831,7 @@ func TestWorktreeUseCase_RefusesAWorktreeInUse(t *testing.T) {
 		{
 			name: "Fail: the agents cannot be asked, so nothing is merged",
 			act: func(useCase *WorktreeUseCase) error {
-				_, err := useCase.Merge(context.Background(), MergeWorktreeDto{WorktreeID: "wt-1", Remove: true})
+				_, err := useCase.MergeAndRemove(context.Background(), MergeWorktreeDto{WorktreeID: "wt-1"})
 				return err
 			},
 			namesError: errBoom, expectedError: errBoom, expectedMessage: "boom",
