@@ -77,7 +77,7 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 }
 
 var protoMessageKinds = map[MessageKind]orchestratorv1.MessageKind{
-	MessageKindRequest:           orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE,
+	MessageKindRequest:           orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST,
 	MessageKindReply:             orchestratorv1.MessageKind_MESSAGE_KIND_REPLY,
 	MessageKindNote:              orchestratorv1.MessageKind_MESSAGE_KIND_NOTE,
 	MessageKindResultReport:      orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,

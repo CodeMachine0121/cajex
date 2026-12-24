@@ -9,11 +9,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
+
+func TestInboxMessageDto_ToProto_ARequestInJSON(t *testing.T) {
+	encoded, err := protojson.Marshal(InboxMessageDto{Kind: MessageKindRequest}.ToProto())
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"MESSAGE_KIND_MESSAGE"`, "a client that reads JSON still gets the name it knows")
+
+	for _, name := range []string{"MESSAGE_KIND_MESSAGE", "MESSAGE_KIND_REQUEST"} {
+		read := &orchestratorv1.InboxMessage{}
+		require.NoError(t, protojson.Unmarshal([]byte(`{"kind":"`+name+`"}`), read), name)
+		assert.Equal(t, orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST, read.GetKind(), name)
+	}
+}
 
 func TestMessageHandler_ListMessages(t *testing.T) {
 	ctx := context.Background()
@@ -35,7 +48,7 @@ func TestMessageHandler_ListMessages(t *testing.T) {
 		first, second := response.Msg.GetMessages()[0], response.Msg.GetMessages()[1]
 		assert.Equal(t, "use JWT", first.GetBody())
 		assert.Equal(t, "H1", first.GetRecipientName())
-		assert.Equal(t, orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, first.GetKind())
+		assert.Equal(t, orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST, first.GetKind())
 		assert.Equal(t, int64(1700000000000), first.GetSentAtUnixMilli())
 		assert.Equal(t, orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT, second.GetKind())
 		assert.Nil(t, response.Msg.GetWarning())

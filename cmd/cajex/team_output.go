@@ -10,7 +10,7 @@ import (
 
 // messageKindNames say what a message is to a reader; a kind of a newer Daemon reads as a message.
 var messageKindNames = map[orchestratorv1.MessageKind]string{
-	orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE:             "request",
+	orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST:             "request",
 	orchestratorv1.MessageKind_MESSAGE_KIND_REPLY:               "reply",
 	orchestratorv1.MessageKind_MESSAGE_KIND_NOTE:                "note",
 	orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT:       "result report",

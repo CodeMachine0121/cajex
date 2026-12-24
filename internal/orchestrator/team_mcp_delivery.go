@@ -216,8 +216,8 @@ func addTeamTools(server *mcp.Server, services ToolServices, token string) {
 		output := ReadInboxOutput{Messages: make([]InboxEntry, 0, len(response.GetMessages()))}
 		for _, received := range response.GetMessages() {
 			kind := wireName(received.GetKind(), "MESSAGE_KIND_")
-			if received.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE {
-				// Its name on the wire is older than the other kinds.
+			if received.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST {
+				// The first name of its number, which it is told by, is still the old one.
 				kind = "request"
 			}
 			output.Messages = append(output.Messages, InboxEntry{

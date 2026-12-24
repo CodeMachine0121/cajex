@@ -133,9 +133,13 @@ message ReadInboxResponse {
 }
 
 enum MessageKind {
+  // buf:lint:ignore ENUM_NO_ALLOW_ALIAS
+  option allow_alias = true;
   MESSAGE_KIND_UNSPECIFIED = 0;
+  // The old name of MESSAGE_KIND_REQUEST. It stays the first name of its number, so that JSON keeps its text.
+  MESSAGE_KIND_MESSAGE = 1 [deprecated = true];
   // A Request: the recipient is to do something.
-  MESSAGE_KIND_MESSAGE = 1;
+  MESSAGE_KIND_REQUEST = 1;
   MESSAGE_KIND_RESULT_REPORT = 2;
   // Sent by Cajex in the name of a Sub-agent that went quiet, or ended, without a Result Report.
   MESSAGE_KIND_QUIET_NOTICE = 3;

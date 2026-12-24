@@ -83,7 +83,7 @@ func TestMessagesOutput_ShowsTheWarningThenEachMessageOldestFirst(t *testing.T) 
 	list := &orchestratorv1.ListMessagesResponse{
 		Warning: &orchestratorv1.RateLimitWarning{ProjectId: "p1", RefusedCount: 2, LastRefusedAtUnixMilli: sent.Add(time.Minute).UnixMilli(), LimitPerMinute: 3},
 		Messages: []*orchestratorv1.ProjectMessage{
-			{SenderAgentId: "r1", SenderName: "R1", RecipientAgentId: "h1", RecipientName: "H1", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, Body: "use JWT", SentAtUnixMilli: sent.UnixMilli()},
+			{SenderAgentId: "r1", SenderName: "R1", RecipientAgentId: "h1", RecipientName: "H1", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST, Body: "use JWT", SentAtUnixMilli: sent.UnixMilli()},
 			{SenderAgentId: "h1", SenderName: "H1", RecipientAgentId: "r1", RecipientName: "R1", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT, Body: "login done", SentAtUnixMilli: sent.Add(time.Second).UnixMilli()},
 		},
 	}
@@ -109,7 +109,7 @@ func TestMessagesOutput_ShowsAgentTextInert(t *testing.T) {
 	list := &orchestratorv1.ListMessagesResponse{
 		Messages: []*orchestratorv1.ProjectMessage{{
 			SenderAgentId: "r1", SenderName: "R1\x1b[2K\nforged line", RecipientAgentId: "h1", RecipientName: "H1\x1b]52;c;aGk=\x07",
-			Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, SentAtUnixMilli: 0,
+			Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST, SentAtUnixMilli: 0,
 			Body: "\x1b[2K\x1b[1A\x1b[2Khidden\r\x1b]52;c;aGVsbG8=\x07 done\n\tsecond line\x1b]0;a title without an end\nthird line",
 		}},
 	}

@@ -32,7 +32,7 @@ const (
 
 // messageKinds are the words the Messages View shows for each kind of message; a kind of a newer Daemon shows none.
 var messageKinds = map[orchestratorv1.MessageKind]string{
-	orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE:             "request",
+	orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST:             "request",
 	orchestratorv1.MessageKind_MESSAGE_KIND_REPLY:               "reply",
 	orchestratorv1.MessageKind_MESSAGE_KIND_NOTE:                "note",
 	orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT:       "report",

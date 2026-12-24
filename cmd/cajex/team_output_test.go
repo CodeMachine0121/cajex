@@ -266,7 +266,7 @@ func TestCountsAreWorded(t *testing.T) {
 
 func TestReminderText_NamesEveryKindAndWhatAReplyAnswers(t *testing.T) {
 	names := map[orchestratorv1.MessageKind]string{
-		orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE:             "request",
+		orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST:             "request",
 		orchestratorv1.MessageKind_MESSAGE_KIND_REPLY:               "reply",
 		orchestratorv1.MessageKind_MESSAGE_KIND_NOTE:                "note",
 		orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT:       "result report",

@@ -43,7 +43,7 @@ func quickStartRetries(t *testing.T) {
 var (
 	startingAgent = connect.NewError(connect.CodeUnauthenticated, assert.AnError)
 	oneRequest    = &orchestratorv1.ReadInboxResponse{Messages: []*orchestratorv1.InboxMessage{
-		{MessageId: "m1", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, SenderName: "lead", SenderAgentId: "r1", Body: "use JWT"},
+		{MessageId: "m1", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST, SenderName: "lead", SenderAgentId: "r1", Body: "use JWT"},
 	}}
 )
 

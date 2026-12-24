@@ -25,8 +25,12 @@ type MessageKind int32
 
 const (
 	MessageKind_MESSAGE_KIND_UNSPECIFIED MessageKind = 0
+	// The old name of MESSAGE_KIND_REQUEST. It stays the first name of its number, so that JSON keeps its text.
+	//
+	// Deprecated: Marked as deprecated in cajex/orchestrator/v1/orchestrator.proto.
+	MessageKind_MESSAGE_KIND_MESSAGE MessageKind = 1
 	// A Request: the recipient is to do something.
-	MessageKind_MESSAGE_KIND_MESSAGE       MessageKind = 1
+	MessageKind_MESSAGE_KIND_REQUEST       MessageKind = 1
 	MessageKind_MESSAGE_KIND_RESULT_REPORT MessageKind = 2
 	// Sent by Cajex in the name of a Sub-agent that went quiet, or ended, without a Result Report.
 	MessageKind_MESSAGE_KIND_QUIET_NOTICE MessageKind = 3
@@ -43,6 +47,7 @@ var (
 	MessageKind_name = map[int32]string{
 		0: "MESSAGE_KIND_UNSPECIFIED",
 		1: "MESSAGE_KIND_MESSAGE",
+		// Duplicate value: 1: "MESSAGE_KIND_REQUEST",
 		2: "MESSAGE_KIND_RESULT_REPORT",
 		3: "MESSAGE_KIND_QUIET_NOTICE",
 		4: "MESSAGE_KIND_REPLY",
@@ -52,6 +57,7 @@ var (
 	MessageKind_value = map[string]int32{
 		"MESSAGE_KIND_UNSPECIFIED":         0,
 		"MESSAGE_KIND_MESSAGE":             1,
+		"MESSAGE_KIND_REQUEST":             1,
 		"MESSAGE_KIND_RESULT_REPORT":       2,
 		"MESSAGE_KIND_QUIET_NOTICE":        3,
 		"MESSAGE_KIND_REPLY":               4,
@@ -2724,15 +2730,16 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\bwarnings\x18\x01 \x03(\v2'.cajex.orchestrator.v1.RateLimitWarningR\bwarnings\"8\n" +
 	"\x1cClearRateLimitWarningRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\"\x1f\n" +
-	"\x1dClearRateLimitWarningResponse*\xd9\x01\n" +
+	"\x1dClearRateLimitWarningResponse*\xfb\x01\n" +
 	"\vMessageKind\x12\x1c\n" +
-	"\x18MESSAGE_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
-	"\x14MESSAGE_KIND_MESSAGE\x10\x01\x12\x1e\n" +
+	"\x18MESSAGE_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x14MESSAGE_KIND_MESSAGE\x10\x01\x1a\x02\b\x01\x12\x18\n" +
+	"\x14MESSAGE_KIND_REQUEST\x10\x01\x12\x1e\n" +
 	"\x1aMESSAGE_KIND_RESULT_REPORT\x10\x02\x12\x1d\n" +
 	"\x19MESSAGE_KIND_QUIET_NOTICE\x10\x03\x12\x16\n" +
 	"\x12MESSAGE_KIND_REPLY\x10\x04\x12\x15\n" +
 	"\x11MESSAGE_KIND_NOTE\x10\x05\x12$\n" +
-	" MESSAGE_KIND_WAKE_FAILURE_NOTICE\x10\x062\x98\t\n" +
+	" MESSAGE_KIND_WAKE_FAILURE_NOTICE\x10\x06\x1a\x02\x10\x012\x98\t\n" +
 	"\x13OrchestratorService\x12a\n" +
 	"\n" +
 	"SpawnAgent\x12(.cajex.orchestrator.v1.SpawnAgentRequest\x1a).cajex.orchestrator.v1.SpawnAgentResponse\x12a\n" +

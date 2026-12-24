@@ -233,7 +233,7 @@ func TestDaemonProxy_ListMessages(t *testing.T) {
 	messages := new(mockMessageClient)
 	proxy := &DaemonProxy{messages: messages}
 	messages.On("ListMessages", mock.Anything, "p1").Return(connect.NewResponse(&orchestratorv1.ListMessagesResponse{Messages: []*orchestratorv1.ProjectMessage{
-		{SenderAgentId: "a", SenderName: "A", RecipientAgentId: "b", RecipientName: "B", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, Body: "hi", SentAtUnixMilli: 1},
+		{SenderAgentId: "a", SenderName: "A", RecipientAgentId: "b", RecipientName: "B", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REQUEST, Body: "hi", SentAtUnixMilli: 1},
 		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT},
 		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE},
 		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY}, {SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_NOTE},
