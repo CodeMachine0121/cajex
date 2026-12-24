@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
 // mouseReportingModes are the modes in which a program asks its terminal to report mouse buttons, the wheel among them.
@@ -47,7 +49,7 @@ func (t *TerminalModesDomain) WheelInput(wheel tea.MouseWheelMsg) []byte {
 	if !t.ReportsMouse() {
 		return nil
 	}
-	return t.encode(tea.Mouse(wheel), false, false)
+	return t.encode(wheel)
 }
 
 // MouseInput is the mouse report of a button pressed, dragged or released at a cell of the screen, in the encoding the
@@ -57,25 +59,25 @@ func (t *TerminalModesDomain) MouseInput(event tea.MouseMsg) []byte {
 	if !t.ReportsMouse() {
 		return nil
 	}
-	motion, release := false, false
 	switch event.(type) {
 	case tea.MouseMotionMsg:
 		if !t.set[ansi.ModeMouseButtonEvent] && !t.set[ansi.ModeMouseAnyEvent] {
 			return nil
 		}
-		motion = true
 	case tea.MouseReleaseMsg:
 		if !t.set[ansi.ModeMouseNormal] && !t.set[ansi.ModeMouseHighlight] && !t.set[ansi.ModeMouseButtonEvent] && !t.set[ansi.ModeMouseAnyEvent] {
 			return nil
 		}
-		release = true
 	}
-	return t.encode(event.Mouse(), motion, release)
+	return t.encode(event)
 }
 
 // encode is one mouse report: SGR when the program asked for it, else the classic X10 bytes, where a release names no
 // button.
-func (t *TerminalModesDomain) encode(mouse tea.Mouse, motion, release bool) []byte {
+func (t *TerminalModesDomain) encode(event tea.MouseMsg) []byte {
+	mouse := event.Mouse()
+	_, motion := event.(tea.MouseMotionMsg)
+	_, release := event.(tea.MouseReleaseMsg)
 	button := mouse.Button
 	sgr := t.set[ansi.ModeMouseExtSgr]
 	if release && !sgr {
@@ -89,11 +91,11 @@ func (t *TerminalModesDomain) encode(mouse tea.Mouse, motion, release bool) []by
 	return []byte(ansi.MouseX10(code, column, row))
 }
 
-// CursorKeysInput is count presses of the up (or down) cursor key, in the form the program's cursor key mode expects:
+// CursorKeysInput is count presses of the cursor key up, or down for any other direction, in the form the program's cursor key mode expects:
 // what a terminal sends for the wheel on the alternate screen of a program that asked for no mouse reports.
-func (t *TerminalModesDomain) CursorKeysInput(up bool, count int) []byte {
+func (t *TerminalModesDomain) CursorKeysInput(direction canvas.DirectionVo, count int) []byte {
 	final := "B"
-	if up {
+	if direction == canvas.DirectionUp {
 		final = "A"
 	}
 	introducer := "\x1b["

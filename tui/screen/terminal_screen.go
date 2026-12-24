@@ -16,6 +16,17 @@ import (
 // WheelScrollLines is how many lines one turn of the mouse wheel scrolls, as most terminals do.
 const WheelScrollLines = 3
 
+// WheelStep is the way a turn of the wheel goes: -1 up, 1 down, 0 for a sideways one.
+func WheelStep(wheel tea.MouseWheelMsg) int {
+	switch wheel.Button {
+	case tea.MouseWheelUp:
+		return -1
+	case tea.MouseWheelDown:
+		return 1
+	}
+	return 0
+}
+
 // TerminalScreenDomain is a terminal screen as the window keeps it, an agent's or a shell's: the program's output goes
 // through an emulator, and the keys the Developer types come back out of it encoded the way the program's terminal
 // expects them.
@@ -74,19 +85,18 @@ func (s *TerminalScreenDomain) Write(data []byte) {
 // alternate screen (a pager, an editor) gets cursor keys; otherwise the screen scrolls through its own scrollback and
 // nothing is sent.
 func (s *TerminalScreenDomain) Wheel(wheel tea.MouseWheelMsg) []byte {
-	up, vertical := wheel.Button == tea.MouseWheelUp, wheel.Button == tea.MouseWheelUp || wheel.Button == tea.MouseWheelDown
+	step := WheelStep(wheel)
 	switch {
 	case s.modes.ReportsMouse():
 		return s.modes.WheelInput(wheel)
-	case !vertical:
+	case step == 0:
 		return nil
+	case s.emulator.IsAltScreen() && step < 0:
+		return s.modes.CursorKeysInput(canvas.DirectionUp, WheelScrollLines)
 	case s.emulator.IsAltScreen():
-		return s.modes.CursorKeysInput(up, WheelScrollLines)
-	case up:
-		s.ScrollView(-WheelScrollLines)
-	default:
-		s.ScrollView(WheelScrollLines)
+		return s.modes.CursorKeysInput(canvas.DirectionDown, WheelScrollLines)
 	}
+	s.ScrollView(step * WheelScrollLines)
 	return nil
 }
 

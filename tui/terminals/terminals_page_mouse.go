@@ -4,7 +4,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
-	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
 )
 
@@ -56,22 +55,11 @@ func (p *TerminalsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	if !found || !pane.Screen.Contains(wheel.X, wheel.Y) {
 		return nil
 	}
-	mousePane, found := p.mousePane(pane)
-	if !found {
+	mousePane, hasScreen := p.mousePane(pane)
+	if !hasScreen {
 		return nil
 	}
-	inside := mousePane.Area.Inside(wheel.X, wheel.Y)
-	wheel.X, wheel.Y = inside.Column, inside.Row
-	input := mousePane.Screen.Wheel(wheel)
-	if len(input) == 0 || mousePane.Send == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		if err := mousePane.Send(input); err != nil {
-			return page.StatusMsg{Text: "the mouse did not reach the program: " + err.Error(), Level: page.LevelError}
-		}
-		return nil
-	}
+	return mousePane.Wheel(wheel)
 }
 
 // HandleMousePress picks a tab, closes it or opens the place chooser on a click on the tab row; inside the current tab

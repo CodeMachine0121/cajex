@@ -20,6 +20,27 @@ type MousePaneVo struct {
 	Send func([]byte) error
 }
 
+// Wheel turns the wheel over the pane's screen, at a cell of the page: the screen scrolls, or its program gets the wheel
+// when it takes the mouse or is on its alternate screen.
+func (p MousePaneVo) Wheel(wheel tea.MouseWheelMsg) tea.Cmd {
+	inside := p.Area.Inside(wheel.X, wheel.Y)
+	wheel.X, wheel.Y = inside.Column, inside.Row
+	return p.deliver(p.Screen.Wheel(wheel))
+}
+
+// deliver sends input to the pane's program and says when it did not arrive; nil without input or without a program.
+func (p MousePaneVo) deliver(input []byte) tea.Cmd {
+	if len(input) == 0 || p.Send == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		if err := p.Send(input); err != nil {
+			return page.StatusMsg{Text: "the mouse did not reach the program: " + err.Error(), Level: page.LevelError}
+		}
+		return nil
+	}
+}
+
 // MouseSelectionDomain is what the left button does over the panes of one page, from the press to the release: it
 // selects text in the pane it went down in (copied on release), or, over a screen whose program asked for mouse
 // reports, hands the press, the drag and the release to that program. Shift held at the press selects text even then,
@@ -38,7 +59,7 @@ func (d *MouseSelectionDomain) Press(pane MousePaneVo, press tea.MouseClickMsg) 
 	d.Reset()
 	if pane.Screen != nil && pane.Screen.TakesMouse() && !press.Mod.Contains(tea.ModShift) {
 		d.pane, d.forwarding = pane, true
-		return d.forward(press, press.X, press.Y)
+		return d.forward(press)
 	}
 	if press.Button != tea.MouseLeft {
 		return nil
@@ -53,7 +74,7 @@ func (d *MouseSelectionDomain) Press(pane MousePaneVo, press tea.MouseClickMsg) 
 func (d *MouseSelectionDomain) Motion(motion tea.MouseMotionMsg) tea.Cmd {
 	switch {
 	case d.forwarding:
-		return d.forward(motion, motion.X, motion.Y)
+		return d.forward(motion)
 	case d.selection == nil:
 		return nil
 	case d.selection.Drag(motion.X, motion.Y) && !d.scrolling:
@@ -69,7 +90,7 @@ func (d *MouseSelectionDomain) Release(release tea.MouseReleaseMsg) tea.Cmd {
 	var cmd tea.Cmd
 	switch {
 	case d.forwarding:
-		cmd = d.forward(release, release.X, release.Y)
+		cmd = d.forward(release)
 	case d.selection != nil:
 		cmd = d.selection.CopyCmd()
 	}
@@ -83,11 +104,8 @@ func (d *MouseSelectionDomain) Wheel(wheel tea.MouseWheelMsg) bool {
 	if d.selection == nil {
 		return false
 	}
-	switch wheel.Button {
-	case tea.MouseWheelUp:
-		d.selection.Wheel(-WheelScrollLines)
-	case tea.MouseWheelDown:
-		d.selection.Wheel(WheelScrollLines)
+	if step := WheelStep(wheel); step != 0 {
+		d.selection.Wheel(step * WheelScrollLines)
 	}
 	return true
 }
@@ -117,27 +135,17 @@ func (d *MouseSelectionDomain) Reset() {
 }
 
 // forward sends a mouse event to the pane's program, at the cell of its screen under the pointer.
-func (d *MouseSelectionDomain) forward(event tea.MouseMsg, column, row int) tea.Cmd {
-	inside := d.pane.Area.Inside(column, row)
+func (d *MouseSelectionDomain) forward(event tea.MouseMsg) tea.Cmd {
 	mouse := event.Mouse()
+	inside := d.pane.Area.Inside(mouse.X, mouse.Y)
 	mouse.X, mouse.Y = inside.Column, inside.Row
-	var input []byte
 	switch event.(type) {
 	case tea.MouseClickMsg:
-		input = d.pane.Screen.MouseInput(tea.MouseClickMsg(mouse))
+		return d.pane.deliver(d.pane.Screen.MouseInput(tea.MouseClickMsg(mouse)))
 	case tea.MouseMotionMsg:
-		input = d.pane.Screen.MouseInput(tea.MouseMotionMsg(mouse))
+		return d.pane.deliver(d.pane.Screen.MouseInput(tea.MouseMotionMsg(mouse)))
 	case tea.MouseReleaseMsg:
-		input = d.pane.Screen.MouseInput(tea.MouseReleaseMsg(mouse))
+		return d.pane.deliver(d.pane.Screen.MouseInput(tea.MouseReleaseMsg(mouse)))
 	}
-	send := d.pane.Send
-	if len(input) == 0 || send == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		if err := send(input); err != nil {
-			return page.StatusMsg{Text: "the mouse did not reach the program: " + err.Error(), Level: page.LevelError}
-		}
-		return nil
-	}
+	return nil
 }

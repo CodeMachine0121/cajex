@@ -12,13 +12,8 @@ func (p *ReviewPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	if p.mouse.Wheel(wheel) {
 		return nil
 	}
-	delta := 0
-	switch wheel.Button {
-	case tea.MouseWheelUp:
-		delta = -1
-	case tea.MouseWheelDown:
-		delta = 1
-	default:
+	delta := screen.WheelStep(wheel)
+	if delta == 0 {
 		return nil
 	}
 	panesHeight := p.height - 1
