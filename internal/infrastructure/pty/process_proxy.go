@@ -8,8 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
-	"strings"
 	"syscall"
 
 	creackpty "github.com/creack/pty"
@@ -36,31 +34,9 @@ func (p *ProcessProxy) Start(spec agent.ProcessSpecDto) (agent.IRunningProcess, 
 		return nil, agent.ErrWorkingDirectoryMissing
 	}
 
-	environment := map[string]string{}
-	keys := []string{}
-	extras := make([]string, 0, len(spec.Environment))
-	for key, value := range spec.Environment {
-		extras = append(extras, key+"="+value)
-	}
-	sort.Strings(extras)
-	for _, entry := range append(append(os.Environ(), terminalType), extras...) {
-		key, value, _ := strings.Cut(entry, "=")
-		if _, seen := environment[key]; !seen {
-			keys = append(keys, key)
-		}
-		environment[key] = value
-	}
-	merged := make([]string, 0, len(keys))
-	for _, key := range keys {
-		if value, overridden := spec.Environment[key]; overridden && value == "" {
-			continue
-		}
-		merged = append(merged, key+"="+environment[key])
-	}
-
 	command := exec.Command(spec.Command, spec.Arguments...) // #nosec G204 -- starting the program the Developer asked for is what this proxy is for; no shell
 	command.Dir = spec.WorkingDirectory
-	command.Env = merged
+	command.Env = spec.EnvironmentOver(append(os.Environ(), terminalType))
 	terminal, programSide, err := creackpty.Open()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", agent.ErrCannotStart, err)

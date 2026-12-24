@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
@@ -220,6 +222,32 @@ type ProcessSpecDto struct {
 	// Environment holds the extra settings only; the proxy adds them to the daemon's own environment.
 	Environment map[string]string
 	Size        TerminalSizeVo
+}
+
+// EnvironmentOver is the base environment ("name=value" each) with the extra settings on top: they win over the base,
+// and an empty one takes its name out. Each name is given once, where it first came.
+func (d ProcessSpecDto) EnvironmentOver(base []string) []string {
+	extras := make([]string, 0, len(d.Environment))
+	for name, value := range d.Environment {
+		extras = append(extras, name+"="+value)
+	}
+	slices.Sort(extras)
+	values, names := map[string]string{}, []string{}
+	for _, entry := range slices.Concat(base, extras) {
+		name, value, _ := strings.Cut(entry, "=")
+		if _, seen := values[name]; !seen {
+			names = append(names, name)
+		}
+		values[name] = value
+	}
+	merged := make([]string, 0, len(names))
+	for _, name := range names {
+		if value, overridden := d.Environment[name]; overridden && value == "" {
+			continue
+		}
+		merged = append(merged, name+"="+values[name])
+	}
+	return merged
 }
 
 // LaunchDto tells the launch preparer which agent is about to start.
