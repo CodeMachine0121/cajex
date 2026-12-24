@@ -14,7 +14,7 @@ no byte of a drawn line changes.
 | S1 | Pages | `IPage` and the optional page interfaces keep their names and signatures |
 | S2 | Part of a screen | A struct with its own state, `XxxDomain`, in the package of its page. It draws itself: `View(width, height int) []string`, without `height` when its height is fixed. No base type, no interface. It never talks to the Daemon |
 | S3 | Pop-up | A part that takes keys: `HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd)`; `PopUpPending`, `PopUpAccepted`, `PopUpDismissed` (new in `tui/page`, theirs). Ours are fields of their page, which closes them, reads the choice and acts. The frame's ten sit behind its own `IPopUp` and act themselves |
-| S4 | Live terminals | `screen.LiveTerminalsDomain` (ours) replaces the streams / sent sizes / typing code both pages carry; they move `AgentsPage` after we landed it. What agents need: `Resize` (screen) and `ReportSize` (Daemon) stay separate; `BeginTyping` works without a screen and a later `Start` of that id sets the sink; it scrolls to the bottom before it sets the sink; `Drop` forgets the size and keeps the typing id; `Reset` closes every stream and clears it |
+| S4 | Live terminals | `screen.LiveTerminalsDomain` (ours) replaces the streams / sent sizes / typing code both pages carry; they move `AgentsPage` after we landed it. `Show([]ShownTerminalVo) tea.Cmd` drops, starts, then calls `Fit`; `Fit` resizes the screens and tells the Daemon a new size. `ShownTerminalVo{ID, Size *TerminalSizeVo, Runs, TakesSize}`: no `Size` for a strip card, `TakesSize` false for a queued agent, both false for an exited one. A start takes the pane's size, else the old screen's, else 80×24. `TerminalsPage` calls only `Fit` on a window resize, as it restarts no stream there today. `BeginTyping` scrolls to the bottom before it sets the sink and works without a screen: a later start sets the sink. `Show` and `Drop` keep the typing id, `Reset` clears it |
 | S5 | A question to the Daemon with a deadline | `page.DaemonCmd(timeout, ask)` (theirs). Used by `TerminalsPage` and `LiveTerminalsDomain`. **Not by `tui/review`:** `client.DaemonProxy` already sets the deadline of every question about Changes (5 s, 10 s for a file) |
 | S6 | Box as high as its lines | `canvas.PopUp(title, lines, width) []string` (ours): chooser, prompt, picker, and eight places in the frame |
 
@@ -36,15 +36,28 @@ Extended: `ReviewSearchDomain` (open, typing, its line), `FileListDomain` (its v
 `WorktreePickerDomain` (open, its view and keys), `PlaceChooserDomain` (view, keys), `RenamePromptDomain` (keys).
 
 Result: `ReviewPage` goes from 49 private methods to 9 (`clear`, `choose`, `openPicker`, `reload`, `openSelected`,
-`openNeighbour`, `stepFile`, `goToChange`, `rereadWithSettings`), `TerminalsPage` from 36 to 12 (`area`, `forgetShells`,
-`followProject`, `requestList`, `runningFocused`, `openChooser`, `openShell`, `closeTab`, `paneAt`, `mousePane`, `screens`,
-`syncSizes`). Each has two callers or more. Both stay above the five that ask for a check; checked: they coordinate parts
+`openNeighbour`, `stepFile`, `goToChange`, `rereadWithSettings`), `TerminalsPage` from 36 to 11 (`area`, `forgetShells`,
+`followProject`, `requestList`, `runningFocused`, `openChooser`, `openShell`, `closeTab`, `paneAt`, `mousePane`,
+`shownTerminals`). Each has two callers or more. Both stay above the five that ask for a check; checked: they coordinate parts
 and the Daemon, which is the page's own job.
 
 ## 1. Moves
 
-Message and key switches count as one thing (dispatch). A handler used by one case is written in that case, after its
-rules moved out; nothing becomes a private method again.
+A message or key switch counts as one thing (dispatch), and each of its cases counts like a function of its own: at most
+five things. A handler used by one case is written in that case, after its rules moved out.
+
+| Case of `Update` | Things it does |
+|---|---|
+| review `SnapshotChangedMsg` | follow the project; choose the wanted Worktree; start over; reopen an outdated picker; read again (5) |
+| review `reviewListMsg` | apply the list; select the open file again; read it again after a setting changed; mark that it left; else open the selected file (5) |
+| review `reviewFileMsg` | update the listed data of an equal answer, or show the new one (2; `ChangesPaneDomain.Show`: anchor, state, folds, cursor, search: 5) |
+| review picker, viewed, window size | 1, 2, 1 |
+| terminals `shellsMsg` | ask again when outdated; apply; close the prompt of a gone Terminal; `live.Show`; say that typing ended (5) |
+| terminals `shellOpenedMsg` | count the answer; add the tab; start the stream; `live.Fit`; begin typing (5) |
+| terminals renamed, closed, window size, stream ended | 2, 1, 2, 2 |
+
+For `shellsMsg` to stay at five, the shells whose close is not answered yet (`closing`) move from the page into
+`TerminalTabsDomain`: `Remove` remembers them, `Apply` leaves them out, `CloseAnswered(shellID)` and `Reset` forget them.
 
 ### review
 
@@ -64,7 +77,7 @@ rules moved out; nothing becomes a private method again.
 | `review_page_view.go: View`, `renderPanes` | blank page; toolbar; panes or hint; picker; pad | stays, `renderPanes` inline, parts draw themselves |
 | `review_page_view.go: renderToolbar`, `toolbarGroups` | chip; branch; three button groups; widest form that fits; join | `ReviewTargetDomain.View(width)`; groups → `ReviewSettingsDomain.Buttons(width)` as labelled groups, the target joins them with or without labels (no `labels bool`) |
 | `review_page_view.go: renderFileList`, `fileListLine` (23 statements) | find selection; scroll; per row: folder, note, mark, tick, letter, name, counts, join | `FileListDomain.View(width, height)`; row → `FileListRowVo.View(width, selected)`; letter and counts → `paintStatus`, `paintCounts` (§3) |
-| `review_page_changes_view.go: renderFileBar` (16) | which file; name side; counts; viewed mark; join | `OpenFileDomain.Bar(width)`; name → `ChangedFileDto.DisplayPath()` |
+| `review_page_changes_view.go: renderFileBar` (16) | which file; name side; counts; viewed mark; join | `OpenFileDomain.View(width)`; name → `ChangedFileDto.DisplayPath()` |
 | `review_page_changes_view.go: renderChanges`, `renderRows`, `renderRow`, `renderSide` | bar; notice or rows | `ChangesPaneDomain.View`; `renderRow(index, width)` and `renderSide(index, side, line, width)` stay private there (rows and `PlainLine`; three calls) |
 | `review_picker_view.go: placePicker`, `pickerLine` | column widths; rows and headings; box width; bar; draw; place | `WorktreePickerDomain.View(width, projectName)`, `PickerRowVo.View`; placing stays in the page (its minimum row is 1, `canvas.PlaceOver` has 0) |
 | `line.go: Render` (16), `cells`, `background`, `foreground`, `amberAt`, `runVo` | cells; colours; clip; runs; fill; two marks; pad | `CellRowDomain`; a tab becomes one cell of n columns. Sketch D |
@@ -79,16 +92,16 @@ rules moved out; nothing becomes a private method again.
 
 | Function | Steps today | Where they go |
 |---|---|---|
-| `terminals_page.go: Update` + `handleShells`, `handleOpened`, `handleRenamed`, `handleClosed` | dispatch | cases; streams, sizes and typing → `LiveTerminalsDomain` |
-| `terminals_page.go: handleShells` | drop stale; ask again; apply; close the prompt; streams; sizes; say that typing ended | `live.Keep(shown)`, `live.NeedsStart(id, running)`; the ended test inline |
+| `terminals_page.go: Update` + `handleShells`, `handleOpened`, `handleRenamed`, `handleClosed` | dispatch | cases; streams, sizes and typing → `LiveTerminalsDomain`, `closing` → `TerminalTabsDomain` |
+| `terminals_page.go: handleShells` | drop stale; ask again; apply; close the prompt; streams; sizes; say that typing ended | `live.Show(p.shownTerminals())`; the ended test inline |
 | `terminals_page_keys.go: HandleKey`, `handlePromptKey`, `handleChooserKey` | dispatch | pop-ups answer by S3, the page acts on Accepted |
 | `terminals_page_keys.go: split` | focused; room; ask | `TerminalTabsDomain.SplitRequest(direction, area) (OpenShellDto, bool)`, rest inline |
 | `terminals_page_keys.go: closeTab` | remove; end typing; drop screens; ask; sizes | five: stays, with `live.Drop` |
 | `terminals_page_mouse.go: HandleWheel` | drag; find pane; into its cells; encode; send | last three → `screen.MousePaneVo.Wheel(wheel) tea.Cmd` |
 | `terminals_page_mouse.go: HandleMousePress`, `pressTabRow` | tab row; pane; typing; focus; select | `pressTabRow` inline over `TabRowVo.At` |
-| `terminals_page_streams.go: syncStreams`, `startStream`, `syncSizes`, `dropStream`, `sendInput` | stream upkeep | `LiveTerminalsDomain`; `syncSizes` keeps the walk over the panes |
+| `terminals_page_streams.go: syncStreams`, `startStream`, `syncSizes`, `dropStream`, `sendInput` | stream upkeep | `LiveTerminalsDomain`; the walk over the panes becomes `shownTerminals` |
 | `terminals_page_view.go: View`, `areaLines` | tab row; notice; panes or hint; pop-up | stays, `areaLines` and `paneLines` inline |
-| `terminals_page_view.go: areaRow` | clone, filter, sort, join panes per row | `SplitLayoutVo.Draw(area, contents) []string`, recursive: leaf fits its lines, stacked appends, side by side joins with the divider. No sorting |
+| `terminals_page_view.go: areaRow` | clone, filter, sort, join panes per row | `SplitLayoutVo.View(area, contents) []string`, recursive: leaf fits its lines, stacked appends, side by side joins with the divider. No sorting |
 | `terminals_page_view.go: tabRows` (16) | cells; button; right end; fit | `NewTabRowVo(tabs, folder, badge, width)` |
 | `terminals_page_view.go: nameLine`, `shortFolder`, `renderChooser` | text | `TerminalTabsDomain.NameLine(shellID, badge, width)`, `ShellDto.DisplayFolder(userHome)`, `PlaceChooserDomain.View(width)` |
 
@@ -96,10 +109,10 @@ rules moved out; nothing becomes a private method again.
 
 | Function | Where |
 |---|---|
-| `input_delivery.go: start`, `deliver` | `deliver` inline as the second goroutine; `enqueue` returns false when the input did not fit and frames its lock with `defer`; the reader then calls `fail` outside that lock, as today |
+| `input_delivery.go: start`, `deliver` | `deliver` a function literal, the second goroutine of `start`; `enqueue` returns false when the input did not fit and frames its lock with `defer`; the reader then calls `fail` outside that lock, as today |
 | `mouse_selection.go: forward` | sending → private `MousePaneVo.deliver(input)`, shared with `MousePaneVo.Wheel` |
 | `terminal_modes.go: encode` | takes the event, reads motion and release from its type |
-| `output_stream.go: pump` | inline in the goroutine that runs it |
+| `output_stream.go: pump` | a function literal in the goroutine that runs it |
 | `canvas` | no function to move |
 
 ### Sketches
@@ -259,6 +272,8 @@ loops (`line.go` counts tabs and control characters, `text_selection.go` does no
 | `ReviewPage.deletedNote` → `OpenFileDomain.hasLeft`; `openAfter` → `stepFile` | says the fact, not the note | no |
 | Tests `TestAgentScreenDomain_*` → `TestTerminalScreenDomain_*` | the type's old name | no |
 
+Renames marked **yes** touch only the two `tui` areas and are done by the two of us, not by the lead.
+
 ## 5. Signatures
 
 | Now | Then |
@@ -306,15 +321,16 @@ No log keys in this area.
 
 | Risk | Pinned by | Before the move |
 |---|---|---|
-| **Bytes.** lipgloss draws an empty text as two escape sequences (checked), so `paint("")` ≠ `""`, and one run ≠ two runs. `padOn` does this on every full row | almost nothing: most tests strip styles; `line_test.go` checks single runs | **T1:** golden files of the raw `View` of both pages: split / unified, fold, search, dimmed, each notice, picker, narrow toolbar, 0–5 rows, tabs, nested splits, chooser, prompt, exited |
+| **Bytes.** lipgloss draws an empty text as two escape sequences (checked), so `paint("")` ≠ `""`, and one run ≠ two runs. `padOn` does this on every full row | almost nothing: most tests strip styles; `line_test.go` checks single runs | **T1:** golden files, fixed size and colour profile, no time, home folder or user name, rewritten one documented way (`-update`), of the raw `View` of both pages: split / unified, fold, search, dimmed, each notice, picker, narrow toolbar, 0–5 rows, tabs, nested splits, chooser, prompt, exited |
 | `Render` rewritten (tab as one cell, wide character on an edge) | `line_test.go` | T2: old and new side by side over many texts, offsets and widths; not committed |
-| `SplitLayoutVo.Draw` instead of sort and join | `terminals_split_rename_test.go`, stripped | T1, and T2 for nested layouts and tiny areas |
+| `SplitLayoutVo.View` instead of sort and join | `terminals_split_rename_test.go`, stripped | T1, and T2 for nested layouts and tiny areas |
 | Answers out of order | `An answer that is no longer the latest is dropped`, `A reload is not started while one is in flight`, `TestTerminalsPage_LateAnswers`, `AListAskedForBeforeAnOpen…` | — |
 | Reader's place: anchor taken before the document is swapped, search refreshed after the cursor is placed | `TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay`, `TestReviewPage_StaysCurrent…` | — |
 | Closing the search changes the rows' height before the cursor is fitted | `The search line narrows the changes area by one row` | — |
-| Ended while typed into: name read before the list is applied | `a shell that exits while typed into…`, `a tab closed in another window…` | `Drop` must not end typing: `AgentsPage` says "ended" later |
+| Ended while typed into: name read before the list is applied | `a shell that exits while typed into…`, `a tab closed in another window…` | `Show` and `Drop` must not end typing: `AgentsPage` says "ended" later |
 | The frame sends page messages to every page. A resize answer carries only an id today | nothing | T3: it carries its `LiveTerminalsDomain`, and another one ignores it |
 | Refused size is sent again; exited shells are not resized at the Daemon | `a resize the Daemon refused is sent again…`; second half nothing | T4 |
+| A closed Terminal stays away while stale lists still carry it (`closing` moves) | `the tab goes at once, before the Daemon has answered…`, `the Daemon cannot close the terminal…` | — |
 | Edge scroll never ticks twice; a sideways wheel during a drag leaves the head alone | first `selection_routing_test.go`; second nothing | T5 |
 | Input order and overflow, locks | `input_delivery_test.go`, run with `-race` | — |
 | `ctrl+v` in the rename prompt: its command must still be returned | nothing | T6 |
@@ -335,7 +351,7 @@ Each one builds, lints and passes on its own.
 | 4 | `refactor(screen)`: input delivery and output stream |
 | 5 | `refactor(terminals)`: use `LiveTerminalsDomain` (after it, `tui-frame` can move `AgentsPage`) |
 | 6 | `refactor(terminals)`: chooser and prompt answer keys and draw themselves (needs `page.PopUpAnswerVo`) |
-| 7 | `refactor(terminals)`: `TabRowVo`; `SplitLayoutVo.Draw`; message cases |
+| 7 | `refactor(terminals)`: `TabRowVo`; `SplitLayoutVo.View`; message cases |
 | 8 | `refactor(review)`: DTO moves, `ReviewRowsVo`, search |
 | 9 | `refactor(review)`: `CellRowDomain`; document runs and `RowViewVo` |
 | 10 | `refactor(review)`: `LoadDomain`, `ReviewLayoutVo`, `ReviewTargetDomain` with the toolbar |
@@ -345,13 +361,17 @@ Each one builds, lints and passes on its own.
 | 14 | cross-area renames of §4, together with `tui-frame` |
 | 15 | `docs`: `ARCH.md` §11 of `tui`, UL-MAP code names |
 
-## 10. Decisions needed
+## 10. Decided by the lead
 
-| # | Question | Proposal |
-|---|---|---|
-| Q1 | A message handler used by one `case`: write it in the case, although `Update` then gets longer than today? | yes; a dispatch counts as one thing |
-| Q2 | May `XxxDomain` in `tui` draw itself (as `RenamePromptDomain.View` does)? | yes, all in S2 |
-| Q3 | Golden files with raw escape sequences under `testdata/` | keep them after the refactoring |
-| Q4 | May tests that read private fields be pointed at the new place? | yes, expected values untouched |
-| Q5 | Order between the two `tui` areas | `tui-frame` lands `page.DaemonCmd` and `page.PopUpAnswerVo` first; we land commits 1–5; then it moves `AgentsPage` |
-| Q6 | A deadline is set in `client.DaemonProxy` for Changes and by the page for terminals: one home for both? | not now; `tui-frame` owns the proxy, and the page's deadlines are pinned by nothing |
+| Question | Answer |
+|---|---|
+| A handler used by one case is written in the case | yes, at most five things per case |
+| `XxxDomain` in `tui` draws itself with `View` | yes |
+| Golden files stay | yes, independent of the machine (CI is Linux), one documented way to rewrite them |
+| Tests that read private fields get the new path | yes, expected values untouched; read the drawn page instead where that is as easy |
+| Order | `tui-frame` lands `page.DaemonCmd` and `page.PopUpAnswerVo`; we land commits 1–5; then it moves `AgentsPage` |
+| Exchange between areas | a green commit others need is reported to the lead, who puts it on `refactor/conventional-code`; the others rebase on it. Nobody takes commits from another area's branch |
+
+## 11. Left for later
+
+- One home for deadlines: `client.DaemonProxy` sets them for Changes, the page for terminals. No test pins the page's.
