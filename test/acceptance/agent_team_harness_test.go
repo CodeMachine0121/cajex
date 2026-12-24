@@ -123,6 +123,8 @@ func newTeamRig(t *testing.T, options teamOptions) *teamRig {
 	for _, name := range []string{"claude", "agy", "junie", "opencode"} {
 		script := fmt.Sprintf(teamStandIn, shellQuote(shared))
 		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700)) // #nosec G306 -- a program the test runs
+		// macOS checks a new program at its first start, one at a time: not while the Daemon waits for an answer.
+		require.NoError(t, exec.Command(filepath.Join(bin, name), "--version").Run()) // #nosec G204 -- the stand-in just written
 	}
 	config := newGuardConfig(options.flags...)
 	config.binDir, config.dump, config.home = bin, shared, NewTempHome(t)
