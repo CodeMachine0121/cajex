@@ -123,6 +123,8 @@ func main() {
 		exitOn(queueCodex(options))
 	case name == "agy" && slices.Contains(options, "agentapi"):
 		exitOn(sendToAntigravity(options))
+	case script() != "":
+		os.Exit(runScript(script(), arguments))
 	case !term.IsTerminal(int(os.Stdin.Fd())):
 		// a question (models, usage, ...) this stand-in has no answer to
 		fmt.Fprintln(os.Stderr, "not supported")
@@ -130,6 +132,41 @@ func main() {
 	default:
 		exitOn(runSession(name, arguments))
 	}
+}
+
+// script is the shell script this program is to run instead of a session: the file "<this program>.script".
+func script() string {
+	own, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	content, err := os.ReadFile(own + ".script") // #nosec G304 -- written by the test beside this program
+	if err != nil {
+		return ""
+	}
+	return string(content)
+}
+
+// runScript runs the script beneath this program, as a program runs its hooks. The script sees what Codex is given with
+// or without a private server: "--remote <socket>" is left out.
+func runScript(script string, arguments []string) int {
+	own, err := os.Executable()
+	exitOn(err)
+	if i := slices.Index(arguments, "--remote"); i >= 0 && i+1 < len(arguments) {
+		arguments = slices.Delete(slices.Clone(arguments), i, i+2)
+	}
+	shell := exec.Command("/bin/sh", append([]string{"-c", script, own}, arguments...)...) // #nosec G204 -- the test's own script
+	shell.Stdin, shell.Stdout, shell.Stderr = os.Stdin, os.Stdout, os.Stderr
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
+	exitOn(shell.Start())
+	go func() {
+		for received := range signals {
+			_ = shell.Process.Signal(received)
+		}
+	}()
+	_ = shell.Wait()
+	return shell.ProcessState.ExitCode()
 }
 
 func exitOn(err error) {

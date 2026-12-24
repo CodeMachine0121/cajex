@@ -73,7 +73,7 @@ if [ "$1" = ` + standInHookCopy + ` ]; then
   status=$?
   exit $status
 fi
-` + standInCodexHosted + `s="$CAJEX_DUMP_DIR/at-start/$(basename "$PWD")"
+` + standInVersion + `s="$CAJEX_DUMP_DIR/at-start/$(basename "$PWD")"
 if [ -f "$s.cmd" ]; then
   mv "$s.cmd" "$s.cmd.used"
   cmd=$(cat "$s.cmd.used")
@@ -146,7 +146,7 @@ func newResumeRigWithEnv(t *testing.T, extraEnv []string, flags ...string) *resu
 	t.Helper()
 	bin, dump := NewTempHome(t), NewTempHome(t)
 	for _, name := range []string{"claude", "junie", "opencode", "agy", "codex"} {
-		require.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte(sessionStandIn), 0o700)) // #nosec G306 -- a program the test runs
+		writeStandIn(t, filepath.Join(bin, name), sessionStandIn)
 	}
 	userHome := NewTempHome(t)
 	r := &resumeRig{

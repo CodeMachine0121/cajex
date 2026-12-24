@@ -49,7 +49,7 @@ const (
 // settled; then its screen stands still. A test has it draw ("show"), run a command beneath itself ("run") or end
 // ("exit") by putting a file there.
 const teamStandIn = `#!/bin/sh
-shared=%s
+` + standInVersion + `shared=%s
 me=$(basename "$0")
 case "$me $1" in
   "agy models"|"agy usage"|"junie list-models"|"opencode models")

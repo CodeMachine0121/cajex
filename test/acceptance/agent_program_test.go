@@ -34,7 +34,7 @@ import (
 // mcp_config.json, whose server inherits the environment). It spawns a helper, lists its team, messages its parent and
 // reports its result. Then it waits.
 const recordingStandIn = `#!/bin/sh
-` + standInCodexHosted + `d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
+` + standInVersion + `d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
 mkdir -p "$d"
 : > "$d/args"
 prev=""
@@ -127,7 +127,7 @@ func newProgramRig(t *testing.T, installed map[string]string, flags ...string) *
 			args = append(args, "--program-path", program+"="+places[program])
 		}
 		require.NoError(t, os.MkdirAll(filepath.Dir(places[program]), 0o700))
-		require.NoError(t, os.WriteFile(places[program], []byte(recordingStandIn), 0o700)) // #nosec G306 -- a program the test runs
+		writeStandIn(t, places[program], recordingStandIn)
 	}
 	daemonHome := NewTempHome(t)
 	d := StartDaemon(t, WithHome(daemonHome), WithEnv(
@@ -596,7 +596,7 @@ func TestAgentProgram_US06_OnlySupportedProgramsRunAsAgents(t *testing.T) {
 		r := newProgramRig(t, map[string]string{"claude-code": onPath})
 		r.project(t, "shop")
 		place := filepath.Join(NewTempHome(t), "opencode")
-		require.NoError(t, os.WriteFile(place, []byte(recordingStandIn), 0o700)) // #nosec G306 -- a program the test runs
+		writeStandIn(t, place, recordingStandIn)
 
 		started, err := r.agents.StartAgent(agentCtx(), connect.NewRequest(&agentv1.StartAgentRequest{
 			Board:     "work",

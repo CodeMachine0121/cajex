@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // ScriptDir holds the shell scripts agents of the suite run as "sh <file>"; it is removed with the built binary.
@@ -43,10 +45,6 @@ func run(m *testing.M) int {
 	// Built before HOME moves, so that the build cache is found.
 	WakeProgramsDir = filepath.Join(dir, "wake-programs")
 	if err := buildWakePrograms(WakeProgramsDir); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	if err := os.Setenv("STAND_IN_CODEX_SERVER", filepath.Join(WakeProgramsDir, "codex")); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -111,27 +109,24 @@ func isolateUserFiles(dir string) (func(), error) {
 	}, nil
 }
 
-// standInCodexHosted makes a shell stand-in for Codex work both started directly and as one of the two programs of
-// Cajex's Codex host: it plays the private server ("codex app-server --listen unix://<socket>") with ./standin, and as
-// the screen it drops "--remote unix://<socket>", so that what is left is what Codex is given either way. It also tells
-// its version, which is no start of an agent. For every other program it does nothing.
-const standInCodexHosted = `if [ "$(basename "$0")" = codex ]; then
-  case " $* " in
-    *" --version "*) echo "codex-cli 0.150.0"; exit 0 ;;
-    *" app-server "*) exec "$STAND_IN_CODEX_SERVER" "$@" ;;
-  esac
-  n=$#
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    a=$1; shift; i=$((i+1))
-    case "$a" in
-      --remote) shift; i=$((i+1)) ;;
-      --remote=*) ;;
-      *) set -- "$@" "$a" ;;
-    esac
-  done
-fi
+// standInVersion makes a shell stand-in tell its version and end when it is asked for it: that is no start of an agent.
+const standInVersion = `if [ "$*" = --version ]; then echo "2.99.0"; exit 0; fi
 `
+
+// writeStandIn makes a shell script the program at place. Codex runs its hooks in two programs beneath Cajex's host and
+// is known there by its executable, which for a script is the shell. So "codex" is ./standin, which runs the script
+// beside it beneath itself.
+func writeStandIn(t *testing.T, place, script string) {
+	t.Helper()
+	content := []byte(script)
+	if filepath.Base(place) == "codex" {
+		require.NoError(t, os.WriteFile(place+".script", content, 0o600))
+		program, err := os.ReadFile(filepath.Join(WakeProgramsDir, "codex")) // #nosec G304 -- the stand-in just built
+		require.NoError(t, err)
+		content = program
+	}
+	require.NoError(t, os.WriteFile(place, content, 0o700)) // #nosec G306 -- a program the test runs
+}
 
 // standInFramingThen drops what Cajex frames a Claude Code launch with (launch files, level, model, conversation and,
 // after "--", the task) and runs what is left, so an agent started as "claude sleep 30" runs "sleep 30"; with nothing left, or only

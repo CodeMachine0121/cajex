@@ -838,6 +838,21 @@ func TestSessionReport_US05_ReportingNeverDisturbsTheAgent(t *testing.T) {
 		assert.Equal(t, conversationC, optionValue(t, again, "--conversation"), "ag keeps conversation C")
 	})
 
+	t.Run("A report from a second copy of Codex run beneath the agent is refused", func(t *testing.T) {
+		r := newResumeRig(t)
+		r.project(t, "shop")
+		cx := r.root(t, "shop", "cx", NewTempHome(t), "codex")
+		requireHookQuiet(t, r.reportInAgent(t, cx, "codex", codexHookInput(codexSessionX)))
+
+		hook := r.runBeneath(t, cx.Directory, 1, beneathAnotherCopy("codex", reportSessionCommand("codex")), codexHookInput(sessionS))
+		report := r.reportRPCBeneath(t, cx.Directory, 1, "codex", sessionS, time.Now().UnixNano(), "codex")
+
+		requireHookQuiet(t, hook)
+		assert.True(t, report.failed(), "the report is refused")
+		assert.False(t, report.Recorded)
+		requireCodexResumes(t, r.restartAndResume(t, "shop", cx, 2), codexSessionX, "")
+	})
+
 	t.Run("The first report made as the program starts is not lost", func(t *testing.T) {
 		r := newResumeRig(t)
 		r.project(t, "shop")
@@ -870,9 +885,14 @@ func TestSessionReport_US05_ReportingNeverDisturbsTheAgent(t *testing.T) {
 		lead := r.lead(t, "shop")
 
 		hooks := claudeSessionHooks(t, r.waitLaunch(t, lead.Directory, 1))
-		require.Len(t, hooks, 1, "one SessionStart hook in the agent's own launch settings")
-		assert.Contains(t, hooks[0], "agent report-session --hook claude-code")
-		assert.Contains(t, hooks[0], BinaryPath, "the hook is run by this Cajex program")
+		reports := 0
+		for _, hook := range hooks {
+			assert.Contains(t, hook, BinaryPath, "the hook is run by this Cajex program")
+			if strings.Contains(hook, "agent report-session --hook claude-code") {
+				reports++
+			}
+		}
+		assert.Equal(t, 1, reports, "one session hook in the agent's own launch settings: %v", hooks)
 		assert.Empty(t, filesMentioning(t, r.envValue("CLAUDE_CONFIG_DIR"), "report-session"),
 			"the Developer's own Claude Code settings are not changed")
 		assert.NoFileExists(t, filepath.Join(r.userHome, ".claude", "settings.json"), "no user-level Claude Code settings are written")
