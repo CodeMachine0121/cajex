@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -111,37 +110,9 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 
-	// putEntry sets the entry key — inside the object under parent when parent is not empty — of a global file to value,
-	// unless it already holds the same JSON value (whatever its layout: Antigravity rewrites its files with sorted keys).
-	putEntry := func(path, parent, key string, value []byte) error {
-		return settingsfile.NewJSONFile(path, true).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
-			holder := config
-			if parent != "" {
-				holder = orderedjson.Object{}
-				if raw, found := config.Get(parent); found {
-					var err error
-					if holder, err = orderedjson.NewObject(raw); err != nil {
-						return config, false, fmt.Errorf("%w: %s holds a %s it does not understand", settingsfile.ErrUnavailable, path, parent)
-					}
-				}
-			}
-			if raw, found := holder.Get(key); found {
-				// Antigravity's own loose JSON, compared as decoded values; it never leaves this proxy.
-				var existing, wanted any
-				if json.Unmarshal(raw, &existing) == nil && json.Unmarshal(value, &wanted) == nil && reflect.DeepEqual(existing, wanted) {
-					return config, false, nil
-				}
-			}
-			holder = holder.With(key, value)
-			if parent == "" {
-				return holder, true, nil
-			}
-			return config.With(parent, holder.Encode()), true, nil
-		})
-	}
 	// Structs of strings always encode, so there is no failure to report.
 	bridge, _ := json.Marshal(server{Command: dto.CajexProgram, Args: []string{"mcp"}})
-	if err := putEntry(filepath.Join(home, configFolder, mcpConfigFileName), mcpServersKey, orchestrator.BridgeName, bridge); err != nil {
+	if err := settingsfile.NewJSONFile(filepath.Join(home, configFolder, mcpConfigFileName)).CreatedWhenMissing().PutEntry(mcpServersKey, orchestrator.BridgeName, bridge); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("give Antigravity the agent tools: %w", err)
 	}
 	cajex := launch.CajexProgram(dto.CajexProgram)
@@ -158,7 +129,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		PreInvocation: []hookHandler{inboxHandler, sessionHandler},
 		Stop:          []hookHandler{inboxHandler},
 	})
-	if err := putEntry(filepath.Join(home, configFolder, hooksFileName), "", hookName, hooks); err != nil {
+	if err := settingsfile.NewJSONFile(filepath.Join(home, configFolder, hooksFileName)).CreatedWhenMissing().PutEntry("", hookName, hooks); err != nil {
 		slog.Warn("give Antigravity the turn reminders", "agent", dto.AgentID, "error", err)
 	}
 	if dto.TrustFolders {
@@ -313,7 +284,7 @@ func (p *AgentProgramProxy) marksAddedFor(own string, wanted trustMarkVo) (runni
 // editTrusted changes the trusted folder list of Antigravity's settings file at path; nothing is written when the
 // list stays the same. It is shared by Prepare and Release.
 func (p *AgentProgramProxy) editTrusted(path string, change func(trusted []string) []string) error {
-	return settingsfile.NewJSONFile(path, true).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
+	return settingsfile.NewJSONFile(path).CreatedWhenMissing().Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
 		trusted := []string{}
 		if raw, found := config.Get(trustedFoldersKey); found {
 			if err := json.Unmarshal(raw, &trusted); err != nil {

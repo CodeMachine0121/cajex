@@ -225,7 +225,7 @@ func (p *AgentProgramProxy) trust(folder string, environment map[string]string) 
 		return fmt.Errorf("%w: %w", orchestrator.ErrFolderTrustUnavailable, err)
 	}
 	configPath := filepath.Join(configDirectory, configFileName)
-	err = settingsfile.NewJSONFile(configPath, false).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
+	err = settingsfile.NewJSONFile(configPath).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
 		projects := orderedjson.Object{}
 		if raw, found := config.Get(projectsKey); found {
 			if projects, err = orderedjson.NewObject(raw); err != nil {

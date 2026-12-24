@@ -29,7 +29,7 @@ func TestJSONFile_Edit(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(original), 0o640))
 		require.NoError(t, os.Chmod(path, 0o640))
 
-		require.NoError(t, NewJSONFile(path, false).Edit(setTheme))
+		require.NoError(t, NewJSONFile(path).Edit(setTheme))
 
 		content, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -53,7 +53,7 @@ func TestJSONFile_Edit(t *testing.T) {
 		require.NoError(t, os.WriteFile(target, []byte(`{}`), 0o600))
 		require.NoError(t, os.Symlink(target, path))
 
-		require.NoError(t, NewJSONFile(path, false).Edit(setTheme))
+		require.NoError(t, NewJSONFile(path).Edit(setTheme))
 
 		linked, err := os.Readlink(path)
 		require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestJSONFile_Edit(t *testing.T) {
 	t.Run("Success: a missing file is created owner-only when allowed, with its folders", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config", "settings.json")
 
-		require.NoError(t, NewJSONFile(path, true).Edit(setTheme))
+		require.NoError(t, NewJSONFile(path).CreatedWhenMissing().Edit(setTheme))
 
 		content, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -80,7 +80,7 @@ func TestJSONFile_Edit(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		require.NoError(t, os.WriteFile(path, []byte(`{"theme":"light"}`), 0o600))
 
-		require.NoError(t, NewJSONFile(path, false).Edit(setTheme))
+		require.NoError(t, NewJSONFile(path).Edit(setTheme))
 
 		content, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestJSONFile_Edit(t *testing.T) {
 				require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o600))
 			}
 
-			err := NewJSONFile(path, false).Edit(setTheme)
+			err := NewJSONFile(path).Edit(setTheme)
 
 			assert.ErrorIs(t, err, ErrUnavailable)
 			content, readErr := os.ReadFile(path)
@@ -127,20 +127,20 @@ func TestJSONFile_Edit(t *testing.T) {
 		blocker := filepath.Join(t.TempDir(), "config")
 		require.NoError(t, os.WriteFile(blocker, []byte("a file, not a folder"), 0o600))
 
-		assert.ErrorIs(t, NewJSONFile(filepath.Join(blocker, "settings.json"), true).Edit(setTheme), ErrUnavailable)
+		assert.ErrorIs(t, NewJSONFile(filepath.Join(blocker, "settings.json")).CreatedWhenMissing().Edit(setTheme), ErrUnavailable)
 	})
 	t.Run("Untouched: a file that cannot be read", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		require.NoError(t, os.Mkdir(path, 0o700))
 
-		assert.ErrorIs(t, NewJSONFile(path, false).Edit(setTheme), ErrUnavailable)
+		assert.ErrorIs(t, NewJSONFile(path).Edit(setTheme), ErrUnavailable)
 	})
 	t.Run("Fail: a refused change leaves the file as it was", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		require.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
 		refusal := errors.New("not understood")
 
-		err := NewJSONFile(path, false).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) { return config, false, refusal })
+		err := NewJSONFile(path).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) { return config, false, refusal })
 
 		assert.ErrorIs(t, err, refusal)
 		content, readErr := os.ReadFile(path)
@@ -152,8 +152,8 @@ func TestJSONFile_Edit(t *testing.T) {
 		original := `{"theme": "dark", "mine": true}`
 		require.NoError(t, os.WriteFile(path, []byte(original), 0o600))
 
-		require.NoError(t, NewJSONFile(path, false).Edit(setTheme))
-		require.NoError(t, NewJSONFile(path, false).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
+		require.NoError(t, NewJSONFile(path).Edit(setTheme))
+		require.NoError(t, NewJSONFile(path).Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
 			return config.With("second", json.RawMessage("true")), true, nil
 		}))
 
@@ -171,7 +171,7 @@ func TestJSONFile_Edit(t *testing.T) {
 		require.NoError(t, os.Chmod(folder, 0o500))
 		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
 
-		err := NewJSONFile(path, false).Edit(setTheme)
+		err := NewJSONFile(path).Edit(setTheme)
 
 		assert.ErrorContains(t, err, "back up "+path)
 		content, readErr := os.ReadFile(path) // #nosec G304 -- the test's own file
@@ -187,7 +187,7 @@ func TestJSONFile_Edit(t *testing.T) {
 		require.NoError(t, os.Chmod(locked, 0o500))
 		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 
-		err := NewJSONFile(path, false).Edit(setTheme)
+		err := NewJSONFile(path).Edit(setTheme)
 
 		assert.ErrorContains(t, err, "write "+path)
 		content, readErr := os.ReadFile(filepath.Join(locked, "settings.json"))
@@ -204,7 +204,7 @@ func TestJSONFile_Edit(t *testing.T) {
 		require.NoError(t, os.Chmod(folder, 0o500))
 		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
 
-		assert.Error(t, NewJSONFile(path, false).Edit(setTheme))
+		assert.Error(t, NewJSONFile(path).Edit(setTheme))
 		content, readErr := os.ReadFile(path)
 		require.NoError(t, readErr)
 		assert.Equal(t, `{}`, string(content))

@@ -6,19 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
+	"reflect"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/orderedjson"
 )
 
 const (
 	// BackupSuffix names the copy of a file as it was before Cajex first changed it.
-	BackupSuffix   = ".cajex-backup"
-	ownerOnlyMode  = 0o600
-	ownerOnlyTree  = 0o700
-	temporaryInfix = ".cajex-"
+	BackupSuffix = ".cajex-backup"
 	// indentation is how the programs themselves lay their files out.
 	indentation = "  "
 )
@@ -34,38 +29,28 @@ type JSONFile struct {
 	createMissing bool
 }
 
-// NewJSONFile describes the file; createMissing lets an edit create a missing file, owner-only.
-func NewJSONFile(path string, createMissing bool) JSONFile {
-	return JSONFile{path: path, createMissing: createMissing}
+// NewJSONFile describes the file; an edit leaves a missing one alone.
+func NewJSONFile(path string) JSONFile {
+	return JSONFile{path: path}
+}
+
+// CreatedWhenMissing is the file, created owner-only by an edit when it is missing.
+func (f JSONFile) CreatedWhenMissing() JSONFile {
+	return JSONFile{path: f.path, createMissing: true}
 }
 
 // Edit reads the file (through a link, to the file it names), lets change decide on its top-level object and writes
 // it back only when change reports a change. Before the change, the content as it was is kept in <path>.cajex-backup
-// (owner-only, made once: a backup already there is the Developer's own content and is kept); the new content reaches the disk and replaces the file in one rename,
-// keeping its mode. Every key and value change leaves alone keeps its place and text; only the white space between
-// them is laid out again with a two-space indent. A file that is missing (unless created), unreadable or not a JSON
-// object is left alone and ErrUnavailable is returned.
+// (owner-only, made once: a backup already there is the Developer's own content and is kept); the new content reaches
+// the disk and replaces the file in one rename, keeping its mode. Every key and value change leaves alone keeps its
+// place and text; only the white space between them is laid out again with a two-space indent. A file that is missing
+// (unless created), unreadable or not a JSON object is left alone and ErrUnavailable is returned.
 func (f JSONFile) Edit(change func(orderedjson.Object) (orderedjson.Object, bool, error)) error {
-	// The file may be a link (kept with the Developer's other settings): the change goes to the file it names.
-	target, original, mode := f.path, []byte(nil), fs.FileMode(ownerOnlyMode)
-	resolved, err := filepath.EvalSymlinks(f.path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist) && f.createMissing:
-		if err := os.MkdirAll(filepath.Dir(f.path), ownerOnlyTree); err != nil {
-			return fmt.Errorf("%w: %w", ErrUnavailable, err)
-		}
-	case err != nil:
-		return fmt.Errorf("%w: %w", ErrUnavailable, err)
-	default:
-		target = resolved
-		content, readErr := os.ReadFile(target) // #nosec G304 -- an Agent Program's own settings file, found from the user's home
-		info, statErr := os.Stat(target)
-		if err := errors.Join(readErr, statErr); err != nil {
-			return fmt.Errorf("%w: %w", ErrUnavailable, err)
-		}
-		original, mode = content, info.Mode().Perm()
+	found, err := newSettingsCopy(f)
+	if err != nil {
+		return err
 	}
-	content := original
+	content := found.content
 	if len(bytes.TrimSpace(content)) == 0 {
 		content = []byte("{}")
 	}
@@ -81,32 +66,39 @@ func (f JSONFile) Edit(change func(orderedjson.Object) (orderedjson.Object, bool
 	// Every value was read or built as valid JSON, so the object always indents.
 	_ = json.Indent(&laidOut, updated.Encode(), "", indentation)
 	laidOut.WriteByte('\n')
+	if err := found.BackUp(); err != nil {
+		return err
+	}
+	return found.Replace(laidOut.Bytes())
+}
 
-	if original != nil {
-		backup, err := os.OpenFile(f.path+BackupSuffix, os.O_WRONLY|os.O_CREATE|os.O_EXCL, ownerOnlyMode)
-		switch {
-		case errors.Is(err, fs.ErrExist):
-			// The file as it was before Cajex's first change is already kept.
-		case err != nil:
-			return fmt.Errorf("back up %s: %w", f.path, err)
-		default:
-			_, writeErr := backup.Write(original)
-			if err := errors.Join(writeErr, backup.Close()); err != nil {
-				return fmt.Errorf("back up %s: %w", f.path, err)
+// PutEntry sets the entry key, inside the object under parent when parent is not empty, to value, unless it already
+// holds the same JSON value (whatever its layout: a program may rewrite its files with sorted keys).
+func (f JSONFile) PutEntry(parent, key string, value []byte) error {
+	return f.Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
+		holder := config
+		if parent != "" {
+			held, found := config.Get(parent)
+			if !found {
+				held = []byte("{}")
+			}
+			parsed, err := orderedjson.NewObject(held)
+			if err != nil {
+				return config, false, fmt.Errorf("%w: %s holds a %s it does not understand", ErrUnavailable, f.path, parent)
+			}
+			holder = parsed
+		}
+		if raw, found := holder.Get(key); found {
+			// The program's own loose JSON, compared as decoded values; it never leaves this method.
+			var existing, wanted any
+			if json.Unmarshal(raw, &existing) == nil && json.Unmarshal(value, &wanted) == nil && reflect.DeepEqual(existing, wanted) {
+				return config, false, nil
 			}
 		}
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+temporaryInfix)
-	if err == nil {
-		defer func() { _ = os.Remove(temporary.Name()) }()
-		_, writeErr := temporary.Write(laidOut.Bytes())
-		err = errors.Join(writeErr, temporary.Chmod(mode), temporary.Sync(), temporary.Close())
-	}
-	if err == nil {
-		err = os.Rename(temporary.Name(), target)
-	}
-	if err != nil {
-		return fmt.Errorf("write %s: %w", f.path, err)
-	}
-	return nil
+		holder = holder.With(key, value)
+		if parent == "" {
+			return holder, true, nil
+		}
+		return config.With(parent, holder.Encode()), true, nil
+	})
 }
