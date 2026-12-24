@@ -120,6 +120,17 @@ func (d *ShellTabsDomain) Place(shellID string) ShellTabChangeVo {
 	return ShellTabChangeVo{Saved: []ShellTab{d.toEntity(tab)}}
 }
 
+// PlaceNew puts a new shell in the second half of the shell it splits, or in a tab of its own when it splits none
+// (splitOf is nil) or that shell has gone meanwhile.
+func (d *ShellTabsDomain) PlaceNew(shellID string, splitOf *ShellSplitDto) ShellTabChangeVo {
+	if splitOf != nil {
+		if change, split := d.Split(splitOf.ShellID, shellID, splitOf.Direction); split {
+			return change
+		}
+	}
+	return d.Place(shellID)
+}
+
 // Split puts a new shell in the second half of the shell it splits; false when that shell is in no tab.
 func (d *ShellTabsDomain) Split(ofShellID, newShellID string, direction SplitDirection) (ShellTabChangeVo, bool) {
 	for index, tab := range d.tabs {

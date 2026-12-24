@@ -48,6 +48,34 @@ func (d OpenShellDto) PlaceReference() ShellPlaceReferenceVo {
 	return ShellPlaceReferenceVo{WorktreeID: d.WorktreeID, RepositoryPlace: d.RepositoryPlace}
 }
 
+// StartShellDto is a shell to start in a place that was found: a new Terminal, or the remembered one coming back.
+type StartShellDto struct {
+	ProjectID string
+	Place     ShellPlaceVo
+	Size      agent.TerminalSizeVo
+	// Remembered is the record of a Terminal that comes back; nil for a new one.
+	Remembered *Shell
+	// SplitOf is the shell a new one splits; nil for one in a tab of its own.
+	SplitOf *ShellSplitDto
+}
+
+// ToProcessSpec is how the shell's program is started. It is never given an agent's token.
+func (d StartShellDto) ToProcessSpec(program string) agent.ProcessSpecDto {
+	return agent.ProcessSpecDto{
+		Command: program, WorkingDirectory: d.Place.Directory, Size: d.Size, Environment: map[string]string{agent.EnvironmentToken: ""},
+	}
+}
+
+// ToDomain is the running shell under the name reserved for it; a remembered one keeps its identity and opening time.
+func (d StartShellDto) ToDomain(reserved reservedNameVo, now time.Time) *ShellDomain {
+	if d.Remembered == nil {
+		return NewShellDomain(d.ProjectID, d.Place, reserved.name, reserved.number, now)
+	}
+	renumbered := *d.Remembered
+	renumbered.Number, renumbered.Name = reserved.number, reserved.name
+	return renumbered.ToDomain(d.Place)
+}
+
 // ShellSettingsVo is what every shell runs with.
 type ShellSettingsVo struct {
 	// Program is the shell program of every Terminal.

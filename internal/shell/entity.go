@@ -1,6 +1,10 @@
 package shell
 
-import "time"
+import (
+	"time"
+
+	"github.com/CodeMachine0121/cajex/internal/agent"
+)
 
 // Shell is the remembered record of a Terminal the Developer left open, so it can come back after the Daemon restarts.
 // What runs inside it and its screen are never stored.
@@ -27,6 +31,11 @@ func (s Shell) ToDomain(place ShellPlaceVo) *ShellDomain {
 // PlaceReference is the place the Terminal ran in.
 func (s Shell) PlaceReference() ShellPlaceReferenceVo {
 	return ShellPlaceReferenceVo{WorktreeID: s.WorktreeID, RepositoryPlace: s.RepositoryPlace}
+}
+
+// ToStart is the Terminal to start again in its place.
+func (s Shell) ToStart(place ShellPlaceVo) StartShellDto {
+	return StartShellDto{ProjectID: s.ProjectID, Place: place, Size: agent.DefaultTerminalSize, Remembered: &s}
 }
 
 // ShellTab is the remembered tab of a Project's Terminals: where it sits in the tab row and how it is split, so the
