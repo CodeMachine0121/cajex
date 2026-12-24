@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -110,10 +109,8 @@ type AgentUseCase struct {
 	// agents enqueue within the same clock tick.
 	lastQueuedAt time.Time
 	endedOutputs *EndedOutputsDomain
-	endListeners []IAgentEndListener
-	// activityListeners are told what decides whether an agent can be woken.
-	activityListeners []IAgentActivityListener
-	wakeOutlooks      IWakeOutlookReader
+	listeners    *agentListeners
+	wakeOutlooks IWakeOutlookReader
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
 	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
@@ -142,23 +139,20 @@ func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy
 		running:            map[string]*runningAgent{},
 		starting:           map[int]string{},
 		resuming:           map[string]struct{}{},
+		listeners:          &agentListeners{},
 		endedOutputs:       NewEndedOutputsDomain(KeptEndedOutputCount),
 	}
 }
 
 // AddEndListener tells the listener whenever an agent ends by itself; only the composition root calls it.
 func (u *AgentUseCase) AddEndListener(listener IAgentEndListener) {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	u.endListeners = append(u.endListeners, listener)
+	u.listeners.AddEnd(listener)
 }
 
 // AddActivityListener tells the listener whatever decides whether an agent can be woken; only the composition root calls
 // it.
 func (u *AgentUseCase) AddActivityListener(listener IAgentActivityListener) {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	u.activityListeners = append(u.activityListeners, listener)
+	u.listeners.AddActivity(listener)
 }
 
 // UseWakeOutlookReader sets who tells whether agents can be woken; only the composition root calls it.
@@ -453,20 +447,15 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		u.mutex.Lock()
 		delete(u.running, live.domain.ID())
 		u.endedOutputs.Keep(live.domain.ID(), EndedOutputVo{Scrollback: live.scrollback, Screen: live.screen})
-		ended, listeners := EndedAgentDto{Agent: live.domain.ToDto(), WorkGivenAt: live.workGivenAt}, slices.Clone(u.endListeners)
-		if reason != ExitReasonProcessExited || u.stopping {
-			listeners = nil
-		}
-		activityListeners := slices.Clone(u.activityListeners)
+		ended := EndedAgentDto{Agent: live.domain.ToDto(), WorkGivenAt: live.workGivenAt}
+		byItself := reason == ExitReasonProcessExited && !u.stopping
 		u.mutex.Unlock()
-		for _, listener := range activityListeners {
-			listener.AgentGone(live.domain.ID())
-		}
+		u.listeners.Gone(live.domain.ID())
 		live.scrollback.Close()
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
 		u.releaseLaunchFiles(context.Background(), live.domain)
-		for _, listener := range listeners {
-			listener.AgentEnded(context.Background(), ended)
+		if byItself {
+			u.listeners.Ended(context.Background(), ended)
 		}
 		close(live.done)
 	}()

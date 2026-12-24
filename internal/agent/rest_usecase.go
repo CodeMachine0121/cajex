@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"regexp"
-	"slices"
 	"time"
 )
 
@@ -45,7 +44,7 @@ func (u *AgentUseCase) watchForRest(live *runningAgent, patience time.Duration) 
 			}
 			u.mutex.Lock()
 			current, frozen := live.restWatch == watch, live.domain.IsFrozen()
-			resting, listeners := live.domain.ToDto(), slices.Clone(u.activityListeners)
+			resting := live.domain.ToDto()
 			u.mutex.Unlock()
 			if !current {
 				return
@@ -55,9 +54,7 @@ func (u *AgentUseCase) watchForRest(live *runningAgent, patience time.Duration) 
 			}
 			waited += restCheckInterval
 			if live.screen.HasStoodStill(since, restStillness) {
-				for _, listener := range listeners {
-					listener.AgentCameToRest(context.Background(), resting, since)
-				}
+				u.listeners.CameToRest(context.Background(), resting, since)
 				return
 			}
 		}
