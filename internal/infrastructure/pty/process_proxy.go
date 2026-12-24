@@ -15,6 +15,7 @@ import (
 	creackpty "github.com/creack/pty"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
 )
 
 const terminalType = "TERM=xterm-256color"
@@ -160,11 +161,7 @@ func (r *runningProcess) HangUpSession() {
 // Wait blocks until the program ends; a signal death reads as 128 plus the signal number.
 func (r *runningProcess) Wait() int {
 	<-r.exited
-	status, ok := r.command.ProcessState.Sys().(syscall.WaitStatus)
-	if ok && status.Signaled() {
-		return 128 + int(status.Signal())
-	}
-	return r.command.ProcessState.ExitCode()
+	return process.ExitCode(r.command.ProcessState)
 }
 
 // ProcessID is the program's process identifier; Setsid makes it the session and process group leader too.

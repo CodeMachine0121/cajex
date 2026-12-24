@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/codex"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
 )
 
 const (
@@ -97,10 +98,7 @@ func runCodexHost(args []string, stderr io.Writer) int {
 		}
 		select {
 		case <-terminalEnded:
-			if status, ok := terminal.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-				return 128 + int(status.Signal())
-			}
-			return terminal.ProcessState.ExitCode()
+			return process.ExitCode(terminal.ProcessState)
 		default:
 		}
 	}

@@ -6,14 +6,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 )
-
-// agentTokenEnvironment is the Agent Token of whoever starts the program; a detached program never inherits it.
-const agentTokenEnvironment = "CAJEX_AGENT_TOKEN"
 
 // DetachedProcessProxy implements daemon.IDetachedProcessProxy with programs that lead a session of their own.
 type DetachedProcessProxy struct{}
@@ -50,19 +47,19 @@ func (p *DetachedProcessProxy) Start(launch daemon.DetachedLaunchVo) (daemon.IDe
 	defer func() { _ = input.Close() }()
 
 	command := exec.Command(launch.ProgramPath, launch.Arguments...) // #nosec G204 -- the caller's own program and arguments as an argv, no shell
-	command.Env = make([]string, 0, len(launch.Environment))
-	for _, variable := range launch.Environment {
-		if !strings.HasPrefix(variable, agentTokenEnvironment+"=") {
-			command.Env = append(command.Env, variable)
-		}
-	}
+	command.Env = EnvironmentWithout(launch.Environment, agent.EnvironmentToken)
 	command.Stdin, command.Stdout, command.Stderr = input, logFile, logFile
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := command.Start(); err != nil {
 		return nil, fmt.Errorf("cannot start %s: %w", launch.ProgramPath, err)
 	}
 	started := &detachedProcess{command: command, exited: make(chan int, 1), logPath: launch.LogPath, logOffset: logInfo.Size()}
-	go started.reap()
+	go func() {
+		// Waited for, so it never lingers once ended.
+		_ = command.Wait()
+		started.exited <- ExitCode(command.ProcessState)
+		close(started.exited)
+	}()
 	return started, nil
 }
 
@@ -78,19 +75,6 @@ type detachedProcess struct {
 	exited    chan int
 	logPath   string
 	logOffset int64
-}
-
-// reap waits for the program so it never lingers once ended, then delivers the code a shell would report: its exit
-// code, or 128 plus the signal that ended it.
-func (d *detachedProcess) reap() {
-	_ = d.command.Wait()
-	state := d.command.ProcessState
-	exitCode := state.ExitCode()
-	if status, ok := state.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		exitCode = 128 + int(status.Signal())
-	}
-	d.exited <- exitCode
-	close(d.exited)
 }
 
 func (d *detachedProcess) ProcessID() int { return d.command.Process.Pid }

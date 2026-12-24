@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const (
-	// agentTokenEnvironment is the Agent Token of whoever started the Daemon; a report command never inherits it.
-	agentTokenEnvironment = "CAJEX_AGENT_TOKEN"
 	// outputLimit is the most a report command may print.
 	outputLimit = 1 << 20
 	// complaintLimit is the most characters of a program's own complaint a failure repeats.
@@ -79,11 +79,8 @@ func (b *cappedBuffer) Write(data []byte) (int, error) {
 func (c ReportCommand) Output(ctx context.Context, executable string, arguments ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, executable, arguments...) // #nosec G204 -- the installed program with its proxy's fixed arguments, no shell
 	command.Dir = c.folder
-	for _, variable := range os.Environ() {
-		if !strings.HasPrefix(variable, agentTokenEnvironment+"=") {
-			command.Env = append(command.Env, variable)
-		}
-	}
+	// The Agent Token of whoever started the Daemon is not the program's business.
+	command.Env = process.EnvironmentWithout(os.Environ(), agent.EnvironmentToken)
 	for name, value := range c.environment {
 		command.Env = append(command.Env, name+"="+value)
 	}
