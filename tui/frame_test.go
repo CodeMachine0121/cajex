@@ -879,8 +879,12 @@ func TestModel_RefreshLoop(t *testing.T) {
 		h.expectStream("r", "")
 
 		settle(h.model, h.model.Init())
+		assert.Contains(t, h.topBar(), "alpha ▾")
+		h.answerRefresh("p1", alphaWith(liveAgent("r", "", 1)), nil)
+		_, next := h.model.Update(tickMsg{})
+		settle(h.model, next)
 
-		assert.Contains(t, h.screen(), "● r RUN")
+		assert.Contains(t, h.screen(), "● r RUN", "the Boards come with the first refresh that knows the project")
 	})
 	t.Run("A tick refreshes the current project's repository and schedules the next tick", func(t *testing.T) {
 		h := newHarness(t)
@@ -890,7 +894,22 @@ func TestModel_RefreshLoop(t *testing.T) {
 		_, cmd := h.model.Update(tickMsg{})
 		settle(h.model, cmd)
 
-		h.daemon.AssertCalled(t, "Snapshot", mock.Anything, "p1")
+		h.daemon.AssertCalled(t, "ProjectDetails", mock.Anything, "p1")
+	})
+	t.Run("Details that cannot be read fail the whole refresh and no messages are asked for", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWith(liveAgent("r", "", 1)))
+		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]window.MessageDto{}, nil)
+		h.press("v")
+		h.daemon.AssertNumberOfCalls(t, "ListMessages", 1)
+		unsetCalls(&h.daemon.Mock, ofMethod("ProjectDetails"))
+		h.daemon.On("ProjectDetails", mock.Anything, "p1").Return(window.ProjectDetailsDto{}, errors.New("no details"))
+
+		_, cmd := h.model.Update(tickMsg{})
+		settle(h.model, cmd)
+
+		assert.Contains(t, h.bottomLine(), "✗ no details")
+		h.daemon.AssertNumberOfCalls(t, "ListMessages", 1)
 	})
 	t.Run("A refresh asked for while one is in flight runs right after it", func(t *testing.T) {
 		h := newHarness(t)
@@ -964,7 +983,7 @@ func TestModel_Quit(t *testing.T) {
 
 		press(h.model, tuitest.Key("enter"))
 
-		h.daemon.AssertCalled(t, "Snapshot", mock.Anything, "p1")
+		h.daemon.AssertCalled(t, "ProjectDetails", mock.Anything, "p1")
 	})
 	t.Run("A window smaller than the first size message still draws", func(t *testing.T) {
 		model := New(Config{WindowProxy: new(MockWindowProxy)})

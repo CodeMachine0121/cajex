@@ -260,6 +260,34 @@ type WindowSnapshotDto struct {
 	RemovalRequests []RemovalRequestDto
 }
 
+// WindowOverviewDto is what one refresh learns about every project.
+type WindowOverviewDto struct {
+	Projects         []ProjectDto
+	Agents           []AgentDto
+	FrozenProjectIDs []string
+	Warnings         []RateLimitWarningDto
+	RemovalRequests  []RemovalRequestDto
+}
+
+// ToSnapshot is the overview together with what was learned about one project; no details when none was asked for.
+func (o WindowOverviewDto) ToSnapshot(details ProjectDetailsDto) WindowSnapshotDto {
+	return WindowSnapshotDto{
+		ProjectID: details.ProjectID, Projects: o.Projects, Agents: o.Agents, Boards: details.Boards, Worktrees: details.Worktrees,
+		Repositories: details.Repositories, RepositoriesKnown: details.RepositoriesKnown,
+		FrozenProjectIDs: o.FrozenProjectIDs, Warnings: o.Warnings, RemovalRequests: o.RemovalRequests,
+	}
+}
+
+// ProjectDetailsDto is what one refresh learns about one project only.
+type ProjectDetailsDto struct {
+	ProjectID    string
+	Boards       []BoardDto
+	Worktrees    []WorktreeDto
+	Repositories []RepositoryDto
+	// RepositoriesKnown is false until a search for the project's repositories has answered.
+	RepositoriesKnown bool
+}
+
 // RemovalRequestDto is a worktree removal an agent asked for.
 type RemovalRequestDto struct {
 	RequestID    string

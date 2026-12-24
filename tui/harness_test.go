@@ -155,13 +155,23 @@ func ofMethod(method string) func(call *mock.Call) bool {
 // anyCall matches every expected call.
 func anyCall(*mock.Call) bool { return true }
 
-// answerRefresh makes the Daemon answer every refresh of the project ("" for none) with the snapshot or the error from
-// now on.
+// answerRefresh makes the Daemon answer every refresh from now on with the snapshot's projects and agents, and a refresh
+// of the project ("" for none) with the rest of it, or with the error.
 func (h harness) answerRefresh(projectID string, snapshot window.WindowSnapshotDto, err error) {
 	unsetCalls(&h.daemon.Mock, func(call *mock.Call) bool {
-		return call.Method == "Snapshot" && call.Arguments[1] == projectID
+		return call.Method == "Overview" || call.Method == "ProjectDetails" && call.Arguments[1] == projectID
 	})
-	h.daemon.On("Snapshot", mock.Anything, projectID).Return(snapshot, err).Maybe()
+	h.daemon.On("Overview", mock.Anything).Return(window.WindowOverviewDto{
+		Projects: snapshot.Projects, Agents: snapshot.Agents, FrozenProjectIDs: snapshot.FrozenProjectIDs,
+		Warnings: snapshot.Warnings, RemovalRequests: snapshot.RemovalRequests,
+	}, err).Maybe()
+	if projectID == "" {
+		return
+	}
+	h.daemon.On("ProjectDetails", mock.Anything, projectID).Return(window.ProjectDetailsDto{
+		ProjectID: snapshot.ProjectID, Boards: snapshot.Boards, Worktrees: snapshot.Worktrees,
+		Repositories: snapshot.Repositories, RepositoriesKnown: snapshot.RepositoriesKnown,
+	}, err).Maybe()
 }
 
 // show applies a snapshot and keeps answering refreshes with it; agents nobody set a stream expectation for get a

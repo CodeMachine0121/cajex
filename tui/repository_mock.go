@@ -15,9 +15,14 @@ type MockWindowProxy struct {
 	mock.Mock
 }
 
-func (m *MockWindowProxy) Snapshot(ctx context.Context, projectID string) (window.WindowSnapshotDto, error) {
+func (m *MockWindowProxy) Overview(ctx context.Context) (window.WindowOverviewDto, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(window.WindowOverviewDto), args.Error(1)
+}
+
+func (m *MockWindowProxy) ProjectDetails(ctx context.Context, projectID string) (window.ProjectDetailsDto, error) {
 	args := m.Called(ctx, projectID)
-	return args.Get(0).(window.WindowSnapshotDto), args.Error(1)
+	return args.Get(0).(window.ProjectDetailsDto), args.Error(1)
 }
 
 func (m *MockWindowProxy) RegisterProject(ctx context.Context, request window.RegisterProjectDto) error {

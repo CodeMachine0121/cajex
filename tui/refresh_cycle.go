@@ -54,9 +54,17 @@ func (r *RefreshCycleDomain) Ask(projectID, messagesOf string) tea.Cmd {
 	}
 	r.isRunning = true
 	return page.DaemonCmd(refreshTimeout, func(ctx context.Context) tea.Msg {
-		snapshot, err := r.proxy.Snapshot(ctx, projectID)
+		overview, err := r.proxy.Overview(ctx)
 		if err != nil {
 			return refreshFailedMsg{err: err}
+		}
+		snapshot := overview.ToSnapshot(window.ProjectDetailsDto{})
+		if projectID != "" {
+			details, err := r.proxy.ProjectDetails(ctx, projectID)
+			if err != nil {
+				return refreshFailedMsg{err: err}
+			}
+			snapshot = overview.ToSnapshot(details)
 		}
 		if messagesOf == "" {
 			return snapshotMsg{snapshot: snapshot}

@@ -16,8 +16,10 @@ var ErrDaemonUnreachable = rpcerror.ErrUnreachable
 
 // IWindowProxy reads and changes what the window shows of the Daemon: projects, agents, worktrees and messages.
 type IWindowProxy interface {
-	// Snapshot lists all projects, all agents, and the worktrees and repositories of the project ("" lists none).
-	Snapshot(ctx context.Context, projectID string) (window.WindowSnapshotDto, error)
+	// Overview lists all projects and agents, and what waits for the Developer in any project.
+	Overview(ctx context.Context) (window.WindowOverviewDto, error)
+	// ProjectDetails lists the Boards, worktrees and repositories of the project.
+	ProjectDetails(ctx context.Context, projectID string) (window.ProjectDetailsDto, error)
 	RegisterProject(ctx context.Context, request window.RegisterProjectDto) error
 	OpenProject(ctx context.Context, projectID string) error
 	CloseProject(ctx context.Context, projectID string) error

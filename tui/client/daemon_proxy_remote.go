@@ -27,21 +27,6 @@ func toRemoteStatusDto(msg *remotev1.GetRemoteStatusResponse) window.RemoteStatu
 	}
 }
 
-func toPairedDeviceDto(device *remotev1.PairedDevice) window.PairedDeviceDto {
-	if device == nil {
-		return window.PairedDeviceDto{}
-	}
-	return window.PairedDeviceDto{
-		DeviceID:            device.GetDeviceId(),
-		Name:                device.GetName(),
-		Platform:            device.GetPlatform(),
-		PairedAtUnixMilli:   device.GetPairedAtUnixMilli(),
-		LastSeenAtUnixMilli: device.GetLastSeenAtUnixMilli(),
-		Revoked:             device.GetRevoked(),
-		RevokedAtUnixMilli:  device.GetRevokedAtUnixMilli(),
-	}
-}
-
 func (p *DaemonProxy) GetRemoteStatus(ctx context.Context) (window.RemoteStatusDto, error) {
 	response, err := p.remotes.GetRemoteStatus(ctx, connect.NewRequest(&remotev1.GetRemoteStatusRequest{}))
 	if err != nil {
@@ -90,7 +75,15 @@ func (p *DaemonProxy) ListPairedDevices(ctx context.Context) ([]window.PairedDev
 	}
 	devices := make([]window.PairedDeviceDto, 0, len(response.Msg.GetDevices()))
 	for _, device := range response.Msg.GetDevices() {
-		devices = append(devices, toPairedDeviceDto(device))
+		devices = append(devices, window.PairedDeviceDto{
+			DeviceID:            device.GetDeviceId(),
+			Name:                device.GetName(),
+			Platform:            device.GetPlatform(),
+			PairedAtUnixMilli:   device.GetPairedAtUnixMilli(),
+			LastSeenAtUnixMilli: device.GetLastSeenAtUnixMilli(),
+			Revoked:             device.GetRevoked(),
+			RevokedAtUnixMilli:  device.GetRevokedAtUnixMilli(),
+		})
 	}
 	return devices, nil
 }

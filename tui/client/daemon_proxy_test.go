@@ -187,17 +187,17 @@ func newProxyWithMocks() (*DaemonProxy, *mockProjectClient, *mockAgentClient, *m
 }
 
 func TestDaemonProxy_RemovalRequests(t *testing.T) {
-	snapshotWith := func(response *connect.Response[worktreev1.ListRemovalRequestsResponse], err error) (window.WindowSnapshotDto, error) {
+	overviewWith := func(response *connect.Response[worktreev1.ListRemovalRequestsResponse], err error) (window.WindowOverviewDto, error) {
 		proxy, projects, agents, worktrees := newProxyWithMocks()
 		projects.On("ListProjects", mock.Anything).Return(connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha"}}}), nil)
 		agents.On("ListAgents", mock.Anything).Return(connect.NewResponse(&agentv1.ListAgentsResponse{}), nil)
 		worktrees.ExpectedCalls = nil
 		worktrees.On("ListRemovalRequests", mock.Anything).Return(response, err)
-		return proxy.Snapshot(context.Background(), "")
+		return proxy.Overview(context.Background())
 	}
 
 	t.Run("They are mapped with the name of their Project", func(t *testing.T) {
-		snapshot, err := snapshotWith(connect.NewResponse(&worktreev1.ListRemovalRequestsResponse{Requests: []*worktreev1.RemovalRequest{{
+		snapshot, err := overviewWith(connect.NewResponse(&worktreev1.ListRemovalRequestsResponse{Requests: []*worktreev1.RemovalRequest{{
 			RequestId: "r1", AgentName: "lead", LostFiles: []string{"a.go"}, LosesUnmergedCommits: true,
 			Worktree: &worktreev1.Worktree{ProjectId: "p1", Branch: "cajex/coder", CheckoutPath: "/trees/coder"},
 		}}}), nil)
@@ -209,14 +209,14 @@ func TestDaemonProxy_RemovalRequests(t *testing.T) {
 		}}, snapshot.RemovalRequests)
 	})
 	t.Run("An older Daemon that does not know them still gives a snapshot", func(t *testing.T) {
-		snapshot, err := snapshotWith(nil, connect.NewError(connect.CodeUnimplemented, errors.New("404")))
+		snapshot, err := overviewWith(nil, connect.NewError(connect.CodeUnimplemented, errors.New("404")))
 
 		require.NoError(t, err)
 		assert.Len(t, snapshot.Projects, 1)
 		assert.Empty(t, snapshot.RemovalRequests)
 	})
 	t.Run("A failing list fails the snapshot", func(t *testing.T) {
-		_, err := snapshotWith(nil, connect.NewError(connect.CodeInternal, errors.New("internal error")))
+		_, err := overviewWith(nil, connect.NewError(connect.CodeInternal, errors.New("internal error")))
 
 		assert.Error(t, err)
 	})
@@ -254,7 +254,7 @@ func TestDaemonProxy_ListMessages(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestDaemonProxy_Snapshot(t *testing.T) {
+func TestDaemonProxy_Overview(t *testing.T) {
 	exitCode := int32(3)
 	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}})
 	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{Agents: []*agentv1.Agent{
@@ -262,6 +262,76 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10, TurnReminder: true},
 		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
 	}})
+	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
+
+	tests := []struct {
+		name          string
+		setup         func(*mockProjectClient, *mockAgentClient)
+		expectedError error
+	}{
+		{
+			name: "Projects and agents are mapped, and nothing of one project is asked for",
+			setup: func(p *mockProjectClient, a *mockAgentClient) {
+				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
+				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
+			},
+		},
+		{
+			name: "A lost Daemon while listing projects fails the overview", expectedError: rpcerror.ErrUnreachable,
+			setup: func(p *mockProjectClient, _ *mockAgentClient) {
+				p.On("ListProjects", mock.Anything).Return(nil, unavailable)
+			},
+		},
+		{
+			name: "A lost Daemon while listing agents fails the overview", expectedError: rpcerror.ErrUnreachable,
+			setup: func(p *mockProjectClient, a *mockAgentClient) {
+				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
+				a.On("ListAgents", mock.Anything).Return(nil, unavailable)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			proxy, projects, agents, _ := newProxyWithMocks()
+			tt.setup(projects, agents)
+
+			overview, err := proxy.Overview(context.Background())
+
+			if tt.expectedError != nil {
+				assert.ErrorIs(t, err, tt.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}, overview.Projects)
+			assert.Equal(t, "/alpha", overview.Agents[0].WorkingDirectory)
+			assert.Equal(t, int64(99), overview.Agents[0].ExitedAtUnixMilli)
+			assert.True(t, overview.Agents[0].Resumable)
+			assert.Equal(t, window.ExitReasonDaemonStopped, overview.Agents[0].ExitReason)
+			assert.Equal(t, "unsupported program", overview.Agents[0].Note())
+			for _, listed := range overview.Agents[1:] {
+				if listed.AgentID == "a" {
+					assert.Empty(t, listed.Note(), "an agent with Turn Reminders has no note")
+				} else {
+					assert.Equal(t, "no turn reminder", listed.Note())
+				}
+			}
+			agentIDs := make([]string, len(overview.Agents))
+			for index, agent := range overview.Agents {
+				agentIDs[index] = agent.AgentID
+			}
+			assert.Equal(t, []string{"b", "a", "c"}, agentIDs, "the Daemon's order is kept")
+			assert.Equal(t, window.AgentStatusExited, overview.Agents[0].Status)
+			assert.Equal(t, window.AgentStatusRunning, overview.Agents[1].Status)
+			assert.Equal(t, window.AgentStatusStarting, overview.Agents[2].Status)
+			require.NotNil(t, overview.Agents[0].ExitCode)
+			assert.Equal(t, 3, *overview.Agents[0].ExitCode)
+			assert.Nil(t, overview.Agents[1].ExitCode)
+			assert.Equal(t, []string{"", "", "b"}, []string{overview.Agents[0].ParentAgentID, overview.Agents[1].ParentAgentID, overview.Agents[2].ParentAgentID})
+		})
+	}
+}
+
+func TestDaemonProxy_ProjectDetails(t *testing.T) {
 	worktreesResponse := connect.NewResponse(&worktreev1.ListWorktreesResponse{Worktrees: []*worktreev1.Worktree{{
 		WorktreeId: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1", RepositoryPlace: "api",
 	}}})
@@ -271,83 +341,57 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 		{BoardId: "brd-1", ProjectId: "p1", Name: "search"},
 	}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
+	mappedBoards := []window.BoardDto{{ID: "brd-0", Name: "lead"}, {ID: "brd-1", Name: "search"}}
 
 	tests := []struct {
-		name          string
-		repository    string
-		setup         func(*mockProjectClient, *mockAgentClient, *mockWorktreeClient)
-		expectedError error
-		expectedWts   []window.WorktreeDto
-		expectedRepos []window.RepositoryDto
+		name           string
+		repository     string
+		setup          func(*mockProjectClient, *mockAgentClient, *mockWorktreeClient)
+		expectedError  error
+		expectedBoards []window.BoardDto
+		expectedWts    []window.WorktreeDto
+		expectedRepos  []window.RepositoryDto
 	}{
 		{
-			name: "Projects, agents ordered by creation, worktrees and repositories are mapped", repository: "p1",
+			name: "Boards, worktrees and repositories are mapped", repository: "p1",
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(worktreesResponse, nil)
 				p.On("ListProjectRepositories", mock.Anything, "p1").Return(repositoriesResponse, nil)
 			},
-			expectedWts:   []window.WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1", RepositoryPlace: "api"}},
-			expectedRepos: []window.RepositoryDto{{Place: "api", Folder: "/alpha/api"}},
+			expectedBoards: mappedBoards,
+			expectedWts:    []window.WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker", Branch: "cajex/x", CheckoutPath: "/alpha/.worktrees/wt-1", RepositoryPlace: "api"}},
+			expectedRepos:  []window.RepositoryDto{{Place: "api", Folder: "/alpha/api"}},
 		},
 		{
 			name: "Repositories the Daemon cannot find leave the repositories empty", repository: "p1",
+			expectedBoards: mappedBoards,
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(connect.NewResponse(&worktreev1.ListWorktreesResponse{}), nil)
 				p.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
 			},
 		},
 		{
-			name: "A lost Daemon while finding repositories fails the snapshot", repository: "p1", expectedError: rpcerror.ErrUnreachable,
+			name: "A lost Daemon while finding repositories fails the details", repository: "p1", expectedError: rpcerror.ErrUnreachable,
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(worktreesResponse, nil)
 				p.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, unavailable)
 			},
 		},
 		{
-			name: "Without a project no worktrees are asked for",
-			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
-			},
-		},
-		{
 			name: "A worktree listing the Daemon refuses leaves the worktrees empty", repository: "gone",
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				a.On("ListBoards", mock.Anything, "gone").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
 				w.On("ListWorktrees", mock.Anything, "gone").Return(nil, connect.NewError(connect.CodeNotFound, errors.New("project not found")))
 			},
 		},
 		{
-			name: "A lost Daemon while listing worktrees fails the snapshot", repository: "p1", expectedError: rpcerror.ErrUnreachable,
+			name: "A lost Daemon while listing worktrees fails the details", repository: "p1", expectedError: rpcerror.ErrUnreachable,
 			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 				a.On("ListBoards", mock.Anything, "p1").Return(boardsResponse, nil)
 				w.On("ListWorktrees", mock.Anything, "p1").Return(nil, unavailable)
-			},
-		},
-		{
-			name: "A lost Daemon while listing projects fails the snapshot", expectedError: rpcerror.ErrUnreachable,
-			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(nil, unavailable)
-			},
-		},
-		{
-			name: "A lost Daemon while listing agents fails the snapshot", expectedError: rpcerror.ErrUnreachable,
-			setup: func(p *mockProjectClient, a *mockAgentClient, w *mockWorktreeClient) {
-				p.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-				a.On("ListAgents", mock.Anything).Return(nil, unavailable)
 			},
 		},
 	}
@@ -356,57 +400,29 @@ func TestDaemonProxy_Snapshot(t *testing.T) {
 			proxy, projects, agents, worktrees := newProxyWithMocks()
 			tt.setup(projects, agents, worktrees)
 
-			snapshot, err := proxy.Snapshot(context.Background(), tt.repository)
+			details, err := proxy.ProjectDetails(context.Background(), tt.repository)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, []window.ProjectDto{{ProjectID: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}, snapshot.Projects)
-			assert.Equal(t, "/alpha", snapshot.Agents[0].WorkingDirectory)
-			assert.Equal(t, int64(99), snapshot.Agents[0].ExitedAtUnixMilli)
-			assert.True(t, snapshot.Agents[0].Resumable)
-			assert.Equal(t, window.ExitReasonDaemonStopped, snapshot.Agents[0].ExitReason)
-			assert.Equal(t, "unsupported program", snapshot.Agents[0].Note())
-			for _, listed := range snapshot.Agents[1:] {
-				if listed.AgentID == "a" {
-					assert.Empty(t, listed.Note(), "an agent with Turn Reminders has no note")
-				} else {
-					assert.Equal(t, "no turn reminder", listed.Note())
-				}
-			}
-			agentIDs := make([]string, len(snapshot.Agents))
-			for index, agent := range snapshot.Agents {
-				agentIDs[index] = agent.AgentID
-			}
-			assert.Equal(t, []string{"b", "a", "c"}, agentIDs, "the Daemon's order is kept")
-			assert.Equal(t, tt.repository, snapshot.ProjectID)
-			assert.Equal(t, window.AgentStatusExited, snapshot.Agents[0].Status)
-			assert.Equal(t, window.AgentStatusRunning, snapshot.Agents[1].Status)
-			assert.Equal(t, window.AgentStatusStarting, snapshot.Agents[2].Status)
-			require.NotNil(t, snapshot.Agents[0].ExitCode)
-			assert.Equal(t, 3, *snapshot.Agents[0].ExitCode)
-			assert.Nil(t, snapshot.Agents[1].ExitCode)
-			assert.Equal(t, []string{"", "", "b"}, []string{snapshot.Agents[0].ParentAgentID, snapshot.Agents[1].ParentAgentID, snapshot.Agents[2].ParentAgentID})
-			assert.Equal(t, tt.expectedWts, snapshot.Worktrees)
-			assert.Equal(t, tt.expectedRepos, snapshot.Repositories)
-			assert.Equal(t, tt.expectedRepos != nil, snapshot.RepositoriesKnown)
+			assert.Equal(t, tt.expectedBoards, details.Boards)
+			assert.Equal(t, tt.repository, details.ProjectID)
+			assert.Equal(t, tt.expectedWts, details.Worktrees)
+			assert.Equal(t, tt.expectedRepos, details.Repositories)
+			assert.Equal(t, tt.expectedRepos != nil, details.RepositoriesKnown)
 		})
 	}
 }
 
-func TestDaemonProxy_Snapshot_RepositoriesAreSearchedOnASlowCadence(t *testing.T) {
-	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{})
-	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{})
+func TestDaemonProxy_ProjectDetails_RepositoriesAreSearchedOnASlowCadence(t *testing.T) {
 	found := func(place string) *connect.Response[projectv1.ListProjectRepositoriesResponse] {
 		return connect.NewResponse(&projectv1.ListProjectRepositoriesResponse{Repositories: []*projectv1.ProjectRepository{{Place: place, Folder: "/w/" + place}}})
 	}
 	proxy, projects, agents, worktrees := newProxyWithMocks()
 	clock := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	proxy.clock = func() time.Time { return clock }
-	projects.On("ListProjects", mock.Anything).Return(projectsResponse, nil)
-	agents.On("ListAgents", mock.Anything).Return(agentsResponse, nil)
 	agents.On("ListBoards", mock.Anything, mock.Anything).Return(connect.NewResponse(&agentv1.ListBoardsResponse{}), nil)
 	worktrees.On("ListWorktrees", mock.Anything, mock.Anything).Return(connect.NewResponse(&worktreev1.ListWorktreesResponse{}), nil)
 	projects.On("ListProjectRepositories", mock.Anything, "p1").Return(found("backend"), nil).Once()
@@ -414,10 +430,10 @@ func TestDaemonProxy_Snapshot_RepositoriesAreSearchedOnASlowCadence(t *testing.T
 	projects.On("ListProjectRepositories", mock.Anything, "p1").Return(found("frontend"), nil).Once()
 	projects.On("ListProjectRepositories", mock.Anything, "p1").Return(nil, connect.NewError(connect.CodeInternal, errors.New("walk failed"))).Once()
 	places := func(projectID string) []string {
-		snapshot, err := proxy.Snapshot(context.Background(), projectID)
+		details, err := proxy.ProjectDetails(context.Background(), projectID)
 		require.NoError(t, err)
 		listed := []string{}
-		for _, repository := range snapshot.Repositories {
+		for _, repository := range details.Repositories {
 			listed = append(listed, repository.Place)
 		}
 		return listed
@@ -531,7 +547,7 @@ func TestDaemonProxy_UnreachableSocket(t *testing.T) {
 	}}
 	proxy := NewDaemonProxy(&http.Client{Transport: transport}, "http://cajex")
 
-	_, err := proxy.Snapshot(context.Background(), "")
+	_, err := proxy.Overview(context.Background())
 
 	assert.ErrorIs(t, err, rpcerror.ErrUnreachable)
 }
