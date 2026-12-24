@@ -1,0 +1,93 @@
+# Acceptance Plan — Agent Wake
+
+- **Tests:** `test/acceptance/agent_wake_test.go`, `agent_wake_harness_test.go`, stand-in programs in `test/acceptance/standin/`
+- **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentWake_ -timeout 15m`
+- **Prepared at:** PREPARED_AT
+- **Last verify:** not run
+- **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so the branch is not pushed before the feature is in)
+
+First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 broken**.
+
+| Scenario (from PRD) | Level | Expected outcome | Data (from Given) | Test | First run | Verify |
+|---|---|---|---|---|---|---|
+| A Request wakes an idle agent | e2e | tester begins a turn because it was woken; its hook shows the text, `coder`, that it is a Request, and the message id; nothing was typed | lead, coder working, tester idle | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | not run |
+| A Result Report wakes the Parent Agent | e2e | lead begins a turn and sees the report and `coder` | lead idle | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | not run |
+| A Quiet Notice wakes the Parent Agent | e2e | lead begins a turn and sees `coder (<id>) has been quiet for …` | Quiet Time 4 s, coder owes a report | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | not run |
+| A Request arrives at the moment an agent finishes | e2e | each of 8 Requests sent while tester finishes is seen, exactly once, nothing typed | tester working | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | not run |
+| The Developer has half typed a text | e2e | tester is woken and sees the Request; its terminal received `check the` and nothing else | typed without Enter; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | not run |
+| A Request arrives while the agent works | e2e | no wake reaches tester during the turn, Request unread; seen once it has finished | tester woken by a first Request; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | not run |
+| Several Requests arrive while the agent works | e2e | the 3 are shown together, oldest first, each once, with one wake or going on | tester working, 3 Requests | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | not run |
+| The agent waits for the Developer's permission | e2e | nothing typed, no wake, Request unread; seen after the answer and the end of the turn | question on the screen; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | not run |
+| A Reply wakes the one who asked | e2e | tester begins a turn and sees the Reply, that it is one, and the Request it answers | tester asked coder | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | not run |
+| A second Reply to the same Request wakes again | e2e | the second Reply begins another turn | first Reply `started` | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | not run |
+| A Reply to a Reply wakes nobody | e2e | coder begins no turn, `thank you` unread; companion: lead is woken afterwards | coder replied, idle | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | not run |
+| A Note wakes nobody | e2e | reviewer begins no turn, Note unread; companions: lead is woken; the next Request shows the Note first | reviewer idle | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | not run |
+| A Reply to a Result Report wakes nobody and asks for nothing | e2e | coder begins no turn, no Quiet Notice about it; companion: a later one about `buddy` arrives | Quiet Time 4 s, coder reported | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | not run |
+| A new Request makes a Sub-agent owe a Result Report again | e2e | coder is woken; going idle without a report leads to a Quiet Notice | Quiet Time 4 s, coder reported | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | not run |
+| A Reply must answer something the sender received | e2e | refused with `reviewer did not receive that message`; coder untouched; companion: tester's own Reply wakes coder | coder asked tester | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | not run |
+| Antigravity reports to Claude Code | e2e | lead is woken and sees the report of coder | lead claude-code, coder antigravity | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | not run |
+| Sub-agents on different programs work together directly | e2e | tester is woken, lead begins no turn; companion: the report then wakes lead | coder antigravity, tester codex | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | not run |
+| Every program wakes every program (16 pairs) | e2e | receiver is woken its own program's way and sees the Request and the sender | one pair of agents per example | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | not run |
+| The receiver runs a program that cannot be woken | e2e | `notice` = `helper is not woken by itself; it sees the message when it reads its inbox`; Request unread | helper junie | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | not run |
+| The team list says who can be woken | e2e | `wake` = `woken` for tester, `not_woken` for helper | tester opencode, helper junie | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | not run |
+| A Request counts as read once the agent works on it | e2e | unread after the wake, read after the turn began, not shown in a later turn | tester begins no turn by itself; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | not run |
+| The third try works | e2e | 3 wakes, then a turn with the Request; no mark; lead was sent nothing | antigravity, 2 wakes ignored, Wake Wait 2 s | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | not run |
+| Three tries in a row fail | e2e | Request unread; `cannot be woken` in `cajex agent list` and on the tile; `cannot_be_woken` in the team list; lead woken by exactly one notice with the text of ARCH 7.2 | antigravity, all wakes ignored, Wake Wait 2 s | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | not run |
+| A Root Agent cannot be woken | e2e | mark in `cajex agent list`; no notice about lead; companion: a Sub-agent's failure does lead to a notice | lead antigravity, wakes ignored | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | not run |
+| The agent works again | e2e | the typed turn shows the Request; mark gone in both lists | tester marked | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | not run |
+| The receiver has ended | e2e | `notice` = `tester has ended and will not answer`; message kept | tester exited | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | not run |
+| A frozen Project | e2e | no turn while frozen, Request unread; companion: an agent of another Project is woken; after the thaw tester is woken and sees it | shop frozen, blog not | `agent_wake_test.go` › `TestAgentWake_US06_GetItOnceItCanWork` | red | not run |
+| The receiver waits in the Spawn Queue | e2e | tester is started with its Task and its first turn shows the Request | concurrency 3, tester queued | `agent_wake_test.go` › `TestAgentWake_US06_GetItOnceItCanWork` | already green — existing behavior | not run |
+| A resumed Project | e2e | tester is woken and sees the Request, coder begins no turn; companion: a Request then wakes coder | file record store, Daemon restarted | `agent_wake_test.go` › `TestAgentWake_US06_GetItOnceItCanWork` | red | not run |
+| Agent Wake is on by default | e2e | tester is woken | no setting about Agent Wake | `agent_wake_test.go` › `TestAgentWake_US07_StayInCharge` | red | not run |
+| The Developer turned Agent Wake off | e2e | no turn, Request unread, the `notice` of a receiver that is not woken; companion: the same on a Daemon with it on | `CAJEX_AGENT_WAKE=off` and `--agent-wake off` | `agent_wake_test.go` › `TestAgentWake_US07_StayInCharge` | red | not run |
+| Agents of different Projects | e2e | refused with `agent not found`; writer begins no turn; companion: a teammate wakes it | writer in blog | `agent_wake_test.go` › `TestAgentWake_US07_StayInCharge` | red | not run |
+| Waking Codex is marked | e2e | `wake_tried` false for codex only; `not yet tried` in the TUI's program picker | all programs installed | `agent_wake_test.go` › `TestAgentWake_US08_KnowWhatHasNotBeenTried` | red | not run |
+| Waking Codex does not work | e2e | mark, exactly one notice to lead; a Claude Code reviewer is still woken | tester codex, wakes ignored | `agent_wake_test.go` › `TestAgentWake_US08_KnowWhatHasNotBeenTried` | red | not run |
+
+- **Why red.** Setup succeeds in every test; then nobody is woken, or `kind`, `notice`, `wake`, the mark or
+  `--agent-wake` does not exist. A test stops at its first missing outcome, so the steps after it have not run yet.
+- **Already green.** A queued agent's first turn has always shown what arrived meanwhile (Turn Reminder). Kept as a guard.
+- The refusal between Projects also exists today; that test is red only because of its companion (nobody is woken).
+
+## Shared seed
+- None. Each test starts its own Daemon with an in-memory record store (the resumed Project: a file), its own Cajex Home
+  and user home, and a throw-away git repository, and creates its agents through the public interface.
+
+## Stand-ins
+- Claude Code, Codex, OpenCode, Junie, Antigravity → `test/acceptance/standin`, one Go program under each usual name.
+  Claude Code's runs the hooks of the settings file Cajex starts it with, `asyncRewake` included; the others call
+  `cajex inbox --hook <protocol>` as ARCH 7.4 says. Antigravity's writes a connection file and answers `agentapi`,
+  refusing a token given as an argument; Codex's answers `app-server`, `--remote` and `queue`.
+- The three ways of being woken were tried on 2026-12-24 with a script in place of `cajex`: all begin a turn.
+
+## Temporary connection change
+- None.
+
+## Decisions made without the developer
+1. The existing suite is extended; no Docker, no other database (settled by the lead).
+2. Every scenario is `e2e`, none is left to unit tests.
+3. "Starts working" = the stand-in begins a turn because its own program's way of waking reached it, never because the
+   test told it to. "Sees" = what Cajex's hooks print in that turn. "Unread" = the Developer's message list, which marks
+   nothing read.
+4. "Not woken" is checked after somebody else has been woken by something sent later, instead of after a fixed time.
+5. Settings are given in the environment, which today's Daemon ignores, so that tests are red and not broken. Only
+   `--agent-wake off` is also given as an option, as the Developer's own way.
+6. Failed tries are played by Antigravity and Codex: a Claude Code whose waiter was released has none left to try.
+7. Scenarios about not being disturbed, half-typed text and counting as read run on all four programs.
+8. An existing test showed "no Turn Reminder" with OpenCode, which gets them now; it uses Junie instead.
+
+## Not covered by a scenario, so not tested here
+- The Developer interrupting an agent (Esc, `Interrupt`, `session.execution.interrupted`) is an edge case of PRD §4.
+- The files Cajex writes for OpenCode (plugin) and the hook entries for Codex and Antigravity: the stand-ins call the hook
+  commands themselves. Only Claude Code's wiring is used as written.
+- `--wake-wait`, refused values of the settings, and too old program versions.
+- The Messages View showing Request, Reply or Note (PRD §5).
+
+## Open points for the verify run
+- The older shell stand-ins for Codex (`agent_program_test.go`, `session_resume_test.go`) do not know `app-server` or
+  `--remote`. Once Codex agents start through the host they need it, and so may checks of Codex's arguments.
+- The older shell stand-ins do not answer `--version`: the question must stay bounded in time and must not count as a launch.
+
+## Changes since prepared
+- None.

@@ -13,6 +13,9 @@ import (
 // ScriptDir holds the shell scripts agents of the suite run as "sh <file>"; it is removed with the built binary.
 var ScriptDir string
 
+// WakeProgramsDir holds the stand-in Agent Programs of the Agent Wake tests under their usual names.
+var WakeProgramsDir string
+
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
 }
@@ -37,6 +40,12 @@ func run(m *testing.M) int {
 		fmt.Fprintf(os.Stderr, "build cajex: %v\n%s", err, out)
 		return 1
 	}
+	// Built before HOME moves, so that the build cache is found.
+	WakeProgramsDir = filepath.Join(dir, "wake-programs")
+	if err := buildWakePrograms(WakeProgramsDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	restore, err := isolateUserFiles(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "isolate the user's files:", err)
@@ -44,6 +53,28 @@ func run(m *testing.M) int {
 	}
 	defer restore()
 	return m.Run()
+}
+
+// buildWakePrograms builds the stand-in of ./standin once and puts a copy under each program's usual name: Cajex tells
+// an agent's own program from others by its executable, so each needs a file of its own.
+func buildWakePrograms(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	built := filepath.Join(dir, "standin")
+	if out, err := exec.Command("go", "build", "-tags", "acceptance", "-o", built, "./standin").CombinedOutput(); err != nil { // #nosec G204 -- fixed arguments
+		return fmt.Errorf("build the stand-in programs: %w\n%s", err, out)
+	}
+	content, err := os.ReadFile(built) // #nosec G304 -- the file just built
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"claude", "codex", "opencode", "junie", "agy"} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o700); err != nil { // #nosec G306 -- a program the tests run
+			return err
+		}
+	}
+	return os.Remove(built)
 }
 
 // isolateUserFiles points every place an Agent Program keeps its own settings (HOME, CODEX_HOME, JUNIE_HOME,

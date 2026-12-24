@@ -557,11 +557,11 @@ func TestAgentProgram_US05_EveryProgramWorksInTheTeam(t *testing.T) {
 	})
 
 	t.Run("A degraded agent sees a message only when it reads its Inbox", func(t *testing.T) {
-		team, arguments := r.spawnOn(t, root, &orchestratorv1.SpawnAgentRequest{Name: "degraded-opencode", Program: "opencode"})
+		team, arguments := r.spawnOn(t, root, &orchestratorv1.SpawnAgentRequest{Name: "degraded-reader", Program: "junie"})
 		dump := r.dumpDirOf(team.GetWorkingDirectory())
 		require.NoError(t, r.send(root.Token, team.GetAgentId(), "please read me"))
 
-		assert.NotContains(t, strings.Join(arguments, " ")+readDumpFile(t, dump, "opencode.json"), "inbox --hook", "no turn reminder is wired")
+		assert.NotContains(t, strings.Join(arguments, " "), "inbox --hook", "no turn reminder is wired")
 		token := readDumpFile(t, dump, "token")
 		shown := RunCLI(t, agentEnv(r.daemon, token), "inbox")
 		assert.Contains(t, shown.Stdout, "please read me", "the message waited unread until the Inbox was read")
