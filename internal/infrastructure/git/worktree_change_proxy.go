@@ -5,13 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -28,7 +25,6 @@ const (
 	// contentFingerprintLength is the length of a hex SHA-256: the fingerprint of a regular file's content.
 	contentFingerprintLength = 64
 	hunkContextLines         = "-U3"
-	utf8Replacement          = "�"
 )
 
 // readOnlyEnvironment keeps every change query from writing anything or reading the user's configuration of paths,
@@ -41,30 +37,8 @@ var readOnlyEnvironment = []string{
 	"GIT_CONFIG_KEY_1=diff.suppressBlankEmpty", "GIT_CONFIG_VALUE_1=false",
 }
 
-// fixedDiffOptions make every diff the same whatever the user's configuration says. The context options are not here:
-// naming a context size turns the output into a patch, which the raw and numstat listings must not be.
-var fixedDiffOptions = []string{"--no-ext-diff", "--no-textconv", "--no-color", "-M", "--histogram"}
-
 // patchOptions give every patch the same sections: 3 lines of context, and changes 6 lines apart or less share one.
 var patchOptions = []string{hunkContextLines, "--inter-hunk-context=0"}
-
-var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
-
-// diffSides is where a Range's diff reads from: the environment of the checkout's snapshot (if any), the options that
-// pick the staging area as a side, and the revisions naming the other sides. Revisions always follow --end-of-options,
-// so none is ever read as an option.
-type diffSides struct {
-	environment []string
-	options     []string
-	revisions   []string
-}
-
-// rawEntry is a changed file as git's raw output lists it, with the blob ids the sizes and contents are read by.
-type rawEntry struct {
-	file  change.ChangedFileDto
-	oldID string
-	newID string
-}
 
 // readOnlyGit runs a read-only git command inside the checkout with the read-only environment.
 func (p *WorktreeProxy) readOnlyGit(ctx context.Context, checkoutPath string, environment []string, stdin string, arguments ...string) (string, error) {
@@ -88,31 +62,34 @@ func (p *WorktreeProxy) withListing(ctx context.Context, query change.GitChangeQ
 	if query.Range == change.ChangeRangeUncommitted {
 		key.revision = key.head
 	} else {
-		splitOff, err := p.splitOffPoint(ctx, query)
+		splitOff, err := p.splitOffPoint(ctx, query.CheckoutPath, query.BaseBranch)
 		if err != nil {
 			return err
 		}
 		key.revision = splitOff
 	}
 	run := func(sides diffSides) error {
-		entries, err := p.snapshots.Listing(key, func() ([]rawEntry, error) { return p.listEntries(ctx, query.CheckoutPath, sides) })
+		entries, err := p.snapshots.Listing(key, func() ([]rawEntry, error) { return sides.Entries(ctx) })
 		if err != nil {
 			return err
 		}
 		return action(sides, entries)
 	}
 	if query.Range == change.ChangeRangeCommitted {
-		return run(diffSides{revisions: []string{key.revision, key.head}})
+		return run(diffSides{git: p.readOnlyGit, checkoutPath: query.CheckoutPath, revisions: []string{key.revision, key.head}})
 	}
 	return p.snapshots.With(ctx, query.CheckoutPath, func(state snapshotState) error {
 		key.folderTree = state.folderTree
-		return run(diffSides{environment: state.environment, options: []string{"--cached"}, revisions: []string{key.revision}})
+		return run(diffSides{
+			git: p.readOnlyGit, checkoutPath: query.CheckoutPath, environment: state.environment,
+			options: []string{"--cached"}, revisions: []string{key.revision},
+		})
 	})
 }
 
 // splitOffPoint is the latest change the branch and its base branch have in common; a missing base is refused.
-func (p *WorktreeProxy) splitOffPoint(ctx context.Context, query change.GitChangeQueryDto) (string, error) {
-	splitOff, err := p.run(ctx, query.CheckoutPath, "merge-base", "--end-of-options", "HEAD", query.BaseBranch)
+func (p *WorktreeProxy) splitOffPoint(ctx context.Context, checkoutPath, baseBranch string) (string, error) {
+	splitOff, err := p.run(ctx, checkoutPath, "merge-base", "--end-of-options", "HEAD", baseBranch)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -120,15 +97,6 @@ func (p *WorktreeProxy) splitOffPoint(ctx context.Context, query change.GitChang
 		return "", worktree.ErrBaseBranchNotFound
 	}
 	return splitOff, nil
-}
-
-// diff runs git diff with the fixed options, the extra options, the sides and the pathspecs.
-func (p *WorktreeProxy) diff(ctx context.Context, checkoutPath string, sides diffSides, options []string, paths ...string) (string, error) {
-	arguments := slices.Concat([]string{"diff"}, fixedDiffOptions, options, sides.options, []string{"--end-of-options"}, sides.revisions)
-	if len(paths) > 0 {
-		arguments = append(append(arguments, "--"), paths...)
-	}
-	return p.readOnlyGit(ctx, checkoutPath, sides.environment, "", arguments...)
 }
 
 // ListChangedFiles lists the Range's changed files by path, each with its counts with whitespace shown and ignored.
@@ -165,7 +133,7 @@ func (p *WorktreeProxy) ReadFileDiff(ctx context.Context, query change.GitFileQu
 		if query.IgnoreWhitespace {
 			options = []string{"-w"}
 		}
-		patch, err := p.diff(ctx, query.CheckoutPath, sides, append(options, patchOptions...), paths...)
+		patch, err := sides.Diff(ctx, append(options, patchOptions...), paths...)
 		if err != nil {
 			return err
 		}
@@ -173,260 +141,13 @@ func (p *WorktreeProxy) ReadFileDiff(ctx context.Context, query change.GitFileQu
 			return err
 		}
 		if query.WithNewContent && !isZeroID(entry.newID) {
-			content, err := p.readOnlyGit(ctx, query.CheckoutPath, sides.environment, "", "cat-file", "--end-of-options", "blob", entry.newID)
+			content, err := sides.Git(ctx, "", "cat-file", "--end-of-options", "blob", entry.newID)
 			diff.NewContent = []byte(content)
 			return err
 		}
 		return nil
 	})
 	return diff, err
-}
-
-// listEntries lists every changed file of the sides, sorted by path.
-func (p *WorktreeProxy) listEntries(ctx context.Context, checkoutPath string, sides diffSides) ([]rawEntry, error) {
-	raw, err := p.diff(ctx, checkoutPath, sides, []string{"--raw", "--no-abbrev", "-z"})
-	if err != nil {
-		return nil, err
-	}
-	entries, err := parseRaw(raw)
-	if err != nil {
-		return nil, err
-	}
-	shown, err := p.diff(ctx, checkoutPath, sides, []string{"--numstat", "-z"})
-	if err != nil {
-		return nil, err
-	}
-	ignoring, err := p.diff(ctx, checkoutPath, sides, []string{"--numstat", "-z", "-w"})
-	if err != nil {
-		return nil, err
-	}
-	shownCounts, err := parseNumstat(shown)
-	if err != nil {
-		return nil, err
-	}
-	ignoringCounts, err := parseNumstat(ignoring)
-	if err != nil {
-		return nil, err
-	}
-	for index := range entries {
-		file := &entries[index].file
-		// A file git leaves out of the whitespace-ignoring numstat has no line change left in that mode.
-		counts, listed := shownCounts[file.Path]
-		file.Binary = listed && counts.binary
-		file.AddedLines, file.RemovedLines = counts.added, counts.removed
-		file.AddedLinesIgnoringWhitespace = ignoringCounts[file.Path].added
-		file.RemovedLinesIgnoringWhitespace = ignoringCounts[file.Path].removed
-		if file.Binary {
-			file.AddedLinesIgnoringWhitespace, file.RemovedLinesIgnoringWhitespace = 0, 0
-		}
-	}
-	if err := p.readBinarySizes(ctx, checkoutPath, sides.environment, entries); err != nil {
-		return nil, err
-	}
-	slices.SortFunc(entries, func(a, b rawEntry) int { return strings.Compare(a.file.Path, b.file.Path) })
-	return entries, nil
-}
-
-// readBinarySizes sets the sizes of the binary files from their blobs; an absent side has no size.
-func (p *WorktreeProxy) readBinarySizes(ctx context.Context, checkoutPath string, environment []string, entries []rawEntry) error {
-	type request struct {
-		entry int
-		old   bool
-	}
-	var requests []request
-	var identifiers strings.Builder
-	for index, entry := range entries {
-		if !entry.file.Binary {
-			continue
-		}
-		if !isZeroID(entry.oldID) {
-			requests = append(requests, request{entry: index, old: true})
-			identifiers.WriteString(entry.oldID + "\n")
-		}
-		if !isZeroID(entry.newID) {
-			requests = append(requests, request{entry: index})
-			identifiers.WriteString(entry.newID + "\n")
-		}
-	}
-	if len(requests) == 0 {
-		return nil
-	}
-	output, err := p.readOnlyGit(ctx, checkoutPath, environment, identifiers.String(), "cat-file", "--batch-check=%(objectsize)")
-	if err != nil {
-		return err
-	}
-	sizes := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-	if len(sizes) != len(requests) {
-		return fmt.Errorf("git cat-file: expected %d sizes, got %d", len(requests), len(sizes))
-	}
-	for index, request := range requests {
-		size, err := strconv.ParseInt(sizes[index], 10, 64)
-		if err != nil {
-			return fmt.Errorf("git cat-file: size %q: %w", sizes[index], err)
-		}
-		if request.old {
-			entries[request.entry].file.OldSize = &size
-		} else {
-			entries[request.entry].file.NewSize = &size
-		}
-	}
-	return nil
-}
-
-func isZeroID(identifier string) bool {
-	return strings.Trim(identifier, "0") == ""
-}
-
-// parseRaw reads `git diff --raw --no-abbrev -z`: ":<modes> <old id> <new id> <status>" then one path, or two for a rename.
-func parseRaw(output string) ([]rawEntry, error) {
-	fields := strings.Split(strings.TrimSuffix(output, "\x00"), "\x00")
-	entries := []rawEntry{}
-	for index := 0; index < len(fields); index++ {
-		if fields[index] == "" {
-			continue
-		}
-		meta := strings.Fields(strings.TrimPrefix(fields[index], ":"))
-		if !strings.HasPrefix(fields[index], ":") || len(meta) != 5 {
-			return nil, fmt.Errorf("git diff: unexpected raw record %q", fields[index])
-		}
-		entry := rawEntry{oldID: meta[2], newID: meta[3]}
-		paths := 1
-		switch meta[4][0] {
-		case 'A':
-			entry.file.Kind = change.ChangeKindAdded
-		case 'D':
-			entry.file.Kind = change.ChangeKindDeleted
-		case 'R':
-			entry.file.Kind = change.ChangeKindRenamed
-			paths = 2
-		default:
-			entry.file.Kind = change.ChangeKindModified
-		}
-		if index+paths >= len(fields) {
-			return nil, fmt.Errorf("git diff: raw record %q has no path", fields[index])
-		}
-		if paths == 2 {
-			entry.file.OldPath = fields[index+1]
-		}
-		entry.file.Path = fields[index+paths]
-		index += paths
-		entries = append(entries, entry)
-	}
-	return entries, nil
-}
-
-type lineCounts struct {
-	added, removed int
-	binary         bool
-}
-
-// parseNumstat reads `git diff --numstat -z` by the file's (new) path; "-" counts mark a binary file.
-func parseNumstat(output string) (map[string]lineCounts, error) {
-	fields := strings.Split(strings.TrimSuffix(output, "\x00"), "\x00")
-	counts := map[string]lineCounts{}
-	for index := 0; index < len(fields); index++ {
-		if fields[index] == "" {
-			continue
-		}
-		columns := strings.SplitN(fields[index], "\t", 3)
-		if len(columns) != 3 {
-			return nil, fmt.Errorf("git diff: unexpected numstat record %q", fields[index])
-		}
-		path := columns[2]
-		if path == "" {
-			// A rename: the old and the new path follow as their own fields.
-			if index+2 >= len(fields) {
-				return nil, fmt.Errorf("git diff: numstat rename %q has no paths", fields[index])
-			}
-			path = fields[index+2]
-			index += 2
-		}
-		if columns[0] == "-" {
-			counts[path] = lineCounts{binary: true}
-			continue
-		}
-		added, addedErr := strconv.Atoi(columns[0])
-		removed, removedErr := strconv.Atoi(columns[1])
-		if addedErr != nil || removedErr != nil {
-			return nil, fmt.Errorf("git diff: unexpected numstat counts %q", fields[index])
-		}
-		counts[path] = lineCounts{added: added, removed: removed}
-	}
-	return counts, nil
-}
-
-// parseHunks reads a one-file patch: each "@@ -a,b +c,d @@" header (a missing count is 1) followed by exactly that many
-// old and new lines; "\ No newline at end of file" marks the line before it. A type change (symlink and file) is
-// printed by git as two diff blocks, a deletion then an addition: their hunks follow each other. An empty line inside a
-// hunk is an empty unchanged line.
-func parseHunks(patch string) ([]change.DiffHunkDto, error) {
-	hunks := []change.DiffHunkDto{}
-	oldRemaining, newRemaining, inFileHeader := 0, 0, true
-	for _, line := range strings.Split(patch, "\n") {
-		if oldRemaining == 0 && newRemaining == 0 {
-			match := hunkHeader.FindStringSubmatch(line)
-			switch {
-			case match != nil:
-				hunk := change.DiffHunkDto{OldStart: atoiOr(match[1], 0), OldCount: atoiOr(match[2], 1), NewStart: atoiOr(match[3], 0), NewCount: atoiOr(match[4], 1)}
-				hunks = append(hunks, hunk)
-				oldRemaining, newRemaining, inFileHeader = hunk.OldCount, hunk.NewCount, false
-			case strings.HasPrefix(line, "diff --git "):
-				inFileHeader = true
-			case inFileHeader || line == "":
-			case strings.HasPrefix(line, `\`):
-				markNoFinalNewline(&hunks[len(hunks)-1])
-			default:
-				return nil, fmt.Errorf("git diff: hunk longer than its header says")
-			}
-			continue
-		}
-		hunk := &hunks[len(hunks)-1]
-		switch {
-		case strings.HasPrefix(line, `\`):
-			markNoFinalNewline(hunk)
-		case strings.HasPrefix(line, " "):
-			hunk.Lines = append(hunk.Lines, change.DiffHunkLineDto{Kind: change.LineKindUnchanged, Text: validText(line)})
-			oldRemaining--
-			newRemaining--
-		case line == "" && oldRemaining > 0 && newRemaining > 0:
-			hunk.Lines = append(hunk.Lines, change.DiffHunkLineDto{Kind: change.LineKindUnchanged})
-			oldRemaining--
-			newRemaining--
-		case strings.HasPrefix(line, "-"):
-			hunk.Lines = append(hunk.Lines, change.DiffHunkLineDto{Kind: change.LineKindRemoved, Text: validText(line)})
-			oldRemaining--
-		case strings.HasPrefix(line, "+"):
-			hunk.Lines = append(hunk.Lines, change.DiffHunkLineDto{Kind: change.LineKindAdded, Text: validText(line)})
-			newRemaining--
-		default:
-			return nil, fmt.Errorf("git diff: unexpected patch line %q", line)
-		}
-		if oldRemaining < 0 || newRemaining < 0 {
-			return nil, fmt.Errorf("git diff: hunk longer than its header says")
-		}
-	}
-	if oldRemaining != 0 || newRemaining != 0 {
-		return nil, fmt.Errorf("git diff: hunk shorter than its header says")
-	}
-	return hunks, nil
-}
-
-func markNoFinalNewline(hunk *change.DiffHunkDto) {
-	if len(hunk.Lines) > 0 {
-		hunk.Lines[len(hunk.Lines)-1].NoFinalNewline = true
-	}
-}
-
-func validText(line string) string {
-	return strings.ToValidUTF8(line[1:], utf8Replacement)
-}
-
-func atoiOr(text string, fallback int) int {
-	if text == "" {
-		return fallback
-	}
-	number, _ := strconv.Atoi(text)
-	return number
 }
 
 // Fingerprints fingerprints each relative path inside the folder. A fingerprint is total: any error resolving or reading

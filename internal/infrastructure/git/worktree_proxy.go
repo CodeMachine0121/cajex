@@ -385,16 +385,13 @@ var shortStatCount = regexp.MustCompile(`(\d+) (file|insertion|deletion)`)
 // DiffStats counts everything the checkout changed since its branch left baseBranch. Uncommitted and new files are
 // counted through the checkout's snapshot, so neither its own staging area nor the repository is ever written.
 func (p *WorktreeProxy) DiffStats(ctx context.Context, checkoutPath, baseBranch string) (worktree.DiffStatsDto, error) {
-	mergeBase, err := p.run(ctx, checkoutPath, "merge-base", "--end-of-options", "HEAD", baseBranch)
+	splitOff, err := p.splitOffPoint(ctx, checkoutPath, baseBranch)
 	if err != nil {
-		if ctx.Err() != nil {
-			return worktree.DiffStatsDto{}, ctx.Err()
-		}
-		return worktree.DiffStatsDto{}, worktree.ErrBaseBranchNotFound
+		return worktree.DiffStatsDto{}, err
 	}
 	stats := worktree.DiffStatsDto{}
 	err = p.snapshots.With(ctx, checkoutPath, func(state snapshotState) error {
-		summary, err := p.runWithEnvironment(ctx, checkoutPath, state.environment, "diff", "--cached", "--shortstat", "--end-of-options", mergeBase)
+		summary, err := p.runWithEnvironment(ctx, checkoutPath, state.environment, "diff", "--cached", "--shortstat", "--end-of-options", splitOff)
 		if err != nil {
 			return err
 		}
