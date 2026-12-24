@@ -3,6 +3,7 @@ package daemonclient
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -102,4 +103,83 @@ func TestDaemonControlProxy(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDaemonControlProxy_AConnectionThatBreaksOffIsNoAbsentDaemon(t *testing.T) {
+	const answerHead = "\x00\x00\x00\x04\x00\x00\x00\x00\x00"
+	tests := []struct {
+		name string
+		// answer is what the Daemon still says before the connection ends.
+		answer string
+		// unread leaves the request in the socket, so that closing it resets the connection.
+		unread bool
+	}{
+		{name: "before the answer"},
+		{name: "within the answer", answer: answerHead + "\x00\x00"},
+		{name: "with the request unread", unread: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			socketPath := controlSocket(t, nil)
+			listener, err := net.Listen("unix", socketPath)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = listener.Close() })
+			go func() {
+				for {
+					connection, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					if !tt.unread {
+						_, _ = connection.Read(make([]byte, 64<<10))
+					}
+					_, _ = connection.Write([]byte(tt.answer))
+					_ = connection.Close()
+				}
+			}()
+			proxy := NewDaemonControlProxy()
+
+			_, checkErr := proxy.Check(context.Background(), socketPath)
+			_, stopErr := proxy.StopDaemon(context.Background(), socketPath)
+
+			assert.ErrorIs(t, checkErr, daemon.ErrDaemonConnectionLost)
+			assert.ErrorIs(t, stopErr, daemon.ErrDaemonConnectionLost)
+		})
+	}
+	t.Run("in the middle of a message", func(t *testing.T) {
+		type connectionKey struct{}
+		socketPath := controlSocket(t, nil)
+		listener, err := net.Listen("unix", socketPath)
+		require.NoError(t, err)
+		ctx, stopServing := context.WithCancel(context.Background())
+		t.Cleanup(stopServing)
+		breakOff := func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", r.Header.Get("Content-Type"))
+			_, _ = w.Write([]byte{8})
+			_ = http.NewResponseController(w).Flush()
+			_ = r.Context().Value(connectionKey{}).(net.Conn).Close()
+		}
+		go func() {
+			_ = uds.Serve(ctx, listener, http.HandlerFunc(breakOff), func(ctx context.Context, connection net.Conn) context.Context {
+				return context.WithValue(ctx, connectionKey{}, connection)
+			})
+		}()
+
+		_, stopErr := NewDaemonControlProxy().StopDaemon(context.Background(), socketPath)
+
+		assert.ErrorIs(t, stopErr, daemon.ErrDaemonConnectionLost)
+	})
+}
+
+func TestDaemonControlProxy_ASocketNobodyListensOnIsAnAbsentDaemon(t *testing.T) {
+	socketPath := controlSocket(t, nil)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	require.NoError(t, err)
+	listener.SetUnlinkOnClose(false)
+	require.NoError(t, listener.Close())
+
+	_, err = NewDaemonControlProxy().StopDaemon(context.Background(), socketPath)
+
+	assert.ErrorIs(t, err, daemon.ErrDaemonUnreachable)
 }

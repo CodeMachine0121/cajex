@@ -263,8 +263,11 @@ func (a AgentWakeSettingsDomain) CheckInterval() time.Duration {
 	return min(a.wakeWait, wakeCheckInterval)
 }
 
-// ErrDaemonUnreachable means no Daemon answers on the home's socket.
+// ErrDaemonUnreachable means no Daemon listens on the home's socket.
 var ErrDaemonUnreachable = errors.New("no daemon answers")
+
+// ErrDaemonConnectionLost means a Daemon was there, but the connection broke off before it had answered.
+var ErrDaemonConnectionLost = errors.New("connection to the cajex daemon was lost; it may still be running")
 
 // ErrDaemonStartTimedOut means a started Daemon did not answer within the start limit; it was ended.
 var ErrDaemonStartTimedOut = errors.New("the daemon did not answer in time")

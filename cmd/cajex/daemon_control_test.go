@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -101,5 +102,32 @@ func TestDaemonStart_AHomeThatCannotBeCreated(t *testing.T) {
 
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr, "cannot create home")
+	}
+}
+
+func TestDaemonStartAndStop_ADaemonWhoseAnswerBreaksOff(t *testing.T) {
+	for _, action := range []string{"start", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			home := shortHome(t)
+			listener, err := net.Listen("unix", filepath.Join(home, "cajex.sock"))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = listener.Close() })
+			go func() {
+				for {
+					connection, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					_, _ = connection.Read(make([]byte, 64<<10))
+					_ = connection.Close()
+				}
+			}()
+
+			code, stdout, stderr := cajexCommand("daemon", action, "--home", home)
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stdout)
+			assert.Equal(t, "cajex daemon: connection to the cajex daemon was lost; it may still be running\n", stderr)
+		})
 	}
 }

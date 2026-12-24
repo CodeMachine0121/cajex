@@ -7,8 +7,9 @@ type IStopRequester interface {
 	RequestStop()
 }
 
-// IDaemonControlProxy reaches a Daemon through its socket. A Daemon that does not answer is ErrDaemonUnreachable; a
-// refusal is a domain error carrying the Daemon's reason.
+// IDaemonControlProxy reaches a Daemon through its socket. Without a Daemon listening there the error is
+// ErrDaemonUnreachable, with one whose answer broke off ErrDaemonConnectionLost; a refusal is a domain error carrying the
+// Daemon's reason.
 type IDaemonControlProxy interface {
 	// Check asks the Daemon for a Health Check; nil means it answered, and processID is the answering Daemon's process.
 	Check(ctx context.Context, socketPath string) (processID int, err error)

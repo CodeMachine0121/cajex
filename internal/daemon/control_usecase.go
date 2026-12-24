@@ -79,8 +79,8 @@ func (u *DaemonControlUseCase) Start(ctx context.Context, request StartDaemonDto
 }
 
 // Stop asks the home's Daemon to stop and returns once its process has ended. No Daemon answering is
-// DaemonStopStatusNotRunning; a refusal passes through; a Daemon that does not end within the stop limit is
-// ErrDaemonStopTimedOut, with its process id in the result.
+// DaemonStopStatusNotRunning; a refusal and an answer that broke off pass through; a Daemon that does not end within the
+// stop limit is ErrDaemonStopTimedOut, with its process id in the result.
 func (u *DaemonControlUseCase) Stop(ctx context.Context, home HomeDomain) (DaemonStopResultDto, error) {
 	processID, err := u.controlProxy.StopDaemon(ctx, home.SocketPath())
 	if errors.Is(err, ErrDaemonUnreachable) {

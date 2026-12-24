@@ -3,6 +3,7 @@ package daemonclient
 import (
 	"context"
 	"errors"
+	"net"
 
 	"connectrpc.com/connect"
 
@@ -46,12 +47,17 @@ func (p *DaemonControlProxy) StopDaemon(ctx context.Context, socketPath string) 
 	return int(response.Msg.GetProcessId()), nil
 }
 
-// controlError turns a failed call into the error the daemon feature understands: no Daemon answering is
-// daemon.ErrDaemonUnreachable; a refusal keeps its kind and the Daemon's reason. nil stays nil.
+// controlError turns a failed call into the error the daemon feature understands: nobody listening on the socket is
+// daemon.ErrDaemonUnreachable, a connection that broke off once it was made is daemon.ErrDaemonConnectionLost; a refusal
+// keeps its kind and the Daemon's reason. nil stays nil.
 func controlError(err error) error {
+	var failure *net.OpError
+	if errors.As(err, &failure) && failure.Op == "dial" {
+		return daemon.ErrDaemonUnreachable
+	}
 	translated := rpcerror.FromClient(err)
 	if errors.Is(translated, rpcerror.ErrUnreachable) {
-		return daemon.ErrDaemonUnreachable
+		return daemon.ErrDaemonConnectionLost
 	}
 	return translated
 }

@@ -45,7 +45,7 @@
 | `daemon.DetachedLaunchVo` | VO | Program path, arguments, environment, log path, rotated log path, rotate-at size (10 MiB) | — | US-01 |
 | `daemon.ControlTimingVo` | VO | Start limit 15 s, stop limit 30 s, kill grace 5 s, poll interval 50 ms (tests pass short ones) | — | §4 |
 | `daemon.DaemonControlUseCase` | UseCase (`daemon/control_usecase.go`) | `Start(ctx, StartDaemonDto{Home HomeDomain, ProgramPath, Arguments, Environment}) (DaemonStartDto{Status: Started/AlreadyRunning, ProcessID, LogPath}, error)`; `Stop(ctx, HomeDomain) (DaemonStopResultDto{Status: Stopped/NotRunning, ProcessID}, error)`. Errors: `ErrDaemonExitedEarly` (wraps exit code + new log output), `ErrDaemonStartTimedOut`, `ErrDaemonStopTimedOut`, permission refusal passed through | both proxies, `ControlTimingVo` | US-01..03 |
-| `daemonclient.DaemonControlProxy` | Proxy | Connect clients for Health and Daemon services over `uds.NewHTTPClient(socketPath)`; maps Connect `Unavailable`/dial errors to `ErrDaemonUnreachable`, `PermissionDenied` to the domain refusal | gen clients | — |
+| `daemonclient.DaemonControlProxy` | Proxy | Connect clients for Health and Daemon services over `uds.NewHTTPClient(socketPath)`; maps a failed dial to `ErrDaemonUnreachable` and a connection that broke off later to `ErrDaemonConnectionLost`, `PermissionDenied` to the domain refusal | gen clients | — |
 | `process.DetachedProcessProxy` | Proxy | Creates the home log owner-only (`0600`, append; chmod an existing one), renames a log ≥ rotate size to `daemon.log.1` first; `exec.Command` with `SysProcAttr{Setsid: true}`, `Stdin` = `/dev/null`, `Stdout`/`Stderr` = the log; environment minus `CAJEX_AGENT_TOKEN`; a goroutine `Wait`s and publishes the exit code; `Alive` = `kill(pid, 0)` succeeds | `os/exec`, `syscall` | US-01 |
 
 ## 4. Flows
@@ -76,6 +76,7 @@
 | start timed out | stderr | `cajex daemon: the daemon did not answer within 15s; log <file>` | 1 |
 | stopped | stdout | `cajex daemon stopped (home <dir>)` | 0 |
 | not running | stdout | `cajex daemon is not running (home <dir>)` | 0 |
+| the answer broke off (start too) | stderr | `cajex daemon: connection to the cajex daemon was lost; it may still be running` | 1 |
 | refused | stderr | `cajex daemon: this action is for the Developer only` | 1 |
 | stop timed out | stderr | `cajex daemon: the daemon did not end within 30s (pid <n>)` | 1 |
 | TUI started it | stderr | `cajex tui: started the daemon (pid <n>, log <file>)` | — |

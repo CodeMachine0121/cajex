@@ -182,6 +182,13 @@ func TestDaemonControlUseCase_Stop(t *testing.T) {
 			expected: DaemonStopResultDto{Status: DaemonStopStatusNotRunning},
 		},
 		{
+			name: "Fail: a Daemon whose answer broke off may still be running",
+			mockSetup: func(control *MockDaemonControlProxy, _ *MockDetachedProcessProxy) {
+				control.On("StopDaemon", mock.Anything, "/h/cajex.sock").Return(0, ErrDaemonConnectionLost)
+			},
+			expectedError: ErrDaemonConnectionLost,
+		},
+		{
 			name: "Fail: a refusal passes through",
 			mockSetup: func(control *MockDaemonControlProxy, _ *MockDetachedProcessProxy) {
 				control.On("StopDaemon", mock.Anything, "/h/cajex.sock").Return(0, refused)
