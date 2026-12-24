@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math/big"
 	"path/filepath"
-	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
@@ -86,10 +85,13 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	sessionID := dto.ProgramSessionID
 	if !dto.Resume && sessionID == "" {
-		var err error
-		sessionID, err = newSessionID()
-		if err != nil {
-			return orchestrator.ProgramLaunchAdditionsDto{}, err
+		sessionID = sessionPrefix
+		for range sessionIDLength {
+			index, err := rand.Int(rand.Reader, big.NewInt(int64(len(sessionAlphabet))))
+			if err != nil {
+				return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("generate opencode session id: %w", err)
+			}
+			sessionID += string(sessionAlphabet[index.Int64()])
 		}
 	}
 	pluginPackagePath := filepath.Join(dto.AgentFilesFolder, pluginFolder)
@@ -136,19 +138,4 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 // arguments.
 func (p *AgentProgramProxy) Release(context.Context, orchestrator.ProgramLaunchDto) error {
 	return nil
-}
-
-func newSessionID() (string, error) {
-	limit := big.NewInt(int64(len(sessionAlphabet)))
-	var out strings.Builder
-	out.Grow(len(sessionPrefix) + sessionIDLength)
-	out.WriteString(sessionPrefix)
-	for range sessionIDLength {
-		index, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			return "", fmt.Errorf("generate opencode session id: %w", err)
-		}
-		out.WriteByte(sessionAlphabet[index.Int64()])
-	}
-	return out.String(), nil
 }
