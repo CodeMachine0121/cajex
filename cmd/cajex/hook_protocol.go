@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 
-	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
@@ -73,14 +72,14 @@ func (p hookProtocol) ReadMoment(stdin io.Reader) (orchestrator.TurnMoment, bool
 }
 
 // Answer is what the inbox command prints about the unread messages at that moment of the agent's turn.
-func (p hookProtocol) Answer(messages []*orchestratorv1.InboxMessage, moment orchestrator.TurnMoment) string {
+func (p hookProtocol) Answer(messages unreadMessages, moment orchestrator.TurnMoment) string {
 	if len(messages) == 0 && p == hookProtocolNone {
 		return "no unread messages\n"
 	}
 	if len(messages) == 0 {
 		return p.NothingToSay()
 	}
-	reminder, stopping := reminderText(messages), moment == orchestrator.TurnMomentTurnEnded
+	reminder, stopping := messages.Reminder(), moment == orchestrator.TurnMomentTurnEnded
 	// Structs of strings always encode, so there is no failure to report.
 	switch {
 	case p == hookProtocolAntigravity && stopping:

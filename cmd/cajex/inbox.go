@@ -17,11 +17,14 @@ import (
 
 const inboxUsage = "usage: cajex inbox [--home <folder>] [--hook [claude-code|codex|antigravity|opencode]]\n       cajex inbox [--home <folder>] --wait --hook <claude-code|opencode>\n"
 
-// reminderText is what an agent reads about its unread messages. Only Cajex's own lines begin at the margin.
-func reminderText(messages []*orchestratorv1.InboxMessage) string {
+// unreadMessages are the messages an agent has not seen yet, oldest first.
+type unreadMessages []*orchestratorv1.InboxMessage
+
+// Reminder is what the agent reads about them. Only Cajex's own lines begin at the margin.
+func (m unreadMessages) Reminder() string {
 	text := strings.Builder{}
-	_, _ = fmt.Fprintf(&text, "[cajex] %d unread message(s)\n", len(messages))
-	for _, message := range messages {
+	_, _ = fmt.Fprintf(&text, "[cajex] %d unread message(s)\n", len(m))
+	for _, message := range m {
 		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s, message %s ---\n", messageKindName(message.GetKind()), dash(message.GetSenderName()), message.GetSenderAgentId(),
 			utcTime(message.GetSentAtUnixMilli()), message.GetMessageId())
 		if message.GetReplyTo() != "" {
@@ -79,8 +82,8 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // ReadInbox reads the agent's unread messages and tells the Daemon the moment of its turn. A session that starts is
 // told again for a while, as the agent may not be known to run yet.
-func (s orchestratorSession) ReadInbox(protocol hookProtocol, moment orchestrator.TurnMoment) ([]*orchestratorv1.InboxMessage, error) {
-	read := func(time.Duration) ([]*orchestratorv1.InboxMessage, error) {
+func (s orchestratorSession) ReadInbox(protocol hookProtocol, moment orchestrator.TurnMoment) (unreadMessages, error) {
+	read := func(time.Duration) (unreadMessages, error) {
 		response, err := s.client.ReadInbox(context.Background(), authorize(s, &orchestratorv1.ReadInboxRequest{HookProtocol: string(protocol), TurnMoment: string(moment)}))
 		if err != nil {
 			return nil, err

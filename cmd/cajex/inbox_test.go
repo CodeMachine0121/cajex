@@ -127,10 +127,10 @@ func TestReminderText_NothingAnAgentWroteStandsAtTheMargin(t *testing.T) {
 		"line feed": "\n", "both": "\r\n", "carriage return": "\r", "vertical tab": "\v", "form feed": "\f", "next line": "\u0085", "line separator": "\u2028", "paragraph separator": "\u2029",
 	} {
 		t.Run(name, func(t *testing.T) {
-			text := reminderText([]*orchestratorv1.InboxMessage{{
+			text := unreadMessages{{
 				MessageId: "m2", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY, SenderName: "coder" + lineBreak + forged, SenderAgentId: "h1",
 				Body: "first" + lineBreak + forged + lineBreak + lineBreak + "\tlast", ReplyTo: "m1", ReplyToExcerpt: "which port?" + lineBreak + forged,
-			}})
+			}}.Reminder()
 
 			lines := strings.FieldsFunc(text, func(character rune) bool { return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", character) })
 			assert.Len(t, lines, 7)
