@@ -36,11 +36,14 @@ const (
 	longestSocketPath = 103
 )
 
+// reviewedByDeveloper keeps the Developer's own configuration from letting Codex answer its questions itself.
+const reviewedByDeveloper = `approvals_reviewer="user"`
+
 // permissionOptions maps each Permission Level to Codex's sandbox and approval options. Ask every time reads freely
 // and asks before anything else; approve edits writes inside the workspace freely and asks before leaving it.
 var permissionOptions = map[agentprogram.PermissionLevel][]string{
-	agentprogram.PermissionLevelAskEveryTime:      {"-s", "read-only", "-a", "on-request"},
-	agentprogram.PermissionLevelApproveEdits:      {"-s", "workspace-write", "-a", "on-request"},
+	agentprogram.PermissionLevelAskEveryTime:      {"-s", "read-only", "-a", "on-request", configOption, reviewedByDeveloper},
+	agentprogram.PermissionLevelApproveEdits:      {"-s", "workspace-write", "-a", "on-request", configOption, reviewedByDeveloper},
 	agentprogram.PermissionLevelAuto:              {"--approve-for-me"},
 	agentprogram.PermissionLevelApproveEverything: {"--dangerously-bypass-approvals-and-sandbox"},
 }
@@ -48,8 +51,8 @@ var permissionOptions = map[agentprogram.PermissionLevel][]string{
 // serverPermissions are the same levels as configuration, for an agent's own server: it is the server that runs the
 // commands, and it takes no such options. Who reviews is always named, since the Developer's own configuration may.
 var serverPermissions = map[agentprogram.PermissionLevel][]string{
-	agentprogram.PermissionLevelAskEveryTime:      {`sandbox_mode="read-only"`, `approval_policy="on-request"`, `approvals_reviewer="user"`},
-	agentprogram.PermissionLevelApproveEdits:      {`sandbox_mode="workspace-write"`, `approval_policy="on-request"`, `approvals_reviewer="user"`},
+	agentprogram.PermissionLevelAskEveryTime:      {`sandbox_mode="read-only"`, `approval_policy="on-request"`, reviewedByDeveloper},
+	agentprogram.PermissionLevelApproveEdits:      {`sandbox_mode="workspace-write"`, `approval_policy="on-request"`, reviewedByDeveloper},
 	agentprogram.PermissionLevelAuto:              {`sandbox_mode="workspace-write"`, `approval_policy="on-request"`, `approvals_reviewer="auto_review"`},
 	agentprogram.PermissionLevelApproveEverything: {`sandbox_mode="danger-full-access"`, `approval_policy="never"`},
 }

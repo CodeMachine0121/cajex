@@ -178,7 +178,8 @@ Every Codex agent therefore gets a private server.
   paths, the start is refused with a message naming the path.
 - The server gets the `-c` settings and the hook trust of the UI as well, since it runs the hooks and the agent tools, and
   the Permission Level as `-c sandbox_mode`, `approval_policy` and `approvals_reviewer`, since it runs the commands: these
-  stand behind `--socket <path>` in the host's own arguments and are not given to the UI. When
+  stand behind `--socket <path>` in the host's own arguments. The UI gets the level as its own options, and
+  `approvals_reviewer="user"` at the levels that ask, so that the Developer's configuration cannot loosen them. When
   it does not start, Codex runs with `--no-daemon` instead of `--remote`: the agent works and cannot be woken, and never uses
   the shared background server. A Codex too old for that option refuses to start, and so does the agent, visibly. With
   Agent Wake off there is no host, and Codex runs with `--no-daemon` for the same reason. A

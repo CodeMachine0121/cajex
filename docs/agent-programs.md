@@ -143,7 +143,7 @@ per quiet spell. Cajex does not guess why the agent stands still; the parent loo
 - **Antigravity** tells nobody that you interrupted it. Cajex takes it for idle when you pressed Esc or Ctrl-C and its
   screen then stood still for 2 seconds.
 - **Codex** is supported from its documentation and source only: it has not been run on a real installation yet, so
-  its Permission Level mapping (`approve_edits` is `-s workspace-write -a on-request`, the closest Codex offers), folder
+  its Permission Level mapping (`approve_edits` is `-s workspace-write -a on-request` with you as the reviewer, the closest Codex offers), folder
   trust, Turn Reminders, its `SessionStart` Session Report, `codex resume <id>` and waking it are unverified at runtime.
   Every Codex agent runs a server of its own (`codex app-server`) beside its screen, so that its commands stay inside the
   agent; if that server does not start, the agent runs with `--no-daemon` (never on the shared server) and cannot be
