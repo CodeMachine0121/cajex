@@ -75,22 +75,34 @@ together with their users in `cmd/cajex`.
 Each area commits on its own branch. When others wait for a commit, it sends the lead the hash; the lead puts it on
 `refactor/conventional-code`, and the others rebase onto that. Nobody merges from another area's branch.
 
-## For the owner to decide afterwards
+## Problems found on the way: all are fixed
 
-None of these is changed by the refactoring.
+On 2026-12-24 the owner decided that every problem found is fixed in this pull request. Each fix is a commit of its own
+(`fix(...)`, or `test(...)` for a missing test), after the refactoring commits of its area. It has a test that fails
+before it. An expected value changes only in such a commit, and only where the fix is the reason.
 
-| # | What | State |
-|---|---|---|
-| 1 | `worktree list`, `diff` and `changes`, `project list` and `remote devices` print names, paths and diff text without the control-character filter other commands use | confirmed in the source |
-| 2 | A device name over 120 bytes can be cut in the middle of a character | confirmed in the source |
-| 3 | An internal error to a plain HTTP request is 403 from the caller guard, 500 from the remote guard | reported by `core` |
-| 4 | Commands differ in when, and with which words, they say that the Daemon cannot be reached | reported by `edges` |
-| 5 | The program picker shows the keys of the form on the bottom line | read in the code, not reproduced |
-| 6 | The Messages View highlights the first message instead of the newest when a refresh was already on its way | read in the code, not reproduced |
-| 7 | "opened project" can stay longer than its lifetime after `ctrl+r`, until the resume answers (at most 15 s) | read in the code, not reproduced |
-| 8 | Names seen from outside that read badly: section 7 of each area file | listed |
+| # | Area | Problem | After the fix |
+|---|---|---|---|
+| 1 | edges | `worktree list`, `diff`, `changes`, `project list` and `remote devices` print names, paths and diff text without the control-character filter | the filter `board list` uses, on every value that comes from a repository, an agent or a device. A tab inside a diff line stays readable |
+| 2 | core | a device name over 120 bytes can be cut in the middle of a character | cut at a whole character, still at most 120 bytes |
+| 3 | core | an internal error to a plain HTTP request is 403 from the caller guard, 500 from the remote guard | 500 from both; a refusal stays 403 |
+| 4 | edges | commands differ in when, and with which words, they say that the Daemon cannot be reached | every command: "cannot reach the cajex daemon at <socket>", for a refused call and for a connection that broke off |
+| 5 | edges | three answers to an unknown action | every command: `cajex <command>: unknown action "<name>"`, an empty line, the usage; exit code 2 |
+| 6 | tui-frame | the program picker shows the keys of the form on the bottom line (not reproduced yet) | the bottom line shows the picker's keys |
+| 7 | tui-frame | the Messages View highlights the first message instead of the newest when a refresh was already on its way (not reproduced yet) | the newest |
+| 8 | tui-frame | "opened project" can stay longer than its lifetime after `ctrl+r` (not reproduced yet) | it goes at the end of its lifetime |
+| 9 | tui-pages | a file reverted while it is loading is shown as if it were still a Change when the list of Changes arrives before its content | dimmed, with the note, in both orders; one test per order |
+| 10 | agents | the text of `ErrTurnMomentUnknown` does not name `hand_out_refused` | it names every moment |
+| 11 | edges | nothing tests that the Daemon's jobs end before its store closes, that a failed start of remote access ends them too, or that a second Daemon leaves the snapshots alone | a test for each |
+| 12 | tui-frame, tui-pages | texts on screen that disagree with each other: section 7 of both area files | one name for one thing, one word for one meaning, real plurals. The keys themselves stay |
 
-Three mistakes **are** fixed, each in a commit of its own with a test that fails before it:
+A problem of 6 to 8 that cannot be reproduced is reported as such, with what was tried, and is not "fixed" blindly.
+
+**Not decided yet:** names other programs or stored data depend on (flags, environment variables, columns, the fields of
+MCP and proto, log keys): section 7 of each area file. The owner chose on 2026-12-24 to leave them; whether the later
+decision covers them too has been asked.
+
+Three more were fixed during phase 3, each in a commit of its own with a test that fails before it:
 
 - `fix(shell)`: the data race in the start of a Terminal.
 - `fix(review)`: `n` crashed the Review page when the file opened during a search could not be read, because the search
