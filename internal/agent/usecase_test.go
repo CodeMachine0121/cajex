@@ -826,7 +826,7 @@ func TestAgentUseCase_RecoverAfterRestart(t *testing.T) {
 			assert.Equal(t, tt.expectedIDs, append([]string(nil), ids...))
 			assert.Equal(t, tt.expectedIDs, released, "launch files of every interrupted agent are removed")
 			for id, wantPos := range tt.expectedPositions {
-				assert.Equal(t, wantPos, useCase.queue.Position("p1", id))
+				assert.Equal(t, wantPos, useCase.live.queue.Position("p1", id))
 			}
 			proxy.AssertNotCalled(t, "Start", mock.Anything)
 		})

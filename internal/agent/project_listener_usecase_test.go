@@ -26,7 +26,7 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 
 		updated := fixture.updateOf(t, "q1", "running")
 		assert.Equal(t, "q1", updated.ID)
-		assert.Equal(t, 1, fixture.useCase.queue.Position("p1", "q2"))
+		assert.Equal(t, 1, fixture.useCase.live.queue.Position("p1", "q2"))
 	})
 
 	t.Run("RecoverAfterRestart preserves queue order by QueuedAt even when an older resumed agent queued later", func(t *testing.T) {
@@ -43,8 +43,8 @@ func TestAgentUseCase_ProjectListenersAndCountActive(t *testing.T) {
 
 		require.NoError(t, fixture.useCase.RecoverAfterRestart(context.Background()))
 
-		assert.Equal(t, 1, fixture.useCase.queue.Position("p1", "y"))
-		assert.Equal(t, 2, fixture.useCase.queue.Position("p1", "x"))
+		assert.Equal(t, 1, fixture.useCase.live.queue.Position("p1", "y"))
+		assert.Equal(t, 2, fixture.useCase.live.queue.Position("p1", "x"))
 	})
 
 	t.Run("ProjectUnregistered deletes agent records of the project", func(t *testing.T) {

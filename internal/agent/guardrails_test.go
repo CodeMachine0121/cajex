@@ -289,7 +289,7 @@ func TestAgentUseCase_StopAll_KeepsQueuedRecordsAndMarksRunningDaemonStopped(t *
 	assert.Equal(t, "daemon_stopped", record.ExitReason)
 	assert.Equal(t, "exited", record.Status)
 	assert.Empty(t, fixture.updates, "queued agent record is left untouched as queued")
-	assert.Equal(t, 0, fixture.useCase.queue.Position("p1", queued.ID), "queued agent is drained from memory")
+	assert.Equal(t, 0, fixture.useCase.live.queue.Position("p1", queued.ID), "queued agent is drained from memory")
 	fixture.proxy.AssertNumberOfCalls(t, "Start", 1)
 }
 

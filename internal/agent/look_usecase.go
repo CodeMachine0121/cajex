@@ -2,8 +2,6 @@ package agent
 
 import (
 	"context"
-	"slices"
-	"strings"
 	"time"
 )
 
@@ -15,12 +13,9 @@ func (u *AgentUseCase) Look(ctx context.Context, id string) (AgentLookDto, error
 		return AgentLookDto{}, err
 	}
 	look := AgentLookDto{Agent: found}
-	u.mutex.Lock()
-	live, isLive := u.running[id]
-	kept, isKept := u.endedOutputs.Find(id)
-	u.mutex.Unlock()
+	live, kept, isKept := u.live.FindOutput(id)
 	switch {
-	case isLive:
+	case live != nil:
 		if quietFor, _, known := live.screen.Quiet(time.Time{}); known && live.isProgramRunning() {
 			look.QuietFor = &quietFor
 		}
@@ -36,37 +31,16 @@ func (u *AgentUseCase) Look(ctx context.Context, id string) (AgentLookDto, error
 
 // WorkGiven remembers that the Parent Agent just gave the agent work: a new quiet spell begins with it.
 func (u *AgentUseCase) WorkGiven(id string) {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	if live, found := u.running[id]; found {
-		live.workGivenAt = time.Now()
-	}
+	u.live.WorkGiven(id)
 }
 
 // QuietSubAgents lists, by identifier, the running Sub-agents that have been quiet for at least the time given in a
 // spell that is not settled yet. Frozen agents and those being stopped are not among them.
 func (u *AgentUseCase) QuietSubAgents(atLeast time.Duration) []QuietAgentDto {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	quiet := []QuietAgentDto{}
-	for _, live := range u.running {
-		if live.domain.ParentAgentID() == "" || live.domain.IsFrozen() || live.programState.Load() != programRunning {
-			continue
-		}
-		quietFor, since, known := live.screen.Quiet(live.workGivenAt)
-		if known && quietFor >= atLeast && !since.Equal(live.settledSpell) {
-			quiet = append(quiet, QuietAgentDto{Agent: live.domain.ToDto(), QuietFor: quietFor, Since: since, WorkGivenAt: live.workGivenAt})
-		}
-	}
-	slices.SortFunc(quiet, func(a, b QuietAgentDto) int { return strings.Compare(a.Agent.ID, b.Agent.ID) })
-	return quiet
+	return u.live.QuietSubAgents(atLeast)
 }
 
 // SettleQuietSpell remembers that nobody has to be told about the agent's quiet spell that began at the moment given.
 func (u *AgentUseCase) SettleQuietSpell(id string, since time.Time) {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	if live, found := u.running[id]; found {
-		live.settledSpell = since
-	}
+	u.live.SettleQuietSpell(id, since)
 }

@@ -31,8 +31,8 @@ func (u *AgentUseCase) CountActive(ctx context.Context, projectID string) (int, 
 			stored++
 		}
 	}
-	u.mutex.Lock()
-	inMemory := u.queue.LiveOrWaitingCount(projectID)
-	u.mutex.Unlock()
+	u.live.mutex.Lock()
+	inMemory := u.live.queue.LiveOrWaitingCount(projectID)
+	u.live.mutex.Unlock()
 	return max(stored, inMemory), nil
 }

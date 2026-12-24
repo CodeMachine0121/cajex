@@ -347,9 +347,9 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixture.boards.On("Create", mock.Anything, mock.AnythingOfType("*agent.Board")).Run(func(args mock.Arguments) {
 			createdBoardID = args.Get(1).(*Board).ID
 			// Simulate StopAll setting u.stopping between Admit and Enqueue.
-			fixture.useCase.mutex.Lock()
-			fixture.useCase.stopping = true
-			fixture.useCase.mutex.Unlock()
+			fixture.useCase.live.mutex.Lock()
+			fixture.useCase.live.stopping = true
+			fixture.useCase.live.mutex.Unlock()
 		}).Return(nil).Once()
 		fixture.boards.On("Delete", mock.Anything, mock.MatchedBy(func(id string) bool { return id == createdBoardID })).Return(nil).Once()
 
@@ -361,9 +361,9 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixture.boards.AssertCalled(t, "Delete", mock.Anything, createdBoardID)
 		fixture.repository.AssertNumberOfCalls(t, "Create", 1) // only firstAgent
 
-		fixture.useCase.mutex.Lock()
-		fixture.useCase.stopping = false
-		fixture.useCase.mutex.Unlock()
+		fixture.useCase.live.mutex.Lock()
+		fixture.useCase.live.stopping = false
+		fixture.useCase.live.mutex.Unlock()
 		fixture.repository.On("FindByID", mock.Anything, firstAgent.ID).Return(&Agent{ID: firstAgent.ID, ProjectID: "p1", Status: "exited"}, nil).Maybe()
 		fixture.useCase.StopAll(context.Background())
 	})
@@ -574,7 +574,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 
 		// The closer is stopped asynchronously after closerStopDelay.
 		require.Eventually(t, func() bool {
-			return fixture.useCase.HasProgramEnded(lead.ID) || !func() bool { _, ok := fixture.useCase.liveAgent(lead.ID); return ok }()
+			return fixture.useCase.HasProgramEnded(lead.ID) || !func() bool { live, _ := fixture.useCase.live.Lookup(lead.ID); return live != nil }()
 		}, 2*time.Second, 5*time.Millisecond)
 		leadProcess.AssertCalled(t, "Signal", ProcessSignalTerminate)
 	})
@@ -614,7 +614,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, []string{queued.ID}, result.StoppedAgentIDs)
-		assert.Equal(t, 0, fixture.useCase.queue.Position("p1", queued.ID))
+		assert.Equal(t, 0, fixture.useCase.live.queue.Position("p1", queued.ID))
 
 		fixture.repository.On("FindByID", mock.Anything, firstAgent.ID).Return(&Agent{ID: firstAgent.ID, ProjectID: "p1", Status: "exited"}, nil).Maybe()
 		fixture.useCase.StopAll(context.Background())

@@ -1,6 +1,9 @@
 package agent
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // Admission is what a project's Spawn Queue decides about a new agent.
 type Admission int
@@ -26,6 +29,8 @@ type projectBook struct {
 type SpawnQueueDomain struct {
 	capacity int
 	books    map[string]*projectBook
+	// lastQueuedAt is the latest moment at which an agent joined a line.
+	lastQueuedAt time.Time
 }
 
 // NewSpawnQueueDomain creates an empty book; capacity is the most live agents a project may have, 0 for no limit.
@@ -60,8 +65,21 @@ func (q *SpawnQueueDomain) Admit(projectID string, queueWhenFull bool) (Admissio
 	return AdmissionStart, nil
 }
 
+// NextQueuedAt is the moment an agent joins a line now: later than that of every agent before it, even within the same
+// clock tick, so the order of a line survives a restart.
+func (q *SpawnQueueDomain) NextQueuedAt() time.Time {
+	now := time.Now()
+	if !now.After(q.lastQueuedAt) {
+		return q.lastQueuedAt.Add(time.Nanosecond)
+	}
+	return now
+}
+
 // Enqueue puts the agent at the end of its project's line and returns its 1-based position.
 func (q *SpawnQueueDomain) Enqueue(projectID string, agent *AgentDomain) int {
+	if agent.queuedAt != nil && agent.queuedAt.After(q.lastQueuedAt) {
+		q.lastQueuedAt = *agent.queuedAt
+	}
 	book := q.book(projectID)
 	book.arrived++
 	book.arrivals[agent.id] = book.arrived

@@ -13,8 +13,8 @@ var enterKey = []byte("\r")
 
 // SendInput types into a running agent.
 func (u *AgentUseCase) SendInput(ctx context.Context, id string, data []byte) error {
-	live, found := u.liveAgent(id)
-	if !found {
+	live, _ := u.live.Lookup(id)
+	if live == nil {
 		return u.requireExisting(ctx, id)
 	}
 	if !live.isProgramRunning() {
@@ -24,7 +24,7 @@ func (u *AgentUseCase) SendInput(ctx context.Context, id string, data []byte) er
 		return err
 	}
 	if interruptKey.Match(data) {
-		u.watchForRest(live, interruptRestPatience)
+		u.live.WatchForRest(live, interruptRestPatience)
 	}
 	return nil
 }
@@ -35,8 +35,8 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 	if dto.Text == "" && !dto.Submit {
 		return ErrNothingToType
 	}
-	live, found := u.liveAgent(dto.AgentID)
-	if !found {
+	live, _ := u.live.Lookup(dto.AgentID)
+	if live == nil {
 		record, err := u.repository.FindByID(ctx, dto.AgentID)
 		if err != nil {
 			return err
@@ -46,13 +46,11 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 		}
 		return ErrAgentNotRunning
 	}
-	u.mutex.Lock()
-	frozen := live.domain.IsFrozen()
-	u.mutex.Unlock()
+	paused := u.live.IsPaused(live)
 	switch {
 	case !live.isProgramRunning():
 		return ErrAgentNotRunning
-	case frozen:
+	case paused:
 		return ErrAgentFrozen
 	}
 
@@ -63,7 +61,7 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 			return err
 		}
 		if interruptKey.MatchString(dto.Text) {
-			u.watchForRest(live, interruptRestPatience)
+			u.live.WatchForRest(live, interruptRestPatience)
 		}
 	}
 	if dto.Submit {
@@ -82,8 +80,8 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 
 // Resize changes the terminal size of a running agent.
 func (u *AgentUseCase) Resize(ctx context.Context, id string, size TerminalSizeVo) error {
-	live, found := u.liveAgent(id)
-	if !found {
+	live, _ := u.live.Lookup(id)
+	if live == nil {
 		return u.requireExisting(ctx, id)
 	}
 	if !live.isProgramRunning() {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,72 +20,10 @@ const (
 	startRaceInterval = 5 * time.Millisecond
 )
 
-const (
-	programRunning int32 = iota
-	programStopRequested
-	programDaemonStopRequested
-	programEnded
-)
-
-// runningAgent is the live bookkeeping of one agent that has not exited yet.
-type runningAgent struct {
-	domain     *AgentDomain
-	process    IRunningProcess
-	scrollback *ScrollbackDomain
-	screen     *AgentScreenDomain
-	// programState moves running → stop requested (or daemon stop requested), or running → ended; a program that ended
-	// on its own is never counted as stopped, and a stop that reached a running program always keeps its kind.
-	programState atomic.Int32
-	// lastReportSeq is the highest Session Report sequence taken during this launch (guarded by AgentUseCase.mutex).
-	lastReportSeq int64
-	// typing keeps one typed text and its Enter together.
-	typing sync.Mutex
-	// workGivenAt is when the Parent Agent last gave the agent work, by a Message or by typing, and settledSpell the
-	// quiet spell nobody has to be told about any more (both guarded by AgentUseCase.mutex).
-	workGivenAt, settledSpell time.Time
-	// resumed is true when the program was started to go on with an earlier conversation.
-	resumed bool
-	// restWatch numbers the newest watch for the program to come to rest; an older one gives up (guarded by
-	// AgentUseCase.mutex).
-	restWatch int
-	// done is closed once the exit has been recorded.
-	done chan struct{}
-}
-
-// requestStop reports whether the program was still running when the stop reached it; daemonStop distinguishes a
-// Daemon stop from a Developer or spawner stop.
-func (r *runningAgent) requestStop(daemonStop bool) bool {
-	target := programStopRequested
-	if daemonStop {
-		target = programDaemonStopRequested
-	}
-	r.programState.CompareAndSwap(programRunning, target)
-	state := r.programState.Load()
-	return state == programStopRequested || state == programDaemonStopRequested
-}
-
-// markProgramEnded records that the program ended and returns the ExitReason for how it ended.
-func (r *runningAgent) markProgramEnded() ExitReason {
-	r.programState.CompareAndSwap(programRunning, programEnded)
-	switch r.programState.Load() {
-	case programDaemonStopRequested:
-		return ExitReasonDaemonStopped
-	case programStopRequested:
-		return ExitReasonStopped
-	default:
-		return ExitReasonProcessExited
-	}
-}
-
-// isProgramRunning reports whether the program can still take input.
-func (r *runningAgent) isProgramRunning() bool {
-	return r.programState.Load() != programEnded
-}
-
-// AgentUseCase starts, stops, lists and watches agents. Its mutex guards the live bookkeeping and the agents' states;
-// records are written after it is released, in each agent's own order (orderedRecords).
+// AgentUseCase starts, stops, lists and watches agents. It coordinates the Boards (openBoards) and the agents that have not
+// ended (liveAgents), which guard themselves; a lock on the Boards is always taken before one on the live agents.
 type AgentUseCase struct {
-	records            *orderedRecords
+	live               *liveAgents
 	repository         IAgentRepository
 	boards             *openBoards
 	proxy              IProcessProxy
@@ -98,23 +35,8 @@ type AgentUseCase struct {
 	stopGracePeriod    time.Duration
 	closerStopDelay    time.Duration
 	scrollbackCapacity int
-	queue              *SpawnQueueDomain
-	mutex              sync.Mutex
-	running            map[string]*runningAgent
-	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
-	starting map[int]string
-	// resuming tracks agents currently in the middle of Resume so concurrent double-resumes are refused.
-	resuming map[string]struct{}
-	// lastQueuedAt guarantees strictly increasing QueuedAt timestamps so queue order survives a restart even when two
-	// agents enqueue within the same clock tick.
-	lastQueuedAt time.Time
-	endedOutputs *EndedOutputsDomain
-	listeners    *agentListeners
-	wakeOutlooks IWakeOutlookReader
-	// stopping is set once StopAll begins; from then on no new start is accepted.
-	stopping bool
-	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
-	inFlight sync.WaitGroup
+	listeners          *agentListeners
+	wakeOutlooks       atomic.Pointer[IWakeOutlookReader]
 }
 
 // NewAgentUseCase creates the use case. chooser checks the Agent Program of a Root Agent; stopGracePeriod is how long
@@ -122,8 +44,9 @@ type AgentUseCase struct {
 // limit).
 func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
 	chooser IAgentProgramChooser, folders IFolderProxy, screens IScreenProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
+	listeners := &agentListeners{}
 	return &AgentUseCase{
-		records:            newOrderedRecords(repository),
+		live:               newLiveAgents(repository, concurrencyCap, listeners),
 		repository:         repository,
 		boards:             newOpenBoards(boards, repository),
 		proxy:              proxy,
@@ -135,12 +58,7 @@ func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy
 		stopGracePeriod:    stopGracePeriod,
 		closerStopDelay:    closerStopDelay,
 		scrollbackCapacity: scrollbackCapacity,
-		queue:              NewSpawnQueueDomain(concurrencyCap),
-		running:            map[string]*runningAgent{},
-		starting:           map[int]string{},
-		resuming:           map[string]struct{}{},
-		listeners:          &agentListeners{},
-		endedOutputs:       NewEndedOutputsDomain(KeptEndedOutputCount),
+		listeners:          listeners,
 	}
 }
 
@@ -157,42 +75,16 @@ func (u *AgentUseCase) AddActivityListener(listener IAgentActivityListener) {
 
 // UseWakeOutlookReader sets who tells whether agents can be woken; only the composition root calls it.
 func (u *AgentUseCase) UseWakeOutlookReader(reader IWakeOutlookReader) {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	u.wakeOutlooks = reader
+	u.wakeOutlooks.Store(&reader)
 }
 
 // WakeOutlook tells whether what arrives for the agent wakes it when it is idle; nobody is woken while nothing tells.
 func (u *AgentUseCase) WakeOutlook(dto AgentDto) agentprogram.WakeOutlook {
-	u.mutex.Lock()
-	reader := u.wakeOutlooks
-	u.mutex.Unlock()
+	reader := u.wakeOutlooks.Load()
 	if reader == nil {
 		return agentprogram.WakeOutlookNotWoken
 	}
-	return reader.Outlook(dto)
-}
-
-// isStartingLocked reports whether an agent with id is currently between process start and entering u.running.
-// The caller must hold u.mutex.
-func (u *AgentUseCase) isStartingLocked(id string) bool {
-	for _, startingID := range u.starting {
-		if startingID == id {
-			return true
-		}
-	}
-	return false
-}
-
-// nextQueuedAtLocked returns a timestamp strictly after every earlier enqueue, keeping Spawn Queue order across a
-// restart even when agents enqueue within the same clock tick. The caller must hold u.mutex.
-func (u *AgentUseCase) nextQueuedAtLocked() time.Time {
-	now := time.Now()
-	if !now.After(u.lastQueuedAt) {
-		now = u.lastQueuedAt.Add(time.Nanosecond)
-	}
-	u.lastQueuedAt = now
-	return now
+	return (*reader).Outlook(dto)
 }
 
 // Start runs an Agent Program as a new agent of a registered, open project, or queues it when the project is full and
@@ -218,14 +110,14 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 	if err != nil {
 		return AgentDto{}, err
 	}
-	u.mutex.Lock()
-	if u.stopping {
-		u.mutex.Unlock()
+	u.live.mutex.Lock()
+	if u.live.stopping {
+		u.live.mutex.Unlock()
 		return AgentDto{}, ErrDaemonStopping
 	}
-	u.inFlight.Add(1)
-	u.mutex.Unlock()
-	defer u.inFlight.Done()
+	u.live.inFlight.Add(1)
+	u.live.mutex.Unlock()
+	defer u.live.inFlight.Done()
 
 	project, err := u.projects.Get(ctx, dto.ProjectID)
 	if err != nil {
@@ -243,22 +135,22 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		return AgentDto{}, err
 	}
 
-	u.mutex.Lock()
-	admission, err := u.queue.Admit(project.ProjectID, dto.QueueWhenFull)
-	u.mutex.Unlock()
+	u.live.mutex.Lock()
+	admission, err := u.live.queue.Admit(project.ProjectID, dto.QueueWhenFull)
+	u.live.mutex.Unlock()
 	if err != nil {
 		return AgentDto{}, err
 	}
 	if admission == AdmissionQueue {
 		queued := AgentDto{}
 		err = u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) error {
-			u.mutex.Lock()
-			if u.stopping {
-				u.mutex.Unlock()
+			u.live.mutex.Lock()
+			if u.live.stopping {
+				u.live.mutex.Unlock()
 				return ErrDaemonStopping
 			}
-			admission, err = u.queue.Admit(project.ProjectID, true)
-			u.mutex.Unlock()
+			admission, err = u.live.queue.Admit(project.ProjectID, true)
+			u.live.mutex.Unlock()
 			if err != nil || admission == AdmissionStart {
 				return err
 			}
@@ -276,9 +168,9 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 
 	started, err := u.launch(ctx, domain, plan)
 	if err != nil {
-		u.mutex.Lock()
-		u.queue.Release(project.ProjectID)
-		u.mutex.Unlock()
+		u.live.mutex.Lock()
+		u.live.queue.Release(project.ProjectID)
+		u.live.mutex.Unlock()
 		return AgentDto{}, err
 	}
 	return started, nil
@@ -293,23 +185,23 @@ func (u *AgentUseCase) waitInLine(ctx context.Context, domain *AgentDomain, comm
 		return AgentDto{}, err
 	}
 	domain.AssignBoard(board.ID())
-	u.mutex.Lock()
-	if u.stopping {
-		u.mutex.Unlock()
+	u.live.mutex.Lock()
+	if u.live.stopping {
+		u.live.mutex.Unlock()
 		return AgentDto{}, ErrDaemonStopping
 	}
-	domain.MarkQueued(u.nextQueuedAtLocked())
-	position := u.queue.Enqueue(domain.ProjectID(), domain)
+	domain.MarkQueued(u.live.queue.NextQueuedAt())
+	position := u.live.queue.Enqueue(domain.ProjectID(), domain)
 	queued := domain.ToDto()
 	queued.QueuePosition = position
 	queued.BoardName = board.Name()
-	staged := u.records.stage(domain)
-	u.mutex.Unlock()
+	staged := u.live.records.stage(domain)
+	u.live.mutex.Unlock()
 
-	if err := u.records.write(ctx, staged); err != nil {
-		u.mutex.Lock()
-		removed := u.queue.Remove(queued.ProjectID, queued.ID)
-		u.mutex.Unlock()
+	if err := u.live.records.write(ctx, staged); err != nil {
+		u.live.mutex.Lock()
+		removed := u.live.queue.Remove(queued.ProjectID, queued.ID)
+		u.live.mutex.Unlock()
 		if removed {
 			return AgentDto{}, unrecordedError{cause: err}
 		}
@@ -342,13 +234,13 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 	}
 	// The program runs from now on: register its pid immediately before taking boardMutex so calls from the new
 	// process are matched to this agent even while waiting on boardMutex.
-	u.mutex.Lock()
-	u.starting[process.ProcessID()] = domain.ID()
-	u.mutex.Unlock()
+	u.live.mutex.Lock()
+	u.live.starting[process.ProcessID()] = domain.ID()
+	u.live.mutex.Unlock()
 	defer func() {
-		u.mutex.Lock()
-		delete(u.starting, process.ProcessID())
-		u.mutex.Unlock()
+		u.live.mutex.Lock()
+		delete(u.live.starting, process.ProcessID())
+		u.live.mutex.Unlock()
 	}()
 
 	live := &runningAgent{
@@ -365,22 +257,20 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 			return err
 		}
 		domain.AssignBoard(board.ID())
-		u.mutex.Lock()
+		u.live.mutex.Lock()
 		domain.MarkRunning()
-		staged := u.records.stage(domain)
-		u.mutex.Unlock()
-		if err := u.records.write(ctx, staged); err != nil {
+		staged := u.live.records.stage(domain)
+		u.live.mutex.Unlock()
+		if err := u.live.records.write(ctx, staged); err != nil {
 			return err
 		}
 		live.screen = NewAgentScreenDomain(u.screens, domain.ID(), domain.Size())
-		u.mutex.Lock()
-		defer u.mutex.Unlock()
-		u.running[domain.ID()] = live
-		if u.queue.IsFrozen(domain.ProjectID()) {
-			_ = process.Signal(ProcessSignalPause)
-			domain.MarkFrozen()
-			live.screen.Freeze()
-			frozen = append(frozen, u.records.stage(domain))
+		u.live.mutex.Lock()
+		defer u.live.mutex.Unlock()
+		u.live.running[domain.ID()] = live
+		if u.live.queue.IsFrozen(domain.ProjectID()) {
+			live.Pause()
+			frozen = append(frozen, u.live.records.stage(domain))
 		}
 		started = domain.ToDto()
 		started.BoardName = board.Name()
@@ -394,10 +284,10 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		return AgentDto{}, err
 	}
 	slog.Info("agent started", "agent", started.ID, "program", started.Program, "permission_level", started.PermissionLevel)
-	u.records.writeAll(ctx, frozen, "record agent freeze")
+	u.live.records.writeAll(ctx, frozen, "record agent freeze")
 	if live.resumed {
 		// A resumed program goes on with nothing by itself.
-		u.watchForRest(live, resumeRestPatience)
+		u.live.WatchForRest(live, resumeRestPatience)
 	}
 
 	// The pump copies the program's output into the scrollback, then onto the screen, until the output ends.
@@ -423,9 +313,9 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		reason := live.markProgramEnded()
 		projectID := live.domain.ProjectID()
 		// The place is free as soon as the program is over; collecting its last output must not delay the next one.
-		u.mutex.Lock()
-		u.queue.Release(projectID)
-		u.mutex.Unlock()
+		u.live.mutex.Lock()
+		u.live.queue.Release(projectID)
+		u.live.mutex.Unlock()
 		go u.startWaiting(projectID)
 		select {
 		case <-pumped:
@@ -437,19 +327,19 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		case <-time.After(drainWindow):
 		}
 
-		u.mutex.Lock()
+		u.live.mutex.Lock()
 		live.domain.MarkExited(code, reason, time.Now())
-		staged := u.records.stage(live.domain)
-		u.mutex.Unlock()
-		u.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent exit")
+		staged := u.live.records.stage(live.domain)
+		u.live.mutex.Unlock()
+		u.live.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent exit")
 		live.screen.End()
 		// The agent stays live until its exit is recorded, so it is never "running" in the store while unknown here.
-		u.mutex.Lock()
-		delete(u.running, live.domain.ID())
-		u.endedOutputs.Keep(live.domain.ID(), EndedOutputVo{Scrollback: live.scrollback, Screen: live.screen})
+		u.live.mutex.Lock()
+		delete(u.live.running, live.domain.ID())
+		u.live.endedOutputs.Keep(live.domain.ID(), EndedOutputVo{Scrollback: live.scrollback, Screen: live.screen})
 		ended := EndedAgentDto{Agent: live.domain.ToDto(), WorkGivenAt: live.workGivenAt}
-		byItself := reason == ExitReasonProcessExited && !u.stopping
-		u.mutex.Unlock()
+		byItself := reason == ExitReasonProcessExited && !u.live.stopping
+		u.live.mutex.Unlock()
 		u.listeners.Gone(live.domain.ID())
 		live.scrollback.Close()
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
@@ -474,18 +364,18 @@ func (u *AgentUseCase) releaseLaunchFiles(ctx context.Context, domain *AgentDoma
 // start returns to an interrupted, resumable state so the Developer can resume it again later.
 func (u *AgentUseCase) startWaiting(projectID string) {
 	for {
-		u.mutex.Lock()
-		if u.stopping {
-			u.mutex.Unlock()
+		u.live.mutex.Lock()
+		if u.live.stopping {
+			u.live.mutex.Unlock()
 			return
 		}
-		next, found := u.queue.NextToStart(projectID)
+		next, found := u.live.queue.NextToStart(projectID)
 		if !found {
-			u.mutex.Unlock()
+			u.live.mutex.Unlock()
 			return
 		}
-		u.inFlight.Add(1)
-		u.mutex.Unlock()
+		u.live.inFlight.Add(1)
+		u.live.mutex.Unlock()
 
 		// A waiting agent on no Board (queued before Boards became flat) or on a closed Board never starts.
 		onNoOpenBoard := next.BoardID() == ""
@@ -494,13 +384,13 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 			onNoOpenBoard = errors.Is(boardErr, ErrBoardClosed)
 		}
 		if onNoOpenBoard {
-			u.mutex.Lock()
-			u.queue.Release(projectID)
+			u.live.mutex.Lock()
+			u.live.queue.Release(projectID)
 			next.MarkStoppedWhileQueued(time.Now())
-			staged := u.records.stage(next)
-			u.mutex.Unlock()
-			u.records.writeAll(context.Background(), []stagedRecord{staged}, "record queued agent stop on closed board")
-			u.inFlight.Done()
+			staged := u.live.records.stage(next)
+			u.live.mutex.Unlock()
+			u.live.records.writeAll(context.Background(), []stagedRecord{staged}, "record queued agent stop on closed board")
+			u.live.inFlight.Done()
 			continue
 		}
 
@@ -512,8 +402,8 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 			_, err = u.launch(context.Background(), next, boardPlanVo{projectID: projectID, boardID: next.BoardID()})
 		}
 		if err != nil {
-			u.mutex.Lock()
-			u.queue.Release(projectID)
+			u.live.mutex.Lock()
+			u.live.queue.Release(projectID)
 			switch {
 			case errors.Is(err, ErrBoardClosed):
 				next.MarkStoppedWhileQueued(time.Now())
@@ -522,13 +412,13 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 			default:
 				next.MarkStartFailed(time.Now())
 			}
-			staged := u.records.stage(next)
-			u.mutex.Unlock()
-			u.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent start failure")
+			staged := u.live.records.stage(next)
+			u.live.mutex.Unlock()
+			u.live.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent start failure")
 			if !errors.Is(err, ErrBoardClosed) {
 				slog.Error("start queued agent", "agent", next.ID(), "error", err)
 			}
 		}
-		u.inFlight.Done()
+		u.live.inFlight.Done()
 	}
 }

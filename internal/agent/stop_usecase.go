@@ -17,17 +17,15 @@ func (u *AgentUseCase) Stop(ctx context.Context, id string) (AgentDto, error) {
 }
 
 func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (AgentDto, error) {
-	live, found := u.liveAgent(id)
+	live, _ := u.live.Lookup(id)
 	giveUp := time.After(u.stopGracePeriod)
-	for !found {
+	for live == nil {
 		record, err := u.repository.FindByID(ctx, id)
-		// Live and launching are read together, after the record: an agent enters the live set before it stops
-		// launching, so one that is neither now was neither when its record was read.
-		u.mutex.Lock()
-		live, found = u.running[id]
-		launching := u.isStartingLocked(id)
-		u.mutex.Unlock()
-		if found {
+		// An agent enters the live set before it stops launching, so one that is neither after its record was read was
+		// neither when it was read.
+		nowLive, launching := u.live.Lookup(id)
+		if nowLive != nil {
+			live = nowLive
 			break
 		}
 		switch {
@@ -44,24 +42,24 @@ func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (Ag
 			return u.Get(ctx, id)
 		case AgentStatus(record.Status) == AgentStatusQueued:
 			domain := record.ToDomain()
-			u.mutex.Lock()
-			waiting, arrival, removed := u.queue.Take(domain.ProjectID(), id)
+			u.live.mutex.Lock()
+			waiting, arrival, removed := u.live.queue.Take(domain.ProjectID(), id)
 			var staged stagedRecord
 			if removed {
 				domain.MarkStoppedWhileQueued(time.Now())
-				staged = u.records.stage(domain)
+				staged = u.live.records.stage(domain)
 			}
-			u.mutex.Unlock()
+			u.live.mutex.Unlock()
 			if removed {
-				if err := u.records.write(ctx, staged); err != nil {
+				if err := u.live.records.write(ctx, staged); err != nil {
 					// The stop is not recorded, so the agent keeps waiting where it was rather than stay "queued" in
 					// the store while no line holds it. A Daemon that began stopping meanwhile has drained the lines:
 					// its record is fixed by the next start's recovery.
-					u.mutex.Lock()
-					if !u.stopping {
-						u.queue.Restore(domain.ProjectID(), waiting, arrival)
+					u.live.mutex.Lock()
+					if !u.live.stopping {
+						u.live.queue.Restore(domain.ProjectID(), waiting, arrival)
 					}
-					u.mutex.Unlock()
+					u.live.mutex.Unlock()
 					go u.startWaiting(domain.ProjectID())
 					return AgentDto{}, err
 				}
@@ -78,7 +76,7 @@ func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (Ag
 			return u.Get(ctx, id)
 		case <-time.After(startRaceInterval):
 		}
-		live, found = u.liveAgent(id)
+		live, _ = u.live.Lookup(id)
 	}
 	if !live.requestStop(daemonStop) {
 		// The program already ended on its own; only its output is still being collected.
@@ -89,10 +87,7 @@ func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (Ag
 		return u.Get(context.WithoutCancel(ctx), id)
 	}
 	_ = live.process.Signal(ProcessSignalTerminate)
-	u.mutex.Lock()
-	frozen := live.domain.IsFrozen()
-	u.mutex.Unlock()
-	if frozen {
+	if u.live.IsPaused(live) {
 		// A paused group must run to act on the request.
 		_ = live.process.Signal(ProcessSignalResume)
 	}
@@ -114,18 +109,18 @@ func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (Ag
 // resumable) and waits for all of them, including those whose start was in progress; agents waiting in a Spawn Queue
 // are drained from memory only so their records stay queued for the next start.
 func (u *AgentUseCase) StopAll(ctx context.Context) {
-	u.mutex.Lock()
-	u.stopping = true
-	u.queue.DrainAll()
-	u.mutex.Unlock()
-	u.inFlight.Wait()
+	u.live.mutex.Lock()
+	u.live.stopping = true
+	u.live.queue.DrainAll()
+	u.live.mutex.Unlock()
+	u.live.inFlight.Wait()
 
-	u.mutex.Lock()
-	ids := make([]string, 0, len(u.running))
-	for id := range u.running {
+	u.live.mutex.Lock()
+	ids := make([]string, 0, len(u.live.running))
+	for id := range u.live.running {
 		ids = append(ids, id)
 	}
-	u.mutex.Unlock()
+	u.live.mutex.Unlock()
 
 	var group sync.WaitGroup
 	for _, id := range ids {

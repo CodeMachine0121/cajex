@@ -38,15 +38,15 @@ func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, 
 // recorded); an agent that is queued, running, frozen, unknown, or recorded as exited and gone from the live set has
 // not — its record answers for it then.
 func (u *AgentUseCase) HasProgramEnded(id string) bool {
-	live, found := u.liveAgent(id)
-	return found && !live.isProgramRunning()
+	live, _ := u.live.Lookup(id)
+	return live != nil && !live.isProgramRunning()
 }
 
 func (u *AgentUseCase) withQueuePosition(dto AgentDto) AgentDto {
 	if dto.Status == AgentStatusQueued {
-		u.mutex.Lock()
-		dto.QueuePosition = u.queue.Position(dto.ProjectID, dto.ID)
-		u.mutex.Unlock()
+		u.live.mutex.Lock()
+		dto.QueuePosition = u.live.queue.Position(dto.ProjectID, dto.ID)
+		u.live.mutex.Unlock()
 	}
 	return dto
 }
@@ -72,11 +72,8 @@ func (u *AgentUseCase) describe(ctx context.Context, domain *AgentDomain) (Agent
 // Watch returns the recent output and a watcher for what comes next. Watching one of the most recently ended agents
 // replays its output and ends; for an agent that ended earlier, or before a restart, the replay is empty.
 func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDomain, error) {
-	u.mutex.Lock()
-	live, isLive := u.running[id]
-	kept, isKept := u.endedOutputs.Find(id)
-	u.mutex.Unlock()
-	if isLive {
+	live, kept, isKept := u.live.FindOutput(id)
+	if live != nil {
 		replay, watcher := live.scrollback.Watch()
 		return replay, watcher, nil
 	}
@@ -157,38 +154,21 @@ func (u *AgentUseCase) RecoverAfterRestart(ctx context.Context) error {
 		u.releaseLaunchFiles(ctx, domain)
 	}
 	slices.SortFunc(waiting, func(a, b *AgentDomain) int { return a.CompareQueueOrder(b) })
-	u.mutex.Lock()
+	u.live.mutex.Lock()
 	for _, domain := range waiting {
-		u.queue.Enqueue(domain.ProjectID(), domain)
-		if domain.queuedAt != nil && domain.queuedAt.After(u.lastQueuedAt) {
-			u.lastQueuedAt = *domain.queuedAt
-		}
+		u.live.queue.Enqueue(domain.ProjectID(), domain)
 	}
-	u.mutex.Unlock()
+	u.live.mutex.Unlock()
 	return nil
 }
 
 // LiveAgentByProcessIDs returns the agent whose program has one of the process identifiers and has not ended:
 // running, frozen or being launched. Queued and exited agents have no program.
 func (u *AgentUseCase) LiveAgentByProcessIDs(ids []int) (string, bool) {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	for _, id := range ids {
-		if agentID, found := u.starting[id]; found {
-			return agentID, true
-		}
-	}
-	for agentID, live := range u.running {
-		if live.isProgramRunning() && slices.Contains(ids, live.process.ProcessID()) {
-			return agentID, true
-		}
-	}
-	return "", false
+	return u.live.FindByProcessIDs(ids)
 }
 
-func (u *AgentUseCase) liveAgent(id string) (*runningAgent, bool) {
-	u.mutex.Lock()
-	defer u.mutex.Unlock()
-	live, found := u.running[id]
-	return live, found
+// RunningProgram tells which process the agent's program is, or ErrAgentNotRunning.
+func (u *AgentUseCase) RunningProgram(id string) (RunningProgramDto, error) {
+	return u.live.RunningProgram(id)
 }

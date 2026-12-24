@@ -15,14 +15,14 @@ func (u *AgentUseCase) ResumeProject(ctx context.Context, projectReference strin
 	if projectReference == "" {
 		return ResumeProjectDto{}, ErrProjectRequired
 	}
-	u.mutex.Lock()
-	if u.stopping {
-		u.mutex.Unlock()
+	u.live.mutex.Lock()
+	if u.live.stopping {
+		u.live.mutex.Unlock()
 		return ResumeProjectDto{}, ErrDaemonStopping
 	}
-	u.inFlight.Add(1)
-	u.mutex.Unlock()
-	defer u.inFlight.Done()
+	u.live.inFlight.Add(1)
+	u.live.mutex.Unlock()
+	defer u.live.inFlight.Done()
 
 	owner, err := u.projects.Get(ctx, projectReference)
 	if err != nil {
@@ -95,39 +95,39 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 	beforeDto := domain.ToDto()
 	beforeDto.BoardName = boardName
 
-	u.mutex.Lock()
-	if u.stopping {
-		u.mutex.Unlock()
+	u.live.mutex.Lock()
+	if u.live.stopping {
+		u.live.mutex.Unlock()
 		return ResumedAgentDto{}, false, ErrDaemonStopping
 	}
-	_, isRunning := u.running[id]
-	_, isResuming := u.resuming[id]
-	if isRunning || u.isStartingLocked(id) || u.queue.Position(projectID, id) > 0 || isResuming {
-		u.mutex.Unlock()
+	_, isRunning := u.live.running[id]
+	_, isResuming := u.live.resuming[id]
+	if isRunning || u.live.isStartingLocked(id) || u.live.queue.Position(projectID, id) > 0 || isResuming {
+		u.live.mutex.Unlock()
 		return ResumedAgentDto{}, false, nil
 	}
-	admission, err := u.queue.Admit(projectID, true)
+	admission, err := u.live.queue.Admit(projectID, true)
 	if err != nil {
-		u.mutex.Unlock()
+		u.live.mutex.Unlock()
 		return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
 	}
 	if err := domain.Resume(); err != nil {
 		if admission == AdmissionStart {
-			u.queue.Release(projectID)
+			u.live.queue.Release(projectID)
 		}
-		u.mutex.Unlock()
+		u.live.mutex.Unlock()
 		return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeNotResumable, Reason: domain.NotResumableReason()}, true, nil
 	}
-	u.resuming[id] = struct{}{}
+	u.live.resuming[id] = struct{}{}
 	defer func() {
-		u.mutex.Lock()
-		delete(u.resuming, id)
-		u.mutex.Unlock()
+		u.live.mutex.Lock()
+		delete(u.live.resuming, id)
+		u.live.mutex.Unlock()
 	}()
 
 	plan := boardPlanVo{projectID: projectID, boardID: domain.BoardID()}
 	if admission == AdmissionQueue {
-		u.mutex.Unlock()
+		u.live.mutex.Unlock()
 		queued := AgentDto{}
 		err := u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) (err error) {
 			queued, err = u.waitInLine(ctx, domain, commit)
@@ -145,13 +145,13 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 		go u.startWaiting(projectID)
 		return ResumedAgentDto{Agent: queued, Outcome: ResumeOutcomeQueued}, true, nil
 	}
-	u.mutex.Unlock()
+	u.live.mutex.Unlock()
 
 	started, err := u.launch(ctx, domain, plan)
 	if err != nil {
-		u.mutex.Lock()
-		u.queue.Release(projectID)
-		u.mutex.Unlock()
+		u.live.mutex.Lock()
+		u.live.queue.Release(projectID)
+		u.live.mutex.Unlock()
 		if errors.Is(err, ErrBoardClosed) {
 			return ResumedAgentDto{}, false, nil
 		}
