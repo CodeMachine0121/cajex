@@ -16,7 +16,7 @@ Not run for this design: acceptance tests, `-race`, lint.
 | D2 | No `followToEnd`: the end of a program is a function literal in `launch`. `resumeOne` stays, because its claim is an exclusive hold on one agent released with `defer`; its comment says so |
 | D3, D4 | The five `add*Tools` (registration groups) and `unifiedDiff` (stateless formatter) stay, as listed exceptions |
 | D5 | One text each: "record queued agent", "record agent start failure" |
-| D6 | "Cut Worktree" stays a term, with `CutWorktreeVo` and `WorktreeCutFor`; only the bool becomes `CreatedForAgent`, column `cut` |
+| D6 | "Cut Worktree" stays a term, with `CutWorktreeVo` and `WorktreeCutFor`; only the bool becomes `CreatedForAgent`, column `created_for_agent` |
 | D7 | `HandOut` keeps its `switch` |
 | D8 | `liveAgents` has about 34 methods that `AgentUseCase` calls: one lock, one owner of the state, three files by duty. No second lock |
 | D9 | `CheckTries` → `FollowUpTries` and `checkTry` → `followUpTry`: they end tries and also begin the next ones |
@@ -292,7 +292,7 @@ skips an empty checkout path); `StopAll`'s loop (live agents, other stop kind, n
 
 | Old | New | Used in |
 |---|---|---|
-| `AgentWorktree.Cut` | `CreatedForAgent`, with `gorm:"column:cut"` | sqlite tests; UL-MAP row |
+| `AgentWorktree.Cut` | `CreatedForAgent`, column `created_for_agent` | sqlite tests; UL-MAP row |
 | `IMessageRepository.HasUnreadWaking` | `HasUnreadWakingMessage` | sqlite repository and test |
 | `OrchestratorUseCase.AgentOfToken` | `FindAgentByToken` | `authorization` |
 | `AgentUseCase.UseWakeOutlookReader` | `SetWakeOutlookReader` | `cmd/cajex` |
@@ -358,15 +358,15 @@ Leave `append([]string{}, x...)` in the MCP deliveries: it turns nil into an emp
 `refactor-edges` adds `ProgramLaunchDto.BridgeEnvironment()` and `ProcessSpecDto.EnvironmentOver(base)` itself in phase 3.
 The random identifiers of agents, Boards and messages come from `utilities/identifier` once area `core` has it.
 
-## 7. Visible from outside (list only, not changed)
+## 7. Visible from outside
 
-| Name | Why it reads badly |
-|---|---|
-| Message kind `message`, stored and on the wire | It means a Request; senders write `request` |
-| Column `cut` | See D6 |
-| `WakeCallReplaced` ("replaced") | Also the answer when nobody is ever woken |
-| Text of `ErrTurnMomentUnknown` | Does not name `hand_out_refused` among the moments |
-| `seq` of a Session Report | Abbreviation |
+Renamed after the refactoring, with the old names still working: see the table in the last section of `DESIGN.md`. The text
+of `ErrTurnMomentUnknown` names every moment now.
+
+- The wire still calls a Request by its first name, `MESSAGE_KIND_MESSAGE`, so the inbox tool puts `request` in its place.
+- Linting leaves out the old proto fields (`.golangci.yml`): the Daemon fills them and clients fall back to them on purpose.
+- After a downgrade to v1.6.0 or earlier, that Cajex adds an empty column `cut` again: it no longer knows which worktrees were
+  made for an agent, and shows stored Requests as messages of an unknown kind.
 
 ## 8. Risks
 
