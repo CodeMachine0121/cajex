@@ -3,7 +3,7 @@
 `internal/infrastructure` and `cmd/cajex`: 9,528 lines of production code, read line by line on 14610ff. No exit code,
 output text, file permission, argument order or hook answer changes. Nothing here has been built or run yet.
 
-Rulings this design assumes are marked **D1–D5** and listed at the end. "Pinned by" names the existing test that should fail when it
+Accepted by the lead on 2026-12-24; the rulings **D1–D5** are at the end. No code changes before the lead asks for them. "Pinned by" names the existing test that should fail when it
 changes, judged by reading the tests; "none found" means I found none.
 
 ## 0. Shape
@@ -103,8 +103,9 @@ projectUseCase.AddUnregisterListener(agentUseCase)          // then orchestrator
 return servedFeatures{…}, nil
 ```
 
-Two orders change and need care: all tables are migrated before the token secret is read, and listeners are added after
-the last feature. Nothing is served in between; `agent.Register` recovers agents before any listener is added today too.
+Two orders change, accepted by the lead: all tables are migrated before the token secret is read, and listeners are added
+after the last feature. A start that fails in between leaves migrated tables and perhaps no secret; the next start
+migrates nothing new and makes the secret. No listener was told anything, as nothing was served. The commit says so. Nothing is served in between; `agent.Register` recovers agents before any listener is added today too.
 
 **Sketch B — `serveDaemon`**
 
@@ -156,7 +157,7 @@ and the remote access; when remote access fails it stops the jobs itself before 
 ```go
 call, ok := parseInboxCall(args)                 // home, protocol, wait
 session := newOrchestratorSession(…)             // no token: fail
-if call.wait { return waitForWake(…) }
+if call.wait { return session.AwaitWake(protocol) }
 moment, told := protocol.ReadMoment(stdin)       // not told: NothingToSay, exit 0
 messages, err := session.readInbox(protocol, moment)
 _, _ = io.WriteString(stdout, protocol.Answer(messages, moment))
@@ -189,10 +190,10 @@ The first lines stay inline in `runInbox`; `parseInboxCall` above only names the
 | `git: parseHunks` (51) | file header; hunk header; lines; end check | `hunkReader`; the parser function stays as its loop (D3) |
 | `git: DiffStats` | split-off point; snapshot; count | `splitOffPoint(ctx, checkout, base)` shared with `withListing` |
 | `git: DiffStat` | list; parse | Own parser on purpose: git's order is kept and the failure texts differ from `parseNumstat`. Leave |
-| `pty: Start` (56) | check folder; merge environment; open terminal; start; wait | Merge → `ProcessSpecDto.EnvironmentOver(base)` (**agents**) |
+| `pty: Start` (56) | check folder; merge environment; open terminal; start; wait | Merge → `ProcessSpecDto.EnvironmentOver(base)`, added by `edges` in the commit that uses it; `refactor-agents` is told |
 | `process: Start` | rotate; open log; open input; start; reap | Leave; `reap` inline |
 | `process: Lineage` (46) | peer; group and session; ancestors | Leave |
-| `tailscale: EndpointStatus` (51, 4 levels) | state; addresses; login URL; name; endpoint | Ask the node first, use an empty status when it cannot answer; then flat `if`s |
+| `tailscale: EndpointStatus` (51, 4 levels) | state; addresses; login URL; name; endpoint | First what turns the node's answer (`ipnstate.Status`) into the status moves, unchanged, to a constructor that takes the answer as data, and gets a test; then it is flattened (D5) |
 | `tailscale: Listen` (49) | folder; server; start; listen | Leave |
 
 **Sketch D — `codex: Prepare`**
@@ -243,26 +244,43 @@ Read and left alone as good code: `terminal`, `uds`, `filesystem`, `agentwake/*`
 | `runProjectAction`, `runRemoteAction` | Gone: one action each |
 | `messagesOutput` | The two calls go into `runMessages`; what is left is a formatter, `messageListText(response)`. Three tests call it with the response they now hand to a fake client; expected texts unchanged (D3) |
 | `registerFeatures` | Keep: the composition root, and `remote_test.go` wires through it |
-| `prepareWorktreeHome`, `prepareTailscaleStateDirectory` | Bodies → `privateFolder`. The first keeps its name as the one place that asks `HomeDomain` for the folder (5 direct tests, 2 more users in `remote_test.go`; D5); the second goes inline into `Enable` |
+| `prepareWorktreeHome`, `prepareTailscaleStateDirectory` | Gone: `newDaemonPlace` and `Enable` ask `HomeDomain` for the folder and hand it to `privateFolder.MakeResolved()`. Their tests call that; expected values unchanged (D5) |
 | `newRemoteRuntimeController`, `newFingerprintMemoStore`, `newDeveloperStatusLine` | Keep: constructors |
-| `newSessionID` (opencode) | Keep as the constructor of the identifier (D2) |
+| `newSessionID` (opencode) | Inline: `Prepare` then does five things. If `utilities/identifier` (area core) can make the same text (prefix, alphabet, length), use it |
 | `clearIfCurrent`, `claudecode.trust`, `newFolder`, `acquire`, `release`, `setAuthURL` | Keep: each frames a lock |
 | `drawDeveloperStatusLine` | Move: `claudecode.StatusLineFolder.Draw` |
-| `toolServices` | Keep: reads only its session (D2) |
-| `waitForWake` | Keep: `--wait` is a command of its own, chosen right after parsing (D1) |
-| `hookInput.moment`, `developerStatusLine.drawnBy` | Keep: behaviour of their own data (D2) |
+| `toolServices` | Keep: a method of the session, called by `runMcp` (D2) |
+| `waitForWake` | Becomes `orchestratorSession.AwaitWake(protocol) int`: it uses the session's client, token and output (D1) |
+| `hookInput.moment`, `developerStatusLine.drawnBy` | Keep: methods of the type that owns the data, called by another type: the hook protocol, and Claude Code's settings (D2) |
 | `startCodexServer` | Move: `codexServer.Start` |
 | `printChangeList`, `printFileChange`, `printDiffSummary`, `printPrograms`, `printLook` | Inline into their action |
-| `reportEnding`, `markedText`, `parseLineRange`, `formatResumeProjectOutput`, `programVersion` | Keep: stateless formatters and parsers with tests of their own (D3) |
+| `markedText`, `parseLineRange`, `formatResumeProjectOutput`, `programVersion` | Keep: parsers and formatters (D3) |
+| `reportEnding` | Becomes the formatter `endingNote(agentID, result) (string, int)`; `runAttach` prints it (D3) |
 | `version.go: init` | Keep: Go calls it |
 | `ChangeSnapshotStore.prepare` | Move: `changeSnapshot.Open` |
 | `splitOffPoint` | Keep: gets its second caller, `DiffStats` |
-| `listEntries` | Inline into the listing closure of `withListing` is worse (seven steps there); moves with `diff` to `diffSides`, which then knows its checkout and git runner: `sides.Diff(…)` (listing and `ReadFileDiff`) and `sides.Entries(ctx)` (D2) |
+| `listEntries` | Inline into the listing closure of `withListing` is worse (seven steps there); moves with `diff` to `diffSides`, which then knows its checkout and git runner: `sides.Diff(…)` (listing and `ReadFileDiff`) and `sides.Entries(ctx)`, called by the proxy's `withListing` (D2) |
 | `readBinarySizes` | Gone: `blobSizeQuestion` |
-| `parseRaw`, `parseHunks`, `linkFingerprint` | Keep: tested directly; the last pins a race no public call can reach (D3) |
+| `parseRaw`, `parseHunks` | Keep: parsers (D3) |
+| `linkFingerprint` | Inline into `fingerprintIn`: it reads the disk, so it is no parser. Its test hands the error of `root.Readlink` on a regular file to `fingerprintOfError`; still "unreadable" |
 | `isContentFingerprint`, `isOwnRepository`, `pathEscapesRoot` | Inline; the comment on the Go message moves along |
 | `detachedProcess.reap` | Inline into the goroutine |
 | `peerProcessID`, `parentProcessID`, `processExecutable`, `sessionMembers` | Keep: one per platform |
+
+### Exceptions for the owner (D3)
+
+Stateless parsers and formatters with one caller, kept as functions because existing tests call them directly.
+
+| Function | What it does | Test |
+|---|---|---|
+| `cmd/cajex: parseLineRange` | reads `FROM-TO` | `changes_test.go` |
+| `cmd/cajex: markedText` | marks the changed words of a line | `changes_test.go` |
+| `cmd/cajex: formatResumeProjectOutput` | text of `project resume` | `agent_test.go` |
+| `cmd/cajex: messageListText` (today inside `messagesOutput`) | text of `messages` | `messages_test.go` |
+| `cmd/cajex: endingNote` (today `reportEnding`) | closing note and exit code of `attach` | `attach_test.go` |
+| `cmd/cajex: programVersion` | the version from the build information | `version_test.go` |
+| `git: parseRaw` | git's raw listing | `worktree_change_proxy_test.go` |
+| `git: parseHunks` | git's patch text | `worktree_change_proxy_test.go` |
 
 ## 3. Duplicated code
 
@@ -278,7 +296,7 @@ Read and left alone as good code: `terminal`, `uds`, `filesystem`, `agentwake/*`
 | Exit code, else 128 + signal | `pty`, `process`, `codex_host` | `process.ExitCode(*os.ProcessState) int` |
 | Environment without the Agent Token, and its name | `reportcommand`, `process` | `process.EnvironmentWithout(variables, name)`; name: `agent.EnvironmentToken` |
 | `CODEX_THREAD_ID`, `--dangerously-bypass-hook-trust`, `"unix://"`, 103 | `cmd/cajex` and `codex`; `codex` and `uds` | Exported from `codex`; the length from `uds` |
-| Token and home for the bridge | `claudecode`, `junie` | `ProgramLaunchDto.BridgeEnvironment()` (**agents**) |
+| Token and home for the bridge | `claudecode`, `junie` | `ProgramLaunchDto.BridgeEnvironment()`, added by `edges` in the commit that uses it; `refactor-agents` is told |
 | Folder with links resolved, else as it is | `codex`, `antigravity`, `agentCommand.start` | `launch.Folder.Resolved()`. `git.FindRepositories` skips on failure: different, leave |
 | Set one entry of a JSON file | twice in `antigravity` | `JSONFile.PutEntry` |
 | Latest common change with the base | `withListing`, `DiffStats` | `splitOffPoint` |
@@ -288,14 +306,19 @@ Read and left alone as good code: `terminal`, `uds`, `filesystem`, `agentwake/*`
 
 ## 4. Renames
 
-| Old → new | Reason | Outside `edges` |
+Names used by more than one area are only listed here: **the lead** renames them, implementations included, at the end of
+phase 4. Rows without a mark are ours.
+
+| Old → new | Reason | Who |
 |---|---|---|
-| `IAgentRepository.FindAll` → `List`; `FindActive` → `ListActive` | lists a set | **agents** |
-| `IBoardRepository.FindByIDs` → `ListByIDs` | lists a set | **agents** |
-| `IAgentWorktreeRepository.FindCutByWorktreeID` → `FindCreatedByWorktreeID` | `Cut` is the example naming.md rejects; the column stays | **agents** |
-| `IMessageRepository.HasUnreadWaking` → `HasUnreadThatWakes` | reads as a question | **agents** |
-| `IWorktreeRepository.ListAll` → `List` | one verb | **core** |
-| `IDetachedProcessProxy.Alive` → `IsAlive` | yes/no reads as a question | **core** |
+| `IAgentRepository.FindAll` → `List`; `FindActive` → `ListActive` | lists a set | **lead** |
+| `IBoardRepository.FindByIDs` → `ListByIDs` | lists a set | **lead** |
+| `IMessageRepository.HasUnreadWaking` → `HasUnreadWakingMessage` | says what is unread | **lead** |
+| `AgentWorktree.Cut` → `CreatedForAgent`, `CutWorktreeVo` → `CreatedWorktreeVo` | a yes/no and a value; the stored column stays `cut` | **lead** |
+| `AgentProgramDto.Default` → `IsDefault`, `Tried` → `WasTried`, `HookServer` → `HasHookServer`, `TurnReminder` → `ReceivesTurnReminders` | yes/no reads as a question | **lead** |
+| `AgentOfToken` → `FindAgentByToken`, late dependencies `UseXxx` → `SetXxx` (called in `registerFeatures`) | naming.md | **lead** |
+| `IWorktreeRepository.ListAll` → `List` | one verb | **lead** |
+| `IDetachedProcessProxy.Alive` → `IsAlive` | yes/no reads as a question | **lead** |
 | `CajexProgram.HookCommand` → `InboxHookCommand` | beside `SessionHookCommand` and `StatusLineCommand` | — |
 | `CajexProgram.quoted` → `shellQuoted`, a function on text | also quotes a folder, which is no program | — |
 | `daemonclient.mapError` → `attachError`, `inputError` | §5 | — |
@@ -305,9 +328,12 @@ Read and left alone as good code: `terminal`, `uds`, `filesystem`, `agentwake/*`
 | `allFlag` → `all`, `msg` → `created`, `serveCtx` → `serveContext`, `stateDir` → `stateDirectory`, `mu` → `mutex`, `errs` → `failures`, `sqlDB` → `connection` | abbreviations | — |
 | `servingDone` → `serveResult` | it carries the result, not a yes/no | — |
 
-`trust`, `drawnBy`, `readOnlyGit`, `withListing`, `stampOf` read well: leave.
+`FindCutByWorktreeID` stays: Cut Worktree is a confirmed term in `UL-MAP.md`. `trust`, `drawnBy`, `readOnlyGit`, `withListing`, `stampOf` read well: leave.
 
 ## 5. Signatures
+
+A changed signature lands in one commit with its implementation, callers and tests, made by the area that owns the interface
+(marked). `core` also changes the call in `cmd/cajex`.
 
 | Signature | Problem | Instead |
 |---|---|---|
@@ -341,7 +367,7 @@ Read and left alone as good code: `terminal`, `uds`, `filesystem`, `agentwake/*`
 
 | Name | Why it reads badly |
 |---|---|
-| "cannot reach the daemon" / "cannot reach the cajex daemon" | two wordings for one failure |
+| "cannot reach the daemon" / "cannot reach the cajex daemon" | two wordings for one failure, and some commands say it only for `CodeUnavailable`, others for `*net.OpError` too (D4) |
 | "unknown command" (agent, board) / "unknown action" (project, remote) / usage only (worktree, orchestrator) | three answers to one mistake |
 | `--large` | the action is "show large files" |
 | `--tailscale-addr`, `CAJEX_TAILSCALE_ADDR`, `--tailscale-state-dir`, `CAJEX_TAILSCALE_STATE_DIR`, `agent start --dir` | abbreviations |
@@ -351,19 +377,19 @@ Read and left alone as good code: `terminal`, `uds`, `filesystem`, `agentwake/*`
 | `agent report-session --hook`, `inbox --hook`, `status-line --hook` | the value is a protocol, not a hook |
 
 Seen while reading, also not changed: `worktree list`, `worktree diff`, `worktree changes`, `project list` and
-`remote devices` print names and paths from repositories and paired devices without the control-character filter that
-`board list` and `project resume` use. That is a behaviour change and needs its own decision.
+`remote devices` print names and paths, and `worktree changes` the text of the diff, from repositories and paired devices
+without the control-character filter that `board list` and `project resume` use. That is a behaviour change and needs its own decision.
 
 ## 8. Risks
 
 | Risk | Kept by | Pinned by |
 |---|---|---|
-| Stop order: jobs, `StopBegins`, stages, UDS, remote, store, listener | `ServeUntil`, then `heldHome.Close` | `TestServeDaemon_StopsItsAgentsBeforeExiting`, `TestServeDaemon_ServesThenStopsCleanly`, `TestStopStages_…`; the order jobs → store: **none found** |
+| Stop order: jobs, `StopBegins`, stages, UDS, remote, store, listener | `ServeUntil`, then `heldHome.Close` | `TestServeDaemon_StopsItsAgentsBeforeExiting`, `TestServeDaemon_ServesThenStopsCleanly`, `TestStopStages_…`; the order jobs → store: **none found**, test 6 |
 | Remote access fails at start: jobs end before the store closes | `newRunningDaemon` stops them | **none found** |
 | Signals are watched before the socket exists | the context is made before `Hold` | **none found** (a race) |
 | Snapshots cleared only under the lock | inside `Hold`, after `uds.Listen` | clearing: `TestServeDaemon_Refusals`; that a second Daemon leaves them alone: **none found** |
 | Which bad setting is reported first | order in `Settings()` | each error alone: `TestServeDaemon_Refusals`; two at once: **none found** |
-| Listener order (agent, orchestrator, shell on unregister) | order within each list | **none found** |
+| Listener order (agent, orchestrator, shell on unregister) | order within each list | **none found**, test 7 |
 | Home and state folders 0700, chosen Worktree Home not restricted | `privateFolder.ownerOnly` | `TestPrepareWorktreeHome`; the Tailscale folder: `remote_test.go` checks its mode |
 | Codex: no process left, exit code, 0600 log, `PrivateOption` without a server | `codexHalf` | `TestRunCodexHost`, `TestStartCodexServer_…` |
 | Codex `-c` order, `resume` first, hook trust | same statements in the same order | `TestAgentProgramProxy_Prepare` (codex) compares the arguments |
@@ -382,15 +408,20 @@ Seen while reading, also not changed: `worktree list`, `worktree diff`, `worktre
 3. `orchestrator`, `board`, `worktree`: exact text for a wrong count, an unknown action, an unreachable Daemon.
 4. `serveDaemon`: remote access that fails at start gives exit 1 and leaves no socket; two bad settings report today's first.
 5. A second Daemon on the same home leaves the snapshots folder alone.
-6. `tailscale` has no test file. `EndpointStatus` needs a live node, so its flattening stays unpinned: smallest possible change, or leave it (D5).
+6. Jobs end before the store closes.
+7. Listeners on unregister are told in the order agent, orchestrator, shell.
+8. `tailscale`: the constructor that turns the node's answer into the status, before it is flattened.
+
+If 6 or 7 cannot be written without a hook in production code, no hook is added: the lead is told, and that order stays
+textually as it is today.
 
 ## 9. Commits
 
 Each is green alone (`go build`, `go vet`, `golangci-lint`, `go test ./...`; acceptance after 5, 9, 14 and at the end).
-Changes in another area's files land in that area's branch first, or with its agreement.
+In another area's files only the two DTO methods of §3 and §1 are added.
 
 1. `test:` texts and exit codes of the sub-commands (tests 1–3)
-2. `test:` start and stop of the Daemon (tests 4, 5)
+2. `test:` start and stop of the Daemon (tests 4–7)
 3. `refactor(process):` one exit code, one environment without the token
 4. `refactor(cli):` `commandSession` in every command
 5. `refactor(cli):` `actionTable`; board and worktree, then orchestrator, then project and remote (three commits)
@@ -403,16 +434,19 @@ Changes in another area's files land in that area's branch first, or with its ag
 12. `refactor(daemon):` `daemonPlace`, `heldHome`, `runningDaemon`
 13. `refactor(agentprogram):` `settingsfile`, then antigravity, claudecode, codex, `launch` (five commits)
 14. `refactor(git):` snapshots, then listing and sizes, then hunks (three commits)
-15. `refactor(tailscale):`, `refactor(daemonclient):`, `refactor(pty):` the small ones
-16. `refactor:` renames inside `edges`, then the cross-area ones as the lead settles them
+15. `test(tailscale):` with the constructor, `refactor(tailscale):` the flattening, `refactor(daemonclient):`, `refactor(pty):` the small ones
+16. `refactor:` renames inside `edges` only
 17. `docs:` `architecture/go-package-by-feature.md` and `.sdd/REVIEW.md` where they name `cmd/cajex/daemon.go` for what moved
 
-## Decisions needed
+## Rulings of the lead
 
-| # | Question | Assumed |
-|---|---|---|
-| D1 | Is an entry of a dispatch table (`run<Command>`, one function per action) an action of its own, not a single-use private function? | yes |
-| D2 | Is a method that reads only its own type's data model behaviour, and a `newXxx` a constructor, even with one caller? | yes |
-| D3 | May stateless parsers and formatters stay functions with one caller, as `code-style.md` allows, when tests call them directly? | yes |
-| D4 | The commands differ in what counts as "unreachable" (`*net.OpError` or not). Keep the difference, or accept that a connection lost mid-answer reads the same everywhere? | keep |
-| D5 | May a function stay because its direct tests are the only way to pin it (`prepareWorktreeHome`), and may `tailscale` stay at four levels because nothing pins it? | first yes; second: flatten |
+| # | Ruling |
+|---|---|
+| D1 | An entry of a real dispatch table (`run<Command>`, one function per action) is an action of its own. A single call behind an `if` is not |
+| D2 | One caller is enough for a constructor, and for a method of the type that owns the data when **another** type calls it. A private method only its own type calls, once, goes, unless it frames a lock |
+| D3 | Only stateless parsers and formatters that existing tests call directly; listed in §2 for the owner |
+| D4 | The commands keep their different ideas of "unreachable"; on the owner's list (§7) |
+| D5 | A test is no reason to keep a function. `EndpointStatus`: move, test, then flatten |
+
+Also: a goroutine's body is a function literal or a method of the object that owns the state, not a single-use private
+method. New shared homes made by `core`: `utilities/keyedmutex`, `utilities/identifier`.
