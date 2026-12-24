@@ -68,6 +68,81 @@ Checked without a finding (bugs and integration):
 - US-01 "Another pop-up is open" names the Command Palette only; say whether a page's own pop-up (the Review page's
   worktree picker, the Terminals page's chooser) counts (R1-2).
 
+## Round 2 — PASS
+
+- Date: 2026-12-25
+- Reviewer: Claude Opus 5.5 (Anthropic) — fresh context: yes; the fixes were written by Claude Opus 5.6
+- Reviewed: `cc021f3..eb11cf0` · working tree clean
+- Files reviewed: 31 (ignored: 6 under `.sdd/`): production code in `tui/agents/agents_page.go`, `shown_agents.go`,
+  `tile_layout.go`, `tui/frame.go`, `tui/key_scope.go`, `tui/window/domain.go`; their unit tests; the stand-in harness in
+  `test/acceptance/main_test.go` and the acceptance tests that use it
+- Scanners: as in round 1 (no SARIF scanner; gosec unusable with this Go toolchain) · KEV data: 2026-12-24
+- Checks run: `go build ./...`, `go vet` (also with `-tags acceptance`), `golangci-lint run` on `tui/` and on
+  `test/acceptance` with the acceptance tag (0 issues), `go run ./tools/singleuse` (clean), `go test -count=1 ./tui/...`
+  (all green). The acceptance suite was not run (ac-agent runs it at eb11cf0 elsewhere). A temporary property test in
+  `tui/agents` was run and removed.
+- Ceiling: as in round 1
+- Actively exploited (KEV), anywhere in the repo: none
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Nit | | `tui/agents/tile_layout.go:166-193` | Owner's rule "at most five steps per function": `Arrange` now orders the agents, forgets a gone zoom, draws the zoomed page, places by tree, forgets chosen places that are gone or no longer needed, seats the chosen agents, keeps the focused agent, and remembers the tiles. That is eight named steps; the round-1 version had six. No wrong output. The choices (`chosen`, `lastTiles`, `chosenWith`) have their own state and could become a small object of their own that seats a tree layout, which would leave `Arrange` with the zoom and the tree | open |
+
+No Important finding and no security finding. The diff adds no dependency and touches no Sensitive path. The stand-in
+programs are shared read-only files linked into each test's folder, run once with `--version` (every stand-in script
+answers that first) and written under `syscall.ForkLock`. A test that needs a broken program removes its own link
+first (`breakStandIn`), so it cannot change the shared file.
+
+What was tried and held:
+
+- **The tile model** (`LayoutVo.Seat`, `TileLayoutDomain.Arrange` / `BringIn`). A temporary property test ran 3,000
+  random sequences of 40 steps: agents added and removed with random starters, window sizes from 40 × 10 to 240 × 70,
+  going to random agents, zoom on and off in between, and the focus moved to random tiles. After every `Arrange`, every
+  agent was in exactly one place, a tile or the waiting list, with none lost and none twice. No tile was empty, the
+  focused agent always had a tile, and a second `Arrange` with the same inputs gave the same layout. Reasoned through as
+  well:
+  - Two chosen agents keep their places.
+  - A chosen agent that is gone frees its place for the tree's agent.
+  - A chosen place beyond the tiles of a smaller window is kept and applies again when the window grows.
+  - When the focused agent waits and another chosen agent holds its last place, the focus wins and the other one takes a
+    free tile or waits.
+  - With no tiles there is nothing waiting either, so `min(lastPlace, len-1)` is never reached with -1.
+  - `chosenWith` keeps one place per agent, so the map is bounded by the number of agents (R1-3).
+- **The pause** (`agents_page.go:110-119`). It begins when a refresh, while the page is visible, moves the focus off an
+  agent. The lead's cases:
+  - Switching the project: no pause, because the old project still exists, and `WindowDomain.Apply` changes the current
+    project by itself only when it is gone.
+  - The first refresh: no focus before, so no pause.
+  - A hidden page: no pause, and none when it is shown again.
+  - Going to an agent of another Board: this happens in `Show`, not in a refresh, so no pause.
+  - Closing a finished tile with `x`, zooming and `[` `]`: these change the focus outside a refresh.
+  - A resize: it can no longer take the focused tile.
+  - The project deleted elsewhere: it holds keys, as it should.
+  - The Developer's own "Close board" or "Close project" in this window: it holds keys for a second. Same class as
+    the accepted Board case, not reported.
+- **A page's own pop-up** (`FocusPagePopUp`). Typing still wins over it, the same order as before. The removal question
+  still waits for it. A paste is not sent to the page, as before. `alt+0` and `º` go to the page's pop-up, and the
+  bottom line leaves `alt+0 agents` out there.
+- **The two older unit tests.** "When the focused agent is gone the first tile has focus" and "Closing a Board asks to
+  confirm …" now let one second pass before the next key. In both, a refresh closes the focused tile (b is gone; the
+  shown Board is replaced), so the new rule holds keys back there. The expected results are unchanged, so the tests were
+  not bent.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open | fixed in round 2 | The focused agent keeps its tile (`tile_layout.go:187-190`), and any refresh that moves the focus begins the pause (`agents_page.go:110-119`). All three round-1 scenarios are unit tests now: `TestAgentsPage_FocusedAgentKeepsItsTile` ("when the agent it replaced is stopped, and x stops it", "when an agent that belongs before it starts") and `TestAgentsPage_FocusedTileCloses` ("The Board of a focused finished agent is closed from elsewhere"). All are green; the acceptance tests AC-39 to AC-41 are written |
+| R1-2 | open | fixed in round 2 | `FocusPagePopUp` (`frame.go:409-421`, `key_scope.go:158-162`); unit test "A pop-up of the page stays, and the bottom line does not offer the key"; acceptance "A pop-up of the page is open" and "The choice of a new Terminal is open" |
+| R1-3 | open | fixed in round 2 | Swaps replaced by `chosen`, one place per agent (`tile_layout.go:195-201`) |
+
+### Spec gaps
+
+- None new. Both round-1 gaps are now in the PRD (four scenarios, the rule "The focused agent keeps its tile", the
+  rewritten pause rule, and the edge case for a page's own pop-up).
+
 ---
 
 ## Dismissals
@@ -82,7 +157,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: R1-1
+- Current verdict: PASS (round 2 of max 3)
+- Open Important: none (R1-1 fixed in round 2)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0 (the older parts of R1-1 are listed with it, one finding per root cause)
+- Open Nit: R2-1

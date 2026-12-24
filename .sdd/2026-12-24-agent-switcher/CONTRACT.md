@@ -5,7 +5,8 @@ Design map: ARCH.md
 Implementation: `tui/` (`tui/agent_switcher.go`, `tui/agents/`, `tui/key_scope.go`, `tui/frame.go`, `tui/page/key_pause.go`)
 Oracle: Acceptance Criteria — 37 scenarios (section 3), 7 business rules and 3 edge cases (section 4), 2 non-functional
 requirements (section 6): 49 clauses
-Audited at: 906350a, 2026-12-25 · auditor: Claude Opus 5.5 (the code was written by Claude Opus 5.6)
+Audited at: 906350a (round 1), eb11cf0 (round 2: the clauses the PRD changed or added), 2026-12-25 · auditor: Claude
+Opus 5.5 (the code was written by Claude Opus 5.6)
 
 **Ceiling.** This is a static conformance audit: it judges each test's assertions and each code path against the
 outcome the PRD states, not by running the full suite. The acceptance suite was not run (another agent was running it on
@@ -98,6 +99,43 @@ verdict, the Notes say what a re-read found. Test paths: `A` = `test/acceptance/
 - **Low confidence elsewhere.** Every other escalation is Jev's low confidence on an agreeing verdict; the code paths
   were re-read and the mapped unit tests pass.
 
+## Round 2 — clauses changed or added by the PRD at eb11cf0
+
+The PRD gained four scenarios (41 in all), changed the pause rule, added the rule "The focused agent keeps its tile" and
+rewrote one edge case and added another. Only these were audited again; the round-1 rows above stand, with their line
+references as of 906350a. New IDs follow the old ones so that the old rows keep theirs.
+
+| ID | Clause | Spec-expected (oracle) | Impl | Test | Test audit | Code audit | Jev test | Jev code | Status | Route |
+|----|--------|------------------------|------|------|------------|------------|----------|----------|--------|-------|
+| AC-38 | A pop-up of the page is open | with the Review page's list of worktrees open, alt+0 leaves that list open; no agent list | key_scope.go:158-162, frame.go:398-421 | A:107 | asserts-oracle | produces-oracle | asserts-oracle 0.75 | produces-oracle 0.87 | ✅ conforms | recheck |
+| AC-39 | The agent that was replaced is stopped | web, chosen into core's tile, still has a tile and is focused after lead stops core; x stops web and nobody else | tile_layout.go:166-193, agents_page.go:155-163 | A:481 | asserts-oracle | produces-oracle | mis-asserted 0.32 | produces-oracle 0.39 | 🟠 mis-asserted | escalate (disagree) |
+| AC-40 | A new agent starts while there is no room | api, focused with every tile taken, still has a tile and is focused after core starts core-test | tile_layout.go:166-193 | A:504 | asserts-oracle | produces-oracle | asserts-oracle 0.73 | produces-oracle 0.40 | ✅ conforms | escalate (low confidence) |
+| AC-41 | The Board of a focused finished agent is closed from elsewhere | search shown, an x pressed at once stops nobody; x works after one second | agents_page.go:110-119 | A:704 | asserts-oracle | produces-oracle | asserts-oracle 0.57 | produces-oracle 0.41 | ✅ conforms | escalate (low confidence) |
+| BR-7 | Pause after the focused tile closed by itself (rewritten) | whenever the focused tile closes and no key of this window's Developer closed it, no key (ctrl+c too) does anything until one second without a key; a tile without the focus holds nothing back | agents_page.go:110-119, frame.go:89-92 | R:325-361, A:683, A:704, U:674-790 | asserts-oracle | produces-oracle | asserts-oracle 0.40 | diverges 0.55 | 🔴 violation | escalate (violation) |
+| BR-8 | The focused agent keeps its tile | while listed on the shown Board, only the Developer's keys take the focused agent's tile away: not a new agent, not the end of the agent it replaced, not a smaller window; another agent waits | tile_layout.go:183-187 | R:211, U:TestAgentsPage_FocusedAgentKeepsItsTile | asserts-oracle | produces-oracle | mis-asserted 0.59 | produces-oracle 0.51 | 🟠 mis-asserted | escalate (disagree) |
+| EC-3 | An agent that gave its tile to a chosen one is stopped (rewritten) | the chosen one keeps a tile while it is focused | tile_layout.go:177-187 | A:481, R:197 | asserts-oracle | produces-oracle | asserts-oracle 0.28 | produces-oracle 0.47 | ✅ conforms | escalate (low confidence) |
+| EC-4 | A pop-up of a page counts as an open pop-up for alt+0 | the Review worktrees and the Terminals choice stay open; alt+0 opens no agent list there | frame.go:409-421, key_scope.go:158-162 | R:155, A:107 | asserts-oracle | produces-oracle | asserts-oracle 0.77 | produces-oracle 0.84 | ✅ conforms | recheck |
+
+### Notes on round 2
+
+- **BR-7 (Jev: diverges 0.55; shadow: produces-oracle).** Re-read every way the focus can leave an agent. The page begins
+  the pause when a refresh, while the page is visible, moves the focus off an agent (`agents_page.go:110-119`). Keys of
+  the Developer that move or close (`x` on a finished tile, `z`, `[` `]`, going to an agent, `Show`) run outside a
+  refresh. A window resize cannot take the focused tile any more (BR-8). The only refresh-time exception, "the project
+  changed and the old one still exists", can only come from the Developer's own choice: `WindowDomain.Apply` changes the
+  current project by itself only when it is gone (`window/domain.go:96-107`), and then the pause does begin. A hidden page
+  holds nothing, and its focus has already moved when it is shown again. BR-7 was the round-1 violation (R1-1). Its
+  three proven cases now hold keys back or keep the tile, as the unit tests in `TestAgentsPage_FocusedTileCloses` and
+  `TestAgentsPage_FocusedAgentKeepsItsTile` and the acceptance tests AC-39 to AC-41 show. Status left as returned.
+- **AC-39, BR-8 (Jev: mis-asserted).** AC-39: `waitFocus("web")` reads the amber frame of web's tile, so it proves
+  both "has a tile" and "is focused"; `x` then stops web and `requireOthersRunning` proves nobody else. BR-8: the
+  smaller-window test proves the focused agent keeps a tile (`waitFocus`) while the page has fewer tiles (another
+  agent waits); the other two causes are AC-39 and AC-40. Status left as returned.
+- **The tile model at random.** A temporary property test (removed) ran 3,000 random sequences of 40 steps on
+  `TileLayoutDomain` (agents added and removed, window sizes, going to agents, zoom on and off, the focus moved). After
+  every `Arrange`: every agent was either in a tile or waiting, exactly once, and no tile was empty. The focused agent
+  always had a tile, and a second `Arrange` with the same inputs gave the same layout.
+
 ## Orphans (code with no clause)
 
 | Code | Description | Verdict |
@@ -109,6 +147,16 @@ verdict, the Notes say what a re-read found. Test paths: `A` = `test/acceptance/
 | Out of Scope check | No pop-up while typing; no start, stop or rename from the pop-up | none found |
 
 ## Summary
+
+Round 2 (eb11cf0), the eight clauses audited again:
+
+- Shadow verdict: 8/8 conform; BR-7 no longer diverges
+- As Jev returned them: 5 conform, BR-7 violation, AC-39 and BR-8 mis-asserted (all three re-read and found
+  conforming, see Notes on round 2)
+- Jev: ran on 8 clauses
+- Needs the owner: BR-7 (Jev violation), AC-39, BR-8 (disagree); AC-40, AC-41, EC-3 (low confidence)
+
+Round 1 (906350a):
 
 - Conforms: 41/49 clauses ✅ (84 %), as Jev returned them
 - Violations: AC-06, AC-19, AC-33 (Jev only; the re-read finds them conforming, see Notes)
