@@ -224,11 +224,7 @@ func (u *RemoteUseCase) ListPairedDevices(ctx context.Context) ([]PairedDeviceDt
 	if err != nil {
 		return nil, err
 	}
-	dtos := make([]PairedDeviceDto, 0, len(records))
-	for _, record := range records {
-		dtos = append(dtos, record.ToDto())
-	}
-	return dtos, nil
+	return pairedDevices(records).ToDtos(), nil
 }
 
 // ListActivePairedDevices lists the paired devices that are not revoked.
@@ -237,11 +233,7 @@ func (u *RemoteUseCase) ListActivePairedDevices(ctx context.Context) ([]PairedDe
 	if err != nil {
 		return nil, err
 	}
-	dtos := make([]PairedDeviceDto, 0, len(records))
-	for _, record := range records {
-		dtos = append(dtos, record.ToDto())
-	}
-	return dtos, nil
+	return pairedDevices(records).ToDtos(), nil
 }
 
 // RevokePairedDevice revokes a single device and wipes its token hashes so subsequent requests fail immediately.

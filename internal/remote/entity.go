@@ -46,3 +46,15 @@ func (d PairedDevice) ToDto() PairedDeviceDto {
 		RevokedAtUnixMilli:  d.RevokedAtUnixMilli,
 	}
 }
+
+// pairedDevices are the records of several paired devices.
+type pairedDevices []PairedDevice
+
+// ToDtos converts the records, in their order, to their external shape.
+func (d pairedDevices) ToDtos() []PairedDeviceDto {
+	dtos := make([]PairedDeviceDto, 0, len(d))
+	for _, record := range d {
+		dtos = append(dtos, record.ToDto())
+	}
+	return dtos
+}

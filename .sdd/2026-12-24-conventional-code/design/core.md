@@ -510,7 +510,7 @@ refusal to the caller (`naming.md`).
 | project listener test | a listener that calls `Get` back | It calls `Open` and `Close` back: `Get` takes no lock, so it could not have shown a deadlock |
 | agentprogram `Offers`, `HighestOfferedUpTo` | not mentioned | Gone too: `CheckOffered` and `LevelUpTo` left them without a user |
 | orchestrator `LookAtPrograms(ctx, fresh bool)` | `Look` and `LookAfresh` on `IProgramReporter` | The interface has both; the method of `orchestrator`, which belongs to `agents`, keeps its bool and chooses |
-| remote `ListPairedDevices`, `ListActivePairedDevices` | two methods | Both turn records into DTOs in the same four lines; left like precedent 10 of section 3 |
+| remote `ListPairedDevices`, `ListActivePairedDevices` | two methods | The loop both would repeat has one home, `pairedDevices.ToDtos` (asked by the lead) |
 | remote `PairedDeviceDomain.MarkSeen` | not mentioned | New: a `Check…` method must not note that the device called |
 | worktree `placeOf` | `ErrNotInProject` is mapped by `CreateAtPlace` only | Mapped in `placeOf`, right after the Project is looked for: a "project not found" out of `Locate` stays what it was. `AdoptLegacy` reads no error, so it sees no difference |
 | worktree merge trial | `ToCommitTree(trial, message)` | `trial` is a small value `mergeTrialVo` (tip and tree), with `ChangesNothing` for `Merge` and `isMerged` |
