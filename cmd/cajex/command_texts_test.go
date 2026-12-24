@@ -57,8 +57,8 @@ func TestRun_RefusesACallItDoesNotUnderstand(t *testing.T) {
 		{name: "worktree: bad flag", args: "worktree list /r --force", expected: worktreeUsage},
 		{name: "worktree: too few", args: "worktree create /r", expected: worktreeUsage},
 		{name: "worktree: too many", args: "worktree diff a b", expected: worktreeUsage},
-		{name: "worktree: changes with an unknown scope", args: "worktree changes p w --scope x", expected: worktreeUsage},
-		{name: "worktree: changes with large but no file", args: "worktree changes p w --large", expected: worktreeUsage},
+		{name: "worktree: changes with an unknown range", args: "worktree changes p w --range x", expected: worktreeUsage},
+		{name: "worktree: changes with large but no file", args: "worktree changes p w --show-large", expected: worktreeUsage},
 		{name: "worktree: changes with bad lines", args: "worktree changes p w --file f --lines 1", expected: worktreeUsage},
 		{name: "worktree: viewed without a path", args: "worktree viewed p w", expected: worktreeUsage},
 

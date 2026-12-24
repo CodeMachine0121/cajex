@@ -108,8 +108,8 @@ cajex worktree <action> [flags]
   merge <worktree-id> [--message <text>] [--remove]
                                  merge a worktree into its base branch as one change
   diff <worktree-id>             summarise what a worktree changed
-  changes <project> <worktree-id> [--scope all|committed|uncommitted] [--ignore-whitespace]
-          [--file <path> [--large] [--lines FROM-TO]]
+  changes <project> <worktree-id> [--range all|committed|uncommitted] [--ignore-whitespace]
+          [--file <path> [--show-large] [--lines FROM-TO]]
                                  list what a worktree changed, or read one file's changes;
                                  "viewed" is your mark, "viewed by <agent>" an agent's
   viewed <project> <worktree-id> <path> [--unmark]
@@ -200,3 +200,5 @@ of two environment variables the new one counts.
 | `--tailscale-addr`, `CAJEX_TAILSCALE_ADDR` | `--tailscale-address`, `CAJEX_TAILSCALE_ADDRESS` |
 | `--tailscale-state-dir`, `CAJEX_TAILSCALE_STATE_DIR` | `--tailscale-state-directory`, `CAJEX_TAILSCALE_STATE_DIRECTORY` |
 | `--program-args`, `CAJEX_PROGRAM_ARGS_<PROGRAM>` | `--program-arguments`, `CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>` |
+| `worktree changes --scope` | `worktree changes --range` |
+| `worktree changes --large` | `worktree changes --show-large` |

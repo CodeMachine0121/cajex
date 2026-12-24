@@ -140,8 +140,10 @@ func TestRunWorktree_ChangesUsageErrors(t *testing.T) {
 	}{
 		{name: "changes without arguments", args: []string{"changes"}},
 		{name: "changes without a worktree", args: []string{"changes", "alpha"}},
-		{name: "changes with an unknown scope", args: []string{"changes", "alpha", "wt-1", "--scope", "everything"}},
-		{name: "--large without --file", args: []string{"changes", "alpha", "wt-1", "--large"}},
+		{name: "changes with an unknown range", args: []string{"changes", "alpha", "wt-1", "--range", "everything"}},
+		{name: "changes with an unknown range by its old name", args: []string{"changes", "alpha", "wt-1", "--scope", "everything"}},
+		{name: "--show-large without --file", args: []string{"changes", "alpha", "wt-1", "--show-large"}},
+		{name: "--large, its old name, without --file", args: []string{"changes", "alpha", "wt-1", "--large"}},
 		{name: "--lines without --file", args: []string{"changes", "alpha", "wt-1", "--lines", "1-3"}},
 		{name: "--lines that is not a range", args: []string{"changes", "alpha", "wt-1", "--file", "a.txt", "--lines", "abc"}},
 		{name: "changes with an unknown flag", args: []string{"changes", "alpha", "wt-1", "--nope"}},
@@ -293,13 +295,23 @@ func TestRunWorktree_ChangesAgainstDaemon(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Equal(t, "cajex worktree: file not changed\n", errOut)
 	})
-	t.Run("scopes pick the range", func(t *testing.T) {
-		code, out, _ := run(worktreeCommand, "changes", "alpha", identifier, "--scope", "committed")
-		_, uncommitted, _ := run(worktreeCommand, "changes", "alpha", identifier, "--scope", "uncommitted")
+	t.Run("the range is picked by the new and the old name, and the later one counts", func(t *testing.T) {
+		for _, tt := range []struct {
+			args     []string
+			expected string
+		}{
+			{args: []string{"--range", "committed"}, expected: "no changes\n"},
+			{args: []string{"--range", "uncommitted"}, expected: "3 files"},
+			{args: []string{"--scope", "committed"}, expected: "no changes\n"},
+			{args: []string{"--scope", "uncommitted"}, expected: "3 files"},
+			{args: []string{"--scope", "uncommitted", "--range", "committed"}, expected: "no changes\n"},
+			{args: []string{"--range", "committed", "--scope", "uncommitted"}, expected: "3 files"},
+		} {
+			code, out, errOut := run(worktreeCommand, append([]string{"changes", "alpha", identifier}, tt.args...)...)
 
-		assert.Equal(t, 0, code)
-		assert.Equal(t, "no changes\n", out)
-		assert.Contains(t, uncommitted, "3 files")
+			assert.Equal(t, 0, code, errOut)
+			assert.Contains(t, out, tt.expected, tt.args)
+		}
 	})
 	t.Run("marking a file viewed shows in the list and unmarking takes it away", func(t *testing.T) {
 		_, marked, markErr := run(worktreeCommand, "viewed", "alpha", identifier, "a.txt")
@@ -334,16 +346,20 @@ func TestRunWorktree_ChangesAgainstDaemon(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Equal(t, "cajex worktree: project not found\n", errOut)
 	})
-	t.Run("a large file is withheld and given with --large", func(t *testing.T) {
+	t.Run("a large file is withheld and given with --show-large, or --large as it was called", func(t *testing.T) {
 		write("big.txt", strings.Repeat("y\n", 3000))
 		gitIn(t, folder, "add", "big.txt")
 		gitIn(t, folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "big")
 		write("big.txt", strings.Repeat("z\n", 3000))
 
-		_, withheld, _ := run(worktreeCommand, "changes", "alpha", identifier, "--file", "big.txt", "--scope", "uncommitted")
-		_, given, _ := run(worktreeCommand, "changes", "alpha", identifier, "--file", "big.txt", "--scope", "uncommitted", "--large")
+		_, withheld, _ := run(worktreeCommand, "changes", "alpha", identifier, "--file", "big.txt", "--range", "uncommitted")
+		_, given, _ := run(worktreeCommand, "changes", "alpha", identifier, "--file", "big.txt", "--range", "uncommitted", "--show-large")
+		_, givenByOldName, _ := run(worktreeCommand, "changes", "alpha", identifier, "--file", "big.txt", "--range", "uncommitted", "--large")
+		_, withheldAgain, _ := run(worktreeCommand, "changes", "alpha", identifier, "--file", "big.txt", "--range", "uncommitted", "--large", "--show-large=false")
 
-		assert.Equal(t, "modified\t3000\t3000\tbig.txt\tlarge\nlarge: 6000 changed lines, pass --large to show them\n", withheld)
+		assert.Equal(t, "modified\t3000\t3000\tbig.txt\tlarge\nlarge: 6000 changed lines, pass --show-large to show them\n", withheld)
+		assert.Equal(t, withheld, withheldAgain, "the later one counts")
+		assert.Equal(t, given, givenByOldName)
 		assert.True(t, strings.HasPrefix(given, "modified\t3000\t3000\tbig.txt\tlarge\n@@ -1,3000 +1,3000 @@\n"))
 	})
 }

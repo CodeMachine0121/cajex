@@ -17,7 +17,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
-var changeScopes = map[string]changev1.ChangeRange{
+var changeRanges = map[string]changev1.ChangeRange{
 	"all":         changev1.ChangeRange_CHANGE_RANGE_ALL,
 	"committed":   changev1.ChangeRange_CHANGE_RANGE_COMMITTED,
 	"uncommitted": changev1.ChangeRange_CHANGE_RANGE_UNCOMMITTED,
@@ -174,7 +174,7 @@ func (q changesQuestion) PrintFile(ctx context.Context, file string, includeLarg
 	change := response.Msg
 	_, _ = fmt.Fprintln(q.stdout, changedFileRecord(change.GetFile()))
 	if change.GetLinesWithheld() {
-		_, _ = fmt.Fprintf(q.stdout, "large: %d changed lines, pass --large to show them\n", change.GetFile().GetAddedLines()+change.GetFile().GetRemovedLines())
+		_, _ = fmt.Fprintf(q.stdout, "large: %d changed lines, pass --show-large to show them\n", change.GetFile().GetAddedLines()+change.GetFile().GetRemovedLines())
 		return nil
 	}
 	for _, section := range change.GetSections() {
@@ -188,15 +188,16 @@ func (q changesQuestion) PrintFile(ctx context.Context, file string, includeLarg
 
 // showWorktreeChanges lists a Worktree's Changes, or prints one file's sections or a range of its unchanged lines.
 func showWorktreeChanges(flags *flag.FlagSet) actionRun {
-	scope := flags.String("scope", "all", "all, committed or uncommitted")
+	chosenRange := flags.String("range", "all", "all, committed or uncommitted")
 	ignoreWhitespace := flags.Bool("ignore-whitespace", false, "ignore changes of spaces and tabs")
 	file := flags.String("file", "", "open this changed file")
-	includeLarge := flags.Bool("large", false, "with --file: show the lines of a large file too")
+	includeLarge := flags.Bool("show-large", false, "with --file: show the lines of a large file too")
 	lines := flags.String("lines", "", "with --file: show the unchanged lines FROM-TO of the new version")
+	renamedFlags{"scope": "range", "large": "show-large"}.DeclareOn(flags)
 	return func(session commandSession, positionals []string) error {
-		changeRange, knownScope := changeScopes[*scope]
+		changeRange, knownRange := changeRanges[*chosenRange]
 		fromLine, toLine, validLines := parseLineRange(*lines)
-		if !knownScope || (*file == "" && (*includeLarge || *lines != "")) || (*lines != "" && !validLines) {
+		if !knownRange || (*file == "" && (*includeLarge || *lines != "")) || (*lines != "" && !validLines) {
 			return usageError{worktreeUsage}
 		}
 		ctx := context.Background()

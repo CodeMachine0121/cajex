@@ -25,8 +25,9 @@ const worktreeUsage = `usage: cajex worktree <create|list|remove|merge|diff> [fl
   remove <worktree-id> [--force]                       remove a worktree
   merge <worktree-id> [--message <text>] [--remove]    merge a worktree into its base branch as one change
   diff <worktree-id>                                   summarise what a worktree changed
-  changes <project> <worktree-id> [--scope all|committed|uncommitted] [--ignore-whitespace]
-          [--file <path> [--large] [--lines FROM-TO]]  list what a worktree changed, or read one file's changes
+  changes <project> <worktree-id> [--range all|committed|uncommitted] [--ignore-whitespace]
+          [--file <path> [--show-large] [--lines FROM-TO]]
+                                                       list what a worktree changed, or read one file's changes
   viewed <project> <worktree-id> <path> [--unmark]     mark a changed file viewed, or withdraw the mark
 
 all sub-commands accept --home <folder>
