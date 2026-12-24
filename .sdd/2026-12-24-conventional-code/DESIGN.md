@@ -110,3 +110,44 @@ Three more were fixed during phase 3, each in a commit of its own with a test th
   2026-12-24.
 - `fix(review)`: after a change to a range without Changes, the search line still showed the count of the file before. It
   now says "no matches". Agreed by the owner on 2026-12-24.
+
+## Names seen from outside: renamed, the old ones keep working
+
+Decided by the owner on 2026-12-24. The title "Cajex Everywhere" of the Command Palette stays.
+
+Rules for all of them:
+
+- The new name is the one that help, documents, error texts and Cajex's own code use. The old one still works and is named
+  once, in the table "Old names" of `docs/cli.md`.
+- Flags: old and new set the same value; given both, the later one counts. Environment: the new name counts, else the old.
+- Proto: field numbers never change their meaning. A renamed field is a new field; the old one is marked `deprecated` and
+  the Daemon fills both. A client reads the new one and falls back to the old, so an older Daemon still serves it.
+  MCP answers carry both names.
+- Stored columns are renamed with GORM's migrator (no hand-written SQL) when the Daemon opens the store, before
+  `AutoMigrate`, once, with the data kept. An older Cajex does not know the new columns afterwards.
+- The acceptance tests that use an old name stay as they are and must pass: they prove that it still works. New tests
+  cover the new names, both together, and a store written by v1.6.0.
+
+| Old | New | Made by |
+|---|---|---|
+| `--tailscale-addr`, `CAJEX_TAILSCALE_ADDR` | `--tailscale-address`, `CAJEX_TAILSCALE_ADDRESS` | `edges` |
+| `--tailscale-state-dir`, `CAJEX_TAILSCALE_STATE_DIR` | `--tailscale-state-directory`, `CAJEX_TAILSCALE_STATE_DIRECTORY` | `edges` |
+| `--worktree-gc-interval`, `CAJEX_WORKTREE_GC_INTERVAL` | `--worktree-cleanup-interval`, `CAJEX_WORKTREE_CLEANUP_INTERVAL` | `edges` |
+| `--program-args`, `CAJEX_PROGRAM_ARGS_<PROGRAM>` | `--program-arguments`, `CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>` | `edges` |
+| `agent start --dir` | `--directory` | `edges` |
+| `worktree changes --scope`, `--large` | `--range`, `--show-large` | `edges` |
+| `--hook` of `inbox`, `agent report-session`, `agent status-line` | `--hook-protocol <program>`; the bare `--hook` stays Claude Code's old form | `edges` |
+| log key `state_dir` | `state_directory` | `edges` |
+| proto and MCP `turn_reminder` | `receives_turn_reminders` | `agents` |
+| proto and MCP `default` of a program | `is_default` | `agents` |
+| proto and MCP `wake_tried` | `was_wake_tried` | `agents` |
+| `MESSAGE_KIND_MESSAGE` | `MESSAGE_KIND_REQUEST`, an alias of the same number | `agents` |
+| stored message kind `message` | `request` | `agents` |
+| wake outcome `replaced` | `ended` | `agents` |
+| `seq` of a Session Report | `sequence` | `agents` |
+| column `cut` of `AgentWorktree` | `created_for_agent` | `agents` |
+| columns `access_token_expires_milli`, `refresh_token_expires_milli` | `access_token_expires_at_unix_milli`, `refresh_token_expires_at_unix_milli` | `core` |
+| proto message `GetRemoteStatusResponse` | `RemoteStatus`, same fields and numbers, so the same bytes and JSON | `core` |
+| log key `shell` | `terminal` | `core` |
+
+Log keys have no old form: a log line has one name for a thing.
