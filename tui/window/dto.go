@@ -113,6 +113,11 @@ func (a AgentDto) EndedByRestart() bool {
 		(a.ExitReason == ExitReasonInterruptedByRestart || a.ExitReason == ExitReasonDaemonStopped)
 }
 
+// WasStopped reports whether somebody stopped the agent: the Developer or another agent.
+func (a AgentDto) WasStopped() bool {
+	return a.Status == AgentStatusExited && a.ExitReason == ExitReasonStopped
+}
+
 // EndedBefore reports whether the agent had ended for good before the moment. One that can be resumed or was ended by a
 // Daemon restart or stop had not: the Developer sees their team again after a restart.
 func (a AgentDto) EndedBefore(moment time.Time) bool {

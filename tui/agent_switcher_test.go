@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/tuitest"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
@@ -39,12 +43,27 @@ func bigTeam() window.WindowSnapshotDto {
 	return team(names...)
 }
 
-// newSwitcherHarness shows searchAndRelease in a window with tiles for lead, core and api only, lead focused.
-func newSwitcherHarness(t *testing.T) harness {
-	h := newHarness(t)
+// ended is the snapshot after an agent ended for a reason.
+func ended(snapshot window.WindowSnapshotDto, agentID, reason string, code int) window.WindowSnapshotDto {
+	snapshot.Agents = slices.Clone(snapshot.Agents)
+	index := slices.IndexFunc(snapshot.Agents, func(agent window.AgentDto) bool { return agent.AgentID == agentID })
+	agent := &snapshot.Agents[index]
+	agent.Status, agent.ExitReason, agent.ExitCode, agent.ExitedAtUnixMilli = window.AgentStatusExited, reason, &code, openedAt.UnixMilli()+5
+	return snapshot
+}
+
+func stoppedAgent(snapshot window.WindowSnapshotDto, agentID string) window.WindowSnapshotDto {
+	return ended(snapshot, agentID, window.ExitReasonStopped, 143)
+}
+
+// newSwitcherHarness shows searchAndRelease in a window with tiles for lead, core and api only, lead focused; pause lets
+// time pass without a key.
+func newSwitcherHarness(t *testing.T) (h harness, pause func(time.Duration)) {
+	now := openedAt
+	h = newHarness(t, func(cfg *Config) { cfg.Clock = func() time.Time { return now } })
 	h.resize(122, 32)
 	h.show(searchAndRelease())
-	return h
+	return h, func(length time.Duration) { now = now.Add(length) }
 }
 
 // listed are the rows of the open Agent Switcher below its query, without its border.
@@ -115,7 +134,7 @@ func (h harness) placeOf(name string) ([2]int, bool) {
 func TestAgentSwitcher_Open(t *testing.T) {
 	t.Run("alt+0 opens it on every page with the focused agent highlighted", func(t *testing.T) {
 		for _, pageKey := range []string{"alt+1", "alt+2", "alt+3"} {
-			h := newSwitcherHarness(t)
+			h, _ := newSwitcherHarness(t)
 			h.press(pageKey)
 			if pageKey == "alt+3" {
 				h.press("esc") // the Review page asks for a worktree first
@@ -130,7 +149,7 @@ func TestAgentSwitcher_Open(t *testing.T) {
 		}
 	})
 	t.Run("While typing alt+0 goes to the agent; after ctrl+g it opens", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("enter", "alt+0")
 
 		assert.False(t, h.isSwitcherOpen())
@@ -140,20 +159,20 @@ func TestAgentSwitcher_Open(t *testing.T) {
 		assert.True(t, h.isSwitcherOpen())
 	})
 	t.Run("An open Command Palette stays", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("ctrl+k", "alt+0")
 
 		assert.True(t, h.model.isPopUpOpen(FocusPalette))
 	})
 	t.Run("Switch agent in the Command Palette opens it", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 
 		h.runFromPalette("switch agent")
 
 		assert.Equal(t, "lead", h.highlightedAgent())
 	})
 	t.Run("esc changes nothing", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		before := h.raw()
 		h.press("alt+0", "down", "down", "down", "down")
 		require.Equal(t, "web", h.highlightedAgent())
@@ -182,7 +201,7 @@ func TestAgentSwitcher_Open(t *testing.T) {
 
 func TestAgentSwitcher_Tree(t *testing.T) {
 	t.Run("The shown Board first, each Board as a tree, with marks and status words", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 
 		h.press("alt+0")
 
@@ -197,13 +216,34 @@ func TestAgentSwitcher_Tree(t *testing.T) {
 		}, rows)
 	})
 	t.Run("The shown Board stands above one that was opened before it", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 
 		h.press("]", "alt+0")
 
 		assert.Equal(t, " release", h.listed()[0])
 		assert.Equal(t, "pack", h.highlightedAgent())
 		assert.Contains(t, h.screen(), " search")
+	})
+	t.Run("An agent whose starter is not listed hangs from the one above", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.show(stoppedAgent(searchAndRelease(), "api"))
+
+		h.press("alt+0")
+
+		assert.Contains(t, h.listed()[5], "└ ● api-test")
+		assert.Len(t, h.listed(), 10)
+		assert.NotContains(t, strings.Join(h.listed(), "\n"), "● api ")
+	})
+	t.Run("by names the closest listed agent on another Board", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		snapshot := searchAndRelease()
+		snapshot.Agents = append(snapshot.Agents, boardAgent("licences", "api-test", releaseBoard.ID, 10))
+		h.show(stoppedAgent(snapshot, "api-test"))
+
+		h.press("alt+0")
+
+		last := h.listed()[len(h.listed())-1]
+		assert.Contains(t, last, "● licences  by api ")
 	})
 	t.Run("A Board without listed agents is not named, nor is an agent on no Board", func(t *testing.T) {
 		h := newHarness(t)
@@ -248,7 +288,7 @@ func TestAgentSwitcher_Tree(t *testing.T) {
 
 func TestAgentSwitcher_FollowsTheTeam(t *testing.T) {
 	open := func(t *testing.T, name string) harness {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("alt+0")
 		for range len(searchAndRelease().Agents) {
 			if h.highlightedAgent() != name {
@@ -270,7 +310,15 @@ func TestAgentSwitcher_FollowsTheTeam(t *testing.T) {
 		assert.Contains(t, strings.Join(h.listed(), "\n"), "● bench")
 		assert.Equal(t, "web", h.highlightedAgent())
 	})
+	for left, expected := range map[string]string{"web": "docs", "audit": "notes"} {
+		t.Run("When "+left+" leaves, the highlight goes to "+expected, func(t *testing.T) {
+			h := open(t, left)
 
+			h.show(stoppedAgent(searchAndRelease(), left))
+
+			assert.Equal(t, expected, h.highlightedAgent())
+		})
+	}
 	t.Run("When the last agent leaves it says so", func(t *testing.T) {
 		h := open(t, "web")
 
@@ -292,7 +340,7 @@ func TestAgentSwitcher_Filter(t *testing.T) {
 	}
 
 	t.Run("A match is highlighted and the agents above it stay, muted and out of reach", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("alt+0")
 
 		h.typeText("test")
@@ -314,7 +362,7 @@ func TestAgentSwitcher_Filter(t *testing.T) {
 			"search web": {"lead", "web"},
 		}
 		for query, expected := range tests {
-			h := newSwitcherHarness(t)
+			h, _ := newSwitcherHarness(t)
 			h.press("alt+0")
 
 			h.typeText(query)
@@ -323,7 +371,7 @@ func TestAgentSwitcher_Filter(t *testing.T) {
 		}
 	})
 	t.Run("Another query highlights its first match; a key that does not edit it moves nothing", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("alt+0", "down", "left")
 		assert.Equal(t, "core", h.highlightedAgent())
 
@@ -331,7 +379,7 @@ func TestAgentSwitcher_Filter(t *testing.T) {
 		assert.Equal(t, "lead", h.highlightedAgent())
 	})
 	t.Run("Nothing matches", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("alt+0")
 
 		h.typeText("zzz")
@@ -340,7 +388,7 @@ func TestAgentSwitcher_Filter(t *testing.T) {
 		assert.Equal(t, []string{" No matching agents"}, h.listed())
 	})
 	t.Run("Pasted text filters", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("alt+0")
 
 		h.model.Update(tea.PasteMsg{Content: "docs"})
@@ -352,7 +400,7 @@ func TestAgentSwitcher_Filter(t *testing.T) {
 func TestAgentSwitcher_GoToAgent(t *testing.T) {
 	t.Run("An agent without a tile takes the focused one", func(t *testing.T) {
 		for _, replaced := range []string{"lead", "core"} {
-			h := newSwitcherHarness(t)
+			h, _ := newSwitcherHarness(t)
 			if replaced != "lead" {
 				h.choose(replaced)
 			}
@@ -369,7 +417,7 @@ func TestAgentSwitcher_GoToAgent(t *testing.T) {
 		}
 	})
 	t.Run("An agent with a tile only gets the focus", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		before := h.screen()
 
 		h.choose("core")
@@ -378,7 +426,7 @@ func TestAgentSwitcher_GoToAgent(t *testing.T) {
 		assert.Equal(t, "core", h.focused())
 	})
 	t.Run("A zoomed page stays zoomed, and restored the agent has the tile", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		before, _ := h.placeOf("lead")
 		h.press("z")
 
@@ -392,7 +440,7 @@ func TestAgentSwitcher_GoToAgent(t *testing.T) {
 	})
 	t.Run("The Board of the agent is shown, zoomed when the page was", func(t *testing.T) {
 		for _, keys := range [][]string{nil, {"z"}} {
-			h := newSwitcherHarness(t)
+			h, _ := newSwitcherHarness(t)
 			h.press(keys...)
 
 			h.choose("audit")
@@ -406,7 +454,7 @@ func TestAgentSwitcher_GoToAgent(t *testing.T) {
 		}
 	})
 	t.Run("From the Review page it shows the Agents page", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.press("alt+3", "esc")
 
 		h.choose("core")
@@ -415,7 +463,7 @@ func TestAgentSwitcher_GoToAgent(t *testing.T) {
 		assert.Equal(t, "core", h.focused())
 	})
 	t.Run("Typing starts only with enter", func(t *testing.T) {
-		h := newSwitcherHarness(t)
+		h, _ := newSwitcherHarness(t)
 		h.choose("web")
 
 		h.press("z")
@@ -424,6 +472,179 @@ func TestAgentSwitcher_GoToAgent(t *testing.T) {
 		h.typeText("go")
 
 		assert.Eventually(t, func() bool { return h.input.of("web") == "go" }, 2*time.Second, 5*time.Millisecond)
+	})
+	t.Run("The layout forgets the change when the agent is stopped", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		before, _ := h.placeOf("lead")
+		h.choose("web")
+
+		h.show(stoppedAgent(searchAndRelease(), "web"))
+
+		after, _ := h.placeOf("lead")
+		assert.Equal(t, before, after)
+	})
+	t.Run("Going to an agent from the messages follows the same rule", func(t *testing.T) {
+		for sender, expected := range map[string]string{"web": "web", "docs": "core"} {
+			h, _ := newSwitcherHarness(t)
+			h.show(stoppedAgent(searchAndRelease(), "docs"))
+			h.choose("core")
+			before, _ := h.placeOf("core")
+			h.daemon.On("ListMessages", mock.Anything, "p1").Return([]window.MessageDto{{SenderAgentID: sender, SenderName: sender, Body: "done", SentAtUnixMilli: 1}}, nil)
+
+			h.press("v", "enter")
+
+			after, _ := h.placeOf(expected)
+			assert.Equal(t, before, after, "%s sent it", sender)
+			assert.Equal(t, expected, h.focused(), "%s sent it", sender)
+		}
+	})
+}
+
+func TestAgentsPage_StoppedAgents(t *testing.T) {
+	t.Run("The tile of an agent somebody else stopped closes", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+
+		h.show(stoppedAgent(searchAndRelease(), "core"))
+
+		_, hasTile := h.placeOf("core")
+		assert.False(t, hasTile)
+		h.press("alt+0")
+		assert.NotContains(t, strings.Join(h.listed(), "\n"), "core")
+	})
+	t.Run("The tile of an agent the Developer stopped stays until x closes it", func(t *testing.T) {
+		stops := map[string]func(h harness){
+			"x":          func(h harness) { h.press("x") },
+			"Stop agent": func(h harness) { h.runFromPalette("stop agent") },
+		}
+		for how, stop := range stops {
+			t.Run(how, func(t *testing.T) {
+				h, _ := newSwitcherHarness(t)
+				h.expectStream("core", "last words")
+				h.choose("core")
+				h.agents.On("StopAgent", mock.Anything, "core").Return(nil).Once()
+
+				stop(h)
+				h.show(stoppedAgent(searchAndRelease(), "core"))
+
+				assert.Contains(t, h.screen(), "○ core EXIT 143")
+				h.press("alt+0")
+				assert.Contains(t, h.listed()[2], "○ core")
+				assert.Contains(t, h.listed()[2], "EXIT 143")
+				h.press("esc", "x", "alt+0")
+				assert.NotContains(t, strings.Join(h.listed(), "\n"), "core")
+				h.agents.AssertNumberOfCalls(t, "StopAgent", 1)
+			})
+		}
+	})
+	t.Run("The tile stays when the refresh arrives before the answer", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.choose("core")
+		h.agents.On("StopAgent", mock.Anything, "core").Return(nil)
+
+		h.model.Update(tuitest.Key("x")) // its command is not run yet
+		h.show(stoppedAgent(searchAndRelease(), "core"))
+
+		assert.Contains(t, h.screen(), "○ core EXIT 143")
+	})
+	t.Run("A stop that failed does not count as the Developer's", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.choose("core")
+		h.agents.On("StopAgent", mock.Anything, "core").Return(errors.New("no such agent"))
+
+		h.press("x")
+		assert.Contains(t, h.bottomLine(), "✗ no such agent")
+		h.show(stoppedAgent(searchAndRelease(), "core"))
+
+		_, hasTile := h.placeOf("core")
+		assert.False(t, hasTile)
+	})
+	t.Run("An agent that ended in another way keeps its tile", func(t *testing.T) {
+		for _, reason := range []string{window.ExitReasonProcessExited, window.ExitReasonStartFailed, window.ExitReasonInterruptedByRestart, window.ExitReasonDaemonStopped} {
+			h, _ := newSwitcherHarness(t)
+
+			h.show(ended(searchAndRelease(), "core", reason, 3))
+
+			assert.Contains(t, h.screen(), "○ core EXIT 3", reason)
+		}
+	})
+	t.Run("When the zoomed agent is stopped the other tiles are shown again", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.choose("core")
+		h.press("z")
+
+		h.show(stoppedAgent(searchAndRelease(), "core"))
+
+		assert.NotContains(t, h.screen(), "ZOOMED")
+		assert.Contains(t, h.screen(), "● lead RUN")
+		assert.Contains(t, h.screen(), "● api RUN")
+	})
+	t.Run("When the last agent is stopped the page says there are none", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(team())
+
+		h.show(stoppedAgent(team(), "r"))
+
+		assert.Contains(t, h.screen(), "No agents")
+	})
+}
+
+func TestAgentsPage_InterruptedTyping(t *testing.T) {
+	typingInto := func(t *testing.T) (harness, func(time.Duration)) {
+		h, pause := newSwitcherHarness(t)
+		h.choose("core")
+		h.press("enter")
+		return h, pause
+	}
+
+	t.Run("The tile closes, the window says so, and keys do nothing until a second without one", func(t *testing.T) {
+		h, pause := typingInto(t)
+
+		h.show(stoppedAgent(searchAndRelease(), "core"))
+
+		_, typing := h.model.pages.Current().Typing()
+		assert.False(t, typing)
+		assert.Contains(t, h.bottomLine(), "core ended")
+		before := h.screen()
+		for _, key := range []string{"x", "q", "ctrl+c", "alt+0", "alt+2", "enter"} {
+			pause(page.KeyPauseLength - time.Millisecond)
+			_, cmd := h.model.Update(tuitest.Key(key))
+			assert.Nil(t, cmd, key)
+			assert.Equal(t, before, h.screen(), key)
+		}
+
+		pause(page.KeyPauseLength)
+		h.press("alt+0")
+		assert.True(t, h.isSwitcherOpen())
+		h.agents.AssertNotCalled(t, "StopAgent", mock.Anything, mock.Anything)
+	})
+	t.Run("A key that comes right after the refresh is held back too", func(t *testing.T) {
+		h, _ := typingInto(t)
+
+		h.model.Update(snapshotMsg{snapshot: stoppedAgent(searchAndRelease(), "core")}) // its commands are not run yet
+		_, cmd := h.model.Update(tuitest.Key("x"))
+
+		assert.Nil(t, cmd)
+		h.agents.AssertNotCalled(t, "StopAgent", mock.Anything, mock.Anything)
+	})
+	t.Run("The window says the name of the agent, not its id", func(t *testing.T) {
+		h := newHarness(t)
+		named := liveAgent("a1", "", 1)
+		named.Name = "backend"
+		h.show(alphaWith(named))
+		h.press("enter")
+
+		h.show(stoppedAgent(alphaWith(named), "a1"))
+
+		assert.Contains(t, h.bottomLine(), "backend ended")
+	})
+	t.Run("An agent that ends by itself keeps its tile, and keys work at once", func(t *testing.T) {
+		h, _ := typingInto(t)
+
+		h.show(ended(searchAndRelease(), "core", window.ExitReasonProcessExited, 3))
+		assert.Contains(t, h.bottomLine(), "core ended")
+		h.press("alt+0")
+
+		assert.Equal(t, "core", h.highlightedAgent())
 	})
 }
 

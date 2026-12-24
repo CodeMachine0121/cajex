@@ -71,13 +71,14 @@ func New(cfg Config) *Model {
 		cfg.ShellProxy = daemon
 	}
 	current := window.NewWindowDomain()
+	pause := page.NewKeyPauseDomain(cfg.Clock)
 	pages := NewPagesDomain(
-		agents.NewAgentsPage(cfg.AgentProxy, current, cfg.Clock(), cfg.CountsInterval),
+		agents.NewAgentsPage(cfg.AgentProxy, current, cfg.Clock(), cfg.CountsInterval, pause),
 		terminals.NewTerminalsPage(cfg.ShellProxy, current, cfg.UserHome),
 		review.NewReviewPage(cfg.ChangeProxy, current),
 	)
 	refreshes := NewRefreshCycleDomain(cfg.WindowProxy, cfg.RefreshInterval, cfg.RetryInterval)
-	model := &Model{cfg: cfg, window: current, refreshes: refreshes, pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
+	model := &Model{cfg: cfg, window: current, refreshes: refreshes, pages: pages, pause: pause, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
 	model.removals = NewRemovalPromptDomain(cfg.Clock, func(request window.RemovalRequestDto, verdict removalVerdictVo) tea.Cmd {
 		done := "refused the removal of "
 		if verdict == removalApproved {

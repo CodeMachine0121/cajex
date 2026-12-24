@@ -20,16 +20,18 @@ type ShownAgentsDomain struct {
 	projectID string
 	agents    []window.AgentDto // oldest first
 
-	// closedTiles and seenLive are facts about this window, by agent id: they outlast a change of project.
+	// These are facts about this window, by agent id: they outlast a change of project. stoppedHere are the agents its
+	// Developer stopped.
 	closedTiles map[string]bool
 	seenLive    map[string]bool
+	stoppedHere map[string]bool
 }
 
 // NewShownAgentsDomain shows nobody until the first Follow; openedAt is when the window opened.
 func NewShownAgentsDomain(window *window.WindowDomain, tabs *BoardTabsDomain, openedAt time.Time) *ShownAgentsDomain {
 	return &ShownAgentsDomain{
 		window: window, tabs: tabs, openedAt: openedAt,
-		closedTiles: map[string]bool{}, seenLive: map[string]bool{},
+		closedTiles: map[string]bool{}, seenLive: map[string]bool{}, stoppedHere: map[string]bool{},
 	}
 }
 
@@ -57,9 +59,9 @@ func (s *ShownAgentsDomain) Follow() bool {
 }
 
 // IsOpen reports whether the agent has a tile when there is room for one: not one whose tile was closed, nor one that had
-// ended before the window opened.
+// ended before the window opened, nor one that somebody other than this window's Developer stopped.
 func (s *ShownAgentsDomain) IsOpen(agent window.AgentDto) bool {
-	if s.closedTiles[agent.AgentID] {
+	if s.closedTiles[agent.AgentID] || agent.WasStopped() && !s.stoppedHere[agent.AgentID] {
 		return false
 	}
 	return s.seenLive[agent.AgentID] || !agent.EndedBefore(s.openedAt)
@@ -110,9 +112,9 @@ func (s *ShownAgentsDomain) ByID(agentID string) (window.AgentDto, bool) {
 	return s.agents[index], true
 }
 
-// NameOf is the agent's name, or its id once it is not shown any more.
+// NameOf is the agent's name, also once it is not shown any more, or its id when the project has no such agent.
 func (s *ShownAgentsDomain) NameOf(agentID string) string {
-	if agent, found := s.ByID(agentID); found {
+	if agent, found := s.window.AgentOfCurrent(agentID); found {
 		return agent.DisplayName()
 	}
 	return agentID
@@ -120,6 +122,12 @@ func (s *ShownAgentsDomain) NameOf(agentID string) string {
 
 // RemoveTile stops showing an ended agent from the next Follow on.
 func (s *ShownAgentsDomain) RemoveTile(agentID string) { s.closedTiles[agentID] = true }
+
+// RememberStop keeps the agent's tile once it is stopped: this window's Developer asked for that.
+func (s *ShownAgentsDomain) RememberStop(agentID string) { s.stoppedHere[agentID] = true }
+
+// ForgetStop takes back RememberStop: the agent could not be stopped.
+func (s *ShownAgentsDomain) ForgetStop(agentID string) { delete(s.stoppedHere, agentID) }
 
 // TileAgents are the shown agents as the layout places them.
 func (s *ShownAgentsDomain) TileAgents() []TileAgentVo {

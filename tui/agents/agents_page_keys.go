@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -9,6 +10,16 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
+
+// stopTimeout is longer than the Daemon waits for a program that ignores the polite request, so that such an agent does
+// not count as one that could not be stopped.
+const stopTimeout = 15 * time.Second
+
+// stopFailedMsg tells the page that the Daemon did not stop an agent.
+type stopFailedMsg struct {
+	agentID string
+	err     error
+}
 
 var (
 	hintsMove    = page.KeyHintVo{Key: "←↑↓→", Label: "move"}
@@ -110,9 +121,14 @@ func (p *AgentsPage) stop() tea.Cmd {
 		p.shown.RemoveTile(agent.AgentID)
 		return p.sync()
 	}
+	// Remembered before the Daemon answers: a refresh that arrives first already shows the agent as stopped.
+	p.shown.RememberStop(agent.AgentID)
 	daemon := p.proxy
-	return page.ActionCmd(page.ActionTimeout, "stopped agent "+agent.DisplayName(), func(ctx context.Context) error {
-		return daemon.StopAgent(ctx, agent.AgentID)
+	return page.DaemonCmd(stopTimeout, func(ctx context.Context) tea.Msg {
+		if err := daemon.StopAgent(ctx, agent.AgentID); err != nil {
+			return stopFailedMsg{agentID: agent.AgentID, err: err}
+		}
+		return page.ActionDoneMsg{Text: "stopped agent " + agent.DisplayName()}
 	})
 }
 

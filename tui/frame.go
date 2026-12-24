@@ -65,6 +65,8 @@ type Model struct {
 	// popUp is open over the page; nil while none is.
 	popUp    IPopUp
 	removals *RemovalPromptDomain
+	// pause holds back every key that was on its way to an agent when its tile closed.
+	pause *page.KeyPauseDomain
 
 	width, height int
 	refreshes     *RefreshCycleDomain
@@ -84,6 +86,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.removals.Resize(msg.Width, msg.Height)
 		return m, m.pages.Broadcast(tea.WindowSizeMsg{Width: msg.Width, Height: max(msg.Height-chromeHeight, 1)})
 	case tea.KeyPressMsg:
+		if m.pause.IsRunning() {
+			m.pause.Begin()
+			return m, nil
+		}
 		target := m.scope.Resolve(m.focus(), msg)
 		switch target.Kind {
 		case TargetPage:

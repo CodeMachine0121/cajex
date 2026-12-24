@@ -22,6 +22,8 @@ type AgentsPage struct {
 	focus  *TileFocusDomain
 	counts *LineCountsDomain
 	mouse  screen.MouseSelectionDomain
+	// pause holds back the keys that were on their way to an agent when its tile closed.
+	pause *page.KeyPauseDomain
 
 	width, height int
 	visible       bool
@@ -29,14 +31,14 @@ type AgentsPage struct {
 }
 
 // NewAgentsPage creates the page over the window's snapshot; openedAt, by the window's clock, decides which agents ended
-// before the window opened.
-func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt time.Time, countsInterval time.Duration) *AgentsPage {
+// before the window opened. The page begins the pause when the tile typed into closes by itself.
+func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt time.Time, countsInterval time.Duration, pause *page.KeyPauseDomain) *AgentsPage {
 	tabs := NewBoardTabsDomain()
 	return &AgentsPage{
 		proxy: agents, window: window, width: page.DefaultWidth, height: page.DefaultHeight,
 		tabs: tabs, shown: NewShownAgentsDomain(window, tabs, openedAt), layout: NewTileLayoutDomain(),
 		live:  screen.NewLiveTerminalsDomain(screen.TerminalLinkVo{Follow: agents.StreamOutput, Send: agents.SendInput, Resize: agents.ResizeAgent}),
-		focus: NewTileFocusDomain(), counts: NewLineCountsDomain(agents, countsInterval),
+		focus: NewTileFocusDomain(), counts: NewLineCountsDomain(agents, countsInterval), pause: pause,
 	}
 }
 
@@ -115,6 +117,9 @@ func (p *AgentsPage) Update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		return p.counts.Refresh(p.shown.ProjectID(), p.shown.WorktreeIDs())
+	case stopFailedMsg:
+		p.shown.ForgetStop(msg.agentID)
+		return func() tea.Msg { return page.ActionFailedMsg{Err: msg.err} }
 	case countsMsg:
 		p.counts.Take(msg.counts)
 	case screen.SelectionScrollMsg:
@@ -144,7 +149,13 @@ func (p *AgentsPage) follow() {
 func (p *AgentsPage) sync() tea.Cmd {
 	p.follow()
 	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height))
-	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), p.shown.TypingEnded)
+	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), func(typedID string) tea.Cmd {
+		if _, isShown := p.shown.ByID(typedID); !isShown {
+			// The next keys were meant for that agent: none of them may stop another one.
+			p.pause.Begin()
+		}
+		return p.shown.TypingEnded(typedID)
+	})
 	p.focus.KeepIn(p.lastLayout)
 	return tea.Batch(terminals, p.counts.AskForNew(p.shown.ProjectID(), p.shown.WorktreeIDs()))
 }
