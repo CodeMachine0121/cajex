@@ -453,5 +453,10 @@ Each is green on its own (`go build`, `go vet`, lint, unit tests with `-race`); 
 | `workspaceVo.IsWorktree()` | Not made; `ToLink` gives nil | Nobody else asked |
 | Local `launch` in `Start` becomes `chosen` | `program` | Says what it is |
 
-Tests: `testGrace` in `internal/agent` is 5 s instead of 50 ms, and tests that slept until the Daemon was stopping wait for it.
-With 50 ms a busy machine killed programs that were about to end politely, before this work as well.
+Two places where a test asserts or waits for something else than before, agreed with the lead:
+
+- `TestAgentUseCase_CloseBoard`, "stops run in parallel …": the order of the signals (both programs get Terminate before
+  either gets Kill) replaces `elapsed < 150ms`. Tests assert no running times, and this one failed on a busy machine
+  before this work as well. Checked once: with the stops one after the other it fails.
+- `testGrace` in `internal/agent` is 5 s instead of 50 ms, except in the tests that want the kill, and tests that slept
+  until the Daemon was stopping wait for it. With 50 ms a busy machine killed programs that were about to end politely.

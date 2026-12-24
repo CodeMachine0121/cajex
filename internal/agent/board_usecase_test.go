@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -713,12 +714,29 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-p"}).Return([]Board{*board}, nil).Maybe()
 
 		// Two stubborn processes that ignore SIGTERM and only exit on SIGKILL (each waits stopGracePeriod).
-		p1 := newScriptedProcess(137)
-		p1.On("Signal", ProcessSignalTerminate).Return(nil)
-		p1.endsOn(ProcessSignalKill)
-		p2 := newScriptedProcess(137)
-		p2.On("Signal", ProcessSignalTerminate).Return(nil)
-		p2.endsOn(ProcessSignalKill)
+		// A polite request returns once both were made, or after a while when the other one does not come.
+		signals := make(chan ProcessSignal, 4)
+		bothAsked := make(chan struct{})
+		asked := atomic.Int32{}
+		stubborn := func() *scriptedProcess {
+			process := newScriptedProcess(137)
+			process.On("Signal", ProcessSignalTerminate).Run(func(mock.Arguments) {
+				signals <- ProcessSignalTerminate
+				if asked.Add(1) == 2 {
+					close(bothAsked)
+				}
+				select {
+				case <-bothAsked:
+				case <-time.After(5 * time.Second):
+				}
+			}).Return(nil)
+			process.On("Signal", ProcessSignalKill).Run(func(mock.Arguments) {
+				signals <- ProcessSignalKill
+				process.end()
+			}).Return(nil)
+			return process
+		}
+		p1, p2 := stubborn(), stubborn()
 		fixture.proxy.On("Start", mock.Anything).Return(p1, nil).Once()
 		fixture.proxy.On("Start", mock.Anything).Return(p2, nil).Once()
 
@@ -740,18 +758,20 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 			cancel()
 		}).Return(nil).Once()
 
-		startedAt := time.Now()
 		result, err := fixture.useCase.CloseBoard(ctx, CloseBoardDto{
 			ProjectID: "p1", Name: "parallel", Reach: developerReach(),
 		})
-		elapsed := time.Since(startedAt)
 
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{a1.ID, a2.ID}, result.StoppedAgentIDs)
 		p1.AssertCalled(t, "Signal", ProcessSignalKill)
 		p2.AssertCalled(t, "Signal", ProcessSignalKill)
-		// Parallel stops take ~1*80ms, well below 2*80ms sequential + overhead.
-		assert.Less(t, elapsed, 150*time.Millisecond, "stubborn agents should stop in parallel")
+		close(signals)
+		order := []ProcessSignal{}
+		for signal := range signals {
+			order = append(order, signal)
+		}
+		assert.Equal(t, []ProcessSignal{ProcessSignalTerminate, ProcessSignalTerminate, ProcessSignalKill, ProcessSignalKill}, order, "both are asked before either is forced: they stop in parallel")
 	})
 }
 
