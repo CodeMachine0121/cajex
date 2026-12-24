@@ -509,7 +509,7 @@ func TestReview_US01_ChooseTheWorktree(t *testing.T) {
 		w.rvWaitLine("docs-writer cajex/docs-writer no changes")
 		w.waitShows("Only worktrees of alpha are listed.")
 		assert.Contains(t, w.rvToolbar(), "Reviewing nothing yet")
-		w.waitBottom("↑↓ choose · enter review · esc back")
+		w.waitBottom("↑↓ choose · enter review · esc close")
 	})
 
 	t.Run("Choosing a Worktree in the picker", func(t *testing.T) {

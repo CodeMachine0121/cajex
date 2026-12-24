@@ -172,7 +172,7 @@ func TestReviewPage_Picker(t *testing.T) {
 		assert.Contains(t, screen, "  docs-writer   cajex/docs-writer   no changes")
 		assert.Contains(t, screen, "Only worktrees of weather-portal are listed.")
 		assert.Contains(t, rig.lines()[0], "Reviewing nothing yet")
-		assert.Equal(t, "↑↓ choose · enter review · esc back", rig.hints())
+		assert.Equal(t, "↑↓ choose · enter review · esc close", rig.hints())
 	})
 	t.Run("The picker is drawn in the middle with its title in the top border", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)

@@ -58,7 +58,7 @@ Scenario: The picker shows by itself when nothing is chosen
     and "docs-writer  cajex/docs-writer  no changes"
   And the box ends with "Only worktrees of <project> are listed."
   And the toolbar says "Reviewing nothing yet"
-  And the bottom line shows "↑↓ choose · enter review · esc back"
+  And the bottom line shows "↑↓ choose · enter review · esc close"
 
 Scenario: Choosing a Worktree in the picker
   Given the picker is open
@@ -394,7 +394,7 @@ Scenario: The page changes nothing
 - **Key hints:** changes focused (US-05 text); file list focused: "w worktree · j/k move · enter read · ]/[ next/prev
   file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes"; search typed:
   "enter done · esc close search"; search kept: "n/N next match · s split/unified · esc close search" (narrow:
-  "s split (needs 120 cols)"); large screen adds "enter open anyway"; picker: "↑↓ choose · enter review · esc back".
+  "s split (needs 120 cols)"); large screen adds "enter open anyway"; picker: "↑↓ choose · enter review · esc close".
 
 ---
 

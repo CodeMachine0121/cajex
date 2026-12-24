@@ -11,7 +11,7 @@ var rangeKeys = map[string]ChangeRangeVo{"a": ChangeRangeAll, "c": ChangeRangeCo
 
 // The hints of the Review page, as the bottom line shows them.
 var (
-	hintsReviewPicker = []page.KeyHintVo{{Key: "↑↓", Label: "choose"}, {Key: "enter", Label: "review"}, {Key: "esc", Label: "back"}}
+	hintsReviewPicker = []page.KeyHintVo{{Key: "↑↓", Label: "choose"}, {Key: "enter", Label: "review"}, {Key: "esc", Label: "close"}}
 	hintsReviewTyping = []page.KeyHintVo{{Key: "enter", Label: "done"}, {Key: "esc", Label: "close search"}}
 
 	hintsReviewChanges = []page.KeyHintVo{

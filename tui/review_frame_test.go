@@ -54,7 +54,7 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 		h.press("alt+3")
 
 		assert.Contains(t, h.screen(), "Pick a worktree to review")
-		assert.Equal(t, " ↑↓ choose · enter review · esc back", h.bottomLine())
+		assert.Equal(t, " ↑↓ choose · enter review · esc close", h.bottomLine())
 		assert.Contains(t, h.raw(), lipglossOnAmber(" 3 Review "))
 	})
 	t.Run("At 160 columns the page's own hints fill the bottom line and the global ones are left out", func(t *testing.T) {
