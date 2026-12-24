@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
+	"github.com/CodeMachine0121/cajex/tui/tuitest"
 )
 
 // screenShowing is a 20×3 screen that the output was written to.
@@ -217,4 +219,25 @@ func TestCellRangeVo_Paint(t *testing.T) {
 
 		assert.Contains(t, painted, canvas.StyleRose.Render("cd"))
 	})
+}
+
+func TestTextSelectionDomain_CopySaysHowMuch(t *testing.T) {
+	tests := []struct {
+		name     string
+		shown    string
+		expected string
+	}{
+		{name: "Success: one character", shown: "h", expected: "copied 1 character"},
+		{name: "Success: several characters", shown: "hello", expected: "copied 5 characters"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			selection := NewTextSelectionDomain(screenShowing(t, tt.shown), wholeScreen, 0, 0)
+
+			selection.Drag(10, 0)
+
+			assert.Contains(t, tuitest.MessagesOf(selection.Copy()), page.StatusMsg{Text: tt.expected, Level: page.LevelSuccess})
+		})
+	}
 }

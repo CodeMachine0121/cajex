@@ -70,7 +70,7 @@ func TestRemoteSettingsPopup_MouseSelection(t *testing.T) {
 		copied, found := tuitest.ClipboardOf(msgs)
 		assert.True(t, found)
 		assert.Equal(t, readyEndpoint, copied)
-		assert.Contains(t, h.bottomLine(), "copied 33 chars")
+		assert.Contains(t, h.bottomLine(), "copied 33 characters")
 		assert.NotContains(t, h.raw(), canvas.StyleSelection.Render("http://cajex"), "the highlight is gone after the copy")
 	})
 	t.Run("Success: a drag over several rows copies the rows without the border", func(t *testing.T) {

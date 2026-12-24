@@ -218,9 +218,9 @@ func (s *TextSelectionDomain) Copy() tea.Cmd {
 		return nil
 	}
 	count := len([]rune(text))
-	noun := "chars"
+	noun := "characters"
 	if count == 1 {
-		noun = "char"
+		noun = "character"
 	}
 	return tea.Batch(tea.SetClipboard(text), page.StatusCmd(fmt.Sprintf("copied %d %s", count, noun), page.LevelSuccess))
 }

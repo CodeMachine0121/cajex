@@ -62,7 +62,7 @@ func TestAgentsPage_MouseSelection(t *testing.T) {
 		copied, found := tuitest.ClipboardOf(msgs)
 		assert.True(t, found)
 		assert.Equal(t, "hello", copied)
-		assert.Contains(t, h.bottomLine(), "copied 5 chars")
+		assert.Contains(t, h.bottomLine(), "copied 5 characters")
 		assert.NotContains(t, h.raw(), canvas.StyleSelection.Render("hello"), "the selection is gone after the copy")
 	})
 	t.Run("Success: across lines the copy is the rest of the first line and the start of the last", func(t *testing.T) {

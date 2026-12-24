@@ -316,6 +316,8 @@ The owner decided on 2026-12-24 that these are fixed too. The keys themselves st
 | `no more changes` | `no later changes` | the pair of `no earlier changes` |
 | worktree picker `esc back` | `esc close` | agreed with `tui-frame`: cancel gives up an entry, close puts away a view, not now leaves a question open, back moves the focus |
 | `1 lines left` | `1 line left` | real plurals |
+| search hint `n/N next match` | `n/N next/prev match` | the other hints say next/prev |
+| `copied N chars` | `copied N characters`, `copied 1 character` | the rename prompt says "characters" |
 | `only whitespace changed · press i to show it` / `… to hide it` | unchanged | the two agree with each other |
 
 ## 8. Risks

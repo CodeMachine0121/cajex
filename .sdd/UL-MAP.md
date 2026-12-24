@@ -175,7 +175,7 @@ next agent that verifies it.
 | Leave Key | `KeyScopeDomain.IsLeaveKey` (tui) / `KeystrokeFilterDomain`, `ControlSequenceVo.IsDetachKey` (attach) | ctrl+g, ctrl+] | Key that leaves Typing (ctrl+g or ctrl+]) or ends `cajex attach` (ctrl+], byte `0x1d`) and leaves the agent running; recognised as the plain control character, the kitty keyboard form and the xterm modifyOtherKeys form. | Confirmed |
 | Finished Tile | tile of an exited agent | EXIT n | The dimmed tile an ended agent keeps, with its last screen, until the Developer closes it with `x`. | Confirmed |
 | Key Hints | `KeyHintVo` | bottom line / `?` | The keys that work where focus is, plus the global keys; the bottom line shows them, `?` the full list. | Confirmed |
-| Text Selection | `TextSelectionDomain` | copied N chars | A drag with the left button inside one agent tile, Terminal or the Review changes; released, the text is copied with OSC 52. Over a program that asked for mouse reports the drag goes to it; Shift+drag selects anyway. | Confirmed |
+| Text Selection | `TextSelectionDomain` | copied N characters | A drag with the left button inside one agent tile, Terminal or the Review changes; released, the text is copied with OSC 52. Over a program that asked for mouse reports the drag goes to it; Shift+drag selects anyway. | Confirmed |
 | Attached Client | `attach.AttachUseCase` / `cajex attach` | — | A terminal connected to an agent in raw mode: Scrollback replay then live output, keystrokes and window size forwarded. Many per agent; leaving never stops the agent. | Confirmed |
 
 ### Review
