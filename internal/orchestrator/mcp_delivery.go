@@ -26,30 +26,24 @@ type ToolServices struct {
 	Changes      changev1connect.ChangeServiceClient
 }
 
-// toolErrorOf turns a failed call into the error the model reads: the daemon's own message, or a hint that the
-// daemon is not there.
-func toolErrorOf(err error) error {
-	if connect.CodeOf(err) == connect.CodeUnavailable {
-		return errDaemonUnreachable
-	}
-	var connectError *connect.Error
-	if errors.As(err, &connectError) {
-		return errors.New(connectError.Message())
-	}
-	return err
-}
-
 // callDaemon sends one request to the daemon as the agent holding the token; a failure comes back as the error the
-// model reads.
+// model reads: the daemon's own message, or a hint that the daemon is not there.
 func callDaemon[Request, Response any](ctx context.Context, token string, message *Request,
 	invoke func(context.Context, *connect.Request[Request]) (*connect.Response[Response], error)) (*Response, error) {
 	request := connect.NewRequest(message)
 	request.Header().Set("Authorization", bearerPrefix+token)
 	response, err := invoke(ctx, request)
-	if err != nil {
-		return nil, toolErrorOf(err)
+	connectError := (*connect.Error)(nil)
+	switch {
+	case err == nil:
+		return response.Msg, nil
+	case connect.CodeOf(err) == connect.CodeUnavailable:
+		return nil, errDaemonUnreachable
+	case errors.As(err, &connectError):
+		return nil, errors.New(connectError.Message())
+	default:
+		return nil, err
 	}
-	return response.Msg, nil
 }
 
 // wireName is the name a tool shows for a value of a wire enum, whose own name starts with the prefix.

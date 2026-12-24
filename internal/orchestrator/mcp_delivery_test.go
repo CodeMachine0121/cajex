@@ -15,6 +15,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
+	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
@@ -398,7 +399,14 @@ func TestNewToolServer(t *testing.T) {
 		}
 	})
 	t.Run("a failure that is not a refusal keeps its own text", func(t *testing.T) {
-		assert.EqualError(t, toolErrorOf(assert.AnError), assert.AnError.Error())
-		assert.EqualError(t, toolErrorOf(connect.NewError(connect.CodeUnavailable, assert.AnError)), "cannot reach the cajex daemon")
+		failingWith := func(failure error) error {
+			_, err := callDaemon(context.Background(), "token", &orchestratorv1.ListAgentsRequest{},
+				func(context.Context, *connect.Request[orchestratorv1.ListAgentsRequest]) (*connect.Response[orchestratorv1.ListAgentsResponse], error) {
+					return nil, failure
+				})
+			return err
+		}
+		assert.EqualError(t, failingWith(assert.AnError), assert.AnError.Error())
+		assert.EqualError(t, failingWith(connect.NewError(connect.CodeUnavailable, assert.AnError)), "cannot reach the cajex daemon")
 	})
 }
