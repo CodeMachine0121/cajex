@@ -29,6 +29,7 @@
 | 畫成文字 | `render` / `Render`；畫面的一部分畫自己用 `View` |
 | 檢查自己的資料對不對，只回傳錯誤 | `Validate` |
 | 依規則判斷可不可以，只回傳錯誤 | `CheckXxx`（`CheckOverlap`），不用 `CanXxx`（那是是非）也不用 `RefuseXxx` |
+| 檢查這次呼叫的人有沒有權限 | `RequireXxx`（只在 `authorization`） |
 | 把拒絕寫回給呼叫者 | `refuse` / `Refuse` |
 | 建構之後才補上的依賴 | `SetXxx` |
 
