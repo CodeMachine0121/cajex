@@ -17,6 +17,28 @@ type reservedNameVo struct {
 	name      string
 }
 
+// reservedNames is the names held, per Project, by terminals that are being started.
+type reservedNames map[string][]reservedNameVo
+
+// Add holds the name.
+func (r reservedNames) Add(name reservedNameVo) {
+	r[name.projectID] = append(r[name.projectID], name)
+}
+
+// Remove lets the name go.
+func (r reservedNames) Remove(name reservedNameVo) {
+	r[name.projectID] = slices.DeleteFunc(r[name.projectID], func(other reservedNameVo) bool { return other == name })
+}
+
+// ToDtos shows the names held in a Project as shells that hold them.
+func (r reservedNames) ToDtos(projectID string) []ShellDto {
+	dtos := make([]ShellDto, 0, len(r[projectID]))
+	for _, name := range r[projectID] {
+		dtos = append(dtos, ShellDto{PlaceName: name.placeName, Number: name.number})
+	}
+	return dtos
+}
+
 // heldShells is the shells the Daemon holds, in opening order, the tab each is in, and what is remembered of them. A
 // method takes the lock by itself and never calls another one that does while it holds it; the private ones, except
 // isStopping, belong to a caller that holds it.
@@ -29,7 +51,7 @@ type heldShells struct {
 	// records holds the tabs too, which change in the same critical section as the shells they name.
 	records shellRecords
 	// pending holds the names reserved by terminals that are being started, so two opens never choose the same name.
-	pending map[string][]reservedNameVo
+	pending reservedNames
 	// stopping is set once the Daemon begins to stop; from then on no new shell is opened and none is forgotten.
 	stopping bool
 	// stopBegun is closed with stopping set, so a shell waiting before its end is forgotten stops waiting.
@@ -41,7 +63,7 @@ type heldShells struct {
 // newHeldShells holds no shell yet.
 func newHeldShells(repository IShellRepository, tabRepository IShellTabRepository) *heldShells {
 	return &heldShells{
-		shells: map[string]*liveShell{}, pending: map[string][]reservedNameVo{}, stopBegun: make(chan struct{}),
+		shells: map[string]*liveShell{}, pending: reservedNames{}, stopBegun: make(chan struct{}),
 		records: shellRecords{shells: repository, tabs: tabRepository, loadedTabs: map[string]*ShellTabsDomain{}},
 	}
 }
@@ -105,16 +127,13 @@ func (h *heldShells) Reserve(dto StartShellDto) (reserved reservedNameVo, finish
 		return reservedNameVo{}, nil, ErrDaemonStopping
 	}
 	h.opening.Add(1)
-	existing := h.dtosOf(dto.ProjectID)
-	for _, pending := range h.pending[dto.ProjectID] {
-		existing = append(existing, ShellDto{PlaceName: pending.placeName, Number: pending.number})
-	}
+	existing := append(h.dtosOf(dto.ProjectID), h.pending.ToDtos(dto.ProjectID)...)
 	number, name := h.naming.Choose(dto.Place.PlaceName, existing)
 	if dto.Remembered != nil {
 		number, name = h.naming.Keep(dto.Place.PlaceName, dto.Remembered.Number, dto.Remembered.Name, existing)
 	}
 	reserved = reservedNameVo{projectID: dto.ProjectID, placeName: dto.Place.PlaceName, number: number, name: name}
-	h.pending[dto.ProjectID] = append(h.pending[dto.ProjectID], reserved)
+	h.pending.Add(reserved)
 	return reserved, h.opening.Done, nil
 }
 
@@ -122,7 +141,7 @@ func (h *heldShells) Reserve(dto StartShellDto) (reserved reservedNameVo, finish
 func (h *heldShells) Release(reserved reservedNameVo) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	h.pending[reserved.projectID] = slices.DeleteFunc(h.pending[reserved.projectID], func(other reservedNameVo) bool { return other == reserved })
+	h.pending.Remove(reserved)
 }
 
 // Remember writes the record of a shell nobody can see yet, so closing its tab always comes after its record exists.
@@ -136,11 +155,12 @@ func (h *heldShells) Remembered(ctx context.Context, projectID string) ([]Shell,
 }
 
 // Hold holds a shell that has started, its name no longer only reserved, and shows it as it is then. A new shell is put
-// in a tab; a remembered one goes back to its own in SettleTabs.
+// in a tab; a remembered one goes back to its own in SettleTabs. Letting the reserved name go and holding the shell is
+// one critical section: between the two another open would find the name free.
 func (h *heldShells) Hold(ctx context.Context, live *liveShell, reserved reservedNameVo, dto StartShellDto) ShellDto {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	h.pending[reserved.projectID] = slices.DeleteFunc(h.pending[reserved.projectID], func(other reservedNameVo) bool { return other == reserved })
+	h.pending.Remove(reserved)
 	h.shells[live.domain.ID()] = live
 	h.order = append(h.order, live.domain.ID())
 	if dto.Remembered == nil {
