@@ -26,7 +26,11 @@
 | 列出一組 | `List` |
 | 永久刪掉紀錄 | `Delete` |
 | 從集合或畫面拿掉、資料仍在 | `Remove` |
-| 畫成文字 | `render` / `Render` |
+| 畫成文字 | `render` / `Render`；畫面的一部分畫自己用 `View` |
+| 檢查自己的資料對不對，只回傳錯誤 | `Validate` |
+| 依規則判斷可不可以，只回傳錯誤 | `CheckXxx`（`CheckOverlap`），不用 `CanXxx`（那是是非）也不用 `RefuseXxx` |
+| 把拒絕寫回給呼叫者 | `refuse` / `Refuse` |
+| 建構之後才補上的依賴 | `SetXxx` |
 
 - **不用是非參數切換行為**：呼叫端只看得到 `true`。拆成兩個具名 method，或用具名的型別。純資料的是非值（畫面的 `focused`）可以。
 - 名稱裡的 `And` / `Then` / `Or` 多半表示做了兩件事，先檢查能不能拆。
