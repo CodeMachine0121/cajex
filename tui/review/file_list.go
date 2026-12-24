@@ -217,7 +217,11 @@ func (f *FileListDomain) step(delta int) bool {
 
 // Title is "Files · 1/7 viewed · 312 lines left".
 func (f *FileListDomain) Title() string {
-	return fmt.Sprintf("Files · %d/%d viewed · %d lines left", f.list.ViewedCount, f.list.FileCount, f.list.LinesLeft)
+	unit := "lines"
+	if f.list.LinesLeft == 1 {
+		unit = "line"
+	}
+	return fmt.Sprintf("Files · %d/%d viewed · %d %s left", f.list.ViewedCount, f.list.FileCount, f.list.LinesLeft, unit)
 }
 
 // Rows are the rows of the list: folder headings, files and the notes under them.

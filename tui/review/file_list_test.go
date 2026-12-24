@@ -94,6 +94,10 @@ func TestFileListDomain_Rows(t *testing.T) {
 		list.Apply(ChangeListDto{FileCount: 7, ViewedCount: 1, LinesLeft: 312})
 
 		assert.Equal(t, "Files · 1/7 viewed · 312 lines left", list.Title())
+
+		list.Apply(ChangeListDto{FileCount: 7, ViewedCount: 6, LinesLeft: 1})
+
+		assert.Equal(t, "Files · 6/7 viewed · 1 line left", list.Title())
 	})
 }
 
