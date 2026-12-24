@@ -71,7 +71,9 @@ Any change under these paths makes the pull request `High` risk in `/pr-prep`.
 - `internal/infrastructure/process/**` (peer process and its lineage)
 - `internal/infrastructure/git/**` (every `git` command line)
 - `internal/infrastructure/uds/**` (socket permissions, single-instance lock, per-connection context)
-- `cmd/cajex/daemon.go` (composition root, home folder permissions, Daemon process group, Daemon start / stop)
+- `cmd/cajex/daemon.go` (composition root, Daemon process group), `cmd/cajex/daemon_place.go` and
+  `cmd/cajex/private_folder.go` (home folder permissions, holding the home), `cmd/cajex/running_daemon.go` (Daemon start /
+  stop)
 - `internal/daemon/**` stop and control use cases (Developer-only Daemon Stop, detached start)
 - `internal/utilities/rpcerror/**` (error exposure to clients)
 

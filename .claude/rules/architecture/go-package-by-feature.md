@@ -15,7 +15,9 @@ cajex/
 ├── cmd/
 │   └── cajex/
 │       ├── main.go            # 單一 binary 的子指令分派：daemon / tui / attach / mcp / inbox / project / worktree / agent …
-│       └── daemon.go          # 組裝根：registerFeatures() 由下往上組一次 Repository / Proxy → UseCase → Handler
+│       ├── daemon.go          # 組裝根：registerFeatures() 由下往上組一次 Repository / Proxy → UseCase → Handler
+│       ├── daemon_*.go        # Daemon 的啟動設定（daemon_settings.go）與所在位置（daemon_place.go）
+│       └── running_daemon.go  # 啟動背景 job 與遠端存取、對外服務、依序停止
 ├── internal/                  # 私有程式碼（編譯器保護，外部不可 import）
 │   ├── project/               # 【業務領域模組】範例：Project、Project Context、隔離邊界
 │   │   ├── entity.go          # 乾淨的資料模型：只有欄位與 ORM tag
