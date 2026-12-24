@@ -408,12 +408,13 @@ without the control-character filter that `board list` and `project resume` use.
 3. `orchestrator`, `board`, `worktree`: exact text for a wrong count, an unknown action, an unreachable Daemon.
 4. `serveDaemon`: remote access that fails at start gives exit 1 and leaves no socket; two bad settings report today's first.
 5. A second Daemon on the same home leaves the snapshots folder alone.
-6. Jobs end before the store closes.
+6. Jobs end before the store closes (not written, see below).
 7. Listeners on unregister are told in the order agent, orchestrator, shell.
 8. `tailscale`: the constructor that turns the node's answer into the status, before it is flattened.
 
-If 6 or 7 cannot be written without a hook in production code, no hook is added: the lead is told, and that order stays
-textually as it is today.
+**Found in phase 3:** 7 is written. 6 cannot be written without a hook: a stop signal also ends the context the jobs run
+with, so a Daemon that does not wait for them looks the same from outside (tried: with the wait removed no test fails).
+The order stays visible in `serveDaemon`: the jobs' stop is deferred right after the store's close, as today.
 
 ## 9. Commits
 
