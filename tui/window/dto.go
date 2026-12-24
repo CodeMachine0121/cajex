@@ -3,6 +3,7 @@ package window
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -264,6 +265,17 @@ type MessageDto struct {
 func (m MessageDto) BodyLines(width int) []string {
 	var sanitizer terminaltext.TerminalTextSanitizer
 	return strings.Split(ansi.Wrap(sanitizer.Sanitize(m.Body), max(width, 1), ""), "\n")
+}
+
+// Heading is the row above the text: when it was sent, by whom to whom and what kind it is.
+func (m MessageDto) Heading(isHighlighted bool) string {
+	heading := canvas.Gutter(isHighlighted, true) +
+		canvas.StyleMuted.Render(time.UnixMilli(m.SentAtUnixMilli).Format("15:04:05")) + " " +
+		canvas.RowText(m.SenderDisplayName()+" → "+m.RecipientDisplayName(), isHighlighted, true)
+	if m.Kind != "" {
+		heading += " " + canvas.StyleMuted.Render(m.Kind)
+	}
+	return heading
 }
 
 // RegisterProjectDto is the input of adding a project.

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -15,7 +14,6 @@ import (
 const (
 	defaultWidth       = 80
 	defaultHeight      = 24
-	overlayWidth       = 56
 	remoteOverlayWidth = 82
 )
 
@@ -70,19 +68,10 @@ func (m *Model) renderBottomLine(width int) string {
 		hints.Keys = hintsProjectSwitcher
 	case FocusForm:
 		hints.Keys = hintsForm
-	case FocusResumeConfirm:
-		hints.Keys = hintsResumeConfirm
-	case FocusConfirm:
-		hints.Keys = hintsConfirm
+	case FocusResumeConfirm, FocusConfirm, FocusKeyList, FocusMessages:
+		hints.Keys = m.popUp.KeyHints()
 	case FocusRemoval:
 		hints.Keys = hintsRemoval
-	case FocusKeyList:
-		hints.Keys = hintsClose
-	case FocusMessages:
-		hints.Keys = hintsClose
-		if len(m.messages) > 0 {
-			hints.Keys = hintsMessages
-		}
 	case FocusRemoteSettings:
 		hints.Keys = hintsRemoteSettings
 	case FocusTyping:
@@ -108,18 +97,16 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceOver(page, m.renderSwitcher(width), width, height, canvas.Centred)
 	case overlayForm:
 		return canvas.PlaceOver(page, m.renderForm(width), width, height, canvas.Centred)
-	case overlayResumeConfirm:
-		return canvas.PlaceOver(page, m.renderResumeConfirm(width), width, height, canvas.Centred)
-	case overlayConfirm:
-		return canvas.PlaceOver(page, m.renderConfirm(width), width, height, canvas.Centred)
+	case overlayPopUp:
+		placement := canvas.Centred
+		if placed, isPlaced := m.popUp.(IPopUpPlacement); isPlaced {
+			placement = placed.Placement()
+		}
+		return canvas.PlaceOver(page, m.popUp.View(width, height), width, height, placement)
 	case overlayRemoval:
 		return canvas.PlaceOver(page, m.renderRemoval(width), width, height, canvas.Centred)
 	case overlayProgramPicker:
 		return canvas.PlaceOver(page, m.renderProgramPicker(width), width, height, canvas.Centred)
-	case overlayKeys:
-		return canvas.PlaceOver(page, m.renderKeyList(width), width, height, canvas.Centred)
-	case overlayMessages:
-		return canvas.PlaceOver(page, m.renderMessages(width, height), width, height, canvas.Inset)
 	case overlayRemoteSettings:
 		pane := m.renderRemoteSettings(width, height)
 		x, y := canvas.PlacementOf(pane, width, height, canvas.Centred)
@@ -132,7 +119,7 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 }
 
 func (m *Model) renderPalette(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
+	boxWidth := popUpWidth(width)
 	lines := []string{m.paletteInput.View()}
 	matches := m.palette.Matches()
 	if len(matches) == 0 {
@@ -151,7 +138,7 @@ func (m *Model) renderPalette(width int) []string {
 }
 
 func (m *Model) renderSwitcher(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
+	boxWidth := popUpWidth(width)
 	lines := []string{m.switcherInput.View(), ""}
 	current, _ := m.window.CurrentProject()
 	for index, row := range m.switcher.Rows() {
@@ -174,14 +161,10 @@ func (m *Model) renderSwitcher(width int) []string {
 }
 
 func (m *Model) renderForm(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
-	inner := max(boxWidth-2, 1)
+	boxWidth := popUpWidth(width)
 	var lines []string
 	if description := m.form.Description(); description != "" {
-		for _, line := range strings.Split(ansi.Wrap(description, inner, ""), "\n") {
-			lines = append(lines, canvas.StyleSecondary.Render(line))
-		}
-		lines = append(lines, "")
+		lines = append(wrapStyled(description, boxWidth-2, canvas.StyleSecondary), "")
 	}
 	for index, label := range m.form.Labels() {
 		labelStyle := canvas.StyleSecondary
@@ -197,27 +180,11 @@ func (m *Model) renderForm(width int) []string {
 	return canvas.Pane(m.form.Title(), lines, boxWidth, len(lines)+2, true)
 }
 
-func (m *Model) renderResumeConfirm(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
-	inner := max(boxWidth-2, 1)
-	noun := "agents"
-	if m.resumeCount == 1 {
-		noun = "agent"
-	}
-	prompt := fmt.Sprintf("Resume %d %s of %s?", m.resumeCount, noun, m.resumeTarget.DisplayName())
-	var lines []string
-	for _, line := range strings.Split(ansi.Wrap(prompt, inner, ""), "\n") {
-		lines = append(lines, canvas.StyleTextBold.Render(line))
-	}
-	lines = append(lines, "", renderHints(hintsResumeConfirm, canvas.StyleTextBold))
-	return canvas.Pane("Resume project", lines, boxWidth, len(lines)+2, true)
-}
-
 // renderProgramPicker lists the Agent Programs (installed ones in normal colour with whether their idle agents are
 // woken, the others dimmed and marked not
 // installed), the Permission Level and what the picker has to say.
 func (m *Model) renderProgramPicker(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
+	boxWidth := popUpWidth(width)
 	lines := []string{}
 	for index, program := range m.programPicker.Programs() {
 		isSelected := index == m.programPicker.Cursor()
@@ -237,27 +204,10 @@ func (m *Model) renderProgramPicker(width int) []string {
 	return canvas.Pane("Start agent", lines, boxWidth, len(lines)+2, true)
 }
 
-func (m *Model) renderConfirm(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
-	question := ""
-	title := "Confirm"
-	if m.confirm != nil {
-		title = m.confirm.Title()
-		question = m.confirm.Question()
-	}
-	wrapped := strings.Split(ansi.Wrap(question, max(boxWidth-4, 1), ""), "\n")
-	lines := make([]string, 0, len(wrapped)+2)
-	for _, line := range wrapped {
-		lines = append(lines, " "+canvas.StyleText.Render(line))
-	}
-	lines = append(lines, "", " "+renderHints(hintsConfirm, canvas.StyleTextBold))
-	return canvas.Pane(title, lines, boxWidth, len(lines)+2, true)
-}
-
 // renderRemoval asks about one worktree removal: who asks, what is lost and what goes. Every line keeps to its rows, a
 // longer one ends in "…".
 func (m *Model) renderRemoval(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
+	boxWidth := popUpWidth(width)
 	inner := max(boxWidth-4, 1)
 	var lines []string
 	for _, line := range m.removals.Lines() {
@@ -275,58 +225,7 @@ func (m *Model) renderRemoval(width int) []string {
 
 // removalFits reports whether the whole question is on screen.
 func (m *Model) removalFits() bool {
-	return m.width >= overlayWidth && len(m.renderRemoval(m.width)) <= m.height-chromeHeight
-}
-
-func (m *Model) renderKeyList(width int) []string {
-	boxWidth := min(overlayWidth, width-2)
-	lines := []string{canvas.StyleMuted.Render(strings.ToUpper(m.pages.Current().Title()) + " PAGE")}
-	for _, hint := range m.pages.Current().HelpKeys() {
-		lines = append(lines, " "+canvas.StyleAmberBold.Render(hint.Key)+canvas.StyleSecondary.Render(" "+hint.Label))
-	}
-	lines = append(lines, "", canvas.StyleMuted.Render("EVERYWHERE"))
-	for _, hint := range m.scope.HelpGlobalHints() {
-		lines = append(lines, " "+canvas.StyleTextBold.Render(hint.Key)+canvas.StyleSecondary.Render(" "+hint.Label))
-	}
-	return canvas.Pane("Keys", lines, boxWidth, len(lines)+2, true)
-}
-
-// renderMessages is the project's messages as a panel over the page, highlighting the selected message.
-func (m *Model) renderMessages(width, height int) []string {
-	boxWidth, boxHeight := max(width-4, 3), max(height-2, 3)
-	project, _ := m.window.CurrentProject()
-	title := fmt.Sprintf("Messages · %s · %d", project.DisplayName(), len(m.messages))
-	if len(m.messages) == 0 {
-		return canvas.Pane(title, []string{canvas.StyleMuted.Render(" No messages")}, boxWidth, boxHeight, true)
-	}
-	var lines []string
-	selectedStart, selectedEnd := 0, 0
-	for index, message := range m.messages {
-		isSelected := index == m.messageCursor
-		startLine := len(lines)
-		header := canvas.Gutter(isSelected, true) +
-			canvas.StyleMuted.Render(time.UnixMilli(message.SentAtUnixMilli).Format("15:04:05")) + " " +
-			canvas.RowText(message.SenderDisplayName()+" → "+message.RecipientDisplayName(), isSelected, true)
-		if message.Kind != "" {
-			header += " " + canvas.StyleMuted.Render(message.Kind)
-		}
-		lines = append(lines, header)
-		for _, line := range message.BodyLines(boxWidth - 4) {
-			lines = append(lines, "  "+line)
-		}
-		if isSelected {
-			selectedStart, selectedEnd = startLine, len(lines)
-		}
-	}
-	visible := max(boxHeight-2, 1)
-	start := max(len(lines)-visible, 0)
-	if selectedStart < start {
-		start = selectedStart
-	} else if selectedEnd > start+visible {
-		start = max(selectedEnd-visible, 0)
-	}
-	end := min(start+visible, len(lines))
-	return canvas.Pane(title, lines[start:end], boxWidth, boxHeight, true)
+	return m.width >= widestPopUp && len(m.renderRemoval(m.width)) <= m.height-chromeHeight
 }
 
 // renderRemoteSettings draws the pop-up over a page of the given height; the QR code of the pairing URI is part of it

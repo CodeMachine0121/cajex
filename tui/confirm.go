@@ -1,20 +1,13 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
 
-// ConfirmChoiceVo is the decision a key produces in a confirmation overlay.
-type ConfirmChoiceVo int
-
-const (
-	// ConfirmPending means the key did not answer the question.
-	ConfirmPending ConfirmChoiceVo = iota
-	// ConfirmAccepted means the Developer confirmed (y / enter).
-	ConfirmAccepted
-	// ConfirmDeclined means the Developer declined (n / esc).
-	ConfirmDeclined
+	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
-// ConfirmDomain is one yes/no confirmation question and the action to run when confirmed.
+// ConfirmDomain is the pop-up of one yes/no question and the action to run when confirmed.
 type ConfirmDomain struct {
 	title    string
 	question string
@@ -26,28 +19,27 @@ func NewConfirmDomain(title, question string, onYes func() tea.Cmd) *ConfirmDoma
 	return &ConfirmDomain{title: title, question: question, onYes: onYes}
 }
 
-// Title is the confirmation overlay's heading.
-func (c *ConfirmDomain) Title() string { return c.title }
+func (c *ConfirmDomain) Focus() FocusVo { return FocusConfirm }
 
-// Question is the prompt shown inside the overlay.
-func (c *ConfirmDomain) Question() string { return c.question }
+func (c *ConfirmDomain) KeyHints() []page.KeyHintVo { return hintsConfirm }
 
-// Decide maps a key press to confirm, decline, or pending.
-func (c *ConfirmDomain) Decide(key string) ConfirmChoiceVo {
-	switch key {
+// HandleKey confirms with y or enter and declines with n or esc.
+func (c *ConfirmDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd) {
+	switch key.String() {
 	case "y", "Y", "enter":
-		return ConfirmAccepted
+		return page.PopUpAccepted, c.onYes()
 	case "n", "N", "esc":
-		return ConfirmDeclined
-	default:
-		return ConfirmPending
+		return page.PopUpDismissed, nil
 	}
+	return page.PopUpPending, nil
 }
 
-// Confirm runs the confirmed action, or returns nil if none was supplied.
-func (c *ConfirmDomain) Confirm() tea.Cmd {
-	if c.onYes == nil {
-		return nil
+func (c *ConfirmDomain) View(width, _ int) []string {
+	boxWidth := popUpWidth(width)
+	var lines []string
+	for _, line := range wrapStyled(c.question, boxWidth-4, canvas.StyleText) {
+		lines = append(lines, " "+line)
 	}
-	return c.onYes()
+	lines = append(lines, "", " "+renderHints(hintsConfirm, canvas.StyleTextBold))
+	return canvas.PopUp(c.title, lines, boxWidth)
 }

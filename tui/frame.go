@@ -52,11 +52,8 @@ const (
 	overlayPalette
 	overlaySwitcher
 	overlayForm
-	overlayResumeConfirm
-	overlayConfirm
+	overlayPopUp
 	overlayRemoval
-	overlayKeys
-	overlayMessages
 	overlayProgramPicker
 	overlayRemoteSettings
 )
@@ -71,25 +68,21 @@ type Model struct {
 	pages   *PagesDomain
 
 	overlay        overlayKind
+	popUp          IPopUp
 	paletteInput   textinput.Model
 	switcher       *ProjectSwitcherDomain
 	switcherInput  textinput.Model
 	form           *FormDomain
 	formAction     string
 	deleteTarget   window.ProjectDto
-	resumeTarget   window.ProjectDto
-	resumeCount    int
-	confirm        *ConfirmDomain
 	removals       *RemovalPromptDomain
 	programPicker  *ProgramPickerDomain
 	remoteSettings *RemoteSettingsDomain
 	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
 	remoteSelection *screen.TextSelectionDomain
 	// startProgram and startLevel are the picker's choice the Start agent form starts.
-	startProgram  window.AgentProgramDto
-	startLevel    string
-	messages      []window.MessageDto
-	messageCursor int
+	startProgram window.AgentProgramDto
+	startLevel   string
 
 	width, height int
 	refreshes     *RefreshCycleDomain
@@ -136,11 +129,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next := m.afterRefresh(nil)
 		m.palette.SetBoards(m.window.BoardsOfCurrent())
 		m.applyRemovals(msg.snapshot.RemovalRequests)
-		m.messages = msg.messages
-		if len(m.messages) == 0 {
-			m.messageCursor = 0
-		} else if m.messageCursor < 0 || m.messageCursor >= len(m.messages) {
-			m.messageCursor = len(m.messages) - 1
+		if follower, follows := m.popUp.(IPopUpFollower); follows {
+			follower.Follow(m.window.BoardsOfCurrent(), msg.messages)
 		}
 		return m, tea.Batch(next, m.pages.Broadcast(page.SnapshotChangedMsg{}))
 	case refreshFailedMsg:
@@ -285,7 +275,7 @@ func (m *Model) refresh() tea.Cmd {
 	projectID, messagesOf := "", ""
 	if project, found := m.window.CurrentProject(); found {
 		projectID = project.ProjectID
-		if m.overlay == overlayMessages {
+		if m.isPopUpOpen(FocusMessages) {
 			messagesOf = project.ProjectID
 		}
 	}
@@ -313,16 +303,10 @@ func (m *Model) focus() FocusVo {
 		return FocusProjectSwitcher
 	case m.overlay == overlayForm, m.overlay == overlayProgramPicker:
 		return FocusForm
-	case m.overlay == overlayResumeConfirm:
-		return FocusResumeConfirm
-	case m.overlay == overlayConfirm:
-		return FocusConfirm
+	case m.overlay == overlayPopUp:
+		return m.popUp.Focus()
 	case m.overlay == overlayRemoval:
 		return FocusRemoval
-	case m.overlay == overlayKeys:
-		return FocusKeyList
-	case m.overlay == overlayMessages:
-		return FocusMessages
 	case m.overlay == overlayRemoteSettings:
 		return FocusRemoteSettings
 	}
@@ -333,6 +317,14 @@ func (m *Model) focus() FocusVo {
 		return FocusPageInput
 	}
 	return FocusNavigate
+}
+
+// openPopUp opens a pop-up in place of the one that is open.
+func (m *Model) openPopUp(popUp IPopUp) { m.overlay, m.popUp = overlayPopUp, popUp }
+
+// isPopUpOpen reports whether the pop-up with this focus is open.
+func (m *Model) isPopUpOpen(focus FocusVo) bool {
+	return m.overlay == overlayPopUp && m.popUp.Focus() == focus
 }
 
 // switchPage shows another page; an open overlay closes, typing ends (the agent keeps running).

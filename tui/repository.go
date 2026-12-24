@@ -82,6 +82,28 @@ type IPage interface {
 	View(width, height int) string
 }
 
+// IPopUp is what is open over the page. It gets what it does as functions when it is made.
+type IPopUp interface {
+	// Focus says which keys still work everywhere while it is open.
+	Focus() FocusVo
+	// KeyHints are the keys that work right now in it.
+	KeyHints() []page.KeyHintVo
+	// HandleKey handles a key and says whether it answered the pop-up, which then closes.
+	HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd)
+	// View draws it for a page of width x height cells.
+	View(width, height int) []string
+}
+
+// IPopUpPlacement is implemented by a pop-up that is not drawn in the middle of the page.
+type IPopUpPlacement interface {
+	Placement() canvas.PlacementVo
+}
+
+// IPopUpFollower is implemented by a pop-up that shows what a refresh brings.
+type IPopUpFollower interface {
+	Follow(boards []window.BoardDto, messages []window.MessageDto)
+}
+
 // IClosable is implemented by a page that holds resources (streams, emulators) the window releases when it quits.
 type IClosable interface {
 	Close()

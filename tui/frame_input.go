@@ -186,14 +186,6 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 		default:
 			m.form.Press(msg)
 		}
-	case overlayResumeConfirm:
-		switch key {
-		case "esc":
-			m.overlay = overlayNone
-		case "enter":
-			m.overlay = overlayNone
-			return m.resumeProject(m.resumeTarget)
-		}
 	case overlayProgramPicker:
 		switch key {
 		case "esc":
@@ -209,52 +201,15 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "enter":
 			m.confirmProgram()
 		}
-	case overlayConfirm:
-		if m.confirm == nil {
+	case overlayPopUp:
+		open := m.popUp
+		answer, cmd := open.HandleKey(msg)
+		if answer != page.PopUpPending && m.overlay == overlayPopUp && m.popUp == open { // it may have opened the next one
 			m.overlay = overlayNone
-			return nil
 		}
-		switch m.confirm.Decide(key) {
-		case ConfirmAccepted:
-			confirm := m.confirm
-			m.overlay = overlayNone
-			m.confirm = nil
-			return confirm.Confirm()
-		case ConfirmDeclined:
-			m.overlay = overlayNone
-			m.confirm = nil
-		}
+		return cmd
 	case overlayRemoval:
 		return m.answerRemoval(key)
-	case overlayKeys:
-		if key == "esc" {
-			m.overlay = overlayNone
-		}
-	case overlayMessages:
-		switch key {
-		case "esc", "v":
-			m.overlay = overlayNone
-		case "up", "k":
-			if m.messageCursor > 0 {
-				m.messageCursor--
-			}
-		case "down", "j":
-			if m.messageCursor < len(m.messages)-1 {
-				m.messageCursor++
-			}
-		case "enter":
-			if m.messageCursor >= 0 && m.messageCursor < len(m.messages) {
-				chosen := m.messages[m.messageCursor]
-				targetAgentID := chosen.SenderAgentID
-				if targetAgentID == "" {
-					targetAgentID = chosen.RecipientAgentID
-				}
-				m.overlay = overlayNone
-				if targetAgentID != "" {
-					return m.switchPage(boardsPage, page.TargetVo{AgentID: targetAgentID})
-				}
-			}
-		}
 	case overlayRemoteSettings:
 		return m.handleRemoteSettingsKey(key)
 	}

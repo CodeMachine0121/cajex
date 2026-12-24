@@ -101,35 +101,34 @@ func (m *Model) runAction(id string) tea.Cmd {
 			noun = "live agent"
 		}
 		question := fmt.Sprintf("Close board %s? %d %s will be stopped.", board.DisplayName(), liveCount, noun)
-		m.overlay = overlayConfirm
-		m.confirm = NewConfirmDomain("Close board", question, func() tea.Cmd {
+		m.openPopUp(NewConfirmDomain("Close board", question, func() tea.Cmd {
 			return page.ActionCmd(closeBoardTimeout, "closed board "+board.DisplayName(), func(ctx context.Context) error {
 				return daemon.CloseBoard(ctx, project.ProjectID, board.ID)
 			})
-		})
+		}))
 	case page.ActionAnswerRemoval:
 		if !m.removals.Reopen() {
 			return m.bottomLine.Show("no worktree removal waits", page.LevelWarning)
 		}
 		m.overlay = overlayRemoval
 	case page.ActionShowMessages:
-		if m.overlay == overlayMessages {
+		if m.isPopUpOpen(FocusMessages) {
 			m.overlay = overlayNone
 			return nil
 		}
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
-		m.overlay = overlayMessages
-		m.messages = nil
-		m.messageCursor = -1
+		m.openPopUp(NewMessagesDomain(m.window, func(agentID string) tea.Cmd {
+			return m.switchPage(boardsPage, page.TargetVo{AgentID: agentID})
+		}))
 		return m.refresh()
 	case page.ActionShowKeys:
-		if m.overlay == overlayKeys {
+		if m.isPopUpOpen(FocusKeyList) {
 			m.overlay = overlayNone
 			return nil
 		}
-		m.overlay = overlayKeys
+		m.openPopUp(NewKeyListDomain(m.pages.Current(), m.scope))
 	case page.ActionRemoteSettings:
 		return m.openRemoteSettings()
 	case page.ActionRefresh:
@@ -177,7 +176,6 @@ func (m *Model) requestResumeProject(row SwitcherRowVo) tea.Cmd {
 
 func (m *Model) selectProject(project window.ProjectDto) tea.Cmd {
 	m.window.SetCurrentProject(project.ProjectID)
-	m.messages = nil
 	return m.pages.Broadcast(page.SnapshotChangedMsg{})
 }
 
@@ -189,9 +187,7 @@ func (m *Model) openProjectForResume(project window.ProjectDto, explicitResume b
 }
 
 func (m *Model) openResumeConfirm(project window.ProjectDto, count int) {
-	m.overlay = overlayResumeConfirm
-	m.resumeTarget = project
-	m.resumeCount = count
+	m.openPopUp(NewResumePromptDomain(project, count, func() tea.Cmd { return m.resumeProject(project) }))
 }
 
 func (m *Model) resumeProject(project window.ProjectDto) tea.Cmd {
