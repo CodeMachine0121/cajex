@@ -2,14 +2,18 @@ package codex
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
@@ -61,9 +65,12 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		},
 		{name: "Success: a task that looks like an option stays a message", level: agentprogram.PermissionLevelAuto, options: []string{"-m", "o4"}, task: "-c x=y",
 			expected: []string{"-m", "o4", "--approve-for-me", "--", "-c x=y"}},
-		{name: "Success: a server elsewhere gives way; staying off the shared one is kept", level: agentprogram.PermissionLevelAuto,
+		{name: "Success: a server elsewhere gives way; staying off the shared one is Cajex's own option", level: agentprogram.PermissionLevelAuto,
 			options:  []string{"--remote", "ws://127.0.0.1:4500", "--remote=unix:///s", "--remote-auth-token-env", "TOKEN", "--no-daemon", "--search"},
-			expected: []string{"--no-daemon", "--search", "--approve-for-me"}},
+			expected: []string{"--search", "--approve-for-me"}},
+		{name: "Success: who reviews, and a permission profile, give way to the level", level: agentprogram.PermissionLevelAskEveryTime,
+			options:  []string{"-c", `approvals_reviewer="auto_review"`, "-c", `default_permissions=":danger-full-access"`, "--search"},
+			expected: []string{"--search", "-s", "read-only", "-a", "on-request"}},
 		{name: "Success: resume/fork sub-commands and --last in the options give way", level: agentprogram.PermissionLevelAuto,
 			options:  []string{"resume", "--last", "--search"},
 			expected: []string{"--search", "--approve-for-me"}},
@@ -79,7 +86,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			})
 
 			require.NoError(t, err)
-			assert.Equal(t, append(append([]string{}, frame...), tt.expected...), additions.Arguments)
+			assert.Equal(t, append(append([]string{"--no-daemon"}, frame...), tt.expected...), additions.Arguments)
 			assert.Empty(t, additions.ProgramSessionID, "fresh launch lets Codex choose its own session id")
 			assert.Equal(t, map[string]string{"CODEX_THREAD_ID": ""}, additions.Environment, "clears any outer Codex thread id while token stays out of args")
 			assert.NotContains(t, additions.Arguments, "token-1")
@@ -94,7 +101,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		})
 
 		require.NoError(t, err)
-		expected := append([]string{"resume"}, frame...)
+		expected := append([]string{"resume", "--no-daemon"}, frame...)
 		expected = append(expected, trust...)
 		expected = append(expected, "--search", "--approve-for-me", "-m", "gpt-5.5", "0f8fad5b-d9cb-469f-a165-70867728950e")
 		assert.Equal(t, expected, additions.Arguments)
@@ -112,12 +119,54 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			})
 
 			require.NoError(t, err)
-			assert.Equal(t, []string{"/opt/cajex", "codex-host", "--socket", filepath.Join(folder, "codex.sock")}, additions.Host)
+			assert.Equal(t, []string{"/opt/cajex", "codex-host", "--socket", filepath.Join(folder, "codex.sock"),
+				"-c", `sandbox_mode="workspace-write"`, "-c", `approval_policy="on-request"`, "-c", `approvals_reviewer="auto_review"`}, additions.Host)
 			assert.NotContains(t, additions.Arguments, "--no-daemon", "it cannot stand beside the agent's own server")
 			made, err := os.Stat(folder)
 			require.NoError(t, err, "the host finds the folder for its socket and log")
 			assert.Equal(t, os.FileMode(0o700), made.Mode().Perm())
 		}
+	})
+	t.Run("Success: an agent's own server gets the agent's level, whatever the Developer's own configuration says", func(t *testing.T) {
+		for level, expected := range map[agentprogram.PermissionLevel][]string{
+			agentprogram.PermissionLevelAskEveryTime:      {`sandbox_mode="read-only"`, `approval_policy="on-request"`, `approvals_reviewer="user"`},
+			agentprogram.PermissionLevelApproveEdits:      {`sandbox_mode="workspace-write"`, `approval_policy="on-request"`, `approvals_reviewer="user"`},
+			agentprogram.PermissionLevelAuto:              {`sandbox_mode="workspace-write"`, `approval_policy="on-request"`, `approvals_reviewer="auto_review"`},
+			agentprogram.PermissionLevelApproveEverything: {`sandbox_mode="danger-full-access"`, `approval_policy="never"`},
+		} {
+			additions, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
+				CajexProgram: "/opt/cajex", AgentFilesFolder: shortFolder(t), PermissionLevel: level, Wake: true,
+			})
+
+			require.NoError(t, err)
+			settings := slices.DeleteFunc(slices.Clone(additions.Host[4:]), func(word string) bool { return word == "-c" })
+			assert.Equal(t, expected, settings, level)
+			assert.Len(t, additions.Host, 4+2*len(expected))
+		}
+	})
+	t.Run("Success: only the Developer can reach the socket, and it is gone once the agent has ended", func(t *testing.T) {
+		files, agentFiles := filesystem.NewPrivateFileProxy(), filepath.Join(shortFolder(t), "agents")
+		key, err := orchestrator.NewAgentTokenKeyDomain([]byte(strings.Repeat("k", 32)))
+		require.NoError(t, err)
+		preparer := orchestrator.NewAgentLaunchPreparer(key, files,
+			map[agentprogram.AgentProgramKind]orchestrator.IAgentProgramProxy{agentprogram.AgentProgramCodex: NewAgentProgramProxy(files)},
+			orchestrator.LaunchSettingsVo{ProgramPath: "/opt/cajex", AgentFilesDirectory: agentFiles, WakeAgents: true}, time.Now)
+		coder := agent.LaunchDto{AgentID: "a1", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelAuto}
+
+		additions, err := preparer.Prepare(context.Background(), coder)
+
+		require.NoError(t, err)
+		listener, err := net.Listen("unix", additions.Host[3])
+		require.NoError(t, err)
+		defer func() { _ = listener.Close() }()
+		for _, folder := range []string{agentFiles, filepath.Dir(additions.Host[3])} {
+			made, err := os.Stat(folder)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o700), made.Mode().Perm(), "nobody else gets as far as the socket")
+		}
+		require.NoError(t, preparer.Release(context.Background(), coder))
+		assert.NoFileExists(t, additions.Host[3])
+		assert.NoDirExists(t, filepath.Join(agentFiles, "a1"))
 	})
 	t.Run("Fail: a socket no system can listen on is refused by its place; an agent that is not woken needs neither it nor a folder", func(t *testing.T) {
 		root := shortFolder(t)

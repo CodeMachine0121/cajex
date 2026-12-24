@@ -182,6 +182,18 @@ func TestRunCodexHost(t *testing.T) {
 			assert.Equal(t, server == "refuse", strings.Contains(string(log), "this agent cannot be woken: the server of Codex ended at once"))
 		}
 	})
+	t.Run("settings for the server reach it last, and the UI not at all", func(t *testing.T) {
+		program, folder, socket := standInCodex(t, "listen", "exit 7")
+		var stderr lockedBuffer
+
+		code := runCodexHost([]string{"--socket", socket, "-c", `sandbox_mode="read-only"`, "-c", `approval_policy="on-request"`, program, "-c", "a=1", "-s", "read-only"}, &stderr)
+
+		assert.Equal(t, 7, code)
+		calls := codexCalls(t, folder)
+		require.Len(t, calls, 2)
+		assert.Equal(t, "app-server --listen unix://"+socket+` -c a=1 -c sandbox_mode="read-only" -c approval_policy="on-request"`, calls[0].arguments)
+		assert.Equal(t, "--remote unix://"+socket+" -c a=1 -s read-only", calls[1].arguments)
+	})
 	t.Run("a Codex that cannot stay off the shared server does not run at all", func(t *testing.T) {
 		program, folder, socket := standInCodex(t, "refuse", "only shared")
 		var stderr lockedBuffer
@@ -215,11 +227,14 @@ func TestRunCodexHost(t *testing.T) {
 func TestStartCodexServer_GivesUpOnAServerThatDoesNotListen(t *testing.T) {
 	program, folder, socket := standInCodex(t, "ignore", "")
 
-	_, _, err := startCodexServer(socket, program, nil, time.Second)
+	_, _, err := startCodexServer(socket, program, nil, nil, time.Second)
 
 	assert.EqualError(t, err, "the server of Codex did not start in time")
 	calls := codexCalls(t, folder)
 	require.Len(t, calls, 1)
 	requireAllEnded(t, calls)
-	assert.IsType(t, &exec.Error{}, func() error { _, _, err := startCodexServer(socket, "no-such-codex", nil, time.Second); return err }())
+	assert.IsType(t, &exec.Error{}, func() error {
+		_, _, err := startCodexServer(socket, "no-such-codex", nil, nil, time.Second)
+		return err
+	}())
 }

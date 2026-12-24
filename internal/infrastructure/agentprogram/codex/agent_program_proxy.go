@@ -30,6 +30,8 @@ const (
 	HostCommand = "codex-host"
 	// ServerLogFileName is the file in the agent's files folder where its server's output goes, and why there is none.
 	ServerLogFileName = "codex-server.log"
+	// PrivateOption keeps Codex off the background server that all Codex sessions of the user share.
+	PrivateOption = "--no-daemon"
 	// longestSocketPath is the longest place of a socket every supported system takes.
 	longestSocketPath = 103
 )
@@ -41,6 +43,15 @@ var permissionOptions = map[agentprogram.PermissionLevel][]string{
 	agentprogram.PermissionLevelApproveEdits:      {"-s", "workspace-write", "-a", "on-request"},
 	agentprogram.PermissionLevelAuto:              {"--approve-for-me"},
 	agentprogram.PermissionLevelApproveEverything: {"--dangerously-bypass-approvals-and-sandbox"},
+}
+
+// serverPermissions are the same levels as configuration, for an agent's own server: it is the server that runs the
+// commands, and it takes no such options. Who reviews is always named, since the Developer's own configuration may.
+var serverPermissions = map[agentprogram.PermissionLevel][]string{
+	agentprogram.PermissionLevelAskEveryTime:      {`sandbox_mode="read-only"`, `approval_policy="on-request"`, `approvals_reviewer="user"`},
+	agentprogram.PermissionLevelApproveEdits:      {`sandbox_mode="workspace-write"`, `approval_policy="on-request"`, `approvals_reviewer="user"`},
+	agentprogram.PermissionLevelAuto:              {`sandbox_mode="workspace-write"`, `approval_policy="on-request"`, `approvals_reviewer="auto_review"`},
+	agentprogram.PermissionLevelApproveEverything: {`sandbox_mode="danger-full-access"`, `approval_policy="never"`},
 }
 
 // AgentProgramProxy implements orchestrator.IAgentProgramProxy for Codex. Everything reaches Codex as configuration
@@ -75,7 +86,8 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 // starting folder trusted, then the options, the level, the model (replacing any the options name) and either "-- <task>" on a
 // fresh launch or "resume <framed> <session id>" on resume. Codex's dotted keys cannot quote a folder name, so the
 // trusted folder is given as a whole "projects" table. An agent that can be woken runs below "<cajex> codex-host", which
-// gives it a server of its own: through that one, and no other, it is reached from outside.
+// gives it a server of its own at the same level: through that one, and no other, it is reached from outside. Any other
+// agent runs without a server.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	// toml writes a string as a TOML basic string: JSON's escapes (\" \\ \uXXXX) are TOML's too.
 	toml := func(text string) string {
@@ -118,11 +130,12 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 	options = options.
 		Without("-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile", "--remote", "--remote-auth-token-env").
-		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--last").
-		WithoutConfigOverrides("approval_policy", "sandbox_mode", "sandbox_workspace_write", "profile", "profiles")
-	if dto.Wake {
-		// Which server the agent uses is the host's to say.
-		options = options.WithoutSwitches("--no-daemon")
+		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--last", "--no-daemon").
+		WithoutConfigOverrides("approval_policy", "approvals_reviewer", "default_permissions", "sandbox_mode", "sandbox_workspace_write", "profile", "profiles")
+	if !dto.Wake {
+		// On the server all Codex sessions of the user share, commands would run outside the agent. With a host it is the
+		// host that says which server the agent uses.
+		arguments = append([]string{PrivateOption}, arguments...)
 	}
 	if dto.Model != "" {
 		options = options.Without("-m", "--model")
@@ -142,6 +155,9 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 			return orchestrator.ProgramLaunchAdditionsDto{}, err
 		}
 		host = []string{dto.CajexProgram, HostCommand, "--socket", SocketPath(dto.AgentFilesFolder)}
+		for _, setting := range serverPermissions[dto.PermissionLevel] {
+			host = append(host, configOption, setting)
+		}
 	}
 	if dto.Resume {
 		arguments = append(append([]string{"resume"}, arguments...), dto.ProgramSessionID)

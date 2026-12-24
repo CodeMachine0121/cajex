@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	codexHostUsage = "usage: cajex codex-host --socket <path> <codex> [arguments]\n"
+	codexHostUsage = "usage: cajex codex-host --socket <path> [-c <setting of the server>]... <codex> [arguments]\n"
 	// codexServerStartLimit is how long Codex's server may take before the agent's Codex runs without one.
 	codexServerStartLimit = 10 * time.Second
 	codexServerLookDelay  = 50 * time.Millisecond
@@ -25,8 +25,6 @@ const (
 	codexEndLimit      = 2 * time.Second
 	codexRemoteOption  = "--remote"
 	codexResumeCommand = "resume"
-	// codexPrivateOption keeps Codex off the background server that all Codex sessions of the user share.
-	codexPrivateOption = "--no-daemon"
 	// codexHookTrustOption lets the hooks Cajex sets run without a review.
 	codexHookTrustOption = "--dangerously-bypass-hook-trust"
 )
@@ -41,7 +39,12 @@ func runCodexHost(args []string, stderr io.Writer) int {
 		_, _ = io.WriteString(stderr, codexHostUsage)
 		return 2
 	}
-	socket, program, arguments := args[1], args[2], args[3:]
+	socket, rest := args[1], args[2:]
+	serverSettings := []string{}
+	for len(rest) > 2 && rest[0] == "-c" {
+		serverSettings, rest = append(serverSettings, rest[:2]...), rest[2:]
+	}
+	program, arguments := rest[0], rest[1:]
 
 	// What ends the agent goes to its whole process group, so the UI gets it as well and decides; a signal sent to the
 	// host alone is passed on. The interrupt keys belong to the UI.
@@ -57,7 +60,7 @@ func runCodexHost(args []string, stderr io.Writer) int {
 		}
 		return slices.Insert(slices.Clone(arguments), place, option...)
 	}
-	server, serverEnded, err := startCodexServer(socket, program, arguments, codexServerStartLimit)
+	server, serverEnded, err := startCodexServer(socket, program, arguments, serverSettings, codexServerStartLimit)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex: this agent cannot be woken: %v\n", err)
 		// The UI soon covers the terminal; the log keeps the reason.
@@ -65,7 +68,7 @@ func runCodexHost(args []string, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(log, "cajex: this agent cannot be woken: %v\n", err)
 			_ = log.Close()
 		}
-		arguments = withServer(codexPrivateOption)
+		arguments = withServer(codex.PrivateOption)
 	} else {
 		arguments = withServer(codexRemoteOption, "unix://"+socket)
 		defer func() { endCodexHalf(server, serverEnded) }()
@@ -105,8 +108,8 @@ func runCodexHost(args []string, stderr io.Writer) int {
 
 // startCodexServer starts the agent's own server and waits, as long as patience lasts, until it takes connections. It
 // gets the configuration overrides and the hook trust of the UI, since it is the server that runs the agent tools and
-// the hooks. The channel closes when the server has ended; without a server it never does.
-func startCodexServer(socket, program string, arguments []string, patience time.Duration) (*exec.Cmd, <-chan struct{}, error) {
+// the hooks, and then the settings meant for it alone. The channel closes when the server has ended; without a server it never does.
+func startCodexServer(socket, program string, arguments, settings []string, patience time.Duration) (*exec.Cmd, <-chan struct{}, error) {
 	// A socket left by the agent's run before a restart would refuse the new server.
 	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
@@ -128,6 +131,7 @@ func startCodexServer(socket, program string, arguments []string, patience time.
 			serverArguments = append(serverArguments, argument, arguments[index+1])
 		}
 	}
+	serverArguments = append(serverArguments, settings...)
 	server := exec.Command(program, serverArguments...) // #nosec G204 -- the agent's own program, as Cajex was told to run it
 	server.Stdout, server.Stderr = output, output
 	if err := server.Start(); err != nil {

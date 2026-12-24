@@ -146,5 +146,6 @@ per quiet spell. Cajex does not guess why the agent stands still; the parent loo
   its Permission Level mapping (`approve_edits` is `-s workspace-write -a on-request`, the closest Codex offers), folder
   trust, Turn Reminders, its `SessionStart` Session Report, `codex resume <id>` and waking it are unverified at runtime.
   Every Codex agent runs a server of its own (`codex app-server`) beside its screen, so that its commands stay inside the
-  agent; if that server does not start, the agent runs with `--no-daemon` (never on the shared server) and cannot be woken. Its output, or why there is none, is in
+  agent; if that server does not start, the agent runs with `--no-daemon` (never on the shared server) and cannot be
+  woken. With `--agent-wake off` every Codex agent runs with `--no-daemon`. The server's output, or why there is none, is in
   `<home>/agents/<agent id>/codex-server.log` while the agent lives; a failed wake in `daemon.log` names that file.
