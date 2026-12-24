@@ -27,7 +27,7 @@ func (w workspaceVo) ToLink(agentID, projectID string, now time.Time) *AgentWork
 	}
 	return &AgentWorktree{
 		AgentID: agentID, ProjectID: projectID, WorktreeID: w.worktree.WorktreeID,
-		Branch: w.worktree.Branch, BaseBranch: w.worktree.BaseBranch, CheckoutPath: w.worktree.CheckoutPath, Cut: w.createdForAgent, CreatedAt: now,
+		Branch: w.worktree.Branch, BaseBranch: w.worktree.BaseBranch, CheckoutPath: w.worktree.CheckoutPath, CreatedForAgent: w.createdForAgent, CreatedAt: now,
 	}
 }
 

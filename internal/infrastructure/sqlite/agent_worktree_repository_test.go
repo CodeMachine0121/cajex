@@ -19,7 +19,7 @@ func TestAgentWorktreeRepository(t *testing.T) {
 	require.NoError(t, err)
 	start := time.Now()
 	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h2", ProjectID: "p1", WorktreeID: "wt-2", Branch: "cajex/b", BaseBranch: "cajex/a", CheckoutPath: "/c/2", CreatedAt: start.Add(time.Second)}))
-	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", Cut: true, CreatedAt: start}))
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", CreatedForAgent: true, CreatedAt: start}))
 	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "s1", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/a", BaseBranch: "main", CheckoutPath: "/c/1", CreatedAt: start.Add(2 * time.Second)}))
 	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "x1", ProjectID: "p2", WorktreeID: "wt-3", CreatedAt: start}))
 
@@ -48,7 +48,7 @@ func TestAgentWorktreeRepository(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, "h1", found.AgentID)
-		assert.True(t, found.Cut)
+		assert.True(t, found.CreatedForAgent)
 	})
 	t.Run("a worktree no spawn cut has no cut link", func(t *testing.T) {
 		_, err := repository.FindCutByWorktreeID(ctx, "wt-2")
@@ -80,7 +80,7 @@ func TestAgentWorktreeRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 	require.NoError(t, err)
 	repository, err := NewAgentWorktreeRepository(db)
 	require.NoError(t, err)
-	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Cut: true, CreatedAt: time.Now()}))
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", CreatedForAgent: true, CreatedAt: time.Now()}))
 
 	tests := []struct {
 		name string
@@ -111,9 +111,9 @@ func TestAgentWorktreeRepository_DeleteByWorktreeID(t *testing.T) {
 	repository, err := NewAgentWorktreeRepository(db)
 	require.NoError(t, err)
 	start := time.Now()
-	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", Cut: true, CreatedAt: start}))
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h1", ProjectID: "p1", WorktreeID: "wt-1", CreatedForAgent: true, CreatedAt: start}))
 	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "s1", ProjectID: "p1", WorktreeID: "wt-1", CreatedAt: start.Add(time.Second)}))
-	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h2", ProjectID: "p1", WorktreeID: "wt-2", Cut: true, CreatedAt: start}))
+	require.NoError(t, repository.Create(ctx, &orchestrator.AgentWorktree{AgentID: "h2", ProjectID: "p1", WorktreeID: "wt-2", CreatedForAgent: true, CreatedAt: start}))
 
 	t.Run("every link of the worktree goes and the others stay", func(t *testing.T) {
 		require.NoError(t, repository.DeleteByWorktreeID(ctx, "wt-1"))

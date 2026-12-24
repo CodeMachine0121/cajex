@@ -138,7 +138,7 @@ func TestOrchestratorUseCase_WorktreeCutFor(t *testing.T) {
 		{
 			name: "Success: a worktree a spawn cut names the agent it was cut for",
 			mockSetup: func(links *MockAgentWorktreeRepository) {
-				links.On("FindCutByWorktreeID", mock.Anything, "wt-1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", CheckoutPath: "/repo/.worktrees/wt-1", Cut: true}, nil)
+				links.On("FindCutByWorktreeID", mock.Anything, "wt-1").Return(&AgentWorktree{AgentID: "h1", WorktreeID: "wt-1", CheckoutPath: "/repo/.worktrees/wt-1", CreatedForAgent: true}, nil)
 			},
 			expectedCut:   authorization.CutWorktreeVo{AgentID: "h1", CheckoutPath: "/repo/.worktrees/wt-1"},
 			expectedFound: true,
@@ -497,7 +497,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
 				f.links.On("Create", mock.Anything, &AgentWorktree{
 					AgentID: "a-new", ProjectID: "p1", WorktreeID: "wt-1", Branch: "cajex/worker-auth", BaseBranch: "main",
-					CheckoutPath: "/repo/.worktrees/wt-1", Cut: true, CreatedAt: now,
+					CheckoutPath: "/repo/.worktrees/wt-1", CreatedForAgent: true, CreatedAt: now,
 				}).Return(nil)
 			},
 			expected: TeamAgentDto{
@@ -691,7 +691,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				}, nil)
 				f.agents.On("Start", mock.Anything, expectedStart("r1", 1)).Return(startedAgent, nil)
 				f.links.On("Create", mock.Anything, mock.MatchedBy(func(link *AgentWorktree) bool {
-					return link.WorktreeID == "wt-1" && link.Branch == "cajex/h1" && link.CheckoutPath == "/repo/.worktrees/wt-1" && !link.Cut
+					return link.WorktreeID == "wt-1" && link.Branch == "cajex/h1" && link.CheckoutPath == "/repo/.worktrees/wt-1" && !link.CreatedForAgent
 				})).Return(nil)
 			},
 			expected: TeamAgentDto{
