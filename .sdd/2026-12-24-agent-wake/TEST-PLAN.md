@@ -48,5 +48,5 @@
 | T41 | §4.6 | Codex host | Server and terminal UI run in the agent's process group; either end ends both; the UI's exit code; a too long socket path refuses the start and names it | done |
 | T42 | §4.6 | Hook origin below a host or a hook server | Accepted from the direct child only; refused: a nested copy, one level more, another program in between, an unknown executable. Programs without the fact keep today's rule | done |
 | T43 | §7.3 | `--wake-wait` | 30 s by default; not positive or not a duration is refused | done |
-| T44 | §4.3 | Messages stored before the upgrade | `Wakes` is false: seen at the next turn, wake nobody | done |
+| T44 | §4.3 | Messages stored before the upgrade | `WakesRecipient` is false: seen at the next turn, wake nobody | done |
 | T45 | §5 | Terminal UI and command line | `cannot be woken` on the tile and in `cajex agent list`; Request, Reply, Note named in the Messages View | done |

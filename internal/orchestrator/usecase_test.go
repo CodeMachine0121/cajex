@@ -1285,11 +1285,11 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 		expectedNote  string
 		expectedError string
 	}{
-		{name: "a request, named", dto: SendMessageDto{Kind: "request"}, recipient: lead, expected: Message{Kind: "message", Wakes: true}, givesWork: true, expectedNote: notWoken},
-		{name: "a request, not named", recipient: lead, expected: Message{Kind: "message", Wakes: true}, givesWork: true, expectedNote: notWoken},
+		{name: "a request, named", dto: SendMessageDto{Kind: "request"}, recipient: lead, expected: Message{Kind: "message", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
+		{name: "a request, not named", recipient: lead, expected: Message{Kind: "message", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
 		{name: "a note wakes nobody and gives no work", dto: SendMessageDto{Kind: "note"}, recipient: lead, expected: Message{Kind: "note"}, expectedNote: notWoken},
 		{name: "a reply to a request wakes", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("message"), recipient: lead,
-			expected: Message{Kind: "reply", ReplyToMessageID: "m1", Wakes: true}, expectedNote: notWoken},
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1", WakesRecipient: true}, expectedNote: notWoken},
 		{name: "a reply to a reply does not", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("reply"), recipient: lead,
 			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
 		{name: "nor one to a result report", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("result_report"), recipient: lead,
@@ -1297,9 +1297,9 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 		{name: "nor one to a quiet notice", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("quiet_notice"), recipient: lead,
 			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
 		{name: "a recipient that has ended is named", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusExited},
-			expected: Message{Kind: "message", Wakes: true}, expectedNote: "lead has ended and will not answer"},
+			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer"},
 		{name: "so is one whose program just ended", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusRunning}, ended: true,
-			expected: Message{Kind: "message", Wakes: true}, expectedNote: "lead has ended and will not answer"},
+			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer"},
 		{name: "an unknown kind is refused", dto: SendMessageDto{Kind: "order"}, recipient: lead, expectedError: "kind must be request or note"},
 		{name: "a reply with a kind is refused", dto: SendMessageDto{Kind: "request", ReplyToMessageID: "m1"}, recipient: lead,
 			expectedError: "a reply goes to the agent that sent the message, without a kind"},
@@ -1328,7 +1328,7 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 			}
 			if tt.expectedError == "" {
 				fixture.messages.On("Create", mock.Anything, mock.MatchedBy(func(record *Message) bool {
-					return record.Kind == tt.expected.Kind && record.ReplyToMessageID == tt.expected.ReplyToMessageID && record.Wakes == tt.expected.Wakes
+					return record.Kind == tt.expected.Kind && record.ReplyToMessageID == tt.expected.ReplyToMessageID && record.WakesRecipient == tt.expected.WakesRecipient
 				})).Return(nil).Once()
 			}
 			dto := tt.dto

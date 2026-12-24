@@ -90,7 +90,7 @@ func (r *MessageRepository) HasUnreadWaking(ctx context.Context, projectID, reci
 	}
 	var records []orchestrator.Message
 	err := r.db.WithContext(ctx).
-		Where("project_id = ? AND recipient_agent_id = ? AND read_at IS NULL AND wakes = ?", projectID, recipientAgentID, true).
+		Where("project_id = ? AND recipient_agent_id = ? AND read_at IS NULL AND wakes_recipient = ?", projectID, recipientAgentID, true).
 		Limit(1).
 		Find(&records).Error
 	return len(records) > 0, err

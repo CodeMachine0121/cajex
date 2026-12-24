@@ -46,8 +46,8 @@ type MessageDomain struct {
 	kind        MessageKind
 	body        string
 	createdAt   time.Time
-	// wakes tells whether the message wakes an idle recipient; it is decided once, here.
-	wakes bool
+	// wakesRecipient tells whether the message wakes an idle recipient; it is decided once, here.
+	wakesRecipient bool
 	// replyToID is the message a Reply answers.
 	replyToID string
 }
@@ -66,15 +66,15 @@ func NewMessageDomain(projectID string, sender agent.AgentDto, recipientID strin
 		return MessageDomain{}, fmt.Errorf("generate message identity: %w", err)
 	}
 	return MessageDomain{
-		id:          messageIDPrefix + hex.EncodeToString(identity),
-		projectID:   projectID,
-		senderID:    sender.ID,
-		senderName:  sender.Name,
-		recipientID: recipientID,
-		kind:        kind,
-		body:        body,
-		createdAt:   now,
-		wakes:       kind != MessageKindNote,
+		id:             messageIDPrefix + hex.EncodeToString(identity),
+		projectID:      projectID,
+		senderID:       sender.ID,
+		senderName:     sender.Name,
+		recipientID:    recipientID,
+		kind:           kind,
+		body:           body,
+		createdAt:      now,
+		wakesRecipient: kind != MessageKindNote,
 	}, nil
 }
 
@@ -87,7 +87,7 @@ func (m MessageDomain) Answering(answered Message) (MessageDomain, error) {
 	if answered.SenderAgentID != m.recipientID {
 		return MessageDomain{}, ErrReplyAddress
 	}
-	m.kind, m.replyToID, m.wakes = MessageKindReply, answered.ID, MessageKind(answered.Kind) == MessageKindRequest
+	m.kind, m.replyToID, m.wakesRecipient = MessageKindReply, answered.ID, MessageKind(answered.Kind) == MessageKindRequest
 	return m, nil
 }
 
@@ -109,7 +109,7 @@ func (m MessageDomain) ToEntity() *Message {
 		Body:             m.body,
 		CreatedAt:        m.createdAt,
 		ReplyToMessageID: m.replyToID,
-		Wakes:            m.wakes,
+		WakesRecipient:   m.wakesRecipient,
 	}
 }
 

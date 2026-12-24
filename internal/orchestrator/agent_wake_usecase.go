@@ -103,7 +103,7 @@ func (u *AgentWakeUseCase) Deliver(ctx context.Context, message MessageDomain) e
 	if err := u.messages.Create(ctx, message.ToEntity()); err != nil {
 		return err
 	}
-	if message.wakes {
+	if message.wakesRecipient {
 		u.wakeLocked(ctx, message.recipientID, wakeState)
 	}
 	return nil

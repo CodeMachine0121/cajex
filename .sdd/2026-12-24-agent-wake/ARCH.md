@@ -121,9 +121,9 @@ looks. The proxy is called after the lock is released.
 
 - Kinds: `message` (stored value kept; read as **Request**), `reply`, `note`, `result_report`, `quiet_notice`,
   `wake_failure_notice`.
-- New columns on `Message`, by AutoMigrate: `ReplyToMessageID string`, `Wakes bool`. `Wakes` is decided once, on creation:
+- New columns on `Message`, by AutoMigrate: `ReplyToMessageID string`, `WakesRecipient bool`. `WakesRecipient` is decided once, on creation:
 
-  | Kind | `Wakes` |
+  | Kind | `WakesRecipient` |
   | :--- | :--- |
   | Request, Result Report, Quiet Notice, wake failure notice | true |
   | Reply | true only if the answered message is a Request |
@@ -131,7 +131,7 @@ looks. The proxy is called after the lock is released.
 
 - A Reply must answer a message whose recipient is the sender, and goes to that message's sender.
 - Only a Request counts as work given: `WorkGiven` and the `FindLastBetween` look-up of Quiet Notices use that kind alone.
-- Messages unread from before the upgrade have `Wakes = false`: they are seen at the next turn but wake nobody.
+- Messages unread from before the upgrade have `WakesRecipient = false`: they are seen at the next turn but wake nobody.
 
 ### 4.4 Turn moments
 
@@ -332,7 +332,7 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
 - **Do not hardcode:** Agent Programs in `AgentWakeUseCase`; "handed over" as "read"; idleness from a still screen.
 - **Known debt / deferred:**
   - Wake state is in memory; revisit if agents ever outlive the Daemon.
-  - `Wakes` is stored, so changing the rules does not touch messages already sent.
+  - `WakesRecipient` is stored, so changing the rules does not touch messages already sent.
 
 ---
 
@@ -348,11 +348,11 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
 | A Request arrives while the agent works | `AgentWakeDomain` `working`; `turn_ended` hand-out |
 | Several Requests arrive while the agent works | `HandOut` returns all unread, oldest first |
 | The agent waits for the Developer's permission | `working` until the turn ends; no idleness from a still screen |
-| A Reply wakes the one who asked | `MessageDomain.Wakes`; `reply_to` in the hand-out |
-| A second Reply to the same Request wakes again | `MessageDomain.Wakes`, per message |
-| A Reply to a Reply wakes nobody | `MessageDomain.Wakes` |
-| A Note wakes nobody | `MessageDomain.Wakes`; `turn_ended` rule |
-| A Reply to a Result Report wakes nobody and asks for nothing | `MessageDomain.Wakes`; work given = Request only |
+| A Reply wakes the one who asked | `MessageDomain.WakesRecipient`; `reply_to` in the hand-out |
+| A second Reply to the same Request wakes again | `MessageDomain.WakesRecipient`, per message |
+| A Reply to a Reply wakes nobody | `MessageDomain.WakesRecipient` |
+| A Note wakes nobody | `MessageDomain.WakesRecipient`; `turn_ended` rule |
+| A Reply to a Result Report wakes nobody and asks for nothing | `MessageDomain.WakesRecipient`; work given = Request only |
 | A new Request makes a Sub-agent owe a Result Report again | `SendMessage` → `WorkGiven`; `QuietNoticeUseCase` |
 | A Reply must answer something the sender received | `SendMessage` + `IMessageRepository.FindByID` |
 | Antigravity reports to Claude Code | `Deliver` + `WaitingLineWakeProxy` |

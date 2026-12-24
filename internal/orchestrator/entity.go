@@ -22,9 +22,9 @@ type Message struct {
 	ReadAt *time.Time
 	// ReplyToMessageID is the message a Reply answers; empty for every other kind.
 	ReplyToMessageID string
-	// Wakes tells whether the message wakes its recipient when it is idle, as decided when it was sent. It is false for
+	// WakesRecipient tells whether the message wakes its recipient when it is idle, as decided when it was sent. It is false for
 	// messages stored before agents were woken.
-	Wakes bool
+	WakesRecipient bool
 }
 
 // Excerpt is how the message begins, short enough to recognise it by.

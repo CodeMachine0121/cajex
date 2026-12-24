@@ -289,7 +289,7 @@ func TestMessageRepository_HasUnreadWaking(t *testing.T) {
 		return found
 	}
 	note, request := message("m1", "p1", "h1", "note", time.Now()), message("m2", "p1", "h1", "request", time.Now())
-	request.Wakes = true
+	request.WakesRecipient = true
 	require.NoError(t, repository.Create(ctx, note))
 	assert.False(t, ask("p1", "h1"), "nothing that wakes")
 	require.NoError(t, repository.Create(ctx, request))
