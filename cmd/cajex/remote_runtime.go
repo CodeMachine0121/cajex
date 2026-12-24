@@ -89,7 +89,7 @@ func (c *remoteRuntimeController) Enable(ctx context.Context) (remote.IRemoteEnd
 	}()
 
 	c.logger.Info("cajex daemon remote tailscale listening",
-		"hostname", resolvedRemote.Hostname(), "address", resolvedRemote.ListenAddress(), "state_dir", stateDirectory)
+		"hostname", resolvedRemote.Hostname(), "address", resolvedRemote.ListenAddress(), "state_directory", stateDirectory)
 	return listener, nil
 }
 

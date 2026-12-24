@@ -434,7 +434,8 @@ func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
 	require.NoError(t, err)
 
 	proxy := &fakeRemoteListenerProxy{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var logged lockedBuffer
+	logger := slog.New(slog.NewTextHandler(&logged, nil))
 	controller := newRemoteRuntimeController(home, remoteSettings, proxy, served.RemoteHandler, logger, func() {
 		served.RemoteUseCase.SetEndpointReader(nil)
 	})
@@ -459,6 +460,8 @@ func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
 	expectedStateDir, err := filepath.EvalSymlinks(filepath.Join(homeDir, "tailscale"))
 	require.NoError(t, err)
 	assert.Equal(t, expectedStateDir, enabled.Endpoint.StateDirectory)
+	assert.Contains(t, logged.String(), " state_directory="+expectedStateDir)
+	assert.NotContains(t, logged.String(), "state_dir=")
 	info, err := os.Stat(expectedStateDir)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
