@@ -11,6 +11,7 @@ import (
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 )
 
 const freezeUsage = `usage: cajex freeze (--project <project> | --all) [--home <dir>]
@@ -67,6 +68,6 @@ func runKillSwitch(direction killSwitchVo, args []string, stdout, stderr io.Writ
 	if err != nil {
 		return session.reportFailure(err)
 	}
-	_, _ = fmt.Fprintf(stdout, "%s %s in %s\n", direction.pastTense, countOf(int(agentCount), "agent", "agents"), countOf(len(projectIDs), "project", "projects"))
+	_, _ = fmt.Fprintf(stdout, "%s %s in %s\n", direction.pastTense, plural.Count(int(agentCount), "agent", "agents"), plural.Count(len(projectIDs), "project", "projects"))
 	return 0
 }

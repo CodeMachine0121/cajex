@@ -13,6 +13,7 @@ import (
 	remotev1 "github.com/CodeMachine0121/cajex/gen/cajex/remote/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
@@ -133,7 +134,7 @@ func revokeRemoteDevices(client remotev1connect.RemoteServiceClient, call remote
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(call.stdout, "revoked %s\n", countOf(int(response.Msg.GetRevokedCount()), "device", "devices"))
+		_, _ = fmt.Fprintf(call.stdout, "revoked %s\n", plural.Count(int(response.Msg.GetRevokedCount()), "device", "devices"))
 		return nil
 	}
 	response, err := client.RevokePairedDevice(context.Background(), connect.NewRequest(&remotev1.RevokePairedDeviceRequest{DeviceId: call.positionals[0]}))

@@ -148,7 +148,7 @@ func (r ResultReportDomain) Body() string {
 		}
 		heading += fmt.Sprintf(" on branch %s (base %s)", r.link.Branch, baseBranch)
 	}
-	counts := fmt.Sprintf("%d files changed, %d insertions(+), %d deletions(-)", r.stats.FilesChanged, r.stats.Insertions, r.stats.Deletions)
+	counts := r.stats.Summary()
 	if r.countFailure != nil {
 		counts = fmt.Sprintf("change counts unavailable: %v", r.countFailure)
 	}

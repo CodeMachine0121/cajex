@@ -231,6 +231,15 @@ func TestRunWorktree_ChangesAgainstDaemon(t *testing.T) {
 		assert.Equal(t, "no changes\n", out)
 	})
 
+	write("single.txt", "x\n")
+	t.Run("one file and one line are counted in the singular", func(t *testing.T) {
+		code, out, errOut := run(worktreeCommand, "changes", "alpha", identifier)
+
+		assert.Equal(t, 0, code, errOut)
+		assert.Equal(t, "added\t1\t0\tsingle.txt\n1 file, +1 -0, 0/1 viewed, 1 line left\n", out)
+	})
+	require.NoError(t, os.Remove(filepath.Join(folder, "single.txt")))
+
 	write("a.txt", "one\ntimeout = 60\nthree\n")
 	write("notes.txt", "start\nend")
 	write("new.txt", "n1\nn2\n")

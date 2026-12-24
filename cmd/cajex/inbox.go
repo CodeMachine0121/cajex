@@ -13,6 +13,7 @@ import (
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 )
 
 const inboxUsage = "usage: cajex inbox [--home <folder>] [--hook [claude-code|codex|antigravity|opencode]]\n       cajex inbox [--home <folder>] --wait --hook <claude-code|opencode>\n"
@@ -23,7 +24,7 @@ type unreadMessages []*orchestratorv1.InboxMessage
 // Reminder is what the agent reads about them. Only Cajex's own lines begin at the margin.
 func (m unreadMessages) Reminder() string {
 	text := strings.Builder{}
-	_, _ = fmt.Fprintf(&text, "[cajex] %s\n", countOf(len(m), "unread message", "unread messages"))
+	_, _ = fmt.Fprintf(&text, "[cajex] %s\n", plural.Count(len(m), "unread message", "unread messages"))
 	for _, message := range m {
 		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s, message %s ---\n", messageKindName(message.GetKind()), dash(message.GetSenderName()), message.GetSenderAgentId(),
 			utcTime(message.GetSentAtUnixMilli()), message.GetMessageId())

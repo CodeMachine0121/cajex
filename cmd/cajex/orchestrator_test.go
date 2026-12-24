@@ -247,7 +247,7 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		reported := rig.orchestrate(t, worker, "report", "login done")
 
 		require.Equal(t, 0, reported.code, reported.stderr)
-		assert.Equal(t, "reported to "+rig.rootAgentID+" (1 files changed, 3 insertions(+), 0 deletions(-))\n", reported.stdout)
+		assert.Equal(t, "reported to "+rig.rootAgentID+" (1 file changed, 3 insertions(+), 0 deletions(-))\n", reported.stdout)
 		read := rig.inbox(t, root, "")
 		assert.Contains(t, read.stdout, "--- result report from Worker ("+workerID+")")
 		assert.Contains(t, read.stdout, "login done")

@@ -364,7 +364,7 @@ Output (tab-separated, one record per line, stable for tests):
 - **List** (no `--file`): per file `<kind>\t<added>\t<removed>\t<path>[\t<flag>…]` — kind `added|modified|deleted|renamed`;
   path `old -> new` for renamed; counts `-` for binary; flags in this order when they apply: `binary`,
   `old-size=<bytes>`, `new-size=<bytes>`, `whitespace-only`, `large`, `viewed`, `changed-since-viewed`. Then the totals
-  line `<n> files, +<added> -<removed>, <viewed>/<n> viewed, <left> lines left`. Empty list: the single line `no changes`.
+  line `<n> files, +<added> -<removed>, <viewed>/<n> viewed, <left> lines left` (one is singular: `1 file`, `1 line`). Empty list: the single line `no changes`.
 - **File** (`--file`): the file's record line as above; then, when withheld, `large: <n> changed lines, pass --large to
   show them`; otherwise each section as `@@ -<oldStart>,<oldCount> +<newStart>,<newCount> @@` followed by its lines
   `<old>\t<new>\t<marker><text>` (number empty when absent; marker space, `-` or `+`). Changed Words are wrapped as

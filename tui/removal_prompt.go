@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
@@ -200,7 +201,7 @@ func (p *RemovalPromptDomain) Lines() []removalLineVo {
 		lose("Lost: commits that were never merged")
 	}
 	if count := len(request.LostFiles); count > 0 {
-		lose("Lost: uncommitted changes in " + countOf(count, "file"))
+		lose("Lost: uncommitted changes in " + plural.Count(count, "file", "files"))
 		for _, file := range request.LostFiles[:min(count, namedLostFiles)] {
 			lose("  " + safe(file))
 		}

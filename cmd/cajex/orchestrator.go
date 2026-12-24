@@ -23,6 +23,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
 const orchestratorUsage = `usage: cajex orchestrator <spawn|list|programs|look|type|send|report> [flags]
@@ -276,9 +277,9 @@ func reportResult(*flag.FlagSet) actionRun {
 		if err != nil {
 			return err
 		}
-		stats := response.Msg.GetStats()
-		_, _ = fmt.Fprintf(session.stdout, "reported to %s (%d files changed, %d insertions(+), %d deletions(-))\n",
-			response.Msg.GetParentAgentId(), stats.GetFilesChanged(), stats.GetInsertions(), stats.GetDeletions())
+		counted := response.Msg.GetStats()
+		stats := worktree.DiffStatsDto{FilesChanged: int(counted.GetFilesChanged()), Insertions: int(counted.GetInsertions()), Deletions: int(counted.GetDeletions())}
+		_, _ = fmt.Fprintf(session.stdout, "reported to %s (%s)\n", response.Msg.GetParentAgentId(), stats.Summary())
 		return nil
 	})
 }

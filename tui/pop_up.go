@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -21,14 +20,6 @@ func wrapStyled(text string, width int, style lipgloss.Style) []string {
 		lines[index] = style.Render(line)
 	}
 	return lines
-}
-
-// countOf is a number of things in words: "1 file", "2 files".
-func countOf(count int, thing string) string {
-	if count == 1 {
-		return "1 " + thing
-	}
-	return fmt.Sprintf("%d %ss", count, thing)
 }
 
 // containsEveryWord reports whether the text contains every word of the query, ignoring case.

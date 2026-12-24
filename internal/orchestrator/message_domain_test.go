@@ -83,14 +83,14 @@ func TestResultReportDomain_Body(t *testing.T) {
 			link:     &AgentWorktree{Branch: "cajex/worker-auth", BaseBranch: "main"},
 			stats:    worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3},
 			summary:  "login done",
-			expected: "Result report from H1 (a-h1) on branch cajex/worker-auth (base main)\n1 files changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
+			expected: "Result report from H1 (a-h1) on branch cajex/worker-auth (base main)\n1 file changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
 		},
 		{
 			name:     "the base the changes were counted against replaces the one recorded at spawn",
 			link:     &AgentWorktree{Branch: "cajex/worker-auth", BaseBranch: "cajex/deleted"},
 			stats:    worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 2, Deletions: 1},
 			summary:  "login done",
-			expected: "Result report from H1 (a-h1) on branch cajex/worker-auth (base main)\n2 files changed, 0 insertions(+), 1 deletions(-)\n\nlogin done",
+			expected: "Result report from H1 (a-h1) on branch cajex/worker-auth (base main)\n2 files changed, 0 insertions(+), 1 deletion(-)\n\nlogin done",
 		},
 		{
 			name:         "counts that could not be taken are reported as unavailable",

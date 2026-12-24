@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
@@ -165,7 +166,7 @@ func (p *RemoteSettingsPopUp) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo
 		if pressed == "D" {
 			revoke, busy = func(ctx context.Context) (string, error) {
 				count, err := p.proxy.RevokeAllPairedDevices(ctx)
-				return "revoked " + countOf(int(count), "paired device"), err
+				return "revoked " + plural.Count(int(count), "paired device", "paired devices"), err
 			}, busyRevokingAll
 		}
 		p.settings.BeginBusy(busy)

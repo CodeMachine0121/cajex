@@ -13,6 +13,7 @@ import (
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
@@ -142,8 +143,8 @@ func (q changesQuestion) PrintList(ctx context.Context) error {
 	for _, file := range list.GetFiles() {
 		_, _ = fmt.Fprintln(q.stdout, changedFileRecord(file))
 	}
-	_, _ = fmt.Fprintf(q.stdout, "%d files, +%d -%d, %d/%d viewed, %d lines left\n",
-		list.GetFileCount(), list.GetAddedLines(), list.GetRemovedLines(), list.GetViewedCount(), list.GetFileCount(), list.GetLinesLeft())
+	_, _ = fmt.Fprintf(q.stdout, "%s, +%d -%d, %d/%d viewed, %s left\n", plural.Count(int(list.GetFileCount()), "file", "files"),
+		list.GetAddedLines(), list.GetRemovedLines(), list.GetViewedCount(), list.GetFileCount(), plural.Count(int(list.GetLinesLeft()), "line", "lines"))
 	return nil
 }
 

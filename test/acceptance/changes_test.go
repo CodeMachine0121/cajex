@@ -1213,8 +1213,8 @@ func TestChanges_CommandLine(t *testing.T) {
 		committed := e.cli("changes", e.project, e.wt.WorktreeId, "--scope", "committed")
 		uncommitted := e.cli("changes", e.project, e.wt.WorktreeId, "--scope", "uncommitted")
 
-		assert.Equal(t, "modified\t1\t1\ta.txt\n1 files, +1 -1, 0/1 viewed, 2 lines left\n", committed.Stdout)
-		assert.Equal(t, "added\t2\t0\tb.txt\n1 files, +2 -0, 0/1 viewed, 2 lines left\n", uncommitted.Stdout)
+		assert.Equal(t, "modified\t1\t1\ta.txt\n1 file, +1 -1, 0/1 viewed, 2 lines left\n", committed.Stdout)
+		assert.Equal(t, "added\t2\t0\tb.txt\n1 file, +2 -0, 0/1 viewed, 2 lines left\n", uncommitted.Stdout)
 	})
 
 	t.Run("Marking and unmarking a file shows in the list", func(t *testing.T) {

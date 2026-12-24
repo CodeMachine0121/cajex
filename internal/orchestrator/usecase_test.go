@@ -1061,7 +1061,7 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 				f.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}, nil)
 			},
 			expected:     ReportResultDto{ParentAgentID: "r1", Stats: worktree.DiffStatsDto{FilesChanged: 1, Insertions: 3}},
-			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 files changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
+			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 file changed, 3 insertions(+), 0 deletions(-)\n\nlogin done",
 		},
 		{
 			name: "Success: nothing changed reports zero", summary: "nothing to do",
@@ -1130,7 +1130,7 @@ func TestOrchestratorUseCase_ReportResult(t *testing.T) {
 				f.counter.On("DiffStats", mock.Anything, "wt-1").Return(worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 1}, nil)
 			},
 			expected:     ReportResultDto{ParentAgentID: "r1", Stats: worktree.DiffStatsDto{BaseBranch: "main", FilesChanged: 1}},
-			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 files changed, 0 insertions(+), 0 deletions(-)\n\ndone",
+			expectedBody: "Result report from H1 (h1) on branch cajex/h1 (base main)\n1 file changed, 0 insertions(+), 0 deletions(-)\n\ndone",
 		},
 		{
 			name: "Fail: a summary over 48 KiB is refused before anything is looked at", summary: strings.Repeat("x", 48<<10+1),

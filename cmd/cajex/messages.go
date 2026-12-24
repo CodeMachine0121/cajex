@@ -11,6 +11,7 @@ import (
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
@@ -56,7 +57,7 @@ func messageListText(list *orchestratorv1.ListMessagesResponse) string {
 	var sanitizer terminaltext.TerminalTextSanitizer
 	text := ""
 	if warning := list.GetWarning(); warning != nil {
-		text += fmt.Sprintf("! rate limit hit: %s refused, last at %s (limit %d/min)\n", countOf(int(warning.GetRefusedCount()), "message", "messages"),
+		text += fmt.Sprintf("! rate limit hit: %s refused, last at %s (limit %d/min)\n", plural.Count(int(warning.GetRefusedCount()), "message", "messages"),
 			utcTime(warning.GetLastRefusedAtUnixMilli()), warning.GetLimitPerMinute())
 	}
 	if len(list.GetMessages()) == 0 {

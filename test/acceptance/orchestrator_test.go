@@ -720,7 +720,7 @@ func TestOrchestrator_US06_ReportResult(t *testing.T) {
 		assert.Equal(t, orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT, inbox[0].Kind)
 		assert.Equal(t, tm.h1.ID, inbox[0].SenderAgentId)
 		assert.Contains(t, inbox[0].Body, "login done")
-		assert.Contains(t, inbox[0].Body, "1 files changed, 3 insertions(+), 0 deletions(-)")
+		assert.Contains(t, inbox[0].Body, "1 file changed, 3 insertions(+), 0 deletions(-)")
 	})
 
 	t.Run("A Sub-agent that changed nothing reports zero changes", func(t *testing.T) {
@@ -1000,7 +1000,7 @@ func TestOrchestrator_US08_ByHand(t *testing.T) {
 		reported := RunCLI(t, agentEnv(rig.daemon, worker.Token), "orchestrator", "report", "all done")
 		require.Equal(t, 0, reported.ExitCode, "stderr: %s", reported.Stderr)
 		assert.Contains(t, reported.Stdout, "reported to "+r1.ID)
-		assert.Contains(t, reported.Stdout, "1 files changed, 3 insertions(+), 0 deletions(-)")
+		assert.Contains(t, reported.Stdout, "1 file changed, 3 insertions(+), 0 deletions(-)")
 	})
 
 	t.Run("A command-line refusal ends unsuccessfully", func(t *testing.T) {

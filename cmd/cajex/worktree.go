@@ -13,6 +13,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
 const worktreeUsage = `usage: cajex worktree <create|list|remove|merge|diff> [flags]
@@ -148,18 +149,17 @@ func diffWorktree(*flag.FlagSet) actionRun {
 			return nil
 		}
 		var sanitizer terminaltext.TerminalTextSanitizer
-		added, removed := 0, 0
+		stats := worktree.DiffStatsDto{FilesChanged: len(files)}
 		for _, file := range files {
-			added += int(file.GetAddedLines())
-			removed += int(file.GetRemovedLines())
+			stats.Insertions += int(file.GetAddedLines())
+			stats.Deletions += int(file.GetRemovedLines())
 			if file.GetBinary() {
 				_, _ = fmt.Fprintf(session.stdout, "-\t-\t%s\n", sanitizer.SanitizeLine(file.GetPath()))
 				continue
 			}
 			_, _ = fmt.Fprintf(session.stdout, "%d\t%d\t%s\n", file.GetAddedLines(), file.GetRemovedLines(), sanitizer.SanitizeLine(file.GetPath()))
 		}
-		_, _ = fmt.Fprintf(session.stdout, "%s, %s, %s\n", countOf(len(files), "file changed", "files changed"),
-			countOf(added, "insertion(+)", "insertions(+)"), countOf(removed, "deletion(-)", "deletions(-)"))
+		_, _ = fmt.Fprintln(session.stdout, stats.Summary())
 		return nil
 	}
 }

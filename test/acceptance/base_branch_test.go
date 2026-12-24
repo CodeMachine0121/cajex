@@ -72,7 +72,7 @@ func (c bbChain) requireBUsable(t *testing.T) {
 	require.Len(t, inbox, 1)
 	assert.Contains(t, inbox[0].Body, "feature done")
 	assert.Contains(t, inbox[0].Body, "(base main)")
-	assert.Contains(t, inbox[0].Body, "1 files changed, 2 insertions(+), 0 deletions(-)")
+	assert.Contains(t, inbox[0].Body, "1 file changed, 2 insertions(+), 0 deletions(-)")
 
 	diff, err := mgDiff(worktrees, c.bWt.WorktreeId)
 	require.NoError(t, err, "B's diff must still work")

@@ -2,10 +2,12 @@ package worktree
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
+	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 )
 
 // CreateWorktreeDto is what a caller gives to create a worktree of a Project Repository. Branch may be empty: Cajex
@@ -166,4 +168,10 @@ type DiffStatsDto struct {
 	FilesChanged int
 	Insertions   int
 	Deletions    int
+}
+
+// Summary is the counts in git's words: "1 file changed, 3 insertions(+), 0 deletions(-)".
+func (s DiffStatsDto) Summary() string {
+	return fmt.Sprintf("%s, %s, %s", plural.Count(s.FilesChanged, "file changed", "files changed"),
+		plural.Count(s.Insertions, "insertion(+)", "insertions(+)"), plural.Count(s.Deletions, "deletion(-)", "deletions(-)"))
 }
