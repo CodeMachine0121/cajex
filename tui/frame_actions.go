@@ -66,7 +66,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		}
 		return page.ActionCmd(page.ActionTimeout, "closed project "+project.DisplayName(), func(ctx context.Context) error { return daemon.CloseProject(ctx, project.ProjectID) })
 	case page.ActionStartAgent:
-		if err := m.window.CanStartAgent(); err != nil {
+		if err := m.window.CheckProjectOpen(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 		if _, found := m.pages.ShownBoard(); !found {

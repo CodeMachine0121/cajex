@@ -39,8 +39,8 @@ func (p *ReviewPage) Title() string { return "Review" }
 // CapturesInput is true while the search line is being typed.
 func (p *ReviewPage) CapturesInput() bool { return p.changes.Search().IsTyping() }
 
-// PopUpOpen is true while the page asks which worktree to review.
-func (p *ReviewPage) PopUpOpen() bool { return p.picker.IsOpen() }
+// HasPopUpOpen is true while the page asks which worktree to review.
+func (p *ReviewPage) HasPopUpOpen() bool { return p.picker.IsOpen() }
 
 func (p *ReviewPage) Typing() (string, bool) { return "", false }
 func (p *ReviewPage) StopTyping() tea.Cmd    { return nil }

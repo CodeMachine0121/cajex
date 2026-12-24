@@ -132,7 +132,7 @@ type IInputCapture interface {
 
 // IPopUpOwner is implemented by a page that shows pop-ups of its own; while one is open the frame opens none over it.
 type IPopUpOwner interface {
-	PopUpOpen() bool
+	HasPopUpOpen() bool
 }
 
 // ITextCursor is implemented by a page that types into a terminal; while it does, the window's cursor sits where that

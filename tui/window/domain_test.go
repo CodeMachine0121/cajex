@@ -236,7 +236,7 @@ func TestWindowDomain_Guardrails(t *testing.T) {
 	assert.False(t, otherFlagged)
 }
 
-func TestWindowDomain_CanStartAgent(t *testing.T) {
+func TestWindowDomain_CheckProjectOpen(t *testing.T) {
 	tests := []struct {
 		name     string
 		projects []ProjectDto
@@ -251,7 +251,7 @@ func TestWindowDomain_CanStartAgent(t *testing.T) {
 			window := NewWindowDomain()
 			window.Apply(WindowSnapshotDto{Projects: tt.projects})
 
-			assert.Equal(t, tt.expected, window.CanStartAgent())
+			assert.Equal(t, tt.expected, window.CheckProjectOpen())
 		})
 	}
 
@@ -263,17 +263,17 @@ func TestWindowDomain_CanStartAgent(t *testing.T) {
 	})
 }
 
-func TestWindowDomain_WorktreesOfCurrent(t *testing.T) {
+func TestWindowDomain_Worktrees(t *testing.T) {
 	window := NewWindowDomain()
 	projects := []ProjectDto{{ProjectID: "p1", RootPath: "/alpha", Open: true}, {ProjectID: "p2", RootPath: "/beta", Open: true}}
 	worktrees := []WorktreeDto{{WorktreeID: "wt-1", OwnerName: "auth-worker"}, {WorktreeID: "wt-2", OwnerName: "docs"}}
 
 	window.Apply(WindowSnapshotDto{Projects: projects, ProjectID: "p1", Worktrees: worktrees})
-	listed := window.WorktreesOfCurrent()
+	listed := window.Worktrees()
 	window.SetCurrentProject("p2")
 
 	assert.Equal(t, worktrees, listed, "in the order the Daemon gave them")
-	assert.Empty(t, window.WorktreesOfCurrent(), "another project's worktrees are not offered")
+	assert.Empty(t, window.Worktrees(), "another project's worktrees are not offered")
 }
 
 func TestTileTitleVo_DisplayBranch(t *testing.T) {

@@ -235,9 +235,6 @@ func (w *WindowDomain) AgentOfCurrent(agentID string) (AgentDto, bool) {
 	return AgentDto{}, false
 }
 
-// WorktreesOfCurrent lists the current project's worktrees in the order the Daemon gave them.
-func (w *WindowDomain) WorktreesOfCurrent() []WorktreeDto { return w.snapshot.Worktrees }
-
 // Parents maps every agent of the current project to the agent that started it.
 func (w *WindowDomain) Parents() map[string]string {
 	parents := map[string]string{}
@@ -314,8 +311,8 @@ func (w *WindowDomain) TileTitle(agent AgentDto, counts map[string]ChangeCountsV
 	return title
 }
 
-// CanStartAgent refuses while there is no current project or it is closed.
-func (w *WindowDomain) CanStartAgent() error {
+// CheckProjectOpen refuses while there is no current project or it is closed.
+func (w *WindowDomain) CheckProjectOpen() error {
 	project, found := w.CurrentProject()
 	if !found {
 		return ErrSelectProject

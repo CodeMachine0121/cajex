@@ -145,11 +145,11 @@ func (p *TerminalsPage) runningFocused() (ShellDto, bool, tea.Cmd) {
 // openChooser opens the place chooser; a terminal needs a current project that is open, the same rule as starting an
 // agent.
 func (p *TerminalsPage) openChooser() tea.Cmd {
-	if err := p.window.CanStartAgent(); err != nil {
+	if err := p.window.CheckProjectOpen(); err != nil {
 		return page.StatusCmd(err.Error(), page.LevelWarning)
 	}
 	project, _ := p.window.CurrentProject()
-	p.chooser = NewPlaceChooserDomain(project, p.window.Repositories(), p.window.WorktreesOfCurrent())
+	p.chooser = NewPlaceChooserDomain(project, p.window.Repositories(), p.window.Worktrees())
 	return nil
 }
 
