@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"slices"
@@ -55,13 +56,31 @@ func (u *RemovalRequestUseCase) Remove(ctx context.Context, dto AskRemovalDto) e
 	if err := u.enqueue(removal); err != nil {
 		return err
 	}
-	if err := u.await(ctx, removal); err != nil {
-		return err
+	patience := time.NewTimer(u.patience)
+	defer patience.Stop()
+	refusal, answered := error(nil), false
+	select {
+	case refusal = <-removal.answer:
+		answered = true
+	case <-ctx.Done():
+	case <-patience.C:
+	}
+	if !answered {
+		// The request waits no longer; an answer given at this very moment counts.
+		_, withdrawn := u.take(removal.request.RequestID)
+		refusal = cmp.Or(ctx.Err(), error(ErrRemovalUnanswered))
+		if !withdrawn {
+			refusal = <-removal.answer
+		}
+	}
+	if refusal != nil {
+		return refusal
 	}
 	// An approved removal is finished even when the agent goes away meanwhile, so no half of it is left behind.
 	return u.worktrees.Remove(context.WithoutCancel(ctx), RemoveWorktreeDto{WorktreeID: dto.WorktreeID, Force: dto.Force, ApprovedLoss: &loss})
 }
 
+// enqueue lets the request wait, unless the worktree is asked about already or the Daemon is stopping.
 func (u *RemovalRequestUseCase) enqueue(removal waitingRemoval) error {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
@@ -75,26 +94,6 @@ func (u *RemovalRequestUseCase) enqueue(removal waitingRemoval) error {
 	}
 	u.waiting = append(u.waiting, removal)
 	return nil
-}
-
-// await returns nil once the Developer approved. A request that ends without an answer waits no longer; an answer given
-// at that very moment counts.
-func (u *RemovalRequestUseCase) await(ctx context.Context, removal waitingRemoval) error {
-	patience := time.NewTimer(u.patience)
-	defer patience.Stop()
-	select {
-	case answer := <-removal.answer:
-		return answer
-	case <-ctx.Done():
-	case <-patience.C:
-	}
-	if _, withdrawn := u.take(removal.request.RequestID); !withdrawn {
-		return <-removal.answer
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return ErrRemovalUnanswered
 }
 
 // take ends the waiting of a request; false when it no longer waits.
