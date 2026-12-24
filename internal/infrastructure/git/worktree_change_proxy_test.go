@@ -1167,7 +1167,10 @@ func TestLinkFingerprint_ALinkSwappedBackToAFileIsUnreadable(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = root.Close() }()
 
-	assert.Equal(t, "unreadable", linkFingerprint(root, "login.go"))
+	_, err = root.Readlink("login.go")
+	require.Error(t, err)
+
+	assert.Equal(t, "unreadable", fingerprintOfError(err))
 }
 
 func TestWorktreeProxy_ALoopingLinkedFolderDoesNotFailTheList(t *testing.T) {

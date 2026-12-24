@@ -55,7 +55,8 @@ func (s *fingerprintMemoStore) Of(root *os.Root, absolutePath, path string) stri
 		return remembered.fingerprint
 	}
 	fingerprint := fingerprintIn(root, path)
-	if !isContentFingerprint(fingerprint) {
+	// The named fingerprints ("unreadable", "link:…", …) are of things that are not read.
+	if len(fingerprint) != contentFingerprintLength {
 		return fingerprint
 	}
 	s.mutex.Lock()
@@ -65,10 +66,4 @@ func (s *fingerprintMemoStore) Of(root *os.Root, absolutePath, path string) stri
 	s.memos[absolutePath] = fingerprintMemo{stamp: stamp, fingerprint: fingerprint}
 	s.mutex.Unlock()
 	return fingerprint
-}
-
-// isContentFingerprint tells a content hash from the named fingerprints ("unreadable", "link:…", …) of things that are
-// not read.
-func isContentFingerprint(fingerprint string) bool {
-	return len(fingerprint) == contentFingerprintLength
 }

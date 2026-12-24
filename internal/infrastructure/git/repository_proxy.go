@@ -1,4 +1,3 @@
-// Package git runs the developer's git program for features that need repository facts.
 package git
 
 import (
@@ -98,34 +97,27 @@ func (p *RepositoryProxy) FindRepositories(ctx context.Context, search project.R
 		if strings.HasPrefix(name, ".") || slices.Contains(search.SkippedNames, name) || path == excluded {
 			return fs.SkipDir
 		}
-		if isOwnRepository(path) {
-			found = append(found, path)
-			return fs.SkipDir
+		marker := filepath.Join(path, ".git")
+		info, err := os.Lstat(marker)
+		if err != nil {
+			return nil
 		}
-		return nil
+		if !info.IsDir() {
+			content, err := os.ReadFile(marker) // #nosec G304 -- a .git file inside a folder of a registered Project
+			if err != nil {
+				return nil
+			}
+			gitDirectory, isLink := strings.CutPrefix(strings.TrimSpace(string(content)), "gitdir:")
+			if !isLink || filepath.Base(filepath.Dir(strings.TrimSpace(gitDirectory))) == "worktrees" {
+				return nil
+			}
+		}
+		found = append(found, path)
+		return fs.SkipDir
 	})
 	if walkErr != nil {
 		return nil, walkErr
 	}
 	slices.Sort(found)
 	return found, nil
-}
-
-// isOwnRepository reports whether the folder holds a repository of its own: a ".git" folder, or a ".git" file pointing
-// anywhere but into another repository's linked worktrees.
-func isOwnRepository(folder string) bool {
-	marker := filepath.Join(folder, ".git")
-	info, err := os.Lstat(marker)
-	if err != nil {
-		return false
-	}
-	if info.IsDir() {
-		return true
-	}
-	content, err := os.ReadFile(marker) // #nosec G304 -- a .git file inside a folder of a registered Project
-	if err != nil {
-		return false
-	}
-	gitDirectory, isLink := strings.CutPrefix(strings.TrimSpace(string(content)), "gitdir:")
-	return isLink && filepath.Base(filepath.Dir(strings.TrimSpace(gitDirectory))) != "worktrees"
 }

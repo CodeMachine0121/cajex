@@ -169,19 +169,15 @@ func (p *WorktreeProxy) Fingerprints(_ context.Context, checkoutPath string, pat
 	return fingerprints, nil
 }
 
-// pathEscapesRoot tells os.Root's refusal to leave the folder. The standard library does not export that error, so it is
-// recognised by its message (Go 1.27); TestFingerprintIn_AnEscapingLinkIsOutside builds an escaping link, so a reworded
-// message fails that test instead of silently turning "outside" into "unreadable".
-func pathEscapesRoot(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "path escapes from parent")
-}
-
 // fingerprintOfError is the fingerprint of a path that could not be resolved or read.
 func fingerprintOfError(err error) string {
 	switch {
 	case errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
 		return absentFingerprint
-	case pathEscapesRoot(err):
+	case strings.Contains(err.Error(), "path escapes from parent"):
+		// os.Root's refusal to leave the folder. The standard library does not export that error, so it is recognised by
+		// its message (Go 1.27); TestFingerprintIn_AnEscapingLinkIsOutside builds an escaping link, so a reworded message
+		// fails that test instead of silently turning "outside" into "unreadable".
 		return outsideFingerprint
 	}
 	return unreadableFingerprint
@@ -193,7 +189,12 @@ func fingerprintIn(root *os.Root, path string) string {
 	case err != nil:
 		return fingerprintOfError(err)
 	case info.Mode()&os.ModeSymlink != 0:
-		return linkFingerprint(root, path)
+		target, err := root.Readlink(path)
+		if err != nil {
+			return fingerprintOfError(err)
+		}
+		sum := sha256.Sum256([]byte(target))
+		return "link:" + hex.EncodeToString(sum[:])
 	case info.IsDir():
 		return "directory"
 	}
@@ -219,13 +220,4 @@ func fingerprintIn(root *os.Root, path string) string {
 		return unreadableFingerprint
 	}
 	return hex.EncodeToString(hash.Sum(nil))
-}
-
-func linkFingerprint(root *os.Root, path string) string {
-	target, err := root.Readlink(path)
-	if err != nil {
-		return fingerprintOfError(err)
-	}
-	sum := sha256.Sum256([]byte(target))
-	return "link:" + hex.EncodeToString(sum[:])
 }
