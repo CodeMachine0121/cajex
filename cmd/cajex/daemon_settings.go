@@ -27,6 +27,15 @@ type daemonSettings struct {
 	remote             remote.RemoteSettingsDomain
 }
 
+// FeaturesAt is what the features of a Daemon at the place are given.
+func (s daemonSettings) FeaturesAt(place daemonPlace, stopRequester daemon.IStopRequester) featureSettings {
+	return featureSettings{
+		Version: version, Jobs: s.jobs, Home: place.home, ProgramPath: place.programPath, Guardrails: s.guardrails, ShellProgram: place.shellProgram,
+		Programs: s.programs, FolderTrust: s.folderTrust, QuietTime: s.quietTime, AgentWake: s.agentWake,
+		ClaudeConfigDirectory: os.Getenv("CLAUDE_CONFIG_DIR"), UserHome: place.userHome, WorktreeHome: place.worktreeHome, StopRequester: stopRequester,
+	}
+}
+
 // parseDaemonSettings reads the Daemon's flags, each falling back to its environment variable, and validates them. A
 // bad setting is reported on stderr and gives false: a usage error, before anything starts.
 func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSettings, bool) {

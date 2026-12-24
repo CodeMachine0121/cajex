@@ -1,0 +1,108 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gorm.io/gorm"
+
+	"github.com/CodeMachine0121/cajex/internal/daemon"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/sqlite"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+)
+
+// daemonPlace is where one Daemon runs, every folder made ready.
+type daemonPlace struct {
+	home     daemon.HomeDomain
+	userHome string
+	// worktreeHome has its links resolved, and so has programPath, the running cajex program.
+	worktreeHome string
+	programPath  string
+	// shellProgram is what every Terminal runs.
+	shellProgram string
+}
+
+// newDaemonPlace finds the running program and makes the folders the settings and the environment name.
+func newDaemonPlace(settings daemonSettings) (daemonPlace, error) {
+	programPath, err := runningProgramPath()
+	if err != nil {
+		return daemonPlace{}, err
+	}
+	home, userHome, err := prepareHome(settings.chosenHome)
+	if err != nil {
+		return daemonPlace{}, err
+	}
+	worktreeFolder, isDefault := home.WorktreeHome(settings.chosenWorktreeHome, os.Getenv("CAJEX_WORKTREE_HOME"))
+	worktreeHome, err := privateFolder{label: "worktree home", path: worktreeFolder, ownerOnly: isDefault}.MakeResolved()
+	if err != nil {
+		return daemonPlace{}, err
+	}
+	return daemonPlace{
+		home: home, userHome: userHome, worktreeHome: worktreeHome, programPath: programPath, shellProgram: cmp.Or(os.Getenv("SHELL"), "/bin/sh"),
+	}, nil
+}
+
+// Hold takes the home for this Daemon alone and opens its record store; a home another Daemon holds is refused.
+func (p daemonPlace) Hold(chosenDatabase string) (heldHome, error) {
+	listener, err := uds.Listen(p.home.SocketPath(), p.home.LockPath())
+	if errors.Is(err, uds.ErrAlreadyRunning) {
+		return heldHome{}, fmt.Errorf("%w (home %s)", err, p.home.Directory())
+	}
+	if err != nil {
+		return heldHome{}, err
+	}
+	// Only the Daemon holding the home lock owns the snapshots: whatever a Daemon that crashed left there goes now.
+	if err := os.RemoveAll(p.home.SnapshotsDirectory()); err != nil {
+		_ = listener.Close()
+		return heldHome{}, fmt.Errorf("cannot clear %s: %w", p.home.SnapshotsDirectory(), err)
+	}
+	store, err := sqlite.Open(p.home.DatabaseDsn(chosenDatabase, os.Getenv("CAJEX_DATABASE")))
+	if err != nil {
+		_ = listener.Close()
+		return heldHome{}, err
+	}
+	return heldHome{listener: listener, store: store}, nil
+}
+
+// heldHome is what only the one Daemon of a home has: the socket with the home's lock, and the open record store.
+type heldHome struct {
+	listener *uds.Listener
+	store    *gorm.DB
+}
+
+// Close closes the store, then lets the home go.
+func (h heldHome) Close() {
+	if connection, err := h.store.DB(); err == nil {
+		_ = connection.Close()
+	}
+	_ = h.listener.Close()
+}
+
+// runningProgramPath is the running cajex program, links resolved.
+func runningProgramPath() (string, error) {
+	programPath, err := os.Executable()
+	if err == nil {
+		programPath, err = filepath.EvalSymlinks(programPath)
+	}
+	if err != nil {
+		return "", fmt.Errorf("cannot find the running program: %w", err)
+	}
+	return programPath, nil
+}
+
+// prepareHome resolves the Cajex Home (chosen, else $CAJEX_HOME, else in the user's home folder), creates it owner-only
+// and returns it with the user's home folder.
+func prepareHome(chosen string) (daemon.HomeDomain, string, error) {
+	userHome, err := userHomeFolder()
+	if err != nil && chosen == "" && os.Getenv("CAJEX_HOME") == "" {
+		return daemon.HomeDomain{}, "", fmt.Errorf("cannot find the user's home folder: %w", err)
+	}
+	home := daemon.NewHomeDomain(chosen, os.Getenv("CAJEX_HOME"), userHome)
+	if err := (privateFolder{label: "home", path: home.Directory(), ownerOnly: true}).Make(); err != nil {
+		return daemon.HomeDomain{}, "", err
+	}
+	return home, userHome, nil
+}
