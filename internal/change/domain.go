@@ -120,10 +120,9 @@ func NewViewedMarkDomain(worktreeID string, filePath FilePathVo, fingerprint str
 	return ViewedMarkDomain{worktreeID: worktreeID, path: filePath.String(), fingerprint: fingerprint, markedAt: markedAt, marker: marker}
 }
 
-// State compares the remembered fingerprint with the file's current one: viewed while they match, else changed since viewed.
-func (m ViewedMarkDomain) State(currentFingerprint string) (viewed, changedSinceViewed bool) {
-	viewed = m.fingerprint == currentFingerprint
-	return viewed, !viewed
+// IsCurrent tells whether the file is still as it was when it was marked; else it changed since it was viewed.
+func (m ViewedMarkDomain) IsCurrent(fingerprint string) bool {
+	return m.fingerprint == fingerprint
 }
 
 // CanBeReplacedBy tells whether the marker may set its own mark instead: the Developer always, an agent only where the
@@ -132,8 +131,8 @@ func (m ViewedMarkDomain) CanBeReplacedBy(marker MarkerVo) bool {
 	return marker.IsDeveloper() || !m.marker.IsDeveloper()
 }
 
-// CanBeWithdrawnBy refuses an agent that would withdraw the Developer's mark.
-func (m ViewedMarkDomain) CanBeWithdrawnBy(marker MarkerVo) error {
+// CheckWithdrawalBy refuses an agent that would withdraw the Developer's mark.
+func (m ViewedMarkDomain) CheckWithdrawalBy(marker MarkerVo) error {
 	if !m.CanBeReplacedBy(marker) {
 		return ErrMarkedByDeveloper.Reworded(m.path + " was " + ErrMarkedByDeveloper.Error())
 	}
@@ -181,10 +180,10 @@ func NewChangedFileDomain(file ChangedFileDto, ignoreWhitespace bool, mark *View
 	if mark == nil {
 		return domain
 	}
-	holds, changed := mark.State(currentFingerprint)
+	holds := mark.IsCurrent(currentFingerprint)
 	switch {
 	case mark.marker.IsDeveloper():
-		domain.viewed, domain.changedSinceViewed = holds, changed
+		domain.viewed, domain.changedSinceViewed = holds, !holds
 	case holds:
 		domain.viewedByAgent = mark.marker.AgentName
 	}

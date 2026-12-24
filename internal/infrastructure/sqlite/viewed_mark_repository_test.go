@@ -71,7 +71,7 @@ func TestViewedMarkRepository(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, marks, 1)
 		assert.Empty(t, marks[0].AgentID)
-		viewed, _ := marks[0].ToDomain().State("x")
+		viewed := marks[0].ToDomain().IsCurrent("x")
 		assert.True(t, viewed)
 	})
 

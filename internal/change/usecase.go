@@ -26,9 +26,9 @@ func NewChangeUseCase(projects IProjectReader, worktrees IWorktreeReader, agents
 	return &ChangeUseCase{projects: projects, worktrees: worktrees, agents: agents, proxy: proxy, marks: marks, now: now}
 }
 
-// resolve finds the Worktree of the named Project; one of another Project, or whose folder is gone, is unknown. An agent
+// findWorktree finds the Worktree of the named Project; one of another Project, or whose folder is gone, is unknown. An agent
 // may name no Project: the Worktree, which was found to be in its reach before, tells it.
-func (u *ChangeUseCase) resolve(ctx context.Context, projectReference, worktreeID, callerAgentID string) (worktree.WorktreeDto, error) {
+func (u *ChangeUseCase) findWorktree(ctx context.Context, projectReference, worktreeID, callerAgentID string) (worktree.WorktreeDto, error) {
 	projectID := ""
 	if projectReference != "" || callerAgentID == "" {
 		owner, err := u.projects.Get(ctx, projectReference)
@@ -75,7 +75,7 @@ func (u *ChangeUseCase) markedFiles(ctx context.Context, found worktree.Worktree
 
 // ListChanges lists the files the Worktree changed in the Range, with totals.
 func (u *ChangeUseCase) ListChanges(ctx context.Context, query ChangeQueryDto) (ChangeListDto, error) {
-	found, err := u.resolve(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
+	found, err := u.findWorktree(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
 	if err != nil {
 		return ChangeListDto{}, err
 	}
@@ -101,7 +101,7 @@ func (u *ChangeUseCase) ListChanges(ctx context.Context, query ChangeQueryDto) (
 // GetFileChange returns one changed file with its Changed Sections. Binary files, large files nobody asked the lines
 // of, and files with no line change in the whitespace mode come without sections.
 func (u *ChangeUseCase) GetFileChange(ctx context.Context, query FileChangeQueryDto) (FileChangeDto, error) {
-	found, err := u.resolve(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
+	found, err := u.findWorktree(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
 	if err != nil {
 		return FileChangeDto{}, err
 	}
@@ -132,7 +132,7 @@ func (u *ChangeUseCase) GetFileChange(ctx context.Context, query FileChangeQuery
 // GetUnchangedLines returns lines FromLine to ToLine of the file's new version, each with its old number; a binary
 // file has no lines.
 func (u *ChangeUseCase) GetUnchangedLines(ctx context.Context, query UnchangedLinesQueryDto) ([]DiffLineDto, error) {
-	found, err := u.resolve(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
+	found, err := u.findWorktree(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (u *ChangeUseCase) GetUnchangedLines(ctx context.Context, query UnchangedLi
 // changeMark finds the file, its mark, if it has one, and who is asking, and lets change act on them while no other mark
 // changes.
 func (u *ChangeUseCase) changeMark(ctx context.Context, query ViewedMarkQueryDto, change func(found worktree.WorktreeDto, path FilePathVo, held *ViewedMarkDomain, marker MarkerVo) error) error {
-	found, err := u.resolve(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
+	found, err := u.findWorktree(ctx, query.Project, query.WorktreeID, query.CallerAgentID)
 	if err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (u *ChangeUseCase) UnmarkViewed(ctx context.Context, query ViewedMarkQueryD
 		if held == nil {
 			return nil
 		}
-		if err := held.CanBeWithdrawnBy(marker); err != nil {
+		if err := held.CheckWithdrawalBy(marker); err != nil {
 			return err
 		}
 		return u.marks.Delete(ctx, found.WorktreeID, path.String())

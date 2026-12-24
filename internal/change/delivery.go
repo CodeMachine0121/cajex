@@ -127,18 +127,20 @@ func NewHandler(useCase *ChangeUseCase) *Handler {
 	return &Handler{useCase: useCase}
 }
 
+// changeQuery is the Worktree and the view of its Changes a request asks for, on behalf of its caller.
+func changeQuery(ctx context.Context, project, worktreeID string, wireRange changev1.ChangeRange, ignoreWhitespace bool) ChangeQueryDto {
+	return ChangeQueryDto{
+		Project: project, WorktreeID: worktreeID, CallerAgentID: authorization.CallerFromContext(ctx).AgentID,
+		Range: wireRanges[wireRange], IgnoreWhitespace: ignoreWhitespace,
+	}
+}
+
 // ListChanges lists the files a Worktree changed.
 func (h *Handler) ListChanges(ctx context.Context, request *connect.Request[changev1.ListChangesRequest]) (*connect.Response[changev1.ListChangesResponse], error) {
 	if err := authorization.RequireWorktreeInReach(ctx, request.Msg.GetWorktreeId()); err != nil {
 		return nil, err
 	}
-	list, err := h.useCase.ListChanges(ctx, ChangeQueryDto{
-		Project:          request.Msg.GetProject(),
-		WorktreeID:       request.Msg.GetWorktreeId(),
-		CallerAgentID:    authorization.CallerFromContext(ctx).AgentID,
-		Range:            wireRanges[request.Msg.GetRange()],
-		IgnoreWhitespace: request.Msg.GetIgnoreWhitespace(),
-	})
+	list, err := h.useCase.ListChanges(ctx, changeQuery(ctx, request.Msg.GetProject(), request.Msg.GetWorktreeId(), request.Msg.GetRange(), request.Msg.GetIgnoreWhitespace()))
 	if err != nil {
 		return nil, err
 	}
@@ -151,15 +153,9 @@ func (h *Handler) GetFileChange(ctx context.Context, request *connect.Request[ch
 		return nil, err
 	}
 	file, err := h.useCase.GetFileChange(ctx, FileChangeQueryDto{
-		ChangeQueryDto: ChangeQueryDto{
-			Project:          request.Msg.GetProject(),
-			WorktreeID:       request.Msg.GetWorktreeId(),
-			CallerAgentID:    authorization.CallerFromContext(ctx).AgentID,
-			Range:            wireRanges[request.Msg.GetRange()],
-			IgnoreWhitespace: request.Msg.GetIgnoreWhitespace(),
-		},
-		Path:         request.Msg.GetPath(),
-		IncludeLarge: request.Msg.GetIncludeLarge(),
+		ChangeQueryDto: changeQuery(ctx, request.Msg.GetProject(), request.Msg.GetWorktreeId(), request.Msg.GetRange(), request.Msg.GetIgnoreWhitespace()),
+		Path:           request.Msg.GetPath(),
+		IncludeLarge:   request.Msg.GetIncludeLarge(),
 	})
 	if err != nil {
 		return nil, err
@@ -173,16 +169,10 @@ func (h *Handler) GetUnchangedLines(ctx context.Context, request *connect.Reques
 		return nil, err
 	}
 	lines, err := h.useCase.GetUnchangedLines(ctx, UnchangedLinesQueryDto{
-		ChangeQueryDto: ChangeQueryDto{
-			Project:          request.Msg.GetProject(),
-			WorktreeID:       request.Msg.GetWorktreeId(),
-			CallerAgentID:    authorization.CallerFromContext(ctx).AgentID,
-			Range:            wireRanges[request.Msg.GetRange()],
-			IgnoreWhitespace: request.Msg.GetIgnoreWhitespace(),
-		},
-		Path:     request.Msg.GetPath(),
-		FromLine: int(request.Msg.GetFromLine()),
-		ToLine:   int(request.Msg.GetToLine()),
+		ChangeQueryDto: changeQuery(ctx, request.Msg.GetProject(), request.Msg.GetWorktreeId(), request.Msg.GetRange(), request.Msg.GetIgnoreWhitespace()),
+		Path:           request.Msg.GetPath(),
+		FromLine:       int(request.Msg.GetFromLine()),
+		ToLine:         int(request.Msg.GetToLine()),
 	})
 	if err != nil {
 		return nil, err

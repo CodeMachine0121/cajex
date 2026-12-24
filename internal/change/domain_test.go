@@ -49,21 +49,17 @@ func TestViewedMarkDomain(t *testing.T) {
 	mark := NewViewedMarkDomain("wt-1", path, "abc", markedAt, MarkerVo{})
 
 	tests := []struct {
-		name               string
-		current            string
-		viewed             bool
-		changedSinceViewed bool
+		name    string
+		current string
+		viewed  bool
 	}{
 		{name: "same content is viewed", current: "abc", viewed: true},
-		{name: "edited content is changed since viewed", current: "def", changedSinceViewed: true},
-		{name: "deleted file is changed since viewed", current: "absent", changedSinceViewed: true},
+		{name: "edited content is changed since viewed", current: "def"},
+		{name: "deleted file is changed since viewed", current: "absent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			viewed, changedSinceViewed := mark.State(tt.current)
-
-			assert.Equal(t, tt.viewed, viewed)
-			assert.Equal(t, tt.changedSinceViewed, changedSinceViewed)
+			assert.Equal(t, tt.viewed, mark.IsCurrent(tt.current))
 		})
 	}
 
@@ -85,7 +81,7 @@ func TestViewedMarkDomain(t *testing.T) {
 			held := NewViewedMarkDomain("wt-1", path, "abc", markedAt, tt.setBy)
 
 			assert.Equal(t, tt.allowed, held.CanBeReplacedBy(tt.asker), tt.name)
-			err := held.CanBeWithdrawnBy(tt.asker)
+			err := held.CheckWithdrawalBy(tt.asker)
 			if tt.allowed {
 				assert.NoError(t, err, tt.name)
 				continue
