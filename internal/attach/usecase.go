@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 )
 
 // AttachUseCase makes the Developer's terminal the terminal of one running agent until the Developer detaches,
@@ -44,21 +43,22 @@ func (u *AttachUseCase) Attach(ctx context.Context, dto AttachDto) (AttachResult
 	}
 	defer func() { _ = stream.Close() }()
 
+	attached := attachedAgent{agentID: dto.AgentID, terminal: u.terminal, sessions: u.sessions, stream: stream}
 	if !state.Exited {
-		size, err := u.terminal.Size()
-		if err != nil {
-			return AttachResultDto{}, err
-		}
-		if err := u.sessions.Resize(watchContext, dto.AgentID, size); err != nil && !errors.Is(err, ErrAgentNotRunning) {
+		if err := attached.FitWindow(watchContext); err != nil {
 			return AttachResultDto{}, err
 		}
 	}
 
 	outputEnded := make(chan error, 1)
 	detached := make(chan struct{}, 1)
-	go u.showOutput(stream, outputEnded)
-	go u.forwardKeystrokes(watchContext, dto.AgentID, detached)
-	go u.followWindowSize(watchContext, dto.AgentID)
+	go func() { outputEnded <- attached.ShowOutput() }()
+	go func() {
+		if attached.ForwardKeystrokes(watchContext) {
+			detached <- struct{}{}
+		}
+	}()
+	go attached.FollowWindowSize(watchContext)
 
 	select {
 	case <-detached:
@@ -81,51 +81,5 @@ func (u *AttachUseCase) Attach(ctx context.Context, dto AttachDto) (AttachResult
 			return AttachResultDto{}, err
 		}
 		return AttachResultDto{Ending: AttachEndingAgentExited, ExitCode: final.ExitCode}, nil
-	}
-}
-
-// showOutput copies the agent's output to the terminal and reports why it stopped.
-func (u *AttachUseCase) showOutput(stream IOutputStream, ended chan<- error) {
-	for {
-		data, err := stream.Receive()
-		if err != nil {
-			ended <- err
-			return
-		}
-		if _, err := u.terminal.Write(data); err != nil {
-			ended <- errors.Join(ErrTerminalWriteFailed, err)
-			return
-		}
-	}
-}
-
-// forwardKeystrokes sends every keystroke before the detach key to the agent and signals the detach key.
-// Keystrokes for an agent that just exited are dropped.
-func (u *AttachUseCase) forwardKeystrokes(ctx context.Context, agentID string, detached chan<- struct{}) {
-	filter := NewKeystrokeFilterDomain()
-	buffer := make([]byte, 4096)
-	for {
-		count, err := u.terminal.Read(buffer)
-		if count > 0 {
-			forward, detach := filter.Filter(buffer[:count])
-			if len(forward) > 0 {
-				_ = u.sessions.SendInput(ctx, agentID, slices.Clone(forward))
-			}
-			if detach {
-				detached <- struct{}{}
-				return
-			}
-		}
-		if err != nil {
-			return
-		}
-	}
-}
-
-// followWindowSize gives the agent the new size every time the Developer's window changes.
-func (u *AttachUseCase) followWindowSize(ctx context.Context, agentID string) {
-	for size := range u.terminal.Resizes(ctx) {
-		// An agent that just exited takes no size; the session ends through its output.
-		_ = u.sessions.Resize(ctx, agentID, size)
 	}
 }
