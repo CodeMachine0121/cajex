@@ -35,12 +35,6 @@ type actionTable struct {
 	commandName string
 	usage       string
 	actions     map[string]commandAction
-	// unknownActionWord is what the command calls an action when it names an unknown one; without it only the usage is
-	// shown.
-	unknownActionWord string
-	// parsedWhenUnknown is the action whose flags are read before an unknown one is refused, so that a bad flag is told
-	// first. Its run is never called. Without it an unknown action is refused at once.
-	parsedWhenUnknown *commandAction
 }
 
 // run does the action the arguments name and returns the exit code.
@@ -50,17 +44,9 @@ func (t actionTable) run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	name := args[0]
-	unknownAction := t.usage
-	if t.unknownActionWord != "" {
-		unknownAction = fmt.Sprintf("cajex %s: unknown %s %q\n\n%s", t.commandName, t.unknownActionWord, name, t.usage)
-	}
 	action, known := t.actions[name]
-	if !known && t.parsedWhenUnknown == nil {
-		_, _ = io.WriteString(stderr, unknownAction)
-		return 2
-	}
 	if !known {
-		action = *t.parsedWhenUnknown
+		return refuseUnknownAction(stderr, t.commandName, name, t.usage)
 	}
 
 	flags := flag.NewFlagSet("cajex "+t.commandName+" "+name, flag.ContinueOnError)
@@ -69,11 +55,6 @@ func (t actionTable) run(args []string, stdout, stderr io.Writer) int {
 	positionals, err := parseInterspersed(flags, args[1:])
 	if err != nil || (action.positionals != anyCount && len(positionals) != action.positionals) {
 		_, _ = io.WriteString(stderr, t.usage)
-		return 2
-	}
-
-	if !known {
-		_, _ = io.WriteString(stderr, unknownAction)
 		return 2
 	}
 
@@ -91,6 +72,12 @@ func (t actionTable) run(args []string, stdout, stderr io.Writer) int {
 		return int(status)
 	}
 	return session.reportFailure(err)
+}
+
+// refuseUnknownAction names the action a command does not have, shows the ones it has and returns the exit code.
+func refuseUnknownAction(stderr io.Writer, commandName, actionName, usage string) int {
+	_, _ = fmt.Fprintf(stderr, "cajex %s: unknown action %q\n\n%s", commandName, actionName, usage)
+	return 2
 }
 
 // parseInterspersed parses flags that may sit before or after the positional arguments and returns the positionals.

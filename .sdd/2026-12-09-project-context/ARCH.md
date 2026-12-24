@@ -174,7 +174,7 @@ actions:
   (`removed <reference>` for remove).
 - Errors: Connect `unavailable` (or dial failure) → `cajex project: cannot reach the cajex daemon at <socket>`, exit 1;
   any other Connect error → `cajex project: <message>`, exit 1. Missing / unknown action, wrong argument count or bad
-  flag → usage on stderr, exit 2.
+  flag → usage on stderr, exit 2; an unknown action is named first (`cajex project: unknown action "<name>"`, an empty line).
 - `main.go` usage gains `  project   manage registered projects`.
 
 ---

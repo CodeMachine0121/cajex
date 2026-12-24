@@ -44,7 +44,6 @@ func TestRunWorktree_UsageErrors(t *testing.T) {
 		args []string
 	}{
 		{name: "no sub-command", args: nil},
-		{name: "unknown sub-command", args: []string{"frobnicate"}},
 		{name: "create without an owner name", args: []string{"create", "/repo"}},
 		{name: "create with too many positionals", args: []string{"create", "/repo", "alice", "extra"}},
 		{name: "list without a repository", args: []string{"list"}},

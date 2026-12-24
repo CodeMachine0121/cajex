@@ -50,12 +50,9 @@ func remoteAction(positionals int, run func(client remotev1connect.RemoteService
 
 // runRemote runs one `cajex remote` action against the local daemon over UDS and returns the exit code.
 func runRemote(args []string, stdout, stderr io.Writer) int {
-	unknown := remoteAction(anyCount, nil)
 	return actionTable{
-		commandName:       "remote",
-		usage:             remoteUsage,
-		unknownActionWord: "action",
-		parsedWhenUnknown: &unknown,
+		commandName: "remote",
+		usage:       remoteUsage,
 		actions: map[string]commandAction{
 			"status":  remoteAction(0, showRemoteStatus),
 			"enable":  remoteAction(0, enableRemote),

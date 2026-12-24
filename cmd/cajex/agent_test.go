@@ -80,7 +80,7 @@ func TestRunAgent_UsageErrors(t *testing.T) {
 		expectedStderr string
 	}{
 		{name: "no sub-command", args: nil, expectedStderr: "usage: cajex agent"},
-		{name: "unknown sub-command", args: []string{"frobnicate"}, expectedStderr: `unknown command "frobnicate"`},
+		{name: "unknown sub-command", args: []string{"frobnicate"}, expectedStderr: `unknown action "frobnicate"`},
 		{name: "start without project and folder", args: []string{"start", "--", "claude", "sleep", "30"}, expectedStderr: "cajex agent start: --project, --dir and --board are required"},
 		{name: "start without a folder", args: []string{"start", "--project", "p1", "--board", "work", "--", "claude", "sleep", "30"}, expectedStderr: "--project, --dir and --board are required"},
 		{name: "start without a board", args: []string{"start", "--project", "p1", "--dir", "/work", "--", "claude", "sleep", "30"}, expectedStderr: "--project, --dir and --board are required"},

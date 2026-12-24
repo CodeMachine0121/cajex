@@ -22,7 +22,7 @@ func TestRunBoard_UsageErrors(t *testing.T) {
 		expectedStderr string
 	}{
 		{name: "no sub-command", args: nil, expectedStderr: "usage: cajex board"},
-		{name: "unknown sub-command", args: []string{"rename"}, expectedStderr: `unknown command "rename"`},
+		{name: "unknown sub-command", args: []string{"rename"}, expectedStderr: `unknown action "rename"`},
 		{name: "open without a name", args: []string{"open", "--project", "shop"}, expectedStderr: "usage: cajex board"},
 		{name: "close without a name", args: []string{"close", "--project", "shop"}, expectedStderr: "usage: cajex board"},
 	}

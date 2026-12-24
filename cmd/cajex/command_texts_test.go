@@ -39,7 +39,7 @@ func TestRun_RefusesACallItDoesNotUnderstand(t *testing.T) {
 		{name: "remote: no action", args: "remote", expected: remoteUsage},
 		{name: "remote: unknown action", args: "remote x", expected: "cajex remote: unknown action \"x\"\n\n" + remoteUsage},
 		{name: "remote: unknown action with arguments", args: "remote x a b --all --ttl 3", expected: "cajex remote: unknown action \"x\"\n\n" + remoteUsage},
-		{name: "remote: a bad flag comes before an unknown action", args: "remote x --bad", expected: remoteUsage},
+		{name: "remote: an unknown action comes before a bad flag", args: "remote x --bad", expected: "cajex remote: unknown action \"x\"\n\n" + remoteUsage},
 		{name: "remote: bad number", args: "remote pair --ttl=-1", expected: remoteUsage},
 		{name: "remote: too many", args: "remote status a", expected: remoteUsage},
 		{name: "remote: revoke nothing", args: "remote revoke", expected: remoteUsage},
@@ -47,13 +47,13 @@ func TestRun_RefusesACallItDoesNotUnderstand(t *testing.T) {
 		{name: "remote: revoke one and all", args: "remote revoke a --all", expected: remoteUsage},
 
 		{name: "board: no action", args: "board", expected: boardUsage},
-		{name: "board: unknown action", args: "board x --bad", expected: "cajex board: unknown command \"x\"\n\n" + boardUsage},
+		{name: "board: unknown action", args: "board x --bad", expected: "cajex board: unknown action \"x\"\n\n" + boardUsage},
 		{name: "board: bad flag", args: "board list --bad", expected: boardUsage},
 		{name: "board: too few", args: "board open", expected: boardUsage},
 		{name: "board: too many", args: "board list a", expected: boardUsage},
 
 		{name: "worktree: no action", args: "worktree", expected: worktreeUsage},
-		{name: "worktree: unknown action", args: "worktree x", expected: worktreeUsage},
+		{name: "worktree: unknown action", args: "worktree x --bad", expected: "cajex worktree: unknown action \"x\"\n\n" + worktreeUsage},
 		{name: "worktree: bad flag", args: "worktree list /r --force", expected: worktreeUsage},
 		{name: "worktree: too few", args: "worktree create /r", expected: worktreeUsage},
 		{name: "worktree: too many", args: "worktree diff a b", expected: worktreeUsage},
@@ -63,16 +63,20 @@ func TestRun_RefusesACallItDoesNotUnderstand(t *testing.T) {
 		{name: "worktree: viewed without a path", args: "worktree viewed p w", expected: worktreeUsage},
 
 		{name: "orchestrator: no action", args: "orchestrator", expected: orchestratorUsage},
-		{name: "orchestrator: unknown action", args: "orchestrator x", expected: orchestratorUsage},
+		{name: "orchestrator: unknown action", args: "orchestrator x --bad", expected: "cajex orchestrator: unknown action \"x\"\n\n" + orchestratorUsage},
 		{name: "orchestrator: bad flag", args: "orchestrator list --fresh", expected: orchestratorUsage},
 		{name: "orchestrator: too few", args: "orchestrator send a", expected: orchestratorUsage},
 		{name: "orchestrator: too many", args: "orchestrator list a", expected: orchestratorUsage},
 
 		{name: "agent: no action", args: "agent", expected: agentUsage},
-		{name: "agent: unknown action", args: "agent x --bad", expected: "cajex agent: unknown command \"x\"\n\n" + agentUsage},
+		{name: "agent: unknown action", args: "agent x --bad", expected: "cajex agent: unknown action \"x\"\n\n" + agentUsage},
 		{name: "agent: start without its flags", args: "agent start --project p", expected: "cajex agent start: --project, --dir and --board are required\n"},
 		{name: "agent: stop two", args: "agent stop a b", expected: "cajex agent stop: exactly one agent id is required\n\n" + agentUsage},
 		{name: "agent: logs of nothing", args: "agent logs", expected: "cajex agent logs: exactly one agent id is required\n\n" + agentUsage},
+
+		{name: "daemon: no action", args: "daemon", expected: daemonUsage},
+		{name: "daemon: unknown action", args: "daemon x --bad", expected: "cajex daemon: unknown action \"x\"\n\n" + daemonUsage},
+		{name: "daemon: a flag is no action", args: "daemon --home /h", expected: "cajex daemon: unknown action \"--home\"\n\n" + daemonUsage},
 
 		{name: "messages: no project", args: "messages", expected: messagesUsage},
 		{name: "messages: bad flag", args: "messages p --bad", expected: messagesUsage},

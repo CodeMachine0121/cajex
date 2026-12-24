@@ -46,10 +46,8 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 		return stopDaemon(args[1:], stdout, stderr)
 	case "serve":
 		return serveDaemon(args[1:], stderr)
-	default:
-		_, _ = io.WriteString(stderr, daemonUsage)
-		return 2
 	}
+	return refuseUnknownAction(stderr, "daemon", args[0], daemonUsage)
 }
 
 // startDaemon validates the settings, then starts the Daemon in the background with them unless one already runs.

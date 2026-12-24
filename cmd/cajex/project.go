@@ -67,9 +67,8 @@ func withoutName(run func(client projectv1connect.ProjectServiceClient, call pro
 // runProject runs one `cajex project` action against the daemon and returns the exit code.
 func runProject(args []string, stdout, stderr io.Writer) int {
 	return actionTable{
-		commandName:       "project",
-		usage:             projectUsage,
-		unknownActionWord: "action",
+		commandName: "project",
+		usage:       projectUsage,
 		actions: map[string]commandAction{
 			"add":    projectAction(1, addProject),
 			"list":   projectAction(0, withoutName(listProjects)),

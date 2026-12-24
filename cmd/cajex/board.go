@@ -24,9 +24,8 @@ const boardUsage = `usage: cajex board <list|open|close> [flags]
 // runBoard runs one `cajex board` action against the daemon and returns the exit code.
 func runBoard(args []string, stdout, stderr io.Writer) int {
 	return actionTable{
-		commandName:       "board",
-		usage:             boardUsage,
-		unknownActionWord: "command",
+		commandName: "board",
+		usage:       boardUsage,
 		actions: map[string]commandAction{
 			"list":  {positionals: 0, declare: listBoards},
 			"open":  {positionals: 1, declare: openBoard},

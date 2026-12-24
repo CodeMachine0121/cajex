@@ -201,7 +201,7 @@ returned, daemon exits 1), mounts the handler with the error interceptor, return
 | `cajex agent list [--project <project>] [--home <dir>]` | `<project>` is an id or name, resolved by the daemon through the project reader; unknown → `cajex agent: project not found`, exit 1. `text/tabwriter` table: header `ID  PROJECT  NAME  STATUS  EXIT`; status lower-case (`starting`/`running`/`exited`); EXIT = code, `-` if none, `interrupted` for interrupted-by-restart |
 | `cajex agent stop [--home <dir>] <id>` | prints the agent line (same format, no header); exit 0 |
 | `cajex agent logs [--home <dir>] <id>` | streams raw bytes to stdout until the stream ends → exit 0; SIGINT → exit 0 |
-| any | unknown sub-command / missing id → usage on stderr, exit 2. Daemon unreachable (Connect `unavailable` or dial error) → `cajex agent: cannot reach the cajex daemon at <socket>`, exit 1. Other server error → `cajex agent: <message>`, exit 1 |
+| any | unknown sub-command / missing id → usage on stderr, exit 2; an unknown sub-command is named first (`cajex agent: unknown action "<name>"`, an empty line). Daemon unreachable (Connect `unavailable` or dial error) → `cajex agent: cannot reach the cajex daemon at <socket>`, exit 1. Other server error → `cajex agent: <message>`, exit 1 |
 
 ---
 

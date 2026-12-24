@@ -139,7 +139,7 @@ returned error (internal). Arguments that come from users are separated by `--` 
   - remove: `removed <id>`.
 - Errors (stderr, exit 1): Connect code `unavailable` or a dial error → `cajex worktree: cannot reach the cajex daemon at <socket>`;
   other Connect errors → `cajex worktree: <connect message>` (e.g. `worktree has uncommitted changes`).
-- Usage errors (missing positional, unknown sub-command / flag) → worktree usage text on stderr, exit 2. Usage text
+- Usage errors (missing positional, unknown sub-command / flag) → worktree usage text on stderr, exit 2; an unknown sub-command is named first (`cajex worktree: unknown action "<name>"`, an empty line). Usage text
   begins `usage: cajex worktree <create|list|remove>`.
 
 ### 3.7 `internal/infrastructure/uds/client.go`

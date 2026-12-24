@@ -70,8 +70,7 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch name {
 	case "start", "list", "stop", "logs":
 	default:
-		_, _ = fmt.Fprintf(stderr, "cajex agent: unknown command %q\n\n%s", name, agentUsage)
-		return 2
+		return refuseUnknownAction(stderr, "agent", name, agentUsage)
 	}
 
 	flags := flag.NewFlagSet("cajex agent "+name, flag.ContinueOnError)
