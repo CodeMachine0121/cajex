@@ -254,7 +254,21 @@ flowchart TD
 `cajex inbox --wait --hook <protocol>`: exit 2 with the nudge on stderr (Claude Code) or exit 0 with it on stdout
 (OpenCode); replaced, agent ended or Daemon gone: exit 0 and no output.
 
-### 7.4 Outcomes by scenario
+### 7.4 Details both sides build against
+
+- **OpenCode hook input** (written by Cajex's plugin): `{"type": "...", "sessionID": "ses_..."}`. `session.created` →
+  `session_started`; `session.execution.started` → `turn_began`; `session.execution.interrupted` → `interrupted`;
+  `session.execution.succeeded` and `.failed` → `turn_ended`. Output: plain text on stdout, exit 0, nothing when there is
+  nothing to hand out.
+- **Message id.** The hook text shows each message's id, and `cajex_read_inbox` returns it as `message_id`: without it
+  nobody could send a Reply.
+- **Antigravity.** Port and token reach `agy agentapi send-message` in its environment only; the conversation id and the
+  nudge are arguments.
+- **Program version.** Asked with a time limit, never while an agent waits to start, and never as an agent launch. A program
+  that does not tell its version counts as able to be woken: if it is not, that ends in `cannot be woken`. Only a version
+  known to be too old is `not_woken`.
+
+### 7.5 Outcomes by scenario
 
 Stand-in programs play the receivers. They call the hook commands as the real programs do: `cajex inbox --hook <protocol>`
 with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writes a connection file and accepts
