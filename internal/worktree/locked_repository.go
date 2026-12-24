@@ -196,6 +196,46 @@ func (r *lockedRepository) Remove(ctx context.Context, domain WorktreeDomain) er
 	return nil
 }
 
+// ForgetVanished forgets the recorded worktrees whose folder is gone and tells how many, by the rules CollectGarbage
+// describes. A failing worktree does not stop the others; a repository that cannot be reached is left alone.
+func (r *lockedRepository) ForgetVanished(ctx context.Context) (forgotten int, failures error) {
+	if !r.proxy.PathExists(ctx, r.root) {
+		return 0, nil
+	}
+	records, err := r.records.ListByRepository(ctx, r.root)
+	if err != nil {
+		return 0, err
+	}
+	for _, record := range records {
+		if r.proxy.PathExists(ctx, record.CheckoutPath) {
+			continue
+		}
+		domain := record.ToDomain()
+		// A branch that was taken over is kept whatever it holds, so forgetting its worktree loses nothing.
+		if domain.OwnsBranch() {
+			if domain, err = r.LiveBase(ctx, domain); err != nil {
+				failures = errors.Join(failures, err)
+				continue
+			}
+			branchExists, err := r.proxy.BranchExists(ctx, domain.RepositoryPath(), domain.Branch())
+			merged := !branchExists
+			if err == nil && branchExists {
+				merged, err = r.isMerged(ctx, domain)
+			}
+			if err != nil || !merged {
+				failures = errors.Join(failures, err)
+				continue
+			}
+		}
+		if err := r.Remove(ctx, domain); err != nil {
+			failures = errors.Join(failures, err)
+			continue
+		}
+		forgotten++
+	}
+	return forgotten, failures
+}
+
 // Merge lands the worktree's saved work on its base branch as one change, or answers the files that conflict. The
 // result names the base branch the work was meant for, which may be another one than the recorded.
 func (r *lockedRepository) Merge(ctx context.Context, domain WorktreeDomain, dto MergeWorktreeDto) (MergeResultDto, error) {

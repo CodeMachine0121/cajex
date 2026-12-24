@@ -39,49 +39,10 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 	var failures error
 	for _, repositoryPath := range repositoryOrder {
 		repository := u.lockRepository(repositoryPath)
-		if !u.proxy.PathExists(ctx, repositoryPath) {
-			repository.Unlock()
-			continue
-		}
-		current, err := u.repository.ListByRepository(ctx, repositoryPath)
-		if err != nil {
-			failures = errors.Join(failures, err)
-			repository.Unlock()
-			continue
-		}
-
-		// Forget the worktrees whose folder is gone.
-		forget := func(domain WorktreeDomain) (bool, error) {
-			if !domain.OwnsBranch() {
-				// The branch is kept whatever it holds, so forgetting the worktree loses nothing.
-				return true, repository.Remove(ctx, domain)
-			}
-			domain, err := repository.LiveBase(ctx, domain)
-			if err != nil {
-				return false, err
-			}
-			branchExists, err := u.proxy.BranchExists(ctx, domain.RepositoryPath(), domain.Branch())
-			if err != nil {
-				return false, err
-			}
-			if branchExists {
-				if merged, err := repository.isMerged(ctx, domain); err != nil || !merged {
-					return false, err
-				}
-			}
-			return true, repository.Remove(ctx, domain)
-		}
-		for _, record := range current {
-			if u.proxy.PathExists(ctx, record.CheckoutPath) {
-				continue
-			}
-			removed, err := forget(record.ToDomain())
-			failures = errors.Join(failures, err)
-			if removed && err == nil {
-				result.ForgottenCount++
-			}
-		}
+		forgotten, err := repository.ForgetVanished(ctx)
 		repository.Unlock()
+		result.ForgottenCount += forgotten
+		failures = errors.Join(failures, err)
 	}
 	return result, failures
 }
