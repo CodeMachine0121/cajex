@@ -1,6 +1,6 @@
 # Acceptance Plan — Agent Wake
 
-- **Tests:** `test/acceptance/agent_wake_test.go`, `agent_wake_harness_test.go`, stand-in programs in `test/acceptance/standin/`
+- **Tests:** `test/acceptance/agent_wake_test.go`, `agent_wake_edges_test.go`, `agent_wake_harness_test.go`, stand-in programs in `test/acceptance/standin/`
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentWake_ -timeout 15m`
 - **Prepared at:** fae296b
 - **Last verify:** not run
@@ -50,6 +50,24 @@ First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 b
 - **Already green.** A queued agent's first turn has always shown what arrived meanwhile (Turn Reminder). Kept as a guard.
 - The refusal between Projects also exists today; that test is red only because of its companion (nobody is woken).
 
+## Beyond the scenarios
+
+Asked for by the lead on 2026-12-24, after the scenarios were prepared. In `agent_wake_edges_test.go`; all red.
+
+| Case (source) | Expected outcome | Test | First run | Verify |
+|---|---|---|---|---|
+| The Developer interrupts a working agent (PRD §4), on each of the 4 programs | Esc ends the turn; the unread Request wakes the agent; nothing else is typed | `TestAgentWake_EdgeCases` | red | not run |
+| The agent reads its Inbox before it finishes (PRD §4) | it is not kept going or woken for it; companion: a later Request wakes it | `TestAgentWake_EdgeCases` | red | not run |
+| The agent reads its Inbox while it is being woken (PRD §4) | no further try, no mark, no notice; companion: another agent fails three tries meanwhile | `TestAgentWake_EdgeCases` | red | not run |
+| The agent ends while it is being woken (PRD §4) | the Request stays unread; no mark, no notice that it cannot be woken; same companion | `TestAgentWake_EdgeCases` | red | not run |
+| `--agent-wake`, `--wake-wait` (ARCH 7.3) | `on`, `off` and a duration are accepted; `maybe`, `0`, `-1s`, `soon` keep the Daemon from starting, as option and in the environment | `TestAgentWake_Settings` | red | not run |
+| The Messages View shows the kind (PRD §5) | the heading in `cajex messages` names request, note, reply | `TestAgentWake_TheDeveloperSeesTheKindOfAMessage` | red | not run |
+
+## Baseline of the existing suite
+Run once on 2026-12-24 at `7ad0691`, before the feature and without `TestAgentWake_`, in three parts side by side on
+macOS (about 4 minutes): all 174 test functions passed, none failed or was skipped. So any failure in it later comes
+with the feature. The parts that use the Codex stand-ins changed after that were run again and passed.
+
 ## Shared seed
 - None. Each test starts its own Daemon with an in-memory record store (the resumed Project: a file), its own Cajex Home
   and user home, and a throw-away git repository, and creates its agents through the public interface.
@@ -77,17 +95,15 @@ First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 b
 7. Scenarios about not being disturbed, half-typed text and counting as read run on all four programs.
 8. An existing test showed "no Turn Reminder" with OpenCode, which gets them now; it uses Junie instead.
 
-## Not covered by a scenario, so not tested here
-- The Developer interrupting an agent (Esc, `Interrupt`, `session.execution.interrupted`) is an edge case of PRD §4.
-- The files Cajex writes for OpenCode (plugin) and the hook entries for Codex and Antigravity: the stand-ins call the hook
-  commands themselves. Only Claude Code's wiring is used as written.
-- `--wake-wait`, refused values of the settings, and too old program versions.
-- The Messages View showing Request, Reply or Note (PRD §5).
+## Left to unit tests (agreed with the lead)
+- The OpenCode plugin file, the hook entries written for Codex and Antigravity, and too old program versions: the
+  stand-ins call the hook commands themselves. Only Claude Code's wiring is used as written.
 
-## Open points for the verify run
-- The older shell stand-ins for Codex (`agent_program_test.go`, `session_resume_test.go`) do not know `app-server` or
-  `--remote`. Once Codex agents start through the host they need it, and so may checks of Codex's arguments.
-- The older shell stand-ins do not answer `--version`: the question must stay bounded in time and must not count as a launch.
+## Older stand-ins
+- The shell stand-ins that play Codex work started directly and through the Codex host (`standInCodexHosted`): the
+  private server is `./standin`'s, and `--remote <socket>` is dropped from the recorded arguments.
+- Shell stand-ins for the other programs do not answer `--version`: the question must stay bounded in time and must not
+  count as a launch.
 
 ## Changes since prepared
 - None.

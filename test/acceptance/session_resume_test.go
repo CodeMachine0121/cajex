@@ -73,7 +73,7 @@ if [ "$1" = ` + standInHookCopy + ` ]; then
   status=$?
   exit $status
 fi
-s="$CAJEX_DUMP_DIR/at-start/$(basename "$PWD")"
+` + standInCodexHosted + `s="$CAJEX_DUMP_DIR/at-start/$(basename "$PWD")"
 if [ -f "$s.cmd" ]; then
   mv "$s.cmd" "$s.cmd.used"
   cmd=$(cat "$s.cmd.used")

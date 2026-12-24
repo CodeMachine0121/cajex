@@ -34,7 +34,7 @@ import (
 // mcp_config.json, whose server inherits the environment). It spawns a helper, lists its team, messages its parent and
 // reports its result. Then it waits.
 const recordingStandIn = `#!/bin/sh
-d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
+` + standInCodexHosted + `d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
 mkdir -p "$d"
 : > "$d/args"
 prev=""

@@ -46,6 +46,10 @@ func run(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	if err := os.Setenv("STAND_IN_CODEX_SERVER", filepath.Join(WakeProgramsDir, "codex")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	restore, err := isolateUserFiles(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "isolate the user's files:", err)
@@ -106,6 +110,28 @@ func isolateUserFiles(dir string) (func(), error) {
 		}
 	}, nil
 }
+
+// standInCodexHosted makes a shell stand-in for Codex work both started directly and as one of the two programs of
+// Cajex's Codex host: it plays the private server ("codex app-server --listen unix://<socket>") with ./standin, and as
+// the screen it drops "--remote unix://<socket>", so that what is left is what Codex is given either way. It also tells
+// its version, which is no start of an agent. For every other program it does nothing.
+const standInCodexHosted = `if [ "$(basename "$0")" = codex ]; then
+  case " $* " in
+    *" --version "*) echo "codex-cli 0.150.0"; exit 0 ;;
+    *" app-server "*) exec "$STAND_IN_CODEX_SERVER" "$@" ;;
+  esac
+  n=$#
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    a=$1; shift; i=$((i+1))
+    case "$a" in
+      --remote) shift; i=$((i+1)) ;;
+      --remote=*) ;;
+      *) set -- "$@" "$a" ;;
+    esac
+  done
+fi
+`
 
 // standInFramingThen drops what Cajex frames a Claude Code launch with (launch files, level, model, conversation and,
 // after "--", the task) and runs what is left, so an agent started as "claude sleep 30" runs "sleep 30"; with nothing left, or only

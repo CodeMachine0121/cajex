@@ -293,7 +293,7 @@ func (s *session) problem(what string) {
 	s.change(func() { s.state.Problems = append(s.state.Problems, what) })
 }
 
-// readTerminal takes what is typed: Enter begins a turn unless one is under way, as a prompt does.
+// readTerminal takes what is typed: Enter begins a turn unless one is under way, as a prompt does; Esc ends the turn.
 func (s *session) readTerminal() {
 	chunk := make([]byte, 1024)
 	for {
@@ -301,6 +301,9 @@ func (s *session) readTerminal() {
 		if n > 0 {
 			text := string(chunk[:n])
 			s.change(func() { s.state.Typed += text })
+			if text == "\x1b" {
+				go s.interrupted()
+			}
 			if strings.ContainsAny(text, "\r\n") {
 				go s.begin("typed")
 			}
@@ -462,6 +465,34 @@ func (s *session) finish() Answer {
 		s.waitInLine()
 	}
 	return Answer{Continued: goesOn}
+}
+
+// interrupted is the Developer ending the turn under way with Esc. Antigravity runs no hook then.
+func (s *session) interrupted() {
+	s.moment.Lock()
+	defer s.moment.Unlock()
+	s.mu.Lock()
+	working := s.state.Working
+	s.changing = working
+	s.mu.Unlock()
+	if !working {
+		return
+	}
+	switch s.name {
+	case "claude":
+		s.claudeHooks("Interrupt", "", map[string]any{})
+	case "codex":
+		s.inbox(map[string]any{"hook_event_name": "Interrupt", "session_id": s.id})
+	case "opencode":
+		s.inbox(map[string]any{"type": "session.execution.interrupted", "sessionID": s.id})
+	}
+	s.change(func() {
+		s.changing, s.continued, s.state.Working = false, false, false
+		s.state.Turns[len(s.state.Turns)-1].Ended = true
+	})
+	if s.name == "opencode" {
+		s.waitInLine()
+	}
 }
 
 // wake is the program being woken from outside: an idle one begins a turn, unless the test had it ignore wakes.
