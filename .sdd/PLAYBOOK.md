@@ -91,9 +91,10 @@ program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_age
 2. **Start the team** with `cajex_spawn_agent` (role, name, task prompt, workspace). You (main-agent) work in a
    `new_worktree` of your own, cut from `main`, on a **Board** named after the feature (your spawner names it with
    `board` on `cajex_spawn_agent`; check with `cajex_list_agents`). Teammates join your Board by default — do not pass
-   `board` for them. Teammates join your worktree, so the whole feature lands on one branch:
+   `board` for them. They join your worktree, except ac, whose tests have to be seen failing without the implementation:
    - `<slug>-imple` — `role: coder`, `workspace: shared_worktree`, `share_with_agent_id: <your own agent id>`.
-   - `<slug>-ac` — `role: tester`, same shared worktree.
+   - `<slug>-ac` — `role: tester`, `workspace: new_worktree`, `branch: <your branch>-ac`, `base_branch: <your branch>`,
+     spawned after the specs are committed.
    - `<slug>-review` — `role: reviewer`, same shared worktree, `model` other than the author's, spawned in step 4
      (or a model-override sub-session when the Daemon allows no model).
    Task prompts pass **paths, never pasted documents**, and tell each agent how to wait (section above) and to end with
@@ -103,15 +104,19 @@ program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_age
      `/commit`. `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run` and
      `go run ./tools/singleuse` must pass. Then
      `cajex_send_message` me `IMPLE_DONE` and wait for my next message."
-   - ac: "You are ac-agent for <feature>. Read CLAUDE.md and `.claude/rules/testing/go-package-by-feature.md`. Turn
-     every Gherkin scenario in `.sdd/<folder>/PRD.md` into an acceptance test under `test/acceptance/` (build tag
-     `acceptance`), driving only the public entry points named in `ARCH.md`. Do NOT read `internal/` code. Do not
-     commit yet. `cajex_send_message` me `AC_WRITTEN` and wait."
+   - ac: "You are ac-agent for <feature>. Read CLAUDE.md and `.claude/rules/testing/go-package-by-feature.md`. Run
+     `/ac-prep` in PREPARE mode for `.sdd/<folder>/`: every Gherkin scenario of `PRD.md` becomes an acceptance test
+     under `test/acceptance/` (build tag `acceptance`, the existing suite, no Docker), driving only the public entry
+     points named in `ARCH.md`. Nobody answers the skill's questions: take the recommended option and list it in
+     `AC-PLAN.md`. Do NOT read production code or the branch of imple. Commit with `/commit`. `cajex_send_message` me
+     `AC_WRITTEN` with the counts (red / already green / broken) and wait."
 
-3. **Run AC** — when both are done, message ac: "Implementation is committed. Run
-   `go run ./tools/testshards -tags acceptance ./test/acceptance`, write `.sdd/<folder>/AC-REPORT.md` (scenario → pass/fail + failure
-   output), commit the tests and the report, message me `AC_DONE`." Only genuine test mistakes are fixed in the tests;
-   a failing scenario caused by the code is a code bug.
+3. **Verify AC** — when both are done, bring the commits of ac onto your branch (`git cherry-pick`, so that the history
+   stays a line), then message ac: "Implementation is committed. Work in <your worktree> now. Set **Prepared at** in
+   `AC-PLAN.md` to <the picked commit>, run `/ac-prep verify` with the whole suite as
+   `go run ./tools/testshards -tags acceptance ./test/acceptance`, write `.sdd/<folder>/AC-REPORT.md` (scenario → pass/fail +
+   failure output), commit, message me `AC_DONE`." imple stands still meanwhile. Only genuine test mistakes are fixed in
+   the tests, after you agreed; a failing scenario caused by the code is a code bug.
 
 4. **Review** — the reviewer (different model, fresh context) runs `/contract` against `PRD.md` with `AC-REPORT.md`
    as evidence, then `/review` on `git diff origin/main...HEAD`. It never edits code, commits `CONTRACT.md` and

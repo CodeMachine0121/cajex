@@ -88,7 +88,7 @@ When in doubt, it is Tier 2.
 |---|---|---|---|---|
 | main-agent | `new_worktree` from `main` | `/clarify` → `/prd` → `/architecture`, later `/pr-prep` and the merge | `BRIEF.md`, `PRD.md`, `ARCH.md`, `PR.md` | source code |
 | imple-agent | `role: coder`, `shared_worktree` with main-agent | `/implement` (code-first) → `/improve-codebase`, `/commit` | production code, `*_test.go` and mocks inside `internal/`, `tui/`, `cmd/` | `test/acceptance/`, SDD docs |
-| ac-agent | `role: tester`, `shared_worktree` with main-agent | — | `test/acceptance/`, `AC-REPORT.md` | production code, unit tests |
+| ac-agent | `role: tester`, `new_worktree` on `<feature branch>-ac` | `/ac-prep` (PREPARE), later `/ac-prep verify` | `test/acceptance/`, `AC-PLAN.md`, `AC-REPORT.md` | production code, unit tests |
 | review-agent | `role: reviewer`, shared worktree, `model` ≠ the author's (fallback: a model-override sub-session) | `/contract` → `/review` | `CONTRACT.md`, `REVIEW-REPORT.md` | any code (read-only) |
 
 The review must run on a **different model from the author** so it is not anchored on the author's reasoning: the
@@ -104,10 +104,10 @@ reviewer runs `/contract` and `/review` in a fresh sub-session with an explicit 
    them itself and records every judgement call under **Assumptions** in `BRIEF.md`.
 2. **In parallel**, once the gate passes:
    - **imple-agent** — `/implement` in code-first mode, then `/improve-codebase` to refactor the slice. Unit tests stay green; commit per `/commit`.
-   - **ac-agent** — extracts every AC scenario from `PRD.md` (fallback `BRIEF.md`) and writes acceptance tests against the public entry points named in `ARCH.md` (Connect-RPC services, MCP tools, CLI sub-commands). It writes from the spec only and does not read the implementation (black-box), so the tests stay an independent oracle. Tests are expected to fail until implementation lands.
-3. **ac-agent** runs the acceptance suite once imple-agent reports done, and writes `AC-REPORT.md` (scenario → pass/fail).
+   - **ac-agent** — `/ac-prep` in PREPARE mode: plans every AC scenario from `PRD.md` in `AC-PLAN.md` and writes acceptance tests against the public entry points named in `ARCH.md` (Connect-RPC services, MCP tools, CLI sub-commands). It writes from the spec only and does not read the implementation (black-box), so the tests stay an independent oracle. PREPARE ends when every test is red because the feature is missing, or its green is explained; none is broken. That needs a worktree without the implementation, hence the branch of its own.
+3. Once both report done, main-agent brings the tests onto the feature branch and **ac-agent** runs `/ac-prep verify` there: the tests were not bent since PREPARE, and all are green. It writes `AC-REPORT.md` (scenario → pass/fail).
 4. **review-agent** — `/contract` first (uses `PRD.md` and `AC-REPORT.md` as evidence), then `/review` (bug + security pass) in a fresh context.
-5. **Fix loop** — any Important finding, contract violation, or failing AC goes back to imple-agent as a pointer to the report file. After the fix: ac-agent re-runs the suite, review-agent re-reviews only what changed. **Max 3 rounds**; still failing → stop and report `BLOCKED`.
+5. **Fix loop** — any Important finding, contract violation, or failing AC goes back to imple-agent as a pointer to the report file. After the fix: ac-agent runs `/ac-prep verify` again, review-agent re-reviews only what changed. **Max 3 rounds**; still failing → stop and report `BLOCKED`.
 6. **main-agent** — `/pr-prep` once contract, review and AC are all green on the same HEAD, then ships per PLAYBOOK step 7:
    rebase on `origin/main`, PR with `gh pr create`, CI green, fast-forward `main` to the branch **keeping every
    commit** (never squash), delete the branch. **Never `gh pr merge`.**
