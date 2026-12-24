@@ -153,7 +153,11 @@ func (h *Handler) ListPairedDevices(ctx context.Context, request *connect.Reques
 	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
 		return nil, ErrLocalDeveloperRequired
 	}
-	devices, err := h.useCase.ListPairedDevices(ctx, request.Msg.GetIncludeRevoked())
+	list := h.useCase.ListActivePairedDevices
+	if request.Msg.GetIncludeRevoked() {
+		list = h.useCase.ListPairedDevices
+	}
+	devices, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}

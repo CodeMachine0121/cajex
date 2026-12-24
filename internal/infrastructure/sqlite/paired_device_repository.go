@@ -49,14 +49,19 @@ func (r *PairedDeviceRepository) FindByRefreshTokenHash(ctx context.Context, tok
 	return r.findOne(ctx, "refresh_token_hash = ?", tokenHash)
 }
 
-// List returns paired devices ordered by pairing time (newest first), optionally excluding revoked devices.
-func (r *PairedDeviceRepository) List(ctx context.Context, includeRevoked bool) ([]remote.PairedDevice, error) {
-	query := r.db.WithContext(ctx).Order("paired_at_unix_milli desc")
-	if !includeRevoked {
-		query = query.Where("revoked = ?", false)
-	}
+// List returns every paired device, newest first.
+func (r *PairedDeviceRepository) List(ctx context.Context) ([]remote.PairedDevice, error) {
 	var records []remote.PairedDevice
-	if err := query.Find(&records).Error; err != nil {
+	if err := r.db.WithContext(ctx).Order("paired_at_unix_milli desc").Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return records, nil
+}
+
+// ListActive returns the paired devices that are not revoked, newest first.
+func (r *PairedDeviceRepository) ListActive(ctx context.Context) ([]remote.PairedDevice, error) {
+	var records []remote.PairedDevice
+	if err := r.db.WithContext(ctx).Where("revoked = ?", false).Order("paired_at_unix_milli desc").Find(&records).Error; err != nil {
 		return nil, err
 	}
 	return records, nil

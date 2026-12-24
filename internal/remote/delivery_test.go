@@ -298,15 +298,16 @@ func TestRegister_ServesRemoteServiceToTheLocalDeveloper(t *testing.T) {
 	for _, tt := range []struct {
 		name           string
 		includeRevoked bool
+		listing        string
 		found          []PairedDevice
 		wantIDs        []string
 	}{
-		{name: "Success: the active devices are listed", found: devices[:1], wantIDs: []string{"dev-1"}},
-		{name: "Success: the revoked devices are listed too when asked for", includeRevoked: true, found: devices, wantIDs: []string{"dev-1", "dev-2"}},
+		{name: "Success: the active devices are listed", listing: "ListActive", found: devices[:1], wantIDs: []string{"dev-1"}},
+		{name: "Success: the revoked devices are listed too when asked for", includeRevoked: true, listing: "List", found: devices, wantIDs: []string{"dev-1", "dev-2"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := new(MockPairedDeviceRepository)
-			repository.On("List", mock.Anything, tt.includeRevoked).Return(tt.found, nil).Once()
+			repository.On(tt.listing, mock.Anything).Return(tt.found, nil).Once()
 
 			listed, err := serve(t, repository, nil).ListPairedDevices(ctx, connect.NewRequest(&remotev1.ListPairedDevicesRequest{IncludeRevoked: tt.includeRevoked}))
 
@@ -341,7 +342,7 @@ func TestRegister_ServesRemoteServiceToTheLocalDeveloper(t *testing.T) {
 	t.Run("Fail: refusals keep their code", func(t *testing.T) {
 		repository := new(MockPairedDeviceRepository)
 		repository.On("FindByID", mock.Anything, "ghost").Return(nil, ErrDeviceNotFound)
-		repository.On("List", mock.Anything, false).Return(nil, errStore)
+		repository.On("ListActive", mock.Anything).Return(nil, errStore)
 		repository.On("RevokeAll", mock.Anything, mock.Anything).Return(int64(0), errStore)
 		controller := new(MockRemoteRuntimeController)
 		controller.On("Enable", mock.Anything).Return(nil, errStore)

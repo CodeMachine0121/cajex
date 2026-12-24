@@ -11,7 +11,10 @@ type IPairedDeviceRepository interface {
 	FindByID(ctx context.Context, deviceID string) (*PairedDevice, error)
 	FindByAccessTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error)
 	FindByRefreshTokenHash(ctx context.Context, tokenHash string) (*PairedDevice, error)
-	List(ctx context.Context, includeRevoked bool) ([]PairedDevice, error)
+	// List returns every paired device, newest first.
+	List(ctx context.Context) ([]PairedDevice, error)
+	// ListActive returns the paired devices that are not revoked, newest first.
+	ListActive(ctx context.Context) ([]PairedDevice, error)
 	TouchLastSeen(ctx context.Context, deviceID string, lastSeenAtUnixMilli int64) error
 	RotateTokens(ctx context.Context, rotation TokenRotationDto) (bool, error)
 	Revoke(ctx context.Context, deviceID string, revokedAtUnixMilli int64) (bool, error)

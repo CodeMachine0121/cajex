@@ -53,7 +53,7 @@ func TestPairedDeviceRepository_CRUDAndRevokeAll(t *testing.T) {
 	_, err = repo.FindByAccessTokenHash(ctx, "")
 	assert.ErrorIs(t, err, remote.ErrDeviceNotFound)
 
-	active, err := repo.List(ctx, false)
+	active, err := repo.ListActive(ctx)
 	require.NoError(t, err)
 	require.Len(t, active, 2)
 	assert.Equal(t, "dev-2", active[0].DeviceID)
@@ -62,11 +62,11 @@ func TestPairedDeviceRepository_CRUDAndRevokeAll(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), revokedCount)
 
-	activeAfter, err := repo.List(ctx, false)
+	activeAfter, err := repo.ListActive(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, activeAfter)
 
-	allAfter, err := repo.List(ctx, true)
+	allAfter, err := repo.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, allAfter, 2)
 	for _, record := range allAfter {

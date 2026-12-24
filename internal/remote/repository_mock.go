@@ -40,12 +40,16 @@ func (m *MockPairedDeviceRepository) FindByRefreshTokenHash(ctx context.Context,
 	return args.Get(0).(*PairedDevice), args.Error(1)
 }
 
-func (m *MockPairedDeviceRepository) List(ctx context.Context, includeRevoked bool) ([]PairedDevice, error) {
-	args := m.Called(ctx, includeRevoked)
-	if args.Get(0) == nil {
-		return nil, args.Error(1)
-	}
-	return args.Get(0).([]PairedDevice), args.Error(1)
+func (m *MockPairedDeviceRepository) List(ctx context.Context) ([]PairedDevice, error) {
+	args := m.Called(ctx)
+	records, _ := args.Get(0).([]PairedDevice)
+	return records, args.Error(1)
+}
+
+func (m *MockPairedDeviceRepository) ListActive(ctx context.Context) ([]PairedDevice, error) {
+	args := m.Called(ctx)
+	records, _ := args.Get(0).([]PairedDevice)
+	return records, args.Error(1)
 }
 
 func (m *MockPairedDeviceRepository) TouchLastSeen(ctx context.Context, deviceID string, lastSeenAtUnixMilli int64) error {

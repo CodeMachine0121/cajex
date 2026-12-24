@@ -244,9 +244,22 @@ func (u *RemoteUseCase) GetRemoteStatus(_ context.Context, currentDevice *Paired
 	}
 }
 
-// ListPairedDevices lists paired devices, optionally including already revoked devices.
-func (u *RemoteUseCase) ListPairedDevices(ctx context.Context, includeRevoked bool) ([]PairedDeviceDto, error) {
-	records, err := u.devices.List(ctx, includeRevoked)
+// ListPairedDevices lists every paired device, the revoked ones too.
+func (u *RemoteUseCase) ListPairedDevices(ctx context.Context) ([]PairedDeviceDto, error) {
+	records, err := u.devices.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dtos := make([]PairedDeviceDto, 0, len(records))
+	for _, record := range records {
+		dtos = append(dtos, record.ToDto())
+	}
+	return dtos, nil
+}
+
+// ListActivePairedDevices lists the paired devices that are not revoked.
+func (u *RemoteUseCase) ListActivePairedDevices(ctx context.Context) ([]PairedDeviceDto, error) {
+	records, err := u.devices.ListActive(ctx)
 	if err != nil {
 		return nil, err
 	}
