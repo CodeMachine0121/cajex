@@ -26,7 +26,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
-	if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.overlay == overlayNone && !m.away {
+	if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.overlay == overlayNone && !m.refreshes.IsAway() {
 		return m.pages.Current().HandlePaste(msg.Content)
 	}
 	switch m.overlay {

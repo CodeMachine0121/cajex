@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	refreshTimeout = 2 * time.Second
 	// mergeTimeout is how long a merge may take: git rewrites the base branch, which can take a while in a big repository.
 	mergeTimeout = 25 * time.Second
 	// closeBoardTimeout allows stopping stubborn agents in parallel (stopGracePeriod + drain) without timing out early.
@@ -33,7 +32,6 @@ const (
 
 // Messages the frame sends itself; pages talk upwards to the frame through the messages of package page.
 type (
-	tickMsg struct{}
 	// programsLoadedMsg carries the Agent Programs the picker shows.
 	programsLoadedMsg struct {
 		programs []window.AgentProgramDto
@@ -41,11 +39,6 @@ type (
 	boardOpenedMsg struct {
 		board window.BoardDto
 	}
-	snapshotMsg struct {
-		snapshot window.WindowSnapshotDto
-		messages []window.MessageDto
-	}
-	refreshFailedMsg struct{ err error }
 	projectOpenedMsg struct {
 		project        window.ProjectDto
 		explicitResume bool
@@ -99,10 +92,7 @@ type Model struct {
 	messageCursor int
 
 	width, height int
-	away          bool
-	refreshing    bool
-	refreshQueued bool
-	tickPending   bool
+	refreshes     *RefreshCycleDomain
 	bottomLine    BottomLineDomain
 	// cursorHidden is what the last view said of the cursor; the output writes frames on another goroutine.
 	cursorHidden atomic.Bool
@@ -130,7 +120,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseReleaseMsg:
 		return m, m.handleRelease(msg)
 	case tickMsg:
-		m.tickPending = false
+		m.refreshes.EndTick()
 		cmds := []tea.Cmd{m.refresh()}
 		if m.overlay == overlayRemoteSettings && m.remoteSettings != nil {
 			if !m.remoteSettings.Busy() {
@@ -142,8 +132,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	case snapshotMsg:
-		m.refreshing, m.away = false, false
 		m.window.Apply(msg.snapshot)
+		next := m.afterRefresh(nil)
 		m.palette.SetBoards(m.window.BoardsOfCurrent())
 		m.applyRemovals(msg.snapshot.RemovalRequests)
 		m.messages = msg.messages
@@ -152,14 +142,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.messageCursor < 0 || m.messageCursor >= len(m.messages) {
 			m.messageCursor = len(m.messages) - 1
 		}
-		return m, tea.Batch(m.afterRefresh(), m.pages.Broadcast(page.SnapshotChangedMsg{}))
+		return m, tea.Batch(next, m.pages.Broadcast(page.SnapshotChangedMsg{}))
 	case refreshFailedMsg:
-		m.refreshing = false
+		next := m.afterRefresh(msg.err)
 		if errors.Is(msg.err, ErrDaemonUnreachable) {
-			m.away = true
-			return m, tea.Batch(m.afterRefresh(), m.pages.StopTyping())
+			return m, tea.Batch(next, m.pages.StopTyping())
 		}
-		return m, tea.Batch(m.afterRefresh(), m.bottomLine.Show(msg.err.Error(), page.LevelError))
+		return m, tea.Batch(next, m.bottomLine.Show(msg.err.Error(), page.LevelError))
 	case programsLoadedMsg:
 		m.overlay = overlayProgramPicker
 		m.programPicker = NewProgramPickerDomain(msg.programs)
@@ -260,7 +249,7 @@ func (m *Model) View() tea.View {
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion
 	width, height := m.size()
-	if m.away {
+	if m.refreshes.IsAway() {
 		view.SetContent(AwayScreenVo{SocketPath: m.cfg.SocketPath, RetryInterval: m.cfg.RetryInterval}.View(width, height))
 		m.cursorHidden.Store(false)
 		return view
@@ -291,10 +280,32 @@ func (m *Model) View() tea.View {
 // renders, from the goroutine that writes the frames.
 func (m *Model) CursorHidden() bool { return m.cursorHidden.Load() }
 
+// refresh asks the Daemon for what the window shows now: the current project, and its messages while they are open.
+func (m *Model) refresh() tea.Cmd {
+	projectID, messagesOf := "", ""
+	if project, found := m.window.CurrentProject(); found {
+		projectID = project.ProjectID
+		if m.overlay == overlayMessages {
+			messagesOf = project.ProjectID
+		}
+	}
+	return m.refreshes.Ask(projectID, messagesOf)
+}
+
+// afterRefresh ends the refresh that answered; it runs the one that waited at once, otherwise it makes sure that the next
+// tick comes.
+func (m *Model) afterRefresh(err error) tea.Cmd {
+	m.refreshes.End(err)
+	if m.refreshes.TakeQueued() {
+		return m.refresh()
+	}
+	return m.refreshes.ScheduleTick()
+}
+
 // focus is the one place that gets the next key.
 func (m *Model) focus() FocusVo {
 	switch {
-	case m.away:
+	case m.refreshes.IsAway():
 		return FocusAway
 	case m.overlay == overlayPalette:
 		return FocusPalette

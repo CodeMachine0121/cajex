@@ -73,5 +73,6 @@ func New(cfg Config) *Model {
 		terminals.NewTerminalsPage(cfg.ShellProxy, current, cfg.UserHome),
 		review.NewReviewPage(cfg.ChangeProxy, current),
 	)
-	return &Model{cfg: cfg, window: current, removals: NewRemovalPromptDomain(), palette: NewPaletteDomain(), pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
+	refreshes := NewRefreshCycleDomain(cfg.WindowProxy, cfg.RefreshInterval, cfg.RetryInterval)
+	return &Model{cfg: cfg, window: current, refreshes: refreshes, removals: NewRemovalPromptDomain(), palette: NewPaletteDomain(), pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
 }

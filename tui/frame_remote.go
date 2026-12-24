@@ -40,7 +40,7 @@ func (m *Model) openRemoteSettings() tea.Cmd {
 	}
 	m.overlay = overlayRemoteSettings
 	m.remoteSettings = NewRemoteSettingsDomain()
-	return tea.Batch(m.loadRemoteSettings(), m.scheduleTick())
+	return tea.Batch(m.loadRemoteSettings(), m.refreshes.ScheduleTick())
 }
 
 func (m *Model) handleRemoteSettingsKey(key string) tea.Cmd {
