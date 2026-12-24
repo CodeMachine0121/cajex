@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
@@ -337,4 +338,33 @@ func TestReviewPage_AFileThatComesBackShowsAsADocumentAgain(t *testing.T) {
 	assert.NotContains(t, rig.screen(), "deleted while you were reading")
 	assert.Contains(t, rig.page.View(rigWidth, rigHeight), paint("new 5", canvas.ColourText, canvas.ColourAddedStrong)[:0]+paint("+", canvas.ColourEmerald, canvas.ColourAddedSoft), "the markers and bands are back")
 	assert.Equal(t, normal, rig.page.View(rigWidth, rigHeight))
+}
+
+func TestReviewPage_FileLeavesTheChangesWhileItIsLoading(t *testing.T) {
+	screens := map[string]string{}
+	for _, first := range []string{"list", "file"} {
+		t.Run("The lines are dimmed under the note when the "+first+" arrives first", func(t *testing.T) {
+			rig := newReviewRig(t, authWorktree)
+			rig.reviewSample()
+			rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
+			load := rig.page.Update(reviewListMsg{generation: rig.page.reader.List.generation, list: rig.lists["wt-auth"]})
+			require.Contains(t, rig.screen(), "loading…")
+			rig.lists["wt-auth"] = ChangeListDto{Files: rig.lists["wt-auth"].Files[1:], FileCount: 2}
+			rig.answer()
+
+			if first == "list" {
+				rig.refresh()
+				rig.settle(load)
+			} else {
+				reload := rig.page.Update(page.SnapshotChangedMsg{})
+				rig.settle(load)
+				rig.settle(reload)
+			}
+
+			assert.Contains(t, rig.screen(), "deleted while you were reading · ] next file")
+			assert.Contains(t, rig.screen(), "func ")
+			screens[first] = rig.page.View(rigWidth, rigHeight)
+		})
+	}
+	assert.Equal(t, screens["file"], screens["list"], "both orders draw the same")
 }

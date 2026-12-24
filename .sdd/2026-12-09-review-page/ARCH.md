@@ -300,7 +300,8 @@ counters `listGen`, `fileGen`, `pickerGen`, `loadingList`, `loadingFile`, `visib
   is still listed and no file load in flight, reload the open file.
 - **Loads** (each a `tea.Cmd`; answers carry the generation; stale answers are dropped):
   - `reviewListMsg{gen, list, err}` → `files.Apply`; first list after choosing → open the selected (first) file; open
-    file no longer listed → `deletedNote = true`, document kept (dimmed rendering); listed again → note cleared.
+    file no longer listed → `deletedNote = true`, document kept (dimmed rendering); listed again → note cleared. Lines
+    that arrive only after the list said the file left are dimmed under the note too.
   - `reviewFileMsg{gen, path, change, newVersion, err}` → new `FileDocumentDomain`; when it is a reload of the same
     path: `document.Restore(old.Expanded())` and `cursor.Restore(rows, anchorTakenBeforeReload)`; otherwise cursor to
     top (or `pendingJump`). `change.LinesWithheld` → withheld screen. File kind Deleted while it was listed as non-deleted

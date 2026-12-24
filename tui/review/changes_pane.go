@@ -147,6 +147,9 @@ func (c *ChangesPaneDomain) Show(answer FileAnswerVo, document *FileDocumentDoma
 		c.cursor.GoTo(rows, max(belowNotes, 0), height)
 	}
 	c.search.Refresh(rows)
+	if c.file.HasLeft() {
+		c.Leave() // the list said so before the lines arrived
+	}
 }
 
 // HandleKey moves in the lines, or opens the fold under the Current Line; false for a key that does neither.
