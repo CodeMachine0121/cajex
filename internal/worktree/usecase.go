@@ -37,7 +37,8 @@ type WorktreeUseCase struct {
 // NewWorktreeUseCase creates the use case around its outside dependencies; places finds the Project Repository a
 // folder belongs to, and new worktrees are kept under home.
 func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader, projects IProjectLister,
-	places IProjectReader, home WorktreeHomeDomain) *WorktreeUseCase {
+	places IProjectReader, home WorktreeHomeDomain,
+) *WorktreeUseCase {
 	return &WorktreeUseCase{
 		repository: repository, proxy: proxy, agents: agents, projects: projects, places: places, home: home,
 	}
@@ -173,7 +174,7 @@ func (u *WorktreeUseCase) ListByProject(ctx context.Context, projectID string) (
 // Records already of a registered Project are left alone, so running it again changes nothing. A record no Project
 // holds is left for a later round (the next Daemon start or Project registration); it keeps working by its repository.
 func (u *WorktreeUseCase) AdoptLegacy(ctx context.Context) {
-	records, err := u.repository.ListAll(ctx)
+	records, err := u.repository.List(ctx)
 	if err != nil {
 		slog.Error("list the worktrees to adopt", "error", err)
 		return

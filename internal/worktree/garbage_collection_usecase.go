@@ -19,7 +19,7 @@ import (
 // worktree is ever deleted: removing a worktree deletes its started branch before its record, and keeps the record
 // when that fails, so the next round retries.
 func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollectionDto, error) {
-	records, err := u.repository.ListAll(ctx)
+	records, err := u.repository.List(ctx)
 	if err != nil {
 		return GarbageCollectionDto{}, err
 	}

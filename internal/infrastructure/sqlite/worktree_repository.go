@@ -39,8 +39,8 @@ func (r *WorktreeRepository) ListByRepository(ctx context.Context, repositoryPat
 	return records, err
 }
 
-// ListAll returns every record.
-func (r *WorktreeRepository) ListAll(ctx context.Context) ([]worktree.Worktree, error) {
+// List returns every record.
+func (r *WorktreeRepository) List(ctx context.Context) ([]worktree.Worktree, error) {
 	var records []worktree.Worktree
 	err := r.db.WithContext(ctx).Order("created_at, id").Find(&records).Error
 	return records, err

@@ -16,7 +16,7 @@ type IWorktreeRepository interface {
 	ListByRepository(ctx context.Context, repositoryPath string) ([]Worktree, error)
 	// ListByProject returns the Project's records oldest first.
 	ListByProject(ctx context.Context, projectID string) ([]Worktree, error)
-	ListAll(ctx context.Context) ([]Worktree, error)
+	List(ctx context.Context) ([]Worktree, error)
 	Delete(ctx context.Context, worktreeID string) error
 	// UpdateBaseBranch records the branch the worktree now counts its changes from.
 	UpdateBaseBranch(ctx context.Context, worktreeID, baseBranch string) error

@@ -81,7 +81,7 @@ func TestWorktreeRepository(t *testing.T) {
 		require.NoError(t, repository.Create(ctx, &worktree.Worktree{ID: "wt-1", RepositoryPath: "/a"}))
 		require.NoError(t, repository.Create(ctx, &worktree.Worktree{ID: "wt-2", RepositoryPath: "/b"}))
 
-		records, err := repository.ListAll(ctx)
+		records, err := repository.List(ctx)
 
 		require.NoError(t, err)
 		assert.Len(t, records, 2)

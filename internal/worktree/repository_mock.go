@@ -30,7 +30,7 @@ func (m *MockWorktreeRepository) ListByRepository(ctx context.Context, repositor
 	return records, args.Error(1)
 }
 
-func (m *MockWorktreeRepository) ListAll(ctx context.Context) ([]Worktree, error) {
+func (m *MockWorktreeRepository) List(ctx context.Context) ([]Worktree, error) {
 	args := m.Called(ctx)
 	records, _ := args.Get(0).([]Worktree)
 	return records, args.Error(1)

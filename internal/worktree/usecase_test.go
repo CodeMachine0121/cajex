@@ -77,8 +77,10 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				stored(repository, "started")
 			},
-			expected: expectation{branch: "cajex/alice", origin: "started", base: "main", checkoutPath: "/trees/workspace/backend/cajex/alice",
-				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/cajex/alice", Branch: "cajex/alice", Mode: AddWorktreeModeStart, BaseBranch: "main"}},
+			expected: expectation{
+				branch: "cajex/alice", origin: "started", base: "main", checkoutPath: "/trees/workspace/backend/cajex/alice",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/cajex/alice", Branch: "cajex/alice", Mode: AddWorktreeModeStart, BaseBranch: "main"},
+			},
 		},
 		{
 			name:  "Success: a branch that does not exist is started from the named base",
@@ -93,8 +95,10 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				stored(repository, "started")
 			},
-			expected: expectation{branch: "feature/login", origin: "started", base: "develop", checkoutPath: "/trees/workspace/backend/feature/login",
-				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeStart, BaseBranch: "develop"}},
+			expected: expectation{
+				branch: "feature/login", origin: "started", base: "develop", checkoutPath: "/trees/workspace/backend/feature/login",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeStart, BaseBranch: "develop"},
+			},
 		},
 		{
 			name:  "Success: a branch that exists on this machine is taken over as it is, recording a base",
@@ -108,8 +112,10 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				stored(repository, "taken_over")
 			},
-			expected: expectation{branch: "feature/login", origin: "taken_over", base: "main", checkoutPath: "/trees/workspace/backend/feature/login",
-				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeCheckout, BaseBranch: "main"}},
+			expected: expectation{
+				branch: "feature/login", origin: "taken_over", base: "main", checkoutPath: "/trees/workspace/backend/feature/login",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeCheckout, BaseBranch: "main"},
+			},
 		},
 		{
 			name:  "Success: a branch only on the shared remote becomes a local branch following it",
@@ -123,8 +129,10 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				stored(repository, "taken_over")
 			},
-			expected: expectation{branch: "feature/login", origin: "taken_over", base: "main", checkoutPath: "/trees/workspace/backend/feature/login",
-				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeTrack, BaseBranch: "main", RemoteRef: "origin/feature/login"}},
+			expected: expectation{
+				branch: "feature/login", origin: "taken_over", base: "main", checkoutPath: "/trees/workspace/backend/feature/login",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/feature/login", Branch: "feature/login", Mode: AddWorktreeModeTrack, BaseBranch: "main", RemoteRef: "origin/feature/login"},
+			},
 		},
 		{
 			name:  "Success: the repository at the Project Folder adds nothing to the path",
@@ -138,8 +146,10 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				repository.On("Create", mock.Anything, mock.Anything).Return(nil)
 			},
-			expected: expectation{branch: "fix-2", origin: "started", base: "main", checkoutPath: "/trees/shop/fix-2",
-				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/shop/fix-2", Branch: "fix-2", Mode: AddWorktreeModeStart, BaseBranch: "main"}},
+			expected: expectation{
+				branch: "fix-2", origin: "started", base: "main", checkoutPath: "/trees/shop/fix-2",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/shop/fix-2", Branch: "fix-2", Mode: AddWorktreeModeStart, BaseBranch: "main"},
+			},
 		},
 		{name: "Fail: relative repository path", input: CreateWorktreeDto{ProjectID: "p", ProjectName: "w", RepositoryPath: "repo", OwnerName: "Alice"}, setup: func(*MockWorktreeRepository, *MockWorktreeProxy) {}, expectedError: ErrRepositoryPathNotAbsolute},
 		{name: "Fail: no Project", input: CreateWorktreeDto{RepositoryPath: "/repo", OwnerName: "Alice"}, setup: func(*MockWorktreeRepository, *MockWorktreeProxy) {}, expectedError: ErrNotInProject},
@@ -156,8 +166,10 @@ func TestWorktreeUseCase_Create(t *testing.T) {
 				proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil)
 				stored(repository, "started")
 			},
-			expected: expectation{branch: "fix-1", origin: "started", base: "main", checkoutPath: "/trees/workspace/backend/fix-1",
-				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/fix-1", Branch: "fix-1", Mode: AddWorktreeModeStart, BaseBranch: "main"}},
+			expected: expectation{
+				branch: "fix-1", origin: "started", base: "main", checkoutPath: "/trees/workspace/backend/fix-1",
+				add: AddWorktreeDto{RepositoryPath: "/repo", CheckoutPath: "/trees/workspace/backend/fix-1", Branch: "fix-1", Mode: AddWorktreeModeStart, BaseBranch: "main"},
+			},
 		},
 		{
 			name: "Fail: a branch name git refuses, before anything is created", input: backendRequest("feature..login", ""),
@@ -429,7 +441,7 @@ func TestWorktreeUseCase_AdoptLegacy(t *testing.T) {
 			name: "a failing listing of records adopts nothing",
 			setup: func(repository *MockWorktreeRepository, _ *MockProjectLister, _ *MockProjectReader) {
 				repository.ExpectedCalls = nil
-				repository.On("ListAll", mock.Anything).Return(nil, errBoom)
+				repository.On("List", mock.Anything).Return(nil, errBoom)
 			},
 		},
 		{
@@ -452,7 +464,7 @@ func TestWorktreeUseCase_AdoptLegacy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repository, projects, places := new(MockWorktreeRepository), new(MockProjectLister), new(MockProjectReader)
-			repository.On("ListAll", mock.Anything).Return(tt.records, nil)
+			repository.On("List", mock.Anything).Return(tt.records, nil)
 			tt.setup(repository, projects, places)
 
 			NewWorktreeUseCase(repository, new(MockWorktreeProxy), nobodyWorking(), projects, places, testHome).AdoptLegacy(context.Background())
@@ -468,7 +480,7 @@ func TestWorktreeUseCase_AdoptLegacy(t *testing.T) {
 
 	t.Run("a newly registered Project adopts the worktrees it holds", func(t *testing.T) {
 		repository, projects, places := new(MockWorktreeRepository), new(MockProjectLister), new(MockProjectReader)
-		repository.On("ListAll", mock.Anything).Return([]Worktree{{ID: "wt-old", RepositoryPath: "/w/shop"}}, nil)
+		repository.On("List", mock.Anything).Return([]Worktree{{ID: "wt-old", RepositoryPath: "/w/shop"}}, nil)
 		projects.On("List", mock.Anything).Return([]project.ProjectDto{shop}, nil)
 		places.On("ContainingProject", mock.Anything, "/w/shop").Return(shop, nil)
 		places.On("Locate", mock.Anything, mock.Anything).Return(project.ProjectPlaceDto{ProjectID: "id-shop", RepositoryPlace: "."}, nil)

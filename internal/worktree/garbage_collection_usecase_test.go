@@ -27,7 +27,7 @@ func TestWorktreeUseCase_CollectGarbage(t *testing.T) {
 	}
 	// listed records the worktrees: all of them, and each repository's as read again under its lock.
 	listed := func(repository *MockWorktreeRepository, records ...Worktree) {
-		repository.On("ListAll", mock.Anything).Return(records, nil)
+		repository.On("List", mock.Anything).Return(records, nil)
 		byRepository := map[string][]Worktree{}
 		for _, record := range records {
 			byRepository[record.RepositoryPath] = append(byRepository[record.RepositoryPath], record)
@@ -169,7 +169,7 @@ func TestWorktreeUseCase_CollectGarbage(t *testing.T) {
 		{
 			name: "Success: a worktree removed after the first listing is not cleaned up again",
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				repository.On("ListAll", mock.Anything).Return([]Worktree{vanished}, nil)
+				repository.On("List", mock.Anything).Return([]Worktree{vanished}, nil)
 				proxy.On("PathExists", mock.Anything, "/a").Return(true)
 				repository.On("ListByRepository", mock.Anything, "/a").Return([]Worktree{}, nil)
 			},
@@ -178,7 +178,7 @@ func TestWorktreeUseCase_CollectGarbage(t *testing.T) {
 		{
 			name: "Fail: the worktrees cannot be read again under the lock, so the repository is skipped",
 			setup: func(repository *MockWorktreeRepository, proxy *MockWorktreeProxy) {
-				repository.On("ListAll", mock.Anything).Return([]Worktree{vanished}, nil)
+				repository.On("List", mock.Anything).Return([]Worktree{vanished}, nil)
 				proxy.On("PathExists", mock.Anything, "/a").Return(true)
 				repository.On("ListByRepository", mock.Anything, "/a").Return(nil, errBoom)
 			},
@@ -188,7 +188,7 @@ func TestWorktreeUseCase_CollectGarbage(t *testing.T) {
 		{
 			name: "Fail: listing breaks",
 			setup: func(repository *MockWorktreeRepository, _ *MockWorktreeProxy) {
-				repository.On("ListAll", mock.Anything).Return(nil, errBoom)
+				repository.On("List", mock.Anything).Return(nil, errBoom)
 			},
 			expectedError: errBoom,
 		},
@@ -238,7 +238,7 @@ func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
 	}
 	t.Run("a vanished worktree on a taken-over branch is forgotten and its branch kept", func(t *testing.T) {
 		repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectLister)
-		repository.On("ListAll", mock.Anything).Return([]Worktree{takenOver}, nil)
+		repository.On("List", mock.Anything).Return([]Worktree{takenOver}, nil)
 		repository.On("ListByRepository", mock.Anything, "/w/backend").Return([]Worktree{takenOver}, nil)
 		proxy.On("PathExists", mock.Anything, "/w/backend").Return(true)
 		proxy.On("PathExists", mock.Anything, takenOver.CheckoutPath).Return(false)
@@ -258,7 +258,7 @@ func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
 		mine := takenOver
 		mine.Branch = "cajex/mine"
 		repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectLister)
-		repository.On("ListAll", mock.Anything).Return([]Worktree{mine}, nil)
+		repository.On("List", mock.Anything).Return([]Worktree{mine}, nil)
 		repository.On("ListByRepository", mock.Anything, "/w/backend").Return([]Worktree{mine}, nil)
 		proxy.On("PathExists", mock.Anything, "/w/backend").Return(true)
 		proxy.On("PathExists", mock.Anything, mine.CheckoutPath).Return(false)
@@ -273,7 +273,7 @@ func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
 	})
 	t.Run("a branch no worktree owns is never deleted, whatever its name", func(t *testing.T) {
 		repository, proxy, projects := new(MockWorktreeRepository), new(MockWorktreeProxy), new(MockProjectLister)
-		repository.On("ListAll", mock.Anything).Return([]Worktree{}, nil)
+		repository.On("List", mock.Anything).Return([]Worktree{}, nil)
 
 		result, err := NewWorktreeUseCase(repository, proxy, nobodyWorking(), projects, new(MockProjectReader), testHome).CollectGarbage(context.Background())
 
@@ -291,7 +291,7 @@ func TestWorktreeUseCase_CollectGarbage_AFailingRoundLeavesNoRepositoryLocked(t 
 		{ID: "wt-3", RepositoryPath: "/broken", Branch: "feature/login", BranchOrigin: "taken_over", CheckoutPath: "/trees/wt-3"},
 	}
 	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
-	repository.On("ListAll", mock.Anything).Return(recorded, nil)
+	repository.On("List", mock.Anything).Return(recorded, nil)
 	repository.On("ListByRepository", mock.Anything, "/unlisted").Return(nil, errBoom)
 	repository.On("ListByRepository", mock.Anything, "/broken").Return(recorded[2:], nil)
 	proxy.On("PathExists", mock.Anything, "/gone").Return(false)
