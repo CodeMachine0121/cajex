@@ -244,5 +244,5 @@ func (p *RemoteSettingsPopUp) pane(width, height int) []string {
 			code = qr.PopUpLines(len(above)+len(below), inner, height)
 		}
 	}
-	return canvas.PopUp("Remote Access (Tailscale)", slices.Concat(above, code, below), boxWidth)
+	return canvas.PopUp("Remote access (Tailscale)", slices.Concat(above, code, below), boxWidth)
 }

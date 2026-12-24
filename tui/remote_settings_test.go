@@ -89,7 +89,7 @@ func TestModel_RemoteSettingsPopup(t *testing.T) {
 
 		h.press("R")
 
-		assert.Contains(t, h.screen(), "Remote Access (Tailscale)")
+		assert.Contains(t, h.screen(), "Remote access (Tailscale)")
 		assert.Contains(t, h.screen(), "[ OFF ]")
 		assert.Contains(t, h.screen(), "No paired devices")
 		assert.Contains(t, h.bottomLine(), "space/enter toggle")
@@ -152,7 +152,7 @@ func TestModel_RemoteSettingsPopup(t *testing.T) {
 
 		// Esc closes the pop-up.
 		h.press("esc")
-		assert.NotContains(t, h.screen(), "Remote Access (Tailscale)")
+		assert.NotContains(t, h.screen(), "Remote access (Tailscale)")
 		h.remote.AssertExpectations(t)
 	})
 
@@ -187,7 +187,7 @@ func TestModel_RemoteSettingsPopup(t *testing.T) {
 		h.typeText("remote access")
 		h.press("enter")
 
-		assert.Contains(t, h.screen(), "Remote Access (Tailscale)")
+		assert.Contains(t, h.screen(), "Remote access (Tailscale)")
 		assert.Contains(t, h.screen(), "https://login.tailscale.com/a/abc123")
 		assert.NotContains(t, h.raw(), "\x1b[2J", "device name escape sequences must be stripped")
 		assert.Contains(t, h.screen(), "James iPhone")
@@ -226,7 +226,7 @@ func TestModel_RemoteSettingsPopup(t *testing.T) {
 
 		h.press("enter", "R")
 
-		assert.NotContains(t, h.screen(), "Remote Access (Tailscale)")
+		assert.NotContains(t, h.screen(), "Remote access (Tailscale)")
 		assert.Contains(t, h.input.of("r"), "R")
 	})
 

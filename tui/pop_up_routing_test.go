@@ -24,7 +24,7 @@ func (h harness) pressUnrun(key tea.KeyPressMsg) tea.Cmd {
 }
 
 const (
-	remoteTitle = "Remote Access (Tailscale)"
+	remoteTitle = "Remote access (Tailscale)"
 	keysTitle   = "AGENTS PAGE"
 )
 

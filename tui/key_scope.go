@@ -78,7 +78,7 @@ func (s KeyScopeDomain) GlobalHints() []page.KeyHintVo {
 
 // HelpGlobalHints are the keys that work everywhere, as the key list shows them.
 func (s KeyScopeDomain) HelpGlobalHints() []page.KeyHintVo {
-	return []page.KeyHintVo{{Key: "ctrl+k", Label: "commands"}, {Key: "ctrl+p", Label: "projects"}, {Key: "R", Label: "remote"}, s.pageKeysHint(), {Key: "?", Label: "keys"}, {Key: "q", Label: "quit"}}
+	return []page.KeyHintVo{{Key: "ctrl+k", Label: "commands"}, {Key: "ctrl+p", Label: "projects"}, {Key: "R", Label: "remote access"}, s.pageKeysHint(), {Key: "?", Label: "keys"}, {Key: "q", Label: "quit"}}
 }
 
 // pageKeysHint names the page keys the way the Developer's keyboard labels them: Option on a Mac, Alt elsewhere.

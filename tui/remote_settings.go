@@ -279,13 +279,13 @@ func (r *RemoteSettingsDomain) SwitchLine(width int) string {
 	} else if r.status.Enabled {
 		pill = canvas.StyleEmerald.Bold(true).Render("[ ON ]")
 	}
-	return canvas.Spread(canvas.Gutter(r.onSwitch, true)+canvas.RowText("Tailscale Remote Access", r.onSwitch, true), pill+" ", width)
+	return canvas.Spread(canvas.Gutter(r.onSwitch, true)+canvas.RowText("Remote access", r.onSwitch, true), pill+" ", width)
 }
 
 // AddressLines tell where the Daemon is reached and the pairing code, or how to turn remote access on.
 func (r *RemoteSettingsDomain) AddressLines(now time.Time) []string {
 	if !r.status.Enabled {
-		return []string{" " + canvas.StyleMuted.Render("Press Space or Enter to turn Tailscale remote access ON.")}
+		return []string{" " + canvas.StyleMuted.Render("Press Space or Enter to turn remote access ON.")}
 	}
 	var lines []string
 	add := func(label, value string) { lines = append(lines, " "+canvas.StyleSecondary.Render(label)+value) }

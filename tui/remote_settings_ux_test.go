@@ -27,7 +27,7 @@ func openRemote(h harness, status window.RemoteStatusDto, code window.PairingCod
 	h.remote.On("ListPairedDevices", mock.Anything).Return([]window.PairedDeviceDto{}, nil).Maybe()
 	h.remote.On("CreatePairingCode", mock.Anything, uint32(0)).Return(code, nil).Maybe()
 	h.press("R")
-	require.Contains(h.t, h.screen(), "Remote Access (Tailscale)")
+	require.Contains(h.t, h.screen(), "Remote access (Tailscale)")
 }
 
 func readyRemote(h harness) {
@@ -59,7 +59,7 @@ func TestRemoteSettingsPopup_MouseSelection(t *testing.T) {
 		h.model.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: start.Column, Y: start.Row})
 		h.model.Update(tea.MouseMotionMsg{Button: tea.MouseLeft, X: start.Column + 11, Y: start.Row})
 		assert.Contains(t, h.raw(), canvas.StyleSelection.Render("http://cajex"), "the dragged text is highlighted")
-		assert.Contains(t, h.screen(), "Remote Access (Tailscale)", "the pop-up stays open")
+		assert.Contains(t, h.screen(), "Remote access (Tailscale)", "the pop-up stays open")
 		h.model.Update(tea.MouseMotionMsg{Button: tea.MouseLeft, X: start.Column + len(readyEndpoint) - 1, Y: start.Row})
 		_, cmd := h.model.Update(tea.MouseReleaseMsg{Button: tea.MouseLeft, X: start.Column + len(readyEndpoint) - 1, Y: start.Row})
 		msgs := tuitest.MessagesOf(cmd)
@@ -111,7 +111,7 @@ func TestRemoteSettingsPopup_MouseSelection(t *testing.T) {
 		h.press("esc")
 		_, cmd := h.model.Update(tea.MouseReleaseMsg{Button: tea.MouseLeft, X: start.Column + 11, Y: start.Row})
 
-		assert.NotContains(t, h.screen(), "Remote Access (Tailscale)")
+		assert.NotContains(t, h.screen(), "Remote access (Tailscale)")
 		_, found := tuitest.ClipboardOf(tuitest.MessagesOf(cmd))
 		assert.False(t, found)
 		h.press("R")
@@ -253,7 +253,7 @@ func TestRemoteSettingsPopup_QRCode(t *testing.T) {
 
 		assert.False(t, hasQR(h))
 		assert.Contains(t, h.screen(), "enlarge terminal to show QR code")
-		assert.Contains(t, h.screen(), "Remote Access (Tailscale)")
+		assert.Contains(t, h.screen(), "Remote access (Tailscale)")
 		assert.Contains(t, h.screen(), readyEndpoint)
 		assert.Contains(t, h.screen(), "esc close")
 
