@@ -160,7 +160,7 @@ func (p *AgentsPage) KeyHints() []page.KeyHintVo {
 		return []page.KeyHintVo{{Key: "z", Label: "restore"}, {Key: "enter", Label: "type"}, {Key: "x", Label: "stop"}}
 	default:
 		hints := []page.KeyHintVo{{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "d", Label: "review changes"}, {Key: "x", Label: "stop"}, hintsBoard, hintsMove}
-		if _, flagged := p.window.Warning(project.ProjectID); flagged {
+		if _, flagged := p.window.WarningOf(project.ProjectID); flagged {
 			hints = append(hints, page.KeyHintVo{Key: "c", Label: "clear warning"})
 		}
 		return hints

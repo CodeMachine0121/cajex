@@ -136,9 +136,9 @@ func TestResumeProjectDto_Notice(t *testing.T) {
 func TestAgentDto_Note(t *testing.T) {
 	for expected, agent := range map[string]AgentDto{
 		"":                    {},
-		"no turn reminder":    {NoTurnReminder: true},
-		"cannot be woken":     {CannotBeWoken: true, NoTurnReminder: true},
-		"unsupported program": {UnsupportedProgram: true, NoTurnReminder: true},
+		"no turn reminder":    {LacksTurnReminders: true},
+		"cannot be woken":     {CannotBeWoken: true, LacksTurnReminders: true},
+		"unsupported program": {UnsupportedProgram: true, LacksTurnReminders: true},
 	} {
 		assert.Equal(t, expected, agent.Note())
 	}
@@ -146,8 +146,8 @@ func TestAgentDto_Note(t *testing.T) {
 
 func TestAgentProgramDto_WakeNote(t *testing.T) {
 	assert.Equal(t, "not woken", AgentProgramDto{}.WakeNote())
-	assert.Equal(t, "woken, not yet tried", AgentProgramDto{Woken: true}.WakeNote())
-	assert.Equal(t, "woken", AgentProgramDto{Woken: true, WakeTried: true}.WakeNote())
+	assert.Equal(t, "woken, not yet tried", AgentProgramDto{WakesIdleAgents: true}.WakeNote())
+	assert.Equal(t, "woken", AgentProgramDto{WakesIdleAgents: true, WasWakeTried: true}.WakeNote())
 }
 
 func TestAgentDto_EndedBefore(t *testing.T) {

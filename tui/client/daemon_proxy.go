@@ -147,7 +147,7 @@ func (p *DaemonProxy) Overview(ctx context.Context) (window.WindowOverviewDto, e
 			Status: agentStatuses[listed.GetStatus()], ExitReason: agentExitReasons[listed.GetExitReason()],
 			CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
 			QueuePosition:      int(listed.GetQueuePosition()), WorkingDirectory: listed.GetWorkingDirectory(),
-			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(), NoTurnReminder: !listed.GetTurnReminder(),
+			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(), LacksTurnReminders: !listed.GetTurnReminder(),
 			CannotBeWoken:      listed.GetWake() == wakeCannotBeWoken,
 			UnsupportedProgram: listed.GetUnsupportedProgram(), Resumable: listed.GetResumable(),
 			BoardID: listed.GetBoardId(),
@@ -271,8 +271,8 @@ func (p *DaemonProxy) ListAgentPrograms(ctx context.Context) ([]window.AgentProg
 	for _, listed := range response.Msg.GetPrograms() {
 		programs = append(programs, window.AgentProgramDto{
 			ID: listed.GetId(), DisplayName: listed.GetDisplayName(), Installed: listed.GetInstalled(),
-			OfferedLevels: listed.GetOfferedLevels(), Default: listed.GetDefault(),
-			Woken: listed.GetWake() == wakeWoken, WakeTried: listed.GetWakeTried(),
+			OfferedLevels: listed.GetOfferedLevels(), IsDefault: listed.GetDefault(),
+			WakesIdleAgents: listed.GetWake() == wakeWoken, WasWakeTried: listed.GetWakeTried(),
 		})
 	}
 	return programs, nil

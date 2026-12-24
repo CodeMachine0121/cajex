@@ -25,7 +25,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 	}
 
 	if slices.Contains(actionsOnProject, id) {
-		if err := m.window.CanToggleProject(); err != nil {
+		if err := m.window.CheckProjectChosen(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 	}
@@ -125,7 +125,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 			m.popUp = nil
 			return nil
 		}
-		if err := m.window.CanToggleProject(); err != nil {
+		if err := m.window.CheckProjectChosen(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 		m.popUp = NewMessagesDomain(m.window, func(agentID string) tea.Cmd {

@@ -33,8 +33,8 @@ type TileTitleVo struct {
 	// Counts are the lines the agent's worktree added and removed; nil for an agent without a worktree or before the
 	// first counts arrived.
 	Counts *ChangeCountsVo
-	// Root is true for an agent nobody started.
-	Root bool
+	// IsRoot is true for an agent nobody started.
+	IsRoot bool
 }
 
 // View is the title as the tile's top edge shows it: " ● name STATUS · repository · branch +a −r · cannot be woken ".
@@ -149,8 +149,8 @@ func (w *WindowDomain) IsFrozen(projectID string) bool {
 	return slices.Contains(w.snapshot.FrozenProjectIDs, projectID)
 }
 
-// Warning is the project's rate-limit warning, if it carries one.
-func (w *WindowDomain) Warning(projectID string) (RateLimitWarningDto, bool) {
+// WarningOf is the project's rate-limit warning, if it carries one.
+func (w *WindowDomain) WarningOf(projectID string) (RateLimitWarningDto, bool) {
 	for _, warning := range w.snapshot.Warnings {
 		if warning.ProjectID == projectID {
 			return warning, true
@@ -238,13 +238,13 @@ func (w *WindowDomain) AgentOfCurrent(agentID string) (AgentDto, bool) {
 // WorktreesOfCurrent lists the current project's worktrees in the order the Daemon gave them.
 func (w *WindowDomain) WorktreesOfCurrent() []WorktreeDto { return w.snapshot.Worktrees }
 
-// Ancestors maps every agent of the current project to the agent that started it.
-func (w *WindowDomain) Ancestors() map[string]string {
-	ancestors := map[string]string{}
+// Parents maps every agent of the current project to the agent that started it.
+func (w *WindowDomain) Parents() map[string]string {
+	parents := map[string]string{}
 	for _, agent := range w.AgentsOfCurrent() {
-		ancestors[agent.AgentID] = agent.ParentAgentID
+		parents[agent.AgentID] = agent.ParentAgentID
 	}
-	return ancestors
+	return parents
 }
 
 // Worktrees lists the current project's worktrees, in the Daemon's order.
@@ -294,7 +294,7 @@ func (w *WindowDomain) WorktreeOf(agent AgentDto) (WorktreeDto, bool) {
 // counts; the project folder's current branch; the repository holding the agent's folder; or nothing for a folder in no
 // repository. The repository at the Project Folder itself is not named.
 func (w *WindowDomain) TileTitle(agent AgentDto, counts map[string]ChangeCountsVo) TileTitleVo {
-	title := TileTitleVo{Root: agent.ParentAgentID == ""}
+	title := TileTitleVo{IsRoot: agent.ParentAgentID == ""}
 	if worktree, found := w.WorktreeOf(agent); found {
 		title.Branch = worktree.Branch
 		if worktree.RepositoryPlace != "." {
@@ -326,8 +326,8 @@ func (w *WindowDomain) CanStartAgent() error {
 	return nil
 }
 
-// CanToggleProject refuses while there is no current project.
-func (w *WindowDomain) CanToggleProject() error {
+// CheckProjectChosen refuses while there is no current project.
+func (w *WindowDomain) CheckProjectChosen() error {
 	if _, found := w.CurrentProject(); !found {
 		return ErrSelectProject
 	}

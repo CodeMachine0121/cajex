@@ -96,7 +96,7 @@ func TestProgramPickerDomain(t *testing.T) {
 	})
 	t.Run("A default program without auto starts on its highest level below it", func(t *testing.T) {
 		offered := programs("junie")
-		offered[0].Default, offered[3].Default = false, true
+		offered[0].IsDefault, offered[3].IsDefault = false, true
 
 		picker := NewProgramPickerDomain(offered, nil)
 

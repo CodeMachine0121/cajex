@@ -300,7 +300,7 @@ func (m *Model) View() tea.View {
 	left := m.topBarLead() + m.pages.Tabs()
 	project, found := m.window.CurrentProject()
 	right := canvas.OnBar(canvas.StyleCyan, fmt.Sprintf("● daemon · %d live ", m.window.LiveAgentCount()))
-	if warning, flagged := m.window.Warning(project.ProjectID); found && flagged {
+	if warning, flagged := m.window.WarningOf(project.ProjectID); found && flagged {
 		right = canvas.OnBar(canvas.StyleRose, fmt.Sprintf("! rate limit hit (%d refused) · c clear", warning.RefusedCount)) + canvas.OnBar(canvas.StyleText, "  ") + right
 	}
 	if notice := m.removals.Notice(); notice != "" {

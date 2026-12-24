@@ -136,7 +136,7 @@ func (p *AgentsPage) sync() tea.Cmd {
 	if switched := p.shown.Follow(); switched {
 		p.forgetProject()
 	}
-	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Ancestors(), p.tabs.AreaBelow(p.width, p.height))
+	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height))
 	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), p.shown.TypingEnded)
 	p.focus.KeepIn(p.lastLayout)
 	return tea.Batch(terminals, p.counts.AskForNew(p.shown.ProjectID(), p.shown.WorktreeIDs()))

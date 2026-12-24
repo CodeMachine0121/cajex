@@ -49,7 +49,7 @@ type ProgramPickerDomain struct {
 // one, and the level auto (or the program's highest offered below it). choose gets the confirmed choice.
 func NewProgramPickerDomain(programs []window.AgentProgramDto, choose func(chosen ProgramChoiceVo) tea.Cmd) *ProgramPickerDomain {
 	picker := &ProgramPickerDomain{choose: choose, programs: programs, preferredLevel: pickerDefaultLevel, level: pickerDefaultLevel}
-	if chosen := slices.IndexFunc(programs, func(program window.AgentProgramDto) bool { return program.Default && program.Installed }); chosen >= 0 {
+	if chosen := slices.IndexFunc(programs, func(program window.AgentProgramDto) bool { return program.IsDefault && program.Installed }); chosen >= 0 {
 		picker.cursor = chosen
 	} else if chosen := slices.IndexFunc(programs, func(program window.AgentProgramDto) bool { return program.Installed }); chosen >= 0 {
 		picker.cursor = chosen

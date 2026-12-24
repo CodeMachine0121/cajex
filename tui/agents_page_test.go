@@ -24,7 +24,7 @@ import (
 // programs is the picker's list with the named programs installed and Claude Code the default.
 func programs(installed ...string) []window.AgentProgramDto {
 	all := []window.AgentProgramDto{
-		{ID: "claude-code", DisplayName: "Claude Code", OfferedLevels: []string{"ask_every_time", "approve_edits", "auto", "approve_everything"}, Default: true},
+		{ID: "claude-code", DisplayName: "Claude Code", OfferedLevels: []string{"ask_every_time", "approve_edits", "auto", "approve_everything"}, IsDefault: true},
 		{ID: "codex", DisplayName: "Codex", OfferedLevels: []string{"ask_every_time", "approve_edits", "auto", "approve_everything"}},
 		{ID: "opencode", DisplayName: "OpenCode", OfferedLevels: []string{"ask_every_time", "approve_edits", "approve_everything"}},
 		{ID: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits", "approve_everything"}},
@@ -48,7 +48,7 @@ func TestAgentsPage_Tiles(t *testing.T) {
 	t.Run("A Degraded Agent's tile title says it gets no turn reminder; a full member's says nothing", func(t *testing.T) {
 		h := newHarness(t)
 		degraded := liveAgent("o", "r", 2)
-		degraded.NoTurnReminder = true
+		degraded.LacksTurnReminders = true
 
 		h.show(alphaWith(liveAgent("r", "", 1), degraded))
 
@@ -946,8 +946,8 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		h := newHarness(t)
 		h.show(team())
 		offered := programs("claude-code", "codex", "junie")
-		offered[0].Woken, offered[0].WakeTried = true, true
-		offered[1].Woken = true
+		offered[0].WakesIdleAgents, offered[0].WasWakeTried = true, true
+		offered[1].WakesIdleAgents = true
 		h.daemon.On("ListAgentPrograms", mock.Anything).Return(offered, nil)
 
 		h.press("s")

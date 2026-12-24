@@ -95,7 +95,7 @@ func TestModel_Boards(t *testing.T) {
 
 		// Start an agent from the Agents Page while release is shown -> StartAgentDto.Board == "release".
 		h.daemon.On("ListAgentPrograms", mock.Anything).Return([]window.AgentProgramDto{
-			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true},
+			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, IsDefault: true},
 		}, nil).Once()
 		h.daemon.On("StartAgent", mock.Anything, mock.MatchedBy(func(req window.StartAgentDto) bool {
 			return req.ProjectID == "p1" && req.Board == "release"

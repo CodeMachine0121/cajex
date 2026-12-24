@@ -76,7 +76,7 @@ func TestGoldenScreens(t *testing.T) {
 		return func(h harness) {
 			oneAgent(h)
 			offered := programs(installed...)
-			offered[0].Woken, offered[0].WakeTried, offered[1].Woken = true, true, true
+			offered[0].WakesIdleAgents, offered[0].WasWakeTried, offered[1].WakesIdleAgents = true, true, true
 			h.daemon.On("ListAgentPrograms", mock.Anything).Return(offered, nil)
 			h.press("s")
 		}
@@ -144,7 +144,7 @@ func TestGoldenScreens(t *testing.T) {
 		}},
 		{name: "agents with notes and counts", width: 160, height: 50, show: func(h harness) {
 			noReminder, unwoken, worker := liveAgent("plain", "r", 6), liveAgent("silent", "r", 7), liveAgent("worker", "r", 8)
-			noReminder.NoTurnReminder, unwoken.CannotBeWoken = true, true
+			noReminder.LacksTurnReminders, unwoken.CannotBeWoken = true, true
 			worker.WorkingDirectory = "/alpha/.worktrees/wt-1"
 			unsetCalls(&h.agents.Mock, ofMethod("ChangeCounts"))
 			h.agents.On("ChangeCounts", mock.Anything, "p1", []string{"wt-1"}).Return(map[string]window.ChangeCountsVo{"wt-1": {Added: 42, Removed: 3}}, nil)

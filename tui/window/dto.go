@@ -65,6 +65,13 @@ type ProjectDto struct {
 	CurrentBranch string
 }
 
+// DisplayName is the project's name made safe to draw: escape and control sequences are dropped so a name can never
+// repaint the window.
+func (p ProjectDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(p.Name)
+}
+
 // AgentDto is one agent. ParentAgentID is empty while the Daemon does not record who started an agent.
 type AgentDto struct {
 	AgentID            string
@@ -81,8 +88,8 @@ type AgentDto struct {
 	WorkingDirectory string
 	// ExitedAtUnixMilli is 0 while the agent has not exited.
 	ExitedAtUnixMilli int64
-	// NoTurnReminder is true for a Degraded Agent (and for an agent with an unsupported program).
-	NoTurnReminder bool
+	// LacksTurnReminders is true for a Degraded Agent (and for an agent with an unsupported program).
+	LacksTurnReminders bool
 	// CannotBeWoken is true once three tries to wake the idle agent failed, until it works again.
 	CannotBeWoken bool
 	// UnsupportedProgram marks an earlier agent that ran no supported Agent Program.
@@ -91,6 +98,13 @@ type AgentDto struct {
 	Resumable bool
 	// BoardID is the Board the agent is on; empty for an agent started before Boards became flat (shown on no Board).
 	BoardID string
+}
+
+// DisplayName is the agent's name made safe to draw: escape and control sequences are dropped so a name can never
+// repaint the window.
+func (a AgentDto) DisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(a.Name)
 }
 
 // EndedByRestart reports whether the agent exited because of a Daemon restart or Daemon stop.
@@ -167,7 +181,7 @@ func (a AgentDto) Note() string {
 		return "unsupported program"
 	case a.CannotBeWoken:
 		return "cannot be woken"
-	case a.NoTurnReminder:
+	case a.LacksTurnReminders:
 		return "no turn reminder"
 	}
 	return ""
@@ -318,6 +332,18 @@ type MessageDto struct {
 	SentAtUnixMilli int64
 }
 
+// SenderDisplayName is the sender's name made safe to draw.
+func (m MessageDto) SenderDisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(m.SenderName)
+}
+
+// RecipientDisplayName is the recipient's name made safe to draw.
+func (m MessageDto) RecipientDisplayName() string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return sanitizer.SanitizeLine(m.RecipientName)
+}
+
 // BodyLines is the message text made safe and wrapped to the width: control and escape sequences an agent put in
 // the text are dropped so it can never repaint the window.
 func (m MessageDto) BodyLines(width int) []string {
@@ -362,18 +388,19 @@ type AgentProgramDto struct {
 	Installed   bool
 	// OfferedLevels are the Permission Levels it offers, lowest first.
 	OfferedLevels []string
-	Default       bool
-	// Woken is true when its idle agents are woken by what arrives for them, WakeTried when that was seen to work.
-	Woken     bool
-	WakeTried bool
+	IsDefault     bool
+	// WakesIdleAgents is true when its idle agents are woken by what arrives for them, WasWakeTried when that was seen
+	// to work.
+	WakesIdleAgents bool
+	WasWakeTried    bool
 }
 
 // WakeNote is what the program picker says about waking the program's idle agents.
 func (a AgentProgramDto) WakeNote() string {
 	switch {
-	case !a.Woken:
+	case !a.WakesIdleAgents:
 		return "not woken"
-	case !a.WakeTried:
+	case !a.WasWakeTried:
 		return "woken, not yet tried"
 	}
 	return "woken"
@@ -411,32 +438,6 @@ func (o MergeOutcomeDto) Summary(name string) string {
 		files += fmt.Sprintf(" +%d more", more)
 	}
 	return fmt.Sprintf("conflict merging %s into %s, nothing was merged: %s", name, o.BaseBranch, files)
-}
-
-// DisplayName is the project's name made safe to draw: escape and control sequences are dropped so a name can never
-// repaint the window.
-func (p ProjectDto) DisplayName() string {
-	var sanitizer terminaltext.TerminalTextSanitizer
-	return sanitizer.SanitizeLine(p.Name)
-}
-
-// DisplayName is the agent's name made safe to draw: escape and control sequences are dropped so a name can never
-// repaint the window.
-func (a AgentDto) DisplayName() string {
-	var sanitizer terminaltext.TerminalTextSanitizer
-	return sanitizer.SanitizeLine(a.Name)
-}
-
-// SenderDisplayName is the sender's name made safe to draw.
-func (m MessageDto) SenderDisplayName() string {
-	var sanitizer terminaltext.TerminalTextSanitizer
-	return sanitizer.SanitizeLine(m.SenderName)
-}
-
-// RecipientDisplayName is the recipient's name made safe to draw.
-func (m MessageDto) RecipientDisplayName() string {
-	var sanitizer terminaltext.TerminalTextSanitizer
-	return sanitizer.SanitizeLine(m.RecipientName)
 }
 
 // ResumeOutcome says how resuming one agent of a Project ended.

@@ -113,14 +113,14 @@ func TestWindowDomain_LiveAgentCount(t *testing.T) {
 	assert.Equal(t, 3, window.LiveAgentCount(), "starting, running and frozen agents of the current project")
 }
 
-func TestWindowDomain_Ancestors(t *testing.T) {
+func TestWindowDomain_Parents(t *testing.T) {
 	window := NewWindowDomain()
 	window.Apply(WindowSnapshotDto{
 		Projects: []ProjectDto{{ProjectID: "p1", Open: true}},
 		Agents:   []AgentDto{agentOf("r", "p1", "", AgentStatusRunning, 1), agentOf("a", "p1", "r", AgentStatusRunning, 2), agentOf("x", "p2", "", AgentStatusRunning, 3)},
 	})
 
-	assert.Equal(t, map[string]string{"r": "", "a": "r"}, window.Ancestors())
+	assert.Equal(t, map[string]string{"r": "", "a": "r"}, window.Parents())
 }
 
 func TestWindowDomain_TileTitle(t *testing.T) {
@@ -136,7 +136,7 @@ func TestWindowDomain_TileTitle(t *testing.T) {
 	}{
 		{"A worktree agent shows its branch and counts", inWorktree, counts, TileTitleVo{Branch: "cajex/auth-worker", Counts: &ChangeCountsVo{Added: 42}}},
 		{"Counts are absent until the first fetch", inWorktree, nil, TileTitleVo{Branch: "cajex/auth-worker"}},
-		{"A root agent in the project folder shows the folder's branch, no counts", AgentDto{AgentID: "r", WorkingDirectory: "/alpha"}, counts, TileTitleVo{Branch: "main", Root: true}},
+		{"A root agent in the project folder shows the folder's branch, no counts", AgentDto{AgentID: "r", WorkingDirectory: "/alpha"}, counts, TileTitleVo{Branch: "main", IsRoot: true}},
 		{"A Sub-agent sharing the worktree shows the same branch and counts", AgentDto{AgentID: "b", ParentAgentID: "a", WorkingDirectory: "/alpha/.worktrees/wt-1"}, counts, TileTitleVo{Branch: "cajex/auth-worker", Counts: &ChangeCountsVo{Added: 42}}},
 		{"A Sub-agent spawned into the project folder shows the folder's branch, no counts", AgentDto{AgentID: "c", ParentAgentID: "r", WorkingDirectory: "/alpha"}, counts, TileTitleVo{Branch: "main"}},
 		{"An agent in any other folder shows no branch", AgentDto{AgentID: "z", ParentAgentID: "r", WorkingDirectory: "/elsewhere"}, counts, TileTitleVo{}},
@@ -167,7 +167,7 @@ func TestWindowDomain_TileTitle_Repositories(t *testing.T) {
 		expected TileTitleVo
 	}{
 		{"An Agent Tile names its Project Repository before the branch", AgentDto{AgentID: "ui", ParentAgentID: "r", WorkingDirectory: "/trees/workspace/frontend/feature/login"}, TileTitleVo{Repository: "frontend", Branch: "feature/login"}},
-		{"An agent in no repository shows no repository and no branch", AgentDto{AgentID: "r", WorkingDirectory: "/home/workspace"}, TileTitleVo{Root: true}},
+		{"An agent in no repository shows no repository and no branch", AgentDto{AgentID: "r", WorkingDirectory: "/home/workspace"}, TileTitleVo{IsRoot: true}},
 		{"An agent in a repository's own folder names that repository", AgentDto{AgentID: "x", ParentAgentID: "r", WorkingDirectory: "/home/workspace/backend/src"}, TileTitleVo{Repository: "backend"}},
 		{"A folder sharing the start of a repository's name is not in it", AgentDto{AgentID: "y", ParentAgentID: "r", WorkingDirectory: "/home/workspace/backend-old"}, TileTitleVo{}},
 		{"The repository at the Project Folder itself is not named", AgentDto{AgentID: "s", ParentAgentID: "r", WorkingDirectory: "/trees/shop/fix-2"}, TileTitleVo{Branch: "fix-2"}},
@@ -226,8 +226,8 @@ func TestWindowDomain_Guardrails(t *testing.T) {
 		Warnings:         []RateLimitWarningDto{{ProjectID: "p1", RefusedCount: 2}},
 	})
 
-	warning, flagged := window.Warning("p1")
-	_, otherFlagged := window.Warning("p2")
+	warning, flagged := window.WarningOf("p1")
+	_, otherFlagged := window.WarningOf("p2")
 
 	assert.True(t, window.IsFrozen("p1"))
 	assert.False(t, window.IsFrozen("p2"))
@@ -257,9 +257,9 @@ func TestWindowDomain_CanStartAgent(t *testing.T) {
 
 	t.Run("Acting on a project needs one", func(t *testing.T) {
 		window := NewWindowDomain()
-		assert.Equal(t, ErrSelectProject, window.CanToggleProject())
+		assert.Equal(t, ErrSelectProject, window.CheckProjectChosen())
 		window.Apply(WindowSnapshotDto{Projects: []ProjectDto{{ProjectID: "p1"}}})
-		assert.NoError(t, window.CanToggleProject())
+		assert.NoError(t, window.CheckProjectChosen())
 	})
 }
 

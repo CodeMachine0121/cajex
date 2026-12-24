@@ -621,7 +621,7 @@ func TestDaemonProxy_ListAgentPrograms(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []window.AgentProgramDto{
-			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true, Woken: true, WakeTried: true},
+			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, IsDefault: true, WakesIdleAgents: true, WasWakeTried: true},
 			{ID: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}},
 		}, listed)
 	})
