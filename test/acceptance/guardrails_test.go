@@ -747,11 +747,11 @@ func TestGuardrails_US07_CommandLine(t *testing.T) {
 		frozen := RunCLI(t, cliEnv(g.daemon), "freeze", "--project", "shop")
 
 		require.Equal(t, 0, frozen.ExitCode, "stderr: %s", frozen.Stderr)
-		assert.Contains(t, frozen.Stdout, "frozen 1 agent(s) in 1 project(s)")
+		assert.Contains(t, frozen.Stdout, "frozen 1 agent in 1 project")
 		g.waitStatus(t, r1.ID, agentv1.AgentStatus_AGENT_STATUS_FROZEN)
 		thawed := RunCLI(t, cliEnv(g.daemon), "thaw", "--project", "shop")
 		require.Equal(t, 0, thawed.ExitCode, "stderr: %s", thawed.Stderr)
-		assert.Contains(t, thawed.Stdout, "thawed 1 agent(s) in 1 project(s)")
+		assert.Contains(t, thawed.Stdout, "thawed 1 agent in 1 project")
 		g.waitStatus(t, r1.ID, agentv1.AgentStatus_AGENT_STATUS_RUNNING)
 	})
 
@@ -799,7 +799,7 @@ func TestGuardrails_US07_CommandLine(t *testing.T) {
 		assert.Contains(t, res.Stdout, "to H1")
 		assert.Contains(t, res.Stdout, "result report from H1")
 		assert.Less(t, strings.Index(res.Stdout, "use JWT"), strings.Index(res.Stdout, "login done"), "oldest first")
-		assert.Contains(t, res.Stdout, "1 message(s) refused")
+		assert.Contains(t, res.Stdout, "1 message refused")
 		assert.NotContains(t, res.Stdout, "refused one\n", "the refused message is not listed")
 	})
 

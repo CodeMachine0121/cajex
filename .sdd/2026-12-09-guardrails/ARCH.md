@@ -213,13 +213,13 @@ message_rate_per_minute=20`). `featureSettings` gains `Guardrails daemon.Guardra
 ### 4.5 CLI
 
 Shared style of existing commands (`--home` anywhere, unreachable → `cajex <cmd>: cannot reach the cajex daemon at <socket>`
-exit 1, refusal → `cajex <cmd>: <message>` exit 1, usage → stderr exit 2).
+exit 1, refusal → `cajex <cmd>: <message>` exit 1, usage → stderr exit 2; a count of one is singular).
 
 | Command | Behaviour |
 | :--- | :--- |
-| `cajex freeze (--project <ref> \| --all)` | `FreezeProjects`; prints `frozen <n> agent(s) in <k> project(s)`; neither/both → usage, exit 2 |
-| `cajex thaw (--project <ref> \| --all)` | `ThawProjects`; prints `thawed <n> agent(s) in <k> project(s)` |
-| `cajex messages <project> [--limit N]` | warning line first when present: `! rate limit hit: <n> message(s) refused, last at <RFC3339 UTC> (limit <l>/min)`; then per message `--- <RFC3339 UTC> <message\|result report> from <sender> (<id>) to <recipient> (<id>) ---` + body; none → `no messages` |
+| `cajex freeze (--project <ref> \| --all)` | `FreezeProjects`; prints `frozen <n> agents in <k> projects`; neither/both → usage, exit 2 |
+| `cajex thaw (--project <ref> \| --all)` | `ThawProjects`; prints `thawed <n> agents in <k> projects` |
+| `cajex messages <project> [--limit N]` | warning line first when present: `! rate limit hit: <n> messages refused, last at <RFC3339 UTC> (limit <l>/min)`; then per message `--- <RFC3339 UTC> <message\|result report> from <sender> (<id>) to <recipient> (<id>) ---` + body; none → `no messages` |
 | `cajex messages <project> --clear-warning` | clears; prints `warning cleared` |
 | `cajex agent list` | header `ID PROJECT NAME STATUS EXIT QUEUE`; status names add `queued`, `frozen`; QUEUE = `#<n>` or `-`; exit column shows `start failed` for that reason |
 | `cajex project` usage | `close <project>  close a project (its agents keep running)` |

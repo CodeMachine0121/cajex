@@ -68,7 +68,7 @@ func TestRunFreeze_AgainstADaemon(t *testing.T) {
 		code, stdout, stderr := runFreezeCommand("freeze", "--project", "shop", "--home", home)
 
 		require.Equal(t, 0, code, stderr)
-		assert.Equal(t, "frozen 1 agent(s) in 1 project(s)\n", stdout)
+		assert.Equal(t, "frozen 1 agent in 1 project\n", stdout)
 		_, listed, _ := runAgentCommand("list", "--home", home, "--project", projectID)
 		assert.Contains(t, listed, "frozen")
 	})
@@ -82,22 +82,22 @@ func TestRunFreeze_AgainstADaemon(t *testing.T) {
 		code, stdout, stderr := runFreezeCommand("thaw", "--project", "shop", "--home", home)
 
 		require.Equal(t, 0, code, stderr)
-		assert.Equal(t, "thawed 1 agent(s) in 1 project(s)\n", stdout)
+		assert.Equal(t, "thawed 1 agent in 1 project\n", stdout)
 		_, listed, _ := runAgentCommand("list", "--home", home, "--project", projectID)
 		assert.Contains(t, listed, "running")
 	})
 	t.Run("freezing all projects reaches every project with agents; thawing all undoes it", func(t *testing.T) {
 		code, stdout, stderr := runFreezeCommand("freeze", "--all", "--home", home)
 		require.Equal(t, 0, code, stderr)
-		assert.Equal(t, "frozen 1 agent(s) in 1 project(s)\n", stdout)
+		assert.Equal(t, "frozen 1 agent in 1 project\n", stdout)
 
 		code, stdout, stderr = runFreezeCommand("thaw", "--all", "--home", home)
 		require.Equal(t, 0, code, stderr)
-		assert.Equal(t, "thawed 1 agent(s) in 1 project(s)\n", stdout)
+		assert.Equal(t, "thawed 1 agent in 1 project\n", stdout)
 
 		code, stdout, _ = runFreezeCommand("thaw", "--all", "--home", home)
 		assert.Equal(t, 0, code)
-		assert.Equal(t, "thawed 0 agent(s) in 0 project(s)\n", stdout)
+		assert.Equal(t, "thawed 0 agents in 0 projects\n", stdout)
 	})
 	t.Run("an unknown project is refused", func(t *testing.T) {
 		code, stdout, stderr := runFreezeCommand("freeze", "--project", "ghost", "--home", home)

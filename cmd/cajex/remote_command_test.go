@@ -106,7 +106,8 @@ func TestRunRemote_ShowsTheAnswer(t *testing.T) {
 			answer: &remotev1.RevokePairedDeviceResponse{Device: &remotev1.PairedDevice{DeviceId: "d1", Name: "phone"}}, expected: "revoked d1 (phone)\n"},
 		{name: "revoke one that names itself with terminal sequences", args: "revoke d1", method: "RevokePairedDevice", with: []any{"d1"},
 			answer: &remotev1.RevokePairedDeviceResponse{Device: &remotev1.PairedDevice{DeviceId: "d1", Name: "pho\x1b[2Kne"}}, expected: "revoked d1 (phone)\n"},
-		{name: "revoke all", args: "revoke --all", method: "RevokeAllPairedDevices", answer: &remotev1.RevokeAllPairedDevicesResponse{RevokedCount: 2}, expected: "revoked 2 device(s)\n"},
+		{name: "revoke all", args: "revoke --all", method: "RevokeAllPairedDevices", answer: &remotev1.RevokeAllPairedDevicesResponse{RevokedCount: 2}, expected: "revoked 2 devices\n"},
+		{name: "revoke all, of which there is one", args: "revoke --all", method: "RevokeAllPairedDevices", answer: &remotev1.RevokeAllPairedDevicesResponse{RevokedCount: 1}, expected: "revoked 1 device\n"},
 		{name: "a refusal", args: "revoke d9", method: "RevokePairedDevice", with: []any{"d9"}, answer: &remotev1.RevokePairedDeviceResponse{},
 			err: connect.NewError(connect.CodeNotFound, assert.AnError), expectedFail: "cajex remote: " + assert.AnError.Error() + "\n"},
 	}

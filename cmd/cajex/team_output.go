@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -22,6 +23,14 @@ func messageKindName(kind orchestratorv1.MessageKind) string {
 		return name
 	}
 	return "message"
+}
+
+// countOf is a count with the word for what is counted: "1 file changed".
+func countOf(count int, singular, plural string) string {
+	if count == 1 {
+		return fmt.Sprintf("%d %s", count, singular)
+	}
+	return fmt.Sprintf("%d %s", count, plural)
 }
 
 // utcTime is a moment the Daemon tells in milliseconds as a reader sees it.

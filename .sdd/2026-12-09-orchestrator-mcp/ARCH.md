@@ -223,7 +223,7 @@ error → usage on stderr, exit 2; token unset → `cajex <cmd>: CAJEX_AGENT_TOK
 | `cajex orchestrator send <agent-id> <body>` | prints `sent <message_id>` |
 | `cajex orchestrator report <summary>` | prints `reported to <parent> (<n> files changed, <i> insertions(+), <d> deletions(-))` |
 
-Reminder text: first line `[cajex] <n> unread message(s)`; per message a header
+Reminder text: first line `[cajex] <n> unread messages` (`1 unread message`); per message a header
 `--- message from <name> (<id>) at <RFC 3339 UTC> ---` (or `--- result report from …`) then the body.
 `--home` and flags may appear before or after positionals (same parsing pattern as `cmd/cajex/worktree.go`).
 

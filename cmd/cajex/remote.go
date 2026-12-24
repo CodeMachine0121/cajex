@@ -133,7 +133,7 @@ func revokeRemoteDevices(client remotev1connect.RemoteServiceClient, call remote
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(call.stdout, "revoked %d device(s)\n", response.Msg.GetRevokedCount())
+		_, _ = fmt.Fprintf(call.stdout, "revoked %s\n", countOf(int(response.Msg.GetRevokedCount()), "device", "devices"))
 		return nil
 	}
 	response, err := client.RevokePairedDevice(context.Background(), connect.NewRequest(&remotev1.RevokePairedDeviceRequest{DeviceId: call.positionals[0]}))

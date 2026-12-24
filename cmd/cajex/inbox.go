@@ -23,7 +23,7 @@ type unreadMessages []*orchestratorv1.InboxMessage
 // Reminder is what the agent reads about them. Only Cajex's own lines begin at the margin.
 func (m unreadMessages) Reminder() string {
 	text := strings.Builder{}
-	_, _ = fmt.Fprintf(&text, "[cajex] %d unread message(s)\n", len(m))
+	_, _ = fmt.Fprintf(&text, "[cajex] %s\n", countOf(len(m), "unread message", "unread messages"))
 	for _, message := range m {
 		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s, message %s ---\n", messageKindName(message.GetKind()), dash(message.GetSenderName()), message.GetSenderAgentId(),
 			utcTime(message.GetSentAtUnixMilli()), message.GetMessageId())

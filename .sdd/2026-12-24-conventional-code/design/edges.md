@@ -458,6 +458,7 @@ Where they differ from the sections above, they count.
 | Terminal sequences shown | `SanitizeLine` on every name and path of `worktree`, `project` and `remote`; `SanitizeLineKeepingTabs` on the text of a diff, piece by piece between the word marks; the Daemon's reasons in `describeFailure` too, as they name files |
 | The unreachable Daemon | `describeFailure` asks `rpcerror.FromClient`; `unreachableDaemonVo` is gone. `FromClient` also takes an answer that ends halfway (`io.ErrUnexpectedEOF`) for a lost Daemon, which every command told as a protocol error |
 | The unknown action | `refuseUnknownAction`, used by `actionTable`, `agent` and `daemon`; `unknownActionWord` and `parsedWhenUnknown` are gone. `cajex: unknown command` stays: that is a command, not an action |
+| "1 agent(s)" | `countOf`, now in `team_output.go`, in `freeze`, `thaw`, `inbox`, `messages` and `remote revoke`; no program reads these lines back |
 | Test 6 | `heldHome` owns the jobs next to the store: `StartJobs`, `StopJobs`, and `Close`, which ends them first. `ServeUntil` still stops them before the features. A failed start of remote access needs no stop of its own any more |
 
 `attach` keeps "connection to the cajex daemon was lost" for a session that breaks after it began: the agent was reached.

@@ -46,9 +46,9 @@ var (
 )
 
 func TestRunInbox_TellsTheTurnMoment(t *testing.T) {
-	const text = "[cajex] 1 unread message(s)\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\n  use JWT\n"
-	const reason = `"reason":"[cajex] 1 unread message(s)\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\n  use JWT"}` + "\n"
-	const injected = `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message(s)\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\n  use JWT"}}]}` + "\n"
+	const text = "[cajex] 1 unread message\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\n  use JWT\n"
+	const reason = `"reason":"[cajex] 1 unread message\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\n  use JWT"}` + "\n"
+	const injected = `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message\n--- request from lead (r1) at 1970-01-01T00:00:00Z, message m1 ---\n  use JWT"}}]}` + "\n"
 	tests := []struct {
 		name           string
 		protocol       string
@@ -134,7 +134,7 @@ func TestReminderText_NothingAnAgentWroteStandsAtTheMargin(t *testing.T) {
 
 			lines := strings.FieldsFunc(text, func(character rune) bool { return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", character) })
 			assert.Len(t, lines, 7)
-			assert.Equal(t, "[cajex] 1 unread message(s)", lines[0])
+			assert.Equal(t, "[cajex] 1 unread message", lines[0])
 			assert.True(t, strings.HasPrefix(lines[1], "--- reply from coder"))
 			assert.True(t, strings.HasSuffix(lines[1], " (h1) at 1970-01-01T00:00:00Z, message m2 ---"))
 			assert.True(t, strings.HasPrefix(lines[2], "answers message m1: which port?"))

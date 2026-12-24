@@ -230,7 +230,7 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 		again := rig.inbox(t, worker, "")
 
 		assert.Equal(t, 0, first.code, first.stderr)
-		assert.Contains(t, first.stdout, "[cajex] 1 unread message(s)")
+		assert.Contains(t, first.stdout, "[cajex] 1 unread message")
 		assert.Regexp(t, `--- request from R1 \(`+rig.rootAgentID+`\) at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, message msg-[0-9a-f]{12} ---\n  use JWT`, first.stdout)
 		assert.Equal(t, "no unread messages\n", again.stdout)
 	})
@@ -297,7 +297,7 @@ func TestRunInbox(t *testing.T) {
 		held := claude.inbox(t, `{"hook_event_name":"Stop"}`, "--hook")
 
 		assert.Equal(t, 0, held.code)
-		assert.JSONEq(t, `{"decision":"block","reason":"[cajex] 1 unread message(s)\n--- request from R1 (`+rig.rootAgentID+`) at `+
+		assert.JSONEq(t, `{"decision":"block","reason":"[cajex] 1 unread message\n--- request from R1 (`+rig.rootAgentID+`) at `+
 			strings.TrimSpace(strings.SplitN(strings.SplitN(held.stdout, " at ", 2)[1], " ---", 2)[0])+` ---\n  use JWT"}`, held.stdout)
 	})
 	t.Run("hook: nothing is shown and nobody is held back when there is nothing unread", func(t *testing.T) {
@@ -349,11 +349,11 @@ func TestRunInbox(t *testing.T) {
 		{name: "Codex: a turn shows the message", agent: codex, agentID: codexID, token: codexToken, args: []string{"--hook", "codex"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
 		{name: "Codex: a stop is blocked with the message", agent: codex, agentID: codexID, token: codexToken, args: []string{"--hook=codex"}, input: `{"hook_event_name":"Stop","stop_hook_active":false}`, unread: true, expectedJSON: `"decision":"block"`},
 		{name: "Antigravity: the turn's first model call gets the message as a system message", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
-			input: `{"hookEventName":"PreInvocation","invocationNum":0}`, unread: true, expectedJSON: `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message(s)`},
+			input: `{"hookEventName":"PreInvocation","invocationNum":0}`, unread: true, expectedJSON: `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message`},
 		{name: "Antigravity: a later model call reads nothing", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"PreInvocation","invocationNum":3}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
 		{name: "Antigravity: a stop is continued with the message", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
-			input: `{"hookEventName":"Stop","continuationActive":false}`, unread: true, expectedJSON: `{"decision":"continue","reason":"[cajex] 1 unread message(s)`},
+			input: `{"hookEventName":"Stop","continuationActive":false}`, unread: true, expectedJSON: `{"decision":"continue","reason":"[cajex] 1 unread message`},
 		{name: "Antigravity: a stop a Stop hook caused reads nothing", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"Stop","continuationActive":true}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
 		{name: "Antigravity: nothing unread is an empty answer", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},

@@ -34,14 +34,6 @@ all sub-commands accept --home <folder>
 // mergedCommitDisplayLength is how many characters of a change id the merge command prints.
 const mergedCommitDisplayLength = 12
 
-// countOf is a count with the word for what is counted: "1 file changed".
-func countOf(count int, singular, plural string) string {
-	if count == 1 {
-		return fmt.Sprintf("%d %s", count, singular)
-	}
-	return fmt.Sprintf("%d %s", count, plural)
-}
-
 // runWorktree runs one `cajex worktree` action against the daemon and returns the exit code.
 func runWorktree(args []string, stdout, stderr io.Writer) int {
 	return actionTable{

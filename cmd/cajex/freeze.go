@@ -67,6 +67,6 @@ func runKillSwitch(direction killSwitchVo, args []string, stdout, stderr io.Writ
 	if err != nil {
 		return session.reportFailure(err)
 	}
-	_, _ = fmt.Fprintf(stdout, "%s %d agent(s) in %d project(s)\n", direction.pastTense, agentCount, len(projectIDs))
+	_, _ = fmt.Fprintf(stdout, "%s %s in %s\n", direction.pastTense, countOf(int(agentCount), "agent", "agents"), countOf(len(projectIDs), "project", "projects"))
 	return 0
 }

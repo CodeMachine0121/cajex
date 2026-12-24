@@ -113,7 +113,7 @@ func TestRemote_DefaultOffPairingRotationAndRevocation(t *testing.T) {
 
 	revokeAllOut, err := exec.Command(BinaryPath, "remote", "revoke", "--all", "--home", d.Home).CombinedOutput()
 	require.NoError(t, err, string(revokeAllOut))
-	assert.Contains(t, string(revokeAllOut), "revoked 2 device(s)")
+	assert.Contains(t, string(revokeAllOut), "revoked 2 devices")
 
 	for _, staleRefresh := range []string{paired2.Msg.GetRefreshToken(), paired3.Msg.GetRefreshToken()} {
 		_, err = remoteClient.RefreshDeviceToken(ctx, connect.NewRequest(&remotev1.RefreshDeviceTokenRequest{

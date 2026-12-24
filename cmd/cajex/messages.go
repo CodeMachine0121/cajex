@@ -56,7 +56,7 @@ func messageListText(list *orchestratorv1.ListMessagesResponse) string {
 	var sanitizer terminaltext.TerminalTextSanitizer
 	text := ""
 	if warning := list.GetWarning(); warning != nil {
-		text += fmt.Sprintf("! rate limit hit: %d message(s) refused, last at %s (limit %d/min)\n", warning.GetRefusedCount(),
+		text += fmt.Sprintf("! rate limit hit: %s refused, last at %s (limit %d/min)\n", countOf(int(warning.GetRefusedCount()), "message", "messages"),
 			utcTime(warning.GetLastRefusedAtUnixMilli()), warning.GetLimitPerMinute())
 	}
 	if len(list.GetMessages()) == 0 {

@@ -90,7 +90,7 @@ func TestMessagesOutput_ShowsTheWarningThenEachMessageOldestFirst(t *testing.T) 
 
 	output := messageListText(list)
 
-	assert.Equal(t, "! rate limit hit: 2 message(s) refused, last at 2026-12-09T10:01:00Z (limit 3/min)\n"+
+	assert.Equal(t, "! rate limit hit: 2 messages refused, last at 2026-12-09T10:01:00Z (limit 3/min)\n"+
 		"--- 2026-12-09T10:00:00Z request from R1 (r1) to H1 (h1) ---\n  use JWT\n"+
 		"--- 2026-12-09T10:00:01Z result report from H1 (h1) to R1 (r1) ---\n  login done\n", output)
 }
@@ -102,7 +102,7 @@ func TestMessagesOutput_WarningWithoutMessages(t *testing.T) {
 
 	output := messageListText(list)
 
-	assert.Equal(t, "! rate limit hit: 1 message(s) refused, last at 1970-01-01T00:00:00Z (limit 1/min)\nno messages\n", output)
+	assert.Equal(t, "! rate limit hit: 1 message refused, last at 1970-01-01T00:00:00Z (limit 1/min)\nno messages\n", output)
 }
 
 func TestMessagesOutput_ShowsAgentTextInert(t *testing.T) {

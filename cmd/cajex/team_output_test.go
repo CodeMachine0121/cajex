@@ -251,6 +251,12 @@ func TestRunAgent_StopWithTeam(t *testing.T) {
 	assert.NotContains(t, stdout, "still running")
 }
 
+func TestCountsAreWorded(t *testing.T) {
+	message := &orchestratorv1.InboxMessage{}
+	assert.True(t, strings.HasPrefix(unreadMessages{message}.Reminder(), "[cajex] 1 unread message\n"))
+	assert.True(t, strings.HasPrefix(unreadMessages{message, message}.Reminder(), "[cajex] 2 unread messages\n"))
+}
+
 func TestReminderText_NamesEveryKindAndWhatAReplyAnswers(t *testing.T) {
 	names := map[orchestratorv1.MessageKind]string{
 		orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE:             "request",
@@ -261,11 +267,11 @@ func TestReminderText_NamesEveryKindAndWhatAReplyAnswers(t *testing.T) {
 		orchestratorv1.MessageKind_MESSAGE_KIND_WAKE_FAILURE_NOTICE: "wake failure notice",
 	}
 	for kind, name := range names {
-		assert.Equal(t, "[cajex] 1 unread message(s)\n--- "+name+" from a (a1) at 1970-01-01T00:00:00Z, message m1 ---\n  body", unreadMessages{
+		assert.Equal(t, "[cajex] 1 unread message\n--- "+name+" from a (a1) at 1970-01-01T00:00:00Z, message m1 ---\n  body", unreadMessages{
 			{MessageId: "m1", Kind: kind, SenderName: "a", SenderAgentId: "a1", Body: "body"},
 		}.Reminder())
 	}
-	assert.Equal(t, "[cajex] 1 unread message(s)\n--- reply from a (a1) at 1970-01-01T00:00:00Z, message m2 ---\nanswers message m1: which port?\n  8080", unreadMessages{
+	assert.Equal(t, "[cajex] 1 unread message\n--- reply from a (a1) at 1970-01-01T00:00:00Z, message m2 ---\nanswers message m1: which port?\n  8080", unreadMessages{
 		{MessageId: "m2", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY, SenderName: "a", SenderAgentId: "a1", Body: "8080", ReplyTo: "m1", ReplyToExcerpt: "which port?"},
 	}.Reminder())
 }
