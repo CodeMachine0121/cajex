@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 
 	"github.com/CodeMachine0121/cajex/internal/remote"
@@ -107,53 +109,59 @@ func (l *tailscaleListener) NetListener() net.Listener {
 // EndpointStatus inspects the live tsnet node for Tailscale IPs, MagicDNS name, and any pending interactive login URL.
 func (l *tailscaleListener) EndpointStatus() remote.RemoteEndpointVo {
 	l.mu.Lock()
-	if l.closed {
-		l.mu.Unlock()
+	closed, authURL := l.closed, l.authURL
+	l.mu.Unlock()
+	if closed {
 		return remote.RemoteEndpointVo{}
 	}
-	authURL := l.authURL
-	l.mu.Unlock()
 
+	ip4, ip6 := l.server.TailscaleIPs()
+	localClient, err := l.server.LocalClient()
+	if err != nil {
+		return newRemoteEndpoint(l.settings, authURL, []netip.Addr{ip4, ip6}, nil)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), statusQueryTimeout)
+	defer cancel()
+	node, err := localClient.StatusWithoutPeers(ctx)
+	if err != nil {
+		node = nil
+	}
+	return newRemoteEndpoint(l.settings, authURL, []netip.Addr{ip4, ip6}, node)
+}
+
+// newRemoteEndpoint is where the node is reached: addresses are its own, valid or not yet; node is what it answered
+// about itself, nil when it did not. The login address in the answer is newer than authURL, the one it logged.
+func newRemoteEndpoint(settings remote.RemoteSettingsDomain, authURL string, addresses []netip.Addr, node *ipnstate.Status) remote.RemoteEndpointVo {
 	status := remote.RemoteEndpointVo{
 		Enabled:        true,
-		Hostname:       l.settings.Hostname(),
-		StateDirectory: l.settings.StateDirectory(),
-		ListenAddress:  l.settings.ListenAddress(),
+		Hostname:       settings.Hostname(),
+		StateDirectory: settings.StateDirectory(),
+		ListenAddress:  settings.ListenAddress(),
 		AuthURL:        authURL,
 	}
-
-	if ip4, ip6 := l.server.TailscaleIPs(); ip4.IsValid() || ip6.IsValid() {
-		if ip4.IsValid() {
-			status.TailscaleIPs = append(status.TailscaleIPs, ip4.String())
-		}
-		if ip6.IsValid() {
-			status.TailscaleIPs = append(status.TailscaleIPs, ip6.String())
+	for _, address := range addresses {
+		if address.IsValid() {
+			status.TailscaleIPs = append(status.TailscaleIPs, address.String())
 		}
 	}
-
-	if localClient, err := l.server.LocalClient(); err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), statusQueryTimeout)
-		defer cancel()
-		if nodeStatus, err := localClient.StatusWithoutPeers(ctx); err == nil && nodeStatus != nil {
-			if nodeStatus.AuthURL != "" {
-				status.AuthURL = nodeStatus.AuthURL
-			}
-			if nodeStatus.Self != nil && nodeStatus.Self.DNSName != "" {
-				status.MagicDNSName = strings.TrimSuffix(nodeStatus.Self.DNSName, ".")
-			}
-			if len(status.TailscaleIPs) == 0 && len(nodeStatus.TailscaleIPs) > 0 {
-				for _, addr := range nodeStatus.TailscaleIPs {
-					status.TailscaleIPs = append(status.TailscaleIPs, addr.String())
-				}
+	if node != nil {
+		if node.AuthURL != "" {
+			status.AuthURL = node.AuthURL
+		}
+		if node.Self != nil && node.Self.DNSName != "" {
+			status.MagicDNSName = strings.TrimSuffix(node.Self.DNSName, ".")
+		}
+		if len(status.TailscaleIPs) == 0 && len(node.TailscaleIPs) > 0 {
+			for _, addr := range node.TailscaleIPs {
+				status.TailscaleIPs = append(status.TailscaleIPs, addr.String())
 			}
 		}
 	}
-
 	host := status.MagicDNSName
 	if host == "" && len(status.TailscaleIPs) > 0 {
 		host = status.TailscaleIPs[0]
 	}
-	status.Endpoint = l.settings.FormatEndpoint(host)
+	status.Endpoint = settings.FormatEndpoint(host)
 	return status
 }
 
