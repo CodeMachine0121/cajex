@@ -104,7 +104,7 @@ func TestAgent_ToDomain_AgentProgram(t *testing.T) {
 		expectedUnsupported bool
 		expectedRecorded    string
 	}{
-		{name: "Success: a recorded program is kept", record: Agent{Program: "opencode", Command: "/x/opencode-cli"}, expectedProgram: agentprogram.AgentProgramOpenCode, expectedRecorded: "opencode"},
+		{name: "Success: a recorded program is kept", record: Agent{Program: "opencode", Command: "/x/opencode-cli"}, expectedProgram: agentprogram.AgentProgramOpenCode, expectedReminder: true, expectedRecorded: "opencode"},
 		{name: "Success: an earlier Claude Code agent is recognised by its command", record: Agent{Command: "/usr/local/bin/claude"}, expectedProgram: agentprogram.AgentProgramClaudeCode, expectedReminder: true, expectedRecorded: "claude-code"},
 		{name: "Edge: an earlier agent on another program is history marked unsupported", record: Agent{Command: "/bin/bash"}, expectedProgram: "bash", expectedUnsupported: true},
 	}
@@ -521,6 +521,61 @@ func TestAgentDomain_ReportProgramSession(t *testing.T) {
 			assert.Equal(t, tt.expectedChanged, changed)
 			assert.Equal(t, tt.expectedSession, domain.ToEntity().ProgramSessionID)
 			assert.Equal(t, tt.expectedSession, domain.LaunchRequest().ProgramSessionID)
+		})
+	}
+}
+
+// TestAgentDomain_VerifyHookOrigin_SecondProcess is about programs whose hooks are not started by the process Cajex
+// started: OpenCode has a server below its UI, and a hosted Codex one beside it. The ancestors are nearest first, and 100
+// is always the agent's process.
+func TestAgentDomain_VerifyHookOrigin_SecondProcess(t *testing.T) {
+	const (
+		host, openCode, codex, node = "/opt/cajex", "/opt/bin/opencode", "/opt/bin/codex", "/usr/bin/node"
+	)
+	tests := []struct {
+		name      string
+		program   string
+		hosted    bool
+		ancestors []string
+		accepted  bool
+	}{
+		{name: "OpenCode's own server", program: "opencode", ancestors: []string{openCode, openCode}, accepted: true},
+		{name: "a shell of OpenCode's own server", program: "opencode", ancestors: []string{"/bin/sh", openCode, openCode}, accepted: true},
+		{name: "OpenCode's UI itself", program: "opencode", ancestors: []string{"/bin/sh", openCode}, accepted: true},
+		{name: "an OpenCode started from the agent's shell", program: "opencode", ancestors: []string{openCode, "/bin/sh", openCode, openCode}},
+		{name: "the server of an OpenCode started from the agent's shell", program: "opencode", ancestors: []string{openCode, openCode, "/bin/sh", openCode, openCode}},
+		{name: "an OpenCode started directly by the server", program: "opencode", ancestors: []string{openCode, openCode, openCode}},
+		{name: "an OpenCode behind another program", program: "opencode", ancestors: []string{openCode, "/usr/bin/env", openCode}},
+		{name: "a process nobody can name below OpenCode's server", program: "opencode", ancestors: []string{"/bin/sh", "", openCode, openCode}},
+		{name: "Codex's server below the host", program: "codex", hosted: true, ancestors: []string{codex, host}, accepted: true},
+		{name: "a shell of Codex's server", program: "codex", hosted: true, ancestors: []string{"/bin/sh", codex, host}, accepted: true},
+		{name: "Codex's server started through its script", program: "codex", hosted: true, ancestors: []string{"/bin/sh", "/lib/codex-aarch64-apple-darwin", node, host}, accepted: true},
+		{name: "a Codex started from the agent's shell", program: "codex", hosted: true, ancestors: []string{codex, "/bin/sh", codex, host}},
+		{name: "a Codex of another build started from the agent's shell", program: "codex", hosted: true, ancestors: []string{"/lib/codex-aarch64-apple-darwin", "/bin/sh", codex, host}},
+		{name: "a script started from the agent's shell of a Codex that is one itself", program: "codex", hosted: true, ancestors: []string{node, "/bin/sh", codex, node, host}},
+		{name: "a process nobody can name below Codex", program: "codex", hosted: true, ancestors: []string{"", codex, host}},
+		{name: "something else directly below the host", program: "codex", hosted: true, ancestors: []string{"/bin/sh", host}},
+		{name: "a script alone below the host", program: "codex", hosted: true, ancestors: []string{node, host}},
+		{name: "nothing below the host", program: "codex", hosted: true, ancestors: []string{host}},
+		{name: "a program without a second process has none", program: "codex", ancestors: []string{codex, codex}},
+		{name: "nor has Claude Code", program: "claude-code", ancestors: []string{"/opt/bin/claude", "/opt/bin/claude"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ancestors := []authorization.ProcessAncestorVo{}
+			for index, executable := range tt.ancestors {
+				ancestors = append(ancestors, authorization.ProcessAncestorVo{ProcessID: 100 + len(tt.ancestors) - 1 - index, Executable: executable})
+			}
+			domain := (&Agent{ID: "a1", Program: tt.program}).ToDomain()
+			domain.RunBelowHost(tt.hosted)
+
+			err := domain.VerifyHookOrigin(HookOriginVo{Protocol: tt.program, FromAgentWork: true, Ancestors: ancestors}, 100)
+
+			if tt.accepted {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorIs(t, err, ErrReportOriginNotProgram)
+			}
 		})
 	}
 }

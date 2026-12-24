@@ -20,8 +20,13 @@ func (u *AgentUseCase) SendInput(ctx context.Context, id string, data []byte) er
 	if !live.isProgramRunning() {
 		return ErrAgentNotRunning
 	}
-	_, err := live.process.Write(data)
-	return err
+	if _, err := live.process.Write(data); err != nil {
+		return err
+	}
+	if interruptKey.Match(data) {
+		u.watchForRest(live, interruptRestPatience)
+	}
+	return nil
 }
 
 // Type types a text into a running agent as if at its screen, and submits it when asked. An agent that waits in the
@@ -56,6 +61,9 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 	if dto.Text != "" {
 		if _, err := live.process.Write(live.screen.Encode(dto.Text)); err != nil {
 			return err
+		}
+		if interruptKey.MatchString(dto.Text) {
+			u.watchForRest(live, interruptRestPatience)
 		}
 	}
 	if dto.Submit {

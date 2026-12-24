@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
@@ -225,4 +226,28 @@ type MockAgentEndListener struct {
 
 func (m *MockAgentEndListener) AgentEnded(ctx context.Context, ended EndedAgentDto) {
 	m.Called(ctx, ended)
+}
+
+// MockAgentActivityListener is a testify mock of IAgentActivityListener.
+type MockAgentActivityListener struct {
+	mock.Mock
+}
+
+func (m *MockAgentActivityListener) AgentThawed(ctx context.Context, thawed AgentDto) {
+	m.Called(ctx, thawed)
+}
+
+func (m *MockAgentActivityListener) AgentCameToRest(ctx context.Context, resting AgentDto, since time.Time) {
+	m.Called(ctx, resting, since)
+}
+
+func (m *MockAgentActivityListener) AgentGone(agentID string) { m.Called(agentID) }
+
+// MockWakeOutlookReader is the testify double of IWakeOutlookReader.
+type MockWakeOutlookReader struct {
+	mock.Mock
+}
+
+func (m *MockWakeOutlookReader) Outlook(dto AgentDto) agentprogram.WakeOutlook {
+	return m.Called(dto).Get(0).(agentprogram.WakeOutlook)
 }

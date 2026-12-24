@@ -112,6 +112,15 @@ func (s *AgentScreenDomain) Quiet(notBefore time.Time) (quietFor time.Duration, 
 	return s.quiet.QuietFor(since, time.Now()), since, s.screen != nil
 }
 
+// HasStoodStill reports whether the screen has not changed for the time given, counted from the moment given at the
+// earliest. Output not compared yet counts as a change, and a screen that cannot be read never stands still.
+func (s *AgentScreenDomain) HasStoodStill(notBefore time.Time, stillness time.Duration) bool {
+	quietFor, _, known := s.Quiet(notBefore)
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return known && !s.armed && quietFor >= stillness
+}
+
 // recentLocked is the newest RecentOutputLines lines without the blank ones at the end. The caller holds the mutex.
 func (s *AgentScreenDomain) recentLocked() (lines []string, known bool) {
 	known = s.drawLocked(func(screen IScreen) {

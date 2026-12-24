@@ -120,6 +120,21 @@ type AgentLookDto struct {
 	OutputKept bool
 }
 
+// RunningProgramDto is the running program of an agent, as a way of reaching it from outside needs it.
+type RunningProgramDto struct {
+	// ProcessID is the process Cajex started; it leads the agent's process group.
+	ProcessID int
+	// Executable is the program's place.
+	Executable       string
+	WorkingDirectory string
+	// Environment is the agent's own extra settings.
+	Environment map[string]string
+	// ProgramSessionID is the conversation the program last reported; empty when it has reported none.
+	ProgramSessionID string
+	// Resumed is true when the program was started to go on with an earlier conversation.
+	Resumed bool
+}
+
 // QuietAgentDto is a running Sub-agent whose screen has not changed for a while.
 type QuietAgentDto struct {
 	Agent    AgentDto
@@ -227,6 +242,8 @@ type LaunchAdditionsDto struct {
 	Arguments   []string
 	// ProgramSessionID is the conversation identifier fixed or continued by a Resumable proxy; empty for others.
 	ProgramSessionID string
+	// Host, when set, is a command of Cajex that runs the program below itself: the program's place and Arguments follow.
+	Host []string
 }
 
 // HookOriginVo describes the hook protocol and calling process lineage of a hook RPC.

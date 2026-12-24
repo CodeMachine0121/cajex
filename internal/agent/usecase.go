@@ -45,6 +45,11 @@ type runningAgent struct {
 	// workGivenAt is when the Parent Agent last gave the agent work, by a Message or by typing, and settledSpell the
 	// quiet spell nobody has to be told about any more (both guarded by AgentUseCase.mutex).
 	workGivenAt, settledSpell time.Time
+	// resumed is true when the program was started to go on with an earlier conversation.
+	resumed bool
+	// restWatch numbers the newest watch for the program to come to rest; an older one gives up (guarded by
+	// AgentUseCase.mutex).
+	restWatch int
 	// done is closed once the exit has been recorded.
 	done chan struct{}
 }
@@ -107,6 +112,9 @@ type AgentUseCase struct {
 	lastQueuedAt time.Time
 	endedOutputs *EndedOutputsDomain
 	endListeners []IAgentEndListener
+	// activityListeners are told what decides whether an agent can be woken.
+	activityListeners []IAgentActivityListener
+	wakeOutlooks      IWakeOutlookReader
 	// stopping is set once StopAll begins; from then on no new start is accepted.
 	stopping bool
 	// inFlight counts the starts accepted before stopping began and not yet registered, so StopAll can wait for them.
@@ -144,6 +152,32 @@ func (u *AgentUseCase) AddEndListener(listener IAgentEndListener) {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()
 	u.endListeners = append(u.endListeners, listener)
+}
+
+// AddActivityListener tells the listener whatever decides whether an agent can be woken; only the composition root calls
+// it.
+func (u *AgentUseCase) AddActivityListener(listener IAgentActivityListener) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.activityListeners = append(u.activityListeners, listener)
+}
+
+// UseWakeOutlookReader sets who tells whether agents can be woken; only the composition root calls it.
+func (u *AgentUseCase) UseWakeOutlookReader(reader IWakeOutlookReader) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.wakeOutlooks = reader
+}
+
+// WakeOutlook tells whether what arrives for the agent wakes it when it is idle; nobody is woken while nothing tells.
+func (u *AgentUseCase) WakeOutlook(dto AgentDto) agentprogram.WakeOutlook {
+	u.mutex.Lock()
+	reader := u.wakeOutlooks
+	u.mutex.Unlock()
+	if reader == nil {
+		return agentprogram.WakeOutlookNotWoken
+	}
+	return reader.Outlook(dto)
 }
 
 // isStartingLocked reports whether an agent with id is currently between process start and entering u.running.
@@ -293,11 +327,13 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 // boardMutex (created, or updated when it waited in the queue), and begins following its output and its end. A project
 // that is frozen by the time the agent is running freezes it too.
 func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create bool, plan boardPlanVo) (started AgentDto, err error) {
-	additions, err := u.preparer.Prepare(ctx, domain.LaunchRequest())
+	request := domain.LaunchRequest()
+	additions, err := u.preparer.Prepare(ctx, request)
 	if err != nil {
 		return AgentDto{}, err
 	}
 	domain.FixProgramSession(additions.ProgramSessionID)
+	domain.RunBelowHost(len(additions.Host) > 0)
 	defer func() {
 		if err != nil {
 			// The launch files hold the agent's token: a launch that fails after they were made must not leave them.
@@ -355,6 +391,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		process:    process,
 		scrollback: NewScrollbackDomain(u.scrollbackCapacity),
 		screen:     NewAgentScreenDomain(u.screens, domain.ID(), domain.Size()),
+		resumed:    request.Resume,
 		done:       make(chan struct{}),
 	}
 	u.mutex.Lock()
@@ -372,6 +409,10 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	u.boardMutex.Unlock()
 	slog.Info("agent started", "agent", started.ID, "program", started.Program, "permission_level", started.PermissionLevel)
 	u.records.writeAll(ctx, frozen, "record agent freeze")
+	if live.resumed {
+		// A resumed program goes on with nothing by itself.
+		u.watchForRest(live, resumeRestPatience)
+	}
 
 	// The pump copies the program's output into the scrollback, then onto the screen, until the output ends.
 	pumped := make(chan struct{})
@@ -424,7 +465,11 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		if reason != ExitReasonProcessExited || u.stopping {
 			listeners = nil
 		}
+		activityListeners := slices.Clone(u.activityListeners)
 		u.mutex.Unlock()
+		for _, listener := range activityListeners {
+			listener.AgentGone(live.domain.ID())
+		}
 		live.scrollback.Close()
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
 		if err := u.preparer.Release(context.Background(), live.domain.LaunchRequest()); err != nil {

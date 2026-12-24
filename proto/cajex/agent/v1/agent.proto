@@ -64,6 +64,8 @@ message Agent {
   string board_id = 22;
   // The name of the Board the agent is on; empty when it is on no Board.
   string board_name = 23;
+  // Whether what arrives wakes the agent when it is idle: "woken" | "not_woken" | "cannot_be_woken" (tries failed).
+  string wake = 24;
 }
 
 enum AgentStatus {

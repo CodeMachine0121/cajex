@@ -54,6 +54,8 @@ const (
 	watcherBufferChunks           = 256
 	agentIdentityBytes            = 6
 	maximumProgramSessionIDLength = 128
+	// scriptInterpreter runs an Agent Program that is installed as a script starting the real one.
+	scriptInterpreter = "node"
 )
 
 // AgentStatus is the life stage of an agent: queued (waiting for a place), starting, running (or frozen), then exited (final).
@@ -149,6 +151,8 @@ type AgentDomain struct {
 	task               string
 	programSessionID   string
 	boardID            string
+	// hosted is true while the agent's process is a host of Cajex that runs the program below itself.
+	hosted bool
 }
 
 // NewAgentDomain validates the request, takes the checked launch (program, options, model, level), fills in the
@@ -217,15 +221,20 @@ func (a *AgentDomain) LaunchRequest() LaunchDto {
 	}
 }
 
-// ProcessSpecWith is what the process proxy needs to start this agent: its program with the additions' argument list;
+// ProcessSpecWith is what the process proxy needs to start this agent: its program, or the host that runs it, with the
+// additions' argument list;
 // the additions' environment wins over the agent's.
 func (a *AgentDomain) ProcessSpecWith(additions LaunchAdditionsDto) ProcessSpecDto {
 	environment := make(map[string]string, len(a.environment)+len(additions.Environment))
 	maps.Copy(environment, a.environment)
 	maps.Copy(environment, additions.Environment)
+	command, arguments := a.command, additions.Arguments
+	if len(additions.Host) > 0 {
+		command, arguments = additions.Host[0], slices.Concat(additions.Host[1:], []string{a.command}, additions.Arguments)
+	}
 	return ProcessSpecDto{
-		Command:          a.command,
-		Arguments:        additions.Arguments,
+		Command:          command,
+		Arguments:        arguments,
 		WorkingDirectory: a.workingDirectory,
 		Environment:      environment,
 		Size:             a.size,
@@ -340,11 +349,24 @@ func (a *AgentDomain) ReportProgramSession(id ProgramSessionIDVo, seq, lastSeq i
 	return true
 }
 
-// VerifyHookOrigin checks that a hook call came from this agent's own Agent Program process (agentProcessID):
-// (a) a named hook protocol must match the agent's Agent Program (and inside an agent's work, a protocol is required);
-// (b) inside an agent's work, agentProcessID must be the caller itself or the nearest ancestor of the caller that runs
-// the same executable as agentProcessID, so a nested copy of the same program or another program run beneath the agent
-// is refused with ErrReportOriginNotProgram.
+// RunBelowHost records whether the program was started below a host of Cajex instead of being the agent's process.
+func (a *AgentDomain) RunBelowHost(hosted bool) {
+	a.hosted = hosted
+}
+
+// HidesIdleness reports whether the agent's program has no hook for every way it comes to wait.
+func (a *AgentDomain) HidesIdleness() bool {
+	return !a.unsupportedProgram && a.program.Capabilities().HidesIdleness
+}
+
+// VerifyHookOrigin checks that a hook call came from this agent's own Agent Program. A named hook protocol must match
+// the agent's Agent Program, and inside an agent's work a protocol is required. There the caller must be the agent's
+// process (agentProcessID) itself, or be started by the agent's own program and not by a copy of it run beneath the
+// agent; anything else is refused with ErrReportOriginNotProgram. Which process is the agent's own program:
+//   - the agent's process, for most programs;
+//   - for a program that runs its hooks in a second process of its own, also that one: a direct child of the agent's
+//     process that runs the same executable;
+//   - below a host, the host's direct child, or what a script launcher in that place started directly.
 func (a *AgentDomain) VerifyHookOrigin(origin HookOriginVo, agentProcessID int) error {
 	if origin.Protocol != "" && agentprogram.AgentProgramKind(origin.Protocol) != a.program {
 		return ErrReportOriginNotProgram
@@ -361,17 +383,34 @@ func (a *AgentDomain) VerifyHookOrigin(origin HookOriginVo, agentProcessID int) 
 	agentIndex := slices.IndexFunc(origin.Ancestors, func(ancestor authorization.ProcessAncestorVo) bool {
 		return ancestor.ProcessID == agentProcessID
 	})
-	if agentIndex < 0 {
+	if agentIndex < 0 || origin.Ancestors[agentIndex].Executable == "" {
 		return ErrReportOriginNotProgram
 	}
-	agentExecutable := origin.Ancestors[agentIndex].Executable
-	if agentExecutable == "" {
-		return ErrReportOriginNotProgram
-	}
-	for _, nearer := range origin.Ancestors[:agentIndex] {
-		if nearer.Executable == agentExecutable {
+	// between are the processes from the caller's parent up to, not including, the agent's own program.
+	between, program := origin.Ancestors[:agentIndex], origin.Ancestors[agentIndex]
+	ownExecutables := []string{program.Executable}
+	child := len(between) - 1
+	switch {
+	case a.hosted:
+		ownExecutables = nil
+		if child > 0 && filepath.Base(between[child].Executable) == scriptInterpreter {
+			ownExecutables = append(ownExecutables, between[child].Executable)
+			child--
+		}
+		if child < 0 || !a.program.IsRunBy(between[child].Executable) {
 			return ErrReportOriginNotProgram
 		}
+		ownExecutables = append(ownExecutables, between[child].Executable, "")
+		between = between[:child]
+	case a.program.Capabilities().HookServer && child >= 0 && between[child].Executable == program.Executable:
+		ownExecutables = append(ownExecutables, "")
+		between = between[:child]
+	}
+	// A copy of the program further down is not the agent's; neither is, below a second process, what nobody can name.
+	if slices.ContainsFunc(between, func(nearer authorization.ProcessAncestorVo) bool {
+		return slices.Contains(ownExecutables, nearer.Executable) || (a.hosted && a.program.IsRunBy(nearer.Executable))
+	}) {
+		return ErrReportOriginNotProgram
 	}
 	return nil
 }

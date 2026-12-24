@@ -285,7 +285,9 @@ type Agent struct {
 	// The Board the agent is on; empty for an agent started before Boards became flat.
 	BoardId string `protobuf:"bytes,22,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
 	// The name of the Board the agent is on; empty when it is on no Board.
-	BoardName     string `protobuf:"bytes,23,opt,name=board_name,json=boardName,proto3" json:"board_name,omitempty"`
+	BoardName string `protobuf:"bytes,23,opt,name=board_name,json=boardName,proto3" json:"board_name,omitempty"`
+	// Whether what arrives wakes the agent when it is idle: "woken" | "not_woken" | "cannot_be_woken" (tries failed).
+	Wake          string `protobuf:"bytes,24,opt,name=wake,proto3" json:"wake,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -477,6 +479,13 @@ func (x *Agent) GetBoardId() string {
 func (x *Agent) GetBoardName() string {
 	if x != nil {
 		return x.BoardName
+	}
+	return ""
+}
+
+func (x *Agent) GetWake() string {
+	if x != nil {
+		return x.Wake
 	}
 	return ""
 }
@@ -1955,7 +1964,7 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x1acajex/agent/v1/agent.proto\x12\x0ecajex.agent.v1\"<\n" +
 	"\fTerminalSize\x12\x18\n" +
 	"\acolumns\x18\x01 \x01(\rR\acolumns\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xc3\x06\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xd7\x06\n" +
 	"\x05Agent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -1984,7 +1993,8 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\tresumable\x18\x15 \x01(\bR\tresumable\x12\x19\n" +
 	"\bboard_id\x18\x16 \x01(\tR\aboardId\x12\x1d\n" +
 	"\n" +
-	"board_name\x18\x17 \x01(\tR\tboardNameB\f\n" +
+	"board_name\x18\x17 \x01(\tR\tboardName\x12\x12\n" +
+	"\x04wake\x18\x18 \x01(\tR\x04wakeB\f\n" +
 	"\n" +
 	"_exit_code\"\x8a\x03\n" +
 	"\x11StartAgentRequest\x12\x1d\n" +

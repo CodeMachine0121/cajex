@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/project"
@@ -107,6 +108,22 @@ type IScreen interface {
 // stopped, nor while the Daemon is stopping.
 type IAgentEndListener interface {
 	AgentEnded(ctx context.Context, ended EndedAgentDto)
+}
+
+// IAgentActivityListener is told what decides whether an agent can be woken, once it has happened and is recorded.
+type IAgentActivityListener interface {
+	// AgentThawed: the agent's program runs again after a freeze.
+	AgentThawed(ctx context.Context, thawed AgentDto)
+	// AgentCameToRest: the agent waits, though its program told no hook of it. Since is when that began to show; a turn
+	// begun later overrules it.
+	AgentCameToRest(ctx context.Context, resting AgentDto, since time.Time)
+	// AgentGone: the agent has ended, by itself or not.
+	AgentGone(agentID string)
+}
+
+// IWakeOutlookReader tells whether what arrives for an agent wakes it when it is idle.
+type IWakeOutlookReader interface {
+	Outlook(dto AgentDto) agentprogram.WakeOutlook
 }
 
 // IProjectReader finds a project by identifier or name and says whether it is open.

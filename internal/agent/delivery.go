@@ -103,6 +103,13 @@ func (dto AgentDto) ToProto() *agentv1.Agent {
 	return message
 }
 
+// listed is the wire message of an agent together with whether it can be woken.
+func (h *Handler) listed(dto AgentDto) *agentv1.Agent {
+	message := dto.ToProto()
+	message.Wake = string(h.useCase.WakeOutlook(dto))
+	return message
+}
+
 // ToProto turns one resumed-agent outcome into the wire message.
 func (dto ResumedAgentDto) ToProto() *agentv1.ResumedAgent {
 	return &agentv1.ResumedAgent{
@@ -150,7 +157,7 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: started.ToProto()}), nil
+	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: h.listed(started)}), nil
 }
 
 // ListAgents lists agents, all or one project's (named by identifier or name; an unknown one is refused as not
@@ -182,7 +189,7 @@ func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agent
 	agents := make([]*agentv1.Agent, 0, len(dtos))
 	for _, dto := range dtos {
 		if reach.IncludesAgent(dto.ID) {
-			agents = append(agents, dto.ToProto())
+			agents = append(agents, h.listed(dto))
 		}
 	}
 	frozen := []string{}
@@ -221,7 +228,7 @@ func (h *Handler) GetAgent(ctx context.Context, request *connect.Request[agentv1
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: dto.ToProto()}), nil
+	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: h.listed(dto)}), nil
 }
 
 // ToProto turns what a stop did into the wire response.

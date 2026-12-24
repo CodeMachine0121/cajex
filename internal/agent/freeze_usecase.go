@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 )
 
 // FrozenProjectIDs lists the projects that are frozen right now, sorted.
@@ -50,7 +51,7 @@ func (u *AgentUseCase) Thaw(ctx context.Context, dto FreezeDto) (FreezeResultDto
 	if err != nil {
 		return FreezeResultDto{}, err
 	}
-	changed := []stagedRecord{}
+	changed, thawed := []stagedRecord{}, []AgentDto{}
 	u.mutex.Lock()
 	for _, projectID := range projectIDs {
 		u.queue.Thaw(projectID)
@@ -60,14 +61,21 @@ func (u *AgentUseCase) Thaw(ctx context.Context, dto FreezeDto) (FreezeResultDto
 				live.domain.MarkThawed()
 				live.screen.Thaw()
 				changed = append(changed, u.records.stage(live.domain, false))
+				thawed = append(thawed, live.domain.ToDto())
 			}
 		}
 	}
+	listeners := slices.Clone(u.activityListeners)
 	u.mutex.Unlock()
 	// The programs run again already, so a record that cannot be written is only logged.
 	u.records.writeAll(ctx, changed, "record agent freeze state")
 	for _, projectID := range projectIDs {
 		u.startWaiting(projectID)
+	}
+	for _, listener := range listeners {
+		for _, dto := range thawed {
+			listener.AgentThawed(ctx, dto)
+		}
 	}
 	return FreezeResultDto{ProjectIDs: projectIDs, AgentCount: len(changed)}, nil
 }
