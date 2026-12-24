@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,7 +43,8 @@ func TestAntigravityWakeProxy_Wake(t *testing.T) {
 		{name: "the text goes to the agent's own session, the token only through the environment", own: connected, sessionID: "c1",
 			expected: "http://127.0.0.1:7002|" + secret + "|agentapi|send-message|c1|nudge|"},
 		{name: "an agent with a home of its own", own: connected, sessionID: "c1", movedHome: true, expected: "http://127.0.0.1:7002|" + secret + "|agentapi|send-message|c1|nudge|"},
-		{name: "a failure never tells the token", own: connected, sessionID: "c1", script: "echo \"bad token $ANTIGRAVITY_CSRF_TOKEN\" >&2; exit 1", expectedError: "exit status 1: bad token <token>"},
+		{name: "a failure never tells the token", own: connected, sessionID: "c1", script: "echo \"bad token $ANTIGRAVITY_CSRF_TOKEN\" >&2; exit 1", expectedError: "exit status 1: bad token <secret>"},
+		{name: "nor a part of it, where a long complaint is cut", own: connected, sessionID: "c1", script: "printf '%0195d' 0 >&2; echo \"$ANTIGRAVITY_CSRF_TOKEN\" >&2; exit 1", expectedError: "exit status 1: " + strings.Repeat("0", 195) + "<secr"},
 		{name: "no session of the agent's process", own: `{"pid":101,"httpPort":7002,"csrfToken":"x"}`, sessionID: "c1", expectedError: ErrNoConnection.Error()},
 		{name: "a session that told no address", own: `{"pid":100,"csrfToken":"x"}`, sessionID: "c1", expectedError: ErrNoConnection.Error()},
 		{name: "a session that told no token", own: `{"pid":100,"httpPort":7002}`, sessionID: "c1", expectedError: ErrNoConnection.Error()},

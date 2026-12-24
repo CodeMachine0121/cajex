@@ -38,6 +38,7 @@ var (
 type ReportCommand struct {
 	folder      string
 	environment map[string]string
+	secret      string
 }
 
 // NewReportCommand creates the runner; folder is where the commands run, a folder of Cajex's own so that no project
@@ -49,6 +50,12 @@ func NewReportCommand(folder string) ReportCommand {
 // WithEnvironment is the runner whose commands get the variables on top of the Daemon's own.
 func (c ReportCommand) WithEnvironment(environment map[string]string) ReportCommand {
 	c.environment = environment
+	return c
+}
+
+// WithSecret is the runner whose failures never repeat the secret, not even a part of it.
+func (c ReportCommand) WithSecret(secret string) ReportCommand {
+	c.secret = secret
 	return c
 }
 
@@ -96,7 +103,12 @@ func (c ReportCommand) Output(ctx context.Context, executable string, arguments 
 	case errors.Is(err, exec.ErrWaitDelay):
 		// The program answered and ended; only a helper of it still held the output open.
 	case err != nil:
-		lines := strings.Split(strings.TrimSpace(terminaltext.TerminalTextSanitizer{}.Sanitize(string(complaint.kept))), "\n")
+		complained := terminaltext.TerminalTextSanitizer{}.Sanitize(string(complaint.kept))
+		if c.secret != "" {
+			// Before the cut below: half a secret would not be recognised.
+			complained = strings.ReplaceAll(complained, c.secret, "<secret>")
+		}
+		lines := strings.Split(strings.TrimSpace(complained), "\n")
 		said := []rune(lines[len(lines)-1])
 		if len(said) == 0 {
 			return nil, err

@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/reportcommand"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
@@ -80,8 +79,6 @@ func (p *AntigravityWakeProxy) Wake(ctx context.Context, dto orchestrator.WakeAg
 	}
 	environment[addressVariable] = fmt.Sprintf("http://127.0.0.1:%d", connection.HTTPPort)
 	environment[tokenVariable] = connection.Token
-	if _, err := p.command.WithEnvironment(environment).Output(ctx, dto.Program.Executable, "agentapi", "send-message", conversation, dto.Text); err != nil {
-		return errors.New(strings.ReplaceAll(err.Error(), connection.Token, "<token>"))
-	}
-	return nil
+	_, err = p.command.WithEnvironment(environment).WithSecret(connection.Token).Output(ctx, dto.Program.Executable, "agentapi", "send-message", conversation, dto.Text)
+	return err
 }

@@ -68,6 +68,32 @@ func TestWaitingLineWakeProxy(t *testing.T) {
 
 			assert.Equal(t, replaced, <-coder)
 		},
+		"a wake just before the command waits still reaches it": func(t *testing.T, proxy *WaitingLineWakeProxy) {
+			woke := make(chan error, 1)
+			go func() { woke <- wake(proxy, "coder") }()
+			synctest.Wait()
+			tester := waits(ctx, proxy, "tester")
+
+			assert.Equal(t, woken, <-waits(ctx, proxy, "coder"))
+			assert.NoError(t, <-woke)
+			assert.Empty(t, tester)
+			proxy.Dismiss("tester")
+		},
+		"a command that went away before it was told counts as nobody waiting": func(t *testing.T, proxy *WaitingLineWakeProxy) {
+			for range 50 {
+				leaving, leave := context.WithCancel(ctx)
+				coder := waits(leaving, proxy, "coder")
+				leave()
+
+				err := wake(proxy, "coder")
+
+				if told := <-coder; err == nil {
+					assert.Equal(t, woken, told)
+				} else {
+					assert.Equal(t, answer{err: context.Canceled}, told)
+				}
+			}
+		},
 		"closing lets every command go, also later ones": func(t *testing.T, proxy *WaitingLineWakeProxy) {
 			coder, tester := waits(ctx, proxy, "coder"), waits(ctx, proxy, "tester")
 
