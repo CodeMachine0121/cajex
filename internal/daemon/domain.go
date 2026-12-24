@@ -200,12 +200,10 @@ func NewQuietTimeSettingsDomain(chosen, environment string) (QuietTimeSettingsDo
 // QuietTime is how long a Sub-agent may be quiet; 0 means no Quiet Notice is sent.
 func (q QuietTimeSettingsDomain) QuietTime() time.Duration { return q.quietTime }
 
-// WithBackgroundJobs is the setting once it is known whether background jobs run: without them nobody looks for quiet
-// Sub-agents, so no Quiet Notice is sent at all, not even about one that ended.
-func (q QuietTimeSettingsDomain) WithBackgroundJobs(enabled bool) QuietTimeSettingsDomain {
-	if !enabled {
-		q.quietTime = 0
-	}
+// WithoutBackgroundJobs is the setting when no background jobs run: nobody looks for quiet Sub-agents then, so no Quiet
+// Notice is sent at all, not even about one that ended.
+func (q QuietTimeSettingsDomain) WithoutBackgroundJobs() QuietTimeSettingsDomain {
+	q.quietTime = 0
 	return q
 }
 

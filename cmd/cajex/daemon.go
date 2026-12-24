@@ -299,7 +299,10 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		Now:                    time.Now,
 	})
 
-	quietTime := settings.QuietTime.WithBackgroundJobs(settings.Jobs.Enabled())
+	quietTime := settings.QuietTime
+	if !settings.Jobs.Enabled() {
+		quietTime = quietTime.WithoutBackgroundJobs()
+	}
 	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, agentWakeUseCase, quietTime.QuietTime(), time.Now)
 
 	// Late dependencies and listeners, once every feature exists. The order within one list is the order they are told in.

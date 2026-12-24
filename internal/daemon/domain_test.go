@@ -167,8 +167,7 @@ func TestNewQuietTimeSettingsDomain(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedTime, settings.QuietTime())
 			assert.Equal(t, tt.expectedInterval, settings.CheckInterval())
-			assert.Equal(t, settings, settings.WithBackgroundJobs(true))
-			assert.Zero(t, settings.WithBackgroundJobs(false).QuietTime(), "no notice without background jobs")
+			assert.Zero(t, settings.WithoutBackgroundJobs().QuietTime(), "no notice without background jobs")
 		})
 	}
 }
