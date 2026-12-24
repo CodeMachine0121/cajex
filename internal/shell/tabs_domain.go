@@ -1,9 +1,9 @@
 package shell
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"slices"
+
+	"github.com/CodeMachine0121/cajex/internal/utilities/identifier"
 )
 
 const (
@@ -111,14 +111,11 @@ func NewShellTabsDomain(projectID string, tabs []ShellTabVo) *ShellTabsDomain {
 
 // Place puts a shell in a new tab at the end of the row.
 func (d *ShellTabsDomain) Place(shellID string) ShellTabChangeVo {
-	identity := make([]byte, tabIdentityBytes)
-	// crypto/rand.Read never fails: it fills the slice entirely or the program ends.
-	_, _ = rand.Read(identity)
 	position := 0
 	if len(d.tabs) > 0 {
 		position = d.tabs[len(d.tabs)-1].Position + 1
 	}
-	tab := ShellTabVo{ID: tabIDPrefix + hex.EncodeToString(identity), Position: position, Layout: ShellLayoutVo{ShellID: shellID}}
+	tab := ShellTabVo{ID: identifier.New(tabIDPrefix, tabIdentityBytes), Position: position, Layout: ShellLayoutVo{ShellID: shellID}}
 	d.tabs = append(d.tabs, tab)
 	return ShellTabChangeVo{Saved: []ShellTab{d.toEntity(tab)}}
 }

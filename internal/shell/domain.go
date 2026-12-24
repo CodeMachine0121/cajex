@@ -3,14 +3,13 @@
 package shell
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
+	"github.com/CodeMachine0121/cajex/internal/utilities/identifier"
 )
 
 var (
@@ -142,11 +141,8 @@ type ShellDomain struct {
 // NewShellDomain creates a running shell with a new identity; number is its place's number in its name (1 for the
 // plain name).
 func NewShellDomain(projectID string, place ShellPlaceVo, name string, number int, now time.Time) *ShellDomain {
-	identity := make([]byte, shellIdentityBytes)
-	// crypto/rand.Read never fails: it fills the slice entirely or the program ends.
-	_, _ = rand.Read(identity)
 	return &ShellDomain{
-		id: shellIDPrefix + hex.EncodeToString(identity), projectID: projectID, place: place, name: name, number: number,
+		id: identifier.New(shellIDPrefix, shellIdentityBytes), projectID: projectID, place: place, name: name, number: number,
 		status: ShellStatusRunning, createdAt: now,
 	}
 }
