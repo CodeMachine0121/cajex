@@ -130,8 +130,6 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.overlay = overlayNone
 		}
 		return cmd
-	case overlayRemoval:
-		return m.answerRemoval(key)
 	case overlayRemoteSettings:
 		return m.handleRemoteSettingsKey(key)
 	}

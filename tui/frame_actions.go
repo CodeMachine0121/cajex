@@ -124,7 +124,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if !m.removals.Reopen() {
 			return m.bottomLine.Show("no worktree removal waits", page.LevelWarning)
 		}
-		m.overlay = overlayRemoval
+		m.openPopUp(m.removals)
 	case page.ActionShowMessages:
 		if m.isPopUpOpen(FocusMessages) {
 			m.overlay = overlayNone
@@ -198,52 +198,6 @@ func (m *Model) resumeProject(project window.ProjectDto) tea.Cmd {
 		result, err := daemon.ResumeProject(ctx, project.ProjectID)
 		return page.ActionDoneMsg{Text: result.Notice()}, err
 	})
-}
-
-// applyRemovals takes over the waiting worktree removals. It asks about the next one only while the Developer
-// navigates and no pop-up is open, so no key meant for something else can answer it, and closes the question once it no longer waits.
-func (m *Model) applyRemovals(waiting []window.RemovalRequestDto) {
-	if ended := m.removals.Apply(waiting); ended && m.overlay == overlayRemoval {
-		// The next question waits for the next look, so one never turns into another under the Developer's eyes.
-		m.overlay = overlayNone
-		return
-	}
-	owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
-	if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext(m.cfg.Clock()) {
-		m.overlay = overlayRemoval
-	}
-}
-
-// answerRemoval answers the shown removal with y or n, or puts it off with esc. Enter is no answer: it is pressed too
-// easily.
-func (m *Model) answerRemoval(key string) tea.Cmd {
-	request, waits := m.removals.Shown()
-	if !waits {
-		m.overlay = overlayNone
-		return nil
-	}
-	approved, done := false, "refused the removal of "
-	switch key {
-	case "y", "Y":
-		if !m.removalFits() {
-			return m.bottomLine.Show("the window is too small to show what is removed", page.LevelWarning)
-		}
-		if !m.removals.CanApprove(m.cfg.Clock()) {
-			return nil
-		}
-		approved, done = true, "approved the removal of "
-	case "n", "N":
-	case "esc":
-		m.removals.Settle()
-		m.overlay = overlayNone
-		return nil
-	default:
-		return nil
-	}
-	m.removals.Settle()
-	m.overlay = overlayNone
-	daemon := m.cfg.WindowProxy
-	return page.ActionCmd(page.ActionTimeout, done+request.Branch, func(ctx context.Context) error { return daemon.AnswerRemoval(ctx, request.RequestID, approved) })
 }
 
 // merge merges the worktree through the Daemon and says on the bottom line how it ended: merged as which change, a

@@ -57,10 +57,8 @@ func (m *Model) renderTopBar(width int) string {
 func (m *Model) renderBottomLine(width int) string {
 	hints := BottomHintsVo{Keys: m.pages.Current().KeyHints()}
 	switch focus := m.focus(); focus {
-	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusKeyList, FocusMessages:
+	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusKeyList, FocusMessages, FocusRemoval:
 		hints.Keys = m.popUp.KeyHints()
-	case FocusRemoval:
-		hints.Keys = hintsRemoval
 	case FocusRemoteSettings:
 		hints.Keys = hintsRemoteSettings
 	case FocusTyping:
@@ -86,8 +84,6 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 			placement = placed.Placement()
 		}
 		return canvas.PlaceOver(page, m.popUp.View(width, height), width, height, placement)
-	case overlayRemoval:
-		return canvas.PlaceOver(page, m.renderRemoval(width), width, height, canvas.Centred)
 	case overlayRemoteSettings:
 		pane := m.renderRemoteSettings(width, height)
 		x, y := canvas.PlacementOf(pane, width, height, canvas.Centred)
@@ -97,30 +93,6 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceAt(page, pane, x, y)
 	}
 	return page
-}
-
-// renderRemoval asks about one worktree removal: who asks, what is lost and what goes. Every line keeps to its rows, a
-// longer one ends in "…".
-func (m *Model) renderRemoval(width int) []string {
-	boxWidth := popUpWidth(width)
-	inner := max(boxWidth-4, 1)
-	var lines []string
-	for _, line := range m.removals.Lines() {
-		style := canvas.StyleText
-		if line.isLoss {
-			style = canvas.StyleRose
-		}
-		for _, row := range strings.Split(ansi.Hardwrap(ansi.Truncate(line.text, inner*line.rows, "…"), inner, true), "\n") {
-			lines = append(lines, " "+style.Render(row))
-		}
-	}
-	lines = append(lines, "", " "+renderHints(hintsRemoval, canvas.StyleTextBold))
-	return canvas.Pane("Remove worktree?", lines, boxWidth, len(lines)+2, true)
-}
-
-// removalFits reports whether the whole question is on screen.
-func (m *Model) removalFits() bool {
-	return m.width >= widestPopUp && len(m.renderRemoval(m.width)) <= m.height-chromeHeight
 }
 
 // renderRemoteSettings draws the pop-up over a page of the given height; the QR code of the pairing URI is part of it

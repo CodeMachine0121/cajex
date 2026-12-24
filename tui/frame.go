@@ -50,7 +50,6 @@ type overlayKind int
 const (
 	overlayNone overlayKind = iota
 	overlayPopUp
-	overlayRemoval
 	overlayRemoteSettings
 )
 
@@ -84,6 +83,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.removals.Resize(msg.Width, msg.Height)
 		return m, m.pages.Broadcast(tea.WindowSizeMsg{Width: msg.Width, Height: max(msg.Height-chromeHeight, 1)})
 	case tea.KeyPressMsg:
 		return m, m.handleKey(msg)
@@ -112,7 +112,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.window.Apply(msg.snapshot)
 		next := m.afterRefresh(nil)
-		m.applyRemovals(msg.snapshot.RemovalRequests)
+		// A question opens only while the Developer navigates and no pop-up is open, so no key meant for something else can
+		// answer it. The one after an ended question waits for the next look, so one never turns into another under the
+		// Developer's eyes.
+		owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
+		if ended := m.removals.Apply(msg.snapshot.RemovalRequests); ended && m.isPopUpOpen(FocusRemoval) {
+			m.overlay = overlayNone
+		} else if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext(m.cfg.Clock()) {
+			m.openPopUp(m.removals)
+		}
 		if follower, follows := m.popUp.(IPopUpFollower); follows {
 			follower.Follow(m.window.BoardsOfCurrent(), msg.messages)
 		}
@@ -301,8 +309,6 @@ func (m *Model) focus() FocusVo {
 		return FocusAway
 	case m.overlay == overlayPopUp:
 		return m.popUp.Focus()
-	case m.overlay == overlayRemoval:
-		return FocusRemoval
 	case m.overlay == overlayRemoteSettings:
 		return FocusRemoteSettings
 	}

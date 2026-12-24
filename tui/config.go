@@ -1,13 +1,16 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"connectrpc.com/connect"
 
 	"github.com/CodeMachine0121/cajex/tui/agents"
 	"github.com/CodeMachine0121/cajex/tui/client"
+	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/review"
 	"github.com/CodeMachine0121/cajex/tui/terminals"
 	"github.com/CodeMachine0121/cajex/tui/window"
@@ -74,5 +77,15 @@ func New(cfg Config) *Model {
 		review.NewReviewPage(cfg.ChangeProxy, current),
 	)
 	refreshes := NewRefreshCycleDomain(cfg.WindowProxy, cfg.RefreshInterval, cfg.RetryInterval)
-	return &Model{cfg: cfg, window: current, refreshes: refreshes, removals: NewRemovalPromptDomain(), pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
+	model := &Model{cfg: cfg, window: current, refreshes: refreshes, pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
+	model.removals = NewRemovalPromptDomain(cfg.Clock, func(request window.RemovalRequestDto, verdict removalVerdictVo) tea.Cmd {
+		done := "refused the removal of "
+		if verdict == removalApproved {
+			done = "approved the removal of "
+		}
+		return page.ActionCmd(page.ActionTimeout, done+request.Branch, func(ctx context.Context) error {
+			return cfg.WindowProxy.AnswerRemoval(ctx, request.RequestID, verdict == removalApproved)
+		})
+	}, func(text string) tea.Cmd { return model.bottomLine.Show(text, page.LevelWarning) })
+	return model
 }
