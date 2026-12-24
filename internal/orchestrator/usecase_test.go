@@ -78,7 +78,7 @@ func (f *useCaseFixture) assertExpectations(t *testing.T) {
 	f.links.AssertExpectations(t)
 }
 
-func TestOrchestratorUseCase_AgentOfToken(t *testing.T) {
+func TestOrchestratorUseCase_FindAgentByToken(t *testing.T) {
 	key := newTestKey(t)
 	validToken := key.Issue(AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1", ExpiresAt: now.Add(time.Hour)})
 	tests := []struct {

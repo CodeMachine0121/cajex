@@ -346,7 +346,7 @@ func TestHandler_StreamOutputSendsReplayInChunksThenLiveOutput(t *testing.T) {
 	assert.NoError(t, stream.Err())
 }
 
-func TestToProtoAgent_CarriesTheLineage(t *testing.T) {
+func TestAgentDto_ToProto_CarriesTheLineage(t *testing.T) {
 	message := AgentDto{ID: "h1", ParentAgentID: "r1", SpawnDepth: 1, Role: "coder"}.ToProto()
 
 	assert.Equal(t, "r1", message.GetParentAgentId())
@@ -354,7 +354,7 @@ func TestToProtoAgent_CarriesTheLineage(t *testing.T) {
 	assert.Equal(t, "coder", message.GetRole())
 }
 
-func TestToProtoAgent_CarriesTheGuardrailStates(t *testing.T) {
+func TestAgentDto_ToProto_CarriesTheGuardrailStates(t *testing.T) {
 	tests := []struct {
 		name     string
 		dto      AgentDto

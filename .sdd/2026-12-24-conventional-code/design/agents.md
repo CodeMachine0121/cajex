@@ -383,7 +383,7 @@ The random identifiers of agents, Boards and messages come from `utilities/ident
 | A queued stop that cannot be recorded goes back to its place in the line | `Stop_QueuedAgentThatCannotBeRecorded` |
 | Waiting agents are stopped before the others, the caller last | `StopAloneAndStopWithTeam`, `CloseBoard` |
 | Records are written outside the lock, in order | `RecordsAreWrittenOutsideTheLock`, `OrderedRecords` |
-| Nothing is delivered while a wake state is locked | `AgentWakeUseCase_CheckTries` (told once, which wakes the parent) |
+| Nothing is delivered while a wake state is locked | `AgentWakeUseCase_FollowUpTries` (told once, which wakes the parent) |
 
 Tests reach into private fields on 16 lines: `queue` (6), `mutex` (4), `stopping` (2), `boardMutex` (2), `liveAgent` (1),
 `closerStopDelay` (1). They are pointed at the new place; expected values stay.

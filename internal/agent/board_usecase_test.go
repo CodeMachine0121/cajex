@@ -323,7 +323,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&board, nil).Once()
 		process := newScriptedProcess(137)
 		process.endsOn(ProcessSignalKill)
-		// When proxy.Start runs, simulate CloseBoard having closed brd-race before commitBoardLocked runs.
+		// When proxy.Start runs, simulate CloseBoard having closed brd-race before the launch verifies its Board.
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
 		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
 
@@ -432,7 +432,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixtureQueued.useCase.StopAll(context.Background())
 	})
 
-	t.Run("Success: started process pid is registered in starting before waiting on boardMutex and cleared on ErrBoardClosed", func(t *testing.T) {
+	t.Run("Success: started process pid is registered in starting before waiting for the Boards and cleared on ErrBoardClosed", func(t *testing.T) {
 		fixture := newFixture(t)
 		board := Board{ID: "brd-contend", ProjectID: "p1", Name: "boards", NameKey: "boards"}
 		closedAt := time.Now()
@@ -446,14 +446,14 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		process.endsOn(ProcessSignalKill)
 		pid := process.ProcessID()
 		startedProxy := make(chan struct{})
-		releaseBoardMutex := make(chan struct{})
+		releaseBoards := make(chan struct{})
 
 		fixture.proxy.On("Start", mock.Anything).Run(func(mock.Arguments) {
-			// Hold boardMutex before launch reaches boardMutex.Lock() so launch blocks there.
+			// Lock the Boards before launch reaches openBoards.Hold, so launch blocks there.
 			fixture.useCase.boards.mutex.Lock()
 			close(startedProxy)
 			go func() {
-				<-releaseBoardMutex
+				<-releaseBoards
 				fixture.useCase.boards.mutex.Unlock()
 			}()
 		}).Return(process, nil).Once()
@@ -465,13 +465,13 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		}()
 
 		<-startedProxy
-		// Even while launch is blocked on boardMutex, its pid is already recognized as a live starting agent.
+		// Even while launch waits for the Boards, its pid is already recognized as a live starting agent.
 		require.Eventually(t, func() bool {
 			agentID, found := fixture.useCase.LiveAgentByProcessIDs([]int{pid})
 			return found && agentID != ""
 		}, time.Second, 5*time.Millisecond)
 
-		close(releaseBoardMutex)
+		close(releaseBoards)
 		assert.ErrorIs(t, <-startDone, ErrBoardClosed)
 		// Once refused and killed, the pid is no longer in starting.
 		_, found := fixture.useCase.LiveAgentByProcessIDs([]int{pid})
@@ -853,7 +853,7 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		closedBoard.ClosedAt = &closedAt
 
 		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{racer}, nil)
-		// First ListByIDs (top of resumeOne) sees the Board open; second (commitBoardLocked in launch) sees it closed.
+		// First ListByIDs (top of resumeOne) sees the Board open; second (commit in openBoards.Hold) sees it closed.
 		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{openBoard}, nil).Once()
 		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
 

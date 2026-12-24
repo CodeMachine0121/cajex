@@ -43,7 +43,7 @@ func TestNewSpawnPlanDomain(t *testing.T) {
 	}
 }
 
-func TestSpawnDepthLimitDomain_Check(t *testing.T) {
+func TestSpawnDepthLimitDomain_CheckDepth(t *testing.T) {
 	tests := []struct {
 		name          string
 		maximum       int

@@ -552,7 +552,7 @@ func TestAgentWakeUseCase_WhatTheConversationRefused(t *testing.T) {
 	})
 }
 
-func TestAgentWakeUseCase_CheckTries(t *testing.T) {
+func TestAgentWakeUseCase_FollowUpTries(t *testing.T) {
 	t.Run("two tries fail, one by an error and one by its time, and the third works: nobody is told", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newWakeFixture()

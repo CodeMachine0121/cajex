@@ -526,10 +526,10 @@ func TestAgentDomain_AcceptProgramSession(t *testing.T) {
 	}
 }
 
-// TestAgentDomain_VerifyHookOrigin_SecondProcess is about programs whose hooks are not started by the process Cajex
+// TestAgentDomain_CheckHookOrigin_SecondProcess is about programs whose hooks are not started by the process Cajex
 // started: OpenCode has a server below its UI, and a hosted Codex one beside it. The ancestors are nearest first, and 100
 // is always the agent's process.
-func TestAgentDomain_VerifyHookOrigin_SecondProcess(t *testing.T) {
+func TestAgentDomain_CheckHookOrigin_SecondProcess(t *testing.T) {
 	const (
 		host, openCode, codex, node = "/opt/cajex", "/opt/bin/opencode", "/opt/bin/codex", "/usr/bin/node"
 	)
@@ -581,7 +581,7 @@ func TestAgentDomain_VerifyHookOrigin_SecondProcess(t *testing.T) {
 	}
 }
 
-func TestAgentDomain_VerifyHookOrigin(t *testing.T) {
+func TestAgentDomain_CheckHookOrigin(t *testing.T) {
 	tests := []struct {
 		name          string
 		program       string
