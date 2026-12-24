@@ -311,10 +311,11 @@ func (p *ReviewPage) searchKey(key tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// showCurrentMatch moves the Current Line to the current match, opening first the fold that hides it.
+// showCurrentMatch moves the Current Line to the current match, opening first the fold that hides it. Without a document
+// (another file is on its way, or the Changes are gone) the matches are still the previous file's: nothing moves.
 func (p *ReviewPage) showCurrentMatch() {
 	match, found := p.search.Current()
-	if !found {
+	if !found || p.document == nil {
 		return
 	}
 	if match.InFold {

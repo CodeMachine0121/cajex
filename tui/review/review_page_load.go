@@ -143,6 +143,7 @@ func (p *ReviewPage) fileLoaded(msg reviewFileMsg) {
 	}
 	if msg.err != nil {
 		p.fileState, p.fileMessage = fileStateError, msg.err.Error()
+		p.search.Refresh(p.rows()) // there is nothing to search: the matches were the previous file's
 		return
 	}
 	if msg.unchanged && p.document != nil {
