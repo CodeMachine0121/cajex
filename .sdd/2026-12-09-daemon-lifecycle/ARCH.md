@@ -82,7 +82,7 @@ func (a *AgentDomain) WorksIn(folder string) bool
 
 // usecase.go
 func (u *AgentUseCase) NamesWorkingIn(ctx context.Context, folder string) ([]string, error) {
-	// repository.FindActive (queued, starting, running, frozen) → ToDomain → WorksIn(folder) → Name(), oldest first
+	// repository.ListActive (queued, starting, running, frozen) → ToDomain → WorksIn(folder) → Name(), oldest first
 }
 ```
 
@@ -280,8 +280,8 @@ flowchart TD
 | US-01 Watching an unknown Agent is refused | existing `Watch` → `repository.FindByID` |
 | US-02 A Worktree whose Agent has ended is removed | `WorktreeUseCase.Remove` (no names) |
 | US-02 A running Agent blocks even a forced removal | `Remove` in-use check before force/dirty logic + `ErrWorktreeInUse` |
-| US-02 A frozen Agent blocks removal | `NamesWorkingIn` via `FindActive` (frozen) |
-| US-02 An Agent waiting in line blocks removal | `NamesWorkingIn` via `FindActive` (queued) |
+| US-02 A frozen Agent blocks removal | `NamesWorkingIn` via `ListActive` (frozen) |
+| US-02 An Agent waiting in line blocks removal | `NamesWorkingIn` via `ListActive` (queued) |
 | US-02 An Agent in a folder inside the Worktree blocks removal | `AgentDomain.WorksIn` prefix rule |
 | US-02 An Agent started from a link to a folder inside the Worktree blocks removal | start folder resolved through links on accept + `AgentDomain.WorksIn` |
 | US-02 An Agent in the project folder does not block removal | `AgentDomain.WorksIn` (parent folder is not inside) |

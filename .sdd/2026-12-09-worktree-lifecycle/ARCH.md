@@ -84,7 +84,7 @@ message RemoveWorktreeResponse {}
 | `domain.go` `ExcludeListDomain` | Domain Model | `NewExcludeListDomain(content string)`; `WithLine(line string) (content string, changed bool)` — adds the line once (trimmed exact match), keeps other lines, inserts a missing trailing newline before appending | US-02 |
 | `domain.go` sentinels | errors | see §7 | all refusals |
 | `dto.go` | DTOs | `CreateWorktreeDto{RepositoryPath, OwnerName, BaseBranch}`, `RemoveWorktreeDto{WorktreeID, Force}`, `WorktreeDto{WorktreeID, RepositoryPath, OwnerName, Branch, BaseBranch, CheckoutPath}`, `AddWorktreeDto{RepositoryPath, CheckoutPath, Branch, BaseBranch}` (proxy input), `GarbageCollectionDto{ForgottenCount int}` | — |
-| `repository.go` `IWorktreeRepository` | Interface | `Create(ctx, *Worktree) error`; `FindByID(ctx, id) (*Worktree, error)` (unknown → `ErrWorktreeNotFound`); `ListByRepository(ctx, repositoryPath) ([]Worktree, error)` ordered `created_at, id`; `ListAll(ctx) ([]Worktree, error)`; `Delete(ctx, id) error` | US-03/04/06 |
+| `repository.go` `IWorktreeRepository` | Interface | `Create(ctx, *Worktree) error`; `FindByID(ctx, id) (*Worktree, error)` (unknown → `ErrWorktreeNotFound`); `ListByRepository(ctx, repositoryPath) ([]Worktree, error)` ordered `created_at, id`; `List(ctx) ([]Worktree, error)`; `Delete(ctx, id) error` | US-03/04/06 |
 | `repository.go` `IWorktreeProxy` | Interface | see §3.3 | US-01/02/04/05 |
 | `repository_mock.go` | Mocks | `MockWorktreeRepository`, `MockWorktreeProxy` (testify, `m.Called` only) | unit tests |
 | `usecase.go` `WorktreeUseCase` | UseCase | `Create(ctx, CreateWorktreeDto) (WorktreeDto, error)`, `List(ctx, repositoryPath) ([]WorktreeDto, error)`, `Remove(ctx, RemoveWorktreeDto) error`, `CollectGarbage(ctx) (GarbageCollectionDto, error)`. Holds a per-repository mutex map so create/remove/GC on the same repository never overlap | all |
@@ -192,7 +192,7 @@ flowchart TD
 **Remove:** `FindByID` → lock root → if `PathExists(checkout)` and not forced and `HasUncommittedChanges` → `ErrWorktreeHasUncommittedChanges`
 → `RemoveWorktree` → `DeleteBranch` → `repository.Delete`.
 
-**CollectGarbage:** `ListAll` → group by repository → per repository (locked): every record with `!PathExists(checkout)` is
+**CollectGarbage:** `List` → group by repository → per repository (locked): every record with `!PathExists(checkout)` is
 deleted; if any were deleted and `PathExists(repository)` → `Prune`. Per-repository errors are collected (`errors.Join`)
 and the loop continues; returns the count forgotten.
 

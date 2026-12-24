@@ -54,12 +54,12 @@ not verified at runtime and must be proven by `/implement` before the program is
 | Name | Kind | Responsibility (purpose) | Collaborators | Satisfies |
 | :--- | :--- | :--- | :--- | :--- |
 | `AgentProgramKind` (`claude-code`, `codex`, `opencode`, `junie`, `antigravity`) | Domain enum (`domain.go`) | Names the five programs; `NewAgentProgramKind(nameOrPath)` recognises an id or a usual program name by base name (`claude`, `codex`, `opencode`/`opencode-cli`, `junie`, `agy`); `DisplayName()`; `Capabilities()` returns its fixed row. | — | US-02 unsupported, US-06 |
-| `AgentProgramCapabilitiesVo` | VO | `OfferedLevels []PermissionLevel`, `TurnReminder bool`, `AsksFolderTrust bool`, `UsualNames []string`, `ModelChoice bool`. The capability table (§3.3) is the single source. | — | US-04 not offered, US-05 degraded, US-08 |
+| `AgentProgramCapabilitiesVo` | VO | `OfferedLevels []PermissionLevel`, `ReceivesTurnReminders bool`, `AsksFolderTrust bool`, `UsualNames []string`, `ModelChoice bool`. The capability table (§3.3) is the single source. | — | US-04 not offered, US-05 degraded, US-08 |
 | `PermissionLevel` (`ask_every_time` < `approve_edits` < `auto` < `approve_everything`) | Domain enum | Parse, order (`Exceeds`), display text. | — | US-04 |
 | `AgentProgramSettingsDomain` | Domain Model (`settings_domain.go`) | Built once at Daemon start from flags > environment > defaults: default program (Claude Code), highest level (auto), and per program: place, extra options (shellwords), Allowed Models (same validation as today). Refuses unknown program ids, bad levels, bad models. | `shellwords` | US-01, US-03 |
 | `AgentProgramCatalogDomain` | Domain Model (`catalog_domain.go`) | Settings + resolved install state. `Choose(ProgramChoiceDto) (ProgramLaunchVo, error)` — **the one deep call** doing, in order: resolve program (named → recognised; empty → default), supported, installed, model in that program's Allowed Models, level (named, else highest offered ≤ min(auto, spawner level)), level ≤ highest allowed and ≤ spawner level (Sub-agents only), level offered. `Programs()` for the picker. | — | US-01..04, US-06 |
 | `ProgramChoiceDto` | DTO | `Program` (id, name or exact place), `Model`, `PermissionLevel`, `SpawnerLevel` (empty for a Root Agent), `Root bool`. | — | — |
-| `ProgramLaunchVo` | VO | Chosen `Kind`, `Executable` (absolute place), `Options` (the Developer's extra options), `Model`, `PermissionLevel`, `TurnReminder`. | — | — |
+| `ProgramLaunchVo` | VO | Chosen `Kind`, `Executable` (absolute place), `Options` (the Developer's extra options), `Model`, `PermissionLevel`, `ReceivesTurnReminders`. | — | — |
 | `AgentProgramUseCase` | UseCase | Resolves install state once at construction (`IExecutableLocatorProxy`), logs a warning per not-installed program with an explicit place; exposes `Choose` and `List`. Stateless after construction. | `IExecutableLocatorProxy` | US-01 warnings, US-07 |
 | `IExecutableLocatorProxy` | Interface (`repository.go`) | `Find(name string) (string, error)`, `Check(place string) error`. | infra `process.ExecutableLocatorProxy` | US-01 |
 | `delivery.go` | Handler | `AgentProgramService.ListAgentPrograms` (Developer Action): each program's id, display name, installed, offered levels, Turn Reminder, default flag; plus the highest level. | `AgentProgramUseCase` | US-07 |
@@ -120,7 +120,7 @@ Cajex program path changed. Entries left in the Developer's own agy sessions are
 | Component | Current role | Change needed |
 | :--- | :--- | :--- |
 | `agent.Agent` (entity) | Stores command, arguments (task included) | Add `Program`, `PermissionLevel`, `Task`. No migration: old rows have empty `Program`; `ToDomain` derives the kind from `Command` with `NewAgentProgramKind`, and an unrecognised command is the **unsupported program** history mark. |
-| `agent.StartAgentDto` / `AgentDto` | — | Add `Program`, `PermissionLevel`, `Task`, `SpawnerLevel` (orchestrator only). `AgentDto` adds `Program`, `PermissionLevel`, `TurnReminder`, `UnsupportedProgram`. `DefaultCommand` removed. |
+| `agent.StartAgentDto` / `AgentDto` | — | Add `Program`, `PermissionLevel`, `Task`, `SpawnerLevel` (orchestrator only). `AgentDto` adds `Program`, `PermissionLevel`, `ReceivesTurnReminders`, `UnsupportedProgram`. `DefaultCommand` removed. |
 | `agent.AgentUseCase.Start` | Starts any command | First calls `IAgentProgramChooser.Choose` (consumer interface in `agent/repository.go`, implemented by `AgentProgramUseCase`). Root start: `Program` = the Developer's command (id, name or place), not capped. Sub-agent start: the orchestrator already chose; it passes the chosen `ProgramLaunchVo` through (`StartAgentDto.Launch`), so Choose runs once per spawn. The process starts `Executable` with `Options` and the proxy's additions. |
 | `agent.LaunchDto` / `LaunchAdditionsDto` | Command + env | Carries `ProgramLaunchVo`, `Task`; additions gain `TrailingArguments` (after the Developer's options). |
 | `orchestrator.AgentLaunchPreparer` | Token + Claude files when basename is `claude` | Issues the token, then `proxies[kind].Prepare(...)`. Holds `map[AgentProgramKind]IAgentProgramProxy` built in `daemon.go`. `Release(ctx, LaunchDto)` (was: agent id) first calls `proxies[kind].Release`, then removes `<home>/agents/<id>/`; when the proxy cannot undo its part, the folder that records it is kept and the error logged. |
@@ -131,7 +131,7 @@ Cajex program path changed. Entries left in the Developer's own agy sessions are
 | `cmd/cajex/daemon.go` | Flags + wiring | Replace `--spawn-program`, `--spawn-args`, `--spawn-models`, `--claude-folder-trust` with the flags in §4.4; build `AgentProgramUseCase` and the five proxies; register `agentprogram.Register`. |
 | `cmd/cajex/agent.go` | `start … -- <program> [args]` | Add `--permission-level`; the program word may be an id (`codex`), a usual name or a place. |
 | `orchestrator` MCP `cajex_spawn_agent` / `cajex_list_agents` | — | Inputs `program`, `permission_level`; outputs and list rows `program`, `permission_level`, `turn_reminder`. |
-| `tui` start dialog (`frame_actions.go`) | Text field "Program" = `claude` | Picker of `ListAgentPrograms` (installed normal colour; others dimmed + `not installed`, not confirmable), default preselected or first installed, level selector defaulting to auto; `no agent program is installed` when none. Tile title adds `no turn reminder` when `TurnReminder` is false. |
+| `tui` start dialog (`frame_actions.go`) | Text field "Program" = `claude` | Picker of `ListAgentPrograms` (installed normal colour; others dimmed + `not installed`, not confirmable), default preselected or first installed, level selector defaulting to auto; `no agent program is installed` when none. Tile title adds `no turn reminder` when `ReceivesTurnReminders` is false. |
 
 ### 4.1 Proto
 
@@ -298,7 +298,7 @@ produce.
 | US-04 A level the program does not offer is refused | capability `OfferedLevels` + `ErrPermissionLevelNotOffered` |
 | US-04 With no level named, a program without auto runs at its highest level below auto | `Catalog.Choose` default rule + capability `OfferedLevels` |
 | US-05 An agent on any supported program uses the Agent Tools (outline) | each proxy's Bridge wiring + `cajex mcp`; acceptance stand-in per program |
-| US-05 A program without Turn Reminders is degraded and marked | capability `TurnReminder` → `AgentDto.TurnReminder` → `TeamAgent` + TUI tile |
+| US-05 A program without Turn Reminders is degraded and marked | capability `ReceivesTurnReminders` → `AgentDto.ReceivesTurnReminders` → `TeamAgent` + TUI tile |
 | US-05 A degraded agent sees a message only when it reads its Inbox | no hook written by OpenCode/Junie proxies; Inbox unchanged |
 | US-05 A Claude Code agent is not marked degraded | capability row |
 | US-06 A plain command shell is refused as an agent | `AgentUseCase.Start` → `Catalog.Choose` → `ErrProgramUnsupported` (Developer text) |

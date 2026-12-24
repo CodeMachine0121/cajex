@@ -35,10 +35,10 @@ exit recording and queue accounting exactly like a started one.
 | `internal/infrastructure/agentprogram/opencode`, `.../antigravity` | session at start / resume per §3.8 | US-05 |
 | Codex, Junie proxies | unchanged (they ignore `ProgramSessionID` / `Resume`; `Resumable=false`) — since amended: both report their session through a hook and resume (`.sdd/2026-12-13-hook-reported-sessions/`, then the Junie session resume change) | US-01 #4, US-05 #5 |
 | `internal/project/usecase.go` `Unregister` | refuse with new `ErrProjectHasActiveAgents` ("project <name> still has active agents; stop them first", `domainerror` failed-precondition) when `IActiveAgentCounter.CountActive > 0`; else close an open Project (tell close listeners) instead of `ErrProjectOpen`; then delete and tell unregister listeners | US-04 |
-| `internal/project/repository.go` | `IActiveAgentCounter { CountActive(ctx, projectID string) (int, error) }`; injected by `ProjectUseCase.UseActiveAgentCounter(counter)` (composition root; the agent use case is built after the project use case) | US-04 |
+| `internal/project/repository.go` | `IActiveAgentCounter { CountActive(ctx, projectID string) (int, error) }`; injected by `ProjectUseCase.SetActiveAgentCounter(counter)` (composition root; the agent use case is built after the project use case) | US-04 |
 | `internal/infrastructure/sqlite` | `DeleteByProject` for agents, messages, agent worktrees (GORM `Where(...).Delete`, no SQL strings) | US-04 |
 | `internal/infrastructure/filesystem` | `FolderProxy.Exists` (`os.Stat` + `IsDir`) | US-02 #6 |
-| `cmd/cajex/daemon.go` | wire `FolderProxy`, `projectUseCase.AddOpenListener(agentUseCase)`, `AddUnregisterListener(agentUseCase)`, `AddUnregisterListener(orchestratorUseCase)`, `UseActiveAgentCounter(agentUseCase)`; call `RecoverAfterRestart` | all |
+| `cmd/cajex/daemon.go` | wire `FolderProxy`, `projectUseCase.AddOpenListener(agentUseCase)`, `AddUnregisterListener(agentUseCase)`, `AddUnregisterListener(orchestratorUseCase)`, `SetActiveAgentCounter(agentUseCase)`; call `RecoverAfterRestart` | all |
 | `cmd/cajex/project.go` | `cajex project resume <project>` (one line per agent) | US-02 |
 | `tui/client`, `tui/window`, `tui/agents`, `tui/` frame | `ResumeProject`, `UnregisterProject` on the Daemon Proxy; `window.AgentDto.Resumable`, `ExitReason`; tile/card words; resume offer on opening a Project; Project Switcher `ctrl+r` (resume) and `ctrl+d` (delete, typed-name confirmation) | US-01 #4, US-02, US-04 |
 | `docs/`, `.sdd/UL-MAP.md`, `.sdd/REVIEW.md` | progress entry, help text, `cajex project resume` in the CLI docs | — |
@@ -73,7 +73,7 @@ type ResumedAgentDto struct{ Agent AgentDto; Outcome ResumeOutcome; Reason strin
 ```
 
 1. `projects.Get(reference)`: not open → `ErrProjectNotOpen` ("the project is not open"). Refuse when `u.stopping`.
-2. `FindAll(projectID)` → domains; keep the **interrupted** ones (exited, reason `interrupted_by_restart` or
+2. `List(projectID)` → domains; keep the **interrupted** ones (exited, reason `interrupted_by_restart` or
    `daemon_stopped`); sort by Spawn Depth, then `created_at`, then id (parents before Sub-agents).
 3. For each, in order:
    - `!IsResumable()` → `not_resumable`, reason `"<Program> cannot be resumed"` (or `"no conversation was recorded"`).

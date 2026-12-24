@@ -82,7 +82,7 @@
 | `AntigravityWakeProxy` | Proxy | Finds the session's connection file by process id and runs `agentapi send-message` | the agent's own `agy` | US-04 |
 | `CodexWakeProxy` | Proxy | Runs `codex queue --remote unix://<agent's socket>` | the agent's own `codex` | US-04, US-08 |
 | Codex host (`cmd/cajex/codex_host.go`) | Sub-command | Runs one agent's private Codex server and its terminal UI, and ends both together | — | US-04, US-08 |
-| `AgentWakeJob` (`internal/job`) | Background job | Calls `CheckTries` at the check interval | `IAgentWakeChecker` | US-05 |
+| `AgentWakeJob` (`internal/job`) | Background job | Calls `FollowUpTries` at the check interval | `IAgentWakeChecker` | US-05 |
 | `AgentWakeSettingsDomain` (`internal/daemon`) | Domain Model | On / off, how long to wait for a woken agent to begin, check interval | — | US-07 |
 
 ### 4.1 `AgentWakeUseCase`
@@ -93,7 +93,7 @@
 | `HandOut(ctx, claims, HandOutDto{Origin, Moment}) ([]InboxMessageDto, error)` | `ReadInbox` | Records the turn moment and returns what the agent is to see now, marking it read |
 | `Await(ctx, claims, origin) (WakeCallVo, error)` | `AwaitWake` | Verifies the hook origin, then waits in the `IWaitingLine` |
 | `Outlook(agent.AgentDto) WakeOutlook` | lists, `SendMessage` | `woken`, `not_woken` or `cannot_be_woken` |
-| `CheckTries(ctx) error` | `AgentWakeJob` | Ends tries that took too long and starts the next |
+| `FollowUpTries(ctx) error` | `AgentWakeJob` | Ends tries that took too long and starts the next |
 | `AgentThawed`, `AgentCameToRest`, `AgentGone` | `internal/agent` | Consider waking again; treat as idle; forget the agent |
 
 `Deliver` and `HandOut` hold the same per-agent lock from reading the store until the state has changed. That closes the gap
@@ -200,10 +200,10 @@ Every Codex agent therefore gets a private server.
 | `OrchestratorUseCase.SendMessage` | Checks and creates a Message | Takes `SendMessageDto{TargetAgentID, Body, Kind, ReplyToMessageID}`, returns `SentMessageDto{MessageID, Notice}`; creates through `Deliver` |
 | `OrchestratorUseCase.ReadInbox`, `ReportResult` | Take unread; create the report | Through `HandOut` and `Deliver` |
 | `QuietNoticeUseCase` | Creates notices | Through `Deliver`; only Requests are work given |
-| `IMessageRepository` | Stores messages | Add `FindByID` and `HasUnreadWaking(projectID, recipientAgentID)` |
+| `IMessageRepository` | Stores messages | Add `FindByID` and `HasUnreadWakingMessage(projectID, recipientAgentID)` |
 | `TeamMemberDomain`, agent list | Facts about an agent | Add the wake outlook |
 | `agent.AgentUseCase` | Runs agents | one `IAgentActivityListener` (came to rest, thawed, gone); process id, program path and session id for `WakeAgentDto` |
-| `AgentProgramCapabilitiesVo` | Program facts | `Wake WakeSupportVo{Supported, Tried bool; MinimumVersion string}`; OpenCode `TurnReminder: true` |
+| `AgentProgramCapabilitiesVo` | Program facts | `Wake WakeSupportVo{Supported, WasTried bool; MinimumVersion string}`; OpenCode `ReceivesTurnReminders: true` |
 | `cajex inbox` | Turn Reminder | `--wait`; protocol `opencode`; events → moments; kinds and answered message in the text |
 | OpenCode launch proxy | v1 plugin file | v2 plugin **folder** under `plugins`: session report, moments, waiter |
 | MCP tool descriptions, server instructions | Teach the tools | Guidance and "end your turn, do not poll" from PRD §4; the earlier way when `wake` is `not_woken` |
@@ -368,7 +368,7 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
 | The receiver has ended | `SendMessage` → `notice` |
 | A frozen Project | `IsProjectFrozen` check; `IAgentActivityListener.AgentThawed` |
 | The receiver waits in the Spawn Queue | Message kept; first `turn_began` hands it out beside the Task |
-| A resumed Project | `session_started` → `idle` → `HasUnreadWaking` |
+| A resumed Project | `session_started` → `idle` → `HasUnreadWakingMessage` |
 | Agent Wake is on by default | `AgentWakeSettingsDomain` |
 | The Developer turned Agent Wake off | `AgentWakeSettingsDomain`; `Outlook` → `notice` |
 | Agents of different Projects | Existing Project check in `SendMessage` |

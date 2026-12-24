@@ -116,7 +116,7 @@ cmd/cajex/agent.go (+ agent_test.go)
 | `TerminalSizeVo` | VO | `NewTerminalSizeVo(columns, rows uint32) (TerminalSizeVo, error)`: both 1..1000 else `ErrInvalidTerminalSize`. `DefaultTerminalSize` 80×24 | — | US-01, US-05 |
 | `AgentDomain` | Domain | `NewAgentDomain(StartAgentDto, now time.Time) (*AgentDomain, error)`: validates project (`ErrProjectRequired`), defaults command `claude`, name = `filepath.Base(command)`, size; generates the id (`crypto/rand`, 12 hex chars). Status `starting`. `ProcessSpec() ProcessSpecDto`; `MarkRunning()`; `MarkExited(code int, reason ExitReason, now)`; `MarkInterrupted(now)` (status exited, no code, reason `interrupted_by_restart`); `IsExited()`; `ToEntity()`; `ToDto()` | — | US-01, US-02, US-07 |
 | `ScrollbackDomain` | Domain (stateful, mutex) | `NewScrollbackDomain(capacity int)` (2 MiB in production). `Write(p)` appends to a ring keeping the newest `capacity` bytes and fans a **copy** out to every watcher; a watcher whose channel buffer (256 chunks) is full is dropped (channel closed, `Err()` = `ErrWatcherTooSlow`). `Watch() (replay []byte, *WatchDomain)` snapshots the ring and registers the watcher **under the same lock** (no gap, no duplicate). `Close()` marks finished and closes every watcher; `Watch()` after `Close` returns the replay and an already-closed watcher. `WatchDomain.Output() <-chan []byte`, `Err() error`, `Stop()` (unregister) | — | US-04 |
-| `IAgentRepository` | Interface | `Create(ctx, *Agent) error`, `Update(ctx, *Agent) error`, `FindByID(ctx, id) (*Agent, error)` (`ErrAgentNotFound` when missing), `FindAll(ctx, projectID string) ([]Agent, error)` (empty → all; ordered `created_at` ascending), `FindActive(ctx) ([]Agent, error)` (status `starting` or `running`) | — | US-06, US-07 |
+| `IAgentRepository` | Interface | `Create(ctx, *Agent) error`, `Update(ctx, *Agent) error`, `FindByID(ctx, id) (*Agent, error)` (`ErrAgentNotFound` when missing), `List(ctx, projectID string) ([]Agent, error)` (empty → all; ordered `created_at` ascending), `ListActive(ctx) ([]Agent, error)` (status `starting` or `running`) | — | US-06, US-07 |
 | `IProcessProxy` | Interface | `Start(ProcessSpecDto) (IRunningProcess, error)`. Maps a missing/non-directory working dir → `ErrWorkingDirectoryMissing`, any other start failure → wrapped `ErrCannotStart` | — | US-01 |
 | `IRunningProcess` | Interface | `Read(p) (int, error)` — PTY output; returns `io.EOF` once output is finished. `Write(p) (int, error)` — input. `Resize(TerminalSizeVo) error`. `Signal(ProcessSignal) error` — to the **whole process group** (`Terminate`, `Kill`). `Wait() int` — blocks until the process exits, returns the exit code (signal → 128+n). `Close() error` — releases the PTY (unblocks `Read`) | — | US-02, US-03, US-05 |
 | `ProcessSpecDto` | DTO | `Command`, `Arguments`, `WorkingDirectory`, `Environment map[string]string` (extras only), `Size TerminalSizeVo` | — | US-01 |
@@ -138,7 +138,7 @@ cmd/cajex/agent.go (+ agent_test.go)
 | `Stop(ctx, id) (AgentDto, error)` | Live? → set `stopRequested`, `Signal(Terminate)`, wait `done` up to `stopGracePeriod` **or `ctx` done**, then `Signal(Kill)` and wait `done`. Not live → `Get` (exited → unchanged; not found → `ErrAgentNotFound`). Returns the fresh record |
 | `SendInput(ctx, id, data)` / `Resize(ctx, id, size)` | Size validated first (`ErrInvalidTerminalSize`). Live → `process.Write` / `process.Resize`. Not live → `FindByID`: exists → `ErrAgentNotRunning`, else `ErrAgentNotFound` |
 | `Watch(ctx, id) ([]byte, *WatchDomain, error)` | Live → `scrollback.Watch()`. Not live but recorded → the **last scrollback of agents that exited during this daemon's life is kept** in a `map[id]*ScrollbackDomain` (closed) so a late watcher still gets the replay (PRD "watching an exited agent replays its output"); after a restart the replay is empty. Unknown → `ErrAgentNotFound` |
-| `RecoverInterrupted(ctx) error` | `FindActive` → `MarkInterrupted` → `Update` each. Called once by `Register` before serving |
+| `RecoverInterrupted(ctx) error` | `ListActive` → `MarkInterrupted` → `Update` each. Called once by `Register` before serving |
 | `StopAll(ctx)` | `Stop` every live agent concurrently with the given ctx (the caller's deadline shortens the grace) and wait for all |
 
 Kept scrollbacks of exited agents are bounded by the same 2 MiB each; this memory is released on daemon restart.
@@ -310,7 +310,7 @@ flowchart TD
 | Keystrokes to / resizing an exited agent are refused | `ErrAgentNotRunning` | AC `failed_precondition` |
 | A zero terminal size is refused on resize | `ErrInvalidTerminalSize` | AC |
 | Keystrokes to / resizing an unknown agent | `ErrAgentNotFound` | AC |
-| Listing all / one project's / empty project | `FindAll` order + filter | AC + repository test |
+| Listing all / one project's / empty project | `List` order + filter | AC + repository test |
 | Looking at one agent / unknown agent | `Get` | AC |
 | An exited agent is remembered after a restart | `sqlite.AgentRepository` | AC file DB + `Stop`/restart |
 | A running agent of a crashed Daemon is shown as interrupted | `RecoverInterrupted` | AC `Kill` + restart |

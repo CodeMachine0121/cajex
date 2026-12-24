@@ -40,7 +40,7 @@
 | `daemon.DaemonStopUseCase` | UseCase (`daemon/stop_usecase.go`) | `Stop(ctx) DaemonStopDto{ProcessID}`: requests the stop, answers with the Daemon's process id | `IStopRequester` | US-02 |
 | `daemon.Handler` + `daemon.Register(mux, Deps{StopRequester, ProcessID})` | Delivery (`daemon/delivery.go`) | Connect-RPC `StopDaemon` | `DaemonStopUseCase` | US-02 |
 | `daemon.IDaemonControlProxy` | Interface | `Check(ctx, socketPath) error` (nil = answered), `StopDaemon(ctx, socketPath) (processID int, err error)`; unreachable → `ErrDaemonUnreachable`; Caller Guard refusal → `ErrDeveloperOnly`-like domain error carrying the server's message (`domainerror.PermissionDenied`) | `daemonclient.DaemonControlProxy` | US-01..03 |
-| `daemon.IDetachedProcessProxy` | Interface | `Start(DetachedLaunchVo) (IDetachedProcess, error)`; `Alive(processID int) bool` | `process.DetachedProcessProxy` | US-01, US-02 |
+| `daemon.IDetachedProcessProxy` | Interface | `Start(DetachedLaunchVo) (IDetachedProcess, error)`; `IsAlive(processID int) bool` | `process.DetachedProcessProxy` | US-01, US-02 |
 | `daemon.IDetachedProcess` | Interface | `ProcessID() int`; `Exited() <-chan int` (exit code, closed once reaped); `NewOutput() string` (log text written since this start); `Terminate()`; `Kill()`. The proxy reaps every started program in a background goroutine from `Start` on, so a stopped Daemon never lingers as a zombie of a long-lived starter such as the TUI (no separate `Detach()`) | — | US-01, US-03 |
 | `daemon.DetachedLaunchVo` | VO | Program path, arguments, environment, log path, rotated log path, rotate-at size (10 MiB) | — | US-01 |
 | `daemon.ControlTimingVo` | VO | Start limit 15 s, stop limit 30 s, kill grace 5 s, poll interval 50 ms (tests pass short ones) | — | §4 |
@@ -58,7 +58,7 @@
    2. `Start` the detached child, then poll `Check` every interval until it answers (→ `Started`), the child exits (→ `ErrDaemonExitedEarly` with `NewOutput()`), or the start limit passes (→ `Terminate()`, after the kill grace `Kill()`, → `ErrDaemonStartTimedOut`).
 4. Print per §5 and exit 0 / 1.
 
-**`cajex daemon stop [--home]`** → `DaemonControlUseCase.Stop`: `StopDaemon` unreachable → `NotRunning`; refused → exit 1 with the server's message; else poll `Alive(processID)` until false (→ `Stopped`) or the stop limit (→ `ErrDaemonStopTimedOut`).
+**`cajex daemon stop [--home]`** → `DaemonControlUseCase.Stop`: `StopDaemon` unreachable → `NotRunning`; refused → exit 1 with the server's message; else poll `IsAlive(processID)` until false (→ `Stopped`) or the stop limit (→ `ErrDaemonStopTimedOut`).
 
 **`cajex daemon serve [daemon flags]`** (hidden) = today's `runDaemon` minus the Supervisor link. The run context is cancelled by SIGINT, SIGTERM **or** the stop request: `stopRequested, requestStop := context.WithCancel(...)`; `daemon.Register(mux, daemon.Deps{StopRequester: <type wrapping requestStop>, ProcessID: os.Getpid()})` is wired in `registerFeatures` (one more line, `featureSettings` gains the requester). `uds.Serve` already lets the in-flight StopDaemon answer finish before serving ends. Setpgid stays (a session leader already leads its group; a `serve` run from a script still gets its own group).
 

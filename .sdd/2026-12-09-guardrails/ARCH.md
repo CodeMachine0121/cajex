@@ -33,7 +33,7 @@
 | `internal/agent/` | **Modify** | statuses `queued`/`frozen`, exit reason `start_failed`, `SpawnQueueDomain`, admission in `Start`, auto-start on exit/thaw, `Freeze`/`Thaw`, queued stop, `QueuePosition`, launch-file release, pause/resume signals |
 | `proto/cajex/agent/v1/agent.proto` + gen | **Modify** (additive) | enum values, `queue_position`, `frozen_project_ids`, `FreezeProjects` / `ThawProjects` RPCs |
 | `internal/infrastructure/pty/process_proxy.go` | **Modify** | `ProcessSignalPause` → `SIGSTOP`, `ProcessSignalResume` → `SIGCONT` (whole group) |
-| `internal/infrastructure/sqlite/agent_repository.go` | **Modify** | `FindActive` includes `queued`, `frozen` |
+| `internal/infrastructure/sqlite/agent_repository.go` | **Modify** | `ListActive` includes `queued`, `frozen` |
 | `internal/orchestrator/` | **Modify** | depth check, `QueueWhenFull`, `MessageRateDomain`, user `MessageService` handler, `ListByProject`, preparer `Release`, MCP outputs gain `status`/`queue_position` |
 | `proto/cajex/orchestrator/v1/orchestrator.proto` + gen | **Modify** (additive) | `TeamAgent.queue_position`, new `MessageService` |
 | `internal/infrastructure/sqlite/message_repository.go` | **Modify** | `ListByProject` |
@@ -171,7 +171,7 @@ Constructor: `NewAgentUseCase(repository, proxy, projects, preparer, stopGracePe
   calls `startWaiting` per project. Result = project ids + count of agents changed.
 - **StopAll:** under mutex set stopping, `DrainAll()` → each `MarkStoppedWhileQueued` + update; then existing behaviour
   (Stop resumes frozen agents).
-- **RecoverInterrupted:** `FindActive` now returns starting/running/queued/frozen; each marked interrupted **and**
+- **RecoverInterrupted:** `ListActive` now returns starting/running/queued/frozen; each marked interrupted **and**
   `preparer.Release(ctx, id)` (error logged, not returned).
 
 Delivery: `FreezeProjects` / `ThawProjects` handlers; `protoStatuses` / `protoExitReasons` gain new values;

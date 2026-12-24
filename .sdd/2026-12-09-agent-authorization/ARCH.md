@@ -234,7 +234,7 @@ decoded request and calls one line (`authorization.RequireAgentInReach` / `Requi
 | `IAgentTreeReader` (`repository.go`) | Interface | `ProjectAgentsOf(ctx, agentID) ([]AgentNodeVo, error)` — every agent (any status) of the agent's project; `LiveAgentIDsWorkingIn(ctx, folder) ([]string, error)` — agents of any project, not exited, whose working folder is the folder or inside it. **Implemented by `agent.AgentUseCase`.** |
 | `IWorktreeCutReader` (`repository.go`) | Interface | `WorktreeCutFor(ctx, worktreeID) (CutWorktreeVo, bool, error)` — the agent a spawn cut the Worktree for. **Implemented by `orchestrator.OrchestratorUseCase`** (owner of the agent ↔ worktree links). |
 | `IMergeTargetReader` (`repository.go`) | Interface | `MergeTargetOf(ctx, worktreeID) (targetWorktreeID, found, error)` — the Worktree whose branch is the base branch a merge of the Worktree writes into (the live base, re-pointed as `Merge` would). **Implemented by `worktree.WorktreeUseCase`** (review round 4, I-3). |
-| `IAgentTokenReader` (`repository.go`) | Interface | `AgentOfToken(ctx, raw, caller) (string, error)` — the agent a token acts for, under exactly the rules of `Authenticate` (valid, live, same agent as the process tree). **Implemented by `orchestrator.OrchestratorUseCase`.** |
+| `IAgentTokenReader` (`repository.go`) | Interface | `FindAgentByToken(ctx, raw, caller) (string, error)` — the agent a token acts for, under exactly the rules of `Authenticate` (valid, live, same agent as the process tree). **Implemented by `orchestrator.OrchestratorUseCase`.** |
 | `ReachUseCase` (`usecase.go`) | Use case | `Reach(ctx, caller)`, `RequireAgent(ctx, caller, agentID)`, `RequireWorktree(ctx, caller, worktreeID)`. A caller with no agent gets `ErrDeveloperOnly`; a reader error is returned as is (internal), never turned into an allow. |
 | `CallerGuard` (`delivery.go`) | Middleware (changed) | On `subtree`: if the request carries `Authorization`, resolve it with `IAgentTokenReader` (failure → `unauthenticated` "agent token is missing or invalid"; the agent it names becomes `CallerVo.AgentID`); a caller still without an agent is refused "for the Developer only". Then stores the caller **and** the `ReachUseCase` in the context. |
 | `RequireAgentInReach(ctx, id)`, `RequireWorktreeInReach(ctx, id)`, `AgentReachFromContext(ctx) (ReachDomain, error)`, `ContextWithCaller(ctx, caller)` (`delivery.go`) | Context functions | Read side for features. Developer → nil / everything. Agent without a `ReachUseCase` in the context (handler reached without the gate) → `ErrDeveloperOnly` (fail closed). `ContextWithCaller` is what the guard uses and what handler unit tests use to act as the Developer. |
@@ -243,11 +243,11 @@ decoded request and calls one line (`authorization.RequireAgentInReach` / `Requi
 
 | Component | Change |
 | :--- | :--- |
-| `orchestrator.AgentWorktree` | New column `Cut bool` (GORM `AutoMigrate`): `SpawnAgent` records `cut` (true only for a worktree this spawn made). Rows from before read `false` → agents cannot reach them (fail closed). |
+| `orchestrator.AgentWorktree` | New column `cut` (`CreatedForAgent bool`) (GORM `AutoMigrate`): `SpawnAgent` records `cut` (true only for a worktree this spawn made). Rows from before read `false` → agents cannot reach them (fail closed). |
 | `orchestrator.IAgentWorktreeRepository` + `sqlite.AgentWorktreeRepository` | `FindCutByWorktreeID(ctx, worktreeID) (*AgentWorktree, error)` (`ErrAgentWorktreeNotFound` when none). |
-| `orchestrator.OrchestratorUseCase` | `WorktreeCutFor`, `AgentOfToken` (both thin, reuse `Authenticate` / the link). `orchestrator.Register` returns the use case. |
+| `orchestrator.OrchestratorUseCase` | `WorktreeCutFor`, `FindAgentByToken` (both thin, reuse `Authenticate` / the link). `orchestrator.Register` returns the use case. |
 | `orchestrator.TeamAgent` (proto) / `TeamAgentDto` / MCP `cajex_spawn_agent`, `cajex_list_agents` / `cajex orchestrator spawn\|list` | New `worktree_id` (field 12; extra last column `WORKTREE` / fourth spawn field in the CLI): the only way an agent learns the identifier of a Sub-agent's worktree, since `ListWorktrees` stays Developer-only. Empty for the project folder. |
-| `agent.AgentUseCase` | `ProjectAgentsOf`, `LiveAgentIDsWorkingIn` (reuses `AgentDomain.WorksIn`, the same rule as the "in use" guard). New repository need: none (`FindByID`, `FindAll`, `FindActive`). |
+| `agent.AgentUseCase` | `ProjectAgentsOf`, `LiveAgentIDsWorkingIn` (reuses `AgentDomain.WorksIn`, the same rule as the "in use" guard). New repository need: none (`FindByID`, `List`, `ListActive`). |
 | `agent.Handler` | `GetAgent`, `StopAgent`, `SendInput`, `ResizeAgent`, `StreamOutput` → `RequireAgentInReach(agent_id)` first. `ListAgents` → `AgentReachFromContext`: a project outside the reach → `ErrOutsideReach`; the answer keeps only agents and frozen projects in reach. |
 | `worktree.Handler` | `MergeWorktree` → `RequireMergeInReach(worktree_id)`; `RemoveWorktree`, `DiffWorktree` → `RequireWorktreeInReach(worktree_id)` first. `WorktreeUseCase.MergeTargetOf` implements `IMergeTargetReader`. The existing "in use" guard of `Remove` / `Merge --remove` runs unchanged under the worktree lock. |
 | `change.Handler` | `ListChanges`, `GetFileChange`, `GetUnchangedLines`, `MarkViewed`, `UnmarkViewed` → `RequireWorktreeInReach(worktree_id)` first (the use case still checks the Worktree belongs to the named project). |
@@ -302,7 +302,7 @@ feature. Composition only in `daemon.go`.
   `Decide`; `ReachUseCase` with mocked readers (errors propagate, no agent → developer-only); `CallerGuard` subtree
   path (token resolved, token refused, helper refused, context carries reach); handler tests act as the Developer via
   `ContextWithCaller`, plus agent-in-reach / out-of-reach cases per handler; `AgentUseCase.ProjectAgentsOf` /
-  `LiveAgentIDsWorkingIn`; `OrchestratorUseCase.WorktreeCutFor` / `AgentOfToken`; `SpawnAgent` records `Cut`.
+  `LiveAgentIDsWorkingIn`; `OrchestratorUseCase.WorktreeCutFor` / `FindAgentByToken`; `SpawnAgent` records `CreatedForAgent`.
 - Acceptance (`test/acceptance/authorization_test.go`, US-05): commands run by fake agents through the real CLI
   (`cajex agent stop|list`, `cajex worktree merge|remove|changes`) against the real Daemon; the token case uses a
   Connect client from the test process with `Authorization: Bearer`.
