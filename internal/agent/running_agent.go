@@ -1,13 +1,17 @@
 package agent
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
+// programState is how far an agent's program is on its way to its end.
+type programState int32
+
 const (
-	programRunning int32 = iota
+	programRunning programState = iota
 	programStopRequested
 	programDaemonStopRequested
 	programEnded
@@ -38,22 +42,17 @@ type runningAgent struct {
 	done chan struct{}
 }
 
-// requestStop reports whether the program was still running when the stop reached it; daemonStop distinguishes a
-// Daemon stop from a Developer or spawner stop.
-func (r *runningAgent) requestStop(daemonStop bool) bool {
-	target := programStopRequested
-	if daemonStop {
-		target = programDaemonStopRequested
-	}
-	r.programState.CompareAndSwap(programRunning, target)
-	state := r.programState.Load()
-	return state == programStopRequested || state == programDaemonStopRequested
+// RequestStop reports whether the program was still running when a stop reached it; the first stop decides which kind it
+// is: programStopRequested for one by the Developer or an agent, programDaemonStopRequested for the Daemon's own.
+func (r *runningAgent) RequestStop(kind programState) bool {
+	r.programState.CompareAndSwap(int32(programRunning), int32(kind))
+	return programState(r.programState.Load()) != programEnded
 }
 
 // markProgramEnded records that the program ended and returns the ExitReason for how it ended.
 func (r *runningAgent) markProgramEnded() ExitReason {
-	r.programState.CompareAndSwap(programRunning, programEnded)
-	switch r.programState.Load() {
+	r.programState.CompareAndSwap(int32(programRunning), int32(programEnded))
+	switch programState(r.programState.Load()) {
 	case programDaemonStopRequested:
 		return ExitReasonDaemonStopped
 	case programStopRequested:
@@ -65,7 +64,7 @@ func (r *runningAgent) markProgramEnded() ExitReason {
 
 // isProgramRunning reports whether the program can still take input.
 func (r *runningAgent) isProgramRunning() bool {
-	return r.programState.Load() != programEnded
+	return programState(r.programState.Load()) != programEnded
 }
 
 // Pause stops the program in its tracks. The caller holds the lock that guards the agent's state.
@@ -80,4 +79,21 @@ func (r *runningAgent) Continue() {
 	_ = r.process.Signal(ProcessSignalResume)
 	r.domain.MarkThawed()
 	r.screen.Thaw()
+}
+
+// AwaitEnd returns once the exit of an agent that was asked to end is recorded; the program is forced to end after the
+// grace period, or when ctx ends.
+func (r *runningAgent) AwaitEnd(ctx context.Context, gracePeriod time.Duration) {
+	select {
+	case <-r.done:
+		return
+	case <-time.After(gracePeriod):
+	case <-ctx.Done():
+	}
+	select {
+	case <-r.done:
+	default:
+		_ = r.process.Signal(ProcessSignalKill)
+		<-r.done
+	}
 }

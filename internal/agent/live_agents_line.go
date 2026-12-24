@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -164,4 +166,44 @@ func (l *liveAgents) Recover(waiting []*AgentDomain) {
 	for _, domain := range waiting {
 		l.queue.Enqueue(domain.ProjectID(), domain)
 	}
+}
+
+// Withdraw takes a waiting agent out of its line and records it as stopped; it reports false when the agent did not wait
+// any more. An agent whose stop cannot be recorded goes on waiting where it was, rather than stay "queued" in the store
+// while no line holds it.
+func (l *liveAgents) Withdraw(ctx context.Context, domain *AgentDomain) (bool, error) {
+	l.mutex.Lock()
+	waiting, arrival, removed := l.queue.Take(domain.ProjectID(), domain.ID())
+	if !removed {
+		l.mutex.Unlock()
+		return false, nil
+	}
+	domain.MarkStoppedWhileQueued(time.Now())
+	staged := l.records.stage(domain)
+	l.mutex.Unlock()
+
+	err := l.records.write(ctx, staged)
+	if err != nil {
+		l.mutex.Lock()
+		defer l.mutex.Unlock()
+		// A Daemon that began stopping meanwhile has drained the lines: its record is fixed by the next start's recovery.
+		if !l.stopping {
+			l.queue.Restore(domain.ProjectID(), waiting, arrival)
+		}
+	}
+	return err == nil, err
+}
+
+// BeginStopping refuses every start from now on, empties the lines (in memory only, so those who waited stay queued for the
+// next start of the Daemon), waits for the starts in progress and returns the agents that are live then.
+func (l *liveAgents) BeginStopping() []*runningAgent {
+	l.mutex.Lock()
+	l.stopping = true
+	l.queue.DrainAll()
+	l.mutex.Unlock()
+	l.inFlight.Wait()
+
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	return slices.Collect(maps.Values(l.running))
 }

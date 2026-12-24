@@ -187,7 +187,7 @@ func (l *liveAgents) QuietSubAgents(atLeast time.Duration) []QuietAgentDto {
 	defer l.mutex.Unlock()
 	quiet := []QuietAgentDto{}
 	for _, live := range l.running {
-		if live.domain.ParentAgentID() == "" || live.domain.IsFrozen() || live.programState.Load() != programRunning {
+		if live.domain.ParentAgentID() == "" || live.domain.IsFrozen() || programState(live.programState.Load()) != programRunning {
 			continue
 		}
 		quietFor, since, known := live.screen.Quiet(live.workGivenAt)
