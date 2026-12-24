@@ -214,6 +214,9 @@ checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode s
 
 - Try waking a real Codex agent: that `codex queue` starts a turn in an idle session and fires `UserPromptSubmit`, that the
   screen shows it, and that `-c` settings and hook trust reach `codex app-server`. Then set `Tried` in its capability row.
+- A rule for agent names: a name stays on one line in a message's heading, but it may hold text that looks like the rest of
+  the heading ("lead (id) at ..."); the real id still follows it. `SpawnPlanDomain` (`internal/orchestrator/spawn_domain.go`)
+  and `cajex agent start` take any name today.
 - Freezing OpenCode stops the program Cajex started; what its second process does meanwhile is not checked
   (`internal/agent/freeze_usecase.go`). Nothing is handed out or woken while a Project is frozen.
 - Turn Reminders and waking for Junie: Junie 26.12.1 runs `UserPromptSubmit` and `Stop` hooks from the same `--config-location`
