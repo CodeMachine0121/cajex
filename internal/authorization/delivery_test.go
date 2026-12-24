@@ -2,6 +2,7 @@ package authorization
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -345,6 +346,26 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		err := rig.call(stopAgentProcedure, "root-token")
 
 		requireDeveloperOnly(t, err)
+		rig.notReached(t)
+	})
+	t.Run("a token that cannot be checked gets a plain internal error outside Connect", func(t *testing.T) {
+		rig := newGuardRig(t, true)
+		rig.tree.On("Lineage", mock.Anything).Return(developerLineage)
+		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("", false)
+		rig.terminals.On("HasLiveShellAmongProcessIDs", mock.Anything).Return(false)
+		rig.tokens.On("AgentOfToken", mock.Anything, "root-token", mock.Anything).Return("", errors.New("database is locked"))
+		request, err := http.NewRequest(http.MethodPost, rig.server.URL+stopAgentProcedure, strings.NewReader("stop"))
+		require.NoError(t, err)
+		request.Header.Set("Content-Type", "text/plain")
+		request.Header.Set("Authorization", "Bearer root-token")
+
+		response, err := rig.server.Client().Do(request)
+
+		require.NoError(t, err)
+		defer func() { _ = response.Body.Close() }()
+		body, _ := io.ReadAll(response.Body)
+		assert.Equal(t, http.StatusInternalServerError, response.StatusCode)
+		assert.Equal(t, "internal error", strings.TrimSpace(string(body)))
 		rig.notReached(t)
 	})
 	t.Run("a refused token outside Connect gets a plain unauthorized answer", func(t *testing.T) {

@@ -92,7 +92,8 @@ func (g *CallerGuard) Wrap(next http.Handler) http.Handler {
 	})
 }
 
-// refuse answers a refused request with a Connect error, or with a plain refusal when it is not a Connect call.
+// refuse answers a refused request with a Connect error, or, when it is not a Connect call, with the plain
+// HTTP status that fits it.
 func (g *CallerGuard) refuse(writer http.ResponseWriter, request *http.Request, refusal *connect.Error) {
 	errorWriter := connect.NewErrorWriter()
 	if errorWriter.IsSupported(request) {
@@ -102,6 +103,9 @@ func (g *CallerGuard) refuse(writer http.ResponseWriter, request *http.Request, 
 	status := http.StatusForbidden
 	if refusal.Code() == connect.CodeUnauthenticated {
 		status = http.StatusUnauthorized
+	}
+	if refusal.Code() == connect.CodeInternal {
+		status = http.StatusInternalServerError
 	}
 	http.Error(writer, refusal.Message(), status)
 }
