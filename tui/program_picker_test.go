@@ -10,7 +10,7 @@ import (
 
 func TestProgramPickerDomain(t *testing.T) {
 	t.Run("Moving keeps an offered level and fits one that is not; the level stops at either end", func(t *testing.T) {
-		picker := NewProgramPickerDomain(programs("claude-code", "junie"))
+		picker := NewProgramPickerDomain(programs("claude-code", "junie"), nil)
 
 		picker.ChangeLevel(1)
 		picker.ChangeLevel(1)
@@ -26,7 +26,7 @@ func TestProgramPickerDomain(t *testing.T) {
 		assert.Equal(t, "approve edits", picker.LevelText())
 	})
 	t.Run("An empty list offers nothing and moves nowhere", func(t *testing.T) {
-		picker := NewProgramPickerDomain([]window.AgentProgramDto{})
+		picker := NewProgramPickerDomain([]window.AgentProgramDto{}, nil)
 
 		picker.Move(1)
 		picker.ChangeLevel(1)
@@ -86,7 +86,7 @@ func TestProgramPickerDomain(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				picker := NewProgramPickerDomain(programs("claude-code", "codex", "opencode", "junie", "antigravity"))
+				picker := NewProgramPickerDomain(programs("claude-code", "codex", "opencode", "junie", "antigravity"), nil)
 
 				tt.act(picker)
 
@@ -98,7 +98,7 @@ func TestProgramPickerDomain(t *testing.T) {
 		offered := programs("junie")
 		offered[0].Default, offered[3].Default = false, true
 
-		picker := NewProgramPickerDomain(offered)
+		picker := NewProgramPickerDomain(offered, nil)
 
 		assert.Equal(t, 3, picker.Cursor())
 		assert.Equal(t, "approve_edits", picker.Level())

@@ -17,11 +17,6 @@ const (
 	remoteOverlayWidth = 82
 )
 
-const (
-	paletteTitle   = "Cajex Everywhere"
-	paletteNoMatch = "No matching actions"
-)
-
 // size is the window size with a sane fallback before the first size message.
 func (m *Model) size() (int, int) {
 	if m.width <= 0 || m.height <= 0 {
@@ -62,13 +57,7 @@ func (m *Model) renderTopBar(width int) string {
 func (m *Model) renderBottomLine(width int) string {
 	hints := BottomHintsVo{Keys: m.pages.Current().KeyHints()}
 	switch focus := m.focus(); focus {
-	case FocusPalette:
-		hints.Keys = hintsPalette
-	case FocusProjectSwitcher:
-		hints.Keys = hintsProjectSwitcher
-	case FocusForm:
-		hints.Keys = hintsForm
-	case FocusResumeConfirm, FocusConfirm, FocusKeyList, FocusMessages:
+	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusKeyList, FocusMessages:
 		hints.Keys = m.popUp.KeyHints()
 	case FocusRemoval:
 		hints.Keys = hintsRemoval
@@ -91,12 +80,6 @@ func (m *Model) renderBottomLine(width int) string {
 func (m *Model) renderOverlay(page []string, width int) []string {
 	height := len(page)
 	switch m.overlay {
-	case overlayPalette:
-		return canvas.PlaceOver(page, m.renderPalette(width), width, height, canvas.Centred)
-	case overlaySwitcher:
-		return canvas.PlaceOver(page, m.renderSwitcher(width), width, height, canvas.Centred)
-	case overlayForm:
-		return canvas.PlaceOver(page, m.renderForm(width), width, height, canvas.Centred)
 	case overlayPopUp:
 		placement := canvas.Centred
 		if placed, isPlaced := m.popUp.(IPopUpPlacement); isPlaced {
@@ -105,8 +88,6 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceOver(page, m.popUp.View(width, height), width, height, placement)
 	case overlayRemoval:
 		return canvas.PlaceOver(page, m.renderRemoval(width), width, height, canvas.Centred)
-	case overlayProgramPicker:
-		return canvas.PlaceOver(page, m.renderProgramPicker(width), width, height, canvas.Centred)
 	case overlayRemoteSettings:
 		pane := m.renderRemoteSettings(width, height)
 		x, y := canvas.PlacementOf(pane, width, height, canvas.Centred)
@@ -116,92 +97,6 @@ func (m *Model) renderOverlay(page []string, width int) []string {
 		return canvas.PlaceAt(page, pane, x, y)
 	}
 	return page
-}
-
-func (m *Model) renderPalette(width int) []string {
-	boxWidth := popUpWidth(width)
-	lines := []string{m.paletteInput.View()}
-	matches := m.palette.Matches()
-	if len(matches) == 0 {
-		lines = append(lines, canvas.StyleMuted.Render(" "+paletteNoMatch))
-	}
-	group := ""
-	for index, action := range matches {
-		if action.Group != group {
-			group = action.Group
-			lines = append(lines, canvas.StyleMuted.Render(group))
-		}
-		isSelected := index == m.palette.Cursor()
-		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.RowText(action.Title, isSelected, true), canvas.StyleMuted.Render(action.Key)+" ", boxWidth-2))
-	}
-	return canvas.Pane(paletteTitle, lines, boxWidth, len(lines)+2, true)
-}
-
-func (m *Model) renderSwitcher(width int) []string {
-	boxWidth := popUpWidth(width)
-	lines := []string{m.switcherInput.View(), ""}
-	current, _ := m.window.CurrentProject()
-	for index, row := range m.switcher.Rows() {
-		isSelected := index == m.switcher.Cursor()
-		if row.IsAdd {
-			lines = append(lines, canvas.Gutter(isSelected, true)+canvas.RowText("+ Add project", isSelected, true))
-			continue
-		}
-		marker := canvas.StyleMuted.Render("○")
-		if row.Project.Open {
-			marker = canvas.StyleCyan.Render("●")
-		}
-		note := ""
-		if row.Project.ProjectID == current.ProjectID {
-			note = canvas.StyleAmber.Render("current") + " "
-		}
-		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+marker+" "+canvas.RowText(row.Project.DisplayName(), isSelected, true), note, boxWidth-2))
-	}
-	return canvas.Pane("Projects", lines, boxWidth, len(lines)+2, true)
-}
-
-func (m *Model) renderForm(width int) []string {
-	boxWidth := popUpWidth(width)
-	var lines []string
-	if description := m.form.Description(); description != "" {
-		lines = append(wrapStyled(description, boxWidth-2, canvas.StyleSecondary), "")
-	}
-	for index, label := range m.form.Labels() {
-		labelStyle := canvas.StyleSecondary
-		if index == m.form.Focused() {
-			labelStyle = canvas.StyleAmberBold
-		}
-		lines = append(lines, labelStyle.Render(label), m.form.Input(index), "")
-	}
-	if notice := m.form.Notice(); notice != "" {
-		lines = append(lines, canvas.StyleAmber.Render(notice), "")
-	}
-	lines = append(lines, renderHints(hintsForm, canvas.StyleTextBold))
-	return canvas.Pane(m.form.Title(), lines, boxWidth, len(lines)+2, true)
-}
-
-// renderProgramPicker lists the Agent Programs (installed ones in normal colour with whether their idle agents are
-// woken, the others dimmed and marked not
-// installed), the Permission Level and what the picker has to say.
-func (m *Model) renderProgramPicker(width int) []string {
-	boxWidth := popUpWidth(width)
-	lines := []string{}
-	for index, program := range m.programPicker.Programs() {
-		isSelected := index == m.programPicker.Cursor()
-		if program.Installed {
-			lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.RowText(program.DisplayName, isSelected, true),
-				canvas.StyleMuted.Render(program.WakeNote())+" ", boxWidth-2))
-			continue
-		}
-		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.StyleMuted.Render(program.DisplayName),
-			canvas.StyleMuted.Render(pickerNotInstalled)+" ", boxWidth-2))
-	}
-	lines = append(lines, "", canvas.StyleSecondary.Render("Permission level ")+canvas.StyleAmberBold.Render("‹ "+m.programPicker.LevelText()+" ›"))
-	if notice := m.programPicker.Notice(); notice != "" {
-		lines = append(lines, canvas.StyleAmber.Render(notice))
-	}
-	lines = append(lines, "", renderHints(hintsProgramPicker, canvas.StyleTextBold))
-	return canvas.Pane("Start agent", lines, boxWidth, len(lines)+2, true)
 }
 
 // renderRemoval asks about one worktree removal: who asks, what is lost and what goes. Every line keeps to its rows, a

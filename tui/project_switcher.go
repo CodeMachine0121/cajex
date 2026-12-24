@@ -1,8 +1,11 @@
 package tui
 
 import (
-	"strings"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 
+	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
@@ -13,38 +16,109 @@ type SwitcherRowVo struct {
 	IsAdd bool
 }
 
-// ProjectSwitcherDomain filters the registered projects by name and tracks the highlighted row; the "+ Add project"
-// row is always last.
+// SwitcherActionsVo is what the project switcher does with the highlighted row.
+type SwitcherActionsVo struct {
+	Add    func() tea.Cmd
+	Choose func(project window.ProjectDto) tea.Cmd
+	Resume func(project window.ProjectDto) tea.Cmd
+	Delete func(project window.ProjectDto) tea.Cmd
+}
+
+// ProjectSwitcherDomain is the pop-up that finds a registered project by its name; the "+ Add project" row is always
+// last.
 type ProjectSwitcherDomain struct {
+	window   *window.WindowDomain
+	actions  SwitcherActionsVo
+	input    textinput.Model
 	projects []window.ProjectDto
 	rows     []SwitcherRowVo
 	cursor   int
 }
 
 // NewProjectSwitcherDomain lists every project, with the cursor on the current one.
-func NewProjectSwitcherDomain(projects []window.ProjectDto, currentProjectID string) *ProjectSwitcherDomain {
-	switcher := &ProjectSwitcherDomain{projects: projects}
+func NewProjectSwitcherDomain(shown *window.WindowDomain, actions SwitcherActionsVo) *ProjectSwitcherDomain {
+	switcher := &ProjectSwitcherDomain{window: shown, actions: actions, input: textinput.New(), projects: shown.Projects()}
+	switcher.input.Prompt = ""
+	switcher.input.Placeholder = "find a project"
+	switcher.input.Focus()
 	switcher.Filter("")
+	current, _ := shown.CurrentProject()
 	for index, row := range switcher.rows {
-		if !row.IsAdd && row.Project.ProjectID == currentProjectID {
+		if !row.IsAdd && row.Project.ProjectID == current.ProjectID {
 			switcher.cursor = index
 		}
 	}
 	return switcher
 }
 
+func (s *ProjectSwitcherDomain) Focus() FocusVo { return FocusProjectSwitcher }
+
+func (s *ProjectSwitcherDomain) KeyHints() []page.KeyHintVo { return hintsProjectSwitcher }
+
+// HandleKey moves the highlight, acts on the highlighted row, and types everything else into the query. The add row can
+// be neither resumed nor deleted.
+func (s *ProjectSwitcherDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd) {
+	row := s.Chosen()
+	switch text := key.String(); {
+	case text == "esc":
+		return page.PopUpDismissed, nil
+	case text == "up":
+		s.Move(-1)
+	case text == "down":
+		s.Move(1)
+	case text == "enter" && row.IsAdd:
+		return page.PopUpAccepted, s.actions.Add()
+	case text == "enter":
+		return page.PopUpAccepted, s.actions.Choose(row.Project)
+	case (text == "ctrl+r" || text == "ctrl+d") && row.IsAdd:
+	case text == "ctrl+r":
+		return page.PopUpAccepted, s.actions.Resume(row.Project)
+	case text == "ctrl+d":
+		return page.PopUpAccepted, s.actions.Delete(row.Project)
+	default:
+		s.input, _ = s.input.Update(key)
+		s.Filter(s.input.Value())
+	}
+	return page.PopUpPending, nil
+}
+
+// HandlePaste adds pasted text to the query.
+func (s *ProjectSwitcherDomain) HandlePaste(paste tea.PasteMsg) tea.Cmd {
+	input, cmd := s.input.Update(paste)
+	s.input = input
+	s.Filter(s.input.Value())
+	return cmd
+}
+
+func (s *ProjectSwitcherDomain) View(width, _ int) []string {
+	boxWidth := popUpWidth(width)
+	lines := []string{s.input.View(), ""}
+	current, _ := s.window.CurrentProject()
+	for index, row := range s.Rows() {
+		isSelected := index == s.Cursor()
+		if row.IsAdd {
+			lines = append(lines, canvas.Gutter(isSelected, true)+canvas.RowText("+ Add project", isSelected, true))
+			continue
+		}
+		marker := canvas.StyleMuted.Render("○")
+		if row.Project.Open {
+			marker = canvas.StyleCyan.Render("●")
+		}
+		note := ""
+		if row.Project.ProjectID == current.ProjectID {
+			note = canvas.StyleAmber.Render("current") + " "
+		}
+		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+marker+" "+canvas.RowText(row.Project.DisplayName(), isSelected, true), note, boxWidth-2))
+	}
+	return canvas.PopUp("Projects", lines, boxWidth)
+}
+
 // Filter keeps the projects whose name contains every word of the query, ignoring case, and highlights the first row.
 func (s *ProjectSwitcherDomain) Filter(query string) {
-	words := strings.Fields(strings.ToLower(query))
 	s.rows = nil
 	s.cursor = 0
 	for _, project := range s.projects {
-		name := strings.ToLower(project.DisplayName())
-		matched := true
-		for _, word := range words {
-			matched = matched && strings.Contains(name, word)
-		}
-		if matched {
+		if containsEveryWord(project.DisplayName(), query) {
 			s.rows = append(s.rows, SwitcherRowVo{Project: project})
 		}
 	}

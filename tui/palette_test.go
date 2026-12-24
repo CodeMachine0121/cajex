@@ -32,7 +32,7 @@ func TestPaletteDomain_Filter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			palette := NewPaletteDomain()
+			palette := NewPaletteDomain(nil)
 
 			palette.Filter(tt.query)
 
@@ -42,7 +42,7 @@ func TestPaletteDomain_Filter(t *testing.T) {
 }
 
 func TestPaletteDomain_Cursor(t *testing.T) {
-	palette := NewPaletteDomain()
+	palette := NewPaletteDomain(nil)
 	palette.Filter("agent")
 
 	palette.Move(-1)
@@ -63,7 +63,7 @@ func TestPaletteDomain_Cursor(t *testing.T) {
 }
 
 func TestPaletteDomain_SetBoards(t *testing.T) {
-	palette := NewPaletteDomain()
+	palette := NewPaletteDomain(nil)
 	palette.SetBoards([]window.BoardDto{
 		{ID: "b0", Name: "lead"},
 		{ID: "b1", Name: "billing"},
@@ -93,7 +93,7 @@ func TestPaletteDomain_KeepsHighlight(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			palette := NewPaletteDomain()
+			palette := NewPaletteDomain(nil)
 			palette.SetBoards(boards)
 			palette.Filter(tt.query)
 			palette.Move(tt.moves)

@@ -1,13 +1,13 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
@@ -40,8 +40,8 @@ type (
 		board window.BoardDto
 	}
 	projectOpenedMsg struct {
-		project        window.ProjectDto
-		explicitResume bool
+		project window.ProjectDto
+		intent  resumeIntentVo
 	}
 )
 
@@ -49,40 +49,25 @@ type overlayKind int
 
 const (
 	overlayNone overlayKind = iota
-	overlayPalette
-	overlaySwitcher
-	overlayForm
 	overlayPopUp
 	overlayRemoval
-	overlayProgramPicker
 	overlayRemoteSettings
 )
 
 // Model is the window's frame: top bar, the page, the bottom line, overlays and key routing. It only routes: the rules
 // live in the domain structs and the pages.
 type Model struct {
-	cfg     Config
-	window  *window.WindowDomain
-	scope   KeyScopeDomain
-	palette *PaletteDomain
-	pages   *PagesDomain
+	cfg    Config
+	window *window.WindowDomain
+	scope  KeyScopeDomain
+	pages  *PagesDomain
 
 	overlay        overlayKind
 	popUp          IPopUp
-	paletteInput   textinput.Model
-	switcher       *ProjectSwitcherDomain
-	switcherInput  textinput.Model
-	form           *FormDomain
-	formAction     string
-	deleteTarget   window.ProjectDto
 	removals       *RemovalPromptDomain
-	programPicker  *ProgramPickerDomain
 	remoteSettings *RemoteSettingsDomain
 	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
 	remoteSelection *screen.TextSelectionDomain
-	// startProgram and startLevel are the picker's choice the Start agent form starts.
-	startProgram window.AgentProgramDto
-	startLevel   string
 
 	width, height int
 	refreshes     *RefreshCycleDomain
@@ -127,7 +112,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.window.Apply(msg.snapshot)
 		next := m.afterRefresh(nil)
-		m.palette.SetBoards(m.window.BoardsOfCurrent())
 		m.applyRemovals(msg.snapshot.RemovalRequests)
 		if follower, follows := m.popUp.(IPopUpFollower); follows {
 			follower.Follow(m.window.BoardsOfCurrent(), msg.messages)
@@ -140,12 +124,34 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(next, m.bottomLine.Show(msg.err.Error(), page.LevelError))
 	case programsLoadedMsg:
-		m.overlay = overlayProgramPicker
-		m.programPicker = NewProgramPickerDomain(msg.programs)
+		m.openPopUp(NewProgramPickerDomain(msg.programs, func(chosen ProgramChoiceVo) tea.Cmd {
+			project, _ := m.window.CurrentProject()
+			m.openPopUp(NewFormDomain("Start "+chosen.Program.DisplayName+" · "+chosen.LevelText, []FormFieldVo{
+				{Label: "Folder", Value: project.RootPath},
+				{Label: "Options", Placeholder: "optional, e.g. --model opus"},
+			}, func(values []string) (page.PopUpAnswerVo, tea.Cmd) {
+				// The options are split the way a shell splits words, so an option may hold blanks in quotes.
+				options, err := window.NewProgramOptionsVo(values[1])
+				if err != nil {
+					return page.PopUpPending, m.bottomLine.Show(err.Error(), page.LevelWarning)
+				}
+				current, _ := m.window.CurrentProject()
+				request := options.ToStartAgentDto(current.ProjectID, strings.TrimSpace(values[0]), chosen.Program.ID, chosen.Level)
+				if board, found := m.pages.ShownBoard(); found {
+					request.Board = board.Name
+				}
+				return page.PopUpAccepted, page.ActionCmd(page.ActionTimeout, "started agent "+chosen.Program.DisplayName, func(ctx context.Context) error {
+					return m.cfg.WindowProxy.StartAgent(ctx, request)
+				})
+			}))
+			return nil
+		}))
 		return m, nil
 	case boardOpenedMsg:
 		m.window.AddBoard(msg.board)
-		m.palette.SetBoards(m.window.BoardsOfCurrent())
+		if palette, isOpen := m.popUp.(*PaletteDomain); isOpen {
+			palette.SetBoards(m.window.BoardsOfCurrent())
+		}
 		var cmds []tea.Cmd
 		if !m.pages.ShowsBoards() {
 			cmds = append(cmds, m.switchPage(boardsPage, page.TargetVo{}))
@@ -202,12 +208,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.bottomLine.Show(msg.Text, page.LevelSuccess), m.refresh())
 	case projectOpenedMsg:
 		opened := m.bottomLine.Show("opened project "+msg.project.DisplayName(), page.LevelSuccess)
-		if count := m.window.ResumableAgentCount(msg.project.ProjectID); count > 0 {
-			m.openResumeConfirm(msg.project, count)
-			return m, tea.Batch(opened, m.refresh())
-		}
-		if msg.explicitResume {
-			return m, tea.Batch(m.resumeProject(msg.project), m.refresh())
+		if resume := m.offerResume(msg.project, msg.intent); resume != nil {
+			return m, tea.Batch(resume, m.refresh())
 		}
 		return m, tea.Batch(opened, m.refresh())
 	case page.ActionFailedMsg:
@@ -297,12 +299,6 @@ func (m *Model) focus() FocusVo {
 	switch {
 	case m.refreshes.IsAway():
 		return FocusAway
-	case m.overlay == overlayPalette:
-		return FocusPalette
-	case m.overlay == overlaySwitcher:
-		return FocusProjectSwitcher
-	case m.overlay == overlayForm, m.overlay == overlayProgramPicker:
-		return FocusForm
 	case m.overlay == overlayPopUp:
 		return m.popUp.Focus()
 	case m.overlay == overlayRemoval:

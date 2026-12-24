@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
@@ -25,19 +24,30 @@ func (m *Model) runAction(id string) tea.Cmd {
 
 	switch id {
 	case page.ActionAddProject:
-		m.formAction = id
-		m.overlay = overlayForm
-		m.form = NewFormDomain("Add project", []FormFieldVo{
+		m.openPopUp(NewFormDomain("Add project", []FormFieldVo{
 			{Label: "Folder", Placeholder: "path to a git repository"},
 			{Label: "Name", Placeholder: "optional"},
-		})
+		}, func(values []string) (page.PopUpAnswerVo, tea.Cmd) {
+			request := window.RegisterProjectDto{Path: strings.TrimSpace(values[0]), Name: strings.TrimSpace(values[1])}
+			return page.PopUpAccepted, page.ActionCmd(page.ActionTimeout, "added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
+		}))
 	case page.ActionSwitchProject:
-		m.overlay = overlaySwitcher
-		m.switcherInput = textinput.New()
-		m.switcherInput.Prompt = ""
-		m.switcherInput.Placeholder = "find a project"
-		m.switcherInput.Focus()
-		m.switcher = NewProjectSwitcherDomain(m.window.Projects(), project.ProjectID)
+		m.openPopUp(NewProjectSwitcherDomain(m.window, SwitcherActionsVo{
+			Add:    func() tea.Cmd { return m.runAction(page.ActionAddProject) },
+			Choose: func(project window.ProjectDto) tea.Cmd { return m.enterProject(project, resumeWhenConfirmed) },
+			Resume: func(project window.ProjectDto) tea.Cmd { return m.enterProject(project, resumeAtOnce) },
+			Delete: func(project window.ProjectDto) tea.Cmd {
+				name := project.DisplayName()
+				form := NewFormDomain("Delete project "+name, []FormFieldVo{
+					{Label: "Project name", Placeholder: name, Expected: project.Name, ExpectedNotice: "type " + name + " to confirm"},
+				}, func([]string) (page.PopUpAnswerVo, tea.Cmd) {
+					return page.PopUpAccepted, page.ActionCmd(page.ActionTimeout, "deleted project "+name, func(ctx context.Context) error { return daemon.UnregisterProject(ctx, project.ProjectID) })
+				})
+				form.SetDescription("Delete project " + name + "? Its agents and messages are forgotten; its folder and worktrees stay. Type the name to confirm.")
+				m.openPopUp(form)
+				return nil
+			},
+		}))
 	case page.ActionCloseProject:
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
@@ -82,11 +92,15 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
-		m.formAction = id
-		m.overlay = overlayForm
-		m.form = NewFormDomain("Open board", []FormFieldVo{
+		m.openPopUp(NewFormDomain("Open board", []FormFieldVo{
 			{Label: "Name", Placeholder: "e.g. search"},
-		})
+		}, func(values []string) (page.PopUpAnswerVo, tea.Cmd) {
+			current, _ := m.window.CurrentProject()
+			return page.PopUpAccepted, page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
+				opened, err := daemon.OpenBoard(ctx, current.ProjectID, strings.TrimSpace(values[0]))
+				return boardOpenedMsg{board: opened}, err
+			})
+		}))
 	case page.ActionCloseBoard:
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
@@ -139,55 +153,43 @@ func (m *Model) runAction(id string) tea.Cmd {
 	return nil
 }
 
-// chooseProject makes the chosen project current, opening it first when it is closed, and offers to resume its
-// resumable agents once open.
-func (m *Model) chooseProject(row SwitcherRowVo) tea.Cmd {
-	m.overlay = overlayNone
-	if row.IsAdd {
-		return m.runAction(page.ActionAddProject)
+// resumeIntentVo is how the Developer entered a project.
+type resumeIntentVo int
+
+const (
+	// resumeWhenConfirmed only offers to resume its agents.
+	resumeWhenConfirmed resumeIntentVo = iota
+	// resumeAtOnce asked for the resume: without an agent to resume the window says so.
+	resumeAtOnce
+)
+
+// enterProject makes the project current, opening it first when it is closed, and offers to resume its agents once it is
+// open.
+func (m *Model) enterProject(project window.ProjectDto, intent resumeIntentVo) tea.Cmd {
+	m.window.SetCurrentProject(project.ProjectID)
+	changed := m.pages.Broadcast(page.SnapshotChangedMsg{})
+	if !project.Open {
+		return tea.Batch(changed, page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
+			return projectOpenedMsg{project: project, intent: intent}, m.cfg.WindowProxy.OpenProject(ctx, project.ProjectID)
+		}))
 	}
-	changed := m.selectProject(row.Project)
-	if row.Project.Open {
-		if count := m.window.ResumableAgentCount(row.Project.ProjectID); count > 0 {
-			m.openResumeConfirm(row.Project, count)
-		}
-		return tea.Batch(changed, m.refresh())
+	if resume := m.offerResume(project, intent); resume != nil {
+		return tea.Batch(changed, resume)
 	}
-	return tea.Batch(changed, m.openProjectForResume(row.Project, false))
+	return tea.Batch(changed, m.refresh())
 }
 
-// requestResumeProject handles ctrl+r on a highlighted Project in the switcher: opens it if closed, then asks to
-// confirm when it has resumable agents (or reports the result / "no agent to resume" right away when it has none).
-func (m *Model) requestResumeProject(row SwitcherRowVo) tea.Cmd {
-	if row.IsAdd {
+// offerResume asks whether to resume the project's agents. When there are none it gives the command that resumes at
+// once, if the Developer asked for that, else nil.
+func (m *Model) offerResume(project window.ProjectDto, intent resumeIntentVo) tea.Cmd {
+	if count := m.window.ResumableAgentCount(project.ProjectID); count > 0 {
+		m.openPopUp(NewResumePromptDomain(project, count, func() tea.Cmd { return m.resumeProject(project) }))
 		return nil
 	}
-	m.overlay = overlayNone
-	changed := m.selectProject(row.Project)
-	if !row.Project.Open {
-		return tea.Batch(changed, m.openProjectForResume(row.Project, true))
+	if intent == resumeAtOnce {
+		return m.resumeProject(project)
 	}
-	if count := m.window.ResumableAgentCount(row.Project.ProjectID); count > 0 {
-		m.openResumeConfirm(row.Project, count)
-		return tea.Batch(changed, m.refresh())
-	}
-	return tea.Batch(changed, m.resumeProject(row.Project))
-}
-
-func (m *Model) selectProject(project window.ProjectDto) tea.Cmd {
-	m.window.SetCurrentProject(project.ProjectID)
-	return m.pages.Broadcast(page.SnapshotChangedMsg{})
-}
-
-func (m *Model) openProjectForResume(project window.ProjectDto, explicitResume bool) tea.Cmd {
-	daemon := m.cfg.WindowProxy
-	return page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
-		return projectOpenedMsg{project: project, explicitResume: explicitResume}, daemon.OpenProject(ctx, project.ProjectID)
-	})
-}
-
-func (m *Model) openResumeConfirm(project window.ProjectDto, count int) {
-	m.openPopUp(NewResumePromptDomain(project, count, func() tea.Cmd { return m.resumeProject(project) }))
+	return nil
 }
 
 func (m *Model) resumeProject(project window.ProjectDto) tea.Cmd {
@@ -196,80 +198,6 @@ func (m *Model) resumeProject(project window.ProjectDto) tea.Cmd {
 		result, err := daemon.ResumeProject(ctx, project.ProjectID)
 		return page.ActionDoneMsg{Text: result.Notice()}, err
 	})
-}
-
-// confirmProgram takes the picker's program and level to the Start agent form; a program that is not installed keeps
-// the picker open and says so.
-func (m *Model) confirmProgram() {
-	chosen, confirmed := m.programPicker.Confirm()
-	if !confirmed {
-		return
-	}
-	project, _ := m.window.CurrentProject()
-	m.startProgram, m.startLevel = chosen, m.programPicker.Level()
-	m.formAction = page.ActionStartAgent
-	m.overlay = overlayForm
-	m.form = NewFormDomain("Start "+chosen.DisplayName+" · "+m.programPicker.LevelText(), []FormFieldVo{
-		{Label: "Folder", Value: project.RootPath},
-		{Label: "Options", Placeholder: "optional, e.g. --model opus"},
-	})
-}
-
-// openDeleteProject opens the typed-name confirmation form for deleting the highlighted Project.
-func (m *Model) openDeleteProject(row SwitcherRowVo) tea.Cmd {
-	if row.IsAdd {
-		return nil
-	}
-	name := row.Project.DisplayName()
-	m.deleteTarget = row.Project
-	m.formAction = page.ActionDeleteProject
-	m.overlay = overlayForm
-	m.form = NewFormDomain("Delete project "+name, []FormFieldVo{
-		{Label: "Project name", Placeholder: name},
-	})
-	m.form.SetDescription("Delete project " + name + "? Its agents and messages are forgotten; its folder and worktrees stay. Type the name to confirm.")
-	return nil
-}
-
-// submitForm runs the form's action. The options line of Start agent is split the way a shell splits words, so an
-// option may hold blanks in quotes; a line that cannot be split keeps the form open and says why.
-func (m *Model) submitForm() tea.Cmd {
-	values, action := m.form.Values(), m.formAction
-	daemon := m.cfg.WindowProxy
-	switch action {
-	case page.ActionAddProject:
-		m.overlay = overlayNone
-		request := window.RegisterProjectDto{Path: strings.TrimSpace(values[0]), Name: strings.TrimSpace(values[1])}
-		return page.ActionCmd(page.ActionTimeout, "added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
-	case page.ActionDeleteProject:
-		if values[0] != m.deleteTarget.Name {
-			m.form.SetNotice("type " + m.deleteTarget.DisplayName() + " to confirm")
-			return nil
-		}
-		m.overlay = overlayNone
-		target := m.deleteTarget
-		return page.ActionCmd(page.ActionTimeout, "deleted project "+target.DisplayName(), func(ctx context.Context) error { return daemon.UnregisterProject(ctx, target.ProjectID) })
-	case page.ActionOpenBoard:
-		m.overlay = overlayNone
-		project, _ := m.window.CurrentProject()
-		boardName := strings.TrimSpace(values[0])
-		return page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
-			opened, err := daemon.OpenBoard(ctx, project.ProjectID, boardName)
-			return boardOpenedMsg{board: opened}, err
-		})
-	default:
-		options, err := window.NewProgramOptionsVo(values[1])
-		if err != nil {
-			return m.bottomLine.Show(err.Error(), page.LevelWarning)
-		}
-		m.overlay = overlayNone
-		project, _ := m.window.CurrentProject()
-		request := options.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]), m.startProgram.ID, m.startLevel)
-		if board, ok := m.pages.ShownBoard(); ok {
-			request.Board = board.Name
-		}
-		return page.ActionCmd(page.ActionTimeout, "started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
-	}
 }
 
 // applyRemovals takes over the waiting worktree removals. It asks about the next one only while the Developer

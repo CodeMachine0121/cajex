@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -29,19 +28,8 @@ func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.overlay == overlayNone && !m.refreshes.IsAway() {
 		return m.pages.Current().HandlePaste(msg.Content)
 	}
-	switch m.overlay {
-	case overlayPalette:
-		var cmd tea.Cmd
-		m.paletteInput, cmd = m.paletteInput.Update(msg)
-		m.palette.Filter(m.paletteInput.Value())
-		return cmd
-	case overlaySwitcher:
-		var cmd tea.Cmd
-		m.switcherInput, cmd = m.switcherInput.Update(msg)
-		m.switcher.Filter(m.switcherInput.Value())
-		return cmd
-	case overlayForm:
-		m.form.Paste(msg)
+	if paster, takesText := m.popUp.(IPopUpPaste); takesText && m.overlay == overlayPopUp {
+		return paster.HandlePaste(msg)
 	}
 	return nil
 }
@@ -115,11 +103,9 @@ func (m *Model) handleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 func (m *Model) runGlobal(action string) tea.Cmd {
 	switch action {
 	case GlobalPalette:
-		m.overlay = overlayPalette
-		m.paletteInput = textinput.New()
-		m.paletteInput.Focus()
-		m.palette = NewPaletteDomain()
-		m.palette.SetBoards(m.window.BoardsOfCurrent())
+		palette := NewPaletteDomain(m.runAction)
+		palette.SetBoards(m.window.BoardsOfCurrent())
+		m.openPopUp(palette)
 	case GlobalProjects:
 		return m.runAction(page.ActionSwitchProject)
 	case GlobalKeys:
@@ -137,70 +123,6 @@ func (m *Model) runGlobal(action string) tea.Cmd {
 func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
 	switch m.overlay {
-	case overlayPalette:
-		switch key {
-		case "esc":
-			m.overlay = overlayNone
-		case "up":
-			m.palette.Move(-1)
-		case "down":
-			m.palette.Move(1)
-		case "enter":
-			action, chosen := m.palette.Chosen()
-			m.overlay = overlayNone
-			if chosen {
-				return m.runAction(action.ID)
-			}
-		default:
-			m.paletteInput, _ = m.paletteInput.Update(msg)
-			m.palette.Filter(m.paletteInput.Value())
-		}
-	case overlaySwitcher:
-		switch key {
-		case "esc":
-			m.overlay = overlayNone
-		case "up":
-			m.switcher.Move(-1)
-		case "down":
-			m.switcher.Move(1)
-		case "enter":
-			return m.chooseProject(m.switcher.Chosen())
-		case "ctrl+r":
-			return m.requestResumeProject(m.switcher.Chosen())
-		case "ctrl+d":
-			return m.openDeleteProject(m.switcher.Chosen())
-		default:
-			m.switcherInput, _ = m.switcherInput.Update(msg)
-			m.switcher.Filter(m.switcherInput.Value())
-		}
-	case overlayForm:
-		switch key {
-		case "esc":
-			m.overlay = overlayNone
-		case "tab":
-			m.form.Next()
-		case "shift+tab":
-			m.form.Previous()
-		case "enter":
-			return m.submitForm()
-		default:
-			m.form.Press(msg)
-		}
-	case overlayProgramPicker:
-		switch key {
-		case "esc":
-			m.overlay = overlayNone
-		case "up":
-			m.programPicker.Move(-1)
-		case "down":
-			m.programPicker.Move(1)
-		case "left":
-			m.programPicker.ChangeLevel(-1)
-		case "right":
-			m.programPicker.ChangeLevel(1)
-		case "enter":
-			m.confirmProgram()
-		}
 	case overlayPopUp:
 		open := m.popUp
 		answer, cmd := open.HandleKey(msg)

@@ -14,6 +14,14 @@ var switcherProjects = []window.ProjectDto{
 	{ProjectID: "p3", Name: "gamma"},
 }
 
+// windowOn is a window with the switcher's projects, this one current.
+func windowOn(projectID string) *window.WindowDomain {
+	current := window.NewWindowDomain()
+	current.Apply(window.WindowSnapshotDto{Projects: switcherProjects})
+	current.SetCurrentProject(projectID)
+	return current
+}
+
 func rowNames(rows []SwitcherRowVo) []string {
 	names := make([]string, len(rows))
 	for index, row := range rows {
@@ -38,7 +46,7 @@ func TestProjectSwitcherDomain_Filter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			switcher := NewProjectSwitcherDomain(switcherProjects, "p1")
+			switcher := NewProjectSwitcherDomain(windowOn("p1"), SwitcherActionsVo{})
 
 			switcher.Filter(tt.query)
 
@@ -50,13 +58,13 @@ func TestProjectSwitcherDomain_Filter(t *testing.T) {
 
 func TestProjectSwitcherDomain_Cursor(t *testing.T) {
 	t.Run("The cursor starts on the current project", func(t *testing.T) {
-		assert.Equal(t, 1, NewProjectSwitcherDomain(switcherProjects, "p2").Cursor())
+		assert.Equal(t, 1, NewProjectSwitcherDomain(windowOn("p2"), SwitcherActionsVo{}).Cursor())
 	})
 	t.Run("The cursor starts on the first row when the current project is unknown", func(t *testing.T) {
-		assert.Equal(t, 0, NewProjectSwitcherDomain(switcherProjects, "").Cursor())
+		assert.Equal(t, 0, NewProjectSwitcherDomain(windowOn(""), SwitcherActionsVo{}).Cursor())
 	})
 	t.Run("Moving is clamped at both ends and the last row is the add row", func(t *testing.T) {
-		switcher := NewProjectSwitcherDomain(switcherProjects, "p1")
+		switcher := NewProjectSwitcherDomain(windowOn("p1"), SwitcherActionsVo{})
 
 		switcher.Move(-1)
 		first := switcher.Chosen()
@@ -67,7 +75,7 @@ func TestProjectSwitcherDomain_Cursor(t *testing.T) {
 		assert.True(t, last.IsAdd)
 	})
 	t.Run("Typing a name and choosing picks the first match", func(t *testing.T) {
-		switcher := NewProjectSwitcherDomain(switcherProjects, "p1")
+		switcher := NewProjectSwitcherDomain(windowOn("p1"), SwitcherActionsVo{})
 		switcher.Filter("be")
 
 		assert.Equal(t, "p2", switcher.Chosen().Project.ProjectID)

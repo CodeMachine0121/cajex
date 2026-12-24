@@ -50,7 +50,7 @@ func TestFormDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			form := NewFormDomain("Start agent", fields)
+			form := NewFormDomain("Start agent", fields, nil)
 
 			tt.presses(form)
 
@@ -61,7 +61,7 @@ func TestFormDomain(t *testing.T) {
 	}
 
 	t.Run("Focus follows next and previous", func(t *testing.T) {
-		form := NewFormDomain("t", fields)
+		form := NewFormDomain("t", fields, nil)
 
 		start := form.Focused()
 		form.Next()
@@ -82,21 +82,21 @@ func TestFormDomain_Paste(t *testing.T) {
 		presses  func(*FormDomain)
 		expected []string
 	}{
-		{"Pasting replaces a suggestion", func(f *FormDomain) { f.Paste(tea.PasteMsg{Content: "/pasted"}) }, []string{"/pasted", "claude"}},
+		{"Pasting replaces a suggestion", func(f *FormDomain) { f.HandlePaste(tea.PasteMsg{Content: "/pasted"}) }, []string{"/pasted", "claude"}},
 		{"Pasting appends to what was typed", func(f *FormDomain) {
 			for _, key := range tuitest.Typed("/a") {
 				f.Press(key)
 			}
-			f.Paste(tea.PasteMsg{Content: "/b"})
+			f.HandlePaste(tea.PasteMsg{Content: "/b"})
 		}, []string{"/a/b", "claude"}},
 		{"Pasting goes to the focused field", func(f *FormDomain) {
 			f.Next()
-			f.Paste(tea.PasteMsg{Content: "sleep 5"})
+			f.HandlePaste(tea.PasteMsg{Content: "sleep 5"})
 		}, []string{"/repo", "sleep 5"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			form := NewFormDomain("Start agent", []FormFieldVo{{Label: "Folder", Value: "/repo"}, {Label: "Program", Value: "claude"}})
+			form := NewFormDomain("Start agent", []FormFieldVo{{Label: "Folder", Value: "/repo"}, {Label: "Program", Value: "claude"}}, nil)
 
 			tt.presses(form)
 
@@ -105,7 +105,7 @@ func TestFormDomain_Paste(t *testing.T) {
 	}
 
 	t.Run("Description and notice are stored and typing clears the notice", func(t *testing.T) {
-		form := NewFormDomain("Delete project shop", []FormFieldVo{{Label: "Project name"}})
+		form := NewFormDomain("Delete project shop", []FormFieldVo{{Label: "Project name"}}, nil)
 		form.SetDescription("Type the name to confirm.")
 		form.SetNotice("type shop to confirm")
 		assert.Equal(t, "Type the name to confirm.", form.Description())
@@ -115,7 +115,7 @@ func TestFormDomain_Paste(t *testing.T) {
 		assert.Empty(t, form.Notice())
 
 		form.SetNotice("type shop to confirm")
-		form.Paste(tea.PasteMsg{Content: "hop"})
+		form.HandlePaste(tea.PasteMsg{Content: "hop"})
 		assert.Empty(t, form.Notice())
 		assert.Equal(t, []string{"shop"}, form.Values())
 	})

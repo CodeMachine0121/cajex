@@ -21,3 +21,14 @@ func wrapStyled(text string, width int, style lipgloss.Style) []string {
 	}
 	return lines
 }
+
+// containsEveryWord reports whether the text contains every word of the query, ignoring case.
+func containsEveryWord(text, query string) bool {
+	text = strings.ToLower(text)
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}

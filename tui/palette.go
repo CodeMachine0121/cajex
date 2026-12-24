@@ -2,10 +2,18 @@ package tui
 
 import (
 	"slices"
-	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/window"
+)
+
+const (
+	paletteTitle   = "Cajex Everywhere"
+	paletteNoMatch = "No matching actions"
 )
 
 // ActionVo is one entry of the action catalogue.
@@ -40,19 +48,77 @@ var actionCatalogue = []ActionVo{
 	{ID: page.ActionQuit, Title: "Quit", Group: "APP", Key: "q"},
 }
 
-// PaletteDomain filters the action catalogue and tracks the highlighted match.
+// PaletteDomain is the pop-up that finds an action of the catalogue by its title and runs it.
 type PaletteDomain struct {
+	input   textinput.Model
+	run     func(actionID string) tea.Cmd
 	boards  []window.BoardDto
 	query   string
 	matches []ActionVo
 	cursor  int
 }
 
-// NewPaletteDomain starts with every action listed.
-func NewPaletteDomain() *PaletteDomain {
-	palette := &PaletteDomain{}
+// NewPaletteDomain starts with every action listed; run runs the chosen one.
+func NewPaletteDomain(run func(actionID string) tea.Cmd) *PaletteDomain {
+	palette := &PaletteDomain{input: textinput.New(), run: run}
+	palette.input.Focus()
 	palette.Filter("")
 	return palette
+}
+
+func (p *PaletteDomain) Focus() FocusVo { return FocusPalette }
+
+func (p *PaletteDomain) KeyHints() []page.KeyHintVo { return hintsPalette }
+
+// HandleKey moves the highlight, runs the highlighted action with enter, and types everything else into the query.
+func (p *PaletteDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd) {
+	switch key.String() {
+	case "esc":
+		return page.PopUpDismissed, nil
+	case "up":
+		p.Move(-1)
+	case "down":
+		p.Move(1)
+	case "enter":
+		if action, chosen := p.Chosen(); chosen {
+			return page.PopUpAccepted, p.run(action.ID)
+		}
+		return page.PopUpDismissed, nil
+	default:
+		p.input, _ = p.input.Update(key)
+		p.Filter(p.input.Value())
+	}
+	return page.PopUpPending, nil
+}
+
+// HandlePaste adds pasted text to the query.
+func (p *PaletteDomain) HandlePaste(paste tea.PasteMsg) tea.Cmd {
+	input, cmd := p.input.Update(paste)
+	p.input = input
+	p.Filter(p.input.Value())
+	return cmd
+}
+
+// Follow takes over the Boards a refresh brought.
+func (p *PaletteDomain) Follow(boards []window.BoardDto, _ []window.MessageDto) { p.SetBoards(boards) }
+
+func (p *PaletteDomain) View(width, _ int) []string {
+	boxWidth := popUpWidth(width)
+	lines := []string{p.input.View()}
+	matches := p.Matches()
+	if len(matches) == 0 {
+		lines = append(lines, canvas.StyleMuted.Render(" "+paletteNoMatch))
+	}
+	group := ""
+	for index, action := range matches {
+		if action.Group != group {
+			group = action.Group
+			lines = append(lines, canvas.StyleMuted.Render(group))
+		}
+		isSelected := index == p.Cursor()
+		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.RowText(action.Title, isSelected, true), canvas.StyleMuted.Render(action.Key)+" ", boxWidth-2))
+	}
+	return canvas.PopUp(paletteTitle, lines, boxWidth)
 }
 
 // SetBoards updates the dynamic "Go to board: <name>" entries and re-applies the active filter.
@@ -68,7 +134,6 @@ func (p *PaletteDomain) Filter(query string) {
 	highlighted, hasHighlight := p.Chosen()
 	keepHighlight := hasHighlight && query == p.query
 	p.query = query
-	words := strings.Fields(strings.ToLower(query))
 	p.matches = nil
 	p.cursor = 0
 	all := make([]ActionVo, 0, len(actionCatalogue)+len(p.boards))
@@ -86,12 +151,7 @@ func (p *PaletteDomain) Filter(query string) {
 		}
 	}
 	for _, action := range all {
-		title := strings.ToLower(action.Title)
-		matched := true
-		for _, word := range words {
-			matched = matched && strings.Contains(title, word)
-		}
-		if matched {
+		if containsEveryWord(action.Title, query) {
 			p.matches = append(p.matches, action)
 		}
 	}

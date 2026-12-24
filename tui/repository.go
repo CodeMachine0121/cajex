@@ -94,6 +94,11 @@ type IPopUp interface {
 	View(width, height int) []string
 }
 
+// IPopUpPaste is implemented by a pop-up with a text input.
+type IPopUpPaste interface {
+	HandlePaste(paste tea.PasteMsg) tea.Cmd
+}
+
 // IPopUpPlacement is implemented by a pop-up that is not drawn in the middle of the page.
 type IPopUpPlacement interface {
 	Placement() canvas.PlacementVo
