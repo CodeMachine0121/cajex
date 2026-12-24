@@ -279,3 +279,18 @@ func TestWindowDomain_WorktreesOfCurrent(t *testing.T) {
 func TestTileTitleVo_DisplayBranch(t *testing.T) {
 	assert.Equal(t, "cajex/2Jauth", TileTitleVo{Branch: "cajex/\u009b2Jauth"}.DisplayBranch(), "the C1 control a branch name may hold is dropped, so the rest is plain text")
 }
+
+func TestWindowDomain_AgentOfCurrent(t *testing.T) {
+	window := NewWindowDomain()
+	window.Apply(WindowSnapshotDto{
+		Projects: []ProjectDto{{ProjectID: "p1", Open: true}},
+		Agents:   []AgentDto{agentOf("a", "p1", "", AgentStatusRunning, 1), agentOf("x", "p2", "", AgentStatusRunning, 2)},
+	})
+
+	member, found := window.AgentOfCurrent("a")
+	_, foundElsewhere := window.AgentOfCurrent("x")
+
+	assert.True(t, found)
+	assert.Equal(t, "a", member.AgentID)
+	assert.False(t, foundElsewhere, "an agent of another project")
+}

@@ -84,10 +84,7 @@ func (p *AgentsPage) Show(target page.TargetVo) tea.Cmd {
 	p.visible = true
 	var cmds []tea.Cmd
 	if target.AgentID != "" {
-		for _, member := range p.window.AgentsOfCurrent() {
-			if member.AgentID != target.AgentID {
-				continue
-			}
+		if member, found := p.window.AgentOfCurrent(target.AgentID); found {
 			p.tabs.Apply(p.window.BoardsOfCurrent())
 			p.tabs.Show(member.BoardID)
 			p.focusedID = target.AgentID
@@ -101,7 +98,6 @@ func (p *AgentsPage) Show(target page.TargetVo) tea.Cmd {
 			if cmd != nil {
 				cmds = append(cmds, cmd)
 			}
-			break
 		}
 	} else if target.SelectBoard {
 		if cmd := p.ShowBoard(target.BoardID); cmd != nil {
@@ -227,12 +223,7 @@ func (p *AgentsPage) visibleAgents() []window.AgentDto {
 		if !hasShownBoard || agent.BoardID != shownBoard.ID {
 			continue
 		}
-		endedBefore := agent.Status == window.AgentStatusExited &&
-			!p.seenLive[agent.AgentID] &&
-			!agent.Resumable &&
-			!agent.EndedByRestart() &&
-			agent.ExitedAtUnixMilli < p.openedAt.UnixMilli()
-		if !p.closed[agent.AgentID] && !endedBefore {
+		if !p.closed[agent.AgentID] && (p.seenLive[agent.AgentID] || !agent.EndedBefore(p.openedAt)) {
 			visible = append(visible, agent)
 		}
 	}

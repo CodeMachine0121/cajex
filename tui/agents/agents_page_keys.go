@@ -113,15 +113,8 @@ func (p *AgentsPage) enter() tea.Cmd {
 		return p.sync()
 	}
 	agent, _ := p.agentByID(p.focusedID)
-	switch agent.Status {
-	case window.AgentStatusExited:
-		return page.StatusCmd(agent.DisplayName()+" has ended", page.LevelWarning)
-	case window.AgentStatusQueued:
-		return page.StatusCmd(agent.DisplayName()+" is waiting in the spawn queue", page.LevelWarning)
-	case window.AgentStatusFrozen:
-		return page.StatusCmd(agent.DisplayName()+" is frozen", page.LevelWarning)
-	case window.AgentStatusStarting:
-		return page.StatusCmd(agent.DisplayName()+" is still starting", page.LevelWarning)
+	if refusal := agent.TypingRefusal(); refusal != "" {
+		return page.StatusCmd(refusal, page.LevelWarning)
 	}
 	p.typingID = agent.AgentID
 	if stream := p.streams[agent.AgentID]; stream != nil {

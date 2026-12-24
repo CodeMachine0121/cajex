@@ -1,13 +1,15 @@
 package window
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
 // The reasons an action is refused, shown verbatim on the bottom line.
@@ -33,6 +35,35 @@ type TileTitleVo struct {
 	Counts *ChangeCountsVo
 	// Root is true for an agent nobody started.
 	Root bool
+}
+
+// View is the title as the tile's top edge shows it: " ● name STATUS · repository · branch +a −r · cannot be woken ".
+func (t TileTitleVo) View(agent AgentDto) string {
+	nameStyle := canvas.StyleTextBold
+	if agent.Status == AgentStatusExited {
+		nameStyle = canvas.StyleMuted.Bold(true)
+	}
+	title := " " + agent.StatusDot() + " " + nameStyle.Render(agent.DisplayName()) + " " + agent.StatusStyle().Render(agent.StatusWord())
+	if label := agent.ResumeLabel(); label != "" {
+		style := canvas.StyleMuted
+		if agent.Resumable {
+			style = canvas.StyleEmerald
+		}
+		title += " " + style.Render("· "+label)
+	}
+	if t.Repository != "" {
+		title += canvas.StyleMuted.Render(" · " + t.DisplayRepository())
+	}
+	if t.Branch != "" {
+		title += canvas.StyleMuted.Render(" · " + t.DisplayBranch())
+	}
+	if t.Counts != nil {
+		title += " " + canvas.StyleEmerald.Render(fmt.Sprintf("+%d", t.Counts.Added)) + " " + canvas.StyleRose.Render(fmt.Sprintf("−%d", t.Counts.Removed))
+	}
+	if note := agent.Note(); note != "" {
+		title += canvas.StyleAmber.Render(" · " + note)
+	}
+	return title + " "
 }
 
 // DisplayRepository is the Repository Place made safe to draw.
@@ -65,26 +96,25 @@ func NewWindowDomain() *WindowDomain {
 func (w *WindowDomain) Apply(snapshot WindowSnapshotDto) {
 	w.snapshot = snapshot
 	if _, found := w.CurrentProject(); !found {
-		w.currentProjectID = w.defaultProjectID(w.currentProjectID == "")
+		isFirst := w.currentProjectID == ""
+		w.currentProjectID = ""
+		if len(snapshot.Projects) > 0 {
+			w.currentProjectID = snapshot.Projects[0].ProjectID
+		}
+		if index := slices.IndexFunc(snapshot.Projects, func(project ProjectDto) bool { return project.Open }); isFirst && index >= 0 {
+			w.currentProjectID = snapshot.Projects[index].ProjectID
+		}
 	}
 	if project, _ := w.CurrentProject(); snapshot.ProjectID != project.ProjectID {
-		w.snapshot.Boards = nil
-		w.snapshot.Worktrees = nil
-		w.snapshot.Repositories, w.snapshot.RepositoriesKnown = nil, false
+		w.forgetProjectLists()
 	}
 }
 
-func (w *WindowDomain) defaultProjectID(preferOpen bool) string {
-	projects := w.snapshot.Projects
-	if len(projects) == 0 {
-		return ""
-	}
-	if preferOpen {
-		if index := slices.IndexFunc(projects, func(project ProjectDto) bool { return project.Open }); index >= 0 {
-			return projects[index].ProjectID
-		}
-	}
-	return projects[0].ProjectID
+// forgetProjectLists drops what was listed for another project than the current one.
+func (w *WindowDomain) forgetProjectLists() {
+	w.snapshot.Boards = nil
+	w.snapshot.Worktrees = nil
+	w.snapshot.Repositories, w.snapshot.RepositoriesKnown = nil, false
 }
 
 // Projects lists every registered project.
@@ -108,9 +138,7 @@ func (w *WindowDomain) SetCurrentProject(projectID string) {
 	for _, project := range w.snapshot.Projects {
 		if project.ProjectID == projectID {
 			w.currentProjectID = projectID
-			w.snapshot.Boards = nil
-			w.snapshot.Worktrees = nil
-			w.snapshot.Repositories, w.snapshot.RepositoriesKnown = nil, false
+			w.forgetProjectLists()
 			return
 		}
 	}
@@ -193,8 +221,18 @@ func (w *WindowDomain) AgentsOfCurrent() []AgentDto {
 			agents = append(agents, agent)
 		}
 	}
-	sort.SliceStable(agents, func(i, j int) bool { return agents[i].CreatedAtUnixMilli < agents[j].CreatedAtUnixMilli })
+	slices.SortStableFunc(agents, func(a, b AgentDto) int { return cmp.Compare(a.CreatedAtUnixMilli, b.CreatedAtUnixMilli) })
 	return agents
+}
+
+// AgentOfCurrent finds one of the current project's agents.
+func (w *WindowDomain) AgentOfCurrent(agentID string) (AgentDto, bool) {
+	for _, agent := range w.snapshot.Agents {
+		if agent.AgentID == agentID && agent.ProjectID == w.currentProjectID {
+			return agent, true
+		}
+	}
+	return AgentDto{}, false
 }
 
 // WorktreesOfCurrent lists the current project's worktrees in the order the Daemon gave them.

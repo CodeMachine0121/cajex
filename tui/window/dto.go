@@ -99,6 +99,27 @@ func (a AgentDto) EndedByRestart() bool {
 		(a.ExitReason == ExitReasonInterruptedByRestart || a.ExitReason == ExitReasonDaemonStopped)
 }
 
+// EndedBefore reports whether the agent had ended for good before the moment. One that can be resumed or was ended by a
+// Daemon restart or stop had not: the Developer sees their team again after a restart.
+func (a AgentDto) EndedBefore(moment time.Time) bool {
+	return a.Status == AgentStatusExited && !a.Resumable && !a.EndedByRestart() && a.ExitedAtUnixMilli < moment.UnixMilli()
+}
+
+// TypingRefusal says why nothing can be typed into the agent now; empty when it runs.
+func (a AgentDto) TypingRefusal() string {
+	switch a.Status {
+	case AgentStatusExited:
+		return a.DisplayName() + " has ended"
+	case AgentStatusQueued:
+		return a.DisplayName() + " is waiting in the spawn queue"
+	case AgentStatusFrozen:
+		return a.DisplayName() + " is frozen"
+	case AgentStatusStarting:
+		return a.DisplayName() + " is still starting"
+	}
+	return ""
+}
+
 // ResumeLabel is the resume state shown on an exited agent's tile and strip card: "resumable" when it can be resumed,
 // "cannot be resumed" when it was ended by a restart or Daemon stop and cannot be resumed, else empty.
 func (a AgentDto) ResumeLabel() string {

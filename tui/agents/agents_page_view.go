@@ -82,36 +82,6 @@ func (p *AgentsPage) renderEmpty(width, height int) []string {
 	return lines
 }
 
-// tileTitle is " ● name STATUS · repository · branch +a −r · cannot be woken ".
-func (p *AgentsPage) tileTitle(agent window.AgentDto) string {
-	nameStyle := canvas.StyleTextBold
-	if agent.Status == window.AgentStatusExited {
-		nameStyle = canvas.StyleMuted.Bold(true)
-	}
-	title := " " + agent.StatusDot() + " " + nameStyle.Render(agent.DisplayName()) + " " + agent.StatusStyle().Render(agent.StatusWord())
-	if label := agent.ResumeLabel(); label != "" {
-		style := canvas.StyleMuted
-		if agent.Resumable {
-			style = canvas.StyleEmerald
-		}
-		title += " " + style.Render("· "+label)
-	}
-	detail := p.window.TileTitle(agent, p.counts)
-	if detail.Repository != "" {
-		title += canvas.StyleMuted.Render(" · " + detail.DisplayRepository())
-	}
-	if detail.Branch != "" {
-		title += canvas.StyleMuted.Render(" · " + detail.DisplayBranch())
-	}
-	if detail.Counts != nil {
-		title += " " + canvas.StyleEmerald.Render(fmt.Sprintf("+%d", detail.Counts.Added)) + " " + canvas.StyleRose.Render(fmt.Sprintf("−%d", detail.Counts.Removed))
-	}
-	if note := agent.Note(); note != "" {
-		title += canvas.StyleAmber.Render(" · " + note)
-	}
-	return title + " "
-}
-
 // renderTile draws one tile: a single-line border with the title in the top edge and the agent's screen inside.
 func (p *AgentsPage) renderTile(tile TileVo) []string {
 	agent, _ := p.agentByID(tile.AgentID)
@@ -130,7 +100,7 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 	case agent.ParentAgentID == "":
 		right = canvas.StyleMuted.Render(" root ")
 	}
-	title := ansi.Truncate(p.tileTitle(agent), max(inner-ansi.StringWidth(right)-2, 1), "…")
+	title := ansi.Truncate(p.window.TileTitle(agent, p.counts).View(agent), max(inner-ansi.StringWidth(right)-2, 1), "…")
 	fill := max(inner-1-ansi.StringWidth(title)-ansi.StringWidth(right)-1, 0)
 	top := border.Render("┌─") + title + border.Render(strings.Repeat("─", fill)) + right + border.Render("─┐")
 

@@ -2,6 +2,7 @@ package window
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -147,4 +148,31 @@ func TestAgentProgramDto_WakeNote(t *testing.T) {
 	assert.Equal(t, "not woken", AgentProgramDto{}.WakeNote())
 	assert.Equal(t, "woken, not yet tried", AgentProgramDto{Woken: true}.WakeNote())
 	assert.Equal(t, "woken", AgentProgramDto{Woken: true, WakeTried: true}.WakeNote())
+}
+
+func TestAgentDto_EndedBefore(t *testing.T) {
+	opened := time.UnixMilli(1000)
+	tests := []struct {
+		name     string
+		agent    AgentDto
+		expected bool
+	}{
+		{"Ended before", AgentDto{Status: AgentStatusExited, ExitedAtUnixMilli: 999}, true},
+		{"Ended at that moment", AgentDto{Status: AgentStatusExited, ExitedAtUnixMilli: 1000}, false},
+		{"Still running", AgentDto{Status: AgentStatusRunning}, false},
+		{"Resumable", AgentDto{Status: AgentStatusExited, ExitedAtUnixMilli: 1, Resumable: true}, false},
+		{"Ended by a restart", AgentDto{Status: AgentStatusExited, ExitedAtUnixMilli: 1, ExitReason: ExitReasonInterruptedByRestart}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) { assert.Equal(t, tt.expected, tt.agent.EndedBefore(opened)) })
+	}
+}
+
+func TestAgentDto_TypingRefusal(t *testing.T) {
+	for status, expected := range map[AgentStatus]string{
+		AgentStatusExited: "ui has ended", AgentStatusQueued: "ui is waiting in the spawn queue", AgentStatusFrozen: "ui is frozen",
+		AgentStatusStarting: "ui is still starting", AgentStatusRunning: "",
+	} {
+		assert.Equal(t, expected, AgentDto{Name: "ui", Status: status}.TypingRefusal())
+	}
 }
