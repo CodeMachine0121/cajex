@@ -28,8 +28,8 @@ type TileAgentVo struct {
 type TileVo struct {
 	AgentID string
 	Rect    canvas.RectVo
-	// Root is true for the agent that heads its group.
-	Root bool
+	// IsRoot is true for the agent that heads its group.
+	IsRoot bool
 }
 
 // ScreenArea is the cells inside the tile's border.
@@ -39,9 +39,9 @@ func (t TileVo) ScreenArea() canvas.RectVo {
 
 // LayoutVo is where every agent goes: tiles on the page, or the strip below it.
 type LayoutVo struct {
-	Tiles  []TileVo
-	Strip  []string
-	Zoomed bool
+	Tiles    []TileVo
+	Strip    []string
+	IsZoomed bool
 }
 
 // IndexOf is the index of the agent's tile; -1 when it has none.
@@ -130,9 +130,9 @@ func (d *TileLayoutDomain) ToggleZoom(agentID string) {
 	d.zoomedID = agentID
 }
 
-// Arrange places the agents in the area. ancestors maps every known agent of the project, closed ones included, to the
+// Arrange places the agents in the area. parents maps every known agent of the project, closed ones included, to the
 // agent that started it; an agent's parent is its closest ancestor that is among the agents to place.
-func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, ancestors map[string]string, area canvas.RectVo) LayoutVo {
+func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, parents map[string]string, area canvas.RectVo) LayoutVo {
 	ordered := slices.Clone(agents)
 	slices.SortStableFunc(ordered, func(a, b TileAgentVo) int { return cmp.Compare(a.CreatedAtUnixMilli, b.CreatedAtUnixMilli) })
 	agentIDs := make([]string, 0, len(ordered))
@@ -147,10 +147,10 @@ func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, ancestors map[string]st
 	}
 
 	if d.zoomedID != "" {
-		return LayoutVo{Tiles: []TileVo{{AgentID: d.zoomedID, Rect: area, Root: true}}, Zoomed: true}
+		return LayoutVo{Tiles: []TileVo{{AgentID: d.zoomedID, Rect: area, IsRoot: true}}, IsZoomed: true}
 	}
 
-	tree := NewAgentTreeDomain(agentIDs, ancestors)
+	tree := NewAgentTreeDomain(agentIDs, parents)
 	layout := tree.PlaceIn(area)
 	if len(layout.Strip) > 0 {
 		area.Height--

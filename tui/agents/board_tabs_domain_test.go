@@ -85,15 +85,15 @@ func TestBoardTabsDomain_SummariesAndHitTest(t *testing.T) {
 		require.Len(t, summaries, 4)
 
 		assert.Equal(t, " search 2 ", summaries[1].Label())
-		assert.False(t, summaries[1].Warning)
-		assert.False(t, summaries[1].Done)
+		assert.False(t, summaries[1].HasWarning)
+		assert.False(t, summaries[1].IsDone)
 
 		assert.Equal(t, " billing ✓ ", summaries[2].Label())
-		assert.False(t, summaries[2].Warning, "stopped and daemon-stopped agents are never warnings")
-		assert.True(t, summaries[2].Done)
+		assert.False(t, summaries[2].HasWarning, "stopped and daemon-stopped agents are never warnings")
+		assert.True(t, summaries[2].IsDone)
 
 		assert.Equal(t, " release 0 ", summaries[3].Label(), "empty Board is not marked done")
-		assert.False(t, summaries[3].Done)
+		assert.False(t, summaries[3].IsDone)
 	})
 
 	t.Run("Warning triggers for frozen, non-zero exit, start failed, interrupted by restart", func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestBoardTabsDomain_SummariesAndHitTest(t *testing.T) {
 				tabs := NewBoardTabsDomain()
 				tabs.Apply([]window.BoardDto{lead, search})
 				summaries := tabs.Tabs([]window.AgentDto{tc.agent})
-				assert.True(t, summaries[1].Warning)
+				assert.True(t, summaries[1].HasWarning)
 				raw := tabs.Line([]window.AgentDto{tc.agent}, 80)
 				assert.Contains(t, raw, canvas.StyleRoseBold.Render(summaries[1].Label()))
 			})

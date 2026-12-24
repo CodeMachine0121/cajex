@@ -15,7 +15,7 @@ func (p *AgentsPage) View(width, height int) string {
 		drawn := AgentTileVo{
 			Agent: agent, Title: p.window.TileTitle(agent, p.counts.ByWorktree()),
 			IsFocused: tile.AgentID == p.focus.AgentID(), IsTyping: tile.AgentID == p.live.TypingID(),
-			IsZoomed: p.lastLayout.Zoomed, OtherAgents: p.shown.Count() - 1,
+			IsZoomed: p.lastLayout.IsZoomed, OtherAgents: p.shown.Count() - 1,
 		}
 		if shown, hasScreen := p.live.Screen(tile.AgentID); hasScreen {
 			drawn.ScreenLines = p.mouse.Highlight(tile.AgentID, shown.Lines(agent.Status == window.AgentStatusExited))

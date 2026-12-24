@@ -21,17 +21,17 @@ var (
 
 // BoardTabVo is one Board tab with its live count, warning state and done state.
 type BoardTabVo struct {
-	BoardID   string
-	Name      string
-	LiveCount int
-	Warning   bool
-	Done      bool
-	Shown     bool
+	BoardID    string
+	Name       string
+	LiveCount  int
+	HasWarning bool
+	IsDone     bool
+	IsShown    bool
 }
 
 // Label is the plain text inside one tab: "name ✓" when every agent ended, else "name N".
 func (t BoardTabVo) Label() string {
-	if t.Done {
+	if t.IsDone {
 		return fmt.Sprintf(" %s ✓ ", t.Name)
 	}
 	return fmt.Sprintf(" %s %d ", t.Name, t.LiveCount)
@@ -41,11 +41,11 @@ func (t BoardTabVo) Label() string {
 func (t BoardTabVo) View() string {
 	style := canvas.StyleSecondary
 	switch {
-	case t.Shown && t.Warning:
+	case t.IsShown && t.HasWarning:
 		style = styleBoardTabShownWarning
-	case t.Shown:
+	case t.IsShown:
 		style = styleBoardTabShown
-	case t.Warning:
+	case t.HasWarning:
 		style = canvas.StyleRoseBold
 	}
 	return style.Render(t.Label())
@@ -188,12 +188,12 @@ func (d *BoardTabsDomain) Tabs(agents []window.AgentDto) []BoardTabVo {
 			}
 		}
 		tabs = append(tabs, BoardTabVo{
-			BoardID:   board.ID,
-			Name:      board.DisplayName(),
-			LiveCount: live,
-			Warning:   warning,
-			Done:      total > 0 && exited == total,
-			Shown:     d.hasShown && board.ID == d.shownID,
+			BoardID:    board.ID,
+			Name:       board.DisplayName(),
+			LiveCount:  live,
+			HasWarning: warning,
+			IsDone:     total > 0 && exited == total,
+			IsShown:    d.hasShown && board.ID == d.shownID,
 		})
 	}
 	return tabs
@@ -214,7 +214,7 @@ func (d *BoardTabsDomain) Line(agents []window.AgentDto, width int) string {
 	for index, tab := range tabs {
 		rendered[index] = tab.View()
 		widths[index] = ansi.StringWidth(rendered[index])
-		if tab.Shown {
+		if tab.IsShown {
 			shownIndex = index
 		}
 	}

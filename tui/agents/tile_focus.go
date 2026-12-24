@@ -56,7 +56,7 @@ func (f *TileFocusDomain) KeepIn(layout LayoutVo) {
 
 // Move goes to the next tile in a direction; a zoomed tile has none.
 func (f *TileFocusDomain) Move(layout LayoutVo, direction canvas.DirectionVo) {
-	if layout.Zoomed {
+	if layout.IsZoomed {
 		return
 	}
 	f.card = noCard

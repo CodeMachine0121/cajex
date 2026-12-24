@@ -87,7 +87,7 @@ func (t AgentTreeDomain) PlaceIn(area canvas.RectVo) LayoutVo {
 // PlaceIn gives the root its part of the area and the agents it started the rest; those without room are returned to
 // wait. The root fills the area when there is no room for any of them.
 func (g groupVo) PlaceIn(area canvas.RectVo, shape GroupShapeVo) ([]TileVo, []string) {
-	rootFills := []TileVo{{AgentID: g.root, Rect: area, Root: true}}
+	rootFills := []TileVo{{AgentID: g.root, Rect: area, IsRoot: true}}
 	if len(g.members) == 0 {
 		return rootFills, nil
 	}
@@ -109,7 +109,7 @@ func (g groupVo) PlaceIn(area canvas.RectVo, shape GroupShapeVo) ([]TileVo, []st
 		columns = 2
 	}
 	count := min(len(g.members), columns*rowsMax)
-	tiles := []TileVo{{AgentID: g.root, Rect: rootRect, Root: true}}
+	tiles := []TileVo{{AgentID: g.root, Rect: rootRect, IsRoot: true}}
 	inColumns := splitEvenly(count, columns)
 	x := region.X
 	for column, width := range splitColumns(region.Width, columns) {

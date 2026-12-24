@@ -156,7 +156,7 @@ func (p *AgentsPage) KeyHints() []page.KeyHintVo {
 		return hintsStart
 	case agent.Status == window.AgentStatusExited:
 		return []page.KeyHintVo{{Key: "x", Label: "close"}, {Key: "d", Label: "review changes"}, hintsBoard, hintsMove}
-	case p.lastLayout.Zoomed:
+	case p.lastLayout.IsZoomed:
 		return []page.KeyHintVo{{Key: "z", Label: "restore"}, {Key: "enter", Label: "type"}, {Key: "x", Label: "stop"}}
 	default:
 		hints := []page.KeyHintVo{{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "d", Label: "review changes"}, {Key: "x", Label: "stop"}, hintsBoard, hintsMove}
