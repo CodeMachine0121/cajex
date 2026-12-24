@@ -72,7 +72,7 @@ func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		p.focus.LeaveStrip()
 		return p.sync()
 	case "f":
-		return page.FrameCmd(page.ActionFreezeProject)
+		return page.FrameCmd(page.ActionSwitchFreeze)
 	case "F", "shift+f":
 		return page.FrameCmd(page.ActionFreezeAll)
 	case "v":

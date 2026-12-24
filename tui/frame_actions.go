@@ -82,14 +82,23 @@ func (m *Model) runAction(id string) tea.Cmd {
 			return m.bottomLine.Show("open the Agents page first", page.LevelWarning)
 		}
 		return cmd
-	case page.ActionFreezeProject, page.ActionThawProject, page.ActionClearWarning:
-		switch {
-		case id == page.ActionFreezeProject && !m.window.IsFrozen(project.ProjectID):
-			return page.ActionCmd(page.ActionTimeout, "froze "+project.DisplayName(), func(ctx context.Context) error { return daemon.Freeze(ctx, project.ProjectID) })
-		case id == page.ActionClearWarning:
-			return page.ActionCmd(page.ActionTimeout, "cleared warning of "+project.DisplayName(), func(ctx context.Context) error { return daemon.ClearRateLimitWarning(ctx, project.ProjectID) })
+	case page.ActionSwitchFreeze:
+		if m.window.IsFrozen(project.ProjectID) {
+			return m.runAction(page.ActionThawProject)
+		}
+		return m.runAction(page.ActionFreezeProject)
+	case page.ActionFreezeProject:
+		if m.window.IsFrozen(project.ProjectID) {
+			return m.bottomLine.Show("project is already frozen", page.LevelWarning)
+		}
+		return page.ActionCmd(page.ActionTimeout, "froze "+project.DisplayName(), func(ctx context.Context) error { return daemon.Freeze(ctx, project.ProjectID) })
+	case page.ActionThawProject:
+		if !m.window.IsFrozen(project.ProjectID) {
+			return m.bottomLine.Show("project is not frozen", page.LevelWarning)
 		}
 		return page.ActionCmd(page.ActionTimeout, "thawed "+project.DisplayName(), func(ctx context.Context) error { return daemon.Thaw(ctx, project.ProjectID) })
+	case page.ActionClearWarning:
+		return page.ActionCmd(page.ActionTimeout, "cleared warning of "+project.DisplayName(), func(ctx context.Context) error { return daemon.ClearRateLimitWarning(ctx, project.ProjectID) })
 	case page.ActionFreezeAll:
 		return page.ActionCmd(page.ActionTimeout, "froze all projects", func(ctx context.Context) error { return daemon.Freeze(ctx, "") })
 	case page.ActionThawAll:

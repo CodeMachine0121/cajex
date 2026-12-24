@@ -569,17 +569,36 @@ func TestModel_ProjectActions(t *testing.T) {
 		h.daemon.AssertCalled(t, "Thaw", mock.Anything, "")
 		assert.Contains(t, h.bottomLine(), "thawed all projects")
 	})
-	t.Run("The palette thaws a project", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(alphaWith(liveAgent("a", "", 1)))
-		h.daemon.On("Thaw", mock.Anything, "p1").Return(nil)
+	for _, tt := range []struct {
+		name, query  string
+		frozen       []string
+		method, said string
+	}{
+		{"Success: the palette freezes a project", "freeze pro", nil, "Freeze", "✓ froze alpha"},
+		{"Success: the palette thaws a frozen project", "thaw pro", []string{"p1"}, "Thaw", "✓ thawed alpha"},
+		{"Fail: the palette freezes no frozen project", "freeze pro", []string{"p1"}, "", "project is already frozen"},
+		{"Fail: the palette thaws no project that is not frozen", "thaw pro", nil, "", "project is not frozen"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			snapshot := alphaWith(liveAgent("a", "", 1))
+			snapshot.FrozenProjectIDs = tt.frozen
+			h.show(snapshot)
+			h.daemon.On("Freeze", mock.Anything, "p1").Return(nil).Maybe()
+			h.daemon.On("Thaw", mock.Anything, "p1").Return(nil).Maybe()
 
-		h.press("ctrl+k")
-		h.typeText("thaw pro")
-		h.press("enter")
+			h.runFromPalette(tt.query)
 
-		h.daemon.AssertCalled(t, "Thaw", mock.Anything, "p1")
-	})
+			assert.Contains(t, h.bottomLine(), tt.said)
+			for _, method := range []string{"Freeze", "Thaw"} {
+				if method == tt.method {
+					h.daemon.AssertCalled(t, method, mock.Anything, "p1")
+				} else {
+					h.daemon.AssertNotCalled(t, method, mock.Anything, mock.Anything)
+				}
+			}
+		})
+	}
 }
 
 func TestModel_Messages(t *testing.T) {

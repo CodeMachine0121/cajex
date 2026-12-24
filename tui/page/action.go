@@ -2,16 +2,18 @@ package page
 
 // The action ids; keys and the command palette both dispatch through them.
 const (
-	ActionAddProject      = "add-project"
-	ActionSwitchProject   = "switch-project"
-	ActionCloseProject    = "close-project"
-	ActionStartAgent      = "start-agent"
-	ActionStopAgent       = "stop-agent"
-	ActionZoom            = "zoom"
-	ActionReviewChanges   = "review-changes"
-	ActionMergeWorktree   = "merge-worktree"
-	ActionFreezeProject   = "freeze-project"
-	ActionThawProject     = "thaw-project"
+	ActionAddProject    = "add-project"
+	ActionSwitchProject = "switch-project"
+	ActionCloseProject  = "close-project"
+	ActionStartAgent    = "start-agent"
+	ActionStopAgent     = "stop-agent"
+	ActionZoom          = "zoom"
+	ActionReviewChanges = "review-changes"
+	ActionMergeWorktree = "merge-worktree"
+	ActionFreezeProject = "freeze-project"
+	ActionThawProject   = "thaw-project"
+	// ActionSwitchFreeze freezes the project, or thaws it when it is frozen.
+	ActionSwitchFreeze    = "switch-freeze"
 	ActionFreezeAll       = "freeze-all"
 	ActionThawAll         = "thaw-all"
 	ActionShowMessages    = "show-messages"
