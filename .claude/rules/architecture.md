@@ -64,10 +64,10 @@
 
 #### `private` method 也要先過門檻
 
-| 被幾個 public method 使用 | 做法 |
+| 被用在幾處 | 做法 |
 | :--- | :--- |
-| **2 個以上** | 有共用價值，可以留成 private helper |
-| **只有 1 個** | **直接 inline 回原本的 method** |
+| **至少兩處** | 有共用價值，可以留成 private helper；幾處都在同一個 method 裡也算 |
+| **只有一處** | **直接 inline 回原本的 method** |
 
 例外：只為了框住一段鎖（`defer Unlock()`）的 private method 可以留，讓 public method 在鎖放開後才呼叫外部（listener、callback），避免持鎖回呼造成死結。例：`RemovalRequestUseCase` 的 `enqueue`。
 
@@ -84,7 +84,7 @@
 照順序選，前一個不適用才看下一個：
 
 1. **只用到資料本身** → 該 DTO / Domain Model 的 public method（例：一組成員裡「除了呼叫者以外的」）。
-2. **需要 UseCase 的依賴，且兩個以上 public method 共用** → UseCase 的 `private` method（例：`CloseBoard` 與 `StopWithTeam` 都要「同時停止一組 agent」）。
+2. **需要 UseCase 的依賴，且至少兩處使用** → UseCase 的 `private` method（例：`CloseBoard` 與 `StopWithTeam` 都要「同時停止一組 agent」）。
 3. **有自己的狀態與責任** → 新的物件。
 
 #### 一個 function 最多做五件事
