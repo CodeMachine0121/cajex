@@ -261,14 +261,15 @@ func NewPairedDeviceDomain(deviceID, name, platform string, now time.Time) (Pair
 		return PairedDeviceDomain{}, DeviceTokensVo{}, ErrDeviceNameRequired
 	}
 	if len(trimmedName) > maxDeviceNameLength {
-		trimmedName = trimmedName[:maxDeviceNameLength]
+		// A character the limit falls into goes whole: half of one could not be sent to a client.
+		trimmedName = strings.ToValidUTF8(trimmedName[:maxDeviceNameLength], "")
 	}
 	trimmedPlatform := strings.TrimSpace(platform)
 	if trimmedPlatform == "" {
 		trimmedPlatform = "ios"
 	}
 	if len(trimmedPlatform) > maxDevicePlatformLength {
-		trimmedPlatform = trimmedPlatform[:maxDevicePlatformLength]
+		trimmedPlatform = strings.ToValidUTF8(trimmedPlatform[:maxDevicePlatformLength], "")
 	}
 
 	device := PairedDeviceDomain{

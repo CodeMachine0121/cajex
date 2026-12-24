@@ -266,6 +266,10 @@ func TestNewPairedDeviceDomain_Metadata(t *testing.T) {
 		{name: "no platform: ios", deviceName: "Phone", wantName: "Phone", wantPlatform: "ios"},
 		{name: "too long: cut", deviceName: strings.Repeat("n", 121), platform: strings.Repeat("p", 61),
 			wantName: strings.Repeat("n", 120), wantPlatform: strings.Repeat("p", 60)},
+		{name: "too long: cut before the character that does not fit whole", deviceName: strings.Repeat("n", 119) + "é",
+			platform: strings.Repeat("p", 58) + "手機", wantName: strings.Repeat("n", 119), wantPlatform: strings.Repeat("p", 58)},
+		{name: "too long: a last character that fits whole stays", deviceName: strings.Repeat("手", 41),
+			platform: strings.Repeat("手", 21), wantName: strings.Repeat("手", 40), wantPlatform: strings.Repeat("手", 20)},
 		{name: "no name: refused", deviceName: "  ", wantErr: ErrDeviceNameRequired},
 	}
 	for _, tt := range tests {
