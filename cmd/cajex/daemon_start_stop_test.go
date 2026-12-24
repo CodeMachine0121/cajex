@@ -130,7 +130,7 @@ func TestNewRunningDaemon_RemoteAccessThatCannotStartLeavesNoJobBehind(t *testin
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	var parsed bytes.Buffer
 	settings, ok := parseDaemonSettings("cajex daemon serve", []string{
-		"--folder-trust", "off", "--worktree-gc-interval", "1ms", "--tailscale", "on", "--tailscale-state-dir", filepath.Join(blocker, "state"),
+		"--folder-trust", "off", "--worktree-cleanup-interval", "1ms", "--tailscale", "on", "--tailscale-state-dir", filepath.Join(blocker, "state"),
 	}, &parsed)
 	require.True(t, ok, parsed.String())
 	var logged lockedBuffer

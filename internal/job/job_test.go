@@ -35,7 +35,7 @@ func TestNewBackgroundJobSettingsDomain(t *testing.T) {
 		{name: "zero interval turns the job off", chosenInterval: "0", expectedEnabled: true, expectedInterval: 0},
 		{name: "a negative interval turns the job off", chosenInterval: "-5m", expectedEnabled: true, expectedInterval: 0},
 		{name: "an unknown switch is refused", chosenEnabled: "maybe", expectedError: `invalid background jobs switch "maybe"`},
-		{name: "an unreadable interval is refused", chosenInterval: "soon", expectedError: `invalid worktree gc interval "soon"`},
+		{name: "an unreadable interval is refused", chosenInterval: "soon", expectedError: `invalid worktree clean-up interval "soon"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -129,7 +129,7 @@ func TestServeDaemon_Refusals(t *testing.T) {
 			fragment string
 		}{
 			{name: "switch", args: []string{"--background-jobs", "maybe"}, fragment: "invalid background jobs switch"},
-			{name: "interval", args: []string{"--worktree-gc-interval", "soon"}, fragment: "invalid worktree gc interval"},
+			{name: "interval", args: []string{"--worktree-cleanup-interval", "soon"}, fragment: "invalid worktree clean-up interval"},
 			{name: "allowed model", args: []string{"--program-models", "codex=o4,--dangerous"}, fragment: `allowed model "--dangerous" of codex is not a model name`},
 			{name: "per-program setting without a program", args: []string{"--program-path", "/opt/codex"}, fragment: `--program-path "/opt/codex" must be <program>=<value>`},
 			{name: "highest permission level", args: []string{"--highest-permission-level", "root"}, fragment: `highest permission level "root"`},

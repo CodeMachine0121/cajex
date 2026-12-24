@@ -132,7 +132,7 @@ Useful daemon options (each also has a `CAJEX_*` environment variable):
   backup kept). Nothing else changes.
 - `--agent-wake on` (`off`: nobody is woken) and `--wake-wait 30s`: how long a woken agent may take to begin its turn.
 - `--quiet-time 2m` (0 = off): how long a Sub-agent stands still before its parent agent gets a quiet notice.
-- `--background-jobs on|off`, `--worktree-gc-interval 10m` (0 = off).
+- `--background-jobs on|off`, `--worktree-cleanup-interval 10m` (0 = off).
 - `--worktree-home <folder>`: where new worktrees are kept, as `<project>/<repository place>/<branch>` (default
   `<home>/worktrees`). Worktrees made before keep their folder.
 

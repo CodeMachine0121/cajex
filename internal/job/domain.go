@@ -34,7 +34,7 @@ func NewBackgroundJobSettingsDomain(chosenEnabled, environmentEnabled, chosenInt
 	if intervalText := cmp.Or(chosenInterval, environmentInterval); intervalText != "" {
 		parsed, err := time.ParseDuration(intervalText)
 		if err != nil {
-			return BackgroundJobSettingsDomain{}, fmt.Errorf("invalid worktree gc interval %q (use a duration such as 10m, or 0 to turn it off)", intervalText)
+			return BackgroundJobSettingsDomain{}, fmt.Errorf("invalid worktree clean-up interval %q (use a duration such as 10m, or 0 to turn it off)", intervalText)
 		}
 		interval = max(parsed, 0)
 	}

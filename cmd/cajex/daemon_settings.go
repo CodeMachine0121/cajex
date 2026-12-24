@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -86,7 +87,7 @@ func newDaemonFlags(flags *flag.FlagSet) *daemonFlags {
 	flags.StringVar(&chosen.home, "home", "", homeFlagUsage)
 	flags.StringVar(&chosen.database, "database", "", "record store location (default $CAJEX_DATABASE, else <home>/cajex.db)")
 	flags.StringVar(&chosen.backgroundJobs, "background-jobs", "", "background jobs switch: on or off (default $CAJEX_BACKGROUND_JOBS, else on)")
-	flags.StringVar(&chosen.worktreeInterval, "worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
+	flags.StringVar(&chosen.worktreeInterval, "worktree-cleanup-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_CLEANUP_INTERVAL, else 10m)")
 	flags.StringVar(&chosen.defaultProgram, "default-program", "", "Agent Program run when none is named: claude-code, codex, opencode, junie or antigravity (default $CAJEX_DEFAULT_PROGRAM, else claude-code)")
 	flags.Var(&chosen.programPaths, "program-path", "<program>=<absolute place> of an Agent Program, repeatable (default $CAJEX_PROGRAM_PATH_<PROGRAM>, else its usual names on PATH)")
 	flags.Var(&chosen.programArguments, "program-args", "<program>=<extra options>, split like a shell splits words, repeatable (default $CAJEX_PROGRAM_ARGS_<PROGRAM>, else none)")
@@ -106,6 +107,9 @@ func newDaemonFlags(flags *flag.FlagSet) *daemonFlags {
 	flags.StringVar(&chosen.tailscaleAuthKey, "tailscale-auth-key", "", "optional Tailscale auth key for non-interactive node registration (default $CAJEX_TAILSCALE_AUTH_KEY)")
 	flags.StringVar(&chosen.tailscaleAddress, "tailscale-addr", "", "Tailscale listener address (default $CAJEX_TAILSCALE_ADDR, else :41643 or :443 with TLS)")
 	flags.StringVar(&chosen.tailscaleTLS, "tailscale-tls", "", "serve HTTPS with Tailscale automatic certificates: on or off (default $CAJEX_TAILSCALE_TLS, else off)")
+	renamedFlags{
+		"worktree-gc-interval": "worktree-cleanup-interval",
+	}.DeclareOn(flags)
 	return chosen
 }
 
@@ -146,7 +150,7 @@ func (f *daemonFlags) Settings() (daemonSettings, error) {
 		return daemonSettings{}, err
 	}
 	jobSettings, err := job.NewBackgroundJobSettingsDomain(f.backgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
-		f.worktreeInterval, os.Getenv("CAJEX_WORKTREE_GC_INTERVAL"))
+		f.worktreeInterval, cmp.Or(os.Getenv("CAJEX_WORKTREE_CLEANUP_INTERVAL"), os.Getenv("CAJEX_WORKTREE_GC_INTERVAL")))
 	if err != nil {
 		return daemonSettings{}, err
 	}
