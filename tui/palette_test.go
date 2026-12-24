@@ -25,6 +25,8 @@ func TestPaletteDomain_Filter(t *testing.T) {
 	}{
 		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Open board", "Close board", "Start agent", "Stop agent", "Zoom agent", "Review changes", "Merge worktree", "Answer worktree removal", "Freeze all projects", "Thaw all projects", "Remote access", "Show keys", "Refresh", "Quit"}},
 		{"Matches remote access", "remote acc", []string{"Remote access"}},
+		{"Matches remote access and remote settings", "remote settings", []string{"Remote access"}},
+		{"Matches a search word that is not in the title", "settings", []string{"Remote access"}},
 		{"A word matches case-insensitively", "STOP", []string{"Stop agent"}},
 		{"Every word must match", "switch project", []string{"Switch project"}},
 		{"Words may match anywhere in the title", "agent st", []string{"Start agent", "Stop agent"}},

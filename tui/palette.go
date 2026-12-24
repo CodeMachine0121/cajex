@@ -22,6 +22,8 @@ type ActionVo struct {
 	Title string
 	Group string
 	Key   string
+	// SearchWords also find the action, next to its title.
+	SearchWords string
 }
 
 var actionCatalogue = []ActionVo{
@@ -42,13 +44,13 @@ var actionCatalogue = []ActionVo{
 	{ID: page.ActionAnswerRemoval, Title: "Answer worktree removal", Group: "AGENT", Key: "—"},
 	{ID: page.ActionFreezeAll, Title: "Freeze all projects", Group: "APP", Key: "F"},
 	{ID: page.ActionThawAll, Title: "Thaw all projects", Group: "APP", Key: "—"},
-	{ID: page.ActionRemoteSettings, Title: "Remote access", Group: "APP", Key: "R"},
+	{ID: page.ActionRemoteSettings, Title: "Remote access", Group: "APP", Key: "R", SearchWords: "settings"},
 	{ID: page.ActionShowKeys, Title: "Show keys", Group: "APP", Key: "?"},
 	{ID: page.ActionRefresh, Title: "Refresh", Group: "APP", Key: "—"},
 	{ID: page.ActionQuit, Title: "Quit", Group: "APP", Key: "q"},
 }
 
-// PaletteDomain is the pop-up that finds an action of the catalogue by its title and runs it.
+// PaletteDomain is the pop-up that finds an action of the catalogue by its title or search words and runs it.
 type PaletteDomain struct {
 	input   textinput.Model
 	run     func(actionID string) tea.Cmd
@@ -127,9 +129,9 @@ func (p *PaletteDomain) SetBoards(boards []window.BoardDto) {
 	p.Filter(p.query)
 }
 
-// Filter keeps the actions whose title contains every word of the query, ignoring case. A new query highlights the
-// first match; re-applying the same query (a key that does not edit it, or a Board list refresh) keeps the highlighted
-// action while it still matches, so a background refresh never moves the highlight.
+// Filter keeps the actions whose title and search words contain every word of the query, ignoring case. A new query
+// highlights the first match; re-applying the same query (a key that does not edit it, or a Board list refresh) keeps the
+// highlighted action while it still matches, so a background refresh never moves the highlight.
 func (p *PaletteDomain) Filter(query string) {
 	highlighted, hasHighlight := p.Chosen()
 	keepHighlight := hasHighlight && query == p.query
@@ -151,7 +153,7 @@ func (p *PaletteDomain) Filter(query string) {
 		}
 	}
 	for _, action := range all {
-		if containsEveryWord(action.Title, query) {
+		if containsEveryWord(action.Title+" "+action.SearchWords, query) {
 			p.matches = append(p.matches, action)
 		}
 	}
