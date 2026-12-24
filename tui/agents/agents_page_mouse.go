@@ -21,7 +21,7 @@ func (p *AgentsPage) paneAt(column, row int) (screen.MousePaneVo, bool) {
 // mouse or is on its alternate screen. The focus stays where it is. While a selection is dragged, the wheel scrolls
 // the tile being selected in and the selection grows with it.
 func (p *AgentsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
-	if p.mouse.Wheel(wheel) {
+	if p.mouse.ScrollSelection(wheel) {
 		return nil
 	}
 	pane, found := p.paneAt(wheel.X, wheel.Y)

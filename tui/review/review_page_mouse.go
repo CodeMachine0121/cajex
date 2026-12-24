@@ -9,7 +9,7 @@ import (
 // HandleWheel scrolls what is under the pointer: the picker's list, the file list (one file per turn, opening it as j/k
 // do), or the changes area (the view scrolls and the Current Line stays on screen).
 func (p *ReviewPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
-	if p.changes.Selection().Wheel(wheel) {
+	if p.changes.Selection().ScrollSelection(wheel) {
 		return nil
 	}
 	step, layout := screen.WheelStep(wheel), p.changes.Layout()

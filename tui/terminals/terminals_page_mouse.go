@@ -31,7 +31,7 @@ func (p *TerminalsPage) paneAt(column, row int) (PaneVo, bool) {
 // shell when the program running there takes the mouse or is on its alternate screen. While a selection is dragged, the
 // wheel scrolls the terminal and the selection grows with it.
 func (p *TerminalsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
-	if p.mouse.Wheel(wheel) {
+	if p.mouse.ScrollSelection(wheel) {
 		return nil
 	}
 	pane, found := p.paneAt(wheel.X, wheel.Y)

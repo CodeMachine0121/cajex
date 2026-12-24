@@ -98,9 +98,9 @@ func (d *MouseSelectionDomain) Release(release tea.MouseReleaseMsg) tea.Cmd {
 	return cmd
 }
 
-// Wheel scrolls the pane being selected in and extends the selection with the content; false when no selection is
-// being dragged, so the wheel does what it does otherwise.
-func (d *MouseSelectionDomain) Wheel(wheel tea.MouseWheelMsg) bool {
+// ScrollSelection scrolls the pane being selected in and extends the selection with the content; false when no
+// selection is being dragged, so the wheel does what it does otherwise.
+func (d *MouseSelectionDomain) ScrollSelection(wheel tea.MouseWheelMsg) bool {
 	if d.selection == nil {
 		return false
 	}
