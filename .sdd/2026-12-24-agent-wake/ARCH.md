@@ -177,7 +177,9 @@ Every Codex agent therefore gets a private server.
 - The socket lives in the agent's owner-only folder and goes with it. If its path exceeds the system's limit for socket
   paths, the start is refused with a message naming the path.
 - The server gets the `-c` settings and the hook trust of the UI as well, since it runs the hooks and the agent tools. When
-  it does not start, Codex runs without it: the agent works and cannot be woken.
+  it does not start, Codex runs with `--no-daemon` instead of `--remote`: the agent works and cannot be woken, and never uses
+  the shared background server. A Codex too old for that option refuses to start, and so does the agent, visibly. A
+  `--remote` in the Developer's extra options is dropped.
 - `VerifyHookOrigin`: below a host, the hook must come from a Codex process that is the host's **direct child** (or what a
   `node` launcher in that place started directly), with no other Codex process nearer to the caller. A program whose
   capability row says that it runs hooks in a server of its own (OpenCode) may also call from a **direct child** of the

@@ -23,14 +23,17 @@ const (
 	codexEndLimit     = 2 * time.Second
 	codexServerLog    = "codex-server.log"
 	codexRemoteOption = "--remote"
+	// codexPrivateOption keeps Codex off the background server that all Codex sessions of the user share.
+	codexPrivateOption = "--no-daemon"
 	// codexHookTrustOption lets the hooks Cajex sets run without a review.
 	codexHookTrustOption = "--dangerously-bypass-hook-trust"
 )
 
 // runCodexHost runs one Codex agent: a server of its own at the socket, through which it can be reached from outside,
 // and Codex's terminal UI connected to it. Both are direct children in the agent's process group. When either ends, the
-// other is ended, and the exit code is the UI's. A Codex whose server does not come up (an older one) runs without: the
-// agent works, only it cannot be woken.
+// other is ended, and the exit code is the UI's. A Codex whose server does not come up runs without one, and never on
+// the shared background server, where its commands would run outside the agent: it works, only it cannot be woken. A
+// Codex that does not know how to stay off the shared server refuses to start.
 func runCodexHost(args []string, stderr io.Writer) int {
 	if len(args) < 3 || args[0] != "--socket" {
 		_, _ = io.WriteString(stderr, codexHostUsage)
@@ -47,6 +50,7 @@ func runCodexHost(args []string, stderr io.Writer) int {
 	server, serverEnded, err := startCodexServer(socket, program, arguments, codexServerStartLimit)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex: this agent cannot be woken: %v\n", err)
+		arguments = slices.Concat([]string{codexPrivateOption}, arguments)
 	} else {
 		arguments = slices.Concat([]string{codexRemoteOption, "unix://" + socket}, arguments)
 		defer func() { endCodexHalf(server, serverEnded) }()

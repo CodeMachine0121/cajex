@@ -60,6 +60,9 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		},
 		{name: "Success: a task that looks like an option stays a message", level: agentprogram.PermissionLevelAuto, options: []string{"-m", "o4"}, task: "-c x=y",
 			expected: []string{"-m", "o4", "--approve-for-me", "--", "-c x=y"}},
+		{name: "Success: a server elsewhere gives way; staying off the shared one is kept", level: agentprogram.PermissionLevelAuto,
+			options:  []string{"--remote", "ws://127.0.0.1:4500", "--remote=unix:///s", "--remote-auth-token-env", "TOKEN", "--no-daemon", "--search"},
+			expected: []string{"--no-daemon", "--search", "--approve-for-me"}},
 		{name: "Success: resume/fork sub-commands and --last in the options give way", level: agentprogram.PermissionLevelAuto,
 			options:  []string{"resume", "--last", "--search"},
 			expected: []string{"--search", "--approve-for-me"}},
@@ -103,11 +106,12 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		for _, resume := range []bool{false, true} {
 			additions, err := NewAgentProgramProxy().Prepare(context.Background(), orchestrator.ProgramLaunchDto{
 				CajexProgram: "/opt/cajex", WorkingDirectory: link, AgentFilesFolder: "/home/.cajex/agents/a1", PermissionLevel: agentprogram.PermissionLevelAuto,
-				ProgramSessionID: "s1", Resume: resume, Wake: true,
+				ProgramSessionID: "s1", Resume: resume, Wake: true, Options: []string{"--no-daemon"},
 			})
 
 			require.NoError(t, err)
 			assert.Equal(t, []string{"/opt/cajex", "codex-host", "--socket", "/home/.cajex/agents/a1/codex.sock"}, additions.Host)
+			assert.NotContains(t, additions.Arguments, "--no-daemon", "it cannot stand beside the agent's own server")
 		}
 	})
 	t.Run("Fail: a socket no system can listen on is refused by its place; an agent that is not woken needs none", func(t *testing.T) {

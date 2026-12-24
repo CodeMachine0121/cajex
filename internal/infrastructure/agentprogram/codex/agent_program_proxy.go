@@ -106,16 +106,20 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		}
 		arguments = append(arguments, configOption, "projects={"+toml(folder)+"={trust_level=\"trusted\"}}")
 	}
-	// The level and session are Cajex's to set: a sandbox, an approval policy, an approval bypass, a resume/fork choice
+	// The level, session and server are Cajex's to set: a server elsewhere would run commands outside the agent; a sandbox, an approval policy, an approval bypass, a resume/fork choice
 	// or a profile that sets them, and a bare "--" that would make Cajex's options the task, give way to them.
 	options := launch.Options(dto.Options).BeforeEndOfOptions()
 	for len(options) > 0 && (options[0] == "resume" || options[0] == "fork") {
 		options = options[1:]
 	}
 	options = options.
-		Without("-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile").
+		Without("-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile", "--remote", "--remote-auth-token-env").
 		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--last").
 		WithoutConfigOverrides("approval_policy", "sandbox_mode", "sandbox_workspace_write", "profile", "profiles")
+	if dto.Wake {
+		// Which server the agent uses is the host's to say.
+		options = options.WithoutSwitches("--no-daemon")
+	}
 	if dto.Model != "" {
 		options = options.Without("-m", "--model")
 	}

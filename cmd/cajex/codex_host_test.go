@@ -27,7 +27,8 @@ const (
 
 // runCodexStandIn is what the stand-in does; both halves write "<half> <process id> <arguments>" to the calls file.
 // The server listens on its socket until it is told to end ("listen"), only for a moment ("listen shortly"), ends at
-// once ("refuse"), or neither listens nor ends ("ignore"). The UI ends with a code ("exit 7") or waits ("wait").
+// once ("refuse"), or neither listens nor ends ("ignore"). The UI ends with a code ("exit 7"), waits ("wait"),
+// or refuses its arguments like an older Codex ("only shared").
 func runCodexStandIn(folder string, args []string) int {
 	half, behaviour := "ui", os.Getenv(codexStandInUI)
 	if len(args) > 0 && args[0] == "app-server" {
@@ -54,7 +55,7 @@ func runCodexStandIn(folder string, args []string) int {
 			time.Sleep(200 * time.Millisecond)
 			return 0
 		}
-	case "refuse":
+	case "refuse", "only shared":
 		return 2
 	case "exit 7":
 		return 7
@@ -164,8 +165,19 @@ func TestRunCodexHost(t *testing.T) {
 			assert.Equal(t, 7, code)
 			assert.Contains(t, stderr.String(), "cajex: this agent cannot be woken: ")
 			calls := codexCalls(t, folder)[before:]
-			assert.Equal(t, "--search", calls[len(calls)-1].arguments)
+			assert.Equal(t, "--no-daemon --search", calls[len(calls)-1].arguments, "never on the server all sessions share")
 		}
+	})
+	t.Run("a Codex that cannot stay off the shared server does not run at all", func(t *testing.T) {
+		program, folder, socket := standInCodex(t, "refuse", "only shared")
+		var stderr lockedBuffer
+
+		code := runCodexHost([]string{"--socket", socket, program, "--search"}, &stderr)
+
+		assert.Equal(t, 2, code)
+		calls := codexCalls(t, folder)
+		require.Len(t, calls, 2, "the server and one try of the UI, no second one without the option")
+		assert.Equal(t, "--no-daemon --search", calls[1].arguments)
 	})
 	t.Run("a program that is gone", func(t *testing.T) {
 		folder := shortHome(t)
