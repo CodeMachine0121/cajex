@@ -21,14 +21,27 @@ type tokenList []token
 // tokenCharacter is one character of a line, as the tokenizer classifies it.
 type tokenCharacter rune
 
-// isWord tells a character of a word: a letter, a digit or an underscore.
-func (c tokenCharacter) isWord() bool {
-	return unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)) || c == '_'
-}
+// characterClass is the kind of token a character belongs to.
+type characterClass int
 
-// isSpace tells a whitespace character inside a line.
-func (c tokenCharacter) isSpace() bool {
-	return c == ' ' || c == '\t' || c == '\r'
+const (
+	// characterClassSingle is a character that is a token on its own.
+	characterClassSingle characterClass = iota
+	// characterClassWord is a letter, a digit or an underscore: neighbours make one word.
+	characterClassWord
+	// characterClassSpace is a whitespace character inside a line: neighbours make one run.
+	characterClassSpace
+)
+
+// class tells what kind of token the character belongs to.
+func (c tokenCharacter) class() characterClass {
+	switch {
+	case unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)) || c == '_':
+		return characterClassWord
+	case c == ' ' || c == '\t' || c == '\r':
+		return characterClassSpace
+	}
+	return characterClassSingle
 }
 
 // LineVo is one line's text cut into tokens: words (letters, digits, underscores), runs of whitespace, and every other
@@ -44,25 +57,15 @@ func NewLineVo(text string) LineVo {
 	for offset := 0; offset < len(text); {
 		first, size := utf8.DecodeRuneInString(text[offset:])
 		end := offset + size
-		switch {
-		case tokenCharacter(first).isWord():
-			for end < len(text) {
-				next, nextSize := utf8.DecodeRuneInString(text[end:])
-				if !tokenCharacter(next).isWord() {
-					break
-				}
-				end += nextSize
+		class := tokenCharacter(first).class()
+		for class != characterClassSingle && end < len(text) {
+			next, nextSize := utf8.DecodeRuneInString(text[end:])
+			if tokenCharacter(next).class() != class {
+				break
 			}
-		case tokenCharacter(first).isSpace():
-			for end < len(text) {
-				next, nextSize := utf8.DecodeRuneInString(text[end:])
-				if !tokenCharacter(next).isSpace() {
-					break
-				}
-				end += nextSize
-			}
+			end += nextSize
 		}
-		current := token{text: text[offset:end], start: offset, end: end, whitespace: tokenCharacter(first).isSpace()}
+		current := token{text: text[offset:end], start: offset, end: end, whitespace: class == characterClassSpace}
 		if !current.whitespace {
 			current.weight = utf8.RuneCountInString(current.text)
 			line.visible = append(line.visible, current)
@@ -89,20 +92,15 @@ func NewChangedWordsDomain(oldText, newText string, ignoreWhitespace bool) Chang
 // NewChangedWordsDomainOfLines compares two lines that are already cut into tokens. Without a budget (nil) the lines are
 // always aligned exactly; with one, they are aligned exactly only while the file can still afford it, else by their
 // common start and end.
-func NewChangedWordsDomainOfLines(old, new LineVo, ignoreWhitespace bool, budget *ComparisonBudgetDomain) ChangedWordsDomain {
-	return ChangedWordsDomain{old: old, new: new, ignoreWhitespace: ignoreWhitespace, budget: budget}
-}
-
-// affords tells whether aligning the two token lists exactly is within the budget.
-func (c ChangedWordsDomain) affords(oldTokens, newTokens tokenList) bool {
-	return c.budget == nil || c.budget.Spend(len(oldTokens)*len(newTokens))
+func NewChangedWordsDomainOfLines(oldLine, newLine LineVo, ignoreWhitespace bool, budget *ComparisonBudgetDomain) ChangedWordsDomain {
+	return ChangedWordsDomain{old: oldLine, new: newLine, ignoreWhitespace: ignoreWhitespace, budget: budget}
 }
 
 // Similarity is twice the visible characters the lines share (by the alignment that shares the most) divided by all
 // their visible characters; two lines without visible characters are alike, one without is not. It never depends on the
 // whitespace setting.
 func (c ChangedWordsDomain) Similarity() float64 {
-	oldMatched, _ := c.old.visible.match(c.new.visible, c.affords(c.old.visible, c.new.visible))
+	oldMatched, _ := c.old.visible.match(c.new.visible, c.budget)
 	oldRunes, newRunes, matchedRunes := c.old.visible.weight(), c.new.visible.weight(), 0
 	for index, matched := range oldMatched {
 		if matched {
@@ -123,23 +121,26 @@ func (c ChangedWordsDomain) Similarity() float64 {
 // whitespace that differs alone is a Changed Word only when whitespace is shown.
 func (c ChangedWordsDomain) Ranges() (oldRanges, newRanges []WordRangeDto) {
 	if c.ignoreWhitespace {
-		oldMatched, newMatched := c.old.visible.match(c.new.visible, c.affords(c.old.visible, c.new.visible))
-		return c.old.tokens.ranges(c.old.tokens.markChanged(c.old.tokens.spreadMatches(oldMatched), true)),
-			c.new.tokens.ranges(c.new.tokens.markChanged(c.new.tokens.spreadMatches(newMatched), true))
+		oldMatched, newMatched := c.old.visible.match(c.new.visible, c.budget)
+		return c.old.tokens.ranges(c.old.tokens.markChanged(c.old.tokens.spreadMatches(oldMatched))),
+			c.new.tokens.ranges(c.new.tokens.markChanged(c.new.tokens.spreadMatches(newMatched)))
 	}
-	oldMatched, newMatched := c.old.tokens.match(c.new.tokens, c.affords(c.old.tokens, c.new.tokens))
-	return c.old.tokens.ranges(c.old.tokens.markChanged(oldMatched, false)),
-		c.new.tokens.ranges(c.new.tokens.markChanged(newMatched, false))
+	oldMatched, newMatched := c.old.tokens.match(c.new.tokens, c.budget)
+	return c.old.tokens.ranges(c.old.tokens.markChanged(oldMatched)),
+		c.new.tokens.ranges(c.new.tokens.markChanged(newMatched))
 }
 
-// spreadMatches maps matches found among the visible tokens back onto all tokens; whitespace tokens stay unmatched.
+// spreadMatches maps matches found among the visible tokens back onto all tokens; whitespace, which was not compared,
+// counts as matched.
 func (tokens tokenList) spreadMatches(visibleMatched []bool) []bool {
 	matched, visibleIndex := make([]bool, len(tokens)), 0
 	for index, t := range tokens {
-		if !t.whitespace {
-			matched[index] = visibleMatched[visibleIndex]
-			visibleIndex++
+		if t.whitespace {
+			matched[index] = true
+			continue
 		}
+		matched[index] = visibleMatched[visibleIndex]
+		visibleIndex++
 	}
 	return matched
 }
@@ -154,9 +155,10 @@ func (tokens tokenList) weight() int {
 }
 
 // match returns which tokens of each side (these, then the other line's) belong to the alignment that shares the most
-// runes (whitespace tokens weigh nothing but still align). Unless exact is set, or when a line has too many tokens, only
-// the common start and end are matched.
-func (tokens tokenList) match(other tokenList, exact bool) (oldMatched, newMatched []bool) {
+// runes (whitespace tokens weigh nothing but still align). When the budget, if there is one, cannot afford that, or a
+// line has too many tokens, only the common start and end are matched.
+func (tokens tokenList) match(other tokenList, budget *ComparisonBudgetDomain) (oldMatched, newMatched []bool) {
+	affordable := budget == nil || budget.Spend(len(tokens)*len(other))
 	oldMatched, newMatched = make([]bool, len(tokens)), make([]bool, len(other))
 	prefix := 0
 	for prefix < min(len(tokens), len(other)) && tokens[prefix].text == other[prefix].text {
@@ -169,7 +171,7 @@ func (tokens tokenList) match(other tokenList, exact bool) (oldMatched, newMatch
 		oldMatched[len(tokens)-1-suffix], newMatched[len(other)-1-suffix] = true, true
 		suffix++
 	}
-	if !exact || len(tokens) > exactTokenLimit || len(other) > exactTokenLimit {
+	if !affordable || len(tokens) > exactTokenLimit || len(other) > exactTokenLimit {
 		return oldMatched, newMatched
 	}
 
@@ -206,12 +208,11 @@ func (tokens tokenList) match(other tokenList, exact bool) (oldMatched, newMatch
 	return oldMatched, newMatched
 }
 
-// markChanged marks every token outside the alignment (whitespace only when whitespace is shown), then the whitespace
-// token that lies between two marked tokens.
-func (tokens tokenList) markChanged(matched []bool, ignoreWhitespace bool) []bool {
+// markChanged marks every token outside the alignment, then the whitespace token that lies between two marked tokens.
+func (tokens tokenList) markChanged(matched []bool) []bool {
 	marked := make([]bool, len(tokens))
-	for index, t := range tokens {
-		marked[index] = !matched[index] && (!ignoreWhitespace || !t.whitespace)
+	for index := range tokens {
+		marked[index] = !matched[index]
 	}
 	for index := 1; index < len(tokens)-1; index++ {
 		if tokens[index].whitespace && !marked[index] && marked[index-1] && marked[index+1] {
