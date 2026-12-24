@@ -3,6 +3,7 @@ package agents
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
@@ -73,6 +74,30 @@ func (l LayoutVo) Neighbour(fromAgentID string, direction canvas.DirectionVo) (s
 		return "", false
 	}
 	return l.Tiles[nearest].AgentID, true
+}
+
+// Draw puts the drawn tiles, one block of lines for each, on a page of width x height cells.
+func (l LayoutVo) Draw(blocks [][]string, width, height int) []string {
+	lines := make([]string, height)
+	ends := make([]int, height) // the column each line reaches so far
+	byColumn := make([]int, len(l.Tiles))
+	for index := range byColumn {
+		byColumn[index] = index
+	}
+	slices.SortStableFunc(byColumn, func(a, b int) int { return cmp.Compare(l.Tiles[a].Rect.X, l.Tiles[b].Rect.X) })
+	for _, index := range byColumn {
+		area := l.Tiles[index].Rect
+		for offset, line := range blocks[index] {
+			if row := area.Y + offset; row < height {
+				lines[row] += strings.Repeat(" ", max(area.X-ends[row], 0)) + line
+				ends[row] = area.X + area.Width
+			}
+		}
+	}
+	for row, line := range lines {
+		lines[row] = canvas.Fit(line, width)
+	}
+	return lines
 }
 
 // swapVo records that a waiting agent took the place of a shown one.
