@@ -210,9 +210,9 @@ func (s *TextSelectionDomain) Highlight(rows []string) []string {
 	return painted
 }
 
-// CopyCmd puts the selected text on the system clipboard (OSC 52) and tells how much was copied; nil when nothing is
+// Copy puts the selected text on the system clipboard (OSC 52) and tells how much was copied; nil when nothing is
 // selected.
-func (s *TextSelectionDomain) CopyCmd() tea.Cmd {
+func (s *TextSelectionDomain) Copy() tea.Cmd {
 	text := s.Text()
 	if text == "" {
 		return nil

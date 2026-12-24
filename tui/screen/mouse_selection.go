@@ -92,7 +92,7 @@ func (d *MouseSelectionDomain) Release(release tea.MouseReleaseMsg) tea.Cmd {
 	case d.forwarding:
 		cmd = d.forward(release)
 	case d.selection != nil:
-		cmd = d.selection.CopyCmd()
+		cmd = d.selection.Copy()
 	}
 	d.Reset()
 	return cmd

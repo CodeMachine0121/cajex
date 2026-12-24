@@ -213,7 +213,7 @@ func (p *RemoteSettingsPopUp) HandleMouseRelease(tea.MouseReleaseMsg) tea.Cmd {
 	if selection == nil {
 		return nil
 	}
-	return selection.CopyCmd()
+	return selection.Copy()
 }
 
 // View draws the settings with the selection over the rows inside the borders.
