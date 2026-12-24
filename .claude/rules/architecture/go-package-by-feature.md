@@ -101,6 +101,25 @@ UseCase → repository 介面拿到 entity → entity.ToDomain() → 執行業�
 
 被注入的內部元件**必須無狀態（stateless）**，避免並發請求時 data race。
 
+## TUI 的分工
+
+`tui/` 是 Daemon 的 client，不含業務規則。加畫面或按鍵時照這個分工：
+
+| 東西 | 責任 |
+| :--- | :--- |
+| `Model`（`tui/frame.go`） | 外框：把按鍵、滑鼠與更新交給頁面或彈窗。`Update` 是分派表，不在裡面寫某一頁或某個彈窗的規則 |
+| `KeyScopeDomain` | 唯一決定「焦點在這裡時，這個鍵屬於誰」的地方 |
+| 頁面（`IPage`，`tui/agents`、`tui/terminals`、`tui/review`） | 協調自己的 `XxxDomain`，不直接認識其他頁面；要換頁就送 `page.PageSwitchMsg` |
+| 彈窗（`IPopUp`，一個彈窗一個型別） | 自己的狀態、按鍵、提示與畫面。要做的事在建立時以 function 傳入，不認識 `Model`。其他能力用可選的小介面（`IPopUpPaste`、`IPopUpFollower`…） |
+| `XxxDomain` | 狀態與規則：顯示哪些 agent、版面怎麼排、焦點在哪。不需要終端機就能測 |
+| `XxxVo` + `View` | 給資料就畫出來，不改狀態 |
+| `tui/canvas` | 顏色與無狀態的繪圖；顏色只從這裡拿 |
+| `tui/client` | 唯一呼叫 Daemon 的地方，回傳 `tui/window` 的 DTO |
+
+- 一個動作只有一個 id（`tui/page/action.go`）。按鍵與 Command Palette 都走 `runAction`，不各寫一份。
+- 新的鍵要同時出現在提示與按鍵清單（`?`）；拿掉的鍵也要從兩處拿掉。
+- 畫面改動用 `tui/testdata/*.golden` 驗證；更新後要逐一看過差異。
+
 ## 與共用規則的差異（本架構覆寫）
 
 採用本架構時，以下以本檔為準：

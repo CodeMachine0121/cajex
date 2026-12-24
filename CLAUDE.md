@@ -10,10 +10,13 @@
 
 ## 動工前必讀
 
-任何時候要寫或改程式碼，先讀這兩份：
+任何時候要寫或改程式碼，先讀這三份：
 
 - [.claude/rules/architecture/go-package-by-feature.md](.claude/rules/architecture/go-package-by-feature.md) — 本專案採用的架構（共用原則見 [architecture.md](.claude/rules/architecture.md)）
 - [.claude/rules/naming.md](.claude/rules/naming.md) — 東西該叫什麼名字
+- [.claude/rules/code-style.md](.claude/rules/code-style.md) — 程式碼、註解與畫面文字怎麼寫
+
+整理既有程式碼時，再讀 [.claude/rules/refactoring.md](.claude/rules/refactoring.md)。
 
 **架構檔對共用規則的覆寫以架構檔為準**（見架構檔的「與共用規則的差異」表）。
 
@@ -39,6 +42,9 @@
 | 寫 AC 整合測試 | [testing/go-package-by-feature.md](.claude/rules/testing/go-package-by-feature.md)（`test/acceptance/`、build tag、in-memory SQLite） |
 | 寫 daemon 的週期性工作（Worktree GC 等） | [background-jobs.md](.claude/rules/background-jobs.md) |
 | 選型別、宣告變數、包錯誤 | [code-style.md](.claude/rules/code-style.md) |
+| 寫註解、錯誤訊息、畫面或 CLI 的文字 | [code-style.md](.claude/rules/code-style.md)（註解、給人看的文字） |
+| 重構、搬行為、改名字 | [refactoring.md](.claude/rules/refactoring.md)（行為不變、先搬再改名、對外名稱保留舊名） |
+| 加 TUI 的頁面、彈窗或按鍵 | 架構檔（「TUI 的分工」） |
 
 完整索引見 [.claude/rules/README.md](.claude/rules/README.md)。
 
@@ -54,6 +60,8 @@
 6. **介面以「能力」命名，不以「供應商」命名。**
 7. **一律 Code First**，schema 交給 GORM，不手寫 SQL / DDL。
 8. **測試只驗業務行為**，mock 只用 testify/mock 對介面產生，內部邏輯用真實實例。
+9. **一個 function 最多五件事，不留只用一次的 `private` method**；行為搬給擁有資料的物件，不是切碎。
+10. **重構不改行為**，也不為了通過而改測試的預期值。
 
 規則跟專案現實衝突時，**改規則、進 commit**，不要讓程式碼跟文件漂移。
 
