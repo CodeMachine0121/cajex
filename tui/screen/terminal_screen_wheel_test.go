@@ -102,7 +102,7 @@ func TestTerminalScreenDomain_Wheel(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.expectInput, input)
-			assert.Equal(t, tt.expectBack, screen.ScrolledBack())
+			assert.Equal(t, tt.expectBack, screen.LinesBack())
 			if tt.expectTop != "" {
 				assert.Equal(t, tt.expectTop, topLine(screen))
 			}
@@ -132,11 +132,11 @@ func TestTerminalScreenDomain_ReturnToLiveOutput(t *testing.T) {
 			screen := screenWithHistory(t)
 			screen.Wheel(wheelUp)
 			screen.Wheel(wheelUp)
-			assert.Equal(t, 6, screen.ScrolledBack())
+			assert.Equal(t, 6, screen.LinesBack())
 
 			tt.then(screen)
 
-			assert.Equal(t, tt.expectBack, screen.ScrolledBack())
+			assert.Equal(t, tt.expectBack, screen.LinesBack())
 			if tt.expectTop != "" {
 				assert.Equal(t, tt.expectTop, topLine(screen))
 			}

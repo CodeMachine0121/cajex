@@ -153,8 +153,8 @@ func (s *TerminalScreenDomain) PlainLine(index int) string {
 	return row.String()
 }
 
-// ScrolledBack is how many lines above the live output the screen shows; 0 when it follows the live output.
-func (s *TerminalScreenDomain) ScrolledBack() int { return s.scrolledBack }
+// LinesBack is how many lines above the live output the screen shows; 0 when it follows the live output.
+func (s *TerminalScreenDomain) LinesBack() int { return s.scrolledBack }
 
 // ScrolledBackNote tells that the screen shows earlier output and how to get back to the live output; empty while it
 // follows the live output.
@@ -215,8 +215,8 @@ func (s *TerminalScreenDomain) Paste(text string) {
 }
 
 // Lines is the screen as exactly height rows of width cells: the live screen, or, while scrolled back, the lines of the
-// scrollback above it. Live screens keep the styles the emulator produced from its cells, never the program's raw bytes;
-// dimmed screens (a finished agent or shell) are plain text in the muted colour.
+// scrollback above it. Live screens keep the styles the emulator produced from its cells, never the program's raw
+// bytes; dimmed screens (a finished agent or shell) are plain text in the muted colour.
 func (s *TerminalScreenDomain) Lines(dimmed bool) []string {
 	width, height := s.Size()
 	source := s.emulator.Render()

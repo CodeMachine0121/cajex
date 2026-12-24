@@ -28,7 +28,7 @@ func TestMouseSelectionDomain_WheelDuringADrag(t *testing.T) {
 			taken := mouse.ScrollSelection(tea.MouseWheelMsg{Button: tt.button, X: 5, Y: 2})
 
 			assert.True(t, taken, "while a selection is dragged the wheel is its own")
-			assert.Equal(t, tt.expectedLinesBack, screen.ScrolledBack())
+			assert.Equal(t, tt.expectedLinesBack, screen.LinesBack())
 			if tt.expectedLinesBack == 0 {
 				assert.Equal(t, before, mouse.Highlight("sh-1", screen.Lines(false)), "the selection keeps its end")
 			}

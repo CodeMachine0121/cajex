@@ -142,7 +142,7 @@ func TestTextSelectionDomain_StaysOnItsText(t *testing.T) {
 		require.True(t, selection.AutoScroll())
 		assert.False(t, selection.Drag(0, 1))
 		assert.False(t, selection.AutoScroll())
-		assert.Equal(t, 1, screen.ScrolledBack())
+		assert.Equal(t, 1, screen.LinesBack())
 	})
 	t.Run("Edge: the edge scrolling stops at the oldest line kept", func(t *testing.T) {
 		screen := screenShowing(t, numberedOutput(4))
@@ -153,7 +153,7 @@ func TestTextSelectionDomain_StaysOnItsText(t *testing.T) {
 			selection.AutoScroll()
 		}
 
-		assert.Equal(t, 1, screen.ScrolledBack())
+		assert.Equal(t, 1, screen.LinesBack())
 		assert.Equal(t, "line 1\nline 2\nline 3\nl", selection.Text())
 	})
 }
