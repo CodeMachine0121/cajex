@@ -3,7 +3,7 @@
 **Project:** Cajex
 **Bounded Context:** Local multi-project agent orchestration (control plane Daemon + clients)
 **Maintainer:** the Cajex agents (the owner delegated all wording and terminology decisions to them on 2026-12-10)
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 
 **Status values** (from the ubiquitous-language-mapping skill): `Archeology` = found in code, meaning not yet verified;
 `Confirmed` = verified; `To Be Deleted` = retired, kept as history. Because the owner delegated the vocabulary to the
@@ -109,6 +109,10 @@ next agent that verifies it.
 | Task | `Agent.Task` | task | The work a Sub-agent was given when it was spawned; a Root Agent has none. | Archeology |
 | Quiet | `agent.QuietDomain`, `AgentScreenDomain` (`quiet_seconds` in `cajex_get_agent`) | quiet for N | An agent whose screen content has not changed for a while. A moving timer or animation is activity; a blinking cursor or the same content drawn again is not. Says nothing about the cause. | Confirmed |
 | Quiet Notice | `orchestrator.QuietNoticeDomain`, `job.QuietNoticeJob` (message kind `quiet_notice`, `--quiet-time`) | quiet notice | A note Cajex puts in the Parent Agent's Inbox when a Sub-agent that owes a Result Report has been Quiet for the Quiet Time (default 2 minutes) or ended by itself, with its recent output. Once per quiet spell; never counts toward the Message Rate Limit. | Confirmed |
+| Agent Wake | `AgentWakeUseCase`, `AgentWakeDomain`, `IAgentWakeProxy` | cannot be woken · not yet tried | Cajex makes an idle agent work on what is unread in its Inbox. Caused by a Request, a Reply to a Request, a Result Report or a Quiet Notice from the same Project; never disturbs an agent that works or waits for the Developer. On by default. For Claude Code, Antigravity, Codex (not yet tried) and OpenCode. Specified, not built yet: until then the Inbox row above holds. | Confirmed |
+| Request | `MessageKind` `message` (shown as `request`) | request | A Message whose receiver has to do something. The kind of every Message whose sender says nothing else. Wakes an idle receiver; from its Parent Agent it makes a Sub-agent owe a Result Report again. Specified, not built yet. | Confirmed |
+| Reply | `MessageKind` `reply`, `ReplyToMessageID` | reply | A Message that answers something its sender received. Wakes the receiver only when it answers a Request, so conversations end by themselves. Specified, not built yet. | Confirmed |
+| Note | `MessageKind` `note` | note | A Message for information only. Wakes nobody; seen the next time the receiver works. Specified, not built yet. | Confirmed |
 | Messages View | `overlayMessages` (`v` on the Agents Page) / `cajex messages` | Messages | The Developer's read-only list of a Project's Messages and Result Reports; never marks them read. | Confirmed |
 
 ### Caller and authorization
