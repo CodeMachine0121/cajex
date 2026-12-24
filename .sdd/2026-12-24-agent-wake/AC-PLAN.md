@@ -3,7 +3,7 @@
 - **Tests:** `test/acceptance/agent_wake_test.go`, `agent_wake_edges_test.go`, `agent_wake_harness_test.go`, stand-in programs in `test/acceptance/standin/`
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentWake_ -timeout 15m`
 - **Prepared at:** 291d343 (edge cases: 279229c)
-- **Last verify:** 2026-12-24 at d0d4a5d — PASS, 34/34 scenarios and 13/13 further cases green; see `AC-REPORT.md`
+- **Last verify:** 2026-12-24 at a0bf63a — PASS, 34/34 scenarios and 13/13 further cases green; see `AC-REPORT.md`
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so the branch is not pushed before the feature is in)
 
 First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 broken**.
@@ -131,3 +131,4 @@ expected outcome of a scenario changed.
 | "The program's Allowance is used up" (stand-in) | the older stand-ins tell their version and end | ARCH 7.4: the version is asked "never as an agent launch" |
 | "A report from a second copy of Codex run beneath the agent is refused" | **added**: the refusal of nested programs was not tested below the host | ARCH 4.6: "with no other Codex process nearer to the caller" |
 | "The Developer sees the kind of a message" | the heading is the last one above the text, which may be indented; before: the line right above an unindented text. No other present test expects unindented texts | the lead's message of 2026-12-24 after the first review: a body "may be indented" |
+| Every test of `newTeamRig` (harness) | each stand-in is started once with `--version` before the Daemon runs; no expectation changed | agreed with the lead on 2026-12-24; the cause is in `AC-REPORT.md` |

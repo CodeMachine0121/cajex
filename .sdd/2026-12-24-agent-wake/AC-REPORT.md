@@ -1,25 +1,25 @@
 # AC Report — Agent Wake
 
 - **Result: PASS.** 34 of 34 scenarios and 13 of 13 further cases pass.
-- **Verified commit:** `d0d4a5d`, 2026-12-24, macOS.
-- **Commands:** `go test -tags acceptance ./test/acceptance/...`, split into independent parts side by side.
-- **`TestAgentWake_`:** 15 of 15 test functions pass, in three runs out of three.
-- **Existing suite:** all 174 test functions pass, none was skipped, but not all in one run: each of the two full runs had
-  one subtest fail that depends on the machine's load ("Flaky", below). It is not caused by this feature.
+- **Verified commit:** `a0bf63a` (production code as in `d0d4a5d`), 2026-12-24, macOS.
+- **Commands:** `go test -tags acceptance ./test/acceptance/...`, split into 6 independent parts side by side (3 min).
+- **`TestAgentWake_`:** 15 of 15 test functions pass.
+- **Existing suite:** 174 of 174 test functions pass in the same run, none was skipped.
+- **Flaky:** none left that was seen; one cause was found and removed (below).
 - **Not shown by this run:** every Agent Program is a stand-in, so it says nothing about a real Codex, which is still
   `not yet tried`. The OpenCode plugin and the hook entries written for Codex and Antigravity are left to unit tests; the
   stand-in plays the plugin's part, telling of a refused hand-out included.
 
-## Flaky: existing tests that ask a program for its models or Allowance
+## Flaky tests found and fixed: asking a program for its models or Allowance
 
 | | |
 |---|---|
-| Seen | Run 1: `TestAgentTeam_US02` › A model the program did not report. Run 2: `TestAgentTeam_TheCommandLineOffersTheSame` › Looking at the Agent Programs |
+| Seen | In two full runs at `d0d4a5d`. Run 1: `TestAgentTeam_US02` › A model the program did not report. Run 2: `TestAgentTeam_TheCommandLineOffersTheSame` › Looking at the Agent Programs |
 | Failure | `failed: OpenCode did not answer in time`: the Daemon waits 10 s for such an answer |
 | Cause | Every test writes new stand-in scripts, and macOS checks a new program at its first start, one after the other. Measured: 0.34 s for one, up to 12.6 s when 40 start at once, 0.01 s for a second start |
 | Not the feature | Under the same load (three copies of `TestAgentTeam_US01` and `_US02`, two rounds each) the code before the feature had 13 failures, `d0d4a5d` had 8 |
 | Without that load | The three test functions passed 3 times out of 3 |
-| Proposed fix | `newTeamRig` starts each stand-in once with `--version` before the Daemon runs. Tried in a throw-away copy under that load: 0 failures in 144 subtests; without it 6 in 72. No expectation changes. Not made yet: it waits for the lead |
+| Fix | `a0bf63a`: `newTeamRig` starts each stand-in once with `--version` before the Daemon runs. Tried in a throw-away copy under that load: 0 failures in 144 subtests; without it 6 in 72. The full run above passed. No expectation changed |
 
 ## Scenario → result
 
@@ -79,7 +79,8 @@
 |---|---|---|
 | 1 | `f85bc29` | FAIL: 27 of 34 scenarios, 5 of 6 further cases, 172 of 174 existing test functions |
 | 2 | `ea27d69` | PASS |
-| 3, after the first review | `d0d4a5d` | PASS, with 7 more cases |
+| 3, after the first review | `d0d4a5d` | PASS, with 7 more cases; two flaky existing tests |
+| 4 | `a0bf63a` | PASS, all in one run |
 
 **Round 1, one bug.** A Codex agent could never be woken: its files folder `<Cajex Home>/agents/<agent id>/` did not exist
 when it started, so the Codex host could not open `codex-server.log` there, gave up on the private server and ran Codex
