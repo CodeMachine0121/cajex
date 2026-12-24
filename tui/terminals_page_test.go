@@ -105,7 +105,7 @@ func (h harness) tabRow() string { return strings.TrimRight(h.lines()[1], " ") }
 func (h harness) pressKeys(keys ...tea.KeyPressMsg) { press(h.model, keys...) }
 
 func (h harness) isTyping() bool {
-	_, typing := h.model.page().Typing()
+	_, typing := h.model.pages.Current().Typing()
 	return typing
 }
 
@@ -532,7 +532,7 @@ func TestTerminalsPage_ShellScreenAndSize(t *testing.T) {
 
 func TestTerminalsPage_HintsAndHelp(t *testing.T) {
 	h := terminalsWindow(t, mainShell())
-	terminals := h.model.page()
+	terminals := h.model.pages.Current()
 
 	assert.Equal(t, "Terminals", terminals.Title())
 	assert.Equal(t, []page.KeyHintVo{

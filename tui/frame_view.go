@@ -6,12 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
-	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
 const (
@@ -19,12 +17,6 @@ const (
 	defaultHeight      = 24
 	overlayWidth       = 56
 	remoteOverlayWidth = 82
-)
-
-const (
-	// pageTabFormat is a page's tab on the top bar: its number and title; pageTabGap separates two tabs.
-	pageTabFormat = " %d %s "
-	pageTabGap    = " "
 )
 
 const (
@@ -38,20 +30,6 @@ func (m *Model) size() (int, int) {
 		return defaultWidth, defaultHeight
 	}
 	return m.width, m.height
-}
-
-func (m *Model) render() string {
-	width, height := m.size()
-	if m.away {
-		return m.renderAway(width, height)
-	}
-	pageHeight := max(height-chromeHeight, 1)
-	page := strings.Split(m.page().View(width, pageHeight), "\n")
-	for len(page) < pageHeight {
-		page = append(page, strings.Repeat(" ", width))
-	}
-	page = m.renderOverlay(page[:pageHeight], width)
-	return strings.Join(append(append([]string{m.renderTopBar(width)}, page...), m.renderBottomLine(width)), "\n")
 }
 
 // topBarLead is the top bar before the page tabs: the name, the current project and whether it is frozen.
@@ -70,18 +48,8 @@ func (m *Model) topBarLead() string {
 }
 
 func (m *Model) renderTopBar(width int) string {
-	left := m.topBarLead()
+	left := m.topBarLead() + m.pages.Tabs()
 	project, found := m.window.CurrentProject()
-	for index, page := range m.pages {
-		label := fmt.Sprintf(pageTabFormat, index+1, page.Title())
-		if index == m.current {
-			left += lipgloss.NewStyle().Foreground(canvas.ColourOnAmber).Background(canvas.ColourAmber).Bold(true).Render(label)
-		} else {
-			left += canvas.OnBar(canvas.StyleSecondary, label)
-		}
-		left += canvas.OnBar(canvas.StyleText, pageTabGap)
-	}
-
 	right := canvas.OnBar(canvas.StyleCyan, fmt.Sprintf("● daemon · %d live ", m.window.LiveAgentCount()))
 	if warning, flagged := m.window.Warning(project.ProjectID); found && flagged {
 		right = canvas.OnBar(canvas.StyleRose, fmt.Sprintf("! rate limit hit (%d refused) · c clear", warning.RefusedCount)) + canvas.OnBar(canvas.StyleText, "  ") + right
@@ -94,97 +62,40 @@ func (m *Model) renderTopBar(width int) string {
 }
 
 func (m *Model) renderBottomLine(width int) string {
-	var hints string
-	switch m.focus() {
+	hints := BottomHintsVo{Keys: m.pages.Current().KeyHints()}
+	switch focus := m.focus(); focus {
 	case FocusPalette:
-		hints = renderHints(hintsPalette, true)
+		hints.Keys = hintsPalette
 	case FocusProjectSwitcher:
-		hints = renderHints(hintsProjectSwitcher, true)
+		hints.Keys = hintsProjectSwitcher
 	case FocusForm:
-		hints = renderHints(hintsForm, true)
+		hints.Keys = hintsForm
 	case FocusResumeConfirm:
-		hints = renderHints(hintsResumeConfirm, true)
+		hints.Keys = hintsResumeConfirm
 	case FocusConfirm:
-		hints = renderHints(hintsConfirm, true)
+		hints.Keys = hintsConfirm
 	case FocusRemoval:
-		hints = renderHints(hintsRemoval, true)
+		hints.Keys = hintsRemoval
 	case FocusKeyList:
-		hints = renderHints(hintsClose, true)
+		hints.Keys = hintsClose
 	case FocusMessages:
+		hints.Keys = hintsClose
 		if len(m.messages) > 0 {
-			hints = renderHints(hintsMessages, true)
-		} else {
-			hints = renderHints(hintsClose, true)
+			hints.Keys = hintsMessages
 		}
 	case FocusRemoteSettings:
-		hints = renderHints(hintsRemoteSettings, true)
+		hints.Keys = hintsRemoteSettings
 	case FocusTyping:
-		name, _ := m.page().Typing()
-		hints = typingHint(name)
-	case FocusPageInput:
-		hints = renderHints(m.page().KeyHints(), true)
-	default:
-		hints = renderHints(m.page().KeyHints(), true)
-	}
-	line := func(hints string) string {
-		if m.status.text != "" {
-			return " " + m.status.render() + canvas.StyleMuted.Render(" · ") + hints
+		hints.TypingInto, hints.IsTyping = m.pages.Current().Typing()
+	case FocusNavigate, FocusPageInput:
+		if policy, hasPolicy := m.pages.Current().(IHintPolicy); hasPolicy {
+			hints.Policy = policy.HintPolicy()
 		}
-		return " " + hints
-	}
-	if focus := m.focus(); (focus == FocusNavigate || focus == FocusPageInput) && m.hintPolicy() != page.HintsTruncate {
-		// A line that is too long loses whole hints from its end instead of being cut in the middle of one.
-		pageHints := m.page().KeyHints()
-		for len(pageHints) > 1 && ansi.StringWidth(line(renderHints(pageHints, true))) > width {
-			pageHints = pageHints[:len(pageHints)-1]
-		}
-		hints = renderHints(pageHints, true)
-	}
-	if m.focus() == FocusNavigate && m.hintPolicy() != page.HintsOnly {
-		withGlobals := hints
-		if hints != "" {
-			withGlobals += canvas.StyleMuted.Render(" · ")
-		}
-		withGlobals += renderHints(m.scope.GlobalHints(), false)
-		if m.hintPolicy() == page.HintsTruncate || ansi.StringWidth(line(withGlobals)) <= width {
-			hints = withGlobals
+		if focus == FocusNavigate {
+			hints.Globals = m.scope.GlobalHints()
 		}
 	}
-	return ansi.Truncate(line(hints), width, "…")
-}
-
-// hintPolicy is how the page wants the global hints on the bottom line.
-func (m *Model) hintPolicy() page.HintPolicyVo {
-	if policy, hasPolicy := m.page().(IHintPolicy); hasPolicy {
-		return policy.HintPolicy()
-	}
-	return page.HintsTruncate
-}
-
-func (m *Model) renderAway(width, height int) string {
-	lines := []string{
-		canvas.StyleRoseBold.Render("✗ Cannot reach the Cajex daemon"),
-		"",
-		"looked for: " + m.cfg.SocketPath,
-		"start it with:  cajex daemon",
-		"",
-		canvas.StyleMuted.Render(fmt.Sprintf("retrying every %s · r retry now · q quit", m.cfg.RetryInterval)),
-	}
-	widest := 0
-	for _, line := range lines {
-		widest = max(widest, ansi.StringWidth(line))
-	}
-	indent := strings.Repeat(" ", max((width-widest)/2, 0))
-	top := max((height-len(lines))/2, 0)
-	screen := make([]string, 0, height)
-	for index := 0; index < height; index++ {
-		line := ""
-		if index >= top && index < top+len(lines) {
-			line = ansi.Truncate(indent+lines[index-top], width, "…")
-		}
-		screen = append(screen, line)
-	}
-	return strings.Join(screen, "\n")
+	return m.bottomLine.View(hints, width)
 }
 
 // renderOverlay draws the open overlay over the page lines, leaving the rest of the page visible around it.
@@ -282,7 +193,7 @@ func (m *Model) renderForm(width int) []string {
 	if notice := m.form.Notice(); notice != "" {
 		lines = append(lines, canvas.StyleAmber.Render(notice), "")
 	}
-	lines = append(lines, renderHints(hintsForm, false))
+	lines = append(lines, renderHints(hintsForm, canvas.StyleTextBold))
 	return canvas.Pane(m.form.Title(), lines, boxWidth, len(lines)+2, true)
 }
 
@@ -298,7 +209,7 @@ func (m *Model) renderResumeConfirm(width int) []string {
 	for _, line := range strings.Split(ansi.Wrap(prompt, inner, ""), "\n") {
 		lines = append(lines, canvas.StyleTextBold.Render(line))
 	}
-	lines = append(lines, "", renderHints(hintsResumeConfirm, false))
+	lines = append(lines, "", renderHints(hintsResumeConfirm, canvas.StyleTextBold))
 	return canvas.Pane("Resume project", lines, boxWidth, len(lines)+2, true)
 }
 
@@ -322,7 +233,7 @@ func (m *Model) renderProgramPicker(width int) []string {
 	if notice := m.programPicker.Notice(); notice != "" {
 		lines = append(lines, canvas.StyleAmber.Render(notice))
 	}
-	lines = append(lines, "", renderHints(hintsProgramPicker, false))
+	lines = append(lines, "", renderHints(hintsProgramPicker, canvas.StyleTextBold))
 	return canvas.Pane("Start agent", lines, boxWidth, len(lines)+2, true)
 }
 
@@ -339,7 +250,7 @@ func (m *Model) renderConfirm(width int) []string {
 	for _, line := range wrapped {
 		lines = append(lines, " "+canvas.StyleText.Render(line))
 	}
-	lines = append(lines, "", " "+renderHints(hintsConfirm, false))
+	lines = append(lines, "", " "+renderHints(hintsConfirm, canvas.StyleTextBold))
 	return canvas.Pane(title, lines, boxWidth, len(lines)+2, true)
 }
 
@@ -358,7 +269,7 @@ func (m *Model) renderRemoval(width int) []string {
 			lines = append(lines, " "+style.Render(row))
 		}
 	}
-	lines = append(lines, "", " "+renderHints(hintsRemoval, false))
+	lines = append(lines, "", " "+renderHints(hintsRemoval, canvas.StyleTextBold))
 	return canvas.Pane("Remove worktree?", lines, boxWidth, len(lines)+2, true)
 }
 
@@ -369,8 +280,8 @@ func (m *Model) removalFits() bool {
 
 func (m *Model) renderKeyList(width int) []string {
 	boxWidth := min(overlayWidth, width-2)
-	lines := []string{canvas.StyleMuted.Render(strings.ToUpper(m.page().Title()) + " PAGE")}
-	for _, hint := range m.page().HelpKeys() {
+	lines := []string{canvas.StyleMuted.Render(strings.ToUpper(m.pages.Current().Title()) + " PAGE")}
+	for _, hint := range m.pages.Current().HelpKeys() {
 		lines = append(lines, " "+canvas.StyleAmberBold.Render(hint.Key)+canvas.StyleSecondary.Render(" "+hint.Label))
 	}
 	lines = append(lines, "", canvas.StyleMuted.Render("EVERYWHERE"))
@@ -504,7 +415,7 @@ func (m *Model) renderRemoteSettings(width, height int) []string {
 		}
 	}
 
-	lines = append(lines, "", " "+renderHints(hintsRemoteSettings, false))
+	lines = append(lines, "", " "+renderHints(hintsRemoteSettings, canvas.StyleTextBold))
 	if qrAt >= 0 {
 		lines = slices.Insert(lines, qrAt, m.renderPairingQR(rs.PairingURI(), len(lines), inner, height)...)
 	}

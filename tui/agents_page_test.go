@@ -314,7 +314,7 @@ func TestAgentsPage_Focus(t *testing.T) {
 		h.show(team("a", "b", "c"))
 		h.press("enter")
 
-		name, typing := h.model.page().Typing()
+		name, typing := h.model.pages.Current().Typing()
 		assert.True(t, typing)
 		assert.Equal(t, "b", name)
 	})
@@ -326,7 +326,7 @@ func TestAgentsPage_Focus(t *testing.T) {
 		h.show(team("a"))
 		h.press("enter")
 
-		name, _ := h.model.page().Typing()
+		name, _ := h.model.pages.Current().Typing()
 		assert.Equal(t, "r", name)
 	})
 	t.Run("Moving past the last tile stays put", func(t *testing.T) {
@@ -335,7 +335,7 @@ func TestAgentsPage_Focus(t *testing.T) {
 
 		h.press("left", "up", "down", "enter")
 
-		name, _ := h.model.page().Typing()
+		name, _ := h.model.pages.Current().Typing()
 		assert.Equal(t, "r", name)
 	})
 }
@@ -357,7 +357,7 @@ func TestAgentsPage_Zoom(t *testing.T) {
 		assert.Contains(t, h.screen(), "● b RUN")
 		assert.NotContains(t, h.screen(), "ZOOMED")
 		h.press("enter")
-		name, _ := h.model.page().Typing()
+		name, _ := h.model.pages.Current().Typing()
 		assert.Equal(t, "a", name, "the tile of a is focused again")
 	})
 	t.Run("One other agent is singular", func(t *testing.T) {
@@ -373,7 +373,7 @@ func TestAgentsPage_Zoom(t *testing.T) {
 		h.show(team("a"))
 		h.press("z", "right", "enter")
 
-		name, _ := h.model.page().Typing()
+		name, _ := h.model.pages.Current().Typing()
 		assert.Equal(t, "r", name)
 	})
 	t.Run("Zoom from the palette", func(t *testing.T) {
@@ -420,7 +420,7 @@ func TestAgentsPage_Strip(t *testing.T) {
 		assert.Contains(t, h.lines()[44], "[ ● a1 RUN ]")
 		assert.NotContains(t, h.lines()[44], "a4")
 		h.press("enter")
-		name, _ := h.model.page().Typing()
+		name, _ := h.model.pages.Current().Typing()
 		assert.Equal(t, "a4", name, "the swapped-in agent is focused")
 	})
 	t.Run("The swap survives a refresh", func(t *testing.T) {

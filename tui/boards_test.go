@@ -170,7 +170,7 @@ func TestModel_Boards(t *testing.T) {
 		assert.Contains(t, h.screen(), "● billing-lead RUN")
 		// Pressing enter now types into billing-lead (proving it is focused).
 		h.press("enter")
-		name, typing := h.model.page().Typing()
+		name, typing := h.model.pages.Current().Typing()
 		assert.True(t, typing)
 		assert.Equal(t, "billing-lead", name)
 	})

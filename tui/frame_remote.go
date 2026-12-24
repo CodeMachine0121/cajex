@@ -54,7 +54,7 @@ func (m *Model) handleRemoteSettingsKey(key string) tea.Cmd {
 		m.remoteSelection = nil
 	case "c":
 		if label, address, ok := m.remoteSettings.ActiveURL(); ok {
-			return tea.Batch(tea.SetClipboard(address), m.setStatus("copied "+label, page.LevelSuccess))
+			return tea.Batch(tea.SetClipboard(address), m.bottomLine.Show("copied "+label, page.LevelSuccess))
 		}
 	case "up", "k":
 		m.remoteSettings.Move(-1)

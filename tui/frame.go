@@ -2,6 +2,8 @@ package tui
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -15,7 +17,6 @@ import (
 
 const (
 	refreshTimeout = 2 * time.Second
-	statusLifetime = 5 * time.Second
 	// mergeTimeout is how long a merge may take: git rewrites the base branch, which can take a while in a big repository.
 	mergeTimeout = 25 * time.Second
 	// closeBoardTimeout allows stopping stubborn agents in parallel (stopGracePeriod + drain) without timing out early.
@@ -45,7 +46,6 @@ type (
 		messages []window.MessageDto
 	}
 	refreshFailedMsg struct{ err error }
-	statusExpiredMsg struct{ sequence int }
 	projectOpenedMsg struct {
 		project        window.ProjectDto
 		explicitResume bool
@@ -75,8 +75,7 @@ type Model struct {
 	window  *window.WindowDomain
 	scope   KeyScopeDomain
 	palette *PaletteDomain
-	pages   []IPage
-	current int
+	pages   *PagesDomain
 
 	overlay        overlayKind
 	paletteInput   textinput.Model
@@ -104,23 +103,20 @@ type Model struct {
 	refreshing    bool
 	refreshQueued bool
 	tickPending   bool
-	status        statusVo
-	statusSeq     int
+	bottomLine    BottomLineDomain
 	// cursorHidden is what the last view said of the cursor; the output writes frames on another goroutine.
 	cursorHidden atomic.Bool
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.refresh(), tea.RequestWindowSize, m.page().Show(page.TargetVo{}))
+	return tea.Batch(m.refresh(), tea.RequestWindowSize, m.pages.Current().Show(page.TargetVo{}))
 }
-
-func (m *Model) page() IPage { return m.pages[m.current] }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		return m, m.broadcast(tea.WindowSizeMsg{Width: msg.Width, Height: max(msg.Height-chromeHeight, 1)})
+		return m, m.pages.Broadcast(tea.WindowSizeMsg{Width: msg.Width, Height: max(msg.Height-chromeHeight, 1)})
 	case tea.KeyPressMsg:
 		return m, m.handleKey(msg)
 	case tea.PasteMsg:
@@ -156,14 +152,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.messageCursor < 0 || m.messageCursor >= len(m.messages) {
 			m.messageCursor = len(m.messages) - 1
 		}
-		return m, tea.Batch(m.afterRefresh(), m.broadcast(page.SnapshotChangedMsg{}))
+		return m, tea.Batch(m.afterRefresh(), m.pages.Broadcast(page.SnapshotChangedMsg{}))
 	case refreshFailedMsg:
 		m.refreshing = false
 		if errors.Is(msg.err, ErrDaemonUnreachable) {
 			m.away = true
-			return m, tea.Batch(m.afterRefresh(), m.stopTyping())
+			return m, tea.Batch(m.afterRefresh(), m.pages.StopTyping())
 		}
-		return m, tea.Batch(m.afterRefresh(), m.setStatus(msg.err.Error(), page.LevelError))
+		return m, tea.Batch(m.afterRefresh(), m.bottomLine.Show(msg.err.Error(), page.LevelError))
 	case programsLoadedMsg:
 		m.overlay = overlayProgramPicker
 		m.programPicker = NewProgramPickerDomain(msg.programs)
@@ -172,13 +168,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.window.AddBoard(msg.board)
 		m.palette.SetBoards(m.window.BoardsOfCurrent())
 		var cmds []tea.Cmd
-		if m.current != 0 {
-			cmds = append(cmds, m.switchPage(0, page.TargetVo{}))
+		if !m.pages.ShowsBoards() {
+			cmds = append(cmds, m.switchPage(boardsPage, page.TargetVo{}))
 		}
-		if owner, ok := m.pages[0].(IBoardOwner); ok {
-			cmds = append(cmds, owner.AddAndShowBoard(msg.board))
-		}
-		cmds = append(cmds, m.setStatus("opened board "+msg.board.DisplayName(), page.LevelSuccess), m.refresh())
+		cmds = append(cmds, m.pages.AddAndShowBoard(msg.board), m.bottomLine.Show("opened board "+msg.board.DisplayName(), page.LevelSuccess), m.refresh())
 		return m, tea.Batch(cmds...)
 	case remoteLoadedMsg:
 		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
@@ -186,7 +179,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.remoteSettings.Fail(msg.err.Error())
-			return m, m.setStatus(msg.err.Error(), page.LevelError)
+			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
 		}
 		m.remoteSettings.ApplySnapshot(msg.status, msg.devices)
 		if m.remoteSettings.NeedsCode(m.cfg.Clock()) {
@@ -199,20 +192,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.remoteSettings.Fail(msg.err.Error())
-			return m, m.setStatus(msg.err.Error(), page.LevelError)
+			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
 		}
 		m.remoteSettings.ApplyStatus(msg.status)
 		if msg.status.Enabled {
-			return m, tea.Batch(m.setStatus("remote access enabled", page.LevelSuccess), m.requestPairingCode())
+			return m, tea.Batch(m.bottomLine.Show("remote access enabled", page.LevelSuccess), m.requestPairingCode())
 		}
-		return m, m.setStatus("remote access disabled", page.LevelSuccess)
+		return m, m.bottomLine.Show("remote access disabled", page.LevelSuccess)
 	case remotePairingCodeMsg:
 		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
 			return m, nil
 		}
 		if msg.err != nil {
 			m.remoteSettings.FailCodeRequest(msg.err.Error())
-			return m, m.setStatus(msg.err.Error(), page.LevelError)
+			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
 		}
 		m.remoteSettings.ApplyPairingCode(msg.code)
 		return m, nil
@@ -222,14 +215,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.remoteSettings.Fail(msg.err.Error())
-			return m, m.setStatus(msg.err.Error(), page.LevelError)
+			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
 		}
 		m.remoteSettings.ApplyDevices(msg.devices)
-		return m, m.setStatus(msg.statusText, page.LevelSuccess)
+		return m, m.bottomLine.Show(msg.statusText, page.LevelSuccess)
 	case page.ActionDoneMsg:
-		return m, tea.Batch(m.setStatus(msg.Text, page.LevelSuccess), m.refresh())
+		return m, tea.Batch(m.bottomLine.Show(msg.Text, page.LevelSuccess), m.refresh())
 	case projectOpenedMsg:
-		opened := m.setStatus("opened project "+msg.project.DisplayName(), page.LevelSuccess)
+		opened := m.bottomLine.Show("opened project "+msg.project.DisplayName(), page.LevelSuccess)
 		if count := m.window.ResumableAgentCount(msg.project.ProjectID); count > 0 {
 			m.openResumeConfirm(msg.project, count)
 			return m, tea.Batch(opened, m.refresh())
@@ -243,16 +236,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if errors.Is(msg.Err, ErrDaemonUnreachable) {
 			reason = ErrDaemonUnreachable.Error()
 		}
-		return m, tea.Batch(m.setStatus(reason, page.LevelError), m.refresh())
+		return m, tea.Batch(m.bottomLine.Show(reason, page.LevelError), m.refresh())
 	case statusExpiredMsg:
-		if msg.sequence == m.statusSeq {
-			m.status = statusVo{}
-		}
+		m.bottomLine.Expire(msg.sequence)
 		return m, nil
 	case page.StatusMsg:
-		return m, m.setStatus(msg.Text, msg.Level)
+		return m, m.bottomLine.Show(msg.Text, msg.Level)
 	case page.TypingEndedMsg:
-		return m, m.setStatus(msg.Name+" "+msg.Reason, page.LevelWarning)
+		return m, m.bottomLine.Show(msg.Name+" "+msg.Reason, page.LevelWarning)
 	case page.PageSwitchMsg:
 		return m, m.switchPage(msg.Page-1, msg.Target)
 	case page.FrameActionMsg:
@@ -260,16 +251,31 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case page.MergeWorktreeMsg:
 		return m, m.merge(msg.WorktreeID)
 	}
-	return m, m.broadcast(msg)
+	return m, m.pages.Broadcast(msg)
 }
 
+// View draws the page on screen between the top bar and the bottom line, with what is open over it.
 func (m *Model) View() tea.View {
-	view := tea.NewView(m.render())
+	view := tea.NewView("")
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion
+	width, height := m.size()
+	if m.away {
+		view.SetContent(AwayScreenVo{SocketPath: m.cfg.SocketPath, RetryInterval: m.cfg.RetryInterval}.View(width, height))
+		m.cursorHidden.Store(false)
+		return view
+	}
+	pageHeight := max(height-chromeHeight, 1)
+	lines := strings.Split(m.pages.Current().View(width, pageHeight), "\n")
+	for len(lines) < pageHeight {
+		lines = append(lines, strings.Repeat(" ", width))
+	}
+	lines = m.renderOverlay(lines[:pageHeight], width)
+	view.SetContent(strings.Join(slices.Concat([]string{m.renderTopBar(width)}, lines, []string{m.renderBottomLine(width)}), "\n"))
+
 	hidden := false
-	if page, typesIntoTerminal := m.page().(ITextCursor); typesIntoTerminal && m.overlay == overlayNone && !m.away {
-		if cursor, active := page.TextCursor(); active {
+	if typist, typesIntoTerminal := m.pages.Current().(ITextCursor); typesIntoTerminal && m.overlay == overlayNone {
+		if cursor, active := typist.TextCursor(); active {
 			// The cursor is placed even when the terminal hid its own: the host terminal draws an input method's
 			// composition at its cursor, wherever it is. CursorHidden keeps it hidden then.
 			view.Cursor = tea.NewCursor(cursor.Position.Column, cursor.Position.Row+topBarHeight)
@@ -284,23 +290,6 @@ func (m *Model) View() tea.View {
 // input method composes, but the program draws the cursor the Developer sees. It is safe to call while the program
 // renders, from the goroutine that writes the frames.
 func (m *Model) CursorHidden() bool { return m.cursorHidden.Load() }
-
-// broadcast hands a message to every page: the one on screen and the ones that keep their state while hidden.
-func (m *Model) broadcast(msg tea.Msg) tea.Cmd {
-	cmds := make([]tea.Cmd, 0, len(m.pages))
-	for _, page := range m.pages {
-		cmds = append(cmds, page.Update(msg))
-	}
-	return tea.Batch(cmds...)
-}
-
-func (m *Model) stopTyping() tea.Cmd {
-	cmds := make([]tea.Cmd, 0, len(m.pages))
-	for _, page := range m.pages {
-		cmds = append(cmds, page.StopTyping())
-	}
-	return tea.Batch(cmds...)
-}
 
 // focus is the one place that gets the next key.
 func (m *Model) focus() FocusVo {
@@ -326,10 +315,10 @@ func (m *Model) focus() FocusVo {
 	case m.overlay == overlayRemoteSettings:
 		return FocusRemoteSettings
 	}
-	if _, typing := m.page().Typing(); typing {
+	if _, typing := m.pages.Current().Typing(); typing {
 		return FocusTyping
 	}
-	if capturing, isCapturing := m.page().(IInputCapture); isCapturing && capturing.CapturesInput() {
+	if capturing, isCapturing := m.pages.Current().(IInputCapture); isCapturing && capturing.CapturesInput() {
 		return FocusPageInput
 	}
 	return FocusNavigate
@@ -337,22 +326,13 @@ func (m *Model) focus() FocusVo {
 
 // switchPage shows another page; an open overlay closes, typing ends (the agent keeps running).
 func (m *Model) switchPage(index int, target page.TargetVo) tea.Cmd {
-	if index < 0 || index >= len(m.pages) {
-		return nil
-	}
 	m.overlay = overlayNone
 	m.remoteSelection = nil
-	hide := m.page().Hide()
-	m.current = index
-	return tea.Batch(hide, m.page().Show(target))
+	return m.pages.Switch(index, target)
 }
 
-// quit releases what the pages hold (streams, emulators) and ends the program.
+// quit releases what the pages hold and ends the program.
 func (m *Model) quit() tea.Cmd {
-	for _, page := range m.pages {
-		if closer, ok := page.(IClosable); ok {
-			closer.Close()
-		}
-	}
+	m.pages.Close()
 	return tea.Quit
 }

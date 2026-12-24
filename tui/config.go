@@ -68,10 +68,10 @@ func New(cfg Config) *Model {
 		cfg.ShellProxy = daemon
 	}
 	current := window.NewWindowDomain()
-	pages := []IPage{
+	pages := NewPagesDomain(
 		agents.NewAgentsPage(cfg.AgentProxy, current, cfg.Clock(), cfg.CountsInterval),
 		terminals.NewTerminalsPage(cfg.ShellProxy, current, cfg.UserHome),
 		review.NewReviewPage(cfg.ChangeProxy, current),
-	}
+	)
 	return &Model{cfg: cfg, window: current, removals: NewRemovalPromptDomain(), palette: NewPaletteDomain(), pages: pages, scope: NewKeyScopeDomain(cfg.MacOptionKeys)}
 }

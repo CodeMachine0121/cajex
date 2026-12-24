@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 )
@@ -29,17 +31,9 @@ var (
 	}
 )
 
-// typingHint is the bottom line while every key goes to an agent.
-func typingHint(agentName string) string {
-	return "Every key goes to " + agentName + ". " + canvas.StyleAmberBold.Render("ctrl+g") + canvas.StyleSecondary.Render(" back to Cajex")
-}
-
-// renderHints draws hints as "key label · key label"; page keys are amber, global keys white.
-func renderHints(hints []page.KeyHintVo, accent bool) string {
-	keyStyle := canvas.StyleTextBold
-	if accent {
-		keyStyle = canvas.StyleAmberBold
-	}
+// renderHints draws hints as "key label · key label"; the style of the keys tells whose they are: amber for the place
+// that has focus, white for the ones that work everywhere.
+func renderHints(hints []page.KeyHintVo, keyStyle lipgloss.Style) string {
 	parts := make([]string, 0, len(hints))
 	for _, hint := range hints {
 		parts = append(parts, keyStyle.Render(hint.Key)+canvas.StyleSecondary.Render(" "+hint.Label))

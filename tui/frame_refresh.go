@@ -6,8 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
-	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
@@ -62,31 +60,4 @@ func (m *Model) scheduleTick() tea.Cmd {
 		interval = m.cfg.RetryInterval
 	}
 	return tea.Tick(interval, func(time.Time) tea.Msg { return tickMsg{} })
-}
-
-func (m *Model) setStatus(text string, level page.StatusLevelVo) tea.Cmd {
-	m.statusSeq++
-	m.status = statusVo{text: text, level: level}
-	sequence := m.statusSeq
-	return tea.Tick(statusLifetime, func(time.Time) tea.Msg { return statusExpiredMsg{sequence: sequence} })
-}
-
-type statusVo struct {
-	text  string
-	level page.StatusLevelVo
-}
-
-// render paints the status as one line. The text can carry file names from git and error text from the Daemon, so
-// everything a terminal would act on (clipboard writes, cursor moves, line breaks) is removed first.
-func (s statusVo) render() string {
-	var sanitizer terminaltext.TerminalTextSanitizer
-	text := sanitizer.SanitizeLine(s.text)
-	switch s.level {
-	case page.LevelSuccess:
-		return canvas.StyleEmerald.Render("✓ " + text)
-	case page.LevelError:
-		return canvas.StyleRose.Render("✗ " + text)
-	default:
-		return canvas.StyleAmber.Render(text)
-	}
 }

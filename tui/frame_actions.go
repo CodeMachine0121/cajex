@@ -13,17 +13,6 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-// shownBoard returns the Board currently shown on the Agents Page.
-func (m *Model) shownBoard() (window.BoardDto, bool) {
-	if len(m.pages) == 0 {
-		return window.BoardDto{}, false
-	}
-	if owner, ok := m.pages[0].(IBoardOwner); ok {
-		return owner.ShownBoard()
-	}
-	return window.BoardDto{}, false
-}
-
 // runAction is the one handler behind every key and every palette entry, so availability checks are shared. Actions on
 // what the page has focused go to the page.
 func (m *Model) runAction(id string) tea.Cmd {
@@ -31,7 +20,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 	project, _ := m.window.CurrentProject()
 
 	if boardID, ok := strings.CutPrefix(id, page.ActionGoToBoardPrefix); ok {
-		return m.switchPage(0, page.TargetVo{BoardID: boardID, SelectBoard: true})
+		return m.switchPage(boardsPage, page.TargetVo{BoardID: boardID, SelectBoard: true})
 	}
 
 	switch id {
@@ -51,32 +40,32 @@ func (m *Model) runAction(id string) tea.Cmd {
 		m.switcher = NewProjectSwitcherDomain(m.window.Projects(), project.ProjectID)
 	case page.ActionCloseProject:
 		if err := m.window.CanToggleProject(); err != nil {
-			return m.setStatus(err.Error(), page.LevelWarning)
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 		if !project.Open {
-			return m.setStatus("project is already closed", page.LevelWarning)
+			return m.bottomLine.Show("project is already closed", page.LevelWarning)
 		}
 		return page.ActionCmd(page.ActionTimeout, "closed project "+project.DisplayName(), func(ctx context.Context) error { return daemon.CloseProject(ctx, project.ProjectID) })
 	case page.ActionStartAgent:
 		if err := m.window.CanStartAgent(); err != nil {
-			return m.setStatus(err.Error(), page.LevelWarning)
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
-		if _, found := m.shownBoard(); !found {
-			return m.setStatus(window.ErrOpenBoard.Error(), page.LevelWarning)
+		if _, found := m.pages.ShownBoard(); !found {
+			return m.bottomLine.Show(window.ErrOpenBoard.Error(), page.LevelWarning)
 		}
 		return page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
 			programs, err := daemon.ListAgentPrograms(ctx)
 			return programsLoadedMsg{programs: programs}, err
 		})
 	case page.ActionStopAgent, page.ActionZoom, page.ActionReviewChanges, page.ActionMergeWorktree:
-		cmd, handled := m.page().RunAction(id)
+		cmd, handled := m.pages.Current().RunAction(id)
 		if !handled {
-			return m.setStatus("open the Agents page first", page.LevelWarning)
+			return m.bottomLine.Show("open the Agents page first", page.LevelWarning)
 		}
 		return cmd
 	case page.ActionFreezeProject, page.ActionThawProject, page.ActionClearWarning:
 		if err := m.window.CanToggleProject(); err != nil {
-			return m.setStatus(err.Error(), page.LevelWarning)
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 		switch {
 		case id == page.ActionFreezeProject && !m.window.IsFrozen(project.ProjectID):
@@ -91,7 +80,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		return page.ActionCmd(page.ActionTimeout, "thawed all projects", func(ctx context.Context) error { return daemon.Thaw(ctx, "") })
 	case page.ActionOpenBoard:
 		if err := m.window.CanToggleProject(); err != nil {
-			return m.setStatus(err.Error(), page.LevelWarning)
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 		m.formAction = id
 		m.overlay = overlayForm
@@ -100,11 +89,11 @@ func (m *Model) runAction(id string) tea.Cmd {
 		})
 	case page.ActionCloseBoard:
 		if err := m.window.CanToggleProject(); err != nil {
-			return m.setStatus(err.Error(), page.LevelWarning)
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
-		board, found := m.shownBoard()
+		board, found := m.pages.ShownBoard()
 		if !found {
-			return m.setStatus("there is no board to close", page.LevelWarning)
+			return m.bottomLine.Show("there is no board to close", page.LevelWarning)
 		}
 		liveCount := m.window.LiveAgentCountOnBoard(board.ID)
 		noun := "live agents"
@@ -120,7 +109,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		})
 	case page.ActionAnswerRemoval:
 		if !m.removals.Reopen() {
-			return m.setStatus("no worktree removal waits", page.LevelWarning)
+			return m.bottomLine.Show("no worktree removal waits", page.LevelWarning)
 		}
 		m.overlay = overlayRemoval
 	case page.ActionShowMessages:
@@ -129,7 +118,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 			return nil
 		}
 		if err := m.window.CanToggleProject(); err != nil {
-			return m.setStatus(err.Error(), page.LevelWarning)
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 		m.overlay = overlayMessages
 		m.messages = nil
@@ -189,7 +178,7 @@ func (m *Model) requestResumeProject(row SwitcherRowVo) tea.Cmd {
 func (m *Model) selectProject(project window.ProjectDto) tea.Cmd {
 	m.window.SetCurrentProject(project.ProjectID)
 	m.messages = nil
-	return m.broadcast(page.SnapshotChangedMsg{})
+	return m.pages.Broadcast(page.SnapshotChangedMsg{})
 }
 
 func (m *Model) openProjectForResume(project window.ProjectDto, explicitResume bool) tea.Cmd {
@@ -275,12 +264,12 @@ func (m *Model) submitForm() tea.Cmd {
 	default:
 		options, err := window.NewProgramOptionsVo(values[1])
 		if err != nil {
-			return m.setStatus(err.Error(), page.LevelWarning)
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
 		m.overlay = overlayNone
 		project, _ := m.window.CurrentProject()
 		request := options.ToStartAgentDto(project.ProjectID, strings.TrimSpace(values[0]), m.startProgram.ID, m.startLevel)
-		if board, ok := m.shownBoard(); ok {
+		if board, ok := m.pages.ShownBoard(); ok {
 			request.Board = board.Name
 		}
 		return page.ActionCmd(page.ActionTimeout, "started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
@@ -295,7 +284,7 @@ func (m *Model) applyRemovals(waiting []window.RemovalRequestDto) {
 		m.overlay = overlayNone
 		return
 	}
-	owner, ownsPopUps := m.page().(IPopUpOwner)
+	owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
 	if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext(m.cfg.Clock()) {
 		m.overlay = overlayRemoval
 	}
@@ -313,7 +302,7 @@ func (m *Model) answerRemoval(key string) tea.Cmd {
 	switch key {
 	case "y", "Y":
 		if !m.removalFits() {
-			return m.setStatus("the window is too small to show what is removed", page.LevelWarning)
+			return m.bottomLine.Show("the window is too small to show what is removed", page.LevelWarning)
 		}
 		if !m.removals.CanApprove(m.cfg.Clock()) {
 			return nil

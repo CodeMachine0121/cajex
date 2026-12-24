@@ -228,7 +228,7 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 		empty.On("Typing").Return("", false).Maybe()
 		empty.On("KeyHints").Return([]page.KeyHintVo(nil)).Maybe()
 		empty.On("View", mock.Anything, mock.Anything).Return("").Maybe()
-		h.model.pages[2] = empty
+		h.model.pages.pages[2] = empty
 
 		h.press("alt+3")
 
@@ -789,7 +789,7 @@ func TestStatusVo_Render(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rendered := tt.status.render()
+			rendered := tt.status.View()
 
 			assert.Equal(t, tt.expected, ansi.Strip(rendered))
 			assert.NotContains(t, rendered, "\x1b]")
@@ -988,8 +988,8 @@ func TestNew(t *testing.T) {
 		assert.Equal(t, 2*time.Second, model.cfg.RetryInterval)
 		assert.Equal(t, 5*time.Second, model.cfg.CountsInterval)
 		assert.NotNil(t, model.cfg.Clock)
-		require.Len(t, model.pages, 3)
-		assert.Equal(t, []string{"Agents", "Terminals", "Review"}, []string{model.pages[0].Title(), model.pages[1].Title(), model.pages[2].Title()})
+		require.Len(t, model.pages.pages, 3)
+		assert.Equal(t, []string{"Agents", "Terminals", "Review"}, []string{model.pages.pages[0].Title(), model.pages.pages[1].Title(), model.pages.pages[2].Title()})
 	})
 	t.Run("A host that injects nothing gets one Connect proxy for every part", func(t *testing.T) {
 		model := New(Config{BaseURL: "http://cajex"})

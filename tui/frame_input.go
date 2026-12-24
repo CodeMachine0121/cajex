@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"fmt"
-
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -16,20 +14,20 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case TargetPage:
 		return m.switchPage(target.Page-1, page.TargetVo{})
 	case TargetLeave:
-		return m.page().StopTyping()
+		return m.pages.Current().StopTyping()
 	case TargetGlobal:
 		return m.runGlobal(target.Action)
 	case TargetOverlay:
 		return m.handleOverlayKey(msg)
 	case TargetPageKey, TargetForwardToAgent:
-		return m.page().HandleKey(msg)
+		return m.pages.Current().HandleKey(msg)
 	}
 	return nil
 }
 
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.overlay == overlayNone && !m.away {
-		return m.page().HandlePaste(msg.Content)
+		return m.pages.Current().HandlePaste(msg.Content)
 	}
 	switch m.overlay {
 	case overlayPalette:
@@ -58,23 +56,18 @@ func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
 		return m.pressRemoteSettings(click)
 	}
 	if click.Y >= topBarHeight {
-		page, points := m.page().(IMousePointer)
+		shown, points := m.pages.Current().(IMousePointer)
 		if !points || m.overlay != overlayNone || click.Y >= topBarHeight+max(m.height-chromeHeight, 1) {
 			return nil
 		}
 		click.Y -= topBarHeight
-		return page.HandleMousePress(click)
+		return shown.HandleMousePress(click)
 	}
 	if click.Button != tea.MouseLeft {
 		return nil
 	}
-	column := ansi.StringWidth(m.topBarLead())
-	for index, tab := range m.pages {
-		width := ansi.StringWidth(fmt.Sprintf(pageTabFormat, index+1, tab.Title()))
-		if click.X >= column && click.X < column+width {
-			return m.switchPage(index, page.TargetVo{})
-		}
-		column += width + len(pageTabGap)
+	if index, onTab := m.pages.TabAt(click.X - ansi.StringWidth(m.topBarLead())); onTab {
+		return m.switchPage(index, page.TargetVo{})
 	}
 	return nil
 }
@@ -86,12 +79,12 @@ func (m *Model) handleMotion(motion tea.MouseMotionMsg) tea.Cmd {
 		m.dragRemoteSettings(motion)
 		return nil
 	}
-	page, points := m.page().(IMousePointer)
+	shown, points := m.pages.Current().(IMousePointer)
 	if !points {
 		return nil
 	}
 	motion.Y -= topBarHeight
-	return page.HandleMouseMotion(motion)
+	return shown.HandleMouseMotion(motion)
 }
 
 // handleRelease hands a released button to the page, wherever the pointer is, so a drag always ends.
@@ -99,24 +92,24 @@ func (m *Model) handleRelease(release tea.MouseReleaseMsg) tea.Cmd {
 	if m.overlay == overlayRemoteSettings {
 		return m.releaseRemoteSettings()
 	}
-	page, points := m.page().(IMousePointer)
+	shown, points := m.pages.Current().(IMousePointer)
 	if !points {
 		return nil
 	}
 	release.Y -= topBarHeight
-	return page.HandleMouseRelease(release)
+	return shown.HandleMouseRelease(release)
 }
 
 // handleWheel hands a wheel turn over the page to the page, in the page's own cells. The wheel does nothing over the top
 // bar and the bottom line, while an overlay is open, or while the Daemon is away.
 func (m *Model) handleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
-	page, scrolls := m.page().(IMouseWheel)
+	shown, scrolls := m.pages.Current().(IMouseWheel)
 	pageHeight := max(m.height-chromeHeight, 1)
 	if !scrolls || m.overlay != overlayNone || m.focus() == FocusAway || wheel.Y < topBarHeight || wheel.Y >= topBarHeight+pageHeight {
 		return nil
 	}
 	wheel.Y -= topBarHeight
-	return page.HandleWheel(wheel)
+	return shown.HandleWheel(wheel)
 }
 
 func (m *Model) runGlobal(action string) tea.Cmd {
@@ -258,7 +251,7 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 				}
 				m.overlay = overlayNone
 				if targetAgentID != "" {
-					return m.switchPage(0, page.TargetVo{AgentID: targetAgentID})
+					return m.switchPage(boardsPage, page.TargetVo{AgentID: targetAgentID})
 				}
 			}
 		}

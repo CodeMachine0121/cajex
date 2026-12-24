@@ -101,7 +101,7 @@ func TestAgentsPage_Wheel(t *testing.T) {
 		column, row := h.insideTile("a1")
 		h.wheel(tea.MouseWheelUp, column, row)
 		require.Contains(t, h.screen(), "lines back")
-		_, shown := h.model.page().(ITextCursor).TextCursor()
+		_, shown := h.model.pages.Current().(ITextCursor).TextCursor()
 		assert.False(t, shown, "no text cursor over earlier output")
 
 		h.typeText("x")
@@ -149,7 +149,7 @@ func TestAgentsPage_Wheel(t *testing.T) {
 		_, cmd := h.model.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: column, Y: 0})
 		settle(h.model, cmd)
 
-		assert.Equal(t, "Terminals", h.model.page().Title())
+		assert.Equal(t, "Terminals", h.model.pages.Current().Title())
 	})
 }
 
