@@ -164,6 +164,8 @@ func TestReviewPage_LiveRefreshRereadsEveryScreen(t *testing.T) {
 		rig.files["a.go"] = real
 		rig.lists["wt-auth"] = ChangeListDto{Files: []ChangedFileDto{real.change.File}, FileCount: 1}
 		rig.answer()
+		// The rig lists nothing while whitespace is hidden, as if the file had left the Changes.
+		rig.prefer(rig.changes.On("ListChanges", anyContext, mock.Anything).Return(rig.lists["wt-auth"], nil))
 		rig.refresh()
 
 		assert.NotContains(t, rig.screen(), "only whitespace changed")
