@@ -1,6 +1,6 @@
 # Design — the five areas together
 
-**Status:** design finished on 2026-12-24; no code changed. Phase 3 begins only when the owner agrees.
+**Status:** the owner agreed to the design and to the exceptions below on 2026-12-24. Phase 3 has begun.
 
 Each area has its own file in `design/`. This file holds what belongs to more than one of them. Where it differs from an
 area's file, this one holds.
@@ -25,7 +25,7 @@ case calls, because one lock guards all of the state; splitting them needs a sec
 
 ## Exceptions to "no private method or function with one caller"
 
-Those that frame a lock are allowed by the rule and are listed in the area files. The others need the owner's consent:
+Those that frame a lock are allowed by the rule and are listed in the area files. The owner agreed to these others, and to no more:
 
 | What | Why |
 |---|---|
