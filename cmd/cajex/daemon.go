@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -385,129 +383,6 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 			{{stop: closeSnapshots, budget: snapshotsStopBudget}},
 		},
 	}, nil
-}
-
-// daemonSettings are the Daemon's start-up settings, every one validated.
-type daemonSettings struct {
-	chosenHome         string
-	chosenDatabase     string
-	chosenWorktreeHome string
-	guardrails         daemon.GuardrailSettingsDomain
-	programs           agentprogram.AgentProgramSettingsDomain
-	folderTrust        daemon.FolderTrustSettingsDomain
-	quietTime          daemon.QuietTimeSettingsDomain
-	agentWake          daemon.AgentWakeSettingsDomain
-	jobs               job.BackgroundJobSettingsDomain
-	remote             remote.RemoteSettingsDomain
-}
-
-// parseDaemonSettings reads the Daemon's flags, each falling back to its environment variable, and validates them. A
-// bad setting is reported on stderr and gives false: a usage error, before anything starts.
-func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSettings, bool) {
-	flags := flag.NewFlagSet(name, flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	chosenHome := flags.String("home", "", homeFlagUsage)
-	chosenDatabase := flags.String("database", "", "record store location (default $CAJEX_DATABASE, else <home>/cajex.db)")
-	chosenBackgroundJobs := flags.String("background-jobs", "", "background jobs switch: on or off (default $CAJEX_BACKGROUND_JOBS, else on)")
-	chosenWorktreeInterval := flags.String("worktree-gc-interval", "", "time between worktree clean-ups, 0 turns it off (default $CAJEX_WORKTREE_GC_INTERVAL, else 10m)")
-	chosenDefaultProgram := flags.String("default-program", "", "Agent Program run when none is named: claude-code, codex, opencode, junie or antigravity (default $CAJEX_DEFAULT_PROGRAM, else claude-code)")
-	chosenPaths, chosenArguments, chosenModels := repeatedFlag{}, repeatedFlag{}, repeatedFlag{}
-	flags.Var(&chosenPaths, "program-path", "<program>=<absolute place> of an Agent Program, repeatable (default $CAJEX_PROGRAM_PATH_<PROGRAM>, else its usual names on PATH)")
-	flags.Var(&chosenArguments, "program-args", "<program>=<extra options>, split like a shell splits words, repeatable (default $CAJEX_PROGRAM_ARGS_<PROGRAM>, else none)")
-	flags.Var(&chosenModels, "program-models", "<program>=<comma-separated Allowed Models> a spawner is limited to, repeatable (default $CAJEX_PROGRAM_MODELS_<PROGRAM>, else any model)")
-	chosenHighestLevel := flags.String("highest-permission-level", "", "highest Permission Level a spawner may give a Sub-agent: ask_every_time, approve_edits, auto or approve_everything (default $CAJEX_HIGHEST_PERMISSION_LEVEL, else auto)")
-	chosenFolderTrust := flags.String("folder-trust", "", "mark each agent's starting folder trusted first, for every Agent Program that asks: on or off (default $CAJEX_FOLDER_TRUST, else on)")
-	chosenQuietTime := flags.String("quiet-time", "", "how long a Sub-agent's screen may stand still before its Parent Agent is told, 0 turns quiet notices off (default $CAJEX_QUIET_TIME, else 2m)")
-	chosenAgentWake := flags.String("agent-wake", "", "wake idle agents when something arrives for them: on or off (default $CAJEX_AGENT_WAKE, else on)")
-	chosenWakeWait := flags.String("wake-wait", "", "how long a woken agent may take to begin before it is tried again (default $CAJEX_WAKE_WAIT, else 30s)")
-	chosenMaxSpawnDepth := flags.String("max-spawn-depth", "", "deepest Spawn Depth an agent may have, 0 for no limit (default $CAJEX_MAX_SPAWN_DEPTH, else 2)")
-	chosenProjectConcurrency := flags.String("project-concurrency", "", "most live agents per project, 0 for no limit (default $CAJEX_PROJECT_CONCURRENCY, else 24)")
-	chosenMessageRate := flags.String("message-rate", "", "most agent messages per project per minute, 0 for no limit (default $CAJEX_MESSAGE_RATE, else 20)")
-	chosenWorktreeHome := flags.String("worktree-home", "", "folder new worktrees are kept in, sorted by project, repository and branch (default $CAJEX_WORKTREE_HOME, else <home>/worktrees)")
-	chosenTailscale := flags.String("tailscale", "", "embedded Tailscale remote listener switch: on or off (default $CAJEX_TAILSCALE, else off)")
-	chosenTailscaleHostname := flags.String("tailscale-hostname", "", "Tailscale node hostname (default $CAJEX_TAILSCALE_HOSTNAME, else cajex)")
-	chosenTailscaleStateDir := flags.String("tailscale-state-dir", "", "persistent Tailscale node state directory (default $CAJEX_TAILSCALE_STATE_DIR, else <home>/tailscale)")
-	chosenTailscaleAuthKey := flags.String("tailscale-auth-key", "", "optional Tailscale auth key for non-interactive node registration (default $CAJEX_TAILSCALE_AUTH_KEY)")
-	chosenTailscaleAddr := flags.String("tailscale-addr", "", "Tailscale listener address (default $CAJEX_TAILSCALE_ADDR, else :41643 or :443 with TLS)")
-	chosenTailscaleTLS := flags.String("tailscale-tls", "", "serve HTTPS with Tailscale automatic certificates: on or off (default $CAJEX_TAILSCALE_TLS, else off)")
-	if err := flags.Parse(args); err != nil {
-		return daemonSettings{}, false
-	}
-	refuse := func(err error) (daemonSettings, bool) {
-		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
-		return daemonSettings{}, false
-	}
-	guardrails, err := daemon.NewGuardrailSettingsDomain(daemon.GuardrailSettingsSourcesDto{
-		ChosenMaxSpawnDepth: *chosenMaxSpawnDepth, EnvironmentMaxSpawnDepth: os.Getenv("CAJEX_MAX_SPAWN_DEPTH"),
-		ChosenProjectConcurrency: *chosenProjectConcurrency, EnvironmentProjectConcurrency: os.Getenv("CAJEX_PROJECT_CONCURRENCY"),
-		ChosenMessageRate: *chosenMessageRate, EnvironmentMessageRate: os.Getenv("CAJEX_MESSAGE_RATE"),
-	})
-	if err != nil {
-		return refuse(err)
-	}
-	environment := map[string]string{}
-	for _, entry := range os.Environ() {
-		if name, value, found := strings.Cut(entry, "="); found && strings.HasPrefix(name, "CAJEX_") {
-			environment[name] = value
-		}
-	}
-	programs, err := agentprogram.NewAgentProgramSettingsDomain(agentprogram.AgentProgramSettingsSourcesDto{
-		ChosenDefaultProgram: *chosenDefaultProgram, ChosenHighestLevel: *chosenHighestLevel,
-		ChosenPaths: chosenPaths, ChosenArguments: chosenArguments, ChosenModels: chosenModels, Environment: environment,
-	})
-	if err != nil {
-		return refuse(err)
-	}
-	folderTrust, err := daemon.NewFolderTrustSettingsDomain(*chosenFolderTrust, os.Getenv("CAJEX_FOLDER_TRUST"))
-	if err != nil {
-		return refuse(err)
-	}
-	quietTime, err := daemon.NewQuietTimeSettingsDomain(*chosenQuietTime, os.Getenv("CAJEX_QUIET_TIME"))
-	if err != nil {
-		return refuse(err)
-	}
-	agentWake, err := daemon.NewAgentWakeSettingsDomain(*chosenAgentWake, os.Getenv("CAJEX_AGENT_WAKE"), *chosenWakeWait, os.Getenv("CAJEX_WAKE_WAIT"))
-	if err != nil {
-		return refuse(err)
-	}
-	jobSettings, err := job.NewBackgroundJobSettingsDomain(*chosenBackgroundJobs, os.Getenv("CAJEX_BACKGROUND_JOBS"),
-		*chosenWorktreeInterval, os.Getenv("CAJEX_WORKTREE_GC_INTERVAL"))
-	if err != nil {
-		return refuse(err)
-	}
-	remoteSettings, err := remote.NewRemoteSettingsDomain(remote.RemoteSettingsSourcesDto{
-		ChosenEnabled:    *chosenTailscale,
-		EnvEnabled:       os.Getenv("CAJEX_TAILSCALE"),
-		ChosenHostname:   *chosenTailscaleHostname,
-		EnvHostname:      os.Getenv("CAJEX_TAILSCALE_HOSTNAME"),
-		ChosenStateDir:   *chosenTailscaleStateDir,
-		EnvStateDir:      os.Getenv("CAJEX_TAILSCALE_STATE_DIR"),
-		ChosenAuthKey:    *chosenTailscaleAuthKey,
-		EnvAuthKey:       os.Getenv("CAJEX_TAILSCALE_AUTH_KEY"),
-		ChosenListenAddr: *chosenTailscaleAddr,
-		EnvListenAddr:    os.Getenv("CAJEX_TAILSCALE_ADDR"),
-		ChosenTLS:        *chosenTailscaleTLS,
-		EnvTLS:           os.Getenv("CAJEX_TAILSCALE_TLS"),
-	})
-	if err != nil {
-		return refuse(err)
-	}
-	return daemonSettings{
-		chosenHome: *chosenHome, chosenDatabase: *chosenDatabase, chosenWorktreeHome: *chosenWorktreeHome,
-		guardrails: guardrails, programs: programs, folderTrust: folderTrust, quietTime: quietTime, agentWake: agentWake, jobs: jobSettings, remote: remoteSettings,
-	}, true
-}
-
-// repeatedFlag collects every value of a flag given more than once.
-type repeatedFlag []string
-
-// String is the values given so far.
-func (r *repeatedFlag) String() string { return strings.Join(*r, " ") }
-
-// Set adds one value.
-func (r *repeatedFlag) Set(value string) error {
-	*r = append(*r, value)
-	return nil
 }
 
 // stopRequest begins the Daemon's stop when the Daemon is asked to stop over its socket.
