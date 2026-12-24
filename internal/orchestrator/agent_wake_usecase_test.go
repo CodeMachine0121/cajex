@@ -418,6 +418,7 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 		_, err := newWakeFixture().useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: hookOrigin, Moment: "lunch"})
 
 		assert.ErrorIs(t, err, ErrTurnMomentUnknown)
+		assert.EqualError(t, err, "turn_moment must be one of session_started, turn_began, turn_ended, interrupted, hand_out_refused")
 	})
 	t.Run("a failing store or agent record is reported", func(t *testing.T) {
 		for _, moment := range []TurnMoment{TurnMomentNone, TurnMomentTurnBegan, TurnMomentTurnEnded, TurnMomentInterrupted, TurnMomentSessionStarted} {
