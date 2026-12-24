@@ -35,8 +35,10 @@ type IBoardRepository interface {
 	Delete(ctx context.Context, boardID string) error
 	// FindOpenByKey returns the open Board of the project with the lower-case key, or ErrBoardNotFound.
 	FindOpenByKey(ctx context.Context, projectID, nameKey string) (*Board, error)
-	// ListByProject lists the project's persisted Boards oldest first; open only unless includeClosed is true.
-	ListByProject(ctx context.Context, projectID string, includeClosed bool) ([]Board, error)
+	// ListByProject lists the project's persisted Boards, open and closed, oldest first.
+	ListByProject(ctx context.Context, projectID string) ([]Board, error)
+	// ListOpenByProject lists the project's open Boards oldest first.
+	ListOpenByProject(ctx context.Context, projectID string) ([]Board, error)
 	// FindByIDs returns the persisted Boards (open or closed) with the given identifiers.
 	FindByIDs(ctx context.Context, ids []string) ([]Board, error)
 }

@@ -26,7 +26,7 @@ func TestAgentUseCase_ListBoards(t *testing.T) {
 			name: "Success: open Boards in creation order, with no Main",
 			dto:  ListBoardsDto{ProjectID: "p1"},
 			mockSetup: func(boards *MockBoardRepository) {
-				boards.On("ListByProject", mock.Anything, "p1", false).Return([]Board{
+				boards.On("ListOpenByProject", mock.Anything, "p1").Return([]Board{
 					{ID: "brd-1", ProjectID: "p1", Name: "search", NameKey: "search", CreatedAt: now},
 					{ID: "brd-2", ProjectID: "p1", Name: "billing", NameKey: "billing", CreatedAt: now.Add(time.Second)},
 				}, nil)
@@ -37,7 +37,7 @@ func TestAgentUseCase_ListBoards(t *testing.T) {
 			name: "Success: a Project with no Boards lists none",
 			dto:  ListBoardsDto{ProjectID: "p1"},
 			mockSetup: func(boards *MockBoardRepository) {
-				boards.On("ListByProject", mock.Anything, "p1", false).Return([]Board{}, nil)
+				boards.On("ListOpenByProject", mock.Anything, "p1").Return([]Board{}, nil)
 			},
 			expectedNames: []string{},
 		},

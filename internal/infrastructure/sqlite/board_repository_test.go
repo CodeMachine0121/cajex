@@ -31,8 +31,8 @@ func TestBoardRepository(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, billing))
 	require.NoError(t, repo.Create(ctx, otherProject))
 
-	t.Run("ListByProject returns open Boards oldest first for one project only", func(t *testing.T) {
-		listed, err := repo.ListByProject(ctx, "proj-shop", false)
+	t.Run("ListOpenByProject returns open Boards oldest first for one project only", func(t *testing.T) {
+		listed, err := repo.ListOpenByProject(ctx, "proj-shop")
 		require.NoError(t, err)
 		require.Len(t, listed, 2)
 		assert.Equal(t, "brd-1", listed[0].ID)
@@ -48,7 +48,7 @@ func TestBoardRepository(t *testing.T) {
 		assert.ErrorIs(t, err, agent.ErrBoardNotFound)
 	})
 
-	t.Run("Update closes Board; FindOpenByKey ignores closed; ListByProject(includeClosed) and FindByIDs still find it", func(t *testing.T) {
+	t.Run("Update closes Board; FindOpenByKey ignores closed; ListByProject and FindByIDs still find it", func(t *testing.T) {
 		closedAt := base.Add(time.Minute)
 		search.ClosedAt = &closedAt
 		require.NoError(t, repo.Update(ctx, search))
@@ -56,12 +56,12 @@ func TestBoardRepository(t *testing.T) {
 		_, err := repo.FindOpenByKey(ctx, "proj-shop", "search")
 		assert.ErrorIs(t, err, agent.ErrBoardNotFound)
 
-		openOnly, err := repo.ListByProject(ctx, "proj-shop", false)
+		openOnly, err := repo.ListOpenByProject(ctx, "proj-shop")
 		require.NoError(t, err)
 		require.Len(t, openOnly, 1)
 		assert.Equal(t, "brd-2", openOnly[0].ID)
 
-		all, err := repo.ListByProject(ctx, "proj-shop", true)
+		all, err := repo.ListByProject(ctx, "proj-shop")
 		require.NoError(t, err)
 		require.Len(t, all, 2)
 

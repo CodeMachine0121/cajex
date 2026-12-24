@@ -53,14 +53,20 @@ func (r *BoardRepository) FindOpenByKey(ctx context.Context, projectID, nameKey 
 	return &record, nil
 }
 
-// ListByProject lists the project's persisted Boards oldest first; open ones only unless includeClosed is true.
-func (r *BoardRepository) ListByProject(ctx context.Context, projectID string, includeClosed bool) ([]agent.Board, error) {
-	query := r.db.WithContext(ctx).Order("created_at ASC").Where("project_id = ?", projectID)
-	if !includeClosed {
-		query = query.Where("closed_at IS NULL")
-	}
+// ListByProject lists the project's persisted Boards, open and closed, oldest first.
+func (r *BoardRepository) ListByProject(ctx context.Context, projectID string) ([]agent.Board, error) {
 	var records []agent.Board
-	if err := query.Find(&records).Error; err != nil {
+	if err := r.db.WithContext(ctx).Order("created_at ASC").Where("project_id = ?", projectID).Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return records, nil
+}
+
+// ListOpenByProject lists the project's open Boards oldest first.
+func (r *BoardRepository) ListOpenByProject(ctx context.Context, projectID string) ([]agent.Board, error) {
+	var records []agent.Board
+	err := r.db.WithContext(ctx).Order("created_at ASC").Where("project_id = ? AND closed_at IS NULL", projectID).Find(&records).Error
+	if err != nil {
 		return nil, err
 	}
 	return records, nil

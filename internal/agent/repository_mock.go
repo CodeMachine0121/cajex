@@ -85,8 +85,16 @@ func (m *MockBoardRepository) FindOpenByKey(ctx context.Context, projectID, name
 	return args.Get(0).(*Board), args.Error(1)
 }
 
-func (m *MockBoardRepository) ListByProject(ctx context.Context, projectID string, includeClosed bool) ([]Board, error) {
-	args := m.Called(ctx, projectID, includeClosed)
+func (m *MockBoardRepository) ListByProject(ctx context.Context, projectID string) ([]Board, error) {
+	args := m.Called(ctx, projectID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]Board), args.Error(1)
+}
+
+func (m *MockBoardRepository) ListOpenByProject(ctx context.Context, projectID string) ([]Board, error) {
+	args := m.Called(ctx, projectID)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}

@@ -32,7 +32,7 @@ func TestHandler_Boards(t *testing.T) {
 		assert.Equal(t, "release", opened.Msg.GetBoard().GetName())
 		assert.Equal(t, created.ID, opened.Msg.GetBoard().GetBoardId())
 
-		fixture.boards.On("ListByProject", mock.Anything, "p1", false).Return([]Board{created}, nil).Once()
+		fixture.boards.On("ListOpenByProject", mock.Anything, "p1").Return([]Board{created}, nil).Once()
 		listed, err := fixture.client.ListBoards(context.Background(), connect.NewRequest(&agentv1.ListBoardsRequest{
 			ProjectId: "shop",
 		}))
@@ -56,7 +56,7 @@ func TestHandler_Boards(t *testing.T) {
 		repository.On("FindActive", mock.Anything).Return([]Agent{}, nil)
 		repository.On("FindByID", mock.Anything, "a1").Return(&Agent{ID: "a1", ProjectID: "p1", Status: "running"}, nil)
 		repository.On("FindAll", mock.Anything, "p1").Return([]Agent{{ID: "a1", ProjectID: "p1", Status: "running"}}, nil)
-		boards.On("ListByProject", mock.Anything, "p1", false).Return([]Board{}, nil)
+		boards.On("ListOpenByProject", mock.Anything, "p1").Return([]Board{}, nil)
 
 		mux := http.NewServeMux()
 		useCase, err := Register(mux, newDeliveryDeps(repository, boards, new(MockProcessProxy)))

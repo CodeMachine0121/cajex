@@ -26,7 +26,11 @@ func (u *AgentUseCase) ListBoards(ctx context.Context, dto ListBoardsDto) ([]Boa
 	if dto.ProjectID == "" {
 		return nil, ErrProjectRequired
 	}
-	records, err := u.boards.ListByProject(ctx, dto.ProjectID, dto.IncludeClosed)
+	list := u.boards.ListOpenByProject
+	if dto.IncludeClosed {
+		list = u.boards.ListByProject
+	}
+	records, err := list(ctx, dto.ProjectID)
 	if err != nil {
 		return nil, err
 	}
