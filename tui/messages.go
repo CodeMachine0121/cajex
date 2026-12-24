@@ -15,7 +15,8 @@ type MessagesDomain struct {
 	window   *window.WindowDomain
 	goTo     func(agentID string) tea.Cmd
 	messages []window.MessageDto
-	// highlighted is the index of the highlighted message; -1 until the first refresh, which highlights the newest.
+	// highlighted is the index of the highlighted message; -1 while there is none, so the first ones
+	// to arrive highlight the newest.
 	highlighted int
 }
 
@@ -40,7 +41,7 @@ func (m *MessagesDomain) KeyHints() []page.KeyHintVo {
 func (m *MessagesDomain) Follow(_ []window.BoardDto, messages []window.MessageDto) {
 	m.messages = messages
 	if len(messages) == 0 {
-		m.highlighted = 0
+		m.highlighted = -1
 	} else if m.highlighted < 0 || m.highlighted >= len(messages) {
 		m.highlighted = len(messages) - 1
 	}

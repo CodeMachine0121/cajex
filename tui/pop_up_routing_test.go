@@ -162,7 +162,7 @@ func TestMessagesView_Highlight(t *testing.T) {
 
 		assert.Contains(t, h.highlighted(), "sender-10.")
 	})
-	t.Run("messages that arrive with a refresh asked for before the view opened leave the first one highlighted", func(t *testing.T) {
+	t.Run("the newest is highlighted also when a refresh asked for before the view opened answers first", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.show(alphaWith())
@@ -172,7 +172,7 @@ func TestMessagesView_Highlight(t *testing.T) {
 		h.press("v")
 		settle(h.model, onItsWay)
 
-		assert.Contains(t, h.highlighted(), "one → ")
+		assert.Contains(t, h.highlighted(), "three → ")
 	})
 }
 
