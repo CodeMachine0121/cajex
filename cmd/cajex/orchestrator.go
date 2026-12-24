@@ -48,12 +48,9 @@ type orchestratorSession struct {
 	token  string
 }
 
-// orchestratorUnreachable is how every command acting as an agent speaks of a Daemon that does not answer.
-var orchestratorUnreachable = unreachableDaemonVo{name: "the cajex daemon", includesBrokenConnection: true}
-
 // newOrchestratorSession finds the daemon through the home folder and the Agent Token in the environment.
 func newOrchestratorSession(commandName, chosenHome string, stdout, stderr io.Writer) orchestratorSession {
-	return newCommandSession(commandName, orchestratorUnreachable, chosenHome, stdout, stderr).asAgent()
+	return newCommandSession(commandName, chosenHome, stdout, stderr).asAgent()
 }
 
 // asAgent is the session of the agent whose Agent Token is in the environment.
@@ -107,7 +104,6 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	return actionTable{
 		commandName: "orchestrator",
 		usage:       orchestratorUsage,
-		unreachable: orchestratorUnreachable,
 		actions: map[string]commandAction{
 			"spawn":    {positionals: 0, declare: spawnSubAgent},
 			"list":     {positionals: 0, declare: listTeam},

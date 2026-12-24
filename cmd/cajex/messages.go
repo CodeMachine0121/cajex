@@ -33,7 +33,7 @@ func runMessages(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	session := newCommandSession("messages", unreachableDaemonVo{name: "the daemon"}, *chosenHome, stdout, stderr)
+	session := newCommandSession("messages", *chosenHome, stdout, stderr)
 	client := orchestratorv1connect.NewMessageServiceClient(session.httpClient, daemonclient.BaseURL)
 	ctx, project := context.Background(), positionals[0]
 	if *clearWarning {

@@ -886,7 +886,7 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 		home := NewTempHome(t)
 		res := RunCLI(t, []string{"CAJEX_HOME=" + home}, "agent", "list")
 		assert.NotEqual(t, 0, res.ExitCode)
-		assert.Contains(t, res.Stderr, "cannot reach the daemon")
+		assert.Contains(t, res.Stderr, "cannot reach the cajex daemon")
 	})
 
 	t.Run("Starting without a project or folder is a usage error", func(t *testing.T) {

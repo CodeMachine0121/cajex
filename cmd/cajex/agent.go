@@ -100,7 +100,7 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	session := newCommandSession("agent", unreachableDaemonVo{name: "the daemon", includesBrokenConnection: true}, *chosenHome, stdout, stderr)
+	session := newCommandSession("agent", *chosenHome, stdout, stderr)
 	command := &agentCommand{client: agentv1connect.NewAgentServiceClient(session.httpClient, daemonclient.BaseURL), stdout: stdout}
 	run := map[string]func() error{
 		"start": func() error {

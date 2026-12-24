@@ -2,11 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 )
 
 func TestRun_RefusesACallItDoesNotUnderstand(t *testing.T) {
@@ -90,41 +97,67 @@ func TestRun_RefusesACallItDoesNotUnderstand(t *testing.T) {
 }
 
 func TestRun_SaysThatTheDaemonCannotBeReached(t *testing.T) {
-	home := shortHome(t)
-	theDaemon, theCajexDaemon := "cannot reach the daemon at ", "cannot reach the cajex daemon at "
+	// breakOff ends the connection while the Daemon is answering.
+	type connectionKey struct{}
+	breakOff := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", r.Header.Get("Content-Type"))
+		_, _ = w.Write([]byte{0, 0})
+		_ = http.NewResponseController(w).Flush()
+		_ = r.Context().Value(connectionKey{}).(net.Conn).Close()
+	}
+	withConnection := func(ctx context.Context, connection net.Conn) context.Context {
+		return context.WithValue(ctx, connectionKey{}, connection)
+	}
 	tests := []struct {
-		args     string
-		expected string
+		args    string
+		command string
 	}{
-		{args: "project list", expected: "cajex project: " + theCajexDaemon},
-		{args: "project resume p", expected: "cajex project: " + theCajexDaemon},
-		{args: "remote status", expected: "cajex remote: " + theCajexDaemon},
-		{args: "remote revoke --all", expected: "cajex remote: " + theCajexDaemon},
-		{args: "worktree list /r", expected: "cajex worktree: " + theCajexDaemon},
-		{args: "worktree changes p w", expected: "cajex worktree: " + theCajexDaemon},
-		{args: "worktree viewed p w f", expected: "cajex worktree: " + theCajexDaemon},
-		{args: "worktree viewed p w f --unmark", expected: "cajex worktree: " + theCajexDaemon},
-		{args: "orchestrator list", expected: "cajex orchestrator: " + theCajexDaemon},
-		{args: "inbox", expected: "cajex inbox: " + theCajexDaemon},
-		{args: "board list", expected: "cajex board: " + theDaemon},
-		{args: "agent list", expected: "cajex agent: " + theDaemon},
-		{args: "messages p", expected: "cajex messages: " + theDaemon},
-		{args: "messages p --clear-warning", expected: "cajex messages: " + theDaemon},
-		{args: "freeze --all", expected: "cajex freeze: " + theDaemon},
-		{args: "thaw --all", expected: "cajex thaw: " + theDaemon},
+		{args: "project list", command: "project"},
+		{args: "project resume p", command: "project"},
+		{args: "remote status", command: "remote"},
+		{args: "remote revoke --all", command: "remote"},
+		{args: "worktree list /r", command: "worktree"},
+		{args: "worktree changes p w", command: "worktree"},
+		{args: "worktree viewed p w f", command: "worktree"},
+		{args: "worktree viewed p w f --unmark", command: "worktree"},
+		{args: "orchestrator list", command: "orchestrator"},
+		{args: "inbox", command: "inbox"},
+		{args: "board list", command: "board"},
+		{args: "agent list", command: "agent"},
+		{args: "agent logs a", command: "agent"},
+		{args: "messages p", command: "messages"},
+		{args: "messages p --clear-warning", command: "messages"},
+		{args: "freeze --all", command: "freeze"},
+		{args: "thaw --all", command: "thaw"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.args, func(t *testing.T) {
-			t.Setenv("CAJEX_AGENT_TOKEN", "tok")
-			t.Setenv("CAJEX_HOME", home)
-			var stdout, stderr bytes.Buffer
+		for _, answers := range []bool{false, true} {
+			name := tt.args + ", nobody answers"
+			if answers {
+				name = tt.args + ", the answer breaks off"
+			}
+			t.Run(name, func(t *testing.T) {
+				home := shortHome(t)
+				socketPath := filepath.Join(home, "cajex.sock")
+				if answers {
+					listener, err := net.Listen("unix", socketPath)
+					require.NoError(t, err)
+					ctx, stopServing := context.WithCancel(context.Background())
+					t.Cleanup(stopServing)
+					go func() { _ = uds.Serve(ctx, listener, http.HandlerFunc(breakOff), withConnection) }()
+				}
+				t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+				t.Setenv("CAJEX_HOME", home)
+				var stdout, stderr bytes.Buffer
 
-			code := run(strings.Fields(tt.args), &stdout, &stderr)
+				code := run(strings.Fields(tt.args), &stdout, &stderr)
 
-			assert.Equal(t, 1, code)
-			assert.Empty(t, stdout.String())
-			assert.Equal(t, tt.expected+filepath.Join(home, "cajex.sock")+"\n", stderr.String())
-		})
+				assert.Equal(t, 1, code)
+				assert.Empty(t, stdout.String())
+				assert.Equal(t, "cajex "+tt.command+": cannot reach the cajex daemon at "+socketPath+"\n", stderr.String())
+			})
+		}
 	}
 }
 

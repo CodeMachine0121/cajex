@@ -106,7 +106,7 @@ func TestRunAgent_WithoutADaemon(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout)
-	assert.Contains(t, stderr, "cajex agent: cannot reach the daemon at "+filepath.Join(home, "cajex.sock"))
+	assert.Contains(t, stderr, "cajex agent: cannot reach the cajex daemon at "+filepath.Join(home, "cajex.sock"))
 }
 
 func TestRunAgent_StartListLogsAndStop(t *testing.T) {

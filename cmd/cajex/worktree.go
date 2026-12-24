@@ -47,7 +47,6 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 	return actionTable{
 		commandName: "worktree",
 		usage:       worktreeUsage,
-		unreachable: unreachableDaemonVo{name: "the cajex daemon", includesBrokenConnection: true},
 		actions: map[string]commandAction{
 			"create":  {positionals: 2, declare: createWorktree},
 			"list":    {positionals: 1, declare: listWorktrees},

@@ -34,7 +34,6 @@ type commandAction struct {
 type actionTable struct {
 	commandName string
 	usage       string
-	unreachable unreachableDaemonVo
 	actions     map[string]commandAction
 	// unknownActionWord is what the command calls an action when it names an unknown one; without it only the usage is
 	// shown.
@@ -78,7 +77,7 @@ func (t actionTable) run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	session := newCommandSession(t.commandName, t.unreachable, *chosenHome, stdout, stderr)
+	session := newCommandSession(t.commandName, *chosenHome, stdout, stderr)
 	err = run(session, positionals)
 	var refusal usageError
 	var status exitStatus

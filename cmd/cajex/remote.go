@@ -55,7 +55,6 @@ func runRemote(args []string, stdout, stderr io.Writer) int {
 		commandName:       "remote",
 		usage:             remoteUsage,
 		unknownActionWord: "action",
-		unreachable:       unreachableDaemonVo{name: "the cajex daemon"},
 		parsedWhenUnknown: &unknown,
 		actions: map[string]commandAction{
 			"status":  remoteAction(0, showRemoteStatus),

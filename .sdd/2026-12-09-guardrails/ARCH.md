@@ -212,7 +212,7 @@ message_rate_per_minute=20`). `featureSettings` gains `Guardrails daemon.Guardra
 
 ### 4.5 CLI
 
-Shared style of existing commands (`--home` anywhere, unreachable → `cajex <cmd>: cannot reach the daemon at <socket>`
+Shared style of existing commands (`--home` anywhere, unreachable → `cajex <cmd>: cannot reach the cajex daemon at <socket>`
 exit 1, refusal → `cajex <cmd>: <message>` exit 1, usage → stderr exit 2).
 
 | Command | Behaviour |

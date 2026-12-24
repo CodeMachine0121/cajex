@@ -70,7 +70,6 @@ func runProject(args []string, stdout, stderr io.Writer) int {
 		commandName:       "project",
 		usage:             projectUsage,
 		unknownActionWord: "action",
-		unreachable:       unreachableDaemonVo{name: "the cajex daemon"},
 		actions: map[string]commandAction{
 			"add":    projectAction(1, addProject),
 			"list":   projectAction(0, withoutName(listProjects)),

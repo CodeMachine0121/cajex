@@ -61,7 +61,7 @@ func runKillSwitch(direction killSwitchVo, args []string, stdout, stderr io.Writ
 		return 2
 	}
 
-	session := newCommandSession(direction.commandName, unreachableDaemonVo{name: "the daemon"}, *chosenHome, stdout, stderr)
+	session := newCommandSession(direction.commandName, *chosenHome, stdout, stderr)
 	client := agentv1connect.NewAgentServiceClient(session.httpClient, daemonclient.BaseURL)
 	projectIDs, agentCount, err := direction.call(context.Background(), client, *project, *all)
 	if err != nil {

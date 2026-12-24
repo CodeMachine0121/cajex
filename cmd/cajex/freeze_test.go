@@ -52,7 +52,7 @@ func TestRunFreeze_WithoutADaemon(t *testing.T) {
 
 		assert.Equal(t, 1, code)
 		assert.Empty(t, stdout)
-		assert.Contains(t, stderr, "cajex "+command+": cannot reach the daemon at "+filepath.Join(home, "cajex.sock"))
+		assert.Contains(t, stderr, "cajex "+command+": cannot reach the cajex daemon at "+filepath.Join(home, "cajex.sock"))
 	}
 }
 

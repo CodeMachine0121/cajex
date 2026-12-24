@@ -27,7 +27,6 @@ func runBoard(args []string, stdout, stderr io.Writer) int {
 		commandName:       "board",
 		usage:             boardUsage,
 		unknownActionWord: "command",
-		unreachable:       unreachableDaemonVo{name: "the daemon", includesBrokenConnection: true},
 		actions: map[string]commandAction{
 			"list":  {positionals: 0, declare: listBoards},
 			"open":  {positionals: 1, declare: openBoard},

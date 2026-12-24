@@ -43,7 +43,7 @@ func TestRunMessages_WithoutADaemon(t *testing.T) {
 	code, _, stderr := runMessagesCommand("shop", "--home", home)
 
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr, "cajex messages: cannot reach the daemon at "+filepath.Join(home, "cajex.sock"))
+	assert.Contains(t, stderr, "cajex messages: cannot reach the cajex daemon at "+filepath.Join(home, "cajex.sock"))
 }
 
 func TestRunMessages_AgainstADaemon(t *testing.T) {

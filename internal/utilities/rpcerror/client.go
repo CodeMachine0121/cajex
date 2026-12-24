@@ -3,6 +3,7 @@ package rpcerror
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 
 	"connectrpc.com/connect"
@@ -20,7 +21,9 @@ func FromClient(err error) error {
 	if err == nil {
 		return nil
 	}
-	if connect.CodeOf(err) == connect.CodeUnavailable || errors.As(err, new(*net.OpError)) {
+	// An answer that ends in the middle is a connection that broke; what the daemon itself says never wraps that error.
+	brokeOff := errors.As(err, new(*net.OpError)) || errors.Is(err, io.ErrUnexpectedEOF)
+	if connect.CodeOf(err) == connect.CodeUnavailable || brokeOff {
 		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	var refused *connect.Error
