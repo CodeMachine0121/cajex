@@ -16,7 +16,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/utilities/plural"
 )
 
-const inboxUsage = "usage: cajex inbox [--home <folder>] [--hook [claude-code|codex|antigravity|opencode]]\n       cajex inbox [--home <folder>] --wait --hook <claude-code|opencode>\n"
+const inboxUsage = "usage: cajex inbox [--home <folder>] [--hook-protocol <claude-code|codex|antigravity|opencode>]\n       cajex inbox [--home <folder>] --wait --hook-protocol <claude-code|opencode>\n"
 
 // unreadMessages are the messages an agent has not seen yet, oldest first.
 type unreadMessages []*orchestratorv1.InboxMessage
@@ -36,7 +36,7 @@ func (m unreadMessages) Reminder() string {
 	return strings.TrimRight(text.String(), "\n")
 }
 
-// runInbox shows the calling agent's unread messages and returns the exit code. With --hook it speaks an Agent
+// runInbox shows the calling agent's unread messages and returns the exit code. With --hook-protocol it speaks an Agent
 // Program's hook protocol, tells the Daemon what the hook's event says about the agent's turn, and never fails the
 // agent: every problem goes to stderr and the exit code stays 0. In Antigravity's protocol "nothing to say" is an empty
 // JSON object, which Antigravity reads strictly. With --wait it shows nothing but waits until the agent is to be woken.
@@ -44,12 +44,11 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex inbox", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", homeFlagUsage)
 	hook := &hookFlag{}
-	flags.Var(hook, "hook", "speak an Agent Program's hook protocol: claude-code (alone), codex, antigravity or opencode")
+	flags.Func("hook-protocol", "speak an Agent Program's hook protocol: claude-code, codex, antigravity or opencode", hook.SetProtocol)
+	flags.Var(hook, "hook", "old name of --hook-protocol")
 	wait := flags.Bool("wait", false, "wait until the agent is to be woken, then tell its program so")
 	positionals, err := parseInterspersed(flags, args)
-	if err == nil && hook.protocol == hookProtocolClaudeCode && len(positionals) == 1 {
-		hook.protocol, positionals = hookProtocol(positionals[0]), nil
-	}
+	positionals = hook.TakeWord(positionals)
 	protocol := hook.protocol
 	if err != nil || len(positionals) != 0 || !protocol.ReadsInbox() || (*wait && !protocol.CanWait()) {
 		_, _ = io.WriteString(stderr, inboxUsage)

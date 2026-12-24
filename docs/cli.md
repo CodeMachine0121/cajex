@@ -165,10 +165,10 @@ project's rate-limit warning.
 
 ```text
 cajex inbox                       show the calling agent's unread messages
-cajex agent report-session --hook <claude-code|codex|antigravity|opencode|junie>
+cajex agent report-session --hook-protocol <claude-code|codex|antigravity|opencode|junie>
                                   report the agent's Program Session from its program's hook
                                   (hook input on stdin; never fails the agent)
-cajex agent status-line --hook claude-code [--files <dir>]
+cajex agent status-line --hook-protocol claude-code [--files <dir>]
                                   Claude Code's status line in an agent: your own status line, unchanged, and a
                                   report of the allowance to the daemon
 cajex orchestrator programs [--fresh]
@@ -202,3 +202,4 @@ of two environment variables the new one counts.
 | `--program-args`, `CAJEX_PROGRAM_ARGS_<PROGRAM>` | `--program-arguments`, `CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>` |
 | `worktree changes --scope` | `worktree changes --range` |
 | `worktree changes --large` | `worktree changes --show-large` |
+| `--hook <program>` of `inbox`, `agent report-session` and `agent status-line`; `inbox --hook` alone is Claude Code's | `--hook-protocol <program>` |

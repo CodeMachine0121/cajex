@@ -208,12 +208,48 @@ func TestRunAgent_ReportSession_Protocols(t *testing.T) {
 	}
 }
 
+func TestRunAgent_TheProtocolIsNamedByTheNewAndTheOldFlag(t *testing.T) {
+	for _, tt := range []struct {
+		args    string
+		refused bool
+	}{
+		{args: "--hook-protocol claude-code"},
+		{args: "--hook claude-code"},
+		{args: "--hook-protocol aider --hook claude-code"},
+		{args: "--hook aider --hook-protocol claude-code"},
+		{args: "--hook claude-code --hook-protocol aider", refused: true},
+		{args: "--hook-protocol claude-code --hook aider", refused: true},
+	} {
+		t.Run(tt.args, func(t *testing.T) {
+			sessions, allowances := &standInSessionServer{}, &standInAllowanceServer{}
+			t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+			t.Setenv("CODEX_THREAD_ID", "")
+			arguments := strings.Fields(tt.args)
+			var stdout, stderr bytes.Buffer
+
+			reported := runAgent(append([]string{"report-session", "--home", startStandInSessionDaemon(t, sessions)}, arguments...), strings.NewReader(`{"session_id":"s1"}`), &stdout, &stderr)
+			drawn := runAgent(append([]string{"status-line", "--home", startStandInSessionDaemon(t, allowances)}, arguments...), strings.NewReader(rateLimitsInput), &stdout, &stderr)
+
+			if tt.refused {
+				assert.Equal(t, []int{2, 2}, []int{reported, drawn})
+				assert.Equal(t, reportSessionUsage+statusLineUsage, stderr.String())
+				return
+			}
+			assert.Equal(t, []int{0, 0}, []int{reported, drawn}, stderr.String())
+			require.Len(t, sessions.recorded(), 1)
+			assert.Equal(t, "claude-code", sessions.recorded()[0].hookProtocol)
+			assert.Len(t, allowances.reports(), 1)
+		})
+	}
+}
+
 func TestRunAgent_ReportSession_UsageErrors(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
 	}{
-		{name: "missing --hook", args: []string{"report-session"}},
+		{name: "missing --hook-protocol", args: []string{"report-session"}},
+		{name: "unknown protocol by the new flag", args: []string{"report-session", "--hook-protocol", "aider"}},
 		{name: "unknown protocol", args: []string{"report-session", "--hook", "aider"}},
 		{name: "unknown protocol with =", args: []string{"report-session", "--hook=aider"}},
 		{name: "extra positional argument", args: []string{"report-session", "--hook", "codex", "extra"}},

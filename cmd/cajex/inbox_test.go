@@ -145,6 +145,54 @@ func TestReminderText_NothingAnAgentWroteStandsAtTheMargin(t *testing.T) {
 	}
 }
 
+func TestRunInbox_TheProtocolIsNamedByTheNewAndTheOldFlag(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     string
+		expected string // empty when the call is not understood
+	}{
+		{name: "the new flag", args: "--hook-protocol codex", expected: "codex"},
+		{name: "the new flag with =", args: "--hook-protocol=codex", expected: "codex"},
+		{name: "the new flag needs a protocol", args: "--hook-protocol"},
+		{name: "the new flag with an unknown protocol", args: "--hook-protocol aider"},
+		{name: "a word after the new flag's protocol", args: "--hook-protocol claude-code codex"},
+		{name: "the old flag alone is Claude Code's", args: "--hook", expected: "claude-code"},
+		{name: "the old flag with a word", args: "--hook codex", expected: "codex"},
+		{name: "the old flag with =", args: "--hook=codex", expected: "codex"},
+		{name: "the old flag, Claude Code's protocol and a word", args: "--hook=claude-code codex", expected: "codex"},
+		{name: "the old flag with two words", args: "--hook codex antigravity"},
+		{name: "the old flag with = and a word", args: "--hook=codex antigravity"},
+		{name: "the old flag with an unknown protocol", args: "--hook aider"},
+		{name: "both, the new one later", args: "--hook antigravity --hook-protocol codex", expected: "codex"},
+		{name: "both, the new one after the old one alone", args: "--hook --hook-protocol codex", expected: "codex"},
+		{name: "both, the old one later", args: "--hook-protocol antigravity --hook codex", expected: "codex"},
+		{name: "both, the old one with = later", args: "--hook-protocol antigravity --hook=codex", expected: "codex"},
+		{name: "both, the old one alone later", args: "--hook-protocol codex --hook", expected: "claude-code"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := new(mockInboxService)
+			if tt.expected != "" {
+				service.On("ReadInbox", "Bearer tok", tt.expected, "turn_began").Return(&orchestratorv1.ReadInboxResponse{}, nil).Once()
+			}
+			home := startStandInSessionDaemon(t, service)
+			t.Setenv("CAJEX_AGENT_TOKEN", "tok")
+			var stdout, stderr strings.Builder
+
+			code := runInbox(append([]string{"--home", home}, strings.Fields(tt.args)...), strings.NewReader("{}"), &stdout, &stderr)
+
+			service.AssertExpectations(t)
+			if tt.expected == "" {
+				assert.Equal(t, 2, code)
+				assert.Equal(t, inboxUsage, stderr.String())
+				return
+			}
+			assert.Equal(t, 0, code)
+			assert.Empty(t, stderr.String())
+		})
+	}
+}
+
 func TestRunInbox_ShowsNoTerminalSequences(t *testing.T) {
 	hostile := &orchestratorv1.ReadInboxResponse{Messages: []*orchestratorv1.InboxMessage{{
 		MessageId: "m2", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY, SenderName: "co\x1b[2Kder", SenderAgentId: "h1", ReplyTo: "m1", ReplyToExcerpt: "which\x1b[1A port?",

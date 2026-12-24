@@ -34,9 +34,9 @@ commands:
   stop   [--with-team] [--home <dir>] <id>
          --with-team: stop every agent below it too
   logs   [--home <dir>] <id>
-  report-session --hook <claude-code|codex|antigravity|opencode|junie> [--home <dir>]
+  report-session --hook-protocol <claude-code|codex|antigravity|opencode|junie> [--home <dir>]
          hook use; reports the agent's current Program Session as the agent holding $CAJEX_AGENT_TOKEN
-  status-line --hook claude-code [--files <dir>] [--home <dir>]
+  status-line --hook-protocol claude-code [--files <dir>] [--home <dir>]
          status line use; draws the Developer's own status line and reports the Allowance the program tells of
 `
 

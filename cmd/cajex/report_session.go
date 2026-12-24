@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	reportSessionUsage      = "usage: cajex agent report-session [--home <folder>] --hook <claude-code|codex|antigravity|opencode|junie>\n"
+	reportSessionUsage      = "usage: cajex agent report-session [--home <folder>] --hook-protocol <claude-code|codex|antigravity|opencode|junie>\n"
 	reportSessionRPCTimeout = 1800 * time.Millisecond
 )
 
@@ -71,7 +71,8 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	sequence := time.Now().UnixNano()
 	flags := flag.NewFlagSet("cajex agent report-session", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", homeFlagUsage)
-	chosenProtocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity, opencode or junie")
+	chosenProtocol := flags.String("hook-protocol", "", "Agent Program hook protocol: claude-code, codex, antigravity, opencode or junie")
+	renamedFlags{"hook": "hook-protocol"}.DeclareOn(flags)
 	positionals, err := parseInterspersed(flags, args)
 	protocol := hookProtocol(*chosenProtocol)
 	if err != nil || len(positionals) != 0 || !protocol.ReportsSession() {

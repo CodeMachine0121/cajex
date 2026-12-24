@@ -11,8 +11,8 @@ import (
 // hookProtocol is how an Agent Program talks to the commands its hooks run; empty for a person at a terminal.
 type hookProtocol string
 
-// The protocols of the Agent Programs. A bare --hook of "cajex inbox" is Claude Code's, which launch files written
-// before Agent Programs were known still name.
+// The protocols of the Agent Programs. A bare --hook, the old form, of "cajex inbox" is Claude Code's, which launch files
+// written before Agent Programs were known still name.
 const (
 	hookProtocolNone        hookProtocol = ""
 	hookProtocolClaudeCode  hookProtocol = "claude-code"
@@ -95,10 +95,15 @@ func (p hookProtocol) Answer(messages unreadMessages, moment orchestrator.TurnMo
 	return reminder + "\n"
 }
 
-// hookFlag is --hook: given alone it is Claude Code's protocol, given a value ("--hook=codex", or "--hook codex" as
-// the next word) it is that protocol.
+// hookFlag is --hook, the old way to name the protocol, which running agents and written launch files still use, joined
+// with --hook-protocol: the later of the two counts. Given alone --hook is Claude Code's protocol, given a value
+// ("--hook=codex", or "--hook codex" as the next word) it is that protocol.
 type hookFlag struct {
 	protocol hookProtocol
+	// takesWord: --hook stood alone, so a word among the arguments is its protocol.
+	takesWord bool
+	// named: --hook-protocol came later than --hook.
+	named bool
 }
 
 // String is the chosen protocol.
@@ -109,6 +114,24 @@ func (h *hookFlag) Set(value string) error {
 	h.protocol = hookProtocol(value)
 	if value == "true" {
 		h.protocol = hookProtocolClaudeCode
+	}
+	h.takesWord, h.named = h.protocol == hookProtocolClaudeCode, false
+	return nil
+}
+
+// SetProtocol takes the value of --hook-protocol.
+func (h *hookFlag) SetProtocol(value string) error {
+	h.protocol, h.named = hookProtocol(value), true
+	return nil
+}
+
+// TakeWord gives a --hook that stood alone the one word among the arguments, and returns the arguments left.
+func (h *hookFlag) TakeWord(positionals []string) []string {
+	if !h.takesWord || len(positionals) != 1 {
+		return positionals
+	}
+	if !h.named {
+		h.protocol = hookProtocol(positionals[0])
 	}
 	return nil
 }

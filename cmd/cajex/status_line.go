@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	statusLineUsage        = "usage: cajex agent status-line [--home <folder>] [--files <folder>] --hook claude-code\n"
+	statusLineUsage        = "usage: cajex agent status-line [--home <folder>] [--files <folder>] --hook-protocol claude-code\n"
 	allowanceReportTimeout = time.Second
 )
 
@@ -24,7 +24,8 @@ func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	flags := flag.NewFlagSet("cajex agent status-line", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", homeFlagUsage)
 	filesFolder := flags.String("files", "", "the agent's files folder")
-	chosenProtocol := flags.String("hook", "", "Agent Program hook protocol: claude-code")
+	chosenProtocol := flags.String("hook-protocol", "", "Agent Program hook protocol: claude-code")
+	renamedFlags{"hook": "hook-protocol"}.DeclareOn(flags)
 	positionals, err := parseInterspersed(flags, args)
 	protocol := hookProtocol(*chosenProtocol)
 	if err != nil || len(positionals) != 0 || protocol != hookProtocolClaudeCode {
