@@ -41,7 +41,7 @@ func plainLines(screen *TerminalScreenDomain, dimmed bool) []string {
 	return lines
 }
 
-func TestAgentScreenDomain_Lines(t *testing.T) {
+func TestTerminalScreenDomain_Lines(t *testing.T) {
 	t.Run("Output is shown at the size of the screen, every row exactly as wide", func(t *testing.T) {
 		screen := NewTerminalScreenDomain(20, 4)
 		defer screen.Close()
@@ -104,7 +104,7 @@ func TestAgentScreenDomain_Lines(t *testing.T) {
 	})
 }
 
-func TestAgentScreenDomain_WindowTitle(t *testing.T) {
+func TestTerminalScreenDomain_WindowTitle(t *testing.T) {
 	tests := []struct {
 		name     string
 		writes   []string
@@ -131,7 +131,7 @@ func TestAgentScreenDomain_WindowTitle(t *testing.T) {
 	}
 }
 
-func TestAgentScreenDomain_Resize(t *testing.T) {
+func TestTerminalScreenDomain_Resize(t *testing.T) {
 	screen := NewTerminalScreenDomain(20, 4)
 	defer screen.Close()
 
@@ -144,7 +144,7 @@ func TestAgentScreenDomain_Resize(t *testing.T) {
 	assert.Equal(t, [2]int{1, 1}, [2]int{minimumWidth, minimumHeight}, "a screen is never smaller than one cell")
 }
 
-func TestAgentScreenDomain_Sink(t *testing.T) {
+func TestTerminalScreenDomain_Sink(t *testing.T) {
 	typedKey := func(text string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: rune(text[0]), Text: text} }
 
 	t.Run("Typed keys reach the sink in order", func(t *testing.T) {

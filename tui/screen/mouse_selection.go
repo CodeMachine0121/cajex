@@ -20,8 +20,8 @@ type MousePaneVo struct {
 	Send func([]byte) error
 }
 
-// Wheel turns the wheel over the pane's screen, at a cell of the page: the screen scrolls, or its program gets the wheel
-// when it takes the mouse or is on its alternate screen.
+// Wheel turns the wheel over the pane's screen, at a cell of the page: the screen scrolls, or its program gets the
+// wheel when it takes the mouse or is on its alternate screen.
 func (p MousePaneVo) Wheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	inside := p.Area.Inside(wheel.X, wheel.Y)
 	wheel.X, wheel.Y = inside.Column, inside.Row
@@ -105,7 +105,7 @@ func (d *MouseSelectionDomain) Wheel(wheel tea.MouseWheelMsg) bool {
 		return false
 	}
 	if step := WheelStep(wheel); step != 0 {
-		d.selection.Wheel(step * WheelScrollLines)
+		d.selection.Scroll(step * WheelScrollLines)
 	}
 	return true
 }

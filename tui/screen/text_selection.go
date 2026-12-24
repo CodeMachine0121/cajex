@@ -134,9 +134,9 @@ func (s *TextSelectionDomain) pastEdge() int {
 	return 0
 }
 
-// Wheel scrolls the pane by lines (negative toward the start) and carries the head along under the pointer, so the
+// Scroll scrolls the pane by lines (negative toward the start) and carries the head along under the pointer, so the
 // selection grows with the content that comes into view.
-func (s *TextSelectionDomain) Wheel(lines int) {
+func (s *TextSelectionDomain) Scroll(lines int) {
 	s.text.ScrollView(lines)
 	s.head = s.underPointer()
 }
@@ -148,12 +148,12 @@ func (s *TextSelectionDomain) AutoScroll() bool {
 	if edge == 0 {
 		return false
 	}
-	s.Wheel(edge)
+	s.Scroll(edge)
 	return true
 }
 
-// Selected is true once the head left the anchor's cell: a click without a drag selects nothing.
-func (s *TextSelectionDomain) Selected() bool { return s.anchor != s.head }
+// HasSelection is true once the head left the anchor's cell: a click without a drag selects nothing.
+func (s *TextSelectionDomain) HasSelection() bool { return s.anchor != s.head }
 
 // ordered is the selection's first and last cell in reading order.
 func (s *TextSelectionDomain) ordered() (ContentPointVo, ContentPointVo) {
@@ -165,7 +165,7 @@ func (s *TextSelectionDomain) ordered() (ContentPointVo, ContentPointVo) {
 
 // RangeOn is the cells the selection covers on a content line; false when it covers none.
 func (s *TextSelectionDomain) RangeOn(line int) (CellRangeVo, bool) {
-	if !s.Selected() {
+	if !s.HasSelection() {
 		return CellRangeVo{}, false
 	}
 	start, end := s.ordered()
@@ -182,10 +182,10 @@ func (s *TextSelectionDomain) RangeOn(line int) (CellRangeVo, bool) {
 	return cells, true
 }
 
-// Copied is the selected text: each line's cells without the spaces that end it, the lines joined by newlines, no
+// Text is the selected text: each line's cells without the spaces that end it, the lines joined by newlines, no
 // styles. Empty when nothing is selected.
-func (s *TextSelectionDomain) Copied() string {
-	if !s.Selected() {
+func (s *TextSelectionDomain) Text() string {
+	if !s.HasSelection() {
 		return ""
 	}
 	start, end := s.ordered()
@@ -213,7 +213,7 @@ func (s *TextSelectionDomain) Highlight(rows []string) []string {
 // CopyCmd puts the selected text on the system clipboard (OSC 52) and tells how much was copied; nil when nothing is
 // selected.
 func (s *TextSelectionDomain) CopyCmd() tea.Cmd {
-	text := s.Copied()
+	text := s.Text()
 	if text == "" {
 		return nil
 	}

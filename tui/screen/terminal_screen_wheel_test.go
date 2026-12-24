@@ -40,7 +40,7 @@ func topLine(screen *TerminalScreenDomain) string {
 	return strings.TrimRight(plainLines(screen, false)[0], " ")
 }
 
-func TestAgentScreenDomain_Wheel(t *testing.T) {
+func TestTerminalScreenDomain_Wheel(t *testing.T) {
 	tests := []struct {
 		name         string
 		programModes string
@@ -110,7 +110,7 @@ func TestAgentScreenDomain_Wheel(t *testing.T) {
 	}
 }
 
-func TestAgentScreenDomain_ReturnToLiveOutput(t *testing.T) {
+func TestTerminalScreenDomain_ReturnToLiveOutput(t *testing.T) {
 	tests := []struct {
 		name       string
 		then       func(screen *TerminalScreenDomain)
@@ -144,7 +144,7 @@ func TestAgentScreenDomain_ReturnToLiveOutput(t *testing.T) {
 	}
 }
 
-func TestAgentScreenDomain_ScrolledBackScreen(t *testing.T) {
+func TestTerminalScreenDomain_ScrolledBackScreen(t *testing.T) {
 	t.Run("Earlier lines keep their styles and every row stays exactly as wide", func(t *testing.T) {
 		screen := NewTerminalScreenDomain(20, 2)
 		defer screen.Close()

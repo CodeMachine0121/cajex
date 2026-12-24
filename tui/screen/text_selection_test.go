@@ -83,7 +83,7 @@ func TestTextSelectionDomain_Copied(t *testing.T) {
 		},
 		{
 			name: "The wheel during a drag scrolls the view and the selection grows with the content", output: numberedOutput(10),
-			press: canvas.CursorPositionVo{Column: 0, Row: 2}, act: func(s *TextSelectionDomain) { s.Drag(5, 0); s.Wheel(-WheelScrollLines) },
+			press: canvas.CursorPositionVo{Column: 0, Row: 2}, act: func(s *TextSelectionDomain) { s.Drag(5, 0); s.Scroll(-WheelScrollLines) },
 			expectCopied: "5\nline 6\nline 7\nline 8\nline 9\nl",
 		},
 		{
@@ -94,12 +94,12 @@ func TestTextSelectionDomain_Copied(t *testing.T) {
 		{
 			name: "Past the bottom edge the view scrolls toward the live output", output: numberedOutput(10),
 			press: canvas.CursorPositionVo{Column: 0, Row: 0}, act: func(s *TextSelectionDomain) {
-				s.Wheel(-6)
+				s.Scroll(-6)
 				s.Drag(3, 5)
 				s.AutoScroll()
 			},
-			// Pressed on line 8, scrolled back to line 2 at the top, dragged below the bottom at column 3: line 5 scrolls in
-			// onto the bottom row, under the pointer.
+			// Pressed on line 8, scrolled back to line 2 at the top, dragged below the bottom at column 3: line 5
+			// scrolls in onto the bottom row, under the pointer.
 			expectCopied: "e 5\nline 6\nline 7\nl",
 		},
 	}
@@ -110,8 +110,8 @@ func TestTextSelectionDomain_Copied(t *testing.T) {
 
 			tt.act(selection)
 
-			assert.Equal(t, tt.expectCopied, selection.Copied())
-			assert.Equal(t, tt.expectCopied != "", selection.Selected())
+			assert.Equal(t, tt.expectCopied, selection.Text())
+			assert.Equal(t, tt.expectCopied != "", selection.HasSelection())
 		})
 	}
 }
@@ -124,7 +124,7 @@ func TestTextSelectionDomain_StaysOnItsText(t *testing.T) {
 		screen.Write([]byte("\r\nline 11"))
 		selection.Drag(5, 0) // "line 9" is now the top row
 
-		assert.Equal(t, "line 9", selection.Copied())
+		assert.Equal(t, "line 9", selection.Text())
 	})
 	t.Run("Success: the selection is in the pane's own cells, wherever the pane is drawn", func(t *testing.T) {
 		screen := screenShowing(t, "hello world")
@@ -132,7 +132,7 @@ func TestTextSelectionDomain_StaysOnItsText(t *testing.T) {
 
 		selection.Drag(20, 5)
 
-		assert.Equal(t, "world", selection.Copied())
+		assert.Equal(t, "world", selection.Text())
 	})
 	t.Run("Edge: the pointer back inside the pane stops the edge scrolling", func(t *testing.T) {
 		screen := screenShowing(t, numberedOutput(10))
@@ -154,7 +154,7 @@ func TestTextSelectionDomain_StaysOnItsText(t *testing.T) {
 		}
 
 		assert.Equal(t, 1, screen.ScrolledBack())
-		assert.Equal(t, "line 1\nline 2\nline 3\nl", selection.Copied())
+		assert.Equal(t, "line 1\nline 2\nline 3\nl", selection.Text())
 	})
 }
 
