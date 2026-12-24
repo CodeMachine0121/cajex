@@ -204,3 +204,22 @@ of two environment variables the new one counts.
 | `worktree changes --scope` | `worktree changes --range` |
 | `worktree changes --large` | `worktree changes --show-large` |
 | `--hook <program>` of `inbox`, `agent report-session` and `agent status-line`; `inbox --hook` alone is Claude Code's | `--hook-protocol <program>` |
+
+The daemon answers with the old and the new name of these fields, for the agent tools (MCP) and for clients of its API:
+
+| Old | New |
+|---|---|
+| `turn_reminder` | `receives_turn_reminders` |
+| `default` of an agent program | `is_default` |
+| `wake_tried` | `was_wake_tried` |
+| `seq` of a session report (sent to the daemon; either is read) | `sequence` |
+| `MESSAGE_KIND_MESSAGE` | `MESSAGE_KIND_REQUEST`; JSON still says the old one |
+
+The daemon's log has the new names only: `state_directory` was `state_dir`, and `terminal` was `shell`.
+
+### Going back to v1.6.0 or earlier
+
+The daemon renames some columns of its record store (`~/.cajex/cajex.db`) when it first opens it. An older Cajex does not
+know the new names: it does not start when a device is paired, and it no longer knows which worktrees were made for an
+agent. Nothing is lost, and the newer version goes on with the store. To be able to go back, stop the daemon and copy
+`~/.cajex` before you upgrade.

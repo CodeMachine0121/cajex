@@ -141,7 +141,8 @@ Rules for all of them:
   the Daemon fills both. A client reads the new one and falls back to the old, so an older Daemon still serves it.
   MCP answers carry both names.
 - Stored columns are renamed with GORM's migrator (no hand-written SQL) when the Daemon opens the store, before
-  `AutoMigrate`, once, with the data kept. An older Cajex does not know the new columns afterwards.
+  `AutoMigrate`, once, with the data kept. Afterwards v1.6.0 does not start on the store when a device is paired, and no longer knows
+  which worktrees were made for an agent; `docs/cli.md` says how to be able to go back.
 - The acceptance tests that use an old name stay as they are and must pass: they prove that it still works. New tests
   cover the new names, both together, and a store written by v1.6.0.
 
