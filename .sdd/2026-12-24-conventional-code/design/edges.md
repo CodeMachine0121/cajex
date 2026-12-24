@@ -439,6 +439,21 @@ In another area's files only the two DTO methods of §3 and §1 are added.
 16. `refactor:` renames inside `edges` only
 17. `docs:` `architecture/go-package-by-feature.md` and `.sdd/REVIEW.md` where they name `cmd/cajex/daemon.go` for what moved
 
+### Where phase 3 departs from this plan
+
+| Planned | Done | Why |
+|---|---|---|
+| Test 6 | not written | see §8 |
+| Hook protocol in two commits | one | the three commands share the type |
+| `prepareHome` goes into `newDaemonPlace` | stays, on `privateFolder` | three callers |
+| `reminderText` stays | `unreadMessages.Reminder()` | the hook protocol became its only caller, and it is not on the owner's list |
+| — | `actionTable.parsedWhenUnknown` | `remote` reads its flags before it refuses an unknown action, as before |
+| `changeSnapshot.Refresh` gives the tree; `ChangedTooOften(tree)` counts | `Refresh` counts; `HasSeenTooManyTrees()` only answers | a question changes nothing |
+| `readBinarySizes`, `listEntries` | `diffSides.Entries`, with the sides' own `Git` and `Diff` | `gitRunner` takes the input of the command, so one type of runner is enough |
+| `inputError` asks the result of `attachError` | it asks the Daemon's refusal | attach's own unreachable Daemon is a failed precondition too; a test now pins the difference |
+| All repositories and listeners as before | tables are migrated before the token secret is read; listeners are added after the last feature, in the same order within each list | accepted with sketch A |
+| Launch options last | first | the other proxies use them |
+
 ## Rulings of the lead
 
 | # | Ruling |
