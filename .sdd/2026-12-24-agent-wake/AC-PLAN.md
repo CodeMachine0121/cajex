@@ -3,7 +3,7 @@
 - **Tests:** `test/acceptance/agent_wake_test.go`, `agent_wake_edges_test.go`, `agent_wake_harness_test.go`, stand-in programs in `test/acceptance/standin/`
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentWake_ -timeout 15m`
 - **Prepared at:** 291d343 (edge cases: 279229c)
-- **Last verify:** 2026-12-24 at ea27d69 — PASS, 34/34 scenarios green; see `AC-REPORT.md`
+- **Last verify:** 2026-12-24 at d0d4a5d — PASS, 34/34 scenarios and 13/13 further cases green; see `AC-REPORT.md`
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so the branch is not pushed before the feature is in)
 
 First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 broken**.
@@ -69,13 +69,13 @@ Same file, prepared on 2026-12-24 at 2a1a459, before the fix. Expected outcomes 
 
 | Case | Expected outcome | Test | First run | Verify |
 |---|---|---|---|---|
-| A refused hand-out is shown at the next one (OpenCode) | exactly its messages are unread again, then shown in order; earlier ones and another agent's stay read | `TestAgentWake_ARefusedHandOutIsNotLost` | red | not run |
-| The agent ends before it has seen a refused hand-out | the Request is unread after the restart and shown after the resume | `TestAgentWake_ARefusedHandOutIsNotLost` | red | not run |
-| A hand-out is refused every time | `cannot be woken` in both lists, the Request unread, exactly one notice to the parent; companion: another agent fails three tries meanwhile | `TestAgentWake_ARefusedHandOutIsNotLost` | red | not run |
-| A message cannot pass for another sender's, on each of the 4 programs and in `cajex messages` | a real heading copied into a body, with both line endings, starts no line; the text is complete | `TestAgentWake_AMessageCannotPassForAnotherSenders` | red | not run |
-| The Daemon stops while an agent is being woken, on each of the 4 programs | the Request is unread after the restart and wakes the agent after the resume | `TestAgentWake_TheDaemonStopsWhileAnAgentIsBeingWoken` | already green, kept as a guard | not run |
-| A call with the agent's token from outside its work reports a beginning or an end, on each of the 4 programs | an idle agent is still woken; a working one is still not disturbed; companion: lead is woken | `TestAgentWake_ACallFromOutsideTheAgentsWork` | red | not run |
-| A call from outside waits in the agent's place (Claude Code, OpenCode) | the agent is woken, the caller is not called | `TestAgentWake_ACallFromOutsideTheAgentsWork` | red | not run |
+| A refused hand-out is shown at the next one (OpenCode) | exactly its messages are unread again, then shown in order; earlier ones and another agent's stay read | `TestAgentWake_ARefusedHandOutIsNotLost` | red | green |
+| The agent ends before it has seen a refused hand-out | the Request is unread after the restart and shown after the resume | `TestAgentWake_ARefusedHandOutIsNotLost` | red | green |
+| A hand-out is refused every time | `cannot be woken` in both lists, the Request unread, exactly one notice to the parent; companion: another agent fails three tries meanwhile | `TestAgentWake_ARefusedHandOutIsNotLost` | red | green |
+| A message cannot pass for another sender's, on each of the 4 programs and in `cajex messages` | a real heading copied into a body, with both line endings, starts no line; the text is complete | `TestAgentWake_AMessageCannotPassForAnotherSenders` | red | green |
+| The Daemon stops while an agent is being woken, on each of the 4 programs | the Request is unread after the restart and wakes the agent after the resume | `TestAgentWake_TheDaemonStopsWhileAnAgentIsBeingWoken` | already green, kept as a guard | green |
+| A call with the agent's token from outside its work reports a beginning or an end, on each of the 4 programs | an idle agent is still woken; a working one is still not disturbed; companion: lead is woken | `TestAgentWake_ACallFromOutsideTheAgentsWork` | red | green |
+| A call from outside waits in the agent's place (Claude Code, OpenCode) | the agent is woken, the caller is not called | `TestAgentWake_ACallFromOutsideTheAgentsWork` | red | green |
 
 - What such a call from outside is *shown* is not checked: older tests expect `cajex inbox --hook` to show messages there.
 - OpenCode's stand-in plays the plugin's part, "refuse" included; the plugin file itself stays with the unit tests.
