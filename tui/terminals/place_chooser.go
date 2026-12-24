@@ -2,13 +2,23 @@ package terminals
 
 import (
 	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-// projectFolderLabel is the first row of the chooser: the folder of the project itself.
-const projectFolderLabel = "project folder"
+const (
+	chooserTitle = "New terminal"
+	chooserWidth = 72
+	// projectFolderLabel is the first row of the chooser: the folder of the project itself.
+	projectFolderLabel = "project folder"
+)
 
 // PlaceRowVo is one place a terminal can start in.
 type PlaceRowVo struct {
@@ -103,3 +113,36 @@ func (d *PlaceChooserDomain) Move(step int) {
 
 // Selected is the highlighted row.
 func (d *PlaceChooserDomain) Selected() PlaceRowVo { return d.rows[d.cursor] }
+
+// HandleKey moves the highlight; enter accepts the highlighted place, esc chooses none.
+func (d *PlaceChooserDomain) HandleKey(key tea.KeyPressMsg) page.PopUpAnswerVo {
+	switch key.String() {
+	case "up", "k":
+		d.Move(-1)
+	case "down", "j":
+		d.Move(1)
+	case "esc":
+		return page.PopUpDismissed
+	case "enter":
+		return page.PopUpAccepted
+	}
+	return page.PopUpPending
+}
+
+// View draws the places as a box, their folders in a column beside them, the highlighted row amber.
+func (d *PlaceChooserDomain) View(width int) []string {
+	labelWidth := 0
+	for _, row := range d.rows {
+		labelWidth = max(labelWidth, ansi.StringWidth(row.DisplayLabel()))
+	}
+	lines := []string{""}
+	for index, row := range d.rows {
+		label := row.DisplayLabel() + strings.Repeat(" ", labelWidth-ansi.StringWidth(row.DisplayLabel()))
+		if index == d.cursor {
+			lines = append(lines, canvas.Gutter(true, true)+canvas.StyleAmberBold.Render(label+"  "+row.Folder))
+			continue
+		}
+		lines = append(lines, canvas.Gutter(false, true)+canvas.StyleSecondary.Render(label)+"  "+canvas.StyleMuted.Render(row.Folder))
+	}
+	return canvas.PopUp(chooserTitle, lines, min(chooserWidth, width-2))
+}

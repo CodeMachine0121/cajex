@@ -45,13 +45,27 @@ func (p *TerminalsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	return mousePane.Wheel(wheel)
 }
 
-// HandleMousePress picks a tab, closes it or opens the place chooser on a click on the tab row; inside the current tab
+// HandleMousePress on the tab row makes the clicked tab current (in navigation), closes the one whose × was clicked, or
+// opens the place chooser from "+ new terminal"; inside the current tab
 // it focuses the Terminal under the pointer (typing into another one ends) and starts selecting text in its screen, or
 // hands the press to the program running there when it takes the mouse and Shift is not held.
 func (p *TerminalsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
 	if press.Y == tabRowY {
 		p.mouse.Reset()
-		return p.pressTabRow(press)
+		target, hit := p.tabRow(p.width).At(press.X)
+		switch {
+		case !hit || press.Button != tea.MouseLeft || p.prompt != nil:
+			return nil
+		case target.IsCloseMark:
+			return p.closeTab(target.TabID)
+		case target.IsNewTerminal:
+			p.live.EndTyping()
+			return p.openChooser()
+		}
+		p.live.EndTyping()
+		p.chooser = nil
+		p.tabs.Select(target.TabID)
+		return nil
 	}
 	pane, found := p.paneAt(press.X, press.Y)
 	if !found {
@@ -68,27 +82,6 @@ func (p *TerminalsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
 		return nil
 	}
 	return p.mouse.Press(mousePane, press)
-}
-
-// pressTabRow makes a clicked tab current (in navigation), closes the tab whose × was clicked, or opens the place
-// chooser from "+ new terminal".
-func (p *TerminalsPage) pressTabRow(press tea.MouseClickMsg) tea.Cmd {
-	_, _, hits := p.tabRows(p.width)
-	target, hit := hits.At(press.X)
-	if !hit || press.Button != tea.MouseLeft || p.prompt != nil {
-		return nil
-	}
-	switch {
-	case target.New:
-		p.live.EndTyping()
-		return p.openChooser()
-	case target.Close:
-		return p.closeTab(target.TabID)
-	}
-	p.live.EndTyping()
-	p.chooser = nil
-	p.tabs.Select(target.TabID)
-	return nil
 }
 
 // HandleMouseMotion follows a drag that started in a terminal.

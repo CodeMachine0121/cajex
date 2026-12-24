@@ -65,16 +65,43 @@ func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		p.live.SendKey(key)
 		return nil
 	case p.prompt != nil:
-		return p.handlePromptKey(key)
+		answer, cmd := p.prompt.HandleKey(key)
+		if answer == page.PopUpAccepted {
+			proxy, shellID := p.shells, p.prompt.ShellID()
+			name, _ := p.prompt.Submit()
+			cmd = page.DaemonCmd(renameShellTimeout, func(ctx context.Context) tea.Msg {
+				renamed, err := proxy.RenameShell(ctx, shellID, name)
+				return shellRenamedMsg{shell: renamed, err: err}
+			})
+		}
+		if answer != page.PopUpPending {
+			p.prompt = nil
+		}
+		return cmd
 	case p.chooser != nil:
-		return p.handleChooserKey(key)
+		answer, place, area := p.chooser.HandleKey(key), p.chooser.Selected(), p.area()
+		if answer != page.PopUpPending {
+			p.chooser = nil
+		}
+		if answer != page.PopUpAccepted {
+			return nil
+		}
+		return p.openShell(OpenShellDto{WorktreeID: place.WorktreeID, RepositoryPlace: place.RepositoryPlace, Columns: area.Width, Rows: area.Height})
 	}
 	if direction, isFocusKey := focusKeys[key.String()]; isFocusKey {
 		p.tabs.Neighbour(direction, p.area())
 		return nil
 	}
 	if direction, isSplitKey := splitKeys[key.String()]; isSplitKey {
-		return p.split(direction)
+		_, running, refusal := p.runningFocused()
+		if !running {
+			return refusal
+		}
+		request, fits := p.tabs.SplitRequest(direction, p.area())
+		if !fits {
+			return page.StatusCmd(noRoomWarning, page.LevelWarning)
+		}
+		return p.openShell(request)
 	}
 	switch key.String() {
 	case "[":
@@ -88,17 +115,17 @@ func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 			return p.closeTab(current.TabID)
 		}
 	case "enter":
-		if focused, running, cmd := p.runningFocused(); running {
-			p.live.BeginTyping(focused.ShellID)
-		} else {
-			return cmd
+		focused, running, refusal := p.runningFocused()
+		if !running {
+			return refusal
 		}
+		p.live.BeginTyping(focused.ShellID)
 	case "n":
-		if focused, running, cmd := p.runningFocused(); running {
-			p.prompt = NewRenamePromptDomain(focused)
-		} else {
-			return cmd
+		focused, running, refusal := p.runningFocused()
+		if !running {
+			return refusal
 		}
+		p.prompt = NewRenamePromptDomain(focused)
 	}
 	return nil
 }
@@ -126,73 +153,14 @@ func (p *TerminalsPage) openChooser() tea.Cmd {
 	return nil
 }
 
-// split opens a new Terminal in the Focused Terminal's place, in the half of its area the direction splits off; a split
-// that leaves either half too small is refused.
-func (p *TerminalsPage) split(direction SplitDirectionVo) tea.Cmd {
-	focused, running, cmd := p.runningFocused()
-	if !running {
-		return cmd
-	}
-	current, _ := p.tabs.Current()
-	screen, fits := current.Layout.CanSplit(focused.ShellID, direction, p.area())
-	if !fits {
-		return page.StatusCmd(noRoomWarning, page.LevelWarning)
-	}
-	return p.openShell(OpenShellDto{
-		ProjectID: p.projectID, Columns: screen.Width, Rows: screen.Height, SplitOf: &ShellSplitDto{ShellID: focused.ShellID, Direction: direction},
-	})
-}
-
-func (p *TerminalsPage) handlePromptKey(key tea.KeyPressMsg) tea.Cmd {
-	switch key.String() {
-	case "esc":
-		p.prompt = nil
-	case "enter":
-		name, err := p.prompt.Submit()
-		if err != nil {
-			return page.StatusCmd(err.Error(), page.LevelWarning)
-		}
-		proxy, shellID := p.shells, p.prompt.ShellID()
-		p.prompt = nil
-		return func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), renameShellTimeout)
-			defer cancel()
-			renamed, err := proxy.RenameShell(ctx, shellID, name)
-			return shellRenamedMsg{shell: renamed, err: err}
-		}
-	default:
-		return p.prompt.Type(key)
-	}
-	return nil
-}
-
-func (p *TerminalsPage) handleChooserKey(key tea.KeyPressMsg) tea.Cmd {
-	switch key.String() {
-	case "up", "k":
-		p.chooser.Move(-1)
-	case "down", "j":
-		p.chooser.Move(1)
-	case "esc":
-		p.chooser = nil
-	case "enter":
-		row := p.chooser.Selected()
-		p.chooser = nil
-		area := p.area()
-		return p.openShell(OpenShellDto{
-			ProjectID: p.projectID, WorktreeID: row.WorktreeID, RepositoryPlace: row.RepositoryPlace, Columns: area.Width, Rows: area.Height,
-		})
-	}
-	return nil
-}
-
+// openShell asks the Daemon for a new Terminal of the current project, in a place or in the half of another one.
 func (p *TerminalsPage) openShell(request OpenShellDto) tea.Cmd {
 	proxy := p.shells
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), openShellTimeout)
-		defer cancel()
+	request.ProjectID = p.projectID
+	return page.DaemonCmd(openShellTimeout, func(ctx context.Context) tea.Msg {
 		shell, err := proxy.OpenShell(ctx, request)
 		return shellOpenedMsg{projectID: request.ProjectID, shell: shell, splitOf: request.SplitOf, err: err}
-	}
+	})
 }
 
 // closeTab takes the tab away at once and asks the Daemon to end every Terminal in it; a second ctrl+w can only ever
@@ -206,11 +174,9 @@ func (p *TerminalsPage) closeTab(tabID string) tea.Cmd {
 	cmds := make([]tea.Cmd, 0, len(shellIDs))
 	for _, shellID := range shellIDs {
 		p.live.Drop(shellID)
-		cmds = append(cmds, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), closeShellTimeout)
-			defer cancel()
+		cmds = append(cmds, page.DaemonCmd(closeShellTimeout, func(ctx context.Context) tea.Msg {
 			return shellClosedMsg{shellID: shellID, err: proxy.CloseShell(ctx, shellID)}
-		})
+		}))
 	}
 	return tea.Batch(append(cmds, p.live.Fit(p.shownTerminals()))...)
 }

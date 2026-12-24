@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
 const (
@@ -29,7 +30,8 @@ var (
 	errTerminalNameTooLong = fmt.Errorf("a terminal name may be at most %d characters", maxTerminalNameLength)
 )
 
-// RenamePromptDomain is the in-page prompt that asks the Developer for a Terminal's new name, filled with its current one.
+// RenamePromptDomain is the in-page prompt that asks the Developer for a Terminal's new name, filled with its current
+// one.
 type RenamePromptDomain struct {
 	shellID string
 	input   textinput.Model
@@ -48,6 +50,21 @@ func NewRenamePromptDomain(shell ShellDto) *RenamePromptDomain {
 // ShellID is the Terminal being renamed.
 func (d *RenamePromptDomain) ShellID() string { return d.shellID }
 
+// HandleKey edits the name; enter accepts it, or says why the Daemon would refuse it and keeps the prompt open, esc
+// leaves the old one.
+func (d *RenamePromptDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd) {
+	switch key.String() {
+	case "esc":
+		return page.PopUpDismissed, nil
+	case "enter":
+		if _, err := d.Submit(); err != nil {
+			return page.PopUpPending, page.StatusCmd(err.Error(), page.LevelWarning)
+		}
+		return page.PopUpAccepted, nil
+	}
+	return page.PopUpPending, d.Type(key)
+}
+
 // Type edits the name with a key.
 func (d *RenamePromptDomain) Type(key tea.KeyPressMsg) tea.Cmd {
 	var cmd tea.Cmd
@@ -60,7 +77,7 @@ func (d *RenamePromptDomain) Paste(text string) {
 	d.input, _ = d.input.Update(tea.PasteMsg{Content: lineBreaks.Replace(text)})
 }
 
-// Submit is the name to give, trimmed, or errTerminalNameBlank.
+// Submit is the name to give, trimmed, or why the Daemon would refuse it.
 func (d *RenamePromptDomain) Submit() (string, error) {
 	name := strings.TrimSpace(d.input.Value())
 	switch {

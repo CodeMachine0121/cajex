@@ -1,6 +1,10 @@
 package terminals
 
-import "github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+import (
+	"strings"
+
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+)
 
 // ShellDto is one terminal of a project: a shell the Developer owns, kept by the Daemon.
 type ShellDto struct {
@@ -53,4 +57,19 @@ func (s ShellDto) TabLabel() string {
 		return s.DisplayName() + " · exited"
 	}
 	return s.DisplayName()
+}
+
+// DisplayFolder is the terminal's folder made safe to draw, with the Developer's home folder shortened to ~.
+func (s ShellDto) DisplayFolder(userHome string) string {
+	var sanitizer terminaltext.TerminalTextSanitizer
+	folder, home := sanitizer.SanitizeLine(s.WorkingDirectory), strings.TrimSuffix(userHome, "/")
+	switch {
+	case userHome == "":
+		return folder
+	case folder == userHome:
+		return "~"
+	case strings.HasPrefix(folder, home+"/"):
+		return "~" + strings.TrimPrefix(folder, home)
+	}
+	return folder
 }

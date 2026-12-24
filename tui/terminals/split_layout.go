@@ -2,6 +2,7 @@ package terminals
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
@@ -13,6 +14,7 @@ const (
 	// dividerColumns separate Terminals side by side; stacked ones are separated by the lower one's name line.
 	dividerColumns = 1
 	nameLineRows   = 1
+	dividerMark    = "│"
 )
 
 // SplitDirectionVo is which way a Terminal is split.
@@ -69,6 +71,34 @@ func (l SplitLayoutVo) splitPanes(area canvas.RectVo) []PaneVo {
 	}
 	first, second := l.Direction.halves(area)
 	return append(l.First.splitPanes(first), l.Second.splitPanes(second)...)
+}
+
+// View joins what the Terminals of the tab show, by shell, into the rows of an area: every Terminal is cut and padded to
+// its cell, with a muted divider in the gap between two side by side. Joining by position, not half by half, is what
+// draws an area too narrow for its dividers.
+func (l SplitLayoutVo) View(area canvas.RectVo, contents map[string][]string) []string {
+	panes := l.Panes(area)
+	slices.SortStableFunc(panes, func(a, b PaneVo) int { return a.Rect.X - b.Rect.X })
+	rows := make([]string, area.Height)
+	for index := range rows {
+		column := area.X
+		for _, pane := range panes {
+			line := index + area.Y - pane.Rect.Y
+			if line < 0 || line >= pane.Rect.Height {
+				continue
+			}
+			if pane.Rect.X > column {
+				rows[index] += canvas.StyleMuted.Render(strings.Repeat(dividerMark, pane.Rect.X-column))
+			}
+			text := ""
+			if line < len(contents[pane.ShellID]) {
+				text = contents[pane.ShellID][line]
+			}
+			rows[index] += canvas.Fit(text, pane.Rect.Width)
+			column = pane.Rect.X + pane.Rect.Width
+		}
+	}
+	return rows
 }
 
 // halves splits an area in two: side by side with a divider column between them, or stacked.

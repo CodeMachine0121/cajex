@@ -129,13 +129,54 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 	case page.SnapshotChangedMsg:
 		return p.followProject()
 	case shellsMsg:
-		return p.handleShells(msg)
+		p.listing = false
+		if msg.projectID != p.projectID || msg.err != nil {
+			return nil
+		}
+		if msg.answered != p.answered {
+			// The list was asked for before an open or a rename came back, and could drop or rename what it did.
+			return p.requestList()
+		}
+		typedName, _ := p.Typing()
+		p.tabs.Apply(msg.shells, msg.tabs)
+		if p.prompt != nil {
+			if _, shown := p.tabs.Shell(p.prompt.ShellID()); !shown {
+				p.prompt = nil
+			}
+		}
+		return p.live.Follow(p.shownTerminals(), func(string) tea.Cmd { return page.StatusCmd(typedName+" ended", page.LevelWarning) })
 	case shellOpenedMsg:
-		return p.handleOpened(msg)
+		// The new Terminal is shown in its own tab or in the half of the one it split, and typed into.
+		if msg.err != nil {
+			return page.StatusCmd(msg.err.Error(), page.LevelError)
+		}
+		if msg.projectID != p.projectID {
+			return nil
+		}
+		p.answered++
+		p.tabs.Add(msg.shell, msg.splitOf)
+		opened, _ := p.tabs.PaneOf(msg.shell.ShellID, p.area())
+		cmd := tea.Batch(p.live.Start(p.liveTerminal(opened)), p.live.Fit(p.shownTerminals()))
+		if p.visible {
+			p.live.BeginTyping(msg.shell.ShellID)
+		}
+		return cmd
 	case shellClosedMsg:
-		return p.handleClosed(msg)
+		// The tab went at once, so only a refusal needs saying: the next list brings the tab back when the terminal is
+		// still there. One the Daemon no longer has (it ended by itself in a split meanwhile) is closed as asked.
+		p.tabs.CloseAnswered(msg.shellID)
+		var refusal *domainerror.Error
+		if isGone := errors.As(msg.err, &refusal) && refusal.Kind == domainerror.NotFound; msg.err != nil && !isGone {
+			return page.StatusCmd(msg.err.Error(), page.LevelError)
+		}
+		return nil
 	case shellRenamedMsg:
-		return p.handleRenamed(msg)
+		if msg.err != nil {
+			return page.StatusCmd(msg.err.Error(), page.LevelError)
+		}
+		p.answered++
+		p.tabs.Update(msg.shell)
+		return nil
 	case screen.InputFailedMsg:
 		return p.live.ReportInputFailure(msg, func(shellID string) string {
 			shell, _ := p.tabs.Shell(shellID)
@@ -175,80 +216,10 @@ func (p *TerminalsPage) requestList() tea.Cmd {
 	}
 	p.listing = true
 	proxy, projectID, answered := p.shells, p.projectID, p.answered
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), listShellsTimeout)
-		defer cancel()
+	return page.DaemonCmd(listShellsTimeout, func(ctx context.Context) tea.Msg {
 		shells, tabs, err := proxy.ListShells(ctx, projectID)
 		return shellsMsg{projectID: projectID, answered: answered, shells: shells, tabs: tabs, err: err}
-	}
-}
-
-func (p *TerminalsPage) handleShells(msg shellsMsg) tea.Cmd {
-	p.listing = false
-	if msg.projectID != p.projectID || msg.err != nil {
-		return nil
-	}
-	if msg.answered != p.answered {
-		// The list was asked for before an open or a rename came back, and could drop or rename what it did.
-		return p.requestList()
-	}
-	typedName, _ := p.Typing()
-	p.tabs.Apply(msg.shells, msg.tabs)
-	if _, shown := p.tabs.Shell(p.promptShellID()); p.prompt != nil && !shown {
-		p.prompt = nil
-	}
-	return p.live.Follow(p.shownTerminals(), func(string) tea.Cmd { return page.StatusCmd(typedName+" ended", page.LevelWarning) })
-}
-
-// promptShellID is the Terminal the rename prompt is for; empty with no prompt.
-func (p *TerminalsPage) promptShellID() string {
-	if p.prompt == nil {
-		return ""
-	}
-	return p.prompt.ShellID()
-}
-
-// handleOpened shows a new Terminal, in its own tab or in the half of the one it split, and types into it.
-func (p *TerminalsPage) handleOpened(msg shellOpenedMsg) tea.Cmd {
-	if msg.err != nil {
-		return page.StatusCmd(msg.err.Error(), page.LevelError)
-	}
-	if msg.projectID != p.projectID {
-		return nil
-	}
-	p.answered++
-	p.tabs.Add(msg.shell, msg.splitOf)
-	opened, _ := p.tabs.PaneOf(msg.shell.ShellID, p.area())
-	cmd := tea.Batch(p.live.Start(p.liveTerminal(opened)), p.live.Fit(p.shownTerminals()))
-	if p.visible {
-		p.live.BeginTyping(msg.shell.ShellID)
-	}
-	return cmd
-}
-
-// handleRenamed shows the Terminal's new name, or why the Daemon refused it (the old name stays).
-func (p *TerminalsPage) handleRenamed(msg shellRenamedMsg) tea.Cmd {
-	if msg.err != nil {
-		return page.StatusCmd(msg.err.Error(), page.LevelError)
-	}
-	p.answered++
-	p.tabs.Update(msg.shell)
-	return nil
-}
-
-// handleClosed hears the Daemon's answer to a close; the tab went at once, so only a refusal needs saying (the next list
-// brings the tab back when the terminal is still there). A terminal the Daemon no longer has (it ended by itself in a
-// split meanwhile) is closed as asked.
-func (p *TerminalsPage) handleClosed(msg shellClosedMsg) tea.Cmd {
-	p.tabs.CloseAnswered(msg.shellID)
-	var refusal *domainerror.Error
-	if errors.As(msg.err, &refusal) && refusal.Kind == domainerror.NotFound {
-		return nil
-	}
-	if msg.err != nil {
-		return page.StatusCmd(msg.err.Error(), page.LevelError)
-	}
-	return nil
+	})
 }
 
 // Typing is the name of the Terminal being typed into, when there is one.

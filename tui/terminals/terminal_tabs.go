@@ -63,7 +63,8 @@ func (d *TerminalTabsDomain) settle(previousIndex int) {
 
 // Apply replaces the tabs with the Daemon's (in order). A Terminal a tab names but the list does not is left out (its
 // sibling fills its half, a tab left empty is gone), and a listed shell no tab names gets a tab of its own at the end.
-// A Terminal that is being closed stays away. The current tab stays by id; when it is gone the tab to its right becomes current, else the one to its left.
+// A Terminal that is being closed stays away. The current tab stays by id; when it is gone the tab to its right becomes
+// current, else the one to its left.
 func (d *TerminalTabsDomain) Apply(shells []ShellDto, tabs []TerminalTabVo) {
 	previousIndex := d.indexOf(d.currentTabID)
 	shells = slices.DeleteFunc(slices.Clone(shells), func(shell ShellDto) bool { return d.closing[shell.ShellID] })
@@ -242,6 +243,25 @@ func (d *TerminalTabsDomain) Shell(shellID string) (ShellDto, bool) {
 // Label is what a tab reads: its Focused Terminal's tab label.
 func (d *TerminalTabsDomain) Label(tab TerminalTabVo) string {
 	return d.shells[d.focused[tab.TabID]].TabLabel()
+}
+
+// NameLine is the top line of a Terminal of a split tab: its name, and for the focused one, in amber, a reminder at the
+// right end.
+func (d *TerminalTabsDomain) NameLine(shellID, reminder string, width int) string {
+	name := " " + d.shells[shellID].TabLabel()
+	if focused, _ := d.Focused(); focused.ShellID != shellID {
+		return canvas.StyleSecondary.Render(name)
+	}
+	return canvas.Spread(canvas.StyleAmberBold.Render(name), reminder, width)
+}
+
+// SplitRequest asks for a new Terminal in the half the direction splits off the Focused Terminal, as drawn in the area;
+// false when either half would be too small.
+func (d *TerminalTabsDomain) SplitRequest(direction SplitDirectionVo, area canvas.RectVo) (OpenShellDto, bool) {
+	focused, _ := d.Focused()
+	current, _ := d.Current()
+	half, fits := current.Layout.CanSplit(focused.ShellID, direction, area)
+	return OpenShellDto{Columns: half.Width, Rows: half.Height, SplitOf: &ShellSplitDto{ShellID: focused.ShellID, Direction: direction}}, fits
 }
 
 // Tabs lists the tabs in order.

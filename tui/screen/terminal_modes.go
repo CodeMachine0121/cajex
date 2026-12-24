@@ -91,7 +91,8 @@ func (t *TerminalModesDomain) encode(event tea.MouseMsg) []byte {
 	return []byte(ansi.MouseX10(code, column, row))
 }
 
-// CursorKeysInput is count presses of the cursor key up, or down for any other direction, in the form the program's cursor key mode expects:
+// CursorKeysInput is count presses of the cursor key up, or down for any other direction, in the form the program's
+// cursor key mode expects:
 // what a terminal sends for the wheel on the alternate screen of a program that asked for no mouse reports.
 func (t *TerminalModesDomain) CursorKeysInput(direction canvas.DirectionVo, count int) []byte {
 	final := "B"

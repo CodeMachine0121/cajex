@@ -373,6 +373,13 @@ Each one builds, lints and passes on its own.
 | Order | `tui-frame` lands `page.DaemonCmd` and `page.PopUpAnswerVo`; we land commits 1–5; then it moves `AgentsPage` |
 | Exchange between areas | a green commit others need is reported to the lead, who puts it on `refactor/conventional-code`; the others rebase on it. Nobody takes commits from another area's branch |
 
-## 11. Left for later
+## 11. Where the code differs from this design
+
+| Design | Code | Why |
+|---|---|---|
+| `SplitLayoutVo.View` is recursive, without sorting | it joins the panes of each row by their position, as `areaRow` did | in an area narrower than its dividers (a window of a few columns) joining half by half draws something else |
+| `PlaceChooserDomain.HandleKey` returns an answer and a command | the answer only | it never has a command |
+
+## 12. Left for later
 
 - One home for deadlines: `client.DaemonProxy` sets them for Changes, the page for terminals. No test pins the page's.

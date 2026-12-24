@@ -112,7 +112,8 @@ func Gutter(selected, focused bool) string {
 	return " "
 }
 
-// RowText draws the text of a list row: bold when selected in a list that has the focus, plain when selected in another, grey when not.
+// RowText draws the text of a list row: bold when selected in a list that has the focus, plain when selected in another,
+// grey when not.
 func RowText(text string, selected, focused bool) string {
 	switch {
 	case selected && focused:
