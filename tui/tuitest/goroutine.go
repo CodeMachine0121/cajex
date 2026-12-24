@@ -10,8 +10,8 @@ type goroutineVo struct {
 	heading []byte
 }
 
-// currentGoroutine is the goroutine that calls it.
-func currentGoroutine() goroutineVo {
+// newGoroutineVo is the goroutine that calls it.
+func newGoroutineVo() goroutineVo {
 	stack := make([]byte, 64)
 	stack = stack[:runtime.Stack(stack, false)]
 	return goroutineVo{heading: stack[:bytes.IndexByte(stack, '[')+1]}

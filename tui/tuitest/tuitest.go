@@ -32,7 +32,7 @@ func collect(cmd tea.Cmd, late chan<- tea.Msg) []tea.Msg {
 	}
 	produced, started := make(chan tea.Msg, 1), make(chan goroutineVo, 1)
 	go func() {
-		started <- currentGoroutine()
+		started <- newGoroutineVo()
 		produced <- cmd()
 	}()
 	worker, hangs := <-started, time.After(hangLimit)
