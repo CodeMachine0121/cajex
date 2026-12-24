@@ -61,10 +61,8 @@ func (p *TerminalsPage) HelpKeys() []page.KeyHintVo { return helpTerminals }
 // HandleKey sends every key to the shell while typing; otherwise it drives the prompt, the chooser or the tabs.
 func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 	switch {
-	case p.typingID != "":
-		if stream := p.streams[p.typingID]; stream != nil {
-			stream.Screen().SendKey(key)
-		}
+	case p.live.TypingID() != "":
+		p.live.SendKey(key)
 		return nil
 	case p.prompt != nil:
 		return p.handlePromptKey(key)
@@ -91,7 +89,7 @@ func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 	case "enter":
 		if focused, running, cmd := p.runningFocused(); running {
-			p.beginTyping(focused.ShellID)
+			p.live.BeginTyping(focused.ShellID)
 		} else {
 			return cmd
 		}
@@ -197,23 +195,22 @@ func (p *TerminalsPage) openShell(request OpenShellDto) tea.Cmd {
 	}
 }
 
-// closeTab takes the tab away at once and asks the Daemon to end every Terminal in it. Until the Daemon answers, lists
-// that still carry a terminal do not bring it back, so a second ctrl+w can only ever reach another tab.
+// closeTab takes the tab away at once and asks the Daemon to end every Terminal in it; a second ctrl+w can only ever
+// reach another tab.
 func (p *TerminalsPage) closeTab(tabID string) tea.Cmd {
 	shellIDs := p.tabs.Remove(tabID)
-	if slices.Contains(shellIDs, p.typingID) {
-		p.endTyping()
+	if slices.Contains(shellIDs, p.live.TypingID()) {
+		p.live.EndTyping()
 	}
 	proxy := p.shells
 	cmds := make([]tea.Cmd, 0, len(shellIDs))
 	for _, shellID := range shellIDs {
-		p.closing[shellID] = true
-		p.dropStream(shellID)
+		p.live.Drop(shellID)
 		cmds = append(cmds, func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), closeShellTimeout)
 			defer cancel()
 			return shellClosedMsg{shellID: shellID, err: proxy.CloseShell(ctx, shellID)}
 		})
 	}
-	return tea.Batch(append(cmds, p.syncSizes()...)...)
+	return tea.Batch(append(cmds, p.live.Fit(p.shownTerminals()))...)
 }

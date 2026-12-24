@@ -3,7 +3,6 @@ package terminals
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,8 +15,6 @@ import (
 )
 
 const (
-	sendInputTimeout  = 2 * time.Second
-	resizeTimeout     = 2 * time.Second
 	openShellTimeout  = 10 * time.Second
 	closeShellTimeout = 10 * time.Second
 	listShellsTimeout = 3 * time.Second
@@ -51,11 +48,6 @@ type (
 		shellID string
 		err     error
 	}
-	shellResizeResultMsg struct {
-		shellID string
-		size    [2]int
-		failed  bool
-	}
 )
 
 // TerminalsPage shows the Developer's own shells of the current project in tabs, a tab split into several Terminals,
@@ -75,20 +67,15 @@ type TerminalsPage struct {
 	// answered counts the opens and renames the Daemon answered; a list asked for before the latest one may not carry it
 	// yet, so it is asked for again instead of shown.
 	answered int
-	typingID string
+	live     *screen.LiveTerminalsDomain
 	mouse    screen.MouseSelectionDomain
-
-	streams  map[string]*screen.OutputStream
-	sentSize map[string][2]int
-	// closing holds the terminals whose close was asked for and not yet answered; their tabs are already gone.
-	closing map[string]bool
 }
 
 // NewTerminalsPage creates the page over the window's snapshot.
 func NewTerminalsPage(shells IShellProxy, window *window.WindowDomain, userHome string) *TerminalsPage {
 	return &TerminalsPage{
 		shells: shells, userHome: userHome, window: window, tabs: NewTerminalTabsDomain(), width: page.DefaultWidth, height: page.DefaultHeight,
-		streams: map[string]*screen.OutputStream{}, sentSize: map[string][2]int{}, closing: map[string]bool{},
+		live: screen.NewLiveTerminalsDomain(screen.TerminalLinkVo{Follow: shells.StreamShellOutput, Send: shells.SendShellInput, Resize: shells.ResizeShell}),
 	}
 }
 
@@ -129,14 +116,8 @@ func (p *TerminalsPage) Close() {
 
 // forgetShells drops every tab with its screen and stream; tabs and streams only ever change together.
 func (p *TerminalsPage) forgetShells() {
-	for _, stream := range p.streams {
-		stream.Close()
-	}
-	p.streams = map[string]*screen.OutputStream{}
-	p.sentSize = map[string][2]int{}
-	p.closing = map[string]bool{}
+	p.live.Reset()
 	p.tabs.Reset()
-	p.typingID = ""
 	p.mouse.Reset()
 }
 
@@ -144,7 +125,7 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
-		return tea.Batch(p.syncSizes()...)
+		return p.live.Fit(p.shownTerminals())
 	case page.SnapshotChangedMsg:
 		return p.followProject()
 	case shellsMsg:
@@ -155,29 +136,20 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 		return p.handleClosed(msg)
 	case shellRenamedMsg:
 		return p.handleRenamed(msg)
-	case screen.OutputMsg:
-		if stream := p.streams[msg.Stream.ID()]; stream == msg.Stream {
-			return stream.Show(msg)
-		}
 	case screen.InputFailedMsg:
-		for shellID, stream := range p.streams {
-			if shell, shown := p.tabs.Shell(shellID); shown && stream.Screen() == msg.Screen {
-				return tea.Batch(page.StatusCmd(msg.Text(shell.DisplayName()), page.LevelError), msg.Screen.NextInputFailure())
-			}
-		}
+		return p.live.ReportInputFailure(msg, func(shellID string) string {
+			shell, _ := p.tabs.Shell(shellID)
+			return shell.DisplayName()
+		})
 	case screen.OutputEndedMsg:
-		if stream := p.streams[msg.Stream.ID()]; stream == msg.Stream {
-			stream.End()
+		if p.live.Follows(msg.Stream) {
+			p.live.Update(msg)
 			return p.requestList()
 		}
 	case screen.SelectionScrollMsg:
 		return p.mouse.AutoScroll()
-	case shellResizeResultMsg:
-		if msg.failed && p.sentSize[msg.shellID] == msg.size {
-			delete(p.sentSize, msg.shellID)
-		}
 	}
-	return nil
+	return p.live.Update(msg)
 }
 
 // followProject forgets the old project's terminals when the current project changed, then asks for the list.
@@ -220,18 +192,12 @@ func (p *TerminalsPage) handleShells(msg shellsMsg) tea.Cmd {
 		// The list was asked for before an open or a rename came back, and could drop or rename what it did.
 		return p.requestList()
 	}
-	typedName, wasTyping := p.typingShellName()
-	p.tabs.Apply(slices.DeleteFunc(slices.Clone(msg.shells), func(shell ShellDto) bool { return p.closing[shell.ShellID] }), msg.tabs)
+	typedName, _ := p.Typing()
+	p.tabs.Apply(msg.shells, msg.tabs)
 	if _, shown := p.tabs.Shell(p.promptShellID()); p.prompt != nil && !shown {
 		p.prompt = nil
 	}
-	cmds := p.syncStreams()
-	cmds = append(cmds, p.syncSizes()...)
-	if wasTyping && !p.typingStillPossible() {
-		p.endTyping()
-		cmds = append(cmds, page.StatusCmd(typedName+" ended", page.LevelWarning))
-	}
-	return tea.Batch(cmds...)
+	return p.live.Follow(p.shownTerminals(), func(string) tea.Cmd { return page.StatusCmd(typedName+" ended", page.LevelWarning) })
 }
 
 // promptShellID is the Terminal the rename prompt is for; empty with no prompt.
@@ -240,21 +206,6 @@ func (p *TerminalsPage) promptShellID() string {
 		return ""
 	}
 	return p.prompt.ShellID()
-}
-
-// typingShellName is the name of the terminal being typed into, when there is one.
-func (p *TerminalsPage) typingShellName() (string, bool) {
-	shell, found := p.tabs.Shell(p.typingID)
-	if p.typingID == "" || !found {
-		return "", false
-	}
-	return shell.DisplayName(), true
-}
-
-// typingStillPossible is false once the terminal being typed into is gone or has exited.
-func (p *TerminalsPage) typingStillPossible() bool {
-	shell, found := p.tabs.Shell(p.typingID)
-	return found && !shell.Exited
 }
 
 // handleOpened shows a new Terminal, in its own tab or in the half of the one it split, and types into it.
@@ -267,12 +218,12 @@ func (p *TerminalsPage) handleOpened(msg shellOpenedMsg) tea.Cmd {
 	}
 	p.answered++
 	p.tabs.Add(msg.shell, msg.splitOf)
-	cmds := []tea.Cmd{p.startStream(msg.shell.ShellID)}
-	cmds = append(cmds, p.syncSizes()...)
+	opened, _ := p.tabs.PaneOf(msg.shell.ShellID, p.area())
+	cmd := tea.Batch(p.live.Start(p.liveTerminal(opened)), p.live.Fit(p.shownTerminals()))
 	if p.visible {
-		p.beginTyping(msg.shell.ShellID)
+		p.live.BeginTyping(msg.shell.ShellID)
 	}
-	return tea.Batch(cmds...)
+	return cmd
 }
 
 // handleRenamed shows the Terminal's new name, or why the Daemon refused it (the old name stays).
@@ -289,7 +240,7 @@ func (p *TerminalsPage) handleRenamed(msg shellRenamedMsg) tea.Cmd {
 // brings the tab back when the terminal is still there). A terminal the Daemon no longer has (it ended by itself in a
 // split meanwhile) is closed as asked.
 func (p *TerminalsPage) handleClosed(msg shellClosedMsg) tea.Cmd {
-	delete(p.closing, msg.shellID)
+	p.tabs.CloseAnswered(msg.shellID)
 	var refusal *domainerror.Error
 	if errors.As(msg.err, &refusal) && refusal.Kind == domainerror.NotFound {
 		return nil
@@ -300,27 +251,14 @@ func (p *TerminalsPage) handleClosed(msg shellClosedMsg) tea.Cmd {
 	return nil
 }
 
-// beginTyping sends every key to the terminal's shell.
-func (p *TerminalsPage) beginTyping(shellID string) {
-	p.endTyping()
-	if stream := p.streams[shellID]; stream != nil {
-		stream.Screen().ScrollToBottom()
-		stream.Screen().SetSink(p.sendInput(shellID))
-	}
-	p.typingID = shellID
+// Typing is the name of the Terminal being typed into, when there is one.
+func (p *TerminalsPage) Typing() (string, bool) {
+	shell, found := p.tabs.Shell(p.live.TypingID())
+	return shell.DisplayName(), found
 }
-
-func (p *TerminalsPage) endTyping() {
-	if stream := p.streams[p.typingID]; stream != nil {
-		stream.Screen().SetSink(nil)
-	}
-	p.typingID = ""
-}
-
-func (p *TerminalsPage) Typing() (string, bool) { return p.typingShellName() }
 
 func (p *TerminalsPage) StopTyping() tea.Cmd {
-	p.endTyping()
+	p.live.EndTyping()
 	return nil
 }
 
@@ -329,10 +267,28 @@ func (p *TerminalsPage) HandlePaste(text string) tea.Cmd {
 		p.prompt.Paste(text)
 		return nil
 	}
-	if stream := p.streams[p.typingID]; stream != nil {
-		stream.Screen().Paste(text)
-	}
+	p.live.Paste(text)
 	return nil
+}
+
+// shownTerminals are the Terminals of every tab, each in the area its own tab draws it in.
+func (p *TerminalsPage) shownTerminals() []screen.LiveTerminalVo {
+	var shown []screen.LiveTerminalVo
+	for _, tab := range p.tabs.Tabs() {
+		for _, pane := range tab.Layout.Panes(p.area()) {
+			shown = append(shown, p.liveTerminal(pane))
+		}
+	}
+	return shown
+}
+
+// liveTerminal is the Terminal of a pane, in the pane's screen area.
+func (p *TerminalsPage) liveTerminal(pane PaneVo) screen.LiveTerminalVo {
+	terminal := screen.LiveTerminalVo{ID: pane.ShellID, Area: pane.Screen, State: screen.LiveRunning}
+	if shell, _ := p.tabs.Shell(pane.ShellID); shell.Exited {
+		terminal.State = screen.LiveEnded
+	}
+	return terminal
 }
 
 // RunAction: terminals have no command-palette entries yet.

@@ -4,7 +4,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
-	"github.com/CodeMachine0121/cajex/tui/screen"
 )
 
 // tabRowY is the page row of the tab row.
@@ -12,14 +11,11 @@ const tabRowY = 0
 
 // TextCursor is the cursor of the shell being typed into, placed where its screen is drawn in the current tab.
 func (p *TerminalsPage) TextCursor() (canvas.TextCursorVo, bool) {
-	pane, found := p.tabs.PaneOf(p.typingID, p.area())
-	stream := p.streams[p.typingID]
-	if !found || stream == nil || p.chooser != nil || p.prompt != nil {
+	pane, found := p.tabs.PaneOf(p.live.TypingID(), p.area())
+	if !found || p.chooser != nil || p.prompt != nil {
 		return canvas.TextCursorVo{}, false
 	}
-	cursor, active := stream.Screen().Cursor()
-	position := canvas.CursorPositionVo{Column: pane.Screen.X + cursor.Position.Column, Row: pane.Screen.Y + cursor.Position.Row}
-	return canvas.TextCursorVo{Position: position, Hidden: cursor.Hidden}, active
+	return p.live.TextCursor(pane.Screen)
 }
 
 // paneAt is the Terminal of the current tab whose cell holds a page cell; false over none or while the chooser or the
@@ -29,19 +25,6 @@ func (p *TerminalsPage) paneAt(column, row int) (PaneVo, bool) {
 		return PaneVo{}, false
 	}
 	return p.tabs.PaneAt(column, row, p.area())
-}
-
-// mousePane is a Terminal's screen as the mouse sees it; false when it has no screen yet.
-func (p *TerminalsPage) mousePane(pane PaneVo) (screen.MousePaneVo, bool) {
-	stream := p.streams[pane.ShellID]
-	if stream == nil {
-		return screen.MousePaneVo{}, false
-	}
-	mousePane := screen.MousePaneVo{ID: pane.ShellID, Text: stream.Screen(), Screen: stream.Screen(), Area: pane.Screen}
-	if shell, _ := p.tabs.Shell(pane.ShellID); !shell.Exited {
-		mousePane.Send = p.sendInput(pane.ShellID)
-	}
-	return mousePane, true
 }
 
 // HandleWheel scrolls the Terminal under the pointer when the wheel turns over its screen, or hands the wheel to its
@@ -55,7 +38,7 @@ func (p *TerminalsPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	if !found || !pane.Screen.Contains(wheel.X, wheel.Y) {
 		return nil
 	}
-	mousePane, hasScreen := p.mousePane(pane)
+	mousePane, hasScreen := p.live.Pane(p.liveTerminal(pane))
 	if !hasScreen {
 		return nil
 	}
@@ -75,11 +58,11 @@ func (p *TerminalsPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
 		p.mouse.Reset()
 		return nil
 	}
-	if p.typingID != "" && p.typingID != pane.ShellID {
-		p.endTyping()
+	if p.live.TypingID() != pane.ShellID {
+		p.live.EndTyping()
 	}
 	p.tabs.Focus(pane.ShellID)
-	mousePane, hasScreen := p.mousePane(pane)
+	mousePane, hasScreen := p.live.Pane(p.liveTerminal(pane))
 	if !hasScreen || !pane.Screen.Contains(press.X, press.Y) {
 		p.mouse.Reset()
 		return nil
@@ -97,12 +80,12 @@ func (p *TerminalsPage) pressTabRow(press tea.MouseClickMsg) tea.Cmd {
 	}
 	switch {
 	case target.New:
-		p.endTyping()
+		p.live.EndTyping()
 		return p.openChooser()
 	case target.Close:
 		return p.closeTab(target.TabID)
 	}
-	p.endTyping()
+	p.live.EndTyping()
 	p.chooser = nil
 	p.tabs.Select(target.TabID)
 	return nil

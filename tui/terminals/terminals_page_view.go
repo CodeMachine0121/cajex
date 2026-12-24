@@ -68,8 +68,9 @@ func (p *TerminalsPage) View(width, height int) string {
 	lines := make([]string, 0, height)
 	tabRow, underline, _ := p.tabRows(width)
 	notice := blank
-	if focused, found := p.tabs.Focused(); found && p.streams[focused.ShellID] != nil {
-		if note := p.streams[focused.ShellID].Screen().ScrolledBackNote(); note != "" {
+	focused, _ := p.tabs.Focused()
+	if shown, hasScreen := p.live.Screen(focused.ShellID); hasScreen {
+		if note := shown.ScrolledBackNote(); note != "" {
 			notice = canvas.Fit(canvas.Spread("", canvas.StyleAmber.Render(note)+" ", width), width)
 		}
 	}
@@ -201,8 +202,8 @@ func (p *TerminalsPage) paneLines(pane PaneVo) []string {
 	if pane.NameLine {
 		lines = append(lines, p.nameLine(shell, pane.Rect.Width))
 	}
-	if stream := p.streams[pane.ShellID]; stream != nil {
-		lines = append(lines, p.mouse.Highlight(pane.ShellID, stream.Screen().Lines(shell.Exited))...)
+	if shown, hasScreen := p.live.Screen(pane.ShellID); hasScreen {
+		lines = append(lines, p.mouse.Highlight(pane.ShellID, shown.Lines(shell.Exited))...)
 	}
 	return lines
 }
@@ -215,7 +216,7 @@ func (p *TerminalsPage) nameLine(shell ShellDto, width int) string {
 		return canvas.StyleSecondary.Render(" " + shell.TabLabel())
 	}
 	badge := ""
-	if shell.ShellID == p.typingID {
+	if shell.ShellID == p.live.TypingID() {
 		badge = canvas.StyleAmber.Render(typingBadge) + " "
 	}
 	return canvas.Spread(canvas.StyleAmberBold.Render(" "+shell.TabLabel()), badge, width)

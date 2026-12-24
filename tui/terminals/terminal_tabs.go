@@ -13,11 +13,13 @@ type TerminalTabsDomain struct {
 	shells       map[string]ShellDto
 	currentTabID string
 	focused      map[string]string
+	// closing holds the Terminals that were removed and whose end the Daemon has not confirmed yet.
+	closing map[string]bool
 }
 
 // NewTerminalTabsDomain starts with no tabs.
 func NewTerminalTabsDomain() *TerminalTabsDomain {
-	return &TerminalTabsDomain{shells: map[string]ShellDto{}, focused: map[string]string{}}
+	return &TerminalTabsDomain{shells: map[string]ShellDto{}, focused: map[string]string{}, closing: map[string]bool{}}
 }
 
 func (d *TerminalTabsDomain) indexOf(tabID string) int {
@@ -61,9 +63,10 @@ func (d *TerminalTabsDomain) settle(previousIndex int) {
 
 // Apply replaces the tabs with the Daemon's (in order). A Terminal a tab names but the list does not is left out (its
 // sibling fills its half, a tab left empty is gone), and a listed shell no tab names gets a tab of its own at the end.
-// The current tab stays by id; when it is gone the tab to its right becomes current, else the one to its left.
+// A Terminal that is being closed stays away. The current tab stays by id; when it is gone the tab to its right becomes current, else the one to its left.
 func (d *TerminalTabsDomain) Apply(shells []ShellDto, tabs []TerminalTabVo) {
 	previousIndex := d.indexOf(d.currentTabID)
+	shells = slices.DeleteFunc(slices.Clone(shells), func(shell ShellDto) bool { return d.closing[shell.ShellID] })
 	d.shells = map[string]ShellDto{}
 	for _, shell := range shells {
 		d.shells[shell.ShellID] = shell
@@ -117,7 +120,8 @@ func (d *TerminalTabsDomain) Update(shell ShellDto) {
 }
 
 // Remove drops a tab with its Terminals and returns the shells it held; when it was current the tab to its right
-// becomes current, else the one to its left, else none.
+// becomes current, else the one to its left, else none. Lists that still carry one of them do not bring it back until
+// CloseAnswered.
 func (d *TerminalTabsDomain) Remove(tabID string) []string {
 	index := d.indexOf(tabID)
 	if index < 0 {
@@ -126,11 +130,15 @@ func (d *TerminalTabsDomain) Remove(tabID string) []string {
 	shellIDs := d.tabs[index].Layout.ShellIDs()
 	for _, shellID := range shellIDs {
 		delete(d.shells, shellID)
+		d.closing[shellID] = true
 	}
 	d.tabs = slices.Delete(d.tabs, index, index+1)
 	d.settle(index)
 	return shellIDs
 }
+
+// CloseAnswered says the Daemon answered the close of a removed Terminal: from now on its list counts again.
+func (d *TerminalTabsDomain) CloseAnswered(shellID string) { delete(d.closing, shellID) }
 
 // Move makes the previous (-1) or next (+1) tab current; the first and last tab stop it.
 func (d *TerminalTabsDomain) Move(step int) {
@@ -245,4 +253,5 @@ func (d *TerminalTabsDomain) Reset() {
 	d.shells = map[string]ShellDto{}
 	d.currentTabID = ""
 	d.focused = map[string]string{}
+	d.closing = map[string]bool{}
 }

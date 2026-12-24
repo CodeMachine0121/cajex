@@ -214,6 +214,18 @@ func TestTerminalTabsDomain_AddRemoveMoveReset(t *testing.T) {
 		_, found = d.Focused()
 		assert.False(t, found)
 	})
+	t.Run("Success: lists do not bring a removed Terminal back until the Daemon answered its close", func(t *testing.T) {
+		d := NewTerminalTabsDomain()
+		d.Apply(shells("a", "b"), nil)
+		d.Remove("sh-a")
+
+		d.Apply(shells("a", "b"), nil)
+		assert.Equal(t, []string{"b"}, tabNames(d))
+		d.CloseAnswered("sh-a")
+		d.Apply(shells("a", "b"), nil)
+
+		assert.Equal(t, []string{"a", "b"}, tabNames(d))
+	})
 	moves := []struct {
 		name     string
 		steps    []int
