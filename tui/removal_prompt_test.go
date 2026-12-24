@@ -78,7 +78,7 @@ func TestRemovalPrompt(t *testing.T) {
 
 		h.show(alphaWaiting(request))
 
-		for _, text := range []string{"commits that were never merged", "uncommitted changes in 7 file(s)", "a.go", "and 1 more", "Branch:", "Folder:", "y remove"} {
+		for _, text := range []string{"commits that were never merged", "uncommitted changes in 7 file(s)", "a.go", "and 1 more", "Branch:", "Folder:", "y approve · n refuse · esc not now"} {
 			assert.Contains(t, h.screen(), text)
 		}
 		read()
