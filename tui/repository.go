@@ -168,8 +168,9 @@ type IHintPolicy interface {
 	HintPolicy() page.HintPolicyVo
 }
 
-// IBoardOwner is implemented by the page that shows Boards and lets the frame read the shown Board or show a new one.
-type IBoardOwner interface {
+// IBoardPage is the page that shows the Boards; the frame reads the shown one and adds a new one.
+type IBoardPage interface {
+	IPage
 	ShownBoard() (window.BoardDto, bool)
 	AddAndShowBoard(board window.BoardDto) tea.Cmd
 }

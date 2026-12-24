@@ -22,12 +22,15 @@ const (
 
 // PagesDomain holds the pages of the window and which one is on screen; the others keep their state while hidden.
 type PagesDomain struct {
-	pages []IPage
-	shown int
+	boards IBoardPage
+	pages  []IPage
+	shown  int
 }
 
-// NewPagesDomain starts with the first page on screen.
-func NewPagesDomain(pages ...IPage) *PagesDomain { return &PagesDomain{pages: pages} }
+// NewPagesDomain starts with the Boards' page on screen; the others follow it in the order of their tabs.
+func NewPagesDomain(boards IBoardPage, others ...IPage) *PagesDomain {
+	return &PagesDomain{boards: boards, pages: append([]IPage{boards}, others...)}
+}
 
 // Current is the page on screen.
 func (p *PagesDomain) Current() IPage { return p.pages[p.shown] }
@@ -98,17 +101,9 @@ func (p *PagesDomain) TabAt(column int) (int, bool) {
 }
 
 // ShownBoard is the Board the Boards' page shows; false when it shows none.
-func (p *PagesDomain) ShownBoard() (window.BoardDto, bool) {
-	if owner, ownsBoards := p.pages[boardsPage].(IBoardOwner); ownsBoards {
-		return owner.ShownBoard()
-	}
-	return window.BoardDto{}, false
-}
+func (p *PagesDomain) ShownBoard() (window.BoardDto, bool) { return p.boards.ShownBoard() }
 
 // AddAndShowBoard shows a new Board on the Boards' page.
 func (p *PagesDomain) AddAndShowBoard(board window.BoardDto) tea.Cmd {
-	if owner, ownsBoards := p.pages[boardsPage].(IBoardOwner); ownsBoards {
-		return owner.AddAndShowBoard(board)
-	}
-	return nil
+	return p.boards.AddAndShowBoard(board)
 }
