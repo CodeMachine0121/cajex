@@ -107,7 +107,7 @@ reviewer runs `/contract` and `/review` in a fresh sub-session with an explicit 
 ### Waiting and hand-off
 
 Nothing is typed into an agent's terminal, but an idle agent is woken when a request, a reply to its request, a result
-report or a quiet notice arrives (Agent Wake). So an agent that waits for a teammate **ends its turn** when
+report or a quiet notice arrives (Agent Wake). A reply to a reply wakes nobody: send new work as a request, not with `reply_to`. So an agent that waits for a teammate **ends its turn** when
 `cajex_list_agents` shows its own `wake` as `woken`; otherwise (`not_woken`, `cannot_be_woken`, or a Daemon that shows no
 `wake`) it runs a **background** loop polling `cajex inbox` (PLAYBOOK, "Waiting for teammates") and never ends its turn
 without that loop or `cajex_report_result`. An agent may stop the agents it spawned
@@ -127,7 +127,7 @@ go build ./... && go vet ./...                   # always
 golangci-lint run                                # lint, same config as CI (.golangci.yml)
 go run ./tools/singleuse                         # private functions used in one place only (.claude/rules/architecture.md)
 go test ./...                                    # unit tests (imple-agent)
-go test -tags acceptance ./test/acceptance/...   # acceptance tests (ac-agent)
+go run ./tools/testshards -tags acceptance ./test/acceptance   # all acceptance tests, six processes at a time (ac-agent)
 ```
 
 Acceptance tests start a real daemon against an in-memory SQLite (`file::memory:`) and a throwaway git repo in `t.TempDir()`;

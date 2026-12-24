@@ -140,7 +140,7 @@ Developer commands (refused from inside an agent): `cajex agent start|list|stop|
 `cajex worktree create [--branch]|list|diff|merge|remove|changes|viewed`, `cajex project add|list|repos|open|close|remove`,
 `cajex messages <project>`, `cajex freeze|thaw`. Agent commands (need the Agent Token): `cajex orchestrator
 spawn|list|programs|look|type|send|report`, `cajex inbox`.
-Tests: `go test ./...` and `go test -tags acceptance ./test/acceptance/...`.
+Tests: `go test ./...` and `go run ./tools/testshards -tags acceptance ./test/acceptance`.
 
 ## Decisions taken without the owner
 

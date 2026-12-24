@@ -9,7 +9,7 @@ go vet ./...
 golangci-lint run ./...                          # config: .golangci.yml
 go run ./tools/singleuse                         # private functions used in one place only; exceptions: tools/singleuse/exceptions.go
 go test -race ./...                              # unit tests
-go test -tags acceptance ./test/acceptance/...   # acceptance tests: real daemon, in-memory SQLite, throwaway git repos
+go run ./tools/testshards -tags acceptance ./test/acceptance   # acceptance tests, six processes at a time: real daemon, in-memory SQLite, throwaway git repos
 govulncheck ./...
 ```
 

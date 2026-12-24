@@ -29,8 +29,13 @@
 
 ```bash
 go test ./...                                         # 單元測試（不含 acceptance tag，要快）
-go test -tags acceptance ./test/acceptance/...        # AC 整合測試
+go test -tags acceptance -run 'TestWorkspace_US08' ./test/acceptance/   # AC 整合測試：開發中只跑相關的
+go run ./tools/testshards -tags acceptance ./test/acceptance            # AC 整合測試：全部，分成 6 個程序同時跑
 ```
+
+- **開發中只跑相關的測試**；全部的一輪在交出去之前跑一次，CI 會再跑一次。
+- 全部的一輪一律用 `tools/testshards`，不用單一個 `go test`：多數測試是一個接一個等，分開跑快好幾倍。每個測試仍然剛好跑一次。
+- 一台機器一次只跑一輪 AC 測試，且測試之間不得共用狀態（每個測試有自己的 daemon、home 與 repo）。
 
 AC 測試的規則：
 

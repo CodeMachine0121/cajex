@@ -50,16 +50,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Timed tests hold their real budget only without the race detector, so the unit suite runs both ways.
+        # Timed tests hold their real budget only without the race detector, so the unit suite runs both ways. The two
+        # slow packages are spread over several machines (tools/testshards).
         suite:
           - name: unit tests
             run: go test ./...
           - name: unit tests (race detector)
-            run: go test -race ./...
-          - name: acceptance tests
-            run: go test -tags acceptance -timeout 20m ./test/acceptance/...
+            run: go test -race $(go list ./... | grep -v '/tui$')
+          - name: window tests (race detector, 1 of 4)
+            run: go run ./tools/testshards -race -shards 4 -only 1 ./tui
+          - name: window tests (race detector, 2 of 4)
+            run: go run ./tools/testshards -race -shards 4 -only 2 ./tui
+          - name: window tests (race detector, 3 of 4)
+            run: go run ./tools/testshards -race -shards 4 -only 3 ./tui
+          - name: window tests (race detector, 4 of 4)
+            run: go run ./tools/testshards -race -shards 4 -only 4 ./tui
+          - name: acceptance tests (1 of 6)
+            run: go run ./tools/testshards -tags acceptance -shards 6 -only 1 ./test/acceptance
+          - name: acceptance tests (2 of 6)
+            run: go run ./tools/testshards -tags acceptance -shards 6 -only 2 ./test/acceptance
+          - name: acceptance tests (3 of 6)
+            run: go run ./tools/testshards -tags acceptance -shards 6 -only 3 ./test/acceptance
+          - name: acceptance tests (4 of 6)
+            run: go run ./tools/testshards -tags acceptance -shards 6 -only 4 ./test/acceptance
+          - name: acceptance tests (5 of 6)
+            run: go run ./tools/testshards -tags acceptance -shards 6 -only 5 ./test/acceptance
+          - name: acceptance tests (6 of 6)
+            run: go run ./tools/testshards -tags acceptance -shards 6 -only 6 ./test/acceptance
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

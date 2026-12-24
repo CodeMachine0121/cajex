@@ -109,7 +109,7 @@ program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_age
      commit yet. `cajex_send_message` me `AC_WRITTEN` and wait."
 
 3. **Run AC** — when both are done, message ac: "Implementation is committed. Run
-   `go test -tags acceptance ./test/acceptance/...`, write `.sdd/<folder>/AC-REPORT.md` (scenario → pass/fail + failure
+   `go run ./tools/testshards -tags acceptance ./test/acceptance`, write `.sdd/<folder>/AC-REPORT.md` (scenario → pass/fail + failure
    output), commit the tests and the report, message me `AC_DONE`." Only genuine test mistakes are fixed in the tests;
    a failing scenario caused by the code is a code bug.
 
@@ -127,7 +127,7 @@ program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_age
 7. **Ship** (both tiers):
    ```bash
    git fetch origin && git rebase origin/main          # resolve conflicts yourself, keep both sides' intent
-   go build ./... && go test ./... && go test -tags acceptance ./test/acceptance/...   # on macOS: CI runs Linux only
+   go build ./... && go test ./... && go run ./tools/testshards -tags acceptance ./test/acceptance   # on macOS: CI runs Linux only
    git push -u origin HEAD --force-with-lease
    gh pr create --base main --head <branch> --title "<conventional title>" --body-file <PR.md or body file>
    gh pr checks <number> --watch                      # when CI runs on the PR: wait until it is green

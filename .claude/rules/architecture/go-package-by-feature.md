@@ -56,7 +56,8 @@ cajex/
 ├── test/
 │   └── acceptance/            # AC 整合測試（build tag: acceptance）
 ├── tools/
-│   └── singleuse/             # CI 檢查：只被一處使用的 private function / method
+│   ├── singleuse/             # CI 檢查：只被一處使用的 private function / method
+│   └── testshards/            # 把一個 package 的測試分給幾個程序同時跑，CI 與本機共用
 ├── docs/                      # 產品規格、技術選型、進度
 ├── go.mod
 └── go.sum
