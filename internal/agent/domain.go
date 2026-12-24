@@ -4,8 +4,6 @@ package agent
 
 import (
 	"cmp"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -16,6 +14,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
+	"github.com/CodeMachine0121/cajex/internal/utilities/identifier"
 )
 
 // Business errors of the agent feature.
@@ -172,12 +171,8 @@ func NewAgentDomain(dto StartAgentDto, launch agentprogram.ProgramLaunchVo, now 
 	if dto.Size != nil {
 		size = *dto.Size
 	}
-	identity := make([]byte, agentIdentityBytes)
-	if _, err := rand.Read(identity); err != nil {
-		return nil, fmt.Errorf("generate agent identity: %w", err)
-	}
 	return &AgentDomain{
-		id:               hex.EncodeToString(identity),
+		id:               identifier.New("", agentIdentityBytes),
 		projectID:        dto.ProjectID,
 		name:             name,
 		workingDirectory: dto.WorkingDirectory,

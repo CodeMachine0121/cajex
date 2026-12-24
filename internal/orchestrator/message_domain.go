@@ -1,8 +1,6 @@
 package orchestrator
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +8,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/utilities/identifier"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -61,12 +60,8 @@ func NewMessageDomain(draft MessageDraftDto, now time.Time) (MessageDomain, erro
 	if len(draft.Body) > maximumMessageBodyBytes {
 		return MessageDomain{}, ErrMessageBodyTooLong.WithDetail(fmt.Sprintf("%d bytes, at most %d", len(draft.Body), maximumMessageBodyBytes))
 	}
-	identity := make([]byte, messageIdentityBytes)
-	if _, err := rand.Read(identity); err != nil {
-		return MessageDomain{}, fmt.Errorf("generate message identity: %w", err)
-	}
 	return MessageDomain{
-		id:             messageIDPrefix + hex.EncodeToString(identity),
+		id:             identifier.New(messageIDPrefix, messageIdentityBytes),
 		projectID:      draft.ProjectID,
 		senderID:       draft.Sender.ID,
 		senderName:     draft.Sender.Name,

@@ -1,13 +1,11 @@
 package agent
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
+	"github.com/CodeMachine0121/cajex/internal/utilities/identifier"
 )
 
 const (
@@ -65,12 +63,8 @@ func NewBoardDomain(projectID string, name BoardNameVo, now time.Time) (BoardDom
 	if projectID == "" {
 		return BoardDomain{}, ErrProjectRequired
 	}
-	identity := make([]byte, boardIdentityBytes)
-	if _, err := rand.Read(identity); err != nil {
-		return BoardDomain{}, fmt.Errorf("generate board identity: %w", err)
-	}
 	return BoardDomain{
-		id:        boardIDPrefix + hex.EncodeToString(identity),
+		id:        identifier.New(boardIDPrefix, boardIdentityBytes),
 		projectID: projectID,
 		name:      name.Name(),
 		nameKey:   name.Key(),
