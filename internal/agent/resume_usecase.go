@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"slices"
 )
 
@@ -65,16 +64,14 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 	if domain.BoardID() == "" {
 		return ResumedAgentDto{}, false, nil
 	}
-	u.boardMutex.Lock()
-	board, boardErr := u.findOpenBoardLocked(ctx, domain.BoardID())
-	u.boardMutex.Unlock()
+	board, boardErr := u.boards.Find(ctx, domain.BoardID())
 	if errors.Is(boardErr, ErrBoardClosed) {
 		return ResumedAgentDto{}, false, nil
 	}
 	if boardErr != nil {
 		return ResumedAgentDto{}, false, boardErr
 	}
-	boardName := board.Name
+	boardName := board.Name()
 	if !domain.IsResumable() {
 		notResumable := domain.ToDto()
 		notResumable.BoardName = boardName
@@ -128,49 +125,29 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 		u.mutex.Unlock()
 	}()
 
+	plan := boardPlanVo{projectID: projectID, boardID: domain.BoardID()}
 	if admission == AdmissionQueue {
 		u.mutex.Unlock()
-		u.boardMutex.Lock()
-		if domain.BoardID() != "" {
-			if _, boardErr := u.findOpenBoardLocked(ctx, domain.BoardID()); errors.Is(boardErr, ErrBoardClosed) {
-				u.boardMutex.Unlock()
-				return ResumedAgentDto{}, false, nil
-			} else if boardErr != nil {
-				u.boardMutex.Unlock()
-				return ResumedAgentDto{}, false, boardErr
-			}
-		}
-		u.mutex.Lock()
-		if u.stopping {
-			u.mutex.Unlock()
-			u.boardMutex.Unlock()
-			return ResumedAgentDto{}, false, ErrDaemonStopping
-		}
-		domain.MarkQueued(u.nextQueuedAtLocked())
-		position := u.queue.Enqueue(projectID, domain)
-		queued := domain.ToDto()
-		queued.QueuePosition = position
-		queued.BoardName = boardName
-		staged := u.records.stage(domain)
-		u.mutex.Unlock()
-
-		writeErr := u.records.write(ctx, staged)
-		u.boardMutex.Unlock()
-		if writeErr != nil {
-			u.mutex.Lock()
-			removed := u.queue.Remove(projectID, id)
-			u.mutex.Unlock()
-			if removed {
-				return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeFailed, Reason: writeErr.Error()}, true, nil
-			}
-			slog.Error("record queued resumed agent", "agent", id, "error", writeErr)
+		queued := AgentDto{}
+		err := u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) (err error) {
+			queued, err = u.waitInLine(ctx, domain, commit)
+			return err
+		})
+		unrecorded := unrecordedError{}
+		switch {
+		case errors.Is(err, ErrBoardClosed):
+			return ResumedAgentDto{}, false, nil
+		case errors.As(err, &unrecorded):
+			return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
+		case err != nil:
+			return ResumedAgentDto{}, false, err
 		}
 		go u.startWaiting(projectID)
 		return ResumedAgentDto{Agent: queued, Outcome: ResumeOutcomeQueued}, true, nil
 	}
 	u.mutex.Unlock()
 
-	started, err := u.launch(ctx, domain, boardPlanVo{boardID: domain.BoardID()})
+	started, err := u.launch(ctx, domain, plan)
 	if err != nil {
 		u.mutex.Lock()
 		u.queue.Release(projectID)

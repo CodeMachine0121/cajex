@@ -16,8 +16,8 @@ func (f *useCaseFixture) whileItGetsInLine(board string, meanwhile func()) {
 	f.boards.On("FindOpenByKey", mock.Anything, "p1", board).Run(func(mock.Arguments) {
 		f.useCase.mutex.Lock() // the start cannot look for a place before the Boards are held here
 		go func() {
-			f.useCase.boardMutex.Lock()
-			defer f.useCase.boardMutex.Unlock()
+			f.useCase.boards.mutex.Lock()
+			defer f.useCase.boards.mutex.Unlock()
 			f.useCase.mutex.Unlock()
 			time.Sleep(20 * time.Millisecond) // the start looks for a place, finds none and waits for the Boards
 			meanwhile()

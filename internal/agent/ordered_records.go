@@ -34,6 +34,15 @@ type stagedRecord struct {
 	create bool
 }
 
+// unrecordedError says that an agent's state could not be stored, so the change was taken back; it reads like its cause.
+type unrecordedError struct {
+	cause error
+}
+
+func (e unrecordedError) Error() string { return e.cause.Error() }
+
+func (e unrecordedError) Unwrap() error { return e.cause }
+
 func newOrderedRecords(repository IAgentRepository) *orderedRecords {
 	return &orderedRecords{repository: repository, logs: map[string]*agentRecordLog{}}
 }

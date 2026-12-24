@@ -89,7 +89,7 @@ func (r *runningAgent) isProgramRunning() bool {
 type AgentUseCase struct {
 	records            *orderedRecords
 	repository         IAgentRepository
-	boards             IBoardRepository
+	boards             *openBoards
 	proxy              IProcessProxy
 	projects           IProjectReader
 	preparer           IAgentLaunchPreparer
@@ -101,7 +101,6 @@ type AgentUseCase struct {
 	scrollbackCapacity int
 	queue              *SpawnQueueDomain
 	mutex              sync.Mutex
-	boardMutex         sync.Mutex
 	running            map[string]*runningAgent
 	// starting maps the program of an agent being launched to its agent, until it is in running (or the launch failed).
 	starting map[int]string
@@ -129,7 +128,7 @@ func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy
 	return &AgentUseCase{
 		records:            newOrderedRecords(repository),
 		repository:         repository,
-		boards:             boards,
+		boards:             newOpenBoards(boards, repository),
 		proxy:              proxy,
 		projects:           projects,
 		preparer:           preparer,
@@ -245,7 +244,7 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 	if u.IsProjectFrozen(project.ProjectID) {
 		return AgentDto{}, ErrProjectFrozen
 	}
-	plan, err := u.planBoard(ctx, project.ProjectID, dto.Board, dto.ParentAgentID)
+	plan, err := u.boards.Plan(ctx, project.ProjectID, dto.Board, dto.ParentAgentID)
 	if err != nil {
 		return AgentDto{}, err
 	}
@@ -257,60 +256,28 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		return AgentDto{}, err
 	}
 	if admission == AdmissionQueue {
-		// Serialize Board commit + enqueue + record write under boardMutex (always acquired before mutex) so
-		// CloseBoard cannot close the Board without seeing and stopping this queued agent.
-		u.boardMutex.Lock()
-		u.mutex.Lock()
-		if u.stopping {
-			u.mutex.Unlock()
-			u.boardMutex.Unlock()
-			return AgentDto{}, ErrDaemonStopping
-		}
-		admission, err = u.queue.Admit(project.ProjectID, true)
-		u.mutex.Unlock()
-		if err != nil {
-			u.boardMutex.Unlock()
-			return AgentDto{}, err
-		}
-		if admission == AdmissionQueue {
-			boardID, boardName, createdBoardID, err := u.commitBoardLocked(ctx, project.ProjectID, plan)
-			if err != nil {
-				u.boardMutex.Unlock()
-				return AgentDto{}, err
-			}
-			domain.AssignBoard(boardID)
+		queued := AgentDto{}
+		err = u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) error {
 			u.mutex.Lock()
 			if u.stopping {
 				u.mutex.Unlock()
-				u.rollbackBoardLocked(ctx, createdBoardID)
-				u.boardMutex.Unlock()
-				return AgentDto{}, ErrDaemonStopping
+				return ErrDaemonStopping
 			}
-			domain.MarkQueued(u.nextQueuedAtLocked())
-			position := u.queue.Enqueue(project.ProjectID, domain)
-			queued := domain.ToDto()
-			queued.QueuePosition = position
-			queued.BoardName = boardName
-			staged := u.records.stage(domain)
+			admission, err = u.queue.Admit(project.ProjectID, true)
 			u.mutex.Unlock()
-
-			writeErr := u.records.write(ctx, staged)
-			if writeErr != nil {
-				u.mutex.Lock()
-				removed := u.queue.Remove(project.ProjectID, domain.ID())
-				u.mutex.Unlock()
-				if removed {
-					u.rollbackBoardLocked(ctx, createdBoardID)
-					u.boardMutex.Unlock()
-					return AgentDto{}, writeErr
-				}
-				slog.Error("record queued agent", "agent", domain.ID(), "error", writeErr)
+			if err != nil || admission == AdmissionStart {
+				return err
 			}
-			u.boardMutex.Unlock()
+			queued, err = u.waitInLine(ctx, domain, commit)
+			return err
+		})
+		if err != nil {
+			return AgentDto{}, err
+		}
+		if admission == AdmissionQueue {
 			go u.startWaiting(project.ProjectID)
 			return queued, nil
 		}
-		u.boardMutex.Unlock()
 	}
 
 	started, err := u.launch(ctx, domain, plan)
@@ -321,6 +288,41 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 		return AgentDto{}, err
 	}
 	return started, nil
+}
+
+// waitInLine puts an agent on its Board and at the end of its project's line, and records it as queued. It runs while the
+// Boards are held, so closing the Board cannot miss the waiting agent. An agent that cannot be recorded leaves the line
+// again and is refused with an unrecordedError.
+func (u *AgentUseCase) waitInLine(ctx context.Context, domain *AgentDomain, commit func() (BoardDomain, error)) (AgentDto, error) {
+	board, err := commit()
+	if err != nil {
+		return AgentDto{}, err
+	}
+	domain.AssignBoard(board.ID())
+	u.mutex.Lock()
+	if u.stopping {
+		u.mutex.Unlock()
+		return AgentDto{}, ErrDaemonStopping
+	}
+	domain.MarkQueued(u.nextQueuedAtLocked())
+	position := u.queue.Enqueue(domain.ProjectID(), domain)
+	queued := domain.ToDto()
+	queued.QueuePosition = position
+	queued.BoardName = board.Name()
+	staged := u.records.stage(domain)
+	u.mutex.Unlock()
+
+	if err := u.records.write(ctx, staged); err != nil {
+		u.mutex.Lock()
+		removed := u.queue.Remove(queued.ProjectID, queued.ID)
+		u.mutex.Unlock()
+		if removed {
+			return AgentDto{}, unrecordedError{cause: err}
+		}
+		// It was taken out of the line meanwhile and is starting.
+		slog.Error("record queued agent", "agent", queued.ID, "error", err)
+	}
+	return queued, nil
 }
 
 // launch starts the program of an admitted agent, verifies or creates its Board and records it atomically under
@@ -354,55 +356,49 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		delete(u.starting, process.ProcessID())
 		u.mutex.Unlock()
 	}()
-	killStarted := func() {
-		_ = process.Signal(ProcessSignalKill)
-		process.Wait()
-		go func() { _ = process.Close() }()
-	}
-
-	// Commit Board + record + live registration under boardMutex so CloseBoard either closes the Board first (causing
-	// commitBoardLocked to refuse with ErrBoardClosed and killing the process) or sees the recorded agent and stops it.
-	u.boardMutex.Lock()
-	boardID, boardName, createdBoardID, err := u.commitBoardLocked(ctx, domain.ProjectID(), plan)
-	if err != nil {
-		u.boardMutex.Unlock()
-		killStarted()
-		return AgentDto{}, err
-	}
-	domain.AssignBoard(boardID)
-	u.mutex.Lock()
-	domain.MarkRunning()
-	staged := u.records.stage(domain)
-	u.mutex.Unlock()
-	if err := u.records.write(ctx, staged); err != nil {
-		u.rollbackBoardLocked(ctx, createdBoardID)
-		u.boardMutex.Unlock()
-		// The program has ended by the time the start fails, so whatever the caller set up for it can be undone.
-		killStarted()
-		return AgentDto{}, err
-	}
 
 	live := &runningAgent{
 		domain:     domain,
 		process:    process,
 		scrollback: NewScrollbackDomain(u.scrollbackCapacity),
-		screen:     NewAgentScreenDomain(u.screens, domain.ID(), domain.Size()),
 		resumed:    request.Resume,
 		done:       make(chan struct{}),
 	}
-	u.mutex.Lock()
-	u.running[domain.ID()] = live
-	var frozen []stagedRecord
-	if u.queue.IsFrozen(domain.ProjectID()) {
-		_ = process.Signal(ProcessSignalPause)
-		domain.MarkFrozen()
-		live.screen.Freeze()
-		frozen = append(frozen, u.records.stage(domain))
+	frozen := []stagedRecord{}
+	err = u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) error {
+		board, err := commit()
+		if err != nil {
+			return err
+		}
+		domain.AssignBoard(board.ID())
+		u.mutex.Lock()
+		domain.MarkRunning()
+		staged := u.records.stage(domain)
+		u.mutex.Unlock()
+		if err := u.records.write(ctx, staged); err != nil {
+			return err
+		}
+		live.screen = NewAgentScreenDomain(u.screens, domain.ID(), domain.Size())
+		u.mutex.Lock()
+		defer u.mutex.Unlock()
+		u.running[domain.ID()] = live
+		if u.queue.IsFrozen(domain.ProjectID()) {
+			_ = process.Signal(ProcessSignalPause)
+			domain.MarkFrozen()
+			live.screen.Freeze()
+			frozen = append(frozen, u.records.stage(domain))
+		}
+		started = domain.ToDto()
+		started.BoardName = board.Name()
+		return nil
+	})
+	if err != nil {
+		// The program has ended by the time the start fails, so whatever the caller set up for it can be undone.
+		_ = process.Signal(ProcessSignalKill)
+		process.Wait()
+		go func() { _ = process.Close() }()
+		return AgentDto{}, err
 	}
-	started = domain.ToDto()
-	started.BoardName = boardName
-	u.mutex.Unlock()
-	u.boardMutex.Unlock()
 	slog.Info("agent started", "agent", started.ID, "program", started.Program, "permission_level", started.PermissionLevel)
 	u.records.writeAll(ctx, frozen, "record agent freeze")
 	if live.resumed {
@@ -505,9 +501,7 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 		// A waiting agent on no Board (queued before Boards became flat) or on a closed Board never starts.
 		onNoOpenBoard := next.BoardID() == ""
 		if !onNoOpenBoard {
-			u.boardMutex.Lock()
-			_, boardErr := u.findOpenBoardLocked(context.Background(), next.BoardID())
-			u.boardMutex.Unlock()
+			_, boardErr := u.boards.Find(context.Background(), next.BoardID())
 			onNoOpenBoard = errors.Is(boardErr, ErrBoardClosed)
 		}
 		if onNoOpenBoard {
@@ -526,7 +520,7 @@ func (u *AgentUseCase) startWaiting(projectID string) {
 		if isResume && !u.folders.Exists(next.WorkingDirectory()) {
 			err = ErrWorkingDirectoryMissing
 		} else {
-			_, err = u.launch(context.Background(), next, boardPlanVo{boardID: next.BoardID()})
+			_, err = u.launch(context.Background(), next, boardPlanVo{projectID: projectID, boardID: next.BoardID()})
 		}
 		if err != nil {
 			u.mutex.Lock()

@@ -449,11 +449,11 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 
 		fixture.proxy.On("Start", mock.Anything).Run(func(mock.Arguments) {
 			// Hold boardMutex before launch reaches boardMutex.Lock() so launch blocks there.
-			fixture.useCase.boardMutex.Lock()
+			fixture.useCase.boards.mutex.Lock()
 			close(startedProxy)
 			go func() {
 				<-releaseBoardMutex
-				fixture.useCase.boardMutex.Unlock()
+				fixture.useCase.boards.mutex.Unlock()
 			}()
 		}).Return(process, nil).Once()
 

@@ -28,7 +28,7 @@ func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, 
 	for index := range dtos {
 		dtos[index] = u.withQueuePosition(dtos[index])
 	}
-	if err := u.attachBoardNames(ctx, dtos); err != nil {
+	if err := u.boards.AttachNames(ctx, dtos); err != nil {
 		return nil, err
 	}
 	return dtos, nil
@@ -63,7 +63,7 @@ func (u *AgentUseCase) Get(ctx context.Context, id string) (AgentDto, error) {
 // describe is the agent as clients see it, with its place in line and its Board's name.
 func (u *AgentUseCase) describe(ctx context.Context, domain *AgentDomain) (AgentDto, error) {
 	dtos := []AgentDto{u.withQueuePosition(domain.ToDto())}
-	if err := u.attachBoardNames(ctx, dtos); err != nil {
+	if err := u.boards.AttachNames(ctx, dtos); err != nil {
 		return AgentDto{}, err
 	}
 	return dtos[0], nil
