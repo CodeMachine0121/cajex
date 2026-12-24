@@ -4,11 +4,13 @@
 private functions, 17 of them used once.
 
 **How steps are counted:** a step has a name; validation, error handling (rollback included) and logging do not count.
-A lock-framing private method is marked **frame**. `D1`–`D9` are the decisions asked of the lead, listed at the end.
+A lock-framing private method is marked **frame**. `D1`–`D9` are the lead's
+decisions, listed at the end; this version follows them.
 
 **One judgement used throughout.** An object that owns state (`liveShell`, an attached session, a repository's branches)
 gets methods for what is done with that state, also when one caller uses them: that is "the behaviour belongs to someone
-else", not a long function cut up. A use case gets no single-use private method except a frame.
+else", not a long function cut up (D1). A use case gets no single-use private method except a frame. Section 10 lists
+every private method before and after.
 
 ## 1. Moves
 
@@ -18,8 +20,8 @@ else", not a long function cut up. A use case gets no single-use private method 
 |---|---|---|
 | `Open` :99 | check the request · read the project · find the split shell's place / a worktree / a repository · choose the size · start | Request checks → `OpenShellDto.Validate() error`; default size → `OpenShellDto.TerminalSize()`. Read + "is it open" → private `openProject`, shared by `Open`, `ProjectOpened` and the second look in `start`. Places → `ProjectPlacesDomain` (below) |
 | `ProjectOpened` :164 | wait for an earlier one · read project · read records · look up worktrees · look up repositories · bring each back · settle the tabs | Waiting → keyed lock (D2). Lookups → private `placesFor`, shared with `Open`. Settling the tabs → **frame** `settleTabs` |
-| `start` :322 | reserve a name · start the program · build the shell · remember it · release the name, hold it, put it in a tab · watch it · look at the project again | See the sketch. Reservations → `ReservedNamesDomain`; the tab choice → `ShellTabsDomain.PlaceNew(shellID, splitOf)`; building → `NewLiveShell` |
-| `run` :424 | pump output · wait · hang up the session · drain · release the terminal · wait before forgetting · record the end · let watchers go | First five → `liveShell` (own file `live_shell.go`). The use case keeps the wait and the **frame** `recordEnd` |
+| `start` :322 | reserve a name · start the program · build the shell · remember it · release the name, hold it, put it in a tab · watch it · look at the project again | See the sketch. What is held, and the reserved names → `heldShells`; the tab choice → `ShellTabsDomain.PlaceNew(shellID, splitOf)`; building → `newLiveShell` |
+| `run` :424 | pump output · wait · hang up the session · drain · release the terminal · wait before forgetting · record the end · let watchers go | Removed. All but the recording → `liveShell` (own file `live_shell.go`); the recording is the **frame** `recordEnd`; the three calls left are the goroutine's function literal in `start` |
 | `Close` :562 | let go · forget · hang up · wait · kill | Leave the steps. The wait-then-kill pair goes to `liveShell.End(ctx, gracePeriod)`; `drainWindow * 3` becomes the constant `killWait` |
 
 New objects:
@@ -27,8 +29,9 @@ New objects:
 | Object | State | Responsibility |
 |---|---|---|
 | `ProjectPlacesDomain` | project folder, worktrees and repositories (each with the error of its lookup) | `PlaceOf(ShellPlaceReferenceVo) (ShellPlaceVo, error)`. Absorbs `worktreePlace` and `repositoryPlace`. Gone: `ErrWorktreeNotInProject` / `ErrRepositoryNotInProject`; any other error: not known now |
-| `ReservedNamesDomain` | names of Terminals being started, per Project | `Reserve`, `Release`, `Of(projectID)`. Not safe by itself: the caller holds the mutex |
-| `liveShell` | process, scrollback, domain, done, dropped | `PumpOutput`, `WaitUntilEnded() (exitCode int)`, `End` |
+| `heldShells` | the shells by id, their opening order, the tabs and the reserved names per Project | `Hold`, `Drop`, `Find`, `IDsOf`, `DtosOf`, `DtoOf`, `ReserveName`, `ReleaseName`. Absorbs `drop`, `projectShellIDs`, `projectShellDtos`, `toDto`. Not safe by itself: the caller holds the use case's mutex |
+| `shellRecords` | the two repositories | `Save` returns its error; `Tabs`, `SaveTabs(change)`, `Delete`, `DeleteProject` log theirs, with today's texts. When nothing may be written (the Daemon stops) stays with the use case |
+| `liveShell` | process, scrollback, domain, done, dropped | `WaitUntilEnded(forgetDelay, stopBegun) (exitCode int)` (pumps, waits, hangs up the session, releases the terminal, waits before forgetting), `LetWatchersGo`, `End(ctx, gracePeriod)` |
 
 ```go
 func (u *ShellUseCase) start(ctx context.Context, dto StartShellDto) (ShellDto, error) {
@@ -39,13 +42,19 @@ func (u *ShellUseCase) start(ctx context.Context, dto StartShellDto) (ShellDto, 
 	defer u.opening.Done()
 	process, err := u.processProxy.Start(dto.ToProcessSpec(u.settings.Program))
 	if err != nil {
-		u.release(reserved)                            // frame
+		u.mutex.Lock()
+		u.held.ReleaseName(reserved)
+		u.mutex.Unlock()
 		return ShellDto{}, err
 	}
-	live := NewLiveShell(dto.ToDomain(reserved, u.clock()), process, u.settings.ScrollbackCapacity)
-	refusal := u.repository.Save(ctx, live.domain.ToEntity())
+	live := newLiveShell(dto.ToDomain(reserved, u.clock()), process, u.settings.ScrollbackCapacity)
+	refusal := u.records.Save(ctx, live.domain.ToEntity())
 	opened := u.hold(ctx, live, reserved, dto.SplitOf) // frame: releases the name in the same critical section
-	go u.run(live)
+	go func() {
+		exitCode := live.WaitUntilEnded(u.settings.ExitForgetDelay, u.stopBegun)
+		u.recordEnd(live, exitCode)                    // frame
+		live.LetWatchersGo()
+	}()
 	if refusal == nil {
 		_, refusal = u.openProject(ctx, dto.ProjectID) // the project may have closed while the program started
 	}
@@ -63,7 +72,10 @@ Terminal in a tab; a remembered one goes back to its own in `settleTabs`.
 ```go
 // inside ProjectOpened, after the records and places are read
 for _, record := range records {
-	if u.isHeld(record.ID) {                           // frame
+	u.mutex.Lock()
+	_, held := u.held.Find(record.ID)
+	u.mutex.Unlock()
+	if held {
 		continue
 	}
 	place, err := places.PlaceOf(record.PlaceReference())
@@ -77,7 +89,7 @@ for _, record := range records {
 		}
 	}
 	if err != nil {
-		u.forget(ctx, record.ID)
+		u.forgetShell(ctx, record.ID)
 	}
 }
 u.settleTabs(ctx, projectID, waiting)                  // frame
@@ -87,9 +99,9 @@ u.settleTabs(ctx, projectID, waiting)                  // frame
 
 | Function | Named steps today | Where each goes |
 |---|---|---|
-| `Create` usecase.go:116 | check · choose the branch · settle the folder · make an id · find the repository · resolve the base · plan the branch · add · record | Name or made-up name → `CreateWorktreeDto.ChooseBranch() (BranchChoiceVo, error)`. Base, plan and `branchState` → `repositoryBranches`. `AddWorktreeDto` → `WorktreeDomain.ToAddWorktree(cut)`. Rollback stays |
+| `Create` usecase.go:116 | check · choose the branch · settle the folder · make an id · find the repository · resolve the base · plan the branch · add · record | Name or made-up name → `CreateWorktreeDto.ChooseBranch() (BranchChoiceVo, error)`. Base, plan and `branchState` → `repositoryBranches`. Id → `utilities/identifier` (D6). `AddWorktreeDto` → `WorktreeDomain.ToAddWorktree(branches)`. Rollback stays |
 | `liveBaseLocked` :418 | look at the recorded base · walk the lineage · fall back to the default · store | Leave: four steps |
-| `Merge` merge_usecase.go:39 | read under the lock · live base · trial merge · commit · move the branch · remove | Trial merge (`BranchTip` + `MergeTree`) → private `tryMergeLocked`, shared with `isMergedLocked`. Removal → its own method (D3). `CommitTreeDto` → `WorktreeDomain.ToCommitTree(trial, message)` |
+| `Merge` merge_usecase.go:39 | read under the lock · live base · trial merge · commit · move the branch · remove | Trial merge (`BranchTip` + `MergeTree`) → private `tryMergeLocked`, shared with `isMergedLocked`. `MergeAndRemove` is a second public method (D3); both share `lockRecorded` (find, lock, read again) and `mergeLocked`. `CommitTreeDto` → `WorktreeDomain.ToCommitTree(trial, message)` |
 | `CollectGarbage` garbage_collection_usecase.go:21 (nested 4) | list repositories · per repository: lock, list, judge, forget | **Frame** `collectRepository(ctx, path) (forgotten int, err error)` with `defer`; the closure `forget` is inlined there with early `continue`s |
 | `Remove` :323, `removeLocked` | ≤ 5 | Leave |
 
@@ -98,10 +110,10 @@ u.settleTabs(ctx, projectID, waiting)                  // frame
 ```go
 choice, err := dto.ChooseBranch()                      // checks the request; makes a name up when none is given
 // … IsValidBranchName only for a named branch, then the folder, the root and the lock, as today
-cut, err := newRepositoryBranches(u.proxy, root).Cut(ctx, choice, dto.BaseBranch) // base first, then the plan
+branches, err := newRepositoryBranches(u.proxy, root).Resolve(ctx, choice, dto.BaseBranch) // base first, then the plan
 // … FolderIsTaken
-domain := NewWorktreeDomain(newID, dto, cut, checkoutPath)
-if err := u.proxy.AddWorktree(ctx, domain.ToAddWorktree(cut)); err != nil { … }
+domain := NewWorktreeDomain(newID, dto, branches, checkoutPath)
+if err := u.proxy.AddWorktree(ctx, domain.ToAddWorktree(branches)); err != nil { … }
 // record, or roll back
 ```
 
@@ -112,7 +124,7 @@ A made-up branch still asks only `BranchExists`; the mocks refuse any other call
 | Function (`usecase.go`) | Steps today | Where each goes |
 |---|---|---|
 | `registerRecord` :59, `openContext`, `closeContext` :201, `unregisterRecord` :234 | change the record or context under the lock **and** hand out copies of the listeners | New object `projectListeners` (own mutex, the four lists): `Add…`, and `TellRegistered` / `TellOpened` / `TellClosed` / `TellUnregistered`, which copy under their lock and call outside it. The four methods stay as **frames** and return only what happened |
-| `registerRecord`: overlap with other Projects | one named step inside | `ProjectFolderDomain.RefuseOverlap(registered []Project) error` |
+| `registerRecord`: overlap with other Projects | one named step inside | `ProjectFolderDomain.CheckOverlap(registered []Project) error` |
 | `Locate` place_usecase.go:47 | resolve · settle the folder asked for · resolve links · find the repository · describe the place | Folder asked for → `LocatePlaceDto.FolderIn(rootPath) string`. The rest is ≤ 5 |
 
 ```go
@@ -157,8 +169,8 @@ func (u *ProjectUseCase) Unregister(ctx context.Context, reference string) error
 
 | Function | Change |
 |---|---|
-| agentprogram `Choose` catalog_domain.go:29 (74 lines) | Steps: recognise the program · find its executable · check the model · settle the level · refuse a level. The two identical refusals merge: `(byPlace \|\| !found) && !dto.Root`, then `!found`. Model check → `AgentProgramSettingsDomain.RefuseModel(kind, model)`; level fallback → `AgentProgramKind.LevelUpTo(ceiling)`; "does not offer" → `AgentProgramKind.RefuseNotOffered(level)`, which absorbs `offeredText` |
-| agentprogram `Look` report_usecase.go:89 (nested 5) | Models, version and allowance are asked the same way: a bounded question, then keep the answer. They share one private `askAndLearn(ctx, kind, subject, answer)`, where `answer` returns the change to the report; two closure levels go. `fresh`: D4 |
+| agentprogram `Choose` catalog_domain.go:29 (74 lines) | Steps: recognise the program · find its executable · check the model · settle the level · refuse a level. The two identical refusals merge: `(byPlace \|\| !found) && !dto.Root`, then `!found`. Model check → `AgentProgramSettingsDomain.CheckModel(kind, model)`; level fallback → `AgentProgramKind.LevelUpTo(ceiling)`; "does not offer" → `AgentProgramKind.CheckOffered(level)`, which absorbs `offeredText`. `displayNames` then has one use left and is inlined |
+| agentprogram `Look` report_usecase.go:89 (nested 5) | Models, version and allowance are asked the same way: a bounded question, then keep the answer. They share one private `askAndLearn(ctx, kind, subject, answer)`, which absorbs `ask` and where `answer` returns the change to the report; two closure levels go. `Look` and `LookAfresh` (D4) share `lookAt(ctx, needs)`, `needs` telling which questions a held report needs asked |
 | agentprogram `NewAgentProgramSettingsDomain` settings_domain.go:34 | The per-program block → constructor `newProgramSettingsVo(kind, place, options, models)` |
 | attach `Attach` usecase.go:25 | Object `attachedAgent{agentID, terminal, sessions, stream}`: `ShowOutput`, `ForwardKeystrokes`, `FollowWindowSize`, `FitWindow` (D1). `Attach` keeps: describe, raw mode, watch, fit, wait for the ending |
 | job `JobScheduler.Start` scheduler.go:25 (nested 5) | `scheduledJob{job, logger}` with `RunUntilDone(ctx)` (D1); depth 2 |
@@ -176,20 +188,20 @@ func (u *ProjectUseCase) Unregister(ctx context.Context, reference string) error
 
 | Function | Verdict |
 |---|---|
-| shell `run` | Keep: body of the shell's goroutine, after the move four steps (D1) |
+| shell `run` | Remove: goroutine literal in `start` (1.1) |
 | shell `liveShell.write`, `liveShell.resize` | Remove: one private `actOnRunning(shellID, act func(*liveShell) error)` shared by `SendInput` and `Resize` finds the shell and maps "agent not running" |
 | worktree `enqueue` | Keep: frame |
 | worktree `await` | Inline into `RemovalRequestUseCase.Remove` (then five steps); `take` stays, `Answer` uses it too |
 | worktree `branchState` | Moves into `repositoryBranches` |
 | project `registerRecord`, `openContext`, `closeContext`, `unregisterRecord` | Keep: frames, with fewer results |
-| agentprogram `offeredText` | Into `RefuseNotOffered` |
+| agentprogram `offeredText` | Into `CheckOffered` |
 | agentprogram `environmentSuffix` | Inline |
 | attach `showOutput`, `forwardKeystrokes`, `followWindowSize` | To `attachedAgent` (D1) |
-| authorization `tokenRefusal` | Inline, unless D5 shares it |
+| authorization `tokenRefusal` | Inline |
 | shellwords `read` | Inline into `Split`; depth stays 3 |
 
-New single-use private methods: only the frames `reserve`, `release`, `hold`, `isHeld`, `settleTabs`, `recordEnd`
-(shell) and `collectRepository` (worktree).
+New single-use private methods: only the frames `reserve`, `hold`, `settleTabs`, `recordEnd` (shell) and
+`collectRepository` (worktree).
 
 ## 3. Duplicated code
 
@@ -197,26 +209,26 @@ New single-use private methods: only the frames `reserve`, `release`, `hold`, `i
 |---|---|---|
 | 1 | "Get the project, refuse when not open": shell `Open`, `ProjectOpened`, `start` | private `openProject` |
 | 2 | Place of a Terminal: shell `Open`, `ProjectOpened` | `ProjectPlacesDomain` + private `placesFor` |
-| 3 | Delete a record, log "forget a terminal": shell `forget`, `run` | private `deleteRecord`; the `stopping` check stays with each caller (`run` holds the mutex) |
+| 3 | Delete a record, log "forget a terminal": shell `forget`, `run` | `shellRecords.Delete`; the `stopping` check stays with each caller (`recordEnd` holds the mutex) |
 | 4 | "Agent not running" → "shell not running": `write`, `resize` | `actOnRunning` |
-| 5 | One mutex per key: shell `restoring`, worktree `lock` | D2 |
-| 6 | Random identifier: shell domain.go:145, tabs_domain.go:114, worktree usecase.go:144, agent domain.go:174 and board_domain.go:69, orchestrator message_domain.go:65 | D6 |
+| 5 | One mutex per key: shell `restoring`, worktree `lock` | `utilities/keyedmutex`: `Lock(key) (unlock func())` (D2) |
+| 6 | Random identifier: shell domain.go:145, tabs_domain.go:114, worktree usecase.go:144, agent domain.go:174 and board_domain.go:69, orchestrator message_domain.go:65 | `utilities/identifier`: `New(prefix, bytes) string` (D6). Made here; area `agents` then uses it |
 | 7 | `FindByID` + `liveBase`: worktree `Get`, `MergeTargetOf`, `Diff`, `DiffStats` | private `withLiveBase(ctx, worktreeID)`, absorbing `liveBase` |
 | 8 | `ContainingProject` + `Locate`: worktree `CreateAtPlace`, `AdoptLegacy` | private `placeOf(ctx, folder)`; `ErrNotInProject` is mapped by `CreateAtPlace` only |
 | 9 | Trial merge: worktree `Merge`, `isMergedLocked` | private `tryMergeLocked` |
 | 10 | Records → DTOs: worktree `List`, `ListByProject` | Leave: four lines, a loop with nothing to name |
 | 11 | "Was it open, then close": project `closeContext`, `unregisterRecord` | `ProjectContextRegistry.Close` returns it |
 | 12 | Pending code filter; token minting; token check; find by token; on/off switch: remote | section 1.4 |
-| 13 | "Refuse a remote caller": five of the remote handlers, and `RevokePairedDevice` in a wider form | private function `refuseRemoteCaller(ctx) error`, five callers; `RevokePairedDevice` stays |
+| 13 | "Refuse a remote caller": five of the remote handlers, and `RevokePairedDevice` in a wider form | private function `checkLocalCaller(ctx) error`, five callers; `RevokePairedDevice` stays |
 | 14 | Session → response: `PairDevice`, `RefreshDeviceToken` handlers | Leave: two different proto messages |
-| 15 | `refuse` + "unauthenticated or internal": both guards | D5 |
+| 15 | `refuse` + "unauthenticated or internal": both guards | Leave both (D5): an internal error is 403 in one and 500 in the other |
 | 16 | The same `ChangeQueryDto` built three times: change delivery.go | private function `changeQuery(ctx, project, worktreeID, wireRange, ignoreWhitespace)` |
 | 17 | Numbering a hunk: `Sections`, `UnchangedLines` | `DiffHunkDto.NumberedLines` |
 | 18 | On/off words: remote, job, daemon | Leave: they trim and accept different words |
 
 ## 4. Renames
 
-**X** = used outside the area.
+**X** = used by more than one area: renamed by the lead alone, at the very end of phase 4 (D8). The others are mine.
 
 | Old | New | Why | X |
 |---|---|---|---|
@@ -226,10 +238,10 @@ New single-use private methods: only the frames `reserve`, `release`, `hold`, `i
 | agentprogram capability and `ProgramLaunchVo` `TurnReminder` | `ReceivesTurnReminders` | same; the DTO fields of `agent` and `orchestrator` have the same name | agents, tui-frame (`NoTurnReminder`) |
 | agentprogram `AgentProgramDto.Default` | `IsDefault` | an adjective without its noun | agents, tui-frame |
 | agentprogram `WakeSupportVo.Tried` | `WasTried` | reads as a question | agents, tui-frame (`WakeTried`) |
-| authorization `CutWorktreeVo`, `IWorktreeCutReader.WorktreeCutFor` | `SpawnedWorktreeVo`, `ISpawnedWorktreeReader.SpawnedWorktree` | "cut" says neither for whom nor by whom; UL-MAP entry changes too | agents |
+| orchestrator `AgentWorktree.Cut` (listed for `agents`) | `CreatedForAgent`, stored column stays `cut` | an adjective without object. `CutWorktreeVo`, `IWorktreeCutReader`, `WorktreeCutFor` stay: Cut Worktree is a term of UL-MAP | agents |
 | authorization `AgentOfToken` | `FindAgentByToken` | looks up, can fail | agents |
 | change `ViewedMarkDomain.State` | `IsCurrent(fingerprint) bool` | two results that are each other's opposite | |
-| change `CanBeWithdrawnBy` | `RefuseWithdrawalBy` | returns an error, not a bool | |
+| change `CanBeWithdrawnBy` | `CheckWithdrawalBy` | returns an error, not a bool | |
 | change `resolve` | `findWorktree` | says what is found | |
 | daemon `WithBackgroundJobs(bool)` | `WithoutBackgroundJobs()` | bool switch | edges |
 | daemon `DatabaseDsn` | `DatabaseSource` | abbreviation | edges |
@@ -243,10 +255,11 @@ New single-use private methods: only the frames `reserve`, `release`, `hold`, `i
 | remote use case `GetRemoteStatus` | `Status` | a value: no `Get` | |
 | remote locals `deviceDomain` | `device` | type in the name | |
 | remote `toProto` | `ToProto` | every other package exports it | |
-| shell `forget`, `remember`, `drop` | `forgetRecord`, `saveTabs`, `letGo` | object missing; `remember` also deletes | |
+| shell `forget`, `remember`, `drop` | `forgetShell`, `changeTabs`, `heldShells.Drop` | object missing; `remember` also deletes | |
 | shell `closeAll` | `closeEach` + a comment | it closes those wanted, not all | |
-| worktree `lock` | `lockRepository` | object missing | |
-| worktree `refuseInUse` beside `RefuseInUse` | `refuseWhileUsed` | two methods differing by one capital | |
+| worktree `RefuseInUse`, `refuseInUse` | `CheckNotInUse`, `checkNobodyWorksIn` | the verb of checks; two methods differing by one capital | |
+| worktree `UncommittedFilesDomain.RefuseLoss` | `CheckLoss` | the verb of checks | |
+| remote `VerifyAccessToken`, `VerifyRefreshToken` | `CheckAccessToken`, `CheckRefreshToken` | the verb of checks | |
 
 ## 5. Signatures
 
@@ -254,18 +267,19 @@ New single-use private methods: only the frames `reserve`, `release`, `hold`, `i
 |---|---|
 | shell `NewShellUseCase`, 9 parameters | 5 dependencies + `ShellSettingsVo{Program, ScrollbackCapacity, CloseGracePeriod, ExitForgetDelay}` (a zero delay means `drainWindow`) + clock. Ends the tests writing `useCase.exitForgetDelay` and `closeGracePeriod` |
 | shell `start`, 6 parameters, two of them optional pointers | `StartShellDto` |
-| worktree `NewWorktreeDomain`, 7 | id, request, `WorktreeCutVo{RepositoryPath, Branch, Origin, Mode, BaseBranch, RemoteRef}`, checkout path; the id stays a parameter, a test passes it |
-| worktree `Merge` with `dto.Remove` | D3 |
+| worktree `NewWorktreeDomain`, 7 | id, request, `WorktreeBranchesVo{RepositoryPath, Branch, Origin, Mode, BaseBranch, RemoteRef}`, checkout path; the id stays a parameter, a test passes it |
+| worktree `MergeWorktreeDto.Remove` | gone: `Merge` and `MergeAndRemove` (D3). `RemovalRequestUseCase` keeps only `MergeAndRemove`; for an agent that removes nothing the handler calls `WorktreeUseCase.Merge` |
 | project `unregisterRecord` 5 results, `closeContext` 4 | 3 each |
 | remote `NewPairedDeviceDomain` 4 results | device, `DeviceTokensVo`, error |
-| remote `ListPairedDevices(includeRevoked bool)` | Leave: a filter copied from the request, and pure data down to the query |
+| remote `IPairedDeviceRepository.List(includeRevoked bool)` | `List` and `ListActive`; the use case's `ListPairedDevices(bool)` likewise becomes `ListPairedDevices` and `ListActivePairedDevices`, and the handler chooses. One commit with the SQLite implementation, mock, callers and tests (asked by `edges`) |
 | change `match(exact bool)`, `markChanged(ignoreWhitespace bool)` | gone (1.5) |
 | change `ignoreWhitespace` in constructors | Leave: a setting kept as data |
-| agentprogram `Look(ctx, fresh bool)` | D4 |
+| agentprogram `Look(ctx, fresh bool)` | `Look` and `LookAfresh` (D4), on `IProgramReporter` of `orchestrator` too |
 | authorization `Classify`, 5 with 3 bool | `CallerEvidenceVo{Lineage, WorkingAgentID, InTerminal, HasToken}`; an empty id means no agent. `found` with an empty id never happens: identifiers are never empty |
 | authorization `NewCallerGuard` 6, worktree `NewWorktreeUseCase` 6, change `NewChangeUseCase` 6 | Leave: injected dependencies |
-| daemon `NewGuardrailSettingsDomain`, 6 strings | `GuardrailSettingsSourcesDto`, as `agentprogram` and `remote` do |
+| daemon `NewGuardrailSettingsDomain`, 6 strings | `GuardrailSettingsSourcesDto`, as `agentprogram` and `remote` do. One commit with the call in `cmd/cajex` and the tests (asked by `edges`) |
 | daemon `NewAgentWakeSettingsDomain`, job `NewBackgroundJobSettingsDomain`, 4 strings | Leave: within five |
+| `IWorktreeRepository.ListAll`, `IDetachedProcessProxy.Alive` | `List`, `IsAlive`: renamed by the lead at the end |
 
 ## 6. Comments and statements
 
@@ -298,7 +312,8 @@ New single-use private methods: only the frames `reserve`, `release`, `hold`, `i
 | `turn_reminder`, `wake_tried`, `default` | MCP JSON, proto | bools that do not read as a question |
 | `shell` as a log key, `terminal` in the message | logs | two words for one thing |
 | `GetRemoteStatusResponse` inside `EnableRemoteResponse` | proto | a response used as a value |
-| device names cut at a byte count | remote | not a name: a long name can end in half a character. A bug to fix apart |
+| device names cut at a byte count | remote | not a name: a long name can end in half a character. A bug, outside this refactoring |
+| 403 for an internal error to a plain HTTP request | authorization | not a name: the remote guard answers 500 |
 
 ## 8. Risks
 
@@ -309,7 +324,7 @@ New single-use private methods: only the frames `reserve`, `release`, `hold`, `i
 | shell: delete, leave the tab, mark exited stay one critical section | "shows as exited only once it is forgotten", "closing the tab during the wait" |
 | shell: `opening.Add` under the mutex that `BeginStop` takes | `StopAllWhileShellsOpen` |
 | shell: a place not known now keeps the Terminal, a gone one forgets it | `ProjectOpened` cases; `placesFor` looks up only what a record needs, pinned by the mocks |
-| shell: `start` reads `live.domain.ToDto()` without the mutex while `run` may write it: a data race today, hidden by the forget delay | nothing. D7 |
+| shell: `start` reads `live.domain.ToDto()` without the mutex while `run` may write it: a data race, found by reading | nothing. D7: a test looks possible without a hook, by letting the shell end (forget delay near zero) while the second read of the project is held up; to be proven under `-race` first |
 | worktree: call order of `Create` and `Merge` | mocks refuse unexpected calls, but **do not check order**: add one case each with `mock.InOrder` (base before branch; tip before merge tree) |
 | worktree: clean-up looks up the live base before `BranchExists`, `removalLossLocked` after | "no base: kept". The two judgements must not be merged |
 | worktree: one lock per repository, also across `Merge` and its removal | `Create_SerializesPerRepository`; for the merge nothing, but the lock frame does not change |
@@ -328,27 +343,111 @@ Each is green on its own (`go build`, `go vet`, lint, unit tests; acceptance aft
 
 1. `test(remote)`: handlers, pending codes, name before code, guard's internal error
 2. `test(worktree)`, `test(project)`: the gaps of section 8
-3. Shared objects, when agreed: keyed lock (D2), random identifier (D6)
-4. `utilities`, `daemon`, `job`, `authorization`, `attach`: one commit each, small
+3. `utilities/identifier`, `utilities/keyedmutex`; the hashes go to the lead, who puts them where `agents` can rebase
+4. `GuardrailSettingsSourcesDto` and `List` / `ListActive`, one commit each, hashes to the lead. Then `utilities`, `daemon`, `job`, `authorization`, `attach`: one commit each, small
 5. `agentprogram`: `Choose`; settings; `Look`
 6. `change`: tokens and match; hunk numbering; pairing; handler query
 7. `remote`: pending codes; tokens; settings; use case; guard
 8. `project`: `projectListeners`; folder overlap and place
 9. `worktree`: `withLiveBase` and `placeOf`; `tryMergeLocked` and merge; `repositoryBranches` and `Create`; clean-up
-10. `shell`: settings; places; `liveShell`; `start`; `ProjectOpened`
-11. Phase 4 renames, one commit per package; those marked X last, one commit per name with every user in it
+10. `shell`: `fix(shell)` for D7 first, on its own; settings; places; `heldShells` and `shellRecords`; `liveShell`; `start`; `ProjectOpened`
+11. Phase 4 renames, one commit per package; those marked X are left to the lead
 12. `docs`: UL-MAP and the architecture file, for the names and objects that changed
 
-## Decisions asked of the lead
+## 10. Private methods per touched type
 
-| # | Question | Proposal |
+"Shared" counts methods with two callers or more, or called more than once in the one caller. Types that lose or gain
+nothing and are not touched are left out.
+
+| Type | Today | After | Of them frames |
+|---|---|---|---|
+| `ShellUseCase` | 15 | 15 | 4 |
+| `liveShell` | 2 | 0 | |
+| `WorktreeUseCase` | 8 | 11 | 1 |
+| `RemovalRequestUseCase` | 3 | 2 | 1 |
+| `ProjectUseCase` | 8 | 8 | 4 |
+| `RemoteUseCase` | 0 | 3 | |
+| `ProgramReportUseCase` | 4 | 5 | |
+| `AgentProgramKind` | 1 | 0 | |
+| `AttachUseCase` | 3 | 0 | |
+| `HomeDomain` | 0 | 1 | |
+| change `tokenCharacter` | 2 | 1 | |
+| change `ChangedWordsDomain` | 1 | 0 | |
+| change `tokenList`, `ChangeUseCase` | 5, 3 | 5, 3 | |
+| both caller guards, `wordReader` | 1, 1, 2 | 1, 1, 1 | |
+| private functions: agentprogram, authorization, change, remote | 4, 2, 0, 0 | 2, 1, 1, 1 | |
+
+`ShellUseCase`, `WorktreeUseCase` and `ProjectUseCase` stay over five. Checked for a second responsibility: what the
+shell holds and what it records leave as two objects; what stays needs the mutex, the project reader and the process
+proxy together. In `WorktreeUseCase` every method needs the repository lock or the repository and proxy together.
+
+| Type | Method that stays or is new | Callers |
 |---|---|---|
-| D1 | Is the body of a goroutine a single-use private method? | Allowed on an object that owns the state it works on (`liveShell`, `attachedAgent`, `scheduledJob`); `ShellUseCase.run` stays as the one exception |
-| D2 | Home of the mutex per key (shell, worktree) | `utilities/keyedmutex`, one type, `Lock(key) (unlock func())`. The rule says utilities are stateless: needs one sentence there. Otherwise: leave both |
-| D3 | `Merge` with `Remove` | Two public methods, `Merge` and `MergeAndRemove`, sharing `mergeLocked`, on `RemovalRequestUseCase` too; the handler chooses. Eight test inputs with `Remove: true` call the other method, no expected value changes |
-| D4 | `Look(ctx, fresh bool)`, shared with `orchestrator` | `Look` and `LookAfresh`, on `IProgramReporter` too |
-| D5 | One `refuse` for both guards | Not identical: an internal error to a plain HTTP request is 403 from `authorization`, 500 from `remote`. Leave both, and list the 403 for the owner |
-| D6 | Home of the random identifier (six places, two areas) | `utilities/identifier`, `New(prefix, bytes) string`; `crypto/rand.Read` never fails, so four error paths disappear |
-| D7 | The data race in shell `start` | `hold` returns the DTO, read under the mutex. Own commit, `fix(shell)` |
-| D8 | `TurnReminder`, `Default`, `Tried`, `Cut…` across `core`, `agents` and `tui-frame` | The names of section 4; whoever owns the most uses renames all of them in one commit |
-| D9 | `Use…` or `Set…` for a dependency given after construction | `Set…` |
+| `ShellUseCase` | `start` | `Open`, `ProjectOpened` |
+| | `openProject` | `Open`, `ProjectOpened`, `start` |
+| | `placesFor` | `Open`, `ProjectOpened` |
+| | `projectTabs` | `hold`, `settleTabs` |
+| | `changeTabs` | `Close`, `hold`, `recordEnd`, `settleTabs` |
+| | `forgetShell` | `Close`, `ProjectOpened` |
+| | `forgetProject` | `ProjectClosed`, `ProjectUnregistered` |
+| | `isStopping` | `ProjectClosed`, `forgetShell` |
+| | `closeEach` | `ProjectClosed`, `StopAll` |
+| | `runningShell` | `Open`, `actOnRunning` |
+| | `actOnRunning` | `SendInput`, `Resize` |
+| | `reserve`, `hold` (frames) | `start` |
+| | `recordEnd` (frame) | the goroutine in `start` |
+| | `settleTabs` (frame) | `ProjectOpened` |
+| `WorktreeUseCase` | `withLiveBase` | `Get`, `MergeTargetOf`, `Diff`, `DiffStats` |
+| | `liveBaseLocked` | `withLiveBase`, `mergeLocked`, `removalLossLocked`, `collectRepository` |
+| | `lockRecorded`, `mergeLocked` | `Merge`, `MergeAndRemove` |
+| | `tryMergeLocked` | `mergeLocked`, `isMergedLocked` |
+| | `isMergedLocked` | `removalLossLocked`, `collectRepository` |
+| | `removalLossLocked` | `PrepareRemoval`, `Remove` |
+| | `removeLocked` | `Remove`, `MergeAndRemove`, `collectRepository` |
+| | `checkNobodyWorksIn` | `CheckNotInUse`, `PrepareRemoval`, `Remove`, `MergeAndRemove` |
+| | `placeOf` | `CreateAtPlace`, `AdoptLegacy` |
+| | `collectRepository` (frame) | `CollectGarbage` |
+| `RemovalRequestUseCase` | `take` | `Remove`, `Answer` |
+| | `enqueue` (frame) | `Remove` |
+| `ProjectUseCase` | `find` | `Get`, `Locate`, `Repositories`, `RepositoryPlaces`, three of the frames |
+| | `describe` | `Get`, `List`, `ContainingProject` |
+| | `withBranch` | `describe`, three of the frames |
+| | `repositoriesOf` | `Locate`, `Repositories`, `RepositoryPlaces` |
+| | `registerRecord`, `openContext`, `closeContext`, `unregisterRecord` (frames) | `Register`, `Open`, `Close`, `Unregister` |
+| `RemoteUseCase` | `findByToken` | `AuthenticateAccessToken`, `RefreshDeviceToken` |
+| | `runtimeController` | `EnableRemote`, `DisableRemote` |
+| | `endpoint` | `CreatePairingCode`, `Status` |
+| `ProgramReportUseCase` | `lookAt` | `Look`, `LookAfresh` |
+| | `askModels` | `lookAt`, `Reminders` |
+| | `askAndLearn` | `askModels`, `lookAt` |
+| | `report`, `learn` | `lookAt`, `Reminders`, `WakeOutlook`; `askAndLearn`, `RecordAllowance` |
+| `HomeDomain` | `folderOr` | `WorktreeHome`, `TailscaleStateDirectory` |
+| `tokenCharacter` | `class` | `NewLineVo`, twice |
+| `tokenList` | `match`; `weight` | `Ranges`, `Similarity`; `Similarity`, for each line |
+| | `spreadMatches`, `markChanged`, `ranges` | `Ranges`, for the old and the new line |
+| `ChangeUseCase` | `findWorktree`, `markedFiles`, `changeMark` | four, two and two public methods |
+| both guards | `refuse` | `Wrap`, once per kind of refusal |
+| `wordReader` | `endWord` | `Split`, twice |
+| functions | agentprogram `kindIDs`; `choicesByProgram` | the settings constructor and `choicesByProgram`; the settings constructor, three times |
+| | authorization `reachOf` | four public functions |
+| | change `changeQuery` | `ListChanges`, `GetFileChange`, `GetUnchangedLines` handlers |
+| | remote `checkLocalCaller` | five handlers |
+
+Constructors of private types (`newLiveShell`, `newRepositoryBranches`, `newProgramSettingsVo`) are not counted.
+
+## Decisions of the lead
+
+| # | Decision |
+|---|---|
+| D1 | Methods on an object that owns the state they work on are allowed (`liveShell`, `attachedAgent`, `scheduledJob`). No exception for `ShellUseCase.run` |
+| D2 | `utilities/keyedmutex`; the rule is in `code-style.md` |
+| D3 | `Merge` and `MergeAndRemove`. Eight test inputs with `Remove: true` call the other method, no expected value changes |
+| D4 | `Look` and `LookAfresh` |
+| D5 | Both `refuse` stay; the 403 is on the owner's list |
+| D6 | `utilities/identifier`, made by `core`, then used by `agents`. `crypto/rand.Read` never fails, so four error paths disappear |
+| D7 | A commit of its own, `fix(shell)`: `hold` returns the DTO, read under the mutex. With a test that fails under `-race` before it, or a word that none can be written |
+| D8 | Names used by several areas are renamed by the lead at the very end |
+| D9 | `Set…` for a dependency given after construction |
+
+A check that only answers with an error is `Validate` for its own data and `CheckXxx` for a rule; `refuse` writes a
+refusal to the caller (`naming.md`).
