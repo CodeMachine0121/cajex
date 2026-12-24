@@ -5,13 +5,14 @@ Terminals and Review. When you open a project whose agents were interrupted by a
 resumed, the TUI asks whether to resume them (`enter` resume, `esc` not now).
 
 The bottom line always shows the keys that work where you are; press `?` for the full list of the current page.
-On a Mac the page keys read `opt+1-3`.
+On a Mac the keys with `alt+` read `opt+`.
 
 **Everywhere**
 
 | Key | Action |
 |---|---|
 | `alt+1` / `alt+2` / `alt+3` | Agents / Terminals / Review page |
+| `alt+0` | Go to an agent: a tree of who started whom, for every Board; type to find one by its name or its Board. While typing into an agent leave with `ctrl+g` first |
 | `ctrl+k` | Command palette |
 | `ctrl+p` | Switch or add a project; in the switcher `ctrl+r` resumes the highlighted project's agents and `ctrl+d` deletes it (type its name to confirm) |
 | `?` | Show keys |
@@ -33,12 +34,19 @@ pop-up is open the top bar says that a removal waits. `ctrl+k` → "Answer workt
 | `[` / `]` | Previous / next Board tab (or click a tab, or `ctrl+k` → "Go to board: …") |
 | `enter` | Type into the selected agent |
 | `z` | Zoom / restore |
-| `x` | Stop the agent |
+| `x` | Stop the agent; on an ended one, close its tile |
 | `d` | Review its changes |
 | `f` / `F` | Freeze the project, or thaw it when it is frozen / freeze all projects |
 | `v` | Messages |
 | `c` | Clear a rate-limit warning |
-| `tab`, `←↑↓→` | Move between the strip and the tiles |
+| `←↑↓→` | Move between the tiles |
+
+When there are more agents than tiles, `alt+0` lists them all; the one you choose takes the tile of the focused agent.
+`enter` in `v` Messages goes to the sender in the same way.
+
+An agent that you stop, or that ends by itself, keeps its tile with its last screen until you press `x`. The tile of an
+agent that anybody else stopped, another agent for example, closes by itself. If you were typing into it, the bottom line
+says so and Cajex ignores every key until you have pressed none for a second, so what you were typing does nothing else.
 
 **Terminals page**
 

@@ -85,6 +85,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Worktree removal approval: an agent may ask to remove any idle worktree of its Project, also when that loses work; the window asks the Developer (`y` approve, `n` refuse, `esc` not now), who sees what is lost; unanswered after 5 minutes nothing is removed | [#47](https://github.com/CodeMachine0121/cajex/pull/47) |
 | Agent Wake: an idle Claude Code, Antigravity, Codex or OpenCode agent is woken by a request, a reply to its request, a result report or a quiet notice, never while it works or waits for a permission; three failed tries tell its Parent Agent once. Messages are requests, replies or notes. Codex agents run on an app-server of their own, not yet tried with a real Codex. An agent that cannot be woken shows as `cannot be woken`. OpenCode agents get Turn Reminders and their Session Reports work again on OpenCode 2. On by default (`--agent-wake`, `--wake-wait`; `.sdd/2026-12-24-agent-wake/`) | [#48](https://github.com/CodeMachine0121/cajex/pull/48) |
 | Conventional code: one name for one thing in the whole code base, functions of at most five steps, no private function with one use (`go run ./tools/singleuse` in CI, agreed exceptions in `tools/singleuse/exceptions.go`); the problems found on the way are fixed; flags, environment variables, stored columns and fields got full names while the old ones keep working ([Old names](cli.md#old-names); `.sdd/2026-12-24-conventional-code/`) | branch `refactor/conventional-code` |
+| Agent Switcher: `alt+0` lists the agents of every Board as a tree of who started whom, finds one by its name or its Board and gives it the focused tile; it replaces the strip below the tiles and `tab`. The tile of an agent that somebody other than the Developer stopped closes by itself; typing it interrupts is followed by a second in which no key counts (`.sdd/2026-12-24-agent-switcher/`) | branch `feat/agent-switcher` |
 
 ## Try it
 
@@ -99,7 +100,7 @@ go build -o cajex ./cmd/cajex
 ```
 
 In the Terminal UI: `alt+1-3` (`opt+1-3` on macOS, or click a tab) switch between the **Agents**, **Terminals** and
-**Review** pages · `ctrl+p` projects · `ctrl+k` command palette · `?` all keys · `q` quit.
+**Review** pages · `alt+0` (`opt+0`) goes to an agent · `ctrl+p` projects · `ctrl+k` command palette · `?` all keys · `q` quit.
 Agents page: arrows move · `[` / `]` switch Board tabs (or click a tab; `ctrl+k` opens, closes or jumps to a Board) · `s` start an agent on the shown Board · `enter` type into it (`ctrl+g` or `ctrl+]` to leave) · `z` zoom ·
 `x` stop / close · `d` review its changes · `v` messages (`enter` jumps to an agent's Board) · `f` / `F` freeze one / all · `c` clear a rate-limit warning.
 Terminals page: `enter` type, `[` / `]` switch tabs (or click a tab), `v` / `s` split, `hjkl` / arrows move the focus,
