@@ -707,3 +707,25 @@ func TestWorktreeUseCase_MergeTargetOf(t *testing.T) {
 		})
 	}
 }
+
+func TestWorktreeUseCase_Merge_ReadsTheTipBeforeTheTrialMerge(t *testing.T) {
+	record := &Worktree{ID: "wt-1", RepositoryPath: "/repo", Branch: "cajex/coder-1", BaseBranch: "main", CheckoutPath: "/trees/wt-1"}
+	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	repository.On("FindByID", mock.Anything, "wt-1").Return(record, nil)
+	mock.InOrder(
+		proxy.On("PathExists", mock.Anything, "/trees/wt-1").Return(true).Once(),
+		proxy.On("HasUncommittedChanges", mock.Anything, "/trees/wt-1").Return(false, nil).Once(),
+		proxy.On("BranchExists", mock.Anything, "/repo", "main").Return(true, nil).Once(),
+		proxy.On("BranchTip", mock.Anything, "/repo", "main").Return(NewBranchTipVo("tip-commit", "tip-tree"), nil).Once(),
+		proxy.On("MergeTree", mock.Anything, "/repo", "tip-commit", "cajex/coder-1").Return(NewMergeTreeVo("merged-tree", nil), nil).Once(),
+		proxy.On("CheckoutOfBranch", mock.Anything, "/repo", "main").Return("", false, nil).Once(),
+		proxy.On("CommitTree", mock.Anything, mock.Anything).Return("new-commit", nil).Once(),
+		proxy.On("UpdateBranch", mock.Anything, "/repo", "main", "new-commit", "tip-commit").Return(nil).Once(),
+	)
+	useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), new(MockProjectReader), testHome)
+
+	_, err := useCase.Merge(context.Background(), MergeWorktreeDto{WorktreeID: "wt-1", Message: "m"})
+
+	assert.NoError(t, err)
+	proxy.AssertExpectations(t)
+}

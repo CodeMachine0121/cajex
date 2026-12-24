@@ -283,3 +283,32 @@ func TestWorktreeUseCase_CollectGarbage_FolderProjects(t *testing.T) {
 		projects.AssertNotCalled(t, "List", mock.Anything)
 	})
 }
+
+func TestWorktreeUseCase_CollectGarbage_AFailingRoundLeavesNoRepositoryLocked(t *testing.T) {
+	recorded := []Worktree{
+		{ID: "wt-1", RepositoryPath: "/gone", CheckoutPath: "/trees/wt-1"},
+		{ID: "wt-2", RepositoryPath: "/unlisted", CheckoutPath: "/trees/wt-2"},
+		{ID: "wt-3", RepositoryPath: "/broken", Branch: "feature/login", BranchOrigin: "taken_over", CheckoutPath: "/trees/wt-3"},
+	}
+	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	repository.On("ListAll", mock.Anything).Return(recorded, nil)
+	repository.On("ListByRepository", mock.Anything, "/unlisted").Return(nil, errBoom)
+	repository.On("ListByRepository", mock.Anything, "/broken").Return(recorded[2:], nil)
+	proxy.On("PathExists", mock.Anything, "/gone").Return(false)
+	proxy.On("PathExists", mock.Anything, "/unlisted").Return(true)
+	proxy.On("PathExists", mock.Anything, "/broken").Return(true)
+	proxy.On("PathExists", mock.Anything, "/trees/wt-3").Return(false)
+	proxy.On("RemoveWorktree", mock.Anything, "/broken", "/trees/wt-3").Return(errBoom)
+	useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), new(MockProjectReader), testHome)
+
+	// A second round would wait for ever for a repository the first one left locked.
+	for range 2 {
+		result, err := useCase.CollectGarbage(context.Background())
+
+		assert.ErrorIs(t, err, errBoom)
+		assert.Zero(t, result.ForgottenCount)
+	}
+
+	repository.AssertNumberOfCalls(t, "ListByRepository", 4)
+	proxy.AssertNumberOfCalls(t, "RemoveWorktree", 2)
+}

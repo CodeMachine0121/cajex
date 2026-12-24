@@ -1096,3 +1096,23 @@ func TestWorktreeUseCase_ListOfProject(t *testing.T) {
 		assert.ErrorIs(t, err, project.ErrProjectNotFound)
 	})
 }
+
+func TestWorktreeUseCase_Create_ChecksTheBaseBeforeTheBranch(t *testing.T) {
+	repository, proxy := new(MockWorktreeRepository), new(MockWorktreeProxy)
+	mock.InOrder(
+		proxy.On("IsValidBranchName", mock.Anything, "feature/login").Return(true, nil).Once(),
+		proxy.On("RepositoryRoot", mock.Anything, "/repo").Return("/repo", nil).Once(),
+		proxy.On("BranchExists", mock.Anything, "/repo", "develop").Return(true, nil).Once(),
+		proxy.On("BranchExists", mock.Anything, "/repo", "feature/login").Return(false, nil).Once(),
+		proxy.On("RemoteBranch", mock.Anything, "/repo", "feature/login").Return("", false, nil).Once(),
+		proxy.On("FolderIsTaken", mock.Anything, "/trees/workspace/backend/feature/login").Return(false).Once(),
+		proxy.On("AddWorktree", mock.Anything, mock.Anything).Return(nil).Once(),
+		repository.On("Create", mock.Anything, mock.Anything).Return(nil).Once(),
+	)
+	useCase := NewWorktreeUseCase(repository, proxy, nobodyWorking(), noProjects(), new(MockProjectReader), testHome)
+
+	_, err := useCase.Create(context.Background(), backendRequest("feature/login", "develop"))
+
+	assert.NoError(t, err)
+	mock.AssertExpectationsForObjects(t, repository, proxy)
+}
