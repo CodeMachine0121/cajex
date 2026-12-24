@@ -416,9 +416,3 @@ func (m *Model) switchPage(index int, target page.TargetVo) tea.Cmd {
 	m.popUp = nil
 	return m.pages.Switch(index, target)
 }
-
-// quit releases what the pages hold and ends the program.
-func (m *Model) quit() tea.Cmd {
-	m.pages.Close()
-	return tea.Quit
-}

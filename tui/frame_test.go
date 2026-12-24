@@ -987,7 +987,7 @@ func TestModel_Quit(t *testing.T) {
 	})
 	t.Run("A window smaller than the first size message still draws", func(t *testing.T) {
 		model := New(Config{WindowProxy: new(MockWindowProxy)})
-		t.Cleanup(func() { model.quit() })
+		t.Cleanup(func() { model.pages.Close() })
 
 		view := model.View().Content
 
@@ -998,7 +998,7 @@ func TestModel_Quit(t *testing.T) {
 func TestNew(t *testing.T) {
 	t.Run("Defaults are filled in and the three pages are built", func(t *testing.T) {
 		model := New(Config{WindowProxy: new(MockWindowProxy)})
-		t.Cleanup(func() { model.quit() })
+		t.Cleanup(func() { model.pages.Close() })
 
 		assert.Equal(t, time.Second, model.cfg.RefreshInterval)
 		assert.Equal(t, 2*time.Second, model.cfg.RetryInterval)
@@ -1009,7 +1009,7 @@ func TestNew(t *testing.T) {
 	})
 	t.Run("A host that injects nothing gets one Connect proxy for every part", func(t *testing.T) {
 		model := New(Config{BaseURL: "http://cajex"})
-		t.Cleanup(func() { model.quit() })
+		t.Cleanup(func() { model.pages.Close() })
 
 		require.IsType(t, &client.DaemonProxy{}, model.cfg.WindowProxy)
 		assert.Same(t, model.cfg.WindowProxy, model.cfg.AgentProxy)
@@ -1019,7 +1019,7 @@ func TestNew(t *testing.T) {
 	t.Run("A host that injects a proxy keeps it", func(t *testing.T) {
 		changes := new(review.MockChangeProxy)
 		model := New(Config{WindowProxy: new(MockWindowProxy), ChangeProxy: changes})
-		t.Cleanup(func() { model.quit() })
+		t.Cleanup(func() { model.pages.Close() })
 
 		assert.Same(t, changes, model.cfg.ChangeProxy)
 		assert.IsType(t, &client.DaemonProxy{}, model.cfg.AgentProxy)

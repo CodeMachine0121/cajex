@@ -548,7 +548,7 @@ func TestTerminalsPage_HintsAndHelp(t *testing.T) {
 func TestTerminalsPage_WindowCloseKeepsShellsRunning(t *testing.T) {
 	h := terminalsWindow(t, mainShell())
 
-	h.model.quit()
+	h.model.pages.Close()
 
 	h.shells.AssertNotCalled(t, "CloseShell", mock.Anything, mock.Anything)
 }
@@ -631,7 +631,7 @@ func TestTerminalsPage_LettingGoOfAStreamNeverBlocksOnABusyShell(t *testing.T) {
 	h.listShells("p1", mainShell())
 	h.show(alphaWith())
 
-	h.model.quit()
+	h.model.pages.Close()
 
 	select {
 	case <-finished:

@@ -121,7 +121,7 @@ func newHarness(t *testing.T, adjust ...func(*Config)) harness {
 	model := New(cfg)
 	model.Update(tea.WindowSizeMsg{Width: 160, Height: 46})
 	model.pages.Current().Show(page.TargetVo{}) // what Init does, without the first refresh
-	t.Cleanup(func() { model.quit() })
+	t.Cleanup(func() { model.pages.Close() })
 	return harness{t: t, model: model, daemon: daemon, remote: remoteProxy, agents: agentProxy, changes: changes, shells: shells, input: input}
 }
 

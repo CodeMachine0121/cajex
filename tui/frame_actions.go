@@ -149,7 +149,8 @@ func (m *Model) runAction(id string) tea.Cmd {
 	case page.ActionRefresh:
 		return m.refresh()
 	case page.ActionQuit:
-		return m.quit()
+		m.pages.Close()
+		return tea.Quit
 	}
 	return nil
 }
