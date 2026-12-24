@@ -2,6 +2,10 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -402,15 +406,29 @@ func TestNewToolServer(t *testing.T) {
 			assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "cannot reach the cajex daemon", name)
 		}
 	})
-	t.Run("a failure that is not a refusal keeps its own text", func(t *testing.T) {
-		failingWith := func(failure error) error {
-			_, err := callDaemon(context.Background(), "token", &orchestratorv1.ListAgentsRequest{},
-				func(context.Context, *connect.Request[orchestratorv1.ListAgentsRequest]) (*connect.Response[orchestratorv1.ListAgentsResponse], error) {
-					return nil, failure
-				})
-			return err
+	t.Run("a failed call is told in the words the model can use", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			failure  error
+			expected string
+		}{
+			{name: "the Daemon is not there", failure: connect.NewError(connect.CodeUnavailable, assert.AnError), expected: "cannot reach the cajex daemon"},
+			{name: "the connection broke", failure: &net.OpError{Op: "read", Net: "unix", Err: errors.New("connection reset by peer")}, expected: "cannot reach the cajex daemon"},
+			{name: "the connection broke during the call", failure: connect.NewError(connect.CodeUnknown, &net.OpError{Op: "write", Net: "unix", Err: errors.New("broken pipe")}), expected: "cannot reach the cajex daemon"},
+			{name: "the answer broke off halfway", failure: connect.NewError(connect.CodeUnknown, fmt.Errorf("read message: %w", io.ErrUnexpectedEOF)), expected: "cannot reach the cajex daemon"},
+			{name: "a refusal", failure: connect.NewError(connect.CodeNotFound, errors.New("agent not found")), expected: "agent not found"},
+			{name: "an internal error", failure: connect.NewError(connect.CodeInternal, errors.New("internal error")), expected: "internal error"},
+			{name: "any other failure", failure: assert.AnError, expected: assert.AnError.Error()},
 		}
-		assert.EqualError(t, failingWith(assert.AnError), assert.AnError.Error())
-		assert.EqualError(t, failingWith(connect.NewError(connect.CodeUnavailable, assert.AnError)), "cannot reach the cajex daemon")
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				_, err := callDaemon(context.Background(), "token", &orchestratorv1.ListAgentsRequest{},
+					func(context.Context, *connect.Request[orchestratorv1.ListAgentsRequest]) (*connect.Response[orchestratorv1.ListAgentsResponse], error) {
+						return nil, tt.failure
+					})
+
+				assert.EqualError(t, err, tt.expected)
+			})
+		}
 	})
 }

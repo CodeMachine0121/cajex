@@ -14,9 +14,8 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1/orchestratorv1connect"
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
+	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
-
-var errDaemonUnreachable = errors.New("cannot reach the cajex daemon")
 
 // ToolServices are the Daemon's services the tools call.
 type ToolServices struct {
@@ -27,23 +26,21 @@ type ToolServices struct {
 }
 
 // callDaemon sends one request to the daemon as the agent holding the token; a failure comes back as the error the
-// model reads: the daemon's own message, or a hint that the daemon is not there.
+// model reads: the daemon's own message, or that the daemon cannot be reached.
 func callDaemon[Request, Response any](ctx context.Context, token string, message *Request,
 	invoke func(context.Context, *connect.Request[Request]) (*connect.Response[Response], error)) (*Response, error) {
 	request := connect.NewRequest(message)
 	request.Header().Set("Authorization", bearerPrefix+token)
 	response, err := invoke(ctx, request)
-	connectError := (*connect.Error)(nil)
-	switch {
-	case err == nil:
-		return response.Msg, nil
-	case connect.CodeOf(err) == connect.CodeUnavailable:
-		return nil, errDaemonUnreachable
-	case errors.As(err, &connectError):
-		return nil, errors.New(connectError.Message())
-	default:
-		return nil, err
+	if err != nil {
+		translated := rpcerror.FromClient(err)
+		if errors.Is(translated, rpcerror.ErrUnreachable) {
+			// How the connection broke is of no use to the model.
+			return nil, rpcerror.ErrUnreachable
+		}
+		return nil, translated
 	}
+	return response.Msg, nil
 }
 
 // wireName is the name a tool shows for a value of a wire enum, whose own name starts with the prefix.
