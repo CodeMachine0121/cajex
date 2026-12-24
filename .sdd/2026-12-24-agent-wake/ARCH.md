@@ -130,7 +130,7 @@ looks. The proxy is called after the lock is released.
   | Note | false |
 
 - A Reply must answer a message whose recipient is the sender, and goes to that message's sender.
-- Only a Request counts as work given: `WorkGiven` and the `FindLastBetween` look-up of Quiet Notices use that kind alone.
+- Only a Request counts as work given: `RememberWorkGiven` and the `FindLastBetween` look-up of Quiet Notices use that kind alone.
 - Messages unread from before the upgrade have `WakesRecipient = false`: they are seen at the next turn but wake nobody.
 
 ### 4.4 Turn moments
@@ -186,7 +186,7 @@ Every Codex agent therefore gets a private server.
   `--remote` in the Developer's extra options is dropped. Either option stands behind `resume`.
 - The launch proxy makes the agent's files folder with an empty `codex-server.log` before the host starts. The server's
   output goes there, and so does the reason when there is no server; a failed wake in `daemon.log` names that file.
-- `VerifyHookOrigin`: below a host, the hook must come from a Codex process that is the host's **direct child** (or what a
+- `CheckHookOrigin`: below a host, the hook must come from a Codex process that is the host's **direct child** (or what a
   `node` launcher in that place started directly), with no other Codex process nearer to the caller. A program whose
   capability row says that it runs hooks in a server of its own (OpenCode) may also call from a **direct child** of the
   agent's process that runs the same executable, with no further copy nearer. All other programs keep today's rule.
@@ -353,7 +353,7 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
 | A Reply to a Reply wakes nobody | `MessageDomain.WakesRecipient` |
 | A Note wakes nobody | `MessageDomain.WakesRecipient`; `turn_ended` rule |
 | A Reply to a Result Report wakes nobody and asks for nothing | `MessageDomain.WakesRecipient`; work given = Request only |
-| A new Request makes a Sub-agent owe a Result Report again | `SendMessage` → `WorkGiven`; `QuietNoticeUseCase` |
+| A new Request makes a Sub-agent owe a Result Report again | `SendMessage` → `RememberWorkGiven`; `QuietNoticeUseCase` |
 | A Reply must answer something the sender received | `SendMessage` + `IMessageRepository.FindByID` |
 | Antigravity reports to Claude Code | `Deliver` + `WaitingLineWakeProxy` |
 | Sub-agents on different programs work together directly | `Deliver` + `CodexWakeProxy`; only the recipient is considered |

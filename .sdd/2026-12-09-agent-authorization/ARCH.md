@@ -74,7 +74,7 @@ Package `internal/infrastructure/process`:
 | :--- | :--- | :--- |
 | `uds.Serve(ctx, listener, handler)` | Serves HTTP/1 + h2c | Add parameter `connContext func(context.Context, net.Conn) context.Context` (nil = none) → `http.Server.ConnContext`. Update its tests' call sites. |
 | `agent.IRunningProcess` | Read/Write/Resize/Signal/Wait/Close | Add `ProcessID() int`. Update `repository_mock.go` mock. |
-| `agent.AgentUseCase` | Owns `running map[string]*runningAgent` | Add `LiveAgentByProcessIDs(ids []int) (string, bool)`: under the existing lock, an entry of `running` whose `isProgramRunning()` and whose `process.ProcessID()` ∈ ids. |
+| `agent.AgentUseCase` | Its `liveAgents` owns `running map[string]*runningAgent` | Add `LiveAgentByProcessIDs(ids []int) (string, bool)`: under the existing lock, an entry of `running` whose `isProgramRunning()` and whose `process.ProcessID()` ∈ ids. |
 | `orchestrator.OrchestratorUseCase.Authenticate` | `key.Verify(raw, now)` | New signature `Authenticate(ctx context.Context, raw string, caller authorization.CallerVo) (AgentTokenClaimsVo, error)`: (1) `Verify`; (2) `caller.AgentID != "" && caller.AgentID != claims.AgentID` → `ErrAgentTokenInvalid`; (3) `agents.Get(ctx, claims.AgentID)` not found or `Status == exited` → `ErrAgentTokenInvalid` (any other Get error is returned as is → internal). Same single error for every failure. |
 | `orchestrator.Handler.authenticate` | Reads bearer header | Takes `ctx` too; passes `authorization.CallerFromContext(ctx)`. All five RPCs call it with their ctx. MCP delivery is a client of the daemon (bridge) and is unchanged. |
 | `cmd/cajex/daemon.go` | Wires features, serves mux | `registerFeatures` returns `servedFeatures{Handler http.Handler; ConnContext func(...); Jobs; StopHooks}`. It builds `authorization.NewCallerGuard(process.NewProcessTreeProxy(), agentUseCase, authorization.NewCallerPolicyDomain([]string{healthv1connect.HealthServiceName, orchestratorv1connect.OrchestratorServiceName}))` and returns `guard.Wrap(mux)` + `guard.ConnContext`. |
@@ -184,10 +184,10 @@ features; `infrastructure/process → authorization` (implements its interface);
 | US-01 An agent's command cannot read another project's agents | same gate (reads denied too) |
 | US-01 A program started by an agent cannot register a project | lineage ancestors / pgid / sid include the agent pid → agent; ProjectService denied |
 | US-01 An agent's command may ask whether the Daemon is alive | allow-list contains HealthService |
-| US-01 The Developer merges a worktree from a Terminal | Terminal shells are not in `AgentUseCase.running` → developer |
+| US-01 The Developer merges a worktree from a Terminal | Terminal shells are not in `liveAgents.running` → developer |
 | US-01 The Developer keeps every Developer action from their own terminal | developer classification; no feature handler changed |
 | US-01 A program the Daemon runs during an agent's spawn cannot register a project | `Classify`: Daemon pid among ancestors, not in a live Terminal (`ILiveTerminalDirectory`) → agent; ProjectService denied |
-| US-01 Developer actions work again once the agent has exited | lookup at request time: exited agent no longer in `running` → developer |
+| US-01 Developer actions work again once the agent has exited | lookup at request time: exited agent no longer in `liveAgents.running` → developer |
 | US-02 A running agent spawns a Sub-agent with its own token | gate allows OrchestratorService; `Authenticate` same-agent + live checks pass |
 | US-02 A running agent reads its inbox with its own token | as above |
 | US-02 The Developer cannot use an agent tool without a token | unchanged `Verify` failure → `ErrAgentTokenInvalid` |

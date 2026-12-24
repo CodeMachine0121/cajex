@@ -72,20 +72,20 @@ type ResumeProjectDto struct{ Agents []ResumedAgentDto }
 type ResumedAgentDto struct{ Agent AgentDto; Outcome ResumeOutcome; Reason string } // resumed | queued | not_resumable | failed
 ```
 
-1. `projects.Get(reference)`: not open → `ErrProjectNotOpen` ("the project is not open"). Refuse when `u.stopping`.
+1. `projects.Get(reference)`: not open → `ErrProjectNotOpen` ("the project is not open"). Refuse when `liveAgents.stopping`.
 2. `List(projectID)` → domains; keep the **interrupted** ones (exited, reason `interrupted_by_restart` or
    `daemon_stopped`); sort by Spawn Depth, then `created_at`, then id (parents before Sub-agents).
 3. For each, in order:
    - `!IsResumable()` → `not_resumable`, reason `"<Program> cannot be resumed"` (or `"no conversation was recorded"`).
    - `!folders.Exists(workingDirectory)` → `not_resumable`, reason `"its folder is gone"` (record unchanged).
-   - under `u.mutex`: skip when the id is in `u.running`, `u.starting` values, the queue or a `u.resuming` set
-     (a concurrent second call); else `domain.Resume()` and `queue.Admit(projectID, true)`:
+   - `liveAgents.ClaimResume`, under its mutex: skip when the id is in `running`, `starting` values, the queue or a `resuming` set
+     (a concurrent second call); else `domain.Resume()` and `queue.Admit(projectID)`:
      - `AdmissionQueue` → `MarkQueued`, `Enqueue`, stage the record → `queued` (it keeps its resume mark, so
        `startWaiting` → `launch` continues its session without the task).
      - admitted → `launch(ctx, domain, false)`; error → `queue.Release`, outcome `failed` with the error text; the
        record is not written before the program starts, so it stays resumable.
 4. Nothing to consider → empty `Agents`; the CLI/TUI say "no agent to resume".
-5. `inFlight` handled like `Start`. The queued record's resume mark must survive a restart too: a queued record with a
+5. `liveAgents.inFlight` handled like `Start`. The queued record's resume mark must survive a restart too: a queued record with a
    `ProgramSessionID` is launched with `Resume = true` (a queued agent that never launched has no session yet).
    Therefore `LaunchRequest().Resume` = `programSessionID != ""`; `Resume()` itself only changes the status.
 
@@ -101,7 +101,7 @@ The proxy owns the session-id format, so a new Resumable program is one proxy ch
 
 ### 3.4 Restart and Daemon stop
 
-- `StopAll`: set `u.stopping` (as today); the waiter, seeing `markProgramEnded()` true **and** `u.stopping`, records
+- `StopAll`: set `liveAgents.stopping` (as today); the waiter, seeing in `AwaitProgramEnd` that the program ended by itself **and** `stopping`, records
   `ExitReasonDaemonStopped`. Queued: `queue.DrainAll()` without changing their records.
 - `RecoverAfterRestart` (Daemon start, before serving): as in §2. Re-enqueued agents keep `QueuePosition` order.
 - `ProjectOpened(projectID)`: `go u.startWaiting(projectID)`. (An exit in a closed Project may also start waiting
@@ -173,7 +173,7 @@ own UUID; its store `<home>/.gemini/antigravity-cli/conversation_summaries.db`, 
   error in `FindSession` is logged once per agent, then answered `not_yet` silently (review R3-3). Read the store read-only (`mode=ro`), through GORM with a model
   struct for the two columns (no SQL strings); any read error → `not_yet` with a log line.
 - **Agent use case:** after `launch` registers the agent, when `DiscoversSession` and `ProgramSessionID == ""`, a
-  goroutine asks `FindSession` every 2 s until `found` (then, under `u.mutex`, `FixProgramSession` + stage and write the
+  goroutine asks `FindSession` every 2 s until `found` (then, under the mutex of `liveAgents`, `FixProgramSession` + stage and write the
   record), `ambiguous`, the agent ends, or 10 minutes pass (a root agent without a task creates its conversation only
   when the Developer types). No session → the agent simply is not resumable (`IsResumable` needs a session).
 - `Release` forgets the agent's snapshot (claimed ids stay claimed for the Daemon run).
@@ -225,7 +225,7 @@ own UUID; its store `<home>/.gemini/antigravity-cli/conversation_summaries.db`, 
 | US-02 Sub-agent keeps its place | sort by Spawn Depth; same record; new Agent Token in `AgentLaunchPreparer`; Subtree from records |
 | US-02 cannot be resumed skipped | `IsResumable` → `not_resumable` |
 | US-02 folder gone skipped | `IFolderProxy` → `not_resumable` "its folder is gone" |
-| US-02 beyond the cap queued | `queue.Admit(…, true)`; `startWaiting` launches with `Resume` |
+| US-02 beyond the cap queued | `queue.Admit`; `startWaiting` launches with `Resume` |
 | US-02 closed Project refused | `ResumeProject` step 1 `ErrProjectNotOpen` |
 | US-02 nothing to resume | empty result; CLI/TUI "no agent to resume" |
 | US-02 running agents left alone | only interrupted records are considered |

@@ -59,8 +59,8 @@
 | `ErrProjectFrozen` | sentinel | `FailedPrecondition`, `project is frozen` | US-04 |
 | `ErrFreezeTargetRequired` | sentinel | `InvalidArgument`, `name a project or all projects` | US-07 |
 | `ProcessSignalPause`, `ProcessSignalResume` | `ProcessSignal` values | pause / resume the whole process group | US-04 |
-| `SpawnQueueDomain` (`domain.go`) | Domain (stateful, **not** goroutine-safe; owned by `AgentUseCase`, guarded by its mutex) | Per-project book: `live int`, `frozen bool`, `waiting []*AgentDomain` (FIFO). `NewSpawnQueueDomain(capacity int)` (0 = no cap). `Admit(projectID string, queueWhenFull bool) (Admission, error)`: frozen → `ErrProjectFrozen`; `queueWhenFull && capacity>0 && live>=capacity` → `AdmissionQueue`; else `live++`, `AdmissionStart`. `Enqueue(projectID, *AgentDomain) (position int)`. `Release(projectID)` (`live--`, floor 0). `NextToStart(projectID) (*AgentDomain, bool)`: not frozen, room, non-empty → pop head, `live++`. `Remove(projectID, agentID) bool`. `Position(projectID, agentID) int` (1-based, 0 = not waiting). `Freeze(projectID)`, `Thaw(projectID)`, `IsFrozen(projectID)`, `FrozenProjectIDs() []string` (sorted), `ProjectIDsWithAgents() []string` (live>0 or waiting>0, sorted), `DrainAll() []*AgentDomain` | US-02, US-04 |
-| `FreezeDto{ProjectReference string; All bool}`, `FreezeResultDto{ProjectIDs []string; AgentCount int}` | DTO | freeze / thaw input and outcome | US-04, US-07 |
+| `SpawnQueueDomain` (`domain.go`) | Domain (stateful, **not** goroutine-safe; owned by `liveAgents`, guarded by its mutex) | Per-project book: `live int`, `frozen bool`, `waiting []*AgentDomain` (FIFO). `NewSpawnQueueDomain(capacity int)` (0 = no cap). `Admit(projectID string) (Admission, error)`: frozen → `ErrProjectFrozen`; `capacity>0 && live>=capacity` → `AdmissionQueue`; else `live++`, `AdmissionStart`. `AdmitNow`: the same without the cap, for a start that does not wait. `Enqueue(projectID, *AgentDomain) (position int)`. `Release(projectID)` (`live--`, floor 0). `NextToStart(projectID) (*AgentDomain, bool)`: not frozen, room, non-empty → pop head, `live++`. `Remove(projectID, agentID) bool`. `Position(projectID, agentID) int` (1-based, 0 = not waiting). `Freeze(projectID)`, `Thaw(projectID)`, `IsFrozen(projectID)`, `FrozenProjectIDs() []string` (sorted), `ProjectIDsWithAgents() []string` (live>0 or waiting>0, sorted), `DrainAll() []*AgentDomain` | US-02, US-04 |
+| `FreezeDto{ProjectReference string; AllProjects bool}`, `FreezeResultDto{ProjectIDs []string; AgentCount int}` | DTO | freeze / thaw input and outcome | US-04, US-07 |
 
 `AgentDomain` gains: `MarkQueued()` (status queued), `MarkFrozen()`, `MarkThawed()` (frozen → running),
 `MarkStoppedWhileQueued(now)` (exited, reason `stopped`, no exit code), `MarkStartFailed(now)` (exited, reason
@@ -74,7 +74,7 @@
 | `GuardrailLimitsVo{MaxSpawnDepth, MessageRatePerMinute int}` | VO | the two limits this feature enforces (0 = none) | US-01, US-03 |
 | `ErrSpawnDepthLimit` | sentinel | `ResourceExhausted`, `spawn depth limit reached`; returned as `.WithDetail(fmt.Sprintf("max %d, finish the task yourself instead of spawning another agent", max))` | US-01 |
 | `ErrMessageRateLimit` | sentinel | `ResourceExhausted`, `message rate limit reached`; returned `.WithDetail(fmt.Sprintf("%d per minute in this project, stop sending messages and wait for the developer", limit))` | US-03 |
-| `NewSpawnDepthLimitDomain(max int)` → `Check(callerDepth int) error` | Domain | `max>0 && callerDepth+1 > max` → detailed `ErrSpawnDepthLimit` | US-01 |
+| `NewSpawnDepthLimitDomain(max int)` → `CheckDepth(callerDepth int) error` | Domain | `max>0 && callerDepth+1 > max` → detailed `ErrSpawnDepthLimit` | US-01 |
 | `MessageRateDomain` | Domain (stateful, **goroutine-safe**, own `sync.Mutex`; created inside `NewOrchestratorUseCase`, never injected) | `NewMessageRateDomain(limit int)`; `Allow(projectID string, now time.Time) bool`: prune timestamps `<= now-60s`; `limit==0 || len<limit` → append now, true; else refused: warning `{RefusedCount++, LastRefusedAt=now}`, false. `Warnings() []RateLimitWarningDto` (sorted by project id), `Warning(projectID) (RateLimitWarningDto, bool)`, `Clear(projectID)`, `Limit() int` | US-03 |
 | `RateLimitWarningDto{ProjectID string; RefusedCount int; LastRefusedAt time.Time; LimitPerMinute int}` | DTO | | US-03, US-06, US-07 |
 | `ProjectMessageDto{MessageID, SenderAgentID, SenderName, RecipientAgentID, RecipientName string; Kind MessageKind; Body string; SentAt time.Time; Read bool}`, `ProjectMessagesDto{ProjectID string; Messages []ProjectMessageDto; Warning *RateLimitWarningDto}` | DTO | user listing | US-06, US-07 |
@@ -143,20 +143,20 @@ Constructor: `NewAgentUseCase(repository, proxy, projects, preparer, stopGracePe
 `Deps` gains `ConcurrencyCap int`. Field `queue *SpawnQueueDomain`. `IAgentLaunchPreparer` gains
 `Release(ctx, agentID string) error`.
 
-- **Start(dto):** unchanged up to `AssignProject`. Then under `u.mutex`: `admission, err := queue.Admit(projectID,
-  dto.QueueWhenFull)` (err → return `ErrProjectFrozen`).
+- **Start(dto):** unchanged up to `AssignProject`. Then under the mutex of `liveAgents`: `queue.Admit(projectID)`, or
+  `queue.AdmitNow(projectID)` without `dto.QueueWhenFull` (err → return `ErrProjectFrozen`).
   - `AdmissionQueue`: `domain.MarkQueued()`, `queue.Enqueue`, `repository.Create(queued record)` **while still holding
     the mutex** (one insert; guarantees the record exists before any exit can dequeue it); on create error remove from
     queue and return it. Return `ToDto()` with `QueuePosition`.
-  - `AdmissionStart`: `launch(ctx, domain, create=true)`; on error `queue.Release(projectID)` (under mutex) and return.
+  - `AdmissionStart`: `launch(ctx, domain, …)`; on error `queue.Release(projectID)` (under mutex) and return.
 - **launch(ctx, domain, create bool) error** (private, shared by `Start` and the dequeue path — 2 callers):
   `preparer.Prepare` → `proxy.Start` → `MarkRunning` → `repository.Create` or `Update` → register in `running` under the
   mutex; **if `queue.IsFrozen(projectID)` at registration** → `process.Signal(Pause)`, `MarkFrozen`, update record →
   start pump + waiter (existing code moved, not rewritten).
 - **Waiter (on exit):** existing steps, then under mutex `queue.Release(projectID)`; then
   `preparer.Release(context.Background(), id)` (error logged); then `u.startWaiting(projectID)`.
-- **startWaiting(projectID)** (private; callers: waiter, `Thaw`): loop { under mutex: skip if `stopping`;
-  `next, ok := queue.NextToStart(projectID)`; !ok → return }; `launch(context.Background(), next, create=false)`;
+- **startWaiting(projectID)** (private; callers: waiter, `Thaw`): loop { under the mutex of `liveAgents`: skip if `stopping`;
+  `next, ok := queue.NextToStart(projectID)`; !ok → return }; `launch(context.Background(), next, …)`;
   error → under mutex `queue.Release`, `next.MarkStartFailed(now)`, update record, log, continue }.
 - **List:** each queued DTO gets `QueuePosition = queue.Position(...)` (under mutex). `FrozenProjectIDs()` public
   method (under mutex) used by the handler for `ListAgents.frozen_project_ids`.
@@ -182,7 +182,7 @@ Delivery: `FreezeProjects` / `ThawProjects` handlers; `protoStatuses` / `protoEx
 Constructor gains `limits GuardrailLimitsVo` (last-but-one, before clock); creates `NewSpawnDepthLimitDomain` and
 `NewMessageRateDomain` internally. `Deps` gains `Limits GuardrailLimitsVo`.
 
-- **SpawnAgent:** step 0 `depthLimit.Check(claims.SpawnDepth)` before `NewSpawnPlanDomain`. `SpawnPlanDomain.AgentRequest`
+- **SpawnAgent:** step 0 `depth.CheckDepth(claims.SpawnDepth)` before `NewSpawnPlanDomain`. `SpawnPlanDomain.AgentRequest`
   sets `QueueWhenFull: true`. A frozen project surfaces as `agent.ErrProjectFrozen` from `agents.Start`; the existing
   clean-up removes the worktree (nothing left). Queued spawns keep the link row (worktree belongs to the queued agent).
   `TeamAgentDto` gains `QueuePosition` (from `AgentDto`); `TeamMemberDomain.ToDto` copies it.
@@ -302,12 +302,12 @@ flowchart TD
 
 | PRD Scenario | Fulfilled by | Verified by |
 | :--- | :--- | :--- |
-| A root agent spawns a Sub-agent at depth 1 | `SpawnDepthLimitDomain.Check` passes | AC + domain test |
+| A root agent spawns a Sub-agent at depth 1 | `SpawnDepthLimitDomain.CheckDepth` passes | AC + domain test |
 | A depth-1 agent spawns a Sub-agent at depth 2 | same | AC + domain test |
-| A depth-2 agent is told to finish the task itself | `Check` → `ErrSpawnDepthLimit.WithDetail` before any side effect | AC + usecase test (no worktree/agent calls) |
+| A depth-2 agent is told to finish the task itself | `CheckDepth` → `ErrSpawnDepthLimit.WithDetail` before any side effect | AC + usecase test (no worktree/agent calls) |
 | The depth check comes before the spawn details are checked | step 0 in `SpawnAgent` | AC + usecase test |
-| A max spawn depth of 1 stops depth-1 agents | `Check(max=1)` | AC (`--max-spawn-depth 1`) + domain test |
-| A max spawn depth of 0 means no limit | `Check(max=0)` | AC + domain test |
+| A max spawn depth of 1 stops depth-1 agents | `CheckDepth` (max=1) | AC (`--max-spawn-depth 1`) + domain test |
+| A max spawn depth of 0 means no limit | `CheckDepth` (max=0) | AC + domain test |
 | A spawn below the concurrency cap starts at once | `SpawnQueueDomain.Admit` → start | AC + domain test |
 | A spawn at the concurrency cap waits in the Spawn Queue | `Admit` → queue, `Enqueue`, queued record, worktree created first | AC + usecase test |
 | Queued Sub-agents start in spawn order when places free up | waiter → `Release` → `startWaiting` / `NextToStart` | AC + usecase/domain test |
@@ -324,7 +324,7 @@ flowchart TD
 | The Developer clears the rate-limit warning | `ClearRateLimitWarning` | AC |
 | A message rate limit of 0 means no limit | `limit==0` | AC + domain test |
 | Freezing a project pauses all its agents | `AgentUseCase.Freeze`, `ProcessSignalPause` (SIGSTOP group) | AC (counter file) + usecase test |
-| Freezing all projects pauses every project with agents | `Freeze{All}` → `ProjectIDsWithAgents` | AC |
+| Freezing all projects pauses every project with agents | `Freeze{AllProjects}` → `ProjectIDsWithAgents` | AC |
 | Thawing a project resumes its agents | `Thaw`, `ProcessSignalResume` | AC + usecase test |
 | A frozen project accepts no new agent | `Admit` → `ErrProjectFrozen` | AC + domain test |
 | A frozen project accepts no spawn | `agents.Start` → `ErrProjectFrozen`, worktree removed | AC + usecase test |

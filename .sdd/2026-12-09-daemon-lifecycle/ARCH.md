@@ -69,8 +69,8 @@ func (e *EndedOutputsDomain) Keep(id string, scrollback *ScrollbackDomain) // ap
 func (e *EndedOutputsDomain) Find(id string) (*ScrollbackDomain, bool)
 ```
 
-`AgentUseCase` holds `endedOutputs *EndedOutputsDomain` (guarded by the existing `u.mutex`), built in `NewAgentUseCase`
-with `KeptEndedOutputCount`. The waiter calls `u.endedOutputs.Keep(exited.ID, live.scrollback)` where it wrote the map;
+`liveAgents` holds `endedOutputs *EndedOutputsDomain` (guarded by its existing mutex), built in `newLiveAgents`
+with `KeptEndedOutputCount`. The waiter calls `endedOutputs.Keep(exited.ID, live.scrollback)` where it wrote the map;
 `Watch` calls `Find`. A dropped output falls into the existing "not kept" branch (empty, closed scrollback) — identical
 to after a restart.
 

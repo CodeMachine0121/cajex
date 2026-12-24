@@ -22,8 +22,8 @@ protocol parser. Antigravity's session discovery (snapshot, `FindSession`, polli
 | `internal/orchestrator/repository.go` | new consumer interface `IProgramSessionRecorder { RecordProgramSession(ctx, agent.ProgramSessionReportDto) (bool, error) }` (implemented by `AgentUseCase`); mock in `repository_mock.go`; injected through `NewOrchestratorUseCase` or a `Use…` setter, as the composition root needs | — |
 | `internal/agent/session_report_usecase.go` (new) | `AgentUseCase.RecordProgramSession` (§3.2) | US-01, US-04 |
 | `internal/agent/dto.go` | `ProgramSessionReportDto{AgentID, ProgramSessionID string; Seq int64}` | — |
-| `internal/agent/domain.go` | `ProgramSessionIDVo` check (§3.1); `AgentDomain.ReportProgramSession(id string, seq int64) (changed bool, err error)`; `FixProgramSession` stays for the launch-fixed id; **remove** `NeedsSessionDiscovery` | US-01, US-04 |
-| `internal/agent/usecase.go` | `runningAgent.lastReportSeq int64` (guarded by `u.mutex`, zero at each launch); **remove** `discoverSession`, its goroutine, `cancelDiscovery`, the final `FindSession`, `sessionDiscoveryInterval/Timeout` and their options | US-02 removal |
+| `internal/agent/domain.go` | `ProgramSessionIDVo` check (§3.1); `AgentDomain.AcceptProgramSession(id string, seq int64) (changed bool, err error)`; `FixProgramSession` stays for the launch-fixed id; **remove** `NeedsSessionDiscovery` | US-01, US-04 |
+| `internal/agent/usecase.go` | `runningAgent.lastReportSeq int64` (guarded by the mutex of `liveAgents`, zero at each launch); **remove** `discoverSession`, its goroutine, `cancelDiscovery`, the final `FindSession`, `sessionDiscoveryInterval/Timeout` and their options | US-02 removal |
 | `internal/agent/repository.go`, `dto.go`, mocks | **remove** `IAgentLaunchPreparer.FindSession`, `SessionFindingVo`, `SessionDiscoveryStatus` | US-02 removal |
 | `internal/agentprogram/domain.go` | **remove** `DiscoversSession`; `Resumable: true` for Codex; Junie stays false (amended: Junie true since the Junie session resume change, §5); comments on `Resumable` say "reports its session" | US-03 |
 | `internal/orchestrator/launch.go`, `dto.go`, `repository.go` | **remove** `AgentLaunchPreparer.FindSession`, `IAgentProgramProxy.FindSession`, `ProgramSessionFindingVo/Status` | US-02 removal |
@@ -61,14 +61,14 @@ func (a *AgentDomain) ReportProgramSession(id ProgramSessionIDVo, seq, lastSeq i
 ### 3.2 `AgentUseCase.RecordProgramSession`
 
 ```go
-// RecordProgramSession: validate the id (ErrProgramSessionInvalid); under u.mutex find the live agent in u.running
+// RecordProgramSession: validate the id (ErrProgramSessionInvalid); under the mutex of liveAgents find the live agent
 // (missing → ErrAgentNotRunning "agent <id> is not running", failed precondition); seq <= live.lastReportSeq →
-// recorded=false; else live.lastReportSeq = seq and domain.ReportProgramSession; changed → stage the record;
+// recorded=false; else live.lastReportSeq = seq and domain.AcceptProgramSession; changed → stage the record;
 // unlock; write the staged record (records.writeAll). Returns recorded (true when the seq was taken).
 func (u *AgentUseCase) RecordProgramSession(ctx context.Context, dto ProgramSessionReportDto) (bool, error)
 ```
 
-A frozen agent is live (in `u.running`) and may report. The Agent Token already binds `AgentID`; the RPC carries no
+A frozen agent is live (in `liveAgents.running`) and may report. The Agent Token already binds `AgentID`; the RPC carries no
 agent id, so "only its own" holds by construction.
 
 ### 3.3 `cajex agent report-session --hook <protocol>`
@@ -187,7 +187,7 @@ under `/bin/sh -c`. Junie's launcher stays a `bash` parent of the Junie binary, 
 
 ## 8. Test notes
 
-- Unit: `ProgramSessionIDVo` table; `AgentDomain.ReportProgramSession` (newer/older/equal seq, same id); 
+- Unit: `ProgramSessionIDVo` table; `AgentDomain.AcceptProgramSession` (newer/older/equal seq, same id); 
   `RecordProgramSession` (live/not live/invalid/stale/changed writes once); proxies' launch files and arguments
   (Claude Code settings has SessionStart; Codex hook override and resume form; Antigravity hooks entry; OpenCode
   plugin file and config `plugin`); CLI protocol table (`cmd/cajex`, with a stand-in Daemon as `orchestrator_test.go`

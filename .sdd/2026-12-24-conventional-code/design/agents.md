@@ -463,27 +463,5 @@ Two places where a test asserts or waits for something else than before, agreed 
 
 ### Old names in documents of earlier features
 
-What `ARCH.md` files mention and this area renamed or moved. Found by comparing the declared names of both packages before
-and after, and searching `.sdd` and `docs` for those that are gone. Reviews, contracts and reports are history and are not
-listed; `docs/` and `.sdd/UL-MAP.md` mention none. The lead changes them at the end of phase 4.
-
-| Old | New, or who has the job now | Mentioned in |
-|---|---|---|
-| `VerifyHookOrigin` | `CheckHookOrigin` | `2026-12-23-agent-team-tools` 146; `2026-12-24-agent-wake` 189 |
-| `WorkGiven` | `RememberWorkGiven` | `2026-12-24-agent-wake` 133, 356 |
-| `AgentDomain.ReportProgramSession` | `AgentDomain.AcceptProgramSession`; the RPC and `OrchestratorUseCase.ReportProgramSession` keep the name | `2026-12-13-hook-reported-sessions` 25, 190 |
-| `SpawnDepthLimitDomain.Check`, `depthLimit.Check` | `CheckDepth` | `2026-12-09-guardrails` 77, 185, 305–310 |
-| `FreezeDto.All`, `Freeze{All}` | `AllProjects`; `all` in the proto stays | `2026-12-09-guardrails` 63, 327 |
-| `closerStopDelay` | `callerStopDelay` | `2026-12-14-boards` 83, 132 |
-| `planBoard` | `openBoards.Plan` | `2026-12-14-boards` 9 |
-| `IBoardRepository.ListByProject(projectID, includeClosed)` | `ListByProject` (all) and `ListOpenByProject` | `2026-12-14-boards` 61, 82 |
-| The Board names filled by the use case | `openBoards.AttachNames` | `2026-12-14-boards` 82 |
-| `queue.Admit(projectID, true)`, `Admit(projectID, queueWhenFull)` | `Admit` (waits when full) and `AdmitNow`; reached through `liveAgents`, for a resume through `ClaimResume` | `2026-12-13-agent-session-resume` 82, 228; `2026-12-09-guardrails` 62, 146 |
-| `u.mutex`, `u.running`, `u.starting`, `u.resuming`, `u.stopping`, `inFlight`, the queue, as state of `AgentUseCase` | The same fields of `liveAgents` | `2026-12-09-agent-authorization` 77, 187, 190; `2026-12-09-guardrails` 62, 146, 158; `2026-12-13-agent-session-resume` 75, 81, 88, 104, 176; `2026-12-13-hook-reported-sessions` 26, 64, 71 |
-| `AgentUseCase.endedOutputs` | `liveAgents.endedOutputs` | `2026-12-09-daemon-lifecycle` 72, 73 |
-| `markProgramEnded()` | Inline in `liveAgents.AwaitProgramEnd` | `2026-12-13-agent-session-resume` 104 |
-| `NewMessageDomain(projectID, sender, recipientID, kind, body, now)` | `NewMessageDomain(MessageDraftDto, now)` | `2026-12-09-orchestrator-mcp` 122; its use in 178, 180 |
-
-Same words, other things, not to be changed: `Check` in `2026-12-09-skeleton` (`HealthService.Check`), `All` in
-`2026-12-09-diff-content` and `2026-12-09-review-page`, `requestStop` in `2026-12-11-daemon-background`, `u.mutex` in
-`2026-12-22-terminals-split-rename`, `stopping` in `2026-12-10-followup-core` (`ShellUseCase`), and `running`, `starting` as agent states.
+Done: the `ARCH.md` files of the nine earlier features that named something this area renamed or moved now use the new
+names. Reviews, contracts and reports are history and keep the old ones.

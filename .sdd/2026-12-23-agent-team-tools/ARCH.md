@@ -143,7 +143,7 @@ Programs were run in an 80 × 24 terminal for 45–60 s without typing.
 3. For each update that command runs the Developer's command with the same input, prints its output unchanged, and then
    reports `rate_limits` through `ReportAllowance`. Without a command of the Developer's it prints nothing. A failure to
    report is silent.
-4. The Daemon accepts the report only from the agent's own program (`VerifyHookOrigin`, as for a Session Report), and
+4. The Daemon accepts the report only from the agent's own program (`CheckHookOrigin`, as for a Session Report), and
    only for a program whose Allowance is learned this way: Claude Code. Any other agent's report is refused and changes
    nothing.
 
