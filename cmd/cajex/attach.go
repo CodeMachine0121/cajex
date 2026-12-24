@@ -42,7 +42,9 @@ func runAttach(args []string, input, output *os.File, stderr io.Writer) int {
 	result, err := useCase.Attach(ctx, attach.AttachDto{AgentID: agentID})
 	switch {
 	case err == nil:
-		return reportEnding(stderr, agentID, result)
+		note, code := endingNote(agentID, result)
+		_, _ = io.WriteString(stderr, note)
+		return code
 	case errors.Is(err, attach.ErrConnectionLost):
 		_, _ = fmt.Fprintf(stderr, "\r\ncajex attach: %v\n", err)
 	case errors.Is(err, attach.ErrDaemonUnreachable):
@@ -53,20 +55,18 @@ func runAttach(args []string, input, output *os.File, stderr io.Writer) int {
 	return 1
 }
 
-// reportEnding prints the closing note of an attach that ended normally and returns its exit code.
-func reportEnding(stderr io.Writer, agentID string, result attach.AttachResultDto) int {
+// endingNote is the closing note of an attach that ended normally, and its exit code.
+func endingNote(agentID string, result attach.AttachResultDto) (string, int) {
 	switch result.Ending {
 	case attach.AttachEndingDetached:
-		_, _ = fmt.Fprintf(stderr, "\r\ndetached from agent %s; it keeps running\n", agentID)
-	case attach.AttachEndingAgentExited:
-		if result.ExitCode == nil {
-			_, _ = fmt.Fprintf(stderr, "\r\nagent %s exited\n", agentID)
-		} else {
-			_, _ = fmt.Fprintf(stderr, "\r\nagent %s exited with code %d\n", agentID, *result.ExitCode)
-		}
+		return fmt.Sprintf("\r\ndetached from agent %s; it keeps running\n", agentID), 0
 	case attach.AttachEndingInterrupted:
-		_, _ = fmt.Fprintf(stderr, "\r\ncajex attach: interrupted; agent %s keeps running\n", agentID)
-		return 1
+		return fmt.Sprintf("\r\ncajex attach: interrupted; agent %s keeps running\n", agentID), 1
+	case attach.AttachEndingAgentExited:
+		if result.ExitCode != nil {
+			return fmt.Sprintf("\r\nagent %s exited with code %d\n", agentID, *result.ExitCode), 0
+		}
+		return fmt.Sprintf("\r\nagent %s exited\n", agentID), 0
 	}
-	return 0
+	return "", 0
 }

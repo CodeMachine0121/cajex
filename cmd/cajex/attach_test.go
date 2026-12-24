@@ -210,7 +210,7 @@ func TestRunAttach_Session(t *testing.T) {
 	})
 }
 
-func TestReportEnding(t *testing.T) {
+func TestEndingNote(t *testing.T) {
 	tests := []struct {
 		name         string
 		result       attach.AttachResultDto
@@ -224,12 +224,10 @@ func TestReportEnding(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var stderr bytes.Buffer
-
-			code := reportEnding(&stderr, "agent-1", tt.result)
+			note, code := endingNote("agent-1", tt.result)
 
 			assert.Equal(t, tt.expectedCode, code)
-			assert.Equal(t, tt.expectedNote, stderr.String())
+			assert.Equal(t, tt.expectedNote, note)
 		})
 	}
 }
