@@ -42,6 +42,16 @@ func TestAgentUseCase_ListBoards(t *testing.T) {
 			expectedNames: []string{},
 		},
 		{
+			name: "Success: closed Boards are listed too when asked for",
+			dto:  ListBoardsDto{ProjectID: "p1", IncludeClosed: true},
+			mockSetup: func(boards *MockBoardRepository) {
+				boards.On("ListByProject", mock.Anything, "p1").Return([]Board{
+					{ID: "brd-1", ProjectID: "p1", Name: "search", NameKey: "search", CreatedAt: now, ClosedAt: &now},
+				}, nil)
+			},
+			expectedNames: []string{"search"},
+		},
+		{
 			name:          "Fail: project is required",
 			dto:           ListBoardsDto{},
 			mockSetup:     func(*MockBoardRepository) {},
@@ -658,6 +668,39 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 			ProjectID: "p1", BoardID: "brd-new", Reach: developerReach(),
 		})
 		require.NoError(t, err)
+	})
+
+	t.Run("Fail: a Board whose close cannot be recorded stops nobody", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		defer process.end()
+		worker := fixture.startAgent(t, "worker", process, false)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{{ID: worker.ID, ProjectID: "p1", BoardID: workBoard.ID, Status: "running"}}, nil)
+		fixture.boards.On("Update", mock.Anything, mock.Anything).Return(errStorage)
+
+		_, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "work", Reach: developerReach()})
+
+		assert.ErrorIs(t, err, errStorage)
+		process.AssertNotCalled(t, "Signal", mock.Anything)
+	})
+
+	t.Run("Success: an agent that cannot be stopped is left out of the result and keeps nobody else from being stopped", func(t *testing.T) {
+		fixture := newFixture(t)
+		process := newScriptedProcess(0)
+		process.endsOn(ProcessSignalTerminate)
+		worker := fixture.startAgent(t, "worker", process, false)
+		fixture.repository.On("FindAll", mock.Anything, "p1").Return([]Agent{
+			{ID: "unreadable", ProjectID: "p1", BoardID: workBoard.ID, Status: "running"},
+			{ID: worker.ID, ProjectID: "p1", BoardID: workBoard.ID, Status: "running"},
+		}, nil)
+		fixture.repository.On("FindByID", mock.Anything, "unreadable").Return(nil, errStorage)
+		fixture.repository.On("FindByID", mock.Anything, worker.ID).Return(&Agent{ID: worker.ID, ProjectID: "p1", BoardID: workBoard.ID, Status: "exited"}, nil)
+		fixture.boards.On("Update", mock.Anything, mock.Anything).Return(nil)
+
+		result, err := fixture.useCase.CloseBoard(context.Background(), CloseBoardDto{ProjectID: "p1", Name: "work", Reach: developerReach()})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{worker.ID}, result.StoppedAgentIDs)
 	})
 
 	t.Run("Success: stops run in parallel and complete even when caller context is canceled", func(t *testing.T) {

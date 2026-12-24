@@ -946,6 +946,19 @@ func TestAgentUseCase_ProgramThatEndedOnItsOwn(t *testing.T) {
 		assert.Equal(t, "process_exited", record.ExitReason)
 		process.AssertNotCalled(t, "Signal", mock.Anything)
 	})
+
+	t.Run("Success: a caller that gives up does not wait for the last output", func(t *testing.T) {
+		fixture, process, dto := newEndedProgram(t)
+		defer func() { process.end(); fixture.nextUpdate(t) }()
+		givenUp, giveUp := context.WithCancel(context.Background())
+		giveUp()
+
+		_, err := fixture.useCase.Stop(givenUp, dto.ID)
+
+		require.NoError(t, err)
+		assert.True(t, fixture.useCase.HasProgramEnded(dto.ID), "its exit is not recorded yet")
+		process.AssertNotCalled(t, "Signal", mock.Anything)
+	})
 }
 
 func TestAgentUseCase_LiveAgentByProcessIDs(t *testing.T) {
