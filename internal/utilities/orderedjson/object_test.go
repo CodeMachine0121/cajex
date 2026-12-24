@@ -59,10 +59,10 @@ func TestObject(t *testing.T) {
 		assert.False(t, missing)
 	})
 	t.Run("only the value true is true", func(t *testing.T) {
-		assert.True(t, object.HasTrue("flag"))
-		assert.False(t, object.HasTrue("off"))
-		assert.False(t, object.HasTrue("a"))
-		assert.False(t, object.HasTrue("zzz"))
+		assert.True(t, object.IsTrue("flag"))
+		assert.False(t, object.IsTrue("off"))
+		assert.False(t, object.IsTrue("a"))
+		assert.False(t, object.IsTrue("zzz"))
 	})
 	t.Run("encoding keeps order, repeated keys and every character", func(t *testing.T) {
 		assert.Equal(t, `{"b":"a<b&c","a":[1,  2],"flag":true,"off":false,"b":{"x": null}}`, string(object.Encode()))

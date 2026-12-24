@@ -240,7 +240,7 @@ func (p *AgentProgramProxy) trust(folder string, environment map[string]string) 
 		}
 		for candidate := resolved; ; candidate = filepath.Dir(candidate) {
 			raw, _ := projects.Get(candidate)
-			if entry, err := orderedjson.NewObject(raw); err == nil && entry.HasTrue(trustAcceptedKey) {
+			if entry, err := orderedjson.NewObject(raw); err == nil && entry.IsTrue(trustAcceptedKey) {
 				return config, false, nil
 			}
 			if filepath.Dir(candidate) == candidate {

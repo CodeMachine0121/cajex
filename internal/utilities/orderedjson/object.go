@@ -69,8 +69,8 @@ func (o Object) Get(key string) (json.RawMessage, bool) {
 	return o.members[index].value, true
 }
 
-// HasTrue says whether the member's value is the JSON value true.
-func (o Object) HasTrue(key string) bool {
+// IsTrue says whether the member's value is the JSON value true.
+func (o Object) IsTrue(key string) bool {
 	value, found := o.Get(key)
 	accepted := false
 	return found && json.Unmarshal(value, &accepted) == nil && accepted
