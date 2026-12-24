@@ -304,18 +304,19 @@ Renames marked **yes** touch only the two `tui` areas and are done by the two of
 | `file_list.go` | `sort.SliceStable` next to `slices` everywhere else |
 | `document.go` | `rowsCache = map…{}` four times: `clear(d.rowsCache)` |
 
-## 7. Visible outside, listed only
+## 7. Visible outside
 
-| Text or key | Remark |
-|---|---|
-| `scope` in the toolbar | the term is Range (UL-MAP lists the label) |
-| `files ⇄ diff` | the page says "changes" everywhere else |
-| `split (needs 120 cols)`, `split needs 120 columns`, `auto: terminal is N cols` | three wordings |
-| `s` | split view on Review, stacked split on Terminals, start agent on Agents |
-| `no more changes` / `no earlier changes` | not a pair |
-| `only whitespace changed · press i to show it` / `… to hide it` | fine, but the key is in the text |
+The owner decided on 2026-12-24 that these are fixed too. The keys themselves stay.
 
-No log keys in this area.
+| Before | After | Why |
+|---|---|---|
+| `scope` in the toolbar and the key hint | `range` | the term is Range; the flag `--scope` of the command line stays |
+| `files ⇄ diff` | `files ⇄ changes` | the page says "changes" everywhere else |
+| `split (needs 120 cols)`; toolbar `auto: terminal is N cols` | `split (needs 120 columns)`; toolbar `split needs 120 columns`, as the bottom line | three wordings for one rule |
+| `no more changes` | `no later changes` | the pair of `no earlier changes` |
+| worktree picker `esc back` | `esc close` | agreed with `tui-frame`: cancel gives up an entry, close puts away a view, not now leaves a question open, back moves the focus |
+| `1 lines left` | `1 line left` | real plurals |
+| `only whitespace changed · press i to show it` / `… to hide it` | unchanged | the two agree with each other |
 
 ## 8. Risks
 
@@ -386,4 +387,5 @@ Each one builds, lints and passes on its own.
 
 ## 12. Left for later
 
-- One home for deadlines: `client.DaemonProxy` sets them for Changes, the page for terminals. No test pins the page's.
+- One home for deadlines: `client.DaemonProxy` sets them for Changes, the page for terminals. `TestTerminalsPage_GivesUpOnADaemonThatDoesNotAnswer`
+  pins the page's.
