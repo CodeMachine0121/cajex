@@ -119,7 +119,7 @@ func reminderText(messages []*orchestratorv1.InboxMessage) string {
 	_, _ = fmt.Fprintf(&text, "[cajex] %d unread message(s)\n", len(messages))
 	for _, message := range messages {
 		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s, message %s ---\n", messageKindName(message.GetKind()), dash(message.GetSenderName()), message.GetSenderAgentId(),
-			time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339), message.GetMessageId())
+			utcTime(message.GetSentAtUnixMilli()), message.GetMessageId())
 		if message.GetReplyTo() != "" {
 			_, _ = fmt.Fprintf(&text, "answers message %s: %s\n", message.GetReplyTo(), dash(message.GetReplyToExcerpt()))
 		}

@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -58,13 +57,13 @@ func messageListText(list *orchestratorv1.ListMessagesResponse) string {
 	text := ""
 	if warning := list.GetWarning(); warning != nil {
 		text += fmt.Sprintf("! rate limit hit: %d message(s) refused, last at %s (limit %d/min)\n", warning.GetRefusedCount(),
-			time.UnixMilli(warning.GetLastRefusedAtUnixMilli()).UTC().Format(time.RFC3339), warning.GetLimitPerMinute())
+			utcTime(warning.GetLastRefusedAtUnixMilli()), warning.GetLimitPerMinute())
 	}
 	if len(list.GetMessages()) == 0 {
 		return text + "no messages\n"
 	}
 	for _, message := range list.GetMessages() {
-		text += fmt.Sprintf("--- %s %s from %s (%s) to %s (%s) ---\n%s\n", time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339),
+		text += fmt.Sprintf("--- %s %s from %s (%s) to %s (%s) ---\n%s\n", utcTime(message.GetSentAtUnixMilli()),
 			messageKindName(message.GetKind()), sanitizer.SanitizeLine(message.GetSenderName()), sanitizer.SanitizeLine(message.GetSenderAgentId()),
 			sanitizer.SanitizeLine(message.GetRecipientName()), sanitizer.SanitizeLine(message.GetRecipientAgentId()), messageBody(sanitizer.Sanitize(message.GetBody())))
 	}
