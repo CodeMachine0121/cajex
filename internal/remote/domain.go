@@ -196,10 +196,15 @@ func NewPairingCodeDomain(ttlSeconds uint32, now time.Time) (PairingCodeDomain, 
 	}, nil
 }
 
+// HasEnded reports whether the code was used up or guessed at too often, or its time is over.
+func (p PairingCodeDomain) HasEnded(now time.Time) bool {
+	return p.consumed || !now.Before(p.expiresAt)
+}
+
 // Redeem validates candidate against this code at now. A match consumes the code atomically; too many failed attempts
 // invalidate it immediately so brute-force guessing cannot succeed.
 func (p *PairingCodeDomain) Redeem(candidate string, now time.Time) error {
-	if p.consumed || !now.Before(p.expiresAt) || p.failedAttempts >= maxPairingAttempts {
+	if p.HasEnded(now) || p.failedAttempts >= maxPairingAttempts {
 		return ErrPairingCodeInvalid
 	}
 	normalized := RawSecretVo{Value: candidate}.NormalizedPairingCode()

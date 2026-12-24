@@ -12,10 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const (
-	maxPendingPairingCodes = 5
-	lastSeenUpdateInterval = 1 * time.Minute
-)
+const lastSeenUpdateInterval = 1 * time.Minute
 
 // RemoteUseCase orchestrates one-time device pairing, device token verification/rotation, revocation, and remote status.
 type RemoteUseCase struct {
@@ -26,7 +23,7 @@ type RemoteUseCase struct {
 
 	runtimeMu    sync.Mutex
 	mu           sync.Mutex
-	pendingCodes []*PairingCodeDomain
+	pendingCodes PendingPairingCodesDomain
 }
 
 // NewRemoteUseCase constructs the remote pairing and session use case.
@@ -103,17 +100,7 @@ func (u *RemoteUseCase) CreatePairingCode(_ context.Context, ttlSeconds uint32) 
 	}
 
 	u.mu.Lock()
-	active := make([]*PairingCodeDomain, 0, len(u.pendingCodes)+1)
-	for _, existing := range u.pendingCodes {
-		if !existing.consumed && now.Before(existing.expiresAt) {
-			active = append(active, existing)
-		}
-	}
-	active = append(active, &code)
-	if len(active) > maxPendingPairingCodes {
-		active = active[len(active)-maxPendingPairingCodes:]
-	}
-	u.pendingCodes = active
+	u.pendingCodes.Add(code, now)
 	reader := u.endpointReader
 	u.mu.Unlock()
 
@@ -133,25 +120,10 @@ func (u *RemoteUseCase) PairDevice(ctx context.Context, input PairDeviceInputDto
 	}
 
 	u.mu.Lock()
-	matched := false
-	remaining := make([]*PairingCodeDomain, 0, len(u.pendingCodes))
-	for _, pending := range u.pendingCodes {
-		if pending.consumed || !now.Before(pending.expiresAt) {
-			continue
-		}
-		if !matched && pending.Redeem(input.Code, now) == nil {
-			matched = true
-			continue
-		}
-		if !pending.consumed {
-			remaining = append(remaining, pending)
-		}
-	}
-	u.pendingCodes = remaining
+	err := u.pendingCodes.Redeem(input.Code, now)
 	u.mu.Unlock()
-
-	if !matched {
-		return IssuedSessionDto{}, ErrPairingCodeInvalid
+	if err != nil {
+		return IssuedSessionDto{}, err
 	}
 
 	deviceDomain, accessToken, refreshToken, err := NewPairedDeviceDomain(uuid.NewString(), trimmedName, input.DevicePlatform, now)
