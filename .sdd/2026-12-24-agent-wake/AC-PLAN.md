@@ -2,7 +2,7 @@
 
 - **Tests:** `test/acceptance/agent_wake_test.go`, `agent_wake_harness_test.go`, stand-in programs in `test/acceptance/standin/`
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentWake_ -timeout 15m`
-- **Prepared at:** PREPARED_AT
+- **Prepared at:** fae296b
 - **Last verify:** not run
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so the branch is not pushed before the feature is in)
 
