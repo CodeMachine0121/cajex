@@ -2,12 +2,9 @@
 package codex
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
@@ -20,8 +17,8 @@ const (
 	configOption = "-c"
 	// hookProtocol names Codex's hook protocol to "cajex inbox --hook".
 	hookProtocol = "codex"
-	// ThreadIDVariable names the thread of the Codex that started a program. It is cleared from every Codex agent's environment so an outer Codex thread inherited from the
-	// Daemon never hides the agent's own session reports.
+	// ThreadIDVariable names the thread of the Codex that started a program. It is cleared from every Codex agent's
+	// environment so an outer Codex thread inherited from the Daemon never hides the agent's own session reports.
 	ThreadIDVariable = "CODEX_THREAD_ID"
 	// interruptHookSeconds is the longest Codex lets a hook on Interrupt run; it gives it one second unless told.
 	interruptHookSeconds = "3"
@@ -89,44 +86,36 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 // Prepare frames the agent's options: the bridge (run "<cajex> mcp", passing the agent's token and the Cajex Home
 // through from the environment, never on the command line), the session-reporting hook on SessionStart and turn-reminder
 // hooks on UserPromptSubmit, Stop and Interrupt (allowed to run without Codex's hook review), with folder trust on the
-// starting folder trusted, then the options, the level, the model (replacing any the options name) and either "-- <task>" on a
-// fresh launch or "resume <framed> <session id>" on resume. Codex's dotted keys cannot quote a folder name, so the
-// trusted folder is given as a whole "projects" table. An agent that can be woken runs below "<cajex> codex-host", which
+// starting folder trusted, then the options, the level, the model (replacing any the options name) and either
+// "-- <task>" on a fresh launch or "resume <framed> <session id>" on resume. Codex's dotted keys cannot quote a folder
+// name, so the trusted folder is given as a whole "projects" table. An agent that can be woken runs below "<cajex> codex-host", which
 // gives it a server of its own at the same level: through that one, and no other, it is reached from outside. Any other
 // agent runs without a server.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
-	// toml writes a string as a TOML basic string: JSON's escapes (\" \\ \uXXXX) are TOML's too.
-	toml := func(text string) string {
-		var encoded bytes.Buffer
-		encoder := json.NewEncoder(&encoded)
-		encoder.SetEscapeHTML(false)
-		// A string always encodes.
-		_ = encoder.Encode(text)
-		return strings.TrimSpace(encoded.String())
-	}
 	cajex := launch.CajexProgram(dto.CajexProgram)
 	bridge := "mcp_servers." + orchestrator.BridgeName
-	inboxCommand := "type=\"command\",command=" + toml(cajex.HookCommand(hookProtocol))
+	inboxCommand := "type=\"command\",command=" + tomlText(cajex.HookCommand(hookProtocol)).Quoted()
 	inboxHook := "[{hooks=[{" + inboxCommand + "}]}]"
-	sessionHook := "[{hooks=[{type=\"command\",command=" + toml(cajex.SessionHookCommand(hookProtocol)) + "}]}," +
-		"{matcher=" + toml(newConversation) + ",hooks=[{" + inboxCommand + "}]}]"
-	arguments := []string{
-		configOption, bridge + ".command=" + toml(dto.CajexProgram),
-		configOption, bridge + ".args=" + "[" + toml("mcp") + "]",
-		configOption, bridge + ".env_vars=" + "[" + toml(agent.EnvironmentToken) + "," + toml(orchestrator.EnvironmentHome) + "]",
-		configOption, bridge + ".tool_timeout_sec=" + bridgeToolTimeoutSeconds,
-		configOption, "hooks.SessionStart=" + sessionHook,
-		configOption, "hooks.UserPromptSubmit=" + inboxHook,
-		configOption, "hooks.Stop=" + inboxHook,
-		configOption, "hooks.Interrupt=[{hooks=[{" + inboxCommand + ",timeout=" + interruptHookSeconds + "}]}]",
-		HookTrustOption,
-	}
+	sessionHook := "[{hooks=[{type=\"command\",command=" + tomlText(cajex.SessionHookCommand(hookProtocol)).Quoted() + "}]}," +
+		"{matcher=" + tomlText(newConversation).Quoted() + ",hooks=[{" + inboxCommand + "}]}]"
+	overrides := configOverrides{}
+	overrides.Set(bridge+".command", tomlText(dto.CajexProgram).Quoted())
+	overrides.Set(bridge+".args", "["+tomlText("mcp").Quoted()+"]")
+	overrides.Set(bridge+".env_vars", "["+tomlText(agent.EnvironmentToken).Quoted()+","+tomlText(orchestrator.EnvironmentHome).Quoted()+"]")
+	overrides.Set(bridge+".tool_timeout_sec", bridgeToolTimeoutSeconds)
+	overrides.Set("hooks.SessionStart", sessionHook)
+	overrides.Set("hooks.UserPromptSubmit", inboxHook)
+	overrides.Set("hooks.Stop", inboxHook)
+	overrides.Set("hooks.Interrupt", "[{hooks=[{"+inboxCommand+",timeout="+interruptHookSeconds+"}]}]")
+	arguments := append([]string(overrides), HookTrustOption)
 	if dto.TrustFolders {
-		folder := launch.Folder(dto.WorkingDirectory).Resolved()
-		arguments = append(arguments, configOption, "projects={"+toml(folder)+"={trust_level=\"trusted\"}}")
+		trusted := configOverrides{}
+		trusted.Set("projects", "{"+tomlText(launch.Folder(dto.WorkingDirectory).Resolved()).Quoted()+"={trust_level=\"trusted\"}}")
+		arguments = append(arguments, trusted...)
 	}
-	// The level, session and server are Cajex's to set: a server elsewhere would run commands outside the agent; a sandbox, an approval policy, an approval bypass, a resume/fork choice
-	// or a profile that sets them, and a bare "--" that would make Cajex's options the task, give way to them.
+	// The level, session and server are Cajex's to set: a server elsewhere would run commands outside the agent; a
+	// sandbox, an approval policy, an approval bypass, a resume/fork choice or a profile that sets them, and a bare "--"
+	// that would make Cajex's options the task, give way to them.
 	options := launch.Options(dto.Options).BeforeEndOfOptions().WithoutLeading("resume", "fork").
 		Without("-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile", "--remote", "--remote-auth-token-env").
 		WithoutSwitches("--approve-for-me", "--not-so-yolo", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--last", "--no-daemon").
