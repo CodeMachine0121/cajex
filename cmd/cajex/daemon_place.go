@@ -61,7 +61,7 @@ func (p daemonPlace) Hold(chosenDatabase string) (*heldHome, error) {
 		_ = listener.Close()
 		return nil, fmt.Errorf("cannot clear %s: %w", p.home.SnapshotsDirectory(), err)
 	}
-	store, err := sqlite.Open(p.home.DatabaseDsn(chosenDatabase, os.Getenv("CAJEX_DATABASE")))
+	store, err := sqlite.Open(p.home.DatabaseSource(chosenDatabase, os.Getenv("CAJEX_DATABASE")))
 	if err != nil {
 		_ = listener.Close()
 		return nil, err

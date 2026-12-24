@@ -50,8 +50,8 @@ func (h HomeDomain) LockPath() string {
 	return filepath.Join(h.directory, lockFileName)
 }
 
-// DatabaseDsn resolves the record store location: chosen, else from the environment, else <home>/cajex.db.
-func (h HomeDomain) DatabaseDsn(chosen, environment string) string {
+// DatabaseSource resolves the record store location: chosen, else from the environment, else <home>/cajex.db.
+func (h HomeDomain) DatabaseSource(chosen, environment string) string {
 	return cmp.Or(chosen, environment, filepath.Join(h.directory, databaseFileName))
 }
 

@@ -50,7 +50,7 @@ func TestHomeDomain_DatabaseDsn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			home := NewHomeDomain("/h", "", "/users/dev")
 
-			assert.Equal(t, tt.expected, home.DatabaseDsn(tt.chosen, tt.environment))
+			assert.Equal(t, tt.expected, home.DatabaseSource(tt.chosen, tt.environment))
 		})
 	}
 }
