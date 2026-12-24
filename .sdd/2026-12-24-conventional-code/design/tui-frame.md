@@ -484,3 +484,13 @@ Each one builds, lints and passes on its own. "after theirs" means the numbered 
 | Q3 | `DaemonProxy.Snapshot` as one thing | no: `Overview` and `ProjectDetails` (§1) |
 | Q4 | Three things that look like mistakes: the program picker's bottom line; the first message highlighted when a refresh was already on its way; the dropped expiry after ctrl+r | kept as they are, on the owner's list |
 | Q5 | Pop-ups stay in package `tui` | yes |
+
+## 11. Deviations found while implementing
+
+| Commit | Design | Done instead, and why |
+|---|---|---|
+| 7 | `SwitcherActionsVo{Choose, Resume, Delete}` | also `Add`: the "+ Add project" row has no project to choose |
+| 9 | `QRCodeRow()` | the QR code goes between the address and the notice, so `RemoteSettingsPopUp` joins what is above and below it and needs no row number |
+| 9 | painting the selection as a method of `PaneTextVo` | inline in `RemoteSettingsPopUp.View`, its only caller |
+| 10 | `MergeOutcomeDto.ToMessage(name)` | `Summary(name)` already is that text; the case picks done or failed |
+| 10 | private `Model.resumeProject` | inline in `offerResume`, its only caller; new private `isPopUpOpen(focus)` with five callers. Still 11 private methods |

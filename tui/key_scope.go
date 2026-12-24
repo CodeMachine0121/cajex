@@ -43,22 +43,12 @@ const (
 	TargetPageKey
 )
 
-// The global action ids a key can resolve to.
-const (
-	GlobalPalette  = "palette"
-	GlobalProjects = "projects"
-	GlobalKeys     = "keys"
-	GlobalRemote   = "remote"
-	GlobalQuit     = "quit"
-	GlobalRefresh  = "refresh"
-)
-
 // KeyTargetVo is the one place a key goes to.
 type KeyTargetVo struct {
 	Kind KeyTargetKind
 	// Page is the 1-based page to show, for TargetPage.
 	Page int
-	// Action is the global action id, for TargetGlobal.
+	// Action is the id of the action to run, for TargetGlobal.
 	Action string
 }
 
@@ -79,7 +69,7 @@ var pageKeys = map[string]int{"alt+1": 1, "alt+2": 2, "alt+3": 3}
 // Option is not set to send Meta.
 var macOptionPageKeys = map[string]int{"¡": 1, "™": 2, "£": 3}
 
-var globalKeys = map[string]string{"ctrl+k": GlobalPalette, "ctrl+p": GlobalProjects, "R": GlobalRemote, "?": GlobalKeys, "q": GlobalQuit, "ctrl+c": GlobalQuit}
+var globalKeys = map[string]string{"ctrl+k": page.ActionShowPalette, "ctrl+p": page.ActionSwitchProject, "R": page.ActionRemoteSettings, "?": page.ActionShowKeys, "q": page.ActionQuit, "ctrl+c": page.ActionQuit}
 
 // GlobalHints are the keys that work everywhere, as the bottom line shows them.
 func (s KeyScopeDomain) GlobalHints() []page.KeyHintVo {
@@ -108,21 +98,21 @@ func (KeyScopeDomain) IsLeaveKey(key tea.KeyPressMsg) bool {
 // Resolve maps the focus and the key to its target.
 func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo {
 	text := key.String()
-	page, isPageKey := pageKeys[text]
+	number, isPageKey := pageKeys[text]
 	if !isPageKey && s.macOptionKeys {
-		page, isPageKey = macOptionPageKeys[text]
+		number, isPageKey = macOptionPageKeys[text]
 	}
 	if isPageKey && focus != FocusAway {
-		return KeyTargetVo{Kind: TargetPage, Page: page}
+		return KeyTargetVo{Kind: TargetPage, Page: number}
 	}
 	action, isGlobal := globalKeys[text]
 	switch focus {
 	case FocusAway:
 		switch text {
 		case "q", "ctrl+c":
-			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
+			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		case "r":
-			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalRefresh}
+			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionRefresh}
 		}
 		return KeyTargetVo{}
 	case FocusTyping:
@@ -132,12 +122,12 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 		return KeyTargetVo{Kind: TargetForwardToAgent}
 	case FocusPageInput:
 		if text == "ctrl+c" {
-			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
+			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		}
 		return KeyTargetVo{Kind: TargetPageKey}
 	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusRemoval, FocusRemoteSettings:
 		if text == "ctrl+c" {
-			return KeyTargetVo{Kind: TargetGlobal, Action: GlobalQuit}
+			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		}
 		return KeyTargetVo{Kind: TargetOverlay}
 	case FocusKeyList, FocusMessages:

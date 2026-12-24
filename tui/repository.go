@@ -53,7 +53,7 @@ type IRemoteProxy interface {
 	RevokeAllPairedDevices(ctx context.Context) (uint32, error)
 }
 
-// IPage is one page of the window: the frame owns the top bar, the bottom line, the overlays and key routing; a page
+// IPage is one page of the window: the frame owns the top bar, the bottom line, the pop-ups and key routing; a page
 // owns everything between the top bar and the bottom line.
 type IPage interface {
 	// Title is the page's name in the top bar.

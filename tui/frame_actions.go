@@ -2,8 +2,7 @@ package tui
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -11,6 +10,9 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
+
+// actionsOnProject need a current project before anything else.
+var actionsOnProject = []string{page.ActionCloseProject, page.ActionFreezeProject, page.ActionThawProject, page.ActionClearWarning, page.ActionOpenBoard, page.ActionCloseBoard}
 
 // runAction is the one handler behind every key and every palette entry, so availability checks are shared. Actions on
 // what the page has focused go to the page.
@@ -22,7 +24,17 @@ func (m *Model) runAction(id string) tea.Cmd {
 		return m.switchPage(boardsPage, page.TargetVo{BoardID: boardID, SelectBoard: true})
 	}
 
+	if slices.Contains(actionsOnProject, id) {
+		if err := m.window.CanToggleProject(); err != nil {
+			return m.bottomLine.Show(err.Error(), page.LevelWarning)
+		}
+	}
+
 	switch id {
+	case page.ActionShowPalette:
+		palette := NewPaletteDomain(m.runAction)
+		palette.SetBoards(m.window.BoardsOfCurrent())
+		m.popUp = palette
 	case page.ActionAddProject:
 		m.popUp = NewFormDomain("Add project", []FormFieldVo{
 			{Label: "Folder", Placeholder: "path to a git repository"},
@@ -49,9 +61,6 @@ func (m *Model) runAction(id string) tea.Cmd {
 			},
 		})
 	case page.ActionCloseProject:
-		if err := m.window.CanToggleProject(); err != nil {
-			return m.bottomLine.Show(err.Error(), page.LevelWarning)
-		}
 		if !project.Open {
 			return m.bottomLine.Show("project is already closed", page.LevelWarning)
 		}
@@ -74,9 +83,6 @@ func (m *Model) runAction(id string) tea.Cmd {
 		}
 		return cmd
 	case page.ActionFreezeProject, page.ActionThawProject, page.ActionClearWarning:
-		if err := m.window.CanToggleProject(); err != nil {
-			return m.bottomLine.Show(err.Error(), page.LevelWarning)
-		}
 		switch {
 		case id == page.ActionFreezeProject && !m.window.IsFrozen(project.ProjectID):
 			return page.ActionCmd(page.ActionTimeout, "froze "+project.DisplayName(), func(ctx context.Context) error { return daemon.Freeze(ctx, project.ProjectID) })
@@ -89,9 +95,6 @@ func (m *Model) runAction(id string) tea.Cmd {
 	case page.ActionThawAll:
 		return page.ActionCmd(page.ActionTimeout, "thawed all projects", func(ctx context.Context) error { return daemon.Thaw(ctx, "") })
 	case page.ActionOpenBoard:
-		if err := m.window.CanToggleProject(); err != nil {
-			return m.bottomLine.Show(err.Error(), page.LevelWarning)
-		}
 		m.popUp = NewFormDomain("Open board", []FormFieldVo{
 			{Label: "Name", Placeholder: "e.g. search"},
 		}, func(values []string) (page.PopUpAnswerVo, tea.Cmd) {
@@ -102,19 +105,11 @@ func (m *Model) runAction(id string) tea.Cmd {
 			})
 		})
 	case page.ActionCloseBoard:
-		if err := m.window.CanToggleProject(); err != nil {
-			return m.bottomLine.Show(err.Error(), page.LevelWarning)
-		}
 		board, found := m.pages.ShownBoard()
 		if !found {
 			return m.bottomLine.Show("there is no board to close", page.LevelWarning)
 		}
-		liveCount := m.window.LiveAgentCountOnBoard(board.ID)
-		noun := "live agents"
-		if liveCount == 1 {
-			noun = "live agent"
-		}
-		question := fmt.Sprintf("Close board %s? %d %s will be stopped.", board.DisplayName(), liveCount, noun)
+		question := board.CloseQuestion(m.window.LiveAgentCountOnBoard(board.ID))
 		m.popUp = NewConfirmDomain("Close board", question, func() tea.Cmd {
 			return page.ActionCmd(closeBoardTimeout, "closed board "+board.DisplayName(), func(ctx context.Context) error {
 				return daemon.CloseBoard(ctx, project.ProjectID, board.ID)
@@ -188,39 +183,18 @@ func (m *Model) enterProject(project window.ProjectDto, intent resumeIntentVo) t
 // offerResume asks whether to resume the project's agents. When there are none it gives the command that resumes at
 // once, if the Developer asked for that, else nil.
 func (m *Model) offerResume(project window.ProjectDto, intent resumeIntentVo) tea.Cmd {
+	resume := func() tea.Cmd {
+		return page.ChangeCmd(resumeTimeout, func(ctx context.Context) (tea.Msg, error) {
+			result, err := m.cfg.WindowProxy.ResumeProject(ctx, project.ProjectID)
+			return page.ActionDoneMsg{Text: result.Notice()}, err
+		})
+	}
 	if count := m.window.ResumableAgentCount(project.ProjectID); count > 0 {
-		m.popUp = NewResumePromptDomain(project, count, func() tea.Cmd { return m.resumeProject(project) })
+		m.popUp = NewResumePromptDomain(project, count, resume)
 		return nil
 	}
 	if intent == resumeAtOnce {
-		return m.resumeProject(project)
+		return resume()
 	}
 	return nil
-}
-
-func (m *Model) resumeProject(project window.ProjectDto) tea.Cmd {
-	daemon := m.cfg.WindowProxy
-	return page.ChangeCmd(resumeTimeout, func(ctx context.Context) (tea.Msg, error) {
-		result, err := daemon.ResumeProject(ctx, project.ProjectID)
-		return page.ActionDoneMsg{Text: result.Notice()}, err
-	})
-}
-
-// merge merges the worktree through the Daemon and says on the bottom line how it ended: merged as which change, a
-// conflict and its files, or the Daemon's reason. The text is made safe to draw when the status line paints it.
-func (m *Model) merge(worktreeID string) tea.Cmd {
-	daemon, name := m.cfg.WindowProxy, worktreeID
-	if worktree, found := m.window.WorktreeByID(worktreeID); found {
-		name = worktree.Branch
-	}
-	return page.ChangeCmd(mergeTimeout, func(ctx context.Context) (tea.Msg, error) {
-		outcome, err := daemon.MergeWorktree(ctx, worktreeID)
-		switch {
-		case err != nil:
-			return nil, fmt.Errorf("cannot merge %s: %w", name, err)
-		case !outcome.Merged:
-			return nil, errors.New(outcome.Summary(name))
-		}
-		return page.ActionDoneMsg{Text: outcome.Summary(name)}, nil
-	})
 }

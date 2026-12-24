@@ -28,7 +28,7 @@ func (b remoteBusyVo) Label() string {
 	return [...]string{"", "loading…", "starting…", "stopping…", "revoking…", "revoking all…"}[b]
 }
 
-// RemoteSettingsDomain holds the interactive state of the Remote Settings pop-up overlay:
+// RemoteSettingsDomain holds the interactive state of the Remote Settings pop-up:
 // the Tailscale remote toggle, live status/endpoint/login URL, one-time 6-digit pairing code with countdown,
 // and the navigable list of active paired devices.
 type RemoteSettingsDomain struct {
@@ -150,11 +150,7 @@ func (r *RemoteSettingsDomain) ApplySnapshot(status window.RemoteStatusDto, devi
 	if r.busy == busyLoading {
 		r.busy = busyNot
 	}
-	r.status = status
-	if !status.Enabled {
-		r.pairingCode = nil
-		r.codePending = false
-	}
+	r.takeStatus(status)
 	r.setDevices(devices)
 }
 
@@ -163,6 +159,11 @@ func (r *RemoteSettingsDomain) ApplyStatus(status window.RemoteStatusDto) {
 	r.loaded = true
 	r.busy = busyNot
 	r.notice = ""
+	r.takeStatus(status)
+}
+
+// takeStatus takes over the status; remote access that is off has no pairing code.
+func (r *RemoteSettingsDomain) takeStatus(status window.RemoteStatusDto) {
 	r.status = status
 	if !status.Enabled {
 		r.pairingCode = nil

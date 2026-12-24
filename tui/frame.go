@@ -3,12 +3,15 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
@@ -30,6 +33,12 @@ const (
 	topBarHeight = 1
 )
 
+// The size of the window until it says its own.
+const (
+	defaultWidth  = 80
+	defaultHeight = 24
+)
+
 // Messages the frame sends itself; pages talk upwards to the frame through the messages of package page.
 type (
 	// programsLoadedMsg carries the Agent Programs the picker shows.
@@ -45,7 +54,7 @@ type (
 	}
 )
 
-// Model is the window's frame: top bar, the page, the bottom line, overlays and key routing. It only routes: the rules
+// Model is the window's frame: top bar, the page, the bottom line, pop-ups and key routing. It only routes: the rules
 // live in the domain structs and the pages.
 type Model struct {
 	cfg    Config
@@ -75,17 +84,81 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.removals.Resize(msg.Width, msg.Height)
 		return m, m.pages.Broadcast(tea.WindowSizeMsg{Width: msg.Width, Height: max(msg.Height-chromeHeight, 1)})
 	case tea.KeyPressMsg:
-		return m, m.handleKey(msg)
+		target := m.scope.Resolve(m.focus(), msg)
+		switch target.Kind {
+		case TargetPage:
+			return m, m.switchPage(target.Page-1, page.TargetVo{})
+		case TargetLeave:
+			return m, m.pages.Current().StopTyping()
+		case TargetGlobal:
+			return m, m.runAction(target.Action)
+		case TargetOverlay:
+			open := m.popUp
+			answer, cmd := open.HandleKey(msg)
+			if answer != page.PopUpPending && m.popUp == open { // it may have opened the next one
+				m.popUp = nil
+			}
+			return m, cmd
+		case TargetPageKey, TargetForwardToAgent:
+			return m, m.pages.Current().HandleKey(msg)
+		}
+		return m, nil
 	case tea.PasteMsg:
-		return m, m.handlePaste(msg)
+		if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.popUp == nil && !m.refreshes.IsAway() {
+			return m, m.pages.Current().HandlePaste(msg.Content)
+		}
+		if paster, takesText := m.popUp.(IPopUpPaste); takesText {
+			return m, paster.HandlePaste(msg)
+		}
+		return m, nil
 	case tea.MouseClickMsg:
-		return m, m.handleClick(msg)
+		if m.focus() == FocusAway {
+			return m, nil
+		}
+		if msg.Y < topBarHeight {
+			// A click on a page's tab does what alt+1-3 does.
+			index, onTab := m.pages.TabAt(msg.X - ansi.StringWidth(m.topBarLead()))
+			if msg.Button != tea.MouseLeft || !onTab {
+				return m, nil
+			}
+			return m, m.switchPage(index, page.TargetVo{})
+		}
+		msg.Y -= topBarHeight
+		if pointer, points := m.popUp.(IPopUpPointer); points {
+			width, height := m.size()
+			return m, pointer.HandleMousePress(msg, width, max(height-chromeHeight, 1))
+		}
+		if pointer, points := m.pages.Current().(IMousePointer); points && m.popUp == nil && msg.Y < max(m.height-chromeHeight, 1) {
+			return m, pointer.HandleMousePress(msg)
+		}
+		return m, nil
 	case tea.MouseWheelMsg:
-		return m, m.handleWheel(msg)
+		// The wheel does nothing over the two bars, while a pop-up is open, or while the Daemon is away.
+		msg.Y -= topBarHeight
+		shown, scrolls := m.pages.Current().(IMouseWheel)
+		if !scrolls || m.popUp != nil || m.focus() == FocusAway || msg.Y < 0 || msg.Y >= max(m.height-chromeHeight, 1) {
+			return m, nil
+		}
+		return m, shown.HandleWheel(msg)
 	case tea.MouseMotionMsg:
-		return m, m.handleMotion(msg)
+		// A drag goes on wherever the pointer is: past the page's edges a selection keeps scrolling.
+		msg.Y -= topBarHeight
+		if pointer, points := m.popUp.(IPopUpPointer); points {
+			return m, pointer.HandleMouseMotion(msg)
+		}
+		if pointer, points := m.pages.Current().(IMousePointer); points {
+			return m, pointer.HandleMouseMotion(msg)
+		}
+		return m, nil
 	case tea.MouseReleaseMsg:
-		return m, m.handleRelease(msg)
+		msg.Y -= topBarHeight
+		if pointer, points := m.popUp.(IPopUpPointer); points {
+			return m, pointer.HandleMouseRelease(msg)
+		}
+		if pointer, points := m.pages.Current().(IMousePointer); points {
+			return m, pointer.HandleMouseRelease(msg)
+		}
+		return m, nil
 	case tickMsg:
 		m.refreshes.EndTick()
 		cmds := []tea.Cmd{m.refresh()}
@@ -181,7 +254,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case page.FrameActionMsg:
 		return m, m.runAction(msg.ID)
 	case page.MergeWorktreeMsg:
-		return m, m.merge(msg.WorktreeID)
+		name := msg.WorktreeID
+		if worktree, found := m.window.WorktreeByID(msg.WorktreeID); found {
+			name = worktree.Branch
+		}
+		return m, page.ChangeCmd(mergeTimeout, func(ctx context.Context) (tea.Msg, error) {
+			outcome, err := m.cfg.WindowProxy.MergeWorktree(ctx, msg.WorktreeID)
+			if err != nil {
+				return nil, fmt.Errorf("cannot merge %s: %w", name, err)
+			}
+			if !outcome.Merged {
+				return nil, errors.New(outcome.Summary(name))
+			}
+			return page.ActionDoneMsg{Text: outcome.Summary(name)}, nil
+		})
 	}
 	return m, m.pages.Broadcast(msg)
 }
@@ -210,7 +296,35 @@ func (m *Model) View() tea.View {
 		}
 		lines = canvas.PlaceOver(lines, m.popUp.View(width, pageHeight), width, pageHeight, placement)
 	}
-	view.SetContent(strings.Join(slices.Concat([]string{m.renderTopBar(width)}, lines, []string{m.renderBottomLine(width)}), "\n"))
+
+	left := m.topBarLead() + m.pages.Tabs()
+	project, found := m.window.CurrentProject()
+	right := canvas.OnBar(canvas.StyleCyan, fmt.Sprintf("● daemon · %d live ", m.window.LiveAgentCount()))
+	if warning, flagged := m.window.Warning(project.ProjectID); found && flagged {
+		right = canvas.OnBar(canvas.StyleRose, fmt.Sprintf("! rate limit hit (%d refused) · c clear", warning.RefusedCount)) + canvas.OnBar(canvas.StyleText, "  ") + right
+	}
+	if notice := m.removals.Notice(); notice != "" {
+		right = canvas.OnBar(canvas.StyleAmber, notice) + canvas.OnBar(canvas.StyleText, "  ") + right
+	}
+	gap := max(width-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+	topBar := ansi.Truncate(left+canvas.OnBar(canvas.StyleText, strings.Repeat(" ", gap))+right, width, "")
+
+	hints := BottomHintsVo{Keys: m.pages.Current().KeyHints()}
+	if m.popUp != nil {
+		hints.Keys = m.popUp.KeyHints()
+	}
+	switch focus := m.focus(); focus {
+	case FocusTyping:
+		hints.TypingInto, hints.IsTyping = m.pages.Current().Typing()
+	case FocusNavigate, FocusPageInput:
+		if policy, hasPolicy := m.pages.Current().(IHintPolicy); hasPolicy {
+			hints.Policy = policy.HintPolicy()
+		}
+		if focus == FocusNavigate {
+			hints.Globals = m.scope.GlobalHints()
+		}
+	}
+	view.SetContent(strings.Join(slices.Concat([]string{topBar}, lines, []string{m.bottomLine.View(hints, width)}), "\n"))
 
 	hidden := false
 	if typist, typesIntoTerminal := m.pages.Current().(ITextCursor); typesIntoTerminal && m.popUp == nil {
@@ -229,6 +343,29 @@ func (m *Model) View() tea.View {
 // input method composes, but the program draws the cursor the Developer sees. It is safe to call while the program
 // renders, from the goroutine that writes the frames.
 func (m *Model) CursorHidden() bool { return m.cursorHidden.Load() }
+
+// size is the window size with a sane fallback before the first size message.
+func (m *Model) size() (int, int) {
+	if m.width <= 0 || m.height <= 0 {
+		return defaultWidth, defaultHeight
+	}
+	return m.width, m.height
+}
+
+// topBarLead is the top bar before the page tabs: the name, the current project and whether it is frozen.
+func (m *Model) topBarLead() string {
+	lead := canvas.OnBar(canvas.StyleAmberBold, " cajex") + canvas.OnBar(canvas.StyleText, "  ")
+	project, found := m.window.CurrentProject()
+	name := "no project"
+	if found {
+		name = project.DisplayName()
+	}
+	lead += canvas.OnBar(canvas.StyleTextBold, name+" ▾")
+	if found && m.window.IsFrozen(project.ProjectID) {
+		lead += canvas.OnBar(canvas.StyleCyan, " ‖ frozen")
+	}
+	return lead + canvas.OnBar(canvas.StyleText, "    ")
+}
 
 // refresh asks the Daemon for what the window shows now: the current project, and its messages while they are open.
 func (m *Model) refresh() tea.Cmd {
@@ -274,7 +411,7 @@ func (m *Model) isPopUpOpen(focus FocusVo) bool {
 	return m.popUp != nil && m.popUp.Focus() == focus
 }
 
-// switchPage shows another page; an open overlay closes, typing ends (the agent keeps running).
+// switchPage shows another page; an open pop-up closes, typing ends (the agent keeps running).
 func (m *Model) switchPage(index int, target page.TargetVo) tea.Cmd {
 	m.popUp = nil
 	return m.pages.Switch(index, target)

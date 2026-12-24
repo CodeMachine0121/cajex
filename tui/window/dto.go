@@ -46,6 +46,15 @@ func (b BoardDto) DisplayName() string {
 	return sanitizer.SanitizeLine(b.Name)
 }
 
+// CloseQuestion asks whether to close the Board with this many live agents.
+func (b BoardDto) CloseQuestion(liveCount int) string {
+	noun := "live agents"
+	if liveCount == 1 {
+		noun = "live agent"
+	}
+	return fmt.Sprintf("Close board %s? %d %s will be stopped.", b.DisplayName(), liveCount, noun)
+}
+
 // ProjectDto is one registered project.
 type ProjectDto struct {
 	ProjectID string
