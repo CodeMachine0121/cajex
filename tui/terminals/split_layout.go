@@ -36,13 +36,13 @@ type SplitLayoutVo struct {
 	Second    *SplitLayoutVo
 }
 
-// PaneVo is where one Terminal of a tab is drawn: its whole cell, the screen inside it, and whether the cell starts with
-// a name line (every Terminal of a split tab has one; a lone Terminal has none).
+// PaneVo is where one Terminal of a tab is drawn: its whole cell, the screen inside it, and whether the cell starts
+// with a name line (every Terminal of a split tab has one; a lone Terminal has none).
 type PaneVo struct {
-	ShellID  string
-	Rect     canvas.RectVo
-	Screen   canvas.RectVo
-	NameLine bool
+	ShellID     string
+	Rect        canvas.RectVo
+	Screen      canvas.RectVo
+	HasNameLine bool
 }
 
 // IsLeaf says whether the layout names one shell.
@@ -67,14 +67,14 @@ func (l SplitLayoutVo) Panes(area canvas.RectVo) []PaneVo {
 func (l SplitLayoutVo) splitPanes(area canvas.RectVo) []PaneVo {
 	if l.IsLeaf() {
 		screen := canvas.RectVo{X: area.X, Y: area.Y + nameLineRows, Width: area.Width, Height: max(area.Height-nameLineRows, 0)}
-		return []PaneVo{{ShellID: l.ShellID, Rect: area, Screen: screen, NameLine: true}}
+		return []PaneVo{{ShellID: l.ShellID, Rect: area, Screen: screen, HasNameLine: true}}
 	}
 	first, second := l.Direction.halves(area)
 	return append(l.First.splitPanes(first), l.Second.splitPanes(second)...)
 }
 
-// View joins what the Terminals of the tab show, by shell, into the rows of an area: every Terminal is cut and padded to
-// its cell, with a muted divider in the gap between two side by side. Joining by position, not half by half, is what
+// View joins what the Terminals of the tab show, by shell, into the rows of an area: every Terminal is cut and padded
+// to its cell, with a muted divider in the gap between two side by side. Joining by position, not half by half, is what
 // draws an area too narrow for its dividers.
 func (l SplitLayoutVo) View(area canvas.RectVo, contents map[string][]string) []string {
 	panes := l.Panes(area)
@@ -113,9 +113,9 @@ func (d SplitDirectionVo) halves(area canvas.RectVo) (canvas.RectVo, canvas.Rect
 		canvas.RectVo{X: area.X + left + dividerColumns, Y: area.Y, Width: max(area.Width-left-dividerColumns, 0), Height: area.Height}
 }
 
-// CanSplit is the screen the new Terminal would get when the shell's Terminal is split that way, and false when either
-// half would be smaller than MinPaneColumns × MinPaneRows of screen (or the shell is not in the tab).
-func (l SplitLayoutVo) CanSplit(shellID string, direction SplitDirectionVo, area canvas.RectVo) (canvas.RectVo, bool) {
+// ScreenOfSplit is the screen the new Terminal would get when the shell's Terminal is split that way, and false when
+// either half would be smaller than MinPaneColumns × MinPaneRows of screen (or the shell is not in the tab).
+func (l SplitLayoutVo) ScreenOfSplit(shellID string, direction SplitDirectionVo, area canvas.RectVo) (canvas.RectVo, bool) {
 	panes := l.Panes(area)
 	index := slices.IndexFunc(panes, func(pane PaneVo) bool { return pane.ShellID == shellID })
 	if index < 0 {

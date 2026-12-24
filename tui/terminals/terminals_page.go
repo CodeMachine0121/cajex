@@ -28,11 +28,11 @@ const (
 type (
 	shellsMsg struct {
 		projectID string
-		// answered is how many terminals this page had opened or renamed when the list was asked for.
-		answered int
-		shells   []ShellDto
-		tabs     []TerminalTabVo
-		err      error
+		// answeredCount is how many terminals this page had opened or renamed when the list was asked for.
+		answeredCount int
+		shells        []ShellDto
+		tabs          []TerminalTabVo
+		err           error
 	}
 	shellOpenedMsg struct {
 		projectID string
@@ -53,28 +53,28 @@ type (
 // TerminalsPage shows the Developer's own shells of the current project in tabs, a tab split into several Terminals,
 // and types into the Focused Terminal of the current tab.
 type TerminalsPage struct {
-	shells   IShellProxy
+	proxy    IShellProxy
 	userHome string
 	window   *window.WindowDomain
 	tabs     *TerminalTabsDomain
 	chooser  *PlaceChooserDomain
 	prompt   *RenamePromptDomain
 
-	width, height int
-	visible       bool
-	projectID     string
-	listing       bool
-	// answered counts the opens and renames the Daemon answered; a list asked for before the latest one may not carry it
-	// yet, so it is asked for again instead of shown.
-	answered int
-	live     *screen.LiveTerminalsDomain
-	mouse    screen.MouseSelectionDomain
+	width, height   int
+	visible         bool
+	projectID       string
+	isListRequested bool
+	// answeredCount counts the opens and renames the Daemon answered; a list asked for before the latest one may not
+	// carry it yet, so it is asked for again instead of shown.
+	answeredCount int
+	live          *screen.LiveTerminalsDomain
+	mouse         screen.MouseSelectionDomain
 }
 
 // NewTerminalsPage creates the page over the window's snapshot.
 func NewTerminalsPage(shells IShellProxy, window *window.WindowDomain, userHome string) *TerminalsPage {
 	return &TerminalsPage{
-		shells: shells, userHome: userHome, window: window, tabs: NewTerminalTabsDomain(), width: page.DefaultWidth, height: page.DefaultHeight,
+		proxy: shells, userHome: userHome, window: window, tabs: NewTerminalTabsDomain(), width: page.DefaultWidth, height: page.DefaultHeight,
 		live: screen.NewLiveTerminalsDomain(screen.TerminalLinkVo{Follow: shells.StreamShellOutput, Send: shells.SendShellInput, Resize: shells.ResizeShell}),
 	}
 }
@@ -129,11 +129,11 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 	case page.SnapshotChangedMsg:
 		return p.followProject()
 	case shellsMsg:
-		p.listing = false
+		p.isListRequested = false
 		if msg.projectID != p.projectID || msg.err != nil {
 			return nil
 		}
-		if msg.answered != p.answered {
+		if msg.answeredCount != p.answeredCount {
 			// The list was asked for before an open or a rename came back, and could drop or rename what it did.
 			return p.requestList()
 		}
@@ -153,7 +153,7 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 		if msg.projectID != p.projectID {
 			return nil
 		}
-		p.answered++
+		p.answeredCount++
 		p.tabs.Add(msg.shell, msg.splitOf)
 		opened, _ := p.tabs.PaneOf(msg.shell.ShellID, p.area())
 		cmd := tea.Batch(p.live.Start(p.liveTerminal(opened)), p.live.Fit(p.shownTerminals()))
@@ -174,7 +174,7 @@ func (p *TerminalsPage) Update(msg tea.Msg) tea.Cmd {
 		if msg.err != nil {
 			return page.StatusCmd(msg.err.Error(), page.LevelError)
 		}
-		p.answered++
+		p.answeredCount++
 		p.tabs.Update(msg.shell)
 		return nil
 	case screen.InputFailedMsg:
@@ -200,7 +200,7 @@ func (p *TerminalsPage) followProject() tea.Cmd {
 		p.forgetShells()
 		p.chooser = nil
 		p.prompt = nil
-		p.listing = false
+		p.isListRequested = false
 		p.projectID = project.ProjectID
 	}
 	if p.chooser != nil {
@@ -211,14 +211,14 @@ func (p *TerminalsPage) followProject() tea.Cmd {
 
 // requestList asks the Daemon for the project's terminals, one request at a time.
 func (p *TerminalsPage) requestList() tea.Cmd {
-	if p.listing || p.projectID == "" {
+	if p.isListRequested || p.projectID == "" {
 		return nil
 	}
-	p.listing = true
-	proxy, projectID, answered := p.shells, p.projectID, p.answered
+	p.isListRequested = true
+	proxy, projectID, answered := p.proxy, p.projectID, p.answeredCount
 	return page.DaemonCmd(listShellsTimeout, func(ctx context.Context) tea.Msg {
 		shells, tabs, err := proxy.ListShells(ctx, projectID)
-		return shellsMsg{projectID: projectID, answered: answered, shells: shells, tabs: tabs, err: err}
+		return shellsMsg{projectID: projectID, answeredCount: answered, shells: shells, tabs: tabs, err: err}
 	})
 }
 

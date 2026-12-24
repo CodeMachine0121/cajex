@@ -26,7 +26,7 @@ func (p *TerminalsPage) View(width, height int) string {
 	if current, hasCurrent := p.tabs.Current(); hasCurrent {
 		contents := map[string][]string{}
 		for _, pane := range current.Layout.Panes(area) {
-			if pane.NameLine {
+			if pane.HasNameLine {
 				reminder := ""
 				if pane.ShellID == p.live.TypingID() {
 					reminder = canvas.StyleAmber.Render(typingBadge) + " "

@@ -38,8 +38,8 @@ func (d *TerminalTabsDomain) indexOfShell(shellID string) int {
 	return slices.IndexFunc(d.tabs, func(tab TerminalTabVo) bool { return slices.Contains(tab.Layout.ShellIDs(), shellID) })
 }
 
-// settle keeps the current tab, or picks the one that now sits where it was (its right neighbour, else its left one), or
-// the first tab when nothing was current; every tab keeps its focused Terminal, or focuses its first one.
+// settle keeps the current tab, or picks the one that now sits where it was (its right neighbour, else its left one),
+// or the first tab when nothing was current; every tab keeps its focused Terminal, or focuses its first one.
 func (d *TerminalTabsDomain) settle(previousIndex int) {
 	switch {
 	case len(d.tabs) == 0:
@@ -182,9 +182,9 @@ func (d *TerminalTabsDomain) Focus(shellID string) {
 	}
 }
 
-// Neighbour focuses the nearest Terminal of the current tab in a direction, as drawn in the area; false when there is
-// none that way.
-func (d *TerminalTabsDomain) Neighbour(direction canvas.DirectionVo, area canvas.RectVo) bool {
+// FocusNeighbour focuses the nearest Terminal of the current tab in a direction, as drawn in the area; false when there
+// is none that way.
+func (d *TerminalTabsDomain) FocusNeighbour(direction canvas.DirectionVo, area canvas.RectVo) bool {
 	focused, found := d.Focused()
 	if !found {
 		return false
@@ -260,7 +260,7 @@ func (d *TerminalTabsDomain) NameLine(shellID, reminder string, width int) strin
 func (d *TerminalTabsDomain) SplitRequest(direction SplitDirectionVo, area canvas.RectVo) (OpenShellDto, bool) {
 	focused, _ := d.Focused()
 	current, _ := d.Current()
-	half, fits := current.Layout.CanSplit(focused.ShellID, direction, area)
+	half, fits := current.Layout.ScreenOfSplit(focused.ShellID, direction, area)
 	return OpenShellDto{Columns: half.Width, Rows: half.Height, SplitOf: &ShellSplitDto{ShellID: focused.ShellID, Direction: direction}}, fits
 }
 

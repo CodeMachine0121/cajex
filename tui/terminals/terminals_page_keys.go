@@ -67,7 +67,7 @@ func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 	case p.prompt != nil:
 		answer, cmd := p.prompt.HandleKey(key)
 		if answer == page.PopUpAccepted {
-			proxy, shellID := p.shells, p.prompt.ShellID()
+			proxy, shellID := p.proxy, p.prompt.ShellID()
 			name, _ := p.prompt.Submit()
 			cmd = page.DaemonCmd(renameShellTimeout, func(ctx context.Context) tea.Msg {
 				renamed, err := proxy.RenameShell(ctx, shellID, name)
@@ -89,7 +89,7 @@ func (p *TerminalsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		return p.openShell(OpenShellDto{WorktreeID: place.WorktreeID, RepositoryPlace: place.RepositoryPlace, Columns: area.Width, Rows: area.Height})
 	}
 	if direction, isFocusKey := focusKeys[key.String()]; isFocusKey {
-		p.tabs.Neighbour(direction, p.area())
+		p.tabs.FocusNeighbour(direction, p.area())
 		return nil
 	}
 	if direction, isSplitKey := splitKeys[key.String()]; isSplitKey {
@@ -155,7 +155,7 @@ func (p *TerminalsPage) openChooser() tea.Cmd {
 
 // openShell asks the Daemon for a new Terminal of the current project, in a place or in the half of another one.
 func (p *TerminalsPage) openShell(request OpenShellDto) tea.Cmd {
-	proxy := p.shells
+	proxy := p.proxy
 	request.ProjectID = p.projectID
 	return page.DaemonCmd(openShellTimeout, func(ctx context.Context) tea.Msg {
 		shell, err := proxy.OpenShell(ctx, request)
@@ -170,7 +170,7 @@ func (p *TerminalsPage) closeTab(tabID string) tea.Cmd {
 	if slices.Contains(shellIDs, p.live.TypingID()) {
 		p.live.EndTyping()
 	}
-	proxy := p.shells
+	proxy := p.proxy
 	cmds := make([]tea.Cmd, 0, len(shellIDs))
 	for _, shellID := range shellIDs {
 		p.live.Drop(shellID)

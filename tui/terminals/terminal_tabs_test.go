@@ -253,7 +253,7 @@ func TestTerminalTabsDomain_AddRemoveMoveReset(t *testing.T) {
 		d.Move(1)
 		d.Select("tab-1")
 		d.Focus("sh-a")
-		assert.False(t, d.Neighbour(canvas.DirectionLeft, canvas.RectVo{Width: 100, Height: 40}))
+		assert.False(t, d.FocusNeighbour(canvas.DirectionLeft, canvas.RectVo{Width: 100, Height: 40}))
 		_, found := d.Current()
 		assert.False(t, found)
 	})
@@ -303,7 +303,7 @@ func TestTerminalTabsDomain_Focus(t *testing.T) {
 
 			moved := false
 			for _, direction := range tt.moves {
-				moved = d.Neighbour(direction, area)
+				moved = d.FocusNeighbour(direction, area)
 			}
 
 			assert.Equal(t, tt.moved, moved)

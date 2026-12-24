@@ -96,7 +96,7 @@ func TestTerminalsPage_AListAskedForBeforeAnOpenIsAskedForAgain(t *testing.T) {
 	}).Return(nil).Maybe()
 
 	settle(terminals, terminals.Update(shellOpenedMsg{projectID: "p1", shell: main}))
-	settle(terminals, terminals.Update(shellsMsg{projectID: "p1", answered: 0, shells: nil}))
+	settle(terminals, terminals.Update(shellsMsg{projectID: "p1", answeredCount: 0, shells: nil}))
 
 	assert.NotNil(t, stale)
 	assert.Contains(t, strings.Split(screenOf(terminals), "\n")[0], " main ", "the list from before the open does not drop the new Terminal")

@@ -24,25 +24,25 @@ func TestSplitLayoutVo_Panes(t *testing.T) {
 			name:   "Success: side by side, a divider column between the halves, each under its name line",
 			layout: splitOf(SplitSideBySide, leafOf("sh-a"), leafOf("sh-b")),
 			expected: []PaneVo{
-				{ShellID: "sh-a", Rect: canvas.RectVo{X: 1, Y: 3, Width: 50, Height: 40}, Screen: canvas.RectVo{X: 1, Y: 4, Width: 50, Height: 39}, NameLine: true},
-				{ShellID: "sh-b", Rect: canvas.RectVo{X: 52, Y: 3, Width: 50, Height: 40}, Screen: canvas.RectVo{X: 52, Y: 4, Width: 50, Height: 39}, NameLine: true},
+				{ShellID: "sh-a", Rect: canvas.RectVo{X: 1, Y: 3, Width: 50, Height: 40}, Screen: canvas.RectVo{X: 1, Y: 4, Width: 50, Height: 39}, HasNameLine: true},
+				{ShellID: "sh-b", Rect: canvas.RectVo{X: 52, Y: 3, Width: 50, Height: 40}, Screen: canvas.RectVo{X: 52, Y: 4, Width: 50, Height: 39}, HasNameLine: true},
 			},
 		},
 		{
 			name:   "Success: stacked, the lower one's name line separates them",
 			layout: splitOf(SplitStacked, leafOf("sh-a"), leafOf("sh-b")),
 			expected: []PaneVo{
-				{ShellID: "sh-a", Rect: canvas.RectVo{X: 1, Y: 3, Width: 101, Height: 20}, Screen: canvas.RectVo{X: 1, Y: 4, Width: 101, Height: 19}, NameLine: true},
-				{ShellID: "sh-b", Rect: canvas.RectVo{X: 1, Y: 23, Width: 101, Height: 20}, Screen: canvas.RectVo{X: 1, Y: 24, Width: 101, Height: 19}, NameLine: true},
+				{ShellID: "sh-a", Rect: canvas.RectVo{X: 1, Y: 3, Width: 101, Height: 20}, Screen: canvas.RectVo{X: 1, Y: 4, Width: 101, Height: 19}, HasNameLine: true},
+				{ShellID: "sh-b", Rect: canvas.RectVo{X: 1, Y: 23, Width: 101, Height: 20}, Screen: canvas.RectVo{X: 1, Y: 24, Width: 101, Height: 19}, HasNameLine: true},
 			},
 		},
 		{
 			name:   "Success: nested, one on the left and two stacked on the right",
 			layout: splitOf(SplitSideBySide, leafOf("sh-a"), splitOf(SplitStacked, leafOf("sh-b"), leafOf("sh-c"))),
 			expected: []PaneVo{
-				{ShellID: "sh-a", Rect: canvas.RectVo{X: 1, Y: 3, Width: 50, Height: 40}, Screen: canvas.RectVo{X: 1, Y: 4, Width: 50, Height: 39}, NameLine: true},
-				{ShellID: "sh-b", Rect: canvas.RectVo{X: 52, Y: 3, Width: 50, Height: 20}, Screen: canvas.RectVo{X: 52, Y: 4, Width: 50, Height: 19}, NameLine: true},
-				{ShellID: "sh-c", Rect: canvas.RectVo{X: 52, Y: 23, Width: 50, Height: 20}, Screen: canvas.RectVo{X: 52, Y: 24, Width: 50, Height: 19}, NameLine: true},
+				{ShellID: "sh-a", Rect: canvas.RectVo{X: 1, Y: 3, Width: 50, Height: 40}, Screen: canvas.RectVo{X: 1, Y: 4, Width: 50, Height: 39}, HasNameLine: true},
+				{ShellID: "sh-b", Rect: canvas.RectVo{X: 52, Y: 3, Width: 50, Height: 20}, Screen: canvas.RectVo{X: 52, Y: 4, Width: 50, Height: 19}, HasNameLine: true},
+				{ShellID: "sh-c", Rect: canvas.RectVo{X: 52, Y: 23, Width: 50, Height: 20}, Screen: canvas.RectVo{X: 52, Y: 24, Width: 50, Height: 19}, HasNameLine: true},
 			},
 		},
 	}
@@ -95,7 +95,7 @@ func TestSplitLayoutVo_CanSplit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			screen, fits := tt.layout.CanSplit(tt.shellID, tt.direction, tt.area)
+			screen, fits := tt.layout.ScreenOfSplit(tt.shellID, tt.direction, tt.area)
 
 			assert.Equal(t, tt.fits, fits)
 			assert.Equal(t, tt.expected, screen)
