@@ -160,19 +160,33 @@ func TestRemovalPrompt(t *testing.T) {
 		assert.Contains(t, h.screen(), "! 1 worktree removal waits")
 	})
 
-	t.Run("While typing to an agent no key is taken", func(t *testing.T) {
-		h := newHarness(t)
+	t.Run("It opens while typing to an agent, no word answers it, and typing goes on after the answer", func(t *testing.T) {
+		h, read := newRemovalHarness(t)
 		h.show(team())
 		h.press("enter")
 		snapshot := team()
 		snapshot.RemovalRequests = []window.RemovalRequestDto{removalOf("r1")}
 
 		h.show(snapshot)
-		h.typeText("yes")
+		require.Contains(t, h.screen(), removalQuestion)
+		h.typeText("yn")
+		h.press("esc")
+		read()
+		h.typeText("try")
+		h.press("ctrl+c")
+		h.typeText("n")
 
-		assert.Eventually(t, func() bool { return h.input.of("r") == "yes" }, 2*time.Second, 5*time.Millisecond)
-		assert.NotContains(t, h.screen(), removalQuestion)
+		assert.Contains(t, h.screen(), removalQuestion)
+		assert.Contains(t, h.screen(), "stop typing for a second, then answer")
 		h.daemon.AssertNotCalled(t, "AnswerRemoval", mock.Anything, mock.Anything, mock.Anything)
+
+		read()
+		h.daemon.On("AnswerRemoval", mock.Anything, "r1", true).Return(nil).Once()
+		h.press("y")
+		h.daemon.AssertCalled(t, "AnswerRemoval", mock.Anything, "r1", true)
+		assert.NotContains(t, h.screen(), removalQuestion)
+		h.typeText("go on")
+		assert.Eventually(t, func() bool { return h.input.of("r") == "go on" }, 2*time.Second, 5*time.Millisecond)
 	})
 
 	t.Run("The question closes when the request no longer waits", func(t *testing.T) {

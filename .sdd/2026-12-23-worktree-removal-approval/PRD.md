@@ -122,7 +122,7 @@ Scenario: Asked twice
 ### US-05 — The window asks
 ```gherkin
 Scenario: The question
-  Given the window is open and the Developer is not typing
+  Given the window is open and no other pop-up is
   When a request waits
   Then the window shows who asks, the worktree's branch, folder and Project, and what is lost
 
@@ -151,9 +151,16 @@ Scenario: A window too small
   Then nothing is approved and the window says it is too small
 
 Scenario: While typing
-  Given the Developer types to an agent or a terminal, or has another pop-up open
+  Given the Developer types to an agent or a terminal
   When a request waits
-  Then no key is taken away and the top bar says a removal waits
+  Then the question opens at once
+  And no key answers it until the Developer pressed none for a second
+  And after the answer the Developer types on where they were
+
+Scenario: Another pop-up is open
+  Given the Developer has another pop-up open
+  When a request waits
+  Then it stays and the top bar says a removal waits
 
 Scenario: Later
   When the Developer presses esc

@@ -169,13 +169,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.window.Apply(msg.snapshot)
 		next := m.afterRefresh(nil)
-		// A question opens only while the Developer navigates and no pop-up is open, so no key meant for something else can
-		// answer it. The one after an ended question waits for the next look, so one never turns into another under the
-		// Developer's eyes.
+		// A question opens at once, also while the Developer types, but never over another pop-up. The one after an ended
+		// question waits for the next look, so one never turns into another under the Developer's eyes.
 		owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
 		if ended := m.removals.Follow(msg.snapshot.RemovalRequests); ended && m.isPopUpOpen(FocusRemoval) {
 			m.popUp = nil
-		} else if m.focus() == FocusNavigate && (!ownsPopUps || !owner.HasPopUpOpen()) && m.removals.ShowNext(m.cfg.Clock()) {
+		} else if m.popUp == nil && (!ownsPopUps || !owner.HasPopUpOpen()) && m.removals.ShowNext(m.cfg.Clock(), m.focus() != FocusNavigate) {
 			m.popUp = m.removals
 		}
 		if follower, follows := m.popUp.(IPopUpFollower); follows {

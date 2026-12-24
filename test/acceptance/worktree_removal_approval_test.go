@@ -41,6 +41,9 @@ const (
 
 	// removalLooks is long enough for the window to refresh, and so to act on a key it should ignore.
 	removalLooks = 600 * time.Millisecond
+	// removalTypingPause is longer than the second without a key after which a question that interrupted typing takes an
+	// answer.
+	removalTypingPause = 1500 * time.Millisecond
 )
 
 // ---- the Developer's side ----------------------------------------------------------------------------
@@ -624,8 +627,8 @@ func TestWorktreeRemoval_US05_TheWindowAsks(t *testing.T) {
 		w.waitTopGone("removal wait")
 	})
 
-	// The scenarios "While typing", with another pop-up open and then in a terminal, and "Answering" with n.
-	t.Run("While typing no key is taken, and n refuses once the question shows", func(t *testing.T) {
+	// The scenarios "Another pop-up is open", "While typing" in a terminal, and "Answering" with n.
+	t.Run("The question opens while typing, no typed word answers it, and n refuses after a pause", func(t *testing.T) {
 		t.Parallel()
 		r := newIdleRemovalTeam(t)
 		w := quietWindow(t, r)
@@ -640,20 +643,18 @@ func TestWorktreeRemoval_US05_TheWindowAsks(t *testing.T) {
 		w.enter() // chooses the project folder
 		w.waitTyping()
 
-		w.run("echo y-n-kept") // y, n and enter all belong to the shell
-		w.waitShellLine("y-n-kept")
-		time.Sleep(removalLooks)
-		assert.True(t, w.isTyping())
-		assert.NotContains(t, w.text(), removalPrompt, "the Developer is typing")
-		assert.Contains(t, w.top(), removalWaits)
-		requireStillWaits(t, r, outcome)
-
-		w.leave()
 		w.waitShows(removalPrompt)
+		w.typeText("any")
+		time.Sleep(removalTypingPause)
+		assert.Contains(t, w.text(), removalPrompt, "a typed word is no answer")
+		requireStillWaits(t, r, outcome)
 		w.typeText("n")
 
 		requireNotRemoved(t, outcome, r.coder, removalRefused)
 		w.waitGone(removalPrompt)
 		w.waitTopGone("removal wait")
+		assert.True(t, w.isTyping(), "the Developer types on")
+		w.run("echo typed-on")
+		w.waitShellLine("typed-on")
 	})
 }

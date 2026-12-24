@@ -18,7 +18,7 @@ import (
 )
 
 // removalReadTime is how long a question that opened by itself is on screen before y counts, so a y meant for the
-// question before it approves nothing.
+// question before it approves nothing. A question that interrupted typing takes no answer until no key came for as long.
 const removalReadTime = time.Second
 
 // The most rows a fact takes, so what is lost always stays on screen.
@@ -29,6 +29,9 @@ const (
 
 // namedLostFiles is the most lost files the question names, so it fits a small window.
 const namedLostFiles = 6
+
+// removalAnswerKeys are the keys that answer the question or put it off.
+var removalAnswerKeys = []string{"y", "Y", "n", "N", "esc"}
 
 // removalVerdictVo is how the Developer answered a removal.
 type removalVerdictVo int
@@ -52,6 +55,9 @@ type RemovalPromptDomain struct {
 	shownID string
 	// readyAt is when an approval counts: a question that opened by itself has to be on screen for a moment first.
 	readyAt time.Time
+	// interruptsTyping is true for a question that opened while the Developer typed: the keys on their way were meant for
+	// an agent, a Terminal or a search.
+	interruptsTyping bool
 }
 
 // NewRemovalPromptDomain starts with nothing waiting. answer sends the Developer's verdict; warn says why a key was
@@ -70,19 +76,23 @@ func (p *RemovalPromptDomain) Focus() FocusVo { return FocusRemoval }
 func (p *RemovalPromptDomain) KeyHints() []page.KeyHintVo { return hintsRemoval }
 
 // HandleKey answers the shown removal with y or n, or puts it off with esc. Enter is no answer: it is pressed too
-// easily.
+// easily. A question that interrupted typing takes an answer only after a pause, so no word answers it.
 func (p *RemovalPromptDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo, tea.Cmd) {
 	request, waits := p.Shown()
 	if !waits {
 		return page.PopUpDismissed, nil
 	}
-	pressed, verdict := key.String(), removalRefused
+	pressed, verdict, now := key.String(), removalRefused, p.clock()
+	if isAnswer := slices.Contains(removalAnswerKeys, pressed); p.interruptsTyping && (!isAnswer || now.Before(p.readyAt)) {
+		p.readyAt = now.Add(removalReadTime)
+		return page.PopUpPending, p.warn("stop typing for a second, then answer")
+	}
 	switch pressed {
 	case "y", "Y":
 		if p.windowWidth < widestPopUp || len(p.View(p.windowWidth, p.windowHeight)) > p.windowHeight-chromeHeight {
 			return page.PopUpPending, p.warn("the window is too small to show what is removed")
 		}
-		if p.clock().Before(p.readyAt) {
+		if now.Before(p.readyAt) {
 			return page.PopUpPending, nil
 		}
 		verdict = removalApproved
@@ -145,11 +155,12 @@ func (p *RemovalPromptDomain) Shown() (window.RemovalRequestDto, bool) {
 	return p.waiting[index], true
 }
 
-// ShowNext asks about the oldest request the Developer has not seen; false when there is none.
-func (p *RemovalPromptDomain) ShowNext(now time.Time) bool {
+// ShowNext asks about the oldest request the Developer has not seen; false when there is none. interruptsTyping says
+// that the Developer types meanwhile.
+func (p *RemovalPromptDomain) ShowNext(now time.Time, interruptsTyping bool) bool {
 	for _, request := range p.waiting {
 		if !p.settled[request.RequestID] {
-			p.shownID, p.readyAt = request.RequestID, now.Add(removalReadTime)
+			p.shownID, p.readyAt, p.interruptsTyping = request.RequestID, now.Add(removalReadTime), interruptsTyping
 			return true
 		}
 	}
@@ -160,7 +171,7 @@ func (p *RemovalPromptDomain) ShowNext(now time.Time) bool {
 // false when none waits.
 func (p *RemovalPromptDomain) Reopen() bool {
 	clear(p.settled)
-	return p.ShowNext(time.Time{})
+	return p.ShowNext(time.Time{}, false)
 }
 
 // Notice is what the top bar says about the waiting requests; empty when none waits.

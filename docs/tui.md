@@ -20,8 +20,10 @@ On a Mac the page keys read `opt+1-3`.
 | drag / `shift+drag` | Select and copy text (shift selects over a program that uses the mouse) |
 
 When an agent asks to remove a worktree, a pop-up shows who asks, which worktree and what would be lost: `y` approves,
-`n` refuses, `esc` leaves it open (not now). `enter` does nothing. It never opens while you type or another pop-up is open; the top
-bar then says that a removal waits. `ctrl+k` → "Answer worktree removal" opens it again.
+`n` refuses, `esc` leaves it open (not now). `enter` does nothing. It opens at once, also while you type into an agent:
+the keys then go to the question, and it takes an answer only when you have pressed none for a second, so a half-typed
+word answers nothing. `ctrl+c` does not quit meanwhile. After the answer you type on where you were. While another
+pop-up is open the top bar says that a removal waits. `ctrl+k` → "Answer worktree removal" opens it again.
 
 **Agents page**
 

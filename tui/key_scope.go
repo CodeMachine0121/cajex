@@ -125,10 +125,13 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		}
 		return KeyTargetVo{Kind: TargetPageKey}
-	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusRemoval, FocusRemoteSettings:
+	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusRemoteSettings:
 		if text == "ctrl+c" {
 			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		}
+		return KeyTargetVo{Kind: TargetPopUp}
+	case FocusRemoval:
+		// It opens while the Developer types, so a ctrl+c meant for an agent must not quit the window.
 		return KeyTargetVo{Kind: TargetPopUp}
 	case FocusKeyList, FocusMessages:
 		if isGlobal {
