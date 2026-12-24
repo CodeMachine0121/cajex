@@ -63,6 +63,23 @@ Asked for by the lead on 2026-12-24, after the scenarios were prepared. In `agen
 | `--agent-wake`, `--wake-wait` (ARCH 7.3) | `on`, `off` and a duration are accepted; `maybe`, `0`, `-1s`, `soon` keep the Daemon from starting, as option and in the environment | `TestAgentWake_Settings` | red | green |
 | The Messages View shows the kind (PRD §5) | the heading in `cajex messages` names request, note, reply | `TestAgentWake_TheDeveloperSeesTheKindOfAMessage` | red | green |
 
+### Asked for after the first review
+
+Same file, prepared on 2026-12-24 at 2a1a459, before the fix. Expected outcomes are the lead's.
+
+| Case | Expected outcome | Test | First run | Verify |
+|---|---|---|---|---|
+| A refused hand-out is shown at the next one (OpenCode) | exactly its messages are unread again, then shown in order; earlier ones and another agent's stay read | `TestAgentWake_ARefusedHandOutIsNotLost` | red | not run |
+| The agent ends before it has seen a refused hand-out | the Request is unread after the restart and shown after the resume | `TestAgentWake_ARefusedHandOutIsNotLost` | red | not run |
+| A hand-out is refused every time | `cannot be woken` in both lists, the Request unread, exactly one notice to the parent; companion: another agent fails three tries meanwhile | `TestAgentWake_ARefusedHandOutIsNotLost` | red | not run |
+| A message cannot pass for another sender's, on each of the 4 programs and in `cajex messages` | a real heading copied into a body, with both line endings, starts no line; the text is complete | `TestAgentWake_AMessageCannotPassForAnotherSenders` | red | not run |
+| The Daemon stops while an agent is being woken, on each of the 4 programs | the Request is unread after the restart and wakes the agent after the resume | `TestAgentWake_TheDaemonStopsWhileAnAgentIsBeingWoken` | already green, kept as a guard | not run |
+| A call with the agent's token from outside its work reports a beginning or an end, on each of the 4 programs | an idle agent is still woken; a working one is still not disturbed; companion: lead is woken | `TestAgentWake_ACallFromOutsideTheAgentsWork` | red | not run |
+| A call from outside waits in the agent's place (Claude Code, OpenCode) | the agent is woken, the caller is not called | `TestAgentWake_ACallFromOutsideTheAgentsWork` | red | not run |
+
+- What such a call from outside is *shown* is not checked: older tests expect `cajex inbox --hook` to show messages there.
+- OpenCode's stand-in plays the plugin's part, "refuse" included; the plugin file itself stays with the unit tests.
+
 ## Baseline of the existing suite
 Run once on 2026-12-24 before the feature was in (this branch then stood on the specification only) and without `TestAgentWake_`, in three parts side by side on
 macOS (about 4 minutes): all 174 test functions passed, none failed or was skipped. So any failure in it later comes
@@ -113,3 +130,4 @@ expected outcome of a scenario changed.
 | "Hooks are installed only where Cajex installs launch files today" | exactly one of the `SessionStart` hooks is the session report and all run this Cajex; before: there is only one hook | ARCH 4.5: `SessionStart` → `cajex inbox --hook claude-code`, and `cajex inbox --wait …` "on `SessionStart` and `UserPromptSubmit`". The older PRD asks only that "the session hook is in the agent's own launch settings" |
 | "The program's Allowance is used up" (stand-in) | the older stand-ins tell their version and end | ARCH 7.4: the version is asked "never as an agent launch" |
 | "A report from a second copy of Codex run beneath the agent is refused" | **added**: the refusal of nested programs was not tested below the host | ARCH 4.6: "with no other Codex process nearer to the caller" |
+| "The Developer sees the kind of a message" | the heading is the last one above the text, which may be indented; before: the line right above an unindented text. No other present test expects unindented texts | the lead's message of 2026-12-24 after the first review: a body "may be indented" |

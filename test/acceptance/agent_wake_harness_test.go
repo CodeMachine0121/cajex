@@ -94,6 +94,12 @@ func newWakeRigWith(t *testing.T, options wakeOptions) *wakeRig {
 // restartAndResume stops the Daemon, starts it again on the same records and has the Developer resume "shop".
 func (r *wakeRig) restartAndResume(t *testing.T) {
 	t.Helper()
+	r.restart(t)
+	r.resume(t)
+}
+
+func (r *wakeRig) restart(t *testing.T) {
+	t.Helper()
 	r.daemon.Stop(t)
 	// The programs' folders are forgotten, so that their next start is told apart from this one.
 	runs, err := filepath.Glob(filepath.Join(r.shared, "run-*"))
@@ -105,7 +111,11 @@ func (r *wakeRig) restartAndResume(t *testing.T) {
 	r.guardRig = r.config.start(t)
 	r.ids, r.repos = ids, repos
 	t.Cleanup(func() { r.stopAll(ids["shop"]) })
-	_, err = openProject(r.projects, "shop")
+}
+
+func (r *wakeRig) resume(t *testing.T) {
+	t.Helper()
+	_, err := openProject(r.projects, "shop")
 	require.NoError(t, err)
 	resumed := RunCLI(t, developerEnv(r.daemon), "project", "resume", "shop")
 	require.Equal(t, 0, resumed.ExitCode, resumed.Stderr)
@@ -138,6 +148,7 @@ type programState struct {
 	Disturbed []string      `json:"disturbed"`
 	Typed     string        `json:"typed"`
 	Problems  []string      `json:"problems"`
+	Refused   []string      `json:"refused"`
 }
 
 // lead starts Root Agent "lead", which is idle: the Developer gave it nothing yet.
@@ -232,7 +243,13 @@ func (a *wakeAgent) ignoreWakes(count int) {
 	a.tell(map[string]any{"do": "ignore", "count": count})
 }
 
-// anyNumber of wakes.
+// refuseHandOuts has OpenCode not take the next hand-outs into the conversation.
+func (a *wakeAgent) refuseHandOuts(count int) {
+	a.t.Helper()
+	a.tell(map[string]any{"do": "refuse", "count": count})
+}
+
+// anyNumber of wakes or hand-outs.
 const anyNumber = 1000
 
 // woken waits until the agent has begun its n-th turn (from 1), checks that being woken began it, and returns it.

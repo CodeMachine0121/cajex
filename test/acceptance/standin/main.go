@@ -55,11 +55,13 @@ type State struct {
 	Typed     string   `json:"typed"`
 	// Problems are hook commands that failed, to explain a test that goes wrong.
 	Problems []string `json:"problems"`
+	// Refused is every hand-out the program did not take.
+	Refused []string `json:"refused,omitempty"`
 }
 
 // Order is what a test (or the stand-in's own helper commands) tells the program to do.
 type Order struct {
-	// Do is "finish", "begin", "ignore", "show", "exit" or, from a helper command, "wake".
+	// Do is "finish", "begin", "ignore", "refuse", "show", "exit" or, from a helper command, "wake".
 	Do    string `json:"do"`
 	Count int    `json:"count,omitempty"`
 	Text  string `json:"text,omitempty"`
@@ -208,6 +210,7 @@ type session struct {
 	changing  bool // a turn is just beginning or ending
 	continued bool // the last end of a turn was held back by a hook
 	ignore    int
+	refuse    int // how many of the next hand-outs OpenCode does not take into the conversation
 	waiting   bool
 	children  map[*exec.Cmd]struct{}
 	leftovers []string
@@ -379,6 +382,10 @@ func (s *session) obey(c net.Conn, ended chan<- struct{}) {
 		s.mu.Lock()
 		s.ignore = order.Count
 		s.mu.Unlock()
+	case "refuse":
+		s.mu.Lock()
+		s.refuse = order.Count
+		s.mu.Unlock()
 	case "show":
 		fmt.Print(strings.ReplaceAll(order.Text, "\n", "\r\n") + "\r\n")
 	case "wake":
@@ -456,9 +463,31 @@ func (s *session) turnBegan() string {
 		s.report(map[string]any{"hookEventName": "PreInvocation", "invocationNum": 0, "conversationId": s.id})
 		return s.inbox(map[string]any{"hookEventName": "PreInvocation", "invocationNum": 0, "conversationId": s.id}).text()
 	case "opencode":
-		return s.inbox(map[string]any{"type": "session.execution.started", "sessionID": s.id}).text()
+		return s.taken(s.inbox(map[string]any{"type": "session.execution.started", "sessionID": s.id})).text()
 	}
 	return ""
+}
+
+// taken is what of a hand-out OpenCode takes into the conversation: nothing when the test had it refuse, which its
+// plugin then tells Cajex.
+func (s *session) taken(handedOut hookResult) hookResult {
+	if strings.TrimSpace(handedOut.Stdout) == "" {
+		return handedOut
+	}
+	s.mu.Lock()
+	refused := s.refuse > 0
+	if refused {
+		s.refuse--
+	}
+	s.mu.Unlock()
+	if !refused {
+		return handedOut
+	}
+	if told := s.inbox(map[string]any{"type": "cajex.handout.refused", "sessionID": s.id}); told.Stdout != "" {
+		s.problem("telling of a refused hand-out printed: " + told.Stdout)
+	}
+	s.change(func() { s.state.Refused = append(s.state.Refused, handedOut.Stdout) })
+	return hookResult{}
 }
 
 // finish is the agent having done its work: its hooks may show it more, and then it goes on.
@@ -482,7 +511,7 @@ func (s *session) finish() Answer {
 	case "agy":
 		shown = s.inbox(map[string]any{"hookEventName": "Stop", "conversationId": s.id, "continuationActive": again})
 	case "opencode":
-		shown = s.inbox(map[string]any{"type": "session.execution.succeeded", "sessionID": s.id})
+		shown = s.taken(s.inbox(map[string]any{"type": "session.execution.succeeded", "sessionID": s.id}))
 	}
 	goesOn := shown.goesOn(s.name)
 	if goesOn {
