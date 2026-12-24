@@ -1,10 +1,12 @@
 # Acceptance Report — Agent Switcher
 
-- **Verified commit:** 1717d3a on `feat/agent-switcher`, 2026-12-25, macOS (arm64)
-- **This feature:** PASS — 37/37 scenarios, 19/19 further cases, 0 skipped (18 s)
-- **Whole acceptance suite:** 197 of 198 test functions passed, 1 failed (`TestWorkspace_US08_FinishedAgents`). The cause
-  is the setup of that older test, not the product; see below. It is open until the lead decides.
-- **Tests changed since prepared (15d01f5):** only 1717d3a, approved by the lead; no expectation was changed or removed
+- **Verified commit:** d9b73fb on `feat/agent-switcher-ac`, which is `feat/agent-switcher` at 906350a plus one commit that
+  changes only acceptance tests and their rules; 2026-12-25, macOS (arm64)
+- **This feature:** PASS — 37/37 scenarios, 19/19 further cases, 0 skipped
+- **Whole acceptance suite:** PASS — two runs, one after the other, 198 of 198 test functions each. An earlier run had one
+  failure; its cause is repaired, see below.
+- **Tests changed since prepared (69ad70e):** 5bc58fe (two tests added) and d9b73fb (how stand-in programs are written),
+  both approved by the lead; no expectation and no time limit was changed or removed
 - **Not run:** Linux. There, "What a Mac terminal types for Option+0" expects the other outcome.
 
 ## This feature
@@ -75,8 +77,16 @@
 
 ## Whole suite
 
-Run once with `testshards -tags acceptance ./test/acceptance`: six processes, 33 test functions each, 198 in all, which is
-the number in `test/acceptance`; 3 min 47 s. Shards 1, 2, 4, 5 and 6 passed, shard 3 failed:
+`go run ./tools/testshards -tags acceptance ./test/acceptance`: six processes, 33 test functions each, 198 in all, which is
+the number in `test/acceptance`.
+
+| Run | Commit | Result | Slowest shard |
+|---|---|---|---|
+| Before the repair | 1717d3a (5bc58fe after the rebase) | 197 passed, 1 failed | 3 min 42 s |
+| First after the repair | d9b73fb | 198 passed | 3 min 9 s |
+| Second after the repair | d9b73fb | 198 passed | 3 min 11 s |
+
+## The earlier failure
 
 ```
 --- FAIL: TestWorkspace_US08_FinishedAgents (15.15s)
@@ -89,7 +99,7 @@ The screen showed the tile of `u` as `RUN` with nothing in it. The step that fai
 ### Cause
 
 The stand-in program had not begun to run. macOS checks a new program file at its first start, one after the other for the
-whole machine. `newWsRig` writes a new `claude` for every test, and six processes do so at once, so the start waits in a
+whole machine. `newWsRig` wrote a new `claude` for every test, and six processes did so at once, so the start waited in a
 queue, here for more than the 5 s the test allows.
 
 Measured with a temporary test of the same steps (not in the repository), which notes when the agent printed the text and
@@ -101,10 +111,18 @@ when the window showed it:
 | Many other new programs starting, new program file | not within 25 s, 6 of 6 | — |
 | Many other new programs starting, program file started once before | 0.3 s, 6 of 6 | at most 11 ms later, 6 of 6 |
 
-The window lost no output in any of the 54 runs in which the agent printed. The failing test was not run again.
+The window lost no output in any of the 54 runs in which the agent printed.
 
-### Proposal
+### Repair
 
-Not changed here. Write each stand-in once per run instead of once per test, as `switcherProgramDir` does, or start it
-once before the Daemon does, as `newTeamRig` does. The other rigs that write a new `claude` per test have the same weakness.
-The expectations and the 5 s stay as they are.
+d9b73fb writes each stand-in script to one file per test process and starts it once with `--version`, before a test waits
+for it. Every test gets a hard link to that file in a folder of its own. Measured while many other new programs started:
+
+| Program file | Start to end |
+|---|---|
+| New copy | 2.8 to 3.9 s, 6 of 6 |
+| Hard link to a file that was started before | 12 to 15 ms, 6 of 6 |
+
+In the first run after the repair the six processes wrote 17 to 43 such files each, 154 in all. 105
+of them come from the agent team tests, whose script contains the folder of the test. The stand-in for Codex stays a new file per
+test, because it is a compiled program that is told from others by its executable.

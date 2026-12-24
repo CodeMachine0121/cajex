@@ -2,8 +2,8 @@
 
 - **Tests:** `test/acceptance/agent_switcher_test.go` (scenarios), `agent_switcher_rules_test.go` (rules of the PRD no scenario shows), `agent_switcher_harness_test.go` (team, stand-in program, reading the pop-up)
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 15m`
-- **Prepared at:** 15d01f5
-- **Last verify:** 2026-12-25 at 1717d3a — PASS for this feature, 37/37 scenarios and 19/19 further cases green; one older test failed in the whole suite because of how it is set up; see `AC-REPORT.md`
+- **Prepared at:** 69ad70e
+- **Last verify:** 2026-12-25 at d9b73fb — PASS, 37/37 scenarios and 19/19 further cases green, and the whole suite green twice; see `AC-REPORT.md`
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so this branch is not pushed before the feature is in)
 
 First run on 2026-12-24 (macOS): 36 scenarios, all `e2e`: **36 red, 0 already green, 0 broken**. 18 further cases:
@@ -132,3 +132,7 @@ Added on 2026-12-25 after a change of the PRD, approved by the lead. First run: 
 |---|---|---|---|---|---|---|
 | The focused agent is stopped by another agent while the Developer navigates | e2e | x right after the tile closed stops nobody; companion: after 1.5 s without a key x stops the agent that is focused now, and only that one | core focused, lead stops it | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | green |
 | A tile without the focus that closes holds no key back (§4 Pause) | e2e | z right after the tile of core closed zooms lead | lead focused, lead stops core | `agent_switcher_rules_test.go` › `TestAgentSwitcher_Rules_StoppedAgents` | red | green |
+
+Changed on 2026-12-25 in d9b73fb, approved by the lead: each stand-in program is written once per test process and linked
+into the folder of each test, because macOS checks every new program file at its first start. No expected outcome and no
+time limit changed.
