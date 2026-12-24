@@ -15,8 +15,8 @@ socket, call, turn the failure into text and an exit code. Two objects take that
 
 | # | Object (file) | State | Responsibility |
 |---|---|---|---|
-| C1 | `commandSession` (`cmd/cajex/command_session.go`) | command name, the command's word for the Daemon, socket path, HTTP client, stdout, stderr | One command's way to the Daemon. `newCommandSession(command, chosenHome, …)`, `describeFailure(err) string`, `reportFailure(err) int` |
-| C2 | `actionTable` (`cmd/cajex/action_table.go`) | usage text, text for an unknown action, actions by name | `run(args, session…)`: look up, declare, parse, open the session, run. An action is `{positionals int, declare func(*flag.FlagSet) actionRun}`; `actionRun` gets the session and the positionals and returns an error. The closure keeps its own flag values, so `var name, role, task … *string` goes away |
+| C1 | `commandSession` (`cmd/cajex/command_session.go`) | command name, socket path, HTTP client, stdout, stderr | One command's way to the Daemon. `newCommandSession(command, chosenHome, …)`, `describeFailure(err) string`, `reportFailure(err) int` |
+| C2 | `actionTable` (`cmd/cajex/action_table.go`) | usage text, actions by name | `run(args, session…)`: look up, declare, parse, open the session, run. An action is `{positionals int, declare func(*flag.FlagSet) actionRun}`; `actionRun` gets the session and the positionals and returns an error. The closure keeps its own flag values, so `var name, role, task … *string` goes away |
 
 Two error values let an action answer without a special case: `usageError{text}` (printed, exit 2) and `exitStatus`
 (already reported, e.g. a merge conflict: stdout only, exit 1).
@@ -24,13 +24,10 @@ Two error values let an action answer without a special case: `usageError{text}`
 | Command | Uses | Stays its own, and why |
 |---|---|---|
 | orchestrator, board, worktree (with `changes`, `viewed`), project | C1 + C2 | — |
-| remote | C1 + C2 with a fallback action | An unknown action is refused **after** parsing: `remote x --bad` prints the usage only |
+| remote | C1 + C2 | — |
 | agent | C1 | Program words follow `--`, so plain `flags.Parse`; Go's own flag errors are shown; every action takes every flag |
 | messages, freeze, thaw, attach, tui | C1 (tui: only the base URL) | One action. attach keeps its own texts (`\r\n`, `%v at %s`) |
 | inbox, report-session, status-line, mcp | `orchestratorSession`, which embeds C1 and adds the Agent Token | Hook rules, below |
-
-Differences C1 must keep: "the daemon" (agent, board, freeze, thaw, messages) or "the cajex daemon" (the rest); and
-"unreachable" also by `*net.OpError` in agent, board, worktree and the orchestrator family only (D4).
 
 ### What the five `Prepare` share
 
@@ -44,8 +41,8 @@ after this design: the bridge's environment, the folder with links resolved, one
 |---|---|---|
 | `daemonFlags` (`daemon_settings.go`) | the raw flag values | Declares the 23 flags; `Settings() (daemonSettings, error)` validates them |
 | `daemonPlace` (`daemon_place.go`) | home, user home, Worktree Home, program path, shell | Where this Daemon runs, every folder made ready |
-| `heldHome` (`daemon_place.go`) | listener (with the lock), record store | What only the one running Daemon has. `Close()`: store, then listener |
-| `runningDaemon` (`running_daemon.go`) | served features, scheduler, remote runtime, held home | `ServeUntil(ctx) error`: serves, then stops everything in order |
+| `heldHome` (`daemon_place.go`) | listener (with the lock), record store, background jobs | What only the one running Daemon has. `Close()`: jobs, then store, then listener |
+| `runningDaemon` (`running_daemon.go`) | served features, remote runtime, held home | `ServeUntil(ctx) error`: serves, then stops everything in order |
 | `privateFolder` (`private_folder.go`) | label, path, owner-only | `Make()`, `MakeResolved()` |
 | `codexHalf` (`codex_half.go`) | command, ended channel | One of the host's two children: `End()`, `ExitCode()` |
 | `codexArguments` (`codex_half.go`) | the UI's arguments | `WithServer(option…)`, `ForServer(socket, settings)` |
@@ -376,18 +373,18 @@ A changed signature lands in one commit with its implementation, callers and tes
 | log key `state_dir` | abbreviation |
 | `agent report-session --hook`, `inbox --hook`, `status-line --hook` | the value is a protocol, not a hook |
 
-Seen while reading, also not changed: `worktree list`, `worktree diff`, `worktree changes`, `project list` and
-`remote devices` print names and paths, and `worktree changes` the text of the diff, from repositories and paired devices
-without the control-character filter that `board list` and `project resume` use. That is a behaviour change and needs its own decision.
+Fixed after phase 3, by the owner's decision that every problem found is fixed here: the first two rows; and
+`worktree`, `project` and `remote`, which printed names, paths and diff text without the control-character filter that
+`board list` uses. See "Fixes after phase 3".
 
 ## 8. Risks
 
 | Risk | Kept by | Pinned by |
 |---|---|---|
-| Stop order: jobs, `StopBegins`, stages, UDS, remote, store, listener | `ServeUntil`, then `heldHome.Close` | `TestServeDaemon_StopsItsAgentsBeforeExiting`, `TestServeDaemon_ServesThenStopsCleanly`, `TestStopStages_…`; the order jobs → store: **none found**, test 6 |
-| Remote access fails at start: jobs end before the store closes | `newRunningDaemon` stops them | **none found** |
+| Stop order: jobs, `StopBegins`, stages, UDS, remote, store, listener | `ServeUntil`, then `heldHome.Close` | `TestServeDaemon_StopsItsAgentsBeforeExiting`, `TestServeDaemon_ServesThenStopsCleanly`, `TestStopStages_…`; the order jobs → store: `TestHeldHome_Close_EndsTheJobsBeforeTheStoreCloses` |
+| Remote access fails at start: jobs end before the store closes | `heldHome.Close` | `TestNewRunningDaemon_RemoteAccessThatCannotStartLeavesNoJobBehind` |
 | Signals are watched before the socket exists | the context is made before `Hold` | **none found** (a race) |
-| Snapshots cleared only under the lock | inside `Hold`, after `uds.Listen` | clearing: `TestServeDaemon_Refusals`; that a second Daemon leaves them alone: **none found** |
+| Snapshots cleared only under the lock | inside `Hold`, after `uds.Listen` | clearing: `TestServeDaemon_Refusals`; that a second Daemon leaves them alone: `TestServeDaemon_ASecondDaemonLeavesTheSnapshotsAlone` |
 | Which bad setting is reported first | order in `Settings()` | each error alone: `TestServeDaemon_Refusals`; two at once: **none found** |
 | Listener order (agent, orchestrator, shell on unregister) | order within each list | **none found**, test 7 |
 | Home and state folders 0700, chosen Worktree Home not restricted | `privateFolder.ownerOnly` | `TestPrepareWorktreeHome`; the Tailscale folder: `remote_test.go` checks its mode |
@@ -408,13 +405,12 @@ without the control-character filter that `board list` and `project resume` use.
 3. `orchestrator`, `board`, `worktree`: exact text for a wrong count, an unknown action, an unreachable Daemon.
 4. `serveDaemon`: remote access that fails at start gives exit 1 and leaves no socket; two bad settings report today's first.
 5. A second Daemon on the same home leaves the snapshots folder alone.
-6. Jobs end before the store closes (not written, see below).
+6. Jobs end before the store closes (written after phase 3, see below).
 7. Listeners on unregister are told in the order agent, orchestrator, shell.
 8. `tailscale`: the constructor that turns the node's answer into the status, before it is flattened.
 
-**Found in phase 3:** 7 is written. 6 cannot be written without a hook: a stop signal also ends the context the jobs run
-with, so a Daemon that does not wait for them looks the same from outside (tried: with the wait removed no test fails).
-The order stays visible in `serveDaemon`: the jobs' stop is deferred right after the store's close, as today.
+**Found in phase 3:** 7 is written. 6 could not be written from outside: a stop signal also ends the context the jobs run
+with, so a Daemon that does not wait for them looks the same. It is written since `heldHome` owns the jobs (below).
 
 ## 9. Commits
 
@@ -443,16 +439,28 @@ In another area's files only the two DTO methods of §3 and §1 are added.
 
 | Planned | Done | Why |
 |---|---|---|
-| Test 6 | not written | see §8 |
+| Test 6 | after phase 3 | see §8 |
 | Hook protocol in two commits | one | the three commands share the type |
 | `prepareHome` goes into `newDaemonPlace` | stays, on `privateFolder` | three callers |
 | `reminderText` stays | `unreadMessages.Reminder()` | the hook protocol became its only caller, and it is not on the owner's list |
-| — | `actionTable.parsedWhenUnknown` | `remote` reads its flags before it refuses an unknown action, as before |
 | `changeSnapshot.Refresh` gives the tree; `ChangedTooOften(tree)` counts | `Refresh` counts; `HasSeenTooManyTrees()` only answers | a question changes nothing |
 | `readBinarySizes`, `listEntries` | `diffSides.Entries`, with the sides' own `Git` and `Diff` | `gitRunner` takes the input of the command, so one type of runner is enough |
 | `inputError` asks the result of `attachError` | it asks the Daemon's refusal | attach's own unreachable Daemon is a failed precondition too; a test now pins the difference |
 | All repositories and listeners as before | tables are migrated before the token secret is read; listeners are added after the last feature, in the same order within each list | accepted with sketch A |
 | Launch options last | first | the other proxies use them |
+
+### Fixes after phase 3
+
+Where they differ from the sections above, they count.
+
+| Problem | Done |
+|---|---|
+| Terminal sequences shown | `SanitizeLine` on every name and path of `worktree`, `project` and `remote`; `SanitizeLineKeepingTabs` on the text of a diff, piece by piece between the word marks; the Daemon's reasons in `describeFailure` too, as they name files |
+| The unreachable Daemon | `describeFailure` asks `rpcerror.FromClient`; `unreachableDaemonVo` is gone. `FromClient` also takes an answer that ends halfway (`io.ErrUnexpectedEOF`) for a lost Daemon, which every command told as a protocol error |
+| The unknown action | `refuseUnknownAction`, used by `actionTable`, `agent` and `daemon`; `unknownActionWord` and `parsedWhenUnknown` are gone. `cajex: unknown command` stays: that is a command, not an action |
+| Test 6 | `heldHome` owns the jobs next to the store: `StartJobs`, `StopJobs`, and `Close`, which ends them first. `ServeUntil` still stops them before the features. A failed start of remote access needs no stop of its own any more |
+
+`attach` keeps "connection to the cajex daemon was lost" for a session that breaks after it began: the agent was reached.
 
 ## Rulings of the lead
 
@@ -461,7 +469,7 @@ In another area's files only the two DTO methods of §3 and §1 are added.
 | D1 | An entry of a real dispatch table (`run<Command>`, one function per action) is an action of its own. A single call behind an `if` is not |
 | D2 | One caller is enough for a constructor, and for a method of the type that owns the data when **another** type calls it. A private method only its own type calls, once, goes, unless it frames a lock |
 | D3 | Only stateless parsers and formatters that existing tests call directly; listed in §2 for the owner |
-| D4 | The commands keep their different ideas of "unreachable"; on the owner's list (§7) |
+| D4 | The commands keep their different ideas of "unreachable"; on the owner's list (§7). Replaced: fixed after phase 3 |
 | D5 | A test is no reason to keep a function. `EndpointStatus`: move, test, then flatten |
 
 Also: a goroutine's body is a function literal or a method of the object that owns the state, not a single-use private
