@@ -57,7 +57,7 @@ func (u *OrchestratorUseCase) Authenticate(ctx context.Context, raw string, call
 		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
 	}
 	owner, err := u.agents.Get(ctx, claims.AgentID)
-	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && (owner.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(owner.ID))) {
+	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && u.inboxes.HasEnded(owner)) {
 		return AgentTokenClaimsVo{}, ErrAgentTokenInvalid
 	}
 	if err != nil {
@@ -221,22 +221,15 @@ func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenC
 // SendMessage puts a Request, a Note or a Reply in the Inbox of another agent of the caller's project, which wakes the
 // recipient when it is due. An agent of another project reads as unknown. A Request from the Parent Agent is work given.
 func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentTokenClaimsVo, dto SendMessageDto) (SentMessageDto, error) {
-	kind := MessageKindRequest
-	switch dto.Kind {
-	case "", sentAsRequest:
-	case sentAsNote:
-		kind = MessageKindNote
-	default:
-		return SentMessageDto{}, ErrMessageKindUnknown
-	}
-	if dto.ReplyToMessageID != "" && dto.Kind != "" {
-		return SentMessageDto{}, ErrReplyAddress
+	kind, err := dto.MessageKind()
+	if err != nil {
+		return SentMessageDto{}, err
 	}
 	sender, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
 		return SentMessageDto{}, err
 	}
-	message, err := NewMessageDomain(claims.ProjectID, sender, dto.TargetAgentID, kind, dto.Body, u.clock())
+	message, err := NewMessageDomain(MessageDraftDto{ProjectID: claims.ProjectID, Sender: sender, RecipientID: dto.TargetAgentID, Kind: kind, Body: dto.Body}, u.clock())
 	if err != nil {
 		return SentMessageDto{}, err
 	}
@@ -309,7 +302,9 @@ func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentToke
 		return ReportResultDto{}, err
 	}
 	report := NewResultReportDomain(caller, link, stats, countFailure, resultSummary)
-	message, err := NewMessageDomain(claims.ProjectID, caller, caller.ParentAgentID, MessageKindResultReport, report.Body(), u.clock())
+	message, err := NewMessageDomain(MessageDraftDto{
+		ProjectID: claims.ProjectID, Sender: caller, RecipientID: caller.ParentAgentID, Kind: MessageKindResultReport, Body: report.Body(),
+	}, u.clock())
 	if err != nil {
 		return ReportResultDto{}, err
 	}

@@ -318,11 +318,16 @@ func (u *AgentWakeUseCase) Outlook(recipient agent.AgentDto) agentprogram.WakeOu
 	return agentprogram.WakeOutlookWoken
 }
 
+// HasEnded reports whether the agent has ended, also when only its program has and its exit is not recorded yet.
+func (u *AgentWakeUseCase) HasEnded(member agent.AgentDto) bool {
+	return member.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(member.ID)
+}
+
 // NoticeAbout is what the sender of a message should know about its recipient: that it will not answer, or will not see
 // the message before it reads its Inbox. It is empty when there is nothing to say.
 func (u *AgentWakeUseCase) NoticeAbout(recipient agent.AgentDto) string {
 	switch {
-	case recipient.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(recipient.ID):
+	case u.HasEnded(recipient):
 		return recipient.Name + " has ended and will not answer"
 	case u.Outlook(recipient) == agentprogram.WakeOutlookNotWoken:
 		return recipient.Name + " is not woken by itself; it sees the message when it reads its inbox"
@@ -336,7 +341,7 @@ func (u *AgentWakeUseCase) ParentToTell(ctx context.Context, about agent.AgentDt
 		return "", nil
 	}
 	parent, err := u.agents.Get(ctx, about.ParentAgentID)
-	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && (parent.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(parent.ID))) {
+	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && u.HasEnded(parent)) {
 		return "", nil
 	}
 	return parent.ID, err
@@ -401,7 +406,9 @@ func (u *AgentWakeUseCase) checkTry(ctx context.Context, agentID string, wakeSta
 		return nil, err
 	}
 	body := fmt.Sprintf("%s cannot be woken: %d tries failed. Its messages are kept; look at it with cajex_get_agent.", recipient.Name, maximumWakeTries)
-	notice, err := NewMessageDomain(recipient.ProjectID, recipient, parentID, MessageKindWakeFailureNotice, body, u.clock())
+	notice, err := NewMessageDomain(MessageDraftDto{
+		ProjectID: recipient.ProjectID, Sender: recipient, RecipientID: parentID, Kind: MessageKindWakeFailureNotice, Body: body,
+	}, u.clock())
 	return &notice, err
 }
 

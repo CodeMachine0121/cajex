@@ -83,7 +83,9 @@ func (u *QuietNoticeUseCase) give(ctx context.Context, about agent.AgentDto, wor
 	if !notice.OwesReport() {
 		return nil
 	}
-	message, err := NewMessageDomain(about.ProjectID, about, parentID, MessageKindQuietNotice, bodyOf(notice), u.clock())
+	message, err := NewMessageDomain(MessageDraftDto{
+		ProjectID: about.ProjectID, Sender: about, RecipientID: parentID, Kind: MessageKindQuietNotice, Body: bodyOf(notice),
+	}, u.clock())
 	if err != nil {
 		return err
 	}

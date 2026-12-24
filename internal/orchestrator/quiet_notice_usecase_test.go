@@ -238,7 +238,7 @@ func TestQuietNoticeDomain_Output(t *testing.T) {
 			body := NewQuietNoticeDomain(tt.look, time.Time{}, time.Time{}).EndedBody()
 
 			assert.Equal(t, tt.expected, body)
-			_, err := NewMessageDomain("p1", quietCoder, "lead", MessageKindQuietNotice, body, now)
+			_, err := NewMessageDomain(MessageDraftDto{ProjectID: "p1", Sender: quietCoder, RecipientID: "lead", Kind: MessageKindQuietNotice, Body: body}, now)
 			assert.NoError(t, err)
 		})
 	}

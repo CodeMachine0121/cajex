@@ -52,14 +52,14 @@ type MessageDomain struct {
 	replyToID string
 }
 
-// NewMessageDomain validates the body (not blank, at most 64 KiB) and gives the message a new identity. A Note wakes
-// nobody; a Reply is made with Answering.
-func NewMessageDomain(projectID string, sender agent.AgentDto, recipientID string, kind MessageKind, body string, now time.Time) (MessageDomain, error) {
-	if strings.TrimSpace(body) == "" {
+// NewMessageDomain validates the draft's body (not blank, at most 64 KiB) and gives the message a new identity. A Note
+// wakes nobody; a Reply is made with Answering.
+func NewMessageDomain(draft MessageDraftDto, now time.Time) (MessageDomain, error) {
+	if strings.TrimSpace(draft.Body) == "" {
 		return MessageDomain{}, ErrMessageBodyRequired
 	}
-	if len(body) > maximumMessageBodyBytes {
-		return MessageDomain{}, ErrMessageBodyTooLong.WithDetail(fmt.Sprintf("%d bytes, at most %d", len(body), maximumMessageBodyBytes))
+	if len(draft.Body) > maximumMessageBodyBytes {
+		return MessageDomain{}, ErrMessageBodyTooLong.WithDetail(fmt.Sprintf("%d bytes, at most %d", len(draft.Body), maximumMessageBodyBytes))
 	}
 	identity := make([]byte, messageIdentityBytes)
 	if _, err := rand.Read(identity); err != nil {
@@ -67,14 +67,14 @@ func NewMessageDomain(projectID string, sender agent.AgentDto, recipientID strin
 	}
 	return MessageDomain{
 		id:             messageIDPrefix + hex.EncodeToString(identity),
-		projectID:      projectID,
-		senderID:       sender.ID,
-		senderName:     sender.Name,
-		recipientID:    recipientID,
-		kind:           kind,
-		body:           body,
+		projectID:      draft.ProjectID,
+		senderID:       draft.Sender.ID,
+		senderName:     draft.Sender.Name,
+		recipientID:    draft.RecipientID,
+		kind:           draft.Kind,
+		body:           draft.Body,
 		createdAt:      now,
-		wakesRecipient: kind != MessageKindNote,
+		wakesRecipient: draft.Kind != MessageKindNote,
 	}, nil
 }
 

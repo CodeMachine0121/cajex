@@ -107,7 +107,7 @@ func (f *wakeFixture) becomesIdle(t *testing.T, claims AgentTokenClaimsVo) {
 // message is one of lead for coder, or the other way round.
 func message(t *testing.T, sender agent.AgentDto, recipientID string, kind MessageKind) MessageDomain {
 	t.Helper()
-	made, err := NewMessageDomain("p1", sender, recipientID, kind, "use JWT", now)
+	made, err := NewMessageDomain(MessageDraftDto{ProjectID: "p1", Sender: sender, RecipientID: recipientID, Kind: kind, Body: "use JWT"}, now)
 	require.NoError(t, err)
 	return made
 }

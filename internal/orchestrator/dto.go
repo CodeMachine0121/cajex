@@ -145,6 +145,28 @@ type SendMessageDto struct {
 	ReplyToMessageID string
 }
 
+// MessageKind is the kind the sender chose: a Request unless it says otherwise. A Reply takes no kind.
+func (d SendMessageDto) MessageKind() (MessageKind, error) {
+	kinds := map[string]MessageKind{"": MessageKindRequest, sentAsRequest: MessageKindRequest, sentAsNote: MessageKindNote}
+	kind, known := kinds[d.Kind]
+	switch {
+	case !known:
+		return "", ErrMessageKindUnknown
+	case d.ReplyToMessageID != "" && d.Kind != "":
+		return "", ErrReplyAddress
+	}
+	return kind, nil
+}
+
+// MessageDraftDto is what a message is made of.
+type MessageDraftDto struct {
+	ProjectID   string
+	Sender      agent.AgentDto
+	RecipientID string
+	Kind        MessageKind
+	Body        string
+}
+
 // SentMessageDto is the message sent, with what its sender should know about the recipient; Notice is empty when there
 // is nothing.
 type SentMessageDto struct {
