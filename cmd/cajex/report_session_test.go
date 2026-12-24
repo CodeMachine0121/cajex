@@ -23,7 +23,8 @@ import (
 type recordedSessionCall struct {
 	token        string
 	sessionID    string
-	seq          int64
+	sequence     int64
+	oldSequence  int64
 	hookProtocol string
 }
 
@@ -49,7 +50,8 @@ func (s *standInSessionServer) ReportProgramSession(ctx context.Context, req *co
 	s.calls = append(s.calls, recordedSessionCall{
 		token:        req.Header().Get("Authorization"),
 		sessionID:    req.Msg.GetProgramSessionId(),
-		seq:          req.Msg.GetSeq(),
+		sequence:     req.Msg.GetSequence(),
+		oldSequence:  req.Msg.GetSeq(),
 		hookProtocol: req.Msg.GetHookProtocol(),
 	})
 	err := s.err
@@ -200,7 +202,8 @@ func TestRunAgent_ReportSession_Protocols(t *testing.T) {
 			assert.Equal(t, "Bearer tok-123", calls[0].token)
 			assert.Equal(t, tt.expectedID, calls[0].sessionID)
 			assert.Equal(t, tt.protocol, calls[0].hookProtocol)
-			assert.Positive(t, calls[0].seq)
+			assert.Positive(t, calls[0].sequence)
+			assert.Equal(t, calls[0].sequence, calls[0].oldSequence, "an older Daemon reads the old name")
 		})
 	}
 }
@@ -309,7 +312,7 @@ func TestRunAgent_ReportSession_FailuresNeverDisturbAgent(t *testing.T) {
 		assert.Less(t, elapsed, 2*time.Second+500*time.Millisecond)
 	})
 
-	t.Run("retries Unauthenticated, NotFound and FailedPrecondition until accepted with the same seq", func(t *testing.T) {
+	t.Run("retries Unauthenticated, NotFound and FailedPrecondition until accepted with the same sequence", func(t *testing.T) {
 		origInterval, origWindow := reportSessionRetryInterval, reportSessionRetryWindow
 		reportSessionRetryInterval = 10 * time.Millisecond
 		reportSessionRetryWindow = time.Second
@@ -337,7 +340,7 @@ func TestRunAgent_ReportSession_FailuresNeverDisturbAgent(t *testing.T) {
 		for _, call := range calls {
 			assert.Equal(t, "codex-first", call.sessionID)
 			assert.Equal(t, "codex", call.hookProtocol)
-			assert.Equal(t, calls[0].seq, call.seq, "retries keep the original start-time seq")
+			assert.Equal(t, calls[0].sequence, call.sequence, "retries keep the sequence of the first try")
 		}
 	})
 

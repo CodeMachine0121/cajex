@@ -142,7 +142,7 @@ func TestHandler_EveryCallNeedsAValidAgentToken(t *testing.T) {
 			return err
 		},
 		"report-session": func(header http.Header) error {
-			request := connect.NewRequest(&orchestratorv1.ReportProgramSessionRequest{ProgramSessionId: "sess-1", Seq: 1})
+			request := connect.NewRequest(&orchestratorv1.ReportProgramSessionRequest{ProgramSessionId: "sess-1", Sequence: 1})
 			request.Header()["Authorization"] = header.Values("Authorization")
 			_, err := fixture.client.ReportProgramSession(ctx, request)
 			return err
@@ -336,44 +336,48 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		assert.Equal(t, uint32(2), response.Msg.GetStats().GetDeletions())
 		assert.NotEmpty(t, response.Msg.GetMessageId())
 	})
-	t.Run("report-session", func(t *testing.T) {
-		fixture := newDeliveryFixture(t)
-		fixture.callerIsLive()
-		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
-			AgentID: "h1", ProgramSessionID: "sess-B", Seq: 7,
-			Origin: agent.HookOriginVo{Protocol: "claude-code"},
-		}).Return(true, nil).Once()
+	for name, report := range map[string]*orchestratorv1.ReportProgramSessionRequest{
+		"report-session": {ProgramSessionId: "sess-B", Sequence: 7, HookProtocol: "claude-code"},
+		"report-session of an older hook command, with the old name": {ProgramSessionId: "sess-B", Seq: 7, HookProtocol: "claude-code"},
+		"report-session with both names: the new one counts":         {ProgramSessionId: "sess-B", Sequence: 7, Seq: 3, HookProtocol: "claude-code"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newDeliveryFixture(t)
+			fixture.callerIsLive()
+			fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
+				AgentID: "h1", ProgramSessionID: "sess-B", Sequence: 7,
+				Origin: agent.HookOriginVo{Protocol: "claude-code"},
+			}).Return(true, nil).Once()
 
-		response, err := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
-			ProgramSessionId: "sess-B", Seq: 7, HookProtocol: "claude-code",
-		}))
+			response, err := fixture.client.ReportProgramSession(ctx, authorized(fixture, report))
 
-		require.NoError(t, err)
-		assert.True(t, response.Msg.GetRecorded())
-		fixture.sessions.AssertExpectations(t)
-	})
+			require.NoError(t, err)
+			assert.True(t, response.Msg.GetRecorded())
+			fixture.sessions.AssertExpectations(t)
+		})
+	}
 	t.Run("report-session maps invalid id, wrong origin and not-running errors on the wire", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
-			AgentID: "h1", ProgramSessionID: "--bad", Seq: 1,
+			AgentID: "h1", ProgramSessionID: "--bad", Sequence: 1,
 		}).Return(false, agent.ErrProgramSessionInvalid).Once()
 		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
-			AgentID: "h1", ProgramSessionID: "sess-1", Seq: 2,
+			AgentID: "h1", ProgramSessionID: "sess-1", Sequence: 2,
 		}).Return(false, agent.ErrAgentNotRunning.Reworded("agent h1 is not running")).Once()
 		fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
-			AgentID: "h1", ProgramSessionID: "sess-2", Seq: 3,
+			AgentID: "h1", ProgramSessionID: "sess-2", Sequence: 3,
 			Origin: agent.HookOriginVo{Protocol: "antigravity"},
 		}).Return(false, agent.ErrReportOriginNotProgram).Once()
 
 		_, invalidErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
-			ProgramSessionId: "--bad", Seq: 1,
+			ProgramSessionId: "--bad", Sequence: 1,
 		}))
 		_, stoppedErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
-			ProgramSessionId: "sess-1", Seq: 2,
+			ProgramSessionId: "sess-1", Sequence: 2,
 		}))
 		_, originErr := fixture.client.ReportProgramSession(ctx, authorized(fixture, &orchestratorv1.ReportProgramSessionRequest{
-			ProgramSessionId: "sess-2", Seq: 3, HookProtocol: "antigravity",
+			ProgramSessionId: "sess-2", Sequence: 3, HookProtocol: "antigravity",
 		}))
 
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(invalidErr))

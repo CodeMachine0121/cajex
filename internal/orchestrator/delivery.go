@@ -231,9 +231,14 @@ func (h *Handler) ReportProgramSession(ctx context.Context, request *connect.Req
 	if err != nil {
 		return nil, err
 	}
+	sequence := request.Msg.GetSequence()
+	if sequence == 0 {
+		// A hook command of an older Cajex.
+		sequence = request.Msg.GetSeq()
+	}
 	recorded, err := h.useCase.ReportProgramSession(ctx, claims, ProgramSessionReportDto{
 		ProgramSessionID: request.Msg.GetProgramSessionId(),
-		Seq:              request.Msg.GetSeq(),
+		Sequence:         sequence,
 		Origin:           h.hookOrigin(ctx, request.Msg.GetHookProtocol()),
 	})
 	if err != nil {

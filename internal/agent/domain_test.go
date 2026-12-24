@@ -444,53 +444,53 @@ func TestAgentDomain_AcceptProgramSession(t *testing.T) {
 		name            string
 		record          Agent
 		reported        ProgramSessionIDVo
-		seq             int64
-		lastSeq         int64
+		sequence        int64
+		lastSequence    int64
 		expectedChanged bool
 		expectedSession string
 	}{
 		{
-			name:            "Success: newer seq replaces initial session",
+			name:            "Success: newer sequence replaces initial session",
 			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-A"},
 			reported:        sessionB,
-			seq:             10,
-			lastSeq:         0,
+			sequence:        10,
+			lastSequence:    0,
 			expectedChanged: true,
 			expectedSession: "session-B",
 		},
 		{
-			name:            "Success: newer seq sets session when none was fixed",
+			name:            "Success: newer sequence sets session when none was fixed",
 			record:          Agent{ID: "a1", Program: "antigravity"},
 			reported:        sessionB,
-			seq:             7,
-			lastSeq:         0,
+			sequence:        7,
+			lastSequence:    0,
 			expectedChanged: true,
 			expectedSession: "session-B",
 		},
 		{
-			name:            "Success: older seq is ignored and keeps current session",
+			name:            "Success: older sequence is ignored and keeps current session",
 			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-B"},
 			reported:        sessionA,
-			seq:             5,
-			lastSeq:         7,
+			sequence:        5,
+			lastSequence:    7,
 			expectedChanged: false,
 			expectedSession: "session-B",
 		},
 		{
-			name:            "Success: equal seq is ignored",
+			name:            "Success: equal sequence is ignored",
 			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-B"},
 			reported:        sessionA,
-			seq:             7,
-			lastSeq:         7,
+			sequence:        7,
+			lastSequence:    7,
 			expectedChanged: false,
 			expectedSession: "session-B",
 		},
 		{
-			name:            "Success: same session with newer seq changes nothing",
+			name:            "Success: same session with newer sequence changes nothing",
 			record:          Agent{ID: "a1", Program: "claude-code", ProgramSessionID: "session-B"},
 			reported:        sessionB,
-			seq:             12,
-			lastSeq:         7,
+			sequence:        12,
+			lastSequence:    7,
 			expectedChanged: false,
 			expectedSession: "session-B",
 		},
@@ -498,8 +498,8 @@ func TestAgentDomain_AcceptProgramSession(t *testing.T) {
 			name:            "Success: Junie takes a report",
 			record:          Agent{ID: "a1", Program: "junie"},
 			reported:        sessionB,
-			seq:             10,
-			lastSeq:         0,
+			sequence:        10,
+			lastSequence:    0,
 			expectedChanged: true,
 			expectedSession: "session-B",
 		},
@@ -507,8 +507,8 @@ func TestAgentDomain_AcceptProgramSession(t *testing.T) {
 			name:            "Success: unsupported program ignores report",
 			record:          Agent{ID: "a1", Command: "/bin/bash"},
 			reported:        sessionB,
-			seq:             10,
-			lastSeq:         0,
+			sequence:        10,
+			lastSequence:    0,
 			expectedChanged: false,
 			expectedSession: "",
 		},
@@ -517,7 +517,7 @@ func TestAgentDomain_AcceptProgramSession(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			domain := tt.record.ToDomain()
 
-			changed := domain.AcceptProgramSession(tt.reported, tt.seq, tt.lastSeq)
+			changed := domain.AcceptProgramSession(tt.reported, tt.sequence, tt.lastSequence)
 
 			assert.Equal(t, tt.expectedChanged, changed)
 			assert.Equal(t, tt.expectedSession, domain.ToEntity().ProgramSessionID)

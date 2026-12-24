@@ -194,9 +194,12 @@ message ReportResultResponse {
 
 message ReportProgramSessionRequest {
   string program_session_id = 1;
-  int64 seq = 2;
+  // The old name of sequence; read only when that is not set.
+  int64 seq = 2 [deprecated = true];
   // Hook protocol (claude-code, codex, antigravity, opencode) of the reporting hook.
   string hook_protocol = 3;
+  // Grows with every report of an agent; a report with a lower one is late and is ignored.
+  int64 sequence = 4;
 }
 
 message ReportProgramSessionResponse {

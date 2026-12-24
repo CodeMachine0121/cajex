@@ -46,8 +46,8 @@ type runningAgent struct {
 	// programState moves running → stop requested (or daemon stop requested), or running → ended; a program that ended
 	// on its own is never counted as stopped, and a stop that reached a running program always keeps its kind.
 	programState atomic.Int32
-	// lastReportSeq is the highest Session Report sequence taken during this launch (guarded by liveAgents.mutex).
-	lastReportSeq int64
+	// lastReportSequence is the highest Session Report sequence taken during this launch (guarded by liveAgents.mutex).
+	lastReportSequence int64
 	// typing keeps one typed text and its Enter together.
 	typing sync.Mutex
 	// workGivenAt is when the Parent Agent last gave the agent work, by a Message or by typing, and settledSpell the

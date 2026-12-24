@@ -335,11 +335,11 @@ func (a *AgentDomain) FixProgramSession(id string) {
 	}
 }
 
-// AcceptProgramSession takes a reported session when seq is newer than lastSeq (kept by the caller for the live
-// agent). It returns changed=true only when the id differs from the current one; an older or equal seq is ignored
+// AcceptProgramSession takes a reported session when sequence is newer than lastSequence (kept by the caller for the live
+// agent). It returns changed=true only when the id differs from the current one; an older or equal sequence is ignored
 // (changed=false). Unsupported and non-Resumable programs ignore the report.
-func (a *AgentDomain) AcceptProgramSession(id ProgramSessionIDVo, seq, lastSeq int64) (changed bool) {
-	if a.unsupportedProgram || !a.program.Capabilities().Resumable || seq <= lastSeq || a.programSessionID == id.value {
+func (a *AgentDomain) AcceptProgramSession(id ProgramSessionIDVo, sequence, lastSequence int64) (changed bool) {
+	if a.unsupportedProgram || !a.program.Capabilities().Resumable || sequence <= lastSequence || a.programSessionID == id.value {
 		return false
 	}
 	a.programSessionID = id.value

@@ -264,7 +264,7 @@ type ReportResultDto struct {
 // ProgramSessionReportDto is the Session Report an agent sends for its own conversation.
 type ProgramSessionReportDto struct {
 	ProgramSessionID string
-	Seq              int64
+	Sequence         int64
 	Origin           agent.HookOriginVo
 }
 

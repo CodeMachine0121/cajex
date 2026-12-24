@@ -1180,9 +1180,14 @@ func (x *ReportResultResponse) GetStats() *DiffStats {
 type ReportProgramSessionRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ProgramSessionId string                 `protobuf:"bytes,1,opt,name=program_session_id,json=programSessionId,proto3" json:"program_session_id,omitempty"`
-	Seq              int64                  `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
+	// The old name of sequence; read only when that is not set.
+	//
+	// Deprecated: Marked as deprecated in cajex/orchestrator/v1/orchestrator.proto.
+	Seq int64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	// Hook protocol (claude-code, codex, antigravity, opencode) of the reporting hook.
-	HookProtocol  string `protobuf:"bytes,3,opt,name=hook_protocol,json=hookProtocol,proto3" json:"hook_protocol,omitempty"`
+	HookProtocol string `protobuf:"bytes,3,opt,name=hook_protocol,json=hookProtocol,proto3" json:"hook_protocol,omitempty"`
+	// Grows with every report of an agent; a report with a lower one is late and is ignored.
+	Sequence      int64 `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1224,6 +1229,7 @@ func (x *ReportProgramSessionRequest) GetProgramSessionId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in cajex/orchestrator/v1/orchestrator.proto.
 func (x *ReportProgramSessionRequest) GetSeq() int64 {
 	if x != nil {
 		return x.Seq
@@ -1236,6 +1242,13 @@ func (x *ReportProgramSessionRequest) GetHookProtocol() string {
 		return x.HookProtocol
 	}
 	return ""
+}
+
+func (x *ReportProgramSessionRequest) GetSequence() int64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
 }
 
 type ReportProgramSessionResponse struct {
@@ -2630,11 +2643,12 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12&\n" +
 	"\x0fparent_agent_id\x18\x02 \x01(\tR\rparentAgentId\x126\n" +
-	"\x05stats\x18\x03 \x01(\v2 .cajex.orchestrator.v1.DiffStatsR\x05stats\"\x82\x01\n" +
+	"\x05stats\x18\x03 \x01(\v2 .cajex.orchestrator.v1.DiffStatsR\x05stats\"\xa2\x01\n" +
 	"\x1bReportProgramSessionRequest\x12,\n" +
-	"\x12program_session_id\x18\x01 \x01(\tR\x10programSessionId\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12#\n" +
-	"\rhook_protocol\x18\x03 \x01(\tR\fhookProtocol\":\n" +
+	"\x12program_session_id\x18\x01 \x01(\tR\x10programSessionId\x12\x14\n" +
+	"\x03seq\x18\x02 \x01(\x03B\x02\x18\x01R\x03seq\x12#\n" +
+	"\rhook_protocol\x18\x03 \x01(\tR\fhookProtocol\x12\x1a\n" +
+	"\bsequence\x18\x04 \x01(\x03R\bsequence\":\n" +
 	"\x1cReportProgramSessionResponse\x12\x1a\n" +
 	"\brecorded\x18\x01 \x01(\bR\brecorded\"-\n" +
 	"\x15LookAtProgramsRequest\x12\x14\n" +

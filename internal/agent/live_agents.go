@@ -190,15 +190,15 @@ func (l *liveAgents) CheckHookOrigin(agentID string, origin HookOriginVo) error 
 func (l *liveAgents) TakeSession(ctx context.Context, dto ProgramSessionReportDto, sessionID ProgramSessionIDVo) (bool, error) {
 	l.mutex.Lock()
 	live, err := l.verifiedLocked(dto.AgentID, dto.Origin)
-	if err != nil || dto.Seq <= live.lastReportSeq {
+	if err != nil || dto.Sequence <= live.lastReportSequence {
 		l.mutex.Unlock()
 		return false, err
 	}
 	staged := []stagedRecord{}
-	if live.domain.AcceptProgramSession(sessionID, dto.Seq, live.lastReportSeq) {
+	if live.domain.AcceptProgramSession(sessionID, dto.Sequence, live.lastReportSequence) {
 		staged = append(staged, l.records.stage(live.domain))
 	}
-	live.lastReportSeq = dto.Seq
+	live.lastReportSequence = dto.Sequence
 	l.mutex.Unlock()
 	l.records.writeAll(ctx, staged, "record agent session")
 	return true, nil

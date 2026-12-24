@@ -68,7 +68,7 @@ func (i sessionHookInput) OwnSession(protocol hookProtocol, codexThread string) 
 // Daemon using the caller's Agent Token. Hook failures go to stderr and exit 0 so reporting never disturbs the agent;
 // Antigravity always receives "{}" on stdout. Only a bad invocation (unknown protocol, bad flag, stray args) exits 2.
 func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	seq := time.Now().UnixNano()
+	sequence := time.Now().UnixNano()
 	flags := flag.NewFlagSet("cajex agent report-session", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", homeFlagUsage)
 	chosenProtocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity, opencode or junie")
@@ -100,7 +100,8 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		defer cancel()
 		return session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
 			ProgramSessionId: sessionID,
-			Seq:              seq,
+			Sequence:         sequence,
+			Seq:              sequence,
 			HookProtocol:     string(protocol),
 		}))
 	})

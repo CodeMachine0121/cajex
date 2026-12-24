@@ -321,7 +321,7 @@ func (u *OrchestratorUseCase) ReportProgramSession(ctx context.Context, claims A
 	return u.sessions.RecordProgramSession(ctx, agent.ProgramSessionReportDto{
 		AgentID:          claims.AgentID,
 		ProgramSessionID: dto.ProgramSessionID,
-		Seq:              dto.Seq,
+		Sequence:         dto.Sequence,
 		Origin:           dto.Origin,
 	})
 }

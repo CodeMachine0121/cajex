@@ -300,6 +300,6 @@ type HookOriginVo struct {
 type ProgramSessionReportDto struct {
 	AgentID          string
 	ProgramSessionID string
-	Seq              int64
+	Sequence         int64
 	Origin           HookOriginVo
 }

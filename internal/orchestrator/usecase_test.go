@@ -1634,19 +1634,19 @@ func TestOrchestratorUseCase_ReportProgramSession(t *testing.T) {
 	}{
 		{
 			name:             "Success: records session for the token's own agent",
-			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-B", Seq: 7, Origin: agent.HookOriginVo{Protocol: "claude-code"}},
+			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-B", Sequence: 7, Origin: agent.HookOriginVo{Protocol: "claude-code"}},
 			recorderRecorded: true,
 			expectedRecorded: true,
 		},
 		{
 			name:             "Success: stale report returns recorded false",
-			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-A", Seq: 5, Origin: agent.HookOriginVo{Protocol: "claude-code"}},
+			dto:              ProgramSessionReportDto{ProgramSessionID: "sess-A", Sequence: 5, Origin: agent.HookOriginVo{Protocol: "claude-code"}},
 			recorderRecorded: false,
 			expectedRecorded: false,
 		},
 		{
 			name:        "Fail: invalid session error propagates",
-			dto:         ProgramSessionReportDto{ProgramSessionID: "--bad", Seq: 7},
+			dto:         ProgramSessionReportDto{ProgramSessionID: "--bad", Sequence: 7},
 			recorderErr: agent.ErrProgramSessionInvalid,
 			expectedErr: agent.ErrProgramSessionInvalid,
 		},
@@ -1657,7 +1657,7 @@ func TestOrchestratorUseCase_ReportProgramSession(t *testing.T) {
 			fixture.sessions.On("RecordProgramSession", mock.Anything, agent.ProgramSessionReportDto{
 				AgentID:          "h1",
 				ProgramSessionID: tt.dto.ProgramSessionID,
-				Seq:              tt.dto.Seq,
+				Sequence:         tt.dto.Sequence,
 				Origin:           tt.dto.Origin,
 			}).Return(tt.recorderRecorded, tt.recorderErr).Once()
 
