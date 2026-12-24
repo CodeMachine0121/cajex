@@ -107,12 +107,11 @@ func startBackgroundDaemon(home daemon.HomeDomain, settings []string, prefix str
 func stopDaemon(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex daemon stop", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so nothing answers
-	home := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome)
+	home := homeOf(*chosenHome)
 	stopped, err := daemonControl.Stop(context.Background(), home)
 	switch {
 	case errors.Is(err, daemon.ErrDaemonStopTimedOut):

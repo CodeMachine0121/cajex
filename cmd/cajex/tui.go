@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/internal/daemon"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/tui"
 )
@@ -18,7 +19,7 @@ import (
 func runTui(args []string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex tui", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -43,7 +44,7 @@ func runTui(args []string, stderr io.Writer) int {
 	}
 	model := tui.New(tui.Config{
 		HTTPClient:    uds.NewHTTPClient(home.SocketPath()),
-		BaseURL:       "http://cajex",
+		BaseURL:       daemonclient.BaseURL,
 		SocketPath:    home.SocketPath(),
 		MacOptionKeys: runtime.GOOS == "darwin",
 	})

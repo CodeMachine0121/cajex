@@ -3,12 +3,9 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
-	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -20,8 +17,7 @@ import (
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
-	"github.com/CodeMachine0121/cajex/internal/daemon"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
@@ -51,12 +47,10 @@ var statusNames = map[agentv1.AgentStatus]string{
 	agentv1.AgentStatus_AGENT_STATUS_FROZEN:   "frozen",
 }
 
-// agentCommand carries what every agent sub-command shares: the daemon client and the output streams.
+// agentCommand carries what every agent sub-command shares: the daemon client and the output.
 type agentCommand struct {
-	client     agentv1connect.AgentServiceClient
-	socketPath string
-	stdout     io.Writer
-	stderr     io.Writer
+	client agentv1connect.AgentServiceClient
+	stdout io.Writer
 }
 
 // runAgent dispatches the agent sub-command and returns the process exit code.
@@ -81,7 +75,7 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	flags := flag.NewFlagSet("cajex agent "+name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	project := flags.String("project", "", "project id or name")
 	directory := flags.String("dir", "", "working directory of the agent")
 	agentName := flags.String("name", "", "agent name (default: the program name)")
@@ -105,39 +99,20 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
-	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
-	command := &agentCommand{
-		client:     agentv1connect.NewAgentServiceClient(uds.NewHTTPClient(socketPath), "http://cajex"),
-		socketPath: socketPath,
-		stdout:     stdout,
-		stderr:     stderr,
+	session := newCommandSession("agent", unreachableDaemonVo{name: "the daemon", includesBrokenConnection: true}, *chosenHome, stdout, stderr)
+	command := &agentCommand{client: agentv1connect.NewAgentServiceClient(session.httpClient, daemonclient.BaseURL), stdout: stdout}
+	run := map[string]func() error{
+		"start": func() error {
+			return command.start(&agentv1.StartAgentRequest{ProjectId: *project, Name: *agentName, Board: *board, PermissionLevel: *permissionLevel}, *directory, positional)
+		},
+		"list": func() error { return command.list(*project) },
+		"stop": func() error { return command.stop(positional[0], withTeam) },
+		"logs": func() error { return command.logs(positional[0]) },
 	}
-
-	var err error
-	switch name {
-	case "start":
-		err = command.start(&agentv1.StartAgentRequest{ProjectId: *project, Name: *agentName, Board: *board, PermissionLevel: *permissionLevel}, *directory, positional)
-	case "list":
-		err = command.list(*project)
-	case "stop":
-		err = command.stop(positional[0], withTeam)
-	case "logs":
-		err = command.logs(positional[0])
+	if err := run[name](); err != nil {
+		return session.reportFailure(err)
 	}
-	if err == nil {
-		return 0
-	}
-	if connect.CodeOf(err) == connect.CodeUnavailable || errors.As(err, new(*net.OpError)) {
-		_, _ = fmt.Fprintf(stderr, "cajex agent: cannot reach the daemon at %s\n", command.socketPath)
-		return 1
-	}
-	var connectError *connect.Error
-	if errors.As(err, &connectError) {
-		err = connectError.Unwrap()
-	}
-	_, _ = fmt.Fprintf(stderr, "cajex agent: %v\n", err)
-	return 1
+	return 0
 }
 
 // start starts an agent from the request's project, name and level, in the folder, running the program words.

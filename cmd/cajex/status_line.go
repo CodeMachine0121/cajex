@@ -26,7 +26,7 @@ const (
 // input tells of to the Daemon; a report that fails is silent, as nothing may disturb the status line.
 func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex agent status-line", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	filesFolder := flags.String("files", "", "the agent's files folder")
 	protocol := flags.String("hook", "", "Agent Program hook protocol: claude-code")
 	positionals, err := parseInterspersed(flags, args)
@@ -45,7 +45,7 @@ func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		}
 	}
 
-	session := newOrchestratorSession(*chosenHome)
+	session := newOrchestratorSession("agent status-line", *chosenHome, stdout, stderr)
 	input, err := claudecode.NewStatusLineInput(raw)
 	limits := input.Allowance().Limits
 	if err != nil || session.token == "" || len(limits) == 0 {

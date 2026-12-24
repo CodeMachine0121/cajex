@@ -46,7 +46,7 @@ type sessionHookInput struct {
 func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	seq := time.Now().UnixNano()
 	flags := flag.NewFlagSet("cajex agent report-session", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	protocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity, opencode or junie")
 	positionals, err := parseInterspersed(flags, args)
 	known := *protocol == hookProtocolClaudeCode || *protocol == hookProtocolCodex ||
@@ -58,7 +58,7 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	if *protocol == hookProtocolAntigravity {
 		defer func() { _, _ = fmt.Fprintln(stdout, "{}") }()
 	}
-	session := newOrchestratorSession(*chosenHome)
+	session := newOrchestratorSession("agent report-session", *chosenHome, stdout, stderr)
 	if session.token == "" {
 		_, _ = fmt.Fprintf(stderr, "cajex agent report-session: %s is not set\n", agent.EnvironmentToken)
 		return 0
@@ -105,7 +105,7 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		return err
 	})
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, session.describeFailure("agent report-session", err))
+		_, _ = fmt.Fprintln(stderr, session.describeFailure(err))
 	}
 	return 0
 }

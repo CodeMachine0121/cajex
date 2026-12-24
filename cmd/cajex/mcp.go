@@ -25,7 +25,7 @@ func (nopWriteCloser) Close() error { return nil }
 // Token (none without one), until the agent closes stdin or the program is asked to stop. It returns the exit code.
 func runMcp(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex mcp", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	positionals, err := parseInterspersed(flags, args)
 	if err != nil || len(positionals) != 0 {
 		_, _ = io.WriteString(stderr, mcpUsage)
@@ -33,7 +33,7 @@ func runMcp(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	// Without an Agent Token (a program the Developer runs on their own that found the bridge in a global file) the
 	// bridge serves no tool.
-	session := newOrchestratorSession(*chosenHome)
+	session := newOrchestratorSession("mcp", *chosenHome, stdout, stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	transport := &mcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{stdout}}

@@ -2,18 +2,15 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 
 	"connectrpc.com/connect"
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
-	"github.com/CodeMachine0121/cajex/internal/daemon"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 )
 
 const freezeUsage = `usage: cajex freeze (--project <project> | --all) [--home <dir>]
@@ -23,20 +20,40 @@ freeze pauses every agent of a project (or of all projects) with everything they
 thaw resumes them.
 `
 
+// killSwitchVo is one direction of the Kill Switch: the command, how its result is told, and the call.
+type killSwitchVo struct {
+	commandName string
+	pastTense   string
+	call        func(ctx context.Context, client agentv1connect.AgentServiceClient, project string, all bool) (projectIDs []string, agentCount uint32, err error)
+}
+
 // runFreeze is the kill switch: it freezes one project or all of them and returns the exit code.
 func runFreeze(args []string, stdout, stderr io.Writer) int {
-	return runFreezeChange("freeze", "frozen", args, stdout, stderr)
+	return runKillSwitch(killSwitchVo{commandName: "freeze", pastTense: "frozen", call: func(ctx context.Context, client agentv1connect.AgentServiceClient, project string, all bool) ([]string, uint32, error) {
+		response, err := client.FreezeProjects(ctx, connect.NewRequest(&agentv1.FreezeProjectsRequest{Project: project, All: all}))
+		if err != nil {
+			return nil, 0, err
+		}
+		return response.Msg.GetProjectIds(), response.Msg.GetAgentCount(), nil
+	}}, args, stdout, stderr)
 }
 
 // runThaw resumes one frozen project or all of them and returns the exit code.
 func runThaw(args []string, stdout, stderr io.Writer) int {
-	return runFreezeChange("thaw", "thawed", args, stdout, stderr)
+	return runKillSwitch(killSwitchVo{commandName: "thaw", pastTense: "thawed", call: func(ctx context.Context, client agentv1connect.AgentServiceClient, project string, all bool) ([]string, uint32, error) {
+		response, err := client.ThawProjects(ctx, connect.NewRequest(&agentv1.ThawProjectsRequest{Project: project, All: all}))
+		if err != nil {
+			return nil, 0, err
+		}
+		return response.Msg.GetProjectIds(), response.Msg.GetAgentCount(), nil
+	}}, args, stdout, stderr)
 }
 
-func runFreezeChange(commandName, pastTense string, args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("cajex "+commandName, flag.ContinueOnError)
+// runKillSwitch turns the Kill Switch one way for the projects the flags name.
+func runKillSwitch(direction killSwitchVo, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("cajex "+direction.commandName, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	chosenHome := flags.String("home", "", "")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	project := flags.String("project", "", "")
 	all := flags.Bool("all", false, "")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || (*project != "") == *all {
@@ -44,38 +61,12 @@ func runFreezeChange(commandName, pastTense string, args []string, stdout, stder
 		return 2
 	}
 
-	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
-	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
-	client := agentv1connect.NewAgentServiceClient(uds.NewHTTPClient(socketPath), "http://cajex")
-
-	var projectIDs []string
-	var agentCount uint32
-	var err error
-	if commandName == "freeze" {
-		var response *connect.Response[agentv1.FreezeProjectsResponse]
-		response, err = client.FreezeProjects(context.Background(), connect.NewRequest(&agentv1.FreezeProjectsRequest{Project: *project, All: *all}))
-		if err == nil {
-			projectIDs, agentCount = response.Msg.GetProjectIds(), response.Msg.GetAgentCount()
-		}
-	} else {
-		var response *connect.Response[agentv1.ThawProjectsResponse]
-		response, err = client.ThawProjects(context.Background(), connect.NewRequest(&agentv1.ThawProjectsRequest{Project: *project, All: *all}))
-		if err == nil {
-			projectIDs, agentCount = response.Msg.GetProjectIds(), response.Msg.GetAgentCount()
-		}
-	}
+	session := newCommandSession(direction.commandName, unreachableDaemonVo{name: "the daemon"}, *chosenHome, stdout, stderr)
+	client := agentv1connect.NewAgentServiceClient(session.httpClient, daemonclient.BaseURL)
+	projectIDs, agentCount, err := direction.call(context.Background(), client, *project, *all)
 	if err != nil {
-		if connect.CodeOf(err) == connect.CodeUnavailable {
-			_, _ = fmt.Fprintf(stderr, "cajex %s: cannot reach the daemon at %s\n", commandName, socketPath)
-			return 1
-		}
-		var connectError *connect.Error
-		if errors.As(err, &connectError) {
-			err = errors.New(connectError.Message())
-		}
-		_, _ = fmt.Fprintf(stderr, "cajex %s: %v\n", commandName, err)
-		return 1
+		return session.reportFailure(err)
 	}
-	_, _ = fmt.Fprintf(stdout, "%s %d agent(s) in %d project(s)\n", pastTense, agentCount, len(projectIDs))
+	_, _ = fmt.Fprintf(stdout, "%s %d agent(s) in %d project(s)\n", direction.pastTense, agentCount, len(projectIDs))
 	return 0
 }

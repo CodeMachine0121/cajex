@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"os"
 	"text/tabwriter"
 
@@ -20,8 +18,7 @@ import (
 	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
-	"github.com/CodeMachine0121/cajex/internal/daemon"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
@@ -42,32 +39,30 @@ const orchestratorUsage = `usage: cajex orchestrator <spawn|list|programs|look|t
 these act as the agent holding $CAJEX_AGENT_TOKEN; all sub-commands accept --home <folder>
 `
 
-// orchestratorSession is a client of the orchestrator service acting as the agent holding the Agent Token.
+// orchestratorSession is a session with the orchestrator service, acting as the agent holding the Agent Token.
 type orchestratorSession struct {
-	client     orchestratorv1connect.OrchestratorServiceClient
-	socketPath string
-	token      string
+	commandSession
+	client orchestratorv1connect.OrchestratorServiceClient
+	token  string
 }
 
 // newOrchestratorSession finds the daemon through the home folder and the Agent Token in the environment.
-func newOrchestratorSession(chosenHome string) orchestratorSession {
-	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
-	socketPath := daemon.NewHomeDomain(chosenHome, os.Getenv(orchestrator.EnvironmentHome), userHome).SocketPath()
+func newOrchestratorSession(commandName, chosenHome string, stdout, stderr io.Writer) orchestratorSession {
+	session := newCommandSession(commandName, unreachableDaemonVo{name: "the cajex daemon", includesBrokenConnection: true}, chosenHome, stdout, stderr)
 	return orchestratorSession{
-		client:     orchestratorv1connect.NewOrchestratorServiceClient(uds.NewHTTPClient(socketPath), "http://cajex"),
-		socketPath: socketPath,
-		token:      os.Getenv(agent.EnvironmentToken),
+		commandSession: session,
+		client:         orchestratorv1connect.NewOrchestratorServiceClient(session.httpClient, daemonclient.BaseURL),
+		token:          os.Getenv(agent.EnvironmentToken),
 	}
 }
 
 // toolServices are the clients the agent bridge calls the same daemon with.
 func (s orchestratorSession) toolServices() orchestrator.ToolServices {
-	client := uds.NewHTTPClient(s.socketPath)
 	return orchestrator.ToolServices{
 		Orchestrator: s.client,
-		Agents:       agentv1connect.NewAgentServiceClient(client, "http://cajex"),
-		Worktrees:    worktreev1connect.NewWorktreeServiceClient(client, "http://cajex"),
-		Changes:      changev1connect.NewChangeServiceClient(client, "http://cajex"),
+		Agents:       agentv1connect.NewAgentServiceClient(s.httpClient, daemonclient.BaseURL),
+		Worktrees:    worktreev1connect.NewWorktreeServiceClient(s.httpClient, daemonclient.BaseURL),
+		Changes:      changev1connect.NewChangeServiceClient(s.httpClient, daemonclient.BaseURL),
 	}
 }
 
@@ -76,19 +71,6 @@ func authorize[T any](session orchestratorSession, message *T) *connect.Request[
 	request := connect.NewRequest(message)
 	request.Header().Set("Authorization", "Bearer "+session.token)
 	return request
-}
-
-// describeFailure is the one line a failed call ends with.
-func (s orchestratorSession) describeFailure(commandName string, err error) string {
-	var connectError *connect.Error
-	switch {
-	case connect.CodeOf(err) == connect.CodeUnavailable || errors.As(err, new(*net.OpError)):
-		return fmt.Sprintf("cajex %s: cannot reach the cajex daemon at %s", commandName, s.socketPath)
-	case errors.As(err, &connectError):
-		return fmt.Sprintf("cajex %s: %s", commandName, connectError.Message())
-	default:
-		return fmt.Sprintf("cajex %s: %v", commandName, err)
-	}
 }
 
 // dash shows an empty value as "-" and any other value on one line without terminal sequences: names and branches
@@ -108,7 +90,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 	}
 	subCommand := args[0]
 	flags := flag.NewFlagSet("cajex orchestrator "+subCommand, flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	var name, role, task, base, workspace, shareWith, board, model, program, permissionLevel, kind, replyTo *string
 	var fresh, noSubmit *bool
 	var lines *int
@@ -149,11 +131,9 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		_, _ = io.WriteString(stderr, orchestratorUsage)
 		return 2
 	}
-	session := newOrchestratorSession(*chosenHome)
-	commandName := "orchestrator"
+	session := newOrchestratorSession("orchestrator", *chosenHome, stdout, stderr)
 	if session.token == "" {
-		_, _ = fmt.Fprintf(stderr, "cajex %s: %s is not set\n", commandName, agent.EnvironmentToken)
-		return 1
+		return session.reportFailure(fmt.Errorf("%s is not set", agent.EnvironmentToken))
 	}
 
 	ctx := context.Background()
@@ -230,8 +210,7 @@ func runOrchestrator(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if callErr != nil {
-		_, _ = fmt.Fprintln(stderr, session.describeFailure(commandName, callErr))
-		return 1
+		return session.reportFailure(callErr)
 	}
 	return 0
 }

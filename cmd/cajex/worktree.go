@@ -96,7 +96,7 @@ func runWorktree(args []string, stdout, stderr io.Writer) int {
 		return runWorktreeViewed(args[1:], stdout, stderr)
 	}
 	flags := flag.NewFlagSet("cajex worktree "+subCommand, flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	var baseBranch, branch *string
 	var force, removeAfterMerge *bool
 	var mergeMessage *string

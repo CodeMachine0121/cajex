@@ -149,7 +149,7 @@ func changeClientOf(chosenHome string) (changev1connect.ChangeServiceClient, str
 // runWorktreeChanges lists a Worktree's Changes, or prints one file's sections or a range of its unchanged lines.
 func runWorktreeChanges(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex worktree changes", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	scope := flags.String("scope", "all", "all, committed or uncommitted")
 	ignoreWhitespace := flags.Bool("ignore-whitespace", false, "ignore changes of spaces and tabs")
 	file := flags.String("file", "", "open this changed file")
@@ -202,7 +202,7 @@ func runWorktreeChanges(args []string, stdout, stderr io.Writer) int {
 // runWorktreeViewed marks a file of a Worktree viewed, or withdraws the mark.
 func runWorktreeViewed(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex worktree viewed", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	unmark := flags.Bool("unmark", false, "withdraw the mark")
 	positionals, err := parseInterspersed(flags, args)
 	if err != nil || len(positionals) != 3 {

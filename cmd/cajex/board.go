@@ -43,7 +43,7 @@ func runBoard(args []string, stdout, stderr io.Writer) int {
 	}
 
 	flags := flag.NewFlagSet("cajex board "+subCommand, flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	projectRef := flags.String("project", "", "project id or name")
 	positionals, err := parseInterspersed(flags, args[1:])
 	if err != nil || len(positionals) != wantedPositionals {

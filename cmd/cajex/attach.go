@@ -12,7 +12,6 @@ import (
 	"syscall"
 
 	"github.com/CodeMachine0121/cajex/internal/attach"
-	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/terminal"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
@@ -24,7 +23,7 @@ const attachUsage = "usage: cajex attach <agent-id> [--home <dir>]\n"
 // The closing note goes to stderr on its own line, after the terminal is back to normal.
 func runAttach(args []string, input, output *os.File, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex attach", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	positionals, err := parseInterspersed(flags, args)
 	if err != nil || len(positionals) != 1 {
 		_, _ = io.WriteString(stderr, attachUsage)
@@ -32,11 +31,10 @@ func runAttach(args []string, input, output *os.File, stderr io.Writer) int {
 	}
 	agentID := positionals[0]
 
-	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
-	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
+	socketPath := homeOf(*chosenHome).SocketPath()
 	useCase := attach.NewAttachUseCase(
 		terminal.NewTerminalProxy(input, output),
-		daemonclient.NewAgentSessionProxy(uds.NewHTTPClient(socketPath), "http://cajex"),
+		daemonclient.NewAgentSessionProxy(uds.NewHTTPClient(socketPath), daemonclient.BaseURL),
 	)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()

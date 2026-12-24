@@ -134,7 +134,7 @@ func reminderText(messages []*orchestratorv1.InboxMessage) string {
 // JSON object, which Antigravity reads strictly. With --wait it shows nothing but waits until the agent is to be woken.
 func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cajex inbox", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", "Cajex home folder (default $CAJEX_HOME, else ~/.cajex)")
+	chosenHome := flags.String("home", "", homeFlagUsage)
 	hook := &hookFlag{}
 	flags.Var(hook, "hook", "speak an Agent Program's hook protocol: claude-code (alone), codex, antigravity or opencode")
 	wait := flags.Bool("wait", false, "wait until the agent is to be woken, then tell its program so")
@@ -164,7 +164,7 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return failureCode
 	}
-	session := newOrchestratorSession(*chosenHome)
+	session := newOrchestratorSession("inbox", *chosenHome, stdout, stderr)
 	if session.token == "" {
 		return fail(fmt.Sprintf("cajex inbox: %s is not set", agent.EnvironmentToken))
 	}
@@ -197,7 +197,7 @@ func runInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = read(0)
 	}
 	if err != nil {
-		return fail(session.describeFailure("inbox", err))
+		return fail(session.describeFailure(err))
 	}
 	messages := response.Msg.GetMessages()
 	// Structs of strings always encode, so there is no failure to report.

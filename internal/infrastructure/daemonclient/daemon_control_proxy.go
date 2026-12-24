@@ -15,8 +15,8 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/utilities/rpcerror"
 )
 
-// daemonBaseURL is the base URL every call over the socket uses; the host is never looked up.
-const daemonBaseURL = "http://cajex"
+// BaseURL is the base URL every call over the socket uses; the host is never looked up.
+const BaseURL = "http://cajex"
 
 // DaemonControlProxy implements daemon.IDaemonControlProxy over the Daemon's Health and Daemon services.
 type DaemonControlProxy struct{}
@@ -28,7 +28,7 @@ func NewDaemonControlProxy() *DaemonControlProxy {
 
 // Check asks the Daemon on the socket for a Health Check and returns the answering Daemon's process id.
 func (p *DaemonControlProxy) Check(ctx context.Context, socketPath string) (int, error) {
-	client := healthv1connect.NewHealthServiceClient(uds.NewHTTPClient(socketPath), daemonBaseURL)
+	client := healthv1connect.NewHealthServiceClient(uds.NewHTTPClient(socketPath), BaseURL)
 	response, err := client.Check(ctx, connect.NewRequest(&healthv1.CheckRequest{}))
 	if err != nil {
 		return 0, controlError(err)
@@ -38,7 +38,7 @@ func (p *DaemonControlProxy) Check(ctx context.Context, socketPath string) (int,
 
 // StopDaemon asks the Daemon on the socket to stop and returns its process id.
 func (p *DaemonControlProxy) StopDaemon(ctx context.Context, socketPath string) (int, error) {
-	client := daemonv1connect.NewDaemonServiceClient(uds.NewHTTPClient(socketPath), daemonBaseURL)
+	client := daemonv1connect.NewDaemonServiceClient(uds.NewHTTPClient(socketPath), BaseURL)
 	response, err := client.StopDaemon(ctx, connect.NewRequest(&daemonv1.StopDaemonRequest{}))
 	if err != nil {
 		return 0, controlError(err)
