@@ -64,7 +64,7 @@ cajex/
 | :--- | :--- | :--- |
 | `entity.go` | Entity（資料模型） | **只有欄位與 ORM tag**，不放業務邏輯。可帶 `ToDomain()` / `ToDto()` 這類形狀轉換 |
 | `domain.go` | Domain Model | `XxxDomain` 後綴。**所有計算、驗證、狀態轉換都放這裡**。用 `NewXxxDomain(...)` 建立，正規化 / clamp 寫在裡面。不為它定介面 |
-| `dto.go` | 進出形狀 | 只有資料。命名照 [../naming.md](../naming.md)（`Request` / `Dto`） |
+| `dto.go` | 進出形狀 | 資料，加上只讀自身欄位的查詢（例：從一組成員挑出某些成員）；業務規則仍屬 Domain Model。命名照 [../naming.md](../naming.md)（`Request` / `Dto`） |
 | `repository.go` | 消費端介面 | 由**消費端（UseCase）**定義：Repository、Proxy、跨 feature 介面（命名見 [../naming.md](../naming.md)「跨 feature 的消費端介面」） |
 | `usecase.go` | 商業邏輯 | **struct + method**，用 `NewXxxUseCase(...)` 注入依賴與設定 |
 | `delivery.go` | 對外入口（Connect-RPC / MCP tool） | **struct + method**。只做 DTO 綁定 / 驗證、把業務錯誤轉成 Connect error code / MCP tool error。每個 feature 自帶 `Register(mux, Deps)`，組裝根一行呼叫一個 |

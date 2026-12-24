@@ -25,6 +25,8 @@
 | 新增 entity、domain model、DTO、VO | 架構檔、[naming.md](.claude/rules/naming.md) |
 | 想把業務邏輯寫進 entity | 架構檔（Entity 保持乾淨，行為放 Domain Model） |
 | 出現 `private` helper 或只被一處使用的 method | [architecture.md](.claude/rules/architecture.md)（三步搬家 / inline 門檻） |
+| function 太長、參數太多、兩處程式碼相同 | [architecture.md](.claude/rules/architecture.md)（最多五件事、相同的程式碼放哪裡） |
+| 替 function、是非值取名 | [naming.md](.claude/rules/naming.md)（動詞、名詞與是非值） |
 | 想在 model 上開工廠或 `fromXxx` 轉換 | [architecture.md](.claude/rules/architecture.md)（轉換寫在來源的 `ToXxx()`；Go 的 `NewXxx` 是建構子） |
 | 想用 `interface` 描述一份資料 | [naming.md](.claude/rules/naming.md)（介面只抽象行為；資料一律 struct） |
 | UseCase 要收一組參數 | [naming.md](.claude/rules/naming.md)（封裝成 DTO） |

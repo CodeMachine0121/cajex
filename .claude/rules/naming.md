@@ -10,6 +10,27 @@
 - 識別字的大小寫風格 follow 語言慣例（Go：匯出 `PascalCase` / 未匯出 `camelCase`；C#：`PascalCase` / `_camelCase`；TS：`camelCase`…）。
 - DB 表 / 欄位用該 ORM 的預設慣例，名稱本身一樣要全名不縮寫。
 
+## 動詞、名詞與是非值
+
+- **做事的 function 用動詞開頭**，連同受詞要看得出對誰做什麼：`deliverToParent`，不是 `give`。
+- **取值與資料用名詞**（Go 不加 `Get`）：`Status()`、`PairingCode()`。名詞不拿來當動作，動詞不拿來當資料。
+- **回傳是非的 function 讀起來是一句問句**：`IsIdle`、`HasTriesLeft`、`NeedsModels`、`CanBeWoken`；不是 `ModelsDue`、`OnToggle`。
+- **做了動作又回傳是非的，名稱說動作，註解說回傳值的意思**；兩者說不清就拆開。
+- **是非欄位離開型別單看也要懂主詞與受詞**：`message.wakesRecipient`，不是 `message.wakes`；`CreatedForAgent`，不是 `Cut`。
+- **Go 慣用的寫法照用**，不硬加 `Is`：形容主體本身的 `Enabled`、`Installed`、`Revoked`，以及 `Close`、`String`、`Len`。只改會讀錯的。
+- **同一個動作全專案只用一個動詞**：
+
+| 動作 | 動詞 |
+| :--- | :--- |
+| 依識別取一筆，找不到是錯誤 | `FindByXxx`（Repository）、`Get`（UseCase） |
+| 列出一組 | `List` |
+| 永久刪掉紀錄 | `Delete` |
+| 從集合或畫面拿掉、資料仍在 | `Remove` |
+| 畫成文字 | `render` / `Render` |
+
+- **不用是非參數切換行為**：呼叫端只看得到 `true`。拆成兩個具名 method，或用具名的型別。純資料的是非值（畫面的 `focused`）可以。
+- 名稱裡的 `And` / `Then` / `Or` 多半表示做了兩件事，先檢查能不能拆。
+
 ## 各層角色固定後綴
 
 | 角色 | 後綴 | 層 |
