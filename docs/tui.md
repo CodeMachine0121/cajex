@@ -12,7 +12,7 @@ On a Mac the keys with `alt+` read `opt+`.
 | Key | Action |
 |---|---|
 | `alt+1` / `alt+2` / `alt+3` | Agents / Terminals / Review page |
-| `alt+0` | Go to an agent: a tree of who started whom, for every Board; type to find one by its name or its Board. While typing into an agent leave with `ctrl+g` first |
+| `alt+0` | Go to an agent: a tree of who started whom, for every Board; type to find one by its name or its Board. While typing into an agent leave with `ctrl+g` first; an open pop-up has to be closed first |
 | `ctrl+k` | Command palette |
 | `ctrl+p` | Switch or add a project; in the switcher `ctrl+r` resumes the highlighted project's agents and `ctrl+d` deletes it (type its name to confirm) |
 | `?` | Show keys |
@@ -42,12 +42,13 @@ pop-up is open the top bar says that a removal waits. `ctrl+k` → "Answer workt
 | `←↑↓→` | Move between the tiles |
 
 When there are more agents than tiles, `alt+0` lists them all; the one you choose takes the tile of the focused agent.
+The focused agent keeps a tile when others start or end and when the window gets smaller.
 `enter` in `v` Messages goes to the sender in the same way.
 
 An agent that you stop, or that ends by itself, keeps its tile with its last screen until you press `x`. The tile of an
-agent that anybody else stopped, another agent for example, closes by itself. When it was the focused one, Cajex ignores every
-key until you have pressed none for a second, so a key meant for it does not reach the next agent. If you were typing into
-it, the bottom line says that it ended.
+agent that anybody else stopped, another agent for example, closes by itself. Whenever the focused tile closes without
+a key of yours, Cajex ignores every key until you have pressed none for a second, so a key meant for that agent does not
+reach the next one. If you were typing into it, the bottom line says that it ended.
 
 **Terminals page**
 

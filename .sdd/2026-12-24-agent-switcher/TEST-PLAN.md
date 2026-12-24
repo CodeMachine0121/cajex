@@ -52,7 +52,14 @@ Common ground as in the PRD: `search` with lead → core, api → api-test, web,
 | T42 | US-06 | core ends by itself while typed into | Typing ends; keys work at once | done |
 | T43 | US-06 | core is zoomed and stopped by lead | The other tiles are shown again | done |
 | T44 | US-06 | The last agent is stopped by somebody else | "No agents" on the page | done |
-| T45 | US-04 | A swapped tile's agent is stopped | The layout is the one without the swap | done |
+| T45 | US-04 | The agent brought in is stopped | The layout is the one without it | done |
 | T46 | NFR | A name with control characters | Drawn without them | done |
 | T47 | US-06 | core is focused, also zoomed, nothing is typed; lead stops core, "x" at once | Nobody is stopped; x works again after one second without a key | done |
 | T48 | US-06 | A tile without the focus closes; the Developer closes a tile with x; another Board or page is on screen | No key is held back | done |
+| T49 | US-01 | alt+0 while Review or Terminals shows a pop-up of its own; `º` on a Mac | That pop-up stays, no agent list; the bottom line does not offer the key | done |
+| T50 | US-04 | web was chosen into the tile of core, lead stops core; navigating and typing | web keeps a tile and the focus; x stops web only; the typing goes on | done |
+| T51 | US-04 | api is focused: core starts core-test; the window gets smaller | api keeps a tile and the focus | done |
+| T52 | US-06 | audit ended by itself and is focused, its Board is closed from elsewhere, "x" at once | search is shown, nobody is stopped; x works after one second without a key | done |
+| T53 | US-06 | The Developer closes a finished tile, zooms or changes the project | No key is held back | done |
+| T54 | US-06 | The project shown is deleted from elsewhere | Keys are held back | done |
+| T55 | US-04 | Going back and forth between two agents many times | The layout remembers no more than after one step | done |
