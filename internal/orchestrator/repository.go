@@ -16,6 +16,10 @@ type IMessageRepository interface {
 	// TakeUnread returns, in one transaction, the recipient's unread messages of that project oldest first and marks
 	// them read at readAt.
 	TakeUnread(ctx context.Context, projectID, recipientAgentID string, readAt time.Time) ([]Message, error)
+	// FindByID returns ErrMessageNotFound when there is no such message.
+	FindByID(ctx context.Context, id string) (*Message, error)
+	// HasUnreadWaking reports whether something that wakes its recipient is unread in the recipient's Inbox.
+	HasUnreadWaking(ctx context.Context, projectID, recipientAgentID string) (bool, error)
 	// ListByProject returns the newest limit messages of the project, oldest first, without marking anything read.
 	ListByProject(ctx context.Context, projectID string, limit int) ([]Message, error)
 	// FindLastBetween returns the newest message of the kind the sender sent to the recipient, or ErrMessageNotFound.
@@ -101,6 +105,8 @@ type IAgentRunner interface {
 	IsProjectFrozen(projectID string) bool
 	// VerifyHookOrigin checks that a hook call came from the agent's own Agent Program process.
 	VerifyHookOrigin(agentID string, origin agent.HookOriginVo) error
+	// RunningProgram tells which process an agent's program is, or agent.ErrAgentNotRunning.
+	RunningProgram(id string) (agent.RunningProgramDto, error)
 	// Look shows the agent with its newest output and how long it has been quiet.
 	Look(ctx context.Context, id string) (agent.AgentLookDto, error)
 	// Type types to the agent as if at its screen; it refuses one that cannot receive text.
@@ -122,6 +128,28 @@ type IProgramReporter interface {
 	// RecordAllowance keeps what a running agent of the program told; it refuses a program whose Allowance is not
 	// learned from its agents.
 	RecordAllowance(kind agentprogram.AgentProgramKind, allowance agentprogram.AllowanceVo) error
+}
+
+// IWakeOutlookReader tells whether agents on a program, as installed, can be woken.
+type IWakeOutlookReader interface {
+	WakeOutlook(kind agentprogram.AgentProgramKind) agentprogram.WakeOutlook
+}
+
+// IAgentWakeProxy makes one idle agent start a turn, the way its Agent Program takes it. It never goes through the
+// agent's terminal.
+type IAgentWakeProxy interface {
+	// Wake hands the text to the agent. No error means it was handed over, not that the agent works.
+	Wake(ctx context.Context, dto WakeAgentDto) error
+}
+
+// IWaitingLine holds the calls of the commands that wait for their agent to be woken, one per agent.
+type IWaitingLine interface {
+	// Await returns when the agent is to be woken; a newer call for the same agent takes the older one's place.
+	Await(ctx context.Context, agentID string) (WakeCallVo, error)
+	// Dismiss lets the call of an agent that has ended go.
+	Dismiss(agentID string)
+	// Close lets every call go, now and from now on.
+	Close()
 }
 
 // IProgramSessionRecorder records an agent's hook-reported Program Session.

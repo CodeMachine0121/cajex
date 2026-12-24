@@ -20,17 +20,29 @@ type Message struct {
 	CreatedAt        time.Time
 	// ReadAt is nil while the recipient has not read the message.
 	ReadAt *time.Time
+	// ReplyToMessageID is the message a Reply answers; empty for every other kind.
+	ReplyToMessageID string
+	// Wakes tells whether the message wakes its recipient when it is idle, as decided when it was sent. It is false for
+	// messages stored before agents were woken.
+	Wakes bool
+}
+
+// Excerpt is how the message begins, short enough to recognise it by.
+func (m Message) Excerpt() string {
+	characters := []rune(m.Body)
+	return string(characters[:min(len(characters), excerptCharacters)])
 }
 
 // ToDto turns the record into the shape the recipient reads.
 func (m Message) ToDto() InboxMessageDto {
 	return InboxMessageDto{
-		MessageID:     m.ID,
-		SenderAgentID: m.SenderAgentID,
-		SenderName:    m.SenderName,
-		Kind:          MessageKind(m.Kind),
-		Body:          m.Body,
-		SentAt:        m.CreatedAt,
+		MessageID:        m.ID,
+		SenderAgentID:    m.SenderAgentID,
+		SenderName:       m.SenderName,
+		Kind:             MessageKind(m.Kind),
+		Body:             m.Body,
+		SentAt:           m.CreatedAt,
+		ReplyToMessageID: m.ReplyToMessageID,
 	}
 }
 
@@ -46,6 +58,7 @@ func (m Message) ToProjectMessageDto(recipientName string) ProjectMessageDto {
 		Body:             m.Body,
 		SentAt:           m.CreatedAt,
 		Read:             m.ReadAt != nil,
+		ReplyToMessageID: m.ReplyToMessageID,
 	}
 }
 

@@ -39,6 +39,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/junie"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/opencode"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/reportcommand"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentwake/waitingline"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/filesystem"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/git"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
@@ -296,10 +297,14 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	if err != nil {
 		return servedFeatures{}, err
 	}
+	agentWakeUseCase := orchestrator.NewAgentWakeUseCase(agentUseCase, messageRepository, programReportUseCase, nil,
+		waitingline.NewWaitingLineWakeProxy(), orchestrator.AgentWakeSettingsVo{}, time.Now)
+	agentUseCase.AddActivityListener(agentWakeUseCase)
+	agentUseCase.UseWakeOutlookReader(agentWakeUseCase)
 	orchestratorUseCase := orchestrator.Register(mux, orchestrator.Deps{
 		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeProvisioner: worktreeUseCase, WorktreeChangeCounter: worktreeUseCase, AgentRunner: agentUseCase,
 		ProgramSessionRecorder: agentUseCase, MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, ProgramChooser: programUseCase,
-		ProgramReporter: programReportUseCase, AgentTreeReader: agentUseCase, MergeTargetReader: worktreeUseCase,
+		Inboxes: agentWakeUseCase, ProgramReporter: programReportUseCase, AgentTreeReader: agentUseCase, MergeTargetReader: worktreeUseCase,
 		Limits: orchestrator.GuardrailLimitsVo{
 			MaxSpawnDepth: settings.Guardrails.MaxSpawnDepth(), MessageRatePerMinute: settings.Guardrails.MessageRatePerMinute(),
 		},
@@ -310,7 +315,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	projectUseCase.AddUnregisterListener(orchestratorUseCase)
 
 	quietTime := settings.QuietTime.WithBackgroundJobs(settings.Jobs.Enabled())
-	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, messageRepository, quietTime.QuietTime(), time.Now)
+	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, messageRepository, agentWakeUseCase, quietTime.QuietTime(), time.Now)
 	agentUseCase.AddEndListener(quietNoticeUseCase)
 
 	shellRepository, err := sqlite.NewShellRepository(store)
@@ -358,7 +363,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}
 	return servedFeatures{
 		Handler: guard.Wrap(mux), RemoteHandler: remoteGuard.Wrap(mux), RemoteUseCase: remoteUseCase,
-		ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop, programReportUseCase.Stop, removalRequestUseCase.Stop},
+		ConnContext: guard.ConnContext, Jobs: jobs, StopBegins: []func(){shellUseCase.BeginStop, programReportUseCase.Stop, removalRequestUseCase.Stop, agentWakeUseCase.Stop},
 		AdoptLegacyWorktrees: func(ctx context.Context) {
 			projectUseCase.ReportNestedProjects(ctx)
 			worktreeUseCase.AdoptLegacy(ctx)

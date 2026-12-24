@@ -43,6 +43,8 @@ type ListedProgram struct {
 	Installed        bool            `json:"installed"`
 	Default          bool            `json:"default" jsonschema:"true for the program an agent runs when none is named"`
 	PermissionLevels []string        `json:"permission_levels"`
+	Wake             string          `json:"wake" jsonschema:"woken: messages wake its agents when they are idle; not_woken: they see them only when they read their inbox"`
+	WakeTried        bool            `json:"wake_tried" jsonschema:"false when waking its agents was built from its documentation and not yet tried"`
 	Models           ListedModels    `json:"models"`
 	Allowance        ListedAllowance `json:"allowance"`
 }
@@ -57,7 +59,7 @@ type ListProgramsOutput struct {
 func addProgramTools(server *mcp.Server, services ToolServices, token string) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "cajex_list_programs",
-		Description: "List the agent programs an agent can run: whether each is installed, its permission levels, the models it reports and " +
+		Description: "List the agent programs an agent can run: whether each is installed, its permission levels, whether its idle agents are woken by messages, the models it reports and " +
 			"how much of its allowance (usage limits) is left. Look before you spawn an agent, and when one stands still. Asking " +
 			"the programs may take some seconds; recent answers are reused unless fresh is true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ListProgramsInput) (*mcp.CallToolResult, ListProgramsOutput, error) {
@@ -71,8 +73,9 @@ func addProgramTools(server *mcp.Server, services ToolServices, token string) {
 			listed := ListedProgram{
 				ID: program.GetId(), Name: program.GetName(), Installed: program.GetInstalled(), Default: program.GetDefault(),
 				PermissionLevels: append([]string{}, program.GetPermissionLevels()...),
-				Models:           ListedModels{State: models.GetState(), Reason: models.GetReason(), Names: append([]string{}, models.GetNames()...)},
-				Allowance:        ListedAllowance{State: allowance.GetState(), Reason: allowance.GetReason(), Limits: make([]ListedLimit, 0, len(allowance.GetLimits()))},
+				Wake:             program.GetWake(), WakeTried: program.GetWakeTried(),
+				Models:    ListedModels{State: models.GetState(), Reason: models.GetReason(), Names: append([]string{}, models.GetNames()...)},
+				Allowance: ListedAllowance{State: allowance.GetState(), Reason: allowance.GetReason(), Limits: make([]ListedLimit, 0, len(allowance.GetLimits()))},
 			}
 			for _, limit := range allowance.GetLimits() {
 				listed.Allowance.Limits = append(listed.Allowance.Limits, ListedLimit{

@@ -24,7 +24,7 @@ var quietCoder = agent.AgentDto{ID: "coder-1", ProjectID: "p1", Name: "coder", P
 
 func newQuietNoticeFixture(quietTime time.Duration) quietNoticeFixture {
 	fixture := quietNoticeFixture{agents: new(MockAgentRunner), messages: new(MockMessageRepository), sent: &[]Message{}}
-	fixture.useCase = NewQuietNoticeUseCase(fixture.agents, fixture.messages, quietTime, func() time.Time { return now })
+	fixture.useCase = NewQuietNoticeUseCase(fixture.agents, fixture.messages, newQuietInboxes(fixture.agents, fixture.messages), quietTime, func() time.Time { return now })
 	return fixture
 }
 
@@ -50,7 +50,7 @@ func (f quietNoticeFixture) history(reportedAt, messagedAt time.Time) {
 		call.Return(&Message{CreatedAt: at}, nil)
 	}
 	answer("coder-1", "lead", MessageKindResultReport, reportedAt)
-	answer("lead", "coder-1", MessageKindMessage, messagedAt)
+	answer("lead", "coder-1", MessageKindRequest, messagedAt)
 }
 
 func (f quietNoticeFixture) prints(output ...string) {
@@ -143,7 +143,7 @@ func TestQuietNoticeUseCase_AFailedNoticeIsTriedAgain(t *testing.T) {
 		{name: "the messages cannot be read", setup: func(f quietNoticeFixture) {
 			f.leadIs(agent.AgentStatusRunning, false)
 			f.messages.On("FindLastBetween", mock.Anything, "p1", "coder-1", "lead", MessageKindResultReport).Return(nil, ErrMessageNotFound)
-			f.messages.On("FindLastBetween", mock.Anything, "p1", "lead", "coder-1", MessageKindMessage).Return(nil, errBoom)
+			f.messages.On("FindLastBetween", mock.Anything, "p1", "lead", "coder-1", MessageKindRequest).Return(nil, errBoom)
 		}},
 		{name: "the agent cannot be looked at", setup: func(f quietNoticeFixture) {
 			f.leadIs(agent.AgentStatusRunning, false)

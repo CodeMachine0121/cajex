@@ -52,7 +52,7 @@ func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCas
 	fixture.chooser.On("Choose", mock.Anything).Return(claudeLaunch, nil).Maybe()
 	fixture.reports.On("Reminders", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	fixture.useCase = NewOrchestratorUseCase(newTestKey(t), fixture.projects, fixture.worktrees, fixture.counter, fixture.agents,
-		fixture.sessions, fixture.messages, fixture.links, fixture.chooser, fixture.reports, limits, func() time.Time { return now })
+		fixture.sessions, fixture.messages, newQuietInboxes(fixture.agents, fixture.messages), fixture.links, fixture.chooser, fixture.reports, limits, func() time.Time { return now })
 	return fixture
 }
 
@@ -60,6 +60,11 @@ func newUseCaseFixtureWithLimits(t *testing.T, limits GuardrailLimitsVo) *useCas
 // the test armed itself.
 func (f *useCaseFixture) callerIsAnAgent() {
 	f.agents.On("Get", mock.Anything, mock.Anything).Return(agent.AgentDto{ProjectID: "p1"}, nil).Maybe()
+}
+
+// programsRun answers, for an agent a test did not arm, that its program has not ended.
+func (f *useCaseFixture) programsRun() {
+	f.agents.On("HasProgramEnded", mock.Anything).Return(false).Maybe()
 }
 
 func (f *useCaseFixture) assertExpectations(t *testing.T) {
@@ -496,7 +501,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				}).Return(nil)
 			},
 			expected: TeamAgentDto{
-				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Wake: agentprogram.WakeOutlookNotWoken, AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
 				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 				Repository: ".",
 			},
@@ -516,7 +521,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 			},
 			expected: TeamAgentDto{
-				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
+				Wake: agentprogram.WakeOutlookNotWoken, AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
 				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 				Repository: ".",
 			},
@@ -535,7 +540,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 			},
 			expected: TeamAgentDto{
-				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Wake: agentprogram.WakeOutlookNotWoken, AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
 				Branch: "cajex/worker-auth", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 				Repository: ".",
 			},
@@ -619,7 +624,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool { return dto.WorkingDirectory == "/repo" })).
 					Return(agent.AgentDto{ID: "a-new", Name: "Researcher", Role: "researcher", WorkingDirectory: "/repo", ParentAgentID: "r1", SpawnDepth: 1}, nil)
 			},
-			expected: TeamAgentDto{AgentID: "a-new", Name: "Researcher", Role: "researcher", ParentAgentID: "r1", SpawnDepth: 1, WorkingDirectory: "/repo"},
+			expected: TeamAgentDto{Wake: agentprogram.WakeOutlookNotWoken, AgentID: "a-new", Name: "Researcher", Role: "researcher", ParentAgentID: "r1", SpawnDepth: 1, WorkingDirectory: "/repo"},
 		},
 		{
 			name: "Fail: a project-folder agent that cannot start removes nothing", caller: rootCaller,
@@ -651,7 +656,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				}).Return(nil)
 			},
 			expected: TeamAgentDto{
-				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Wake: agentprogram.WakeOutlookNotWoken, AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
 				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 				Repository: ".",
 			},
@@ -669,7 +674,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				f.links.On("Create", mock.Anything, mock.MatchedBy(func(link *AgentWorktree) bool { return link.WorktreeID == "wt-1" })).Return(nil)
 			},
 			expected: TeamAgentDto{
-				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
+				Wake: agentprogram.WakeOutlookNotWoken, AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "h1", SpawnDepth: 2,
 				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 				Repository: ".",
 			},
@@ -690,7 +695,7 @@ func TestOrchestratorUseCase_SpawnAgent(t *testing.T) {
 				})).Return(nil)
 			},
 			expected: TeamAgentDto{
-				AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
+				Wake: agentprogram.WakeOutlookNotWoken, AgentID: "a-new", Name: "Worker Auth", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1,
 				Branch: "cajex/h1", BaseBranch: "main", WorkingDirectory: "/repo/.worktrees/wt-1", WorktreeID: "wt-1", CreatedAt: now,
 			},
 		},
@@ -941,7 +946,7 @@ func TestOrchestratorUseCase_ListAgents(t *testing.T) {
 				assert.Equal(t, TeamAgentDto{
 					AgentID: "h1", Name: "H1", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1, Branch: "cajex/h1",
 					BaseBranch: "main", WorktreeID: "wt-h", CreatedAt: now, Model: "big", Repository: "backend", Program: "opencode",
-					PermissionLevel: "approve_edits", TurnReminder: false,
+					PermissionLevel: "approve_edits", TurnReminder: false, Wake: agentprogram.WakeOutlookNotWoken,
 				}, team[1])
 				assert.Empty(t, team[0].Branch)
 			}
@@ -1019,80 +1024,20 @@ func TestOrchestratorUseCase_SendMessage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newUseCaseFixture(t)
 			tt.setup(fixture)
+			fixture.programsRun()
 
-			messageID, err := fixture.useCase.SendMessage(context.Background(), caller, tt.target, tt.body)
+			sent, err := fixture.useCase.SendMessage(context.Background(), caller, SendMessageDto{TargetAgentID: tt.target, Body: tt.body})
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
-				assert.Empty(t, messageID)
+				assert.Empty(t, sent)
 			} else {
 				require.NoError(t, err)
-				assert.Regexp(t, `^msg-[0-9a-f]{12}$`, messageID)
+				assert.Regexp(t, `^msg-[0-9a-f]{12}$`, sent.MessageID)
 			}
 			fixture.assertExpectations(t)
 		})
 	}
-}
-
-func TestOrchestratorUseCase_ReadInbox(t *testing.T) {
-	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1"}
-	sentAt := now.Add(-time.Minute)
-
-	t.Run("Success: the caller's unread messages come back in the order the store gave them", func(t *testing.T) {
-		fixture := newUseCaseFixture(t)
-		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return([]Message{
-			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "message", Body: "a", CreatedAt: sentAt},
-			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "b", CreatedAt: sentAt},
-		}, nil)
-
-		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller, agent.HookOriginVo{})
-
-		require.NoError(t, err)
-		require.Len(t, inbox, 2)
-		assert.Equal(t, []string{"a", "b"}, []string{inbox[0].Body, inbox[1].Body})
-		assert.Equal(t, MessageKindResultReport, inbox[1].Kind)
-		fixture.assertExpectations(t)
-	})
-	t.Run("Success: an empty inbox is empty, not an error", func(t *testing.T) {
-		fixture := newUseCaseFixture(t)
-		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, nil)
-
-		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller, agent.HookOriginVo{})
-
-		require.NoError(t, err)
-		assert.Empty(t, inbox)
-	})
-	t.Run("Success: a hook inbox read verifies origin before reading", func(t *testing.T) {
-		fixture := newUseCaseFixture(t)
-		origin := agent.HookOriginVo{Protocol: "antigravity", FromAgentWork: true}
-		fixture.agents.On("VerifyHookOrigin", "h1", origin).Return(nil).Once()
-		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, nil).Once()
-
-		inbox, err := fixture.useCase.ReadInbox(context.Background(), caller, origin)
-
-		require.NoError(t, err)
-		assert.Empty(t, inbox)
-		fixture.assertExpectations(t)
-	})
-	t.Run("Fail: a hook inbox read from a foreign or nested program is refused without marking messages read", func(t *testing.T) {
-		fixture := newUseCaseFixture(t)
-		origin := agent.HookOriginVo{Protocol: "antigravity", FromAgentWork: true}
-		fixture.agents.On("VerifyHookOrigin", "h1", origin).Return(agent.ErrReportOriginNotProgram).Once()
-
-		_, err := fixture.useCase.ReadInbox(context.Background(), caller, origin)
-
-		assert.ErrorIs(t, err, agent.ErrReportOriginNotProgram)
-		fixture.messages.AssertNotCalled(t, "TakeUnread", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-		fixture.assertExpectations(t)
-	})
-	t.Run("Fail: the store cannot be read", func(t *testing.T) {
-		fixture := newUseCaseFixture(t)
-		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", now).Return(nil, errBoom)
-
-		_, err := fixture.useCase.ReadInbox(context.Background(), caller, agent.HookOriginVo{})
-
-		assert.ErrorIs(t, err, errBoom)
-	})
 }
 
 func TestOrchestratorUseCase_ReportResult(t *testing.T) {
@@ -1319,18 +1264,102 @@ func TestOrchestratorUseCase_SpawnAgent_FrozenProject(t *testing.T) {
 	})
 }
 
+func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
+	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1"}
+	coder := agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "coder", Status: agent.AgentStatusRunning}
+	lead := agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusRunning, ParentAgentID: "h1"}
+	fromLead := func(kind string) *Message {
+		return &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: kind}
+	}
+	notWoken := "lead is not woken by itself; it sees the message when it reads its inbox"
+	tests := []struct {
+		name          string
+		dto           SendMessageDto
+		answered      *Message
+		answeredErr   error
+		recipient     agent.AgentDto
+		ended         bool
+		expected      Message
+		givesWork     bool
+		expectedNote  string
+		expectedError string
+	}{
+		{name: "a request, named", dto: SendMessageDto{Kind: "request"}, recipient: lead, expected: Message{Kind: "message", Wakes: true}, givesWork: true, expectedNote: notWoken},
+		{name: "a request, not named", recipient: lead, expected: Message{Kind: "message", Wakes: true}, givesWork: true, expectedNote: notWoken},
+		{name: "a note wakes nobody and gives no work", dto: SendMessageDto{Kind: "note"}, recipient: lead, expected: Message{Kind: "note"}, expectedNote: notWoken},
+		{name: "a reply to a request wakes", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("message"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1", Wakes: true}, expectedNote: notWoken},
+		{name: "a reply to a reply does not", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("reply"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
+		{name: "nor one to a result report", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("result_report"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
+		{name: "nor one to a quiet notice", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("quiet_notice"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
+		{name: "a recipient that has ended is named", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusExited},
+			expected: Message{Kind: "message", Wakes: true}, expectedNote: "lead has ended and will not answer"},
+		{name: "so is one whose program just ended", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusRunning}, ended: true,
+			expected: Message{Kind: "message", Wakes: true}, expectedNote: "lead has ended and will not answer"},
+		{name: "an unknown kind is refused", dto: SendMessageDto{Kind: "order"}, recipient: lead, expectedError: "kind must be request or note"},
+		{name: "a reply with a kind is refused", dto: SendMessageDto{Kind: "request", ReplyToMessageID: "m1"}, recipient: lead,
+			expectedError: "a reply goes to the agent that sent the message, without a kind"},
+		{name: "a reply to somebody else than the sender is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
+			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "x1", RecipientAgentID: "h1", Kind: "message"}, recipient: lead,
+			expectedError: "a reply goes to the agent that sent the message, without a kind"},
+		{name: "a reply to a message that another agent received is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
+			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "x1", Kind: "message"}, recipient: lead,
+			expectedError: "coder did not receive that message"},
+		{name: "a reply to a message of another project is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
+			answered: &Message{ID: "m1", ProjectID: "p2", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "message"}, recipient: lead,
+			expectedError: "coder did not receive that message"},
+		{name: "a reply to a message that does not exist is refused", dto: SendMessageDto{ReplyToMessageID: "m1"}, answeredErr: ErrMessageNotFound, recipient: lead,
+			expectedError: "coder did not receive that message"},
+		{name: "a store that fails is reported", dto: SendMessageDto{ReplyToMessageID: "m1"}, answeredErr: errBoom, recipient: lead, expectedError: "boom"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newUseCaseFixture(t)
+			fixture.agents.On("Get", mock.Anything, "h1").Return(coder, nil).Maybe()
+			fixture.agents.On("Get", mock.Anything, "r1").Return(tt.recipient, nil).Maybe()
+			fixture.agents.On("HasProgramEnded", "r1").Return(tt.ended).Maybe()
+			fixture.messages.On("FindByID", mock.Anything, "m1").Return(tt.answered, tt.answeredErr).Maybe()
+			if tt.givesWork {
+				fixture.agents.On("WorkGiven", "r1").Return().Once()
+			}
+			if tt.expectedError == "" {
+				fixture.messages.On("Create", mock.Anything, mock.MatchedBy(func(record *Message) bool {
+					return record.Kind == tt.expected.Kind && record.ReplyToMessageID == tt.expected.ReplyToMessageID && record.Wakes == tt.expected.Wakes
+				})).Return(nil).Once()
+			}
+			dto := tt.dto
+			dto.TargetAgentID, dto.Body = "r1", "8080"
+
+			sent, err := fixture.useCase.SendMessage(context.Background(), caller, dto)
+
+			fixture.assertExpectations(t)
+			if tt.expectedError != "" {
+				assert.EqualError(t, err, tt.expectedError)
+				fixture.messages.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedNote, sent.Notice)
+		})
+	}
+}
+
 func TestOrchestratorUseCase_SendMessage_RateLimit(t *testing.T) {
 	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
 	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MessageRatePerMinute: 2})
+	fixture.programsRun()
 	fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "R1"}, nil)
 	fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1"}, nil)
 	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil).Twice()
 	for range 2 {
-		_, err := fixture.useCase.SendMessage(context.Background(), caller, "h1", "hello")
+		_, err := fixture.useCase.SendMessage(context.Background(), caller, SendMessageDto{TargetAgentID: "h1", Body: "hello"})
 		require.NoError(t, err)
 	}
 
-	_, err := fixture.useCase.SendMessage(context.Background(), caller, "h1", "hello again")
+	_, err := fixture.useCase.SendMessage(context.Background(), caller, SendMessageDto{TargetAgentID: "h1", Body: "hello again"})
 
 	assert.ErrorIs(t, err, ErrMessageRateLimit)
 	assert.EqualError(t, err, "message rate limit reached: 2 per minute in this project, stop sending messages and wait for the developer")
@@ -1342,20 +1371,21 @@ func TestOrchestratorUseCase_SendMessage_RateLimit(t *testing.T) {
 	fixture.agents.On("Get", mock.Anything, "b1").Return(agent.AgentDto{ID: "b1", ProjectID: "p2", Name: "B1"}, nil)
 	fixture.agents.On("Get", mock.Anything, "b2").Return(agent.AgentDto{ID: "b2", ProjectID: "p2", Name: "B2"}, nil)
 	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
-	_, err = fixture.useCase.SendMessage(context.Background(), other, "b2", "hi")
+	_, err = fixture.useCase.SendMessage(context.Background(), other, SendMessageDto{TargetAgentID: "b2", Body: "hi"})
 	assert.NoError(t, err, "the limit is per project")
 }
 
 func TestOrchestratorUseCase_ReportResult_IsNeverMetered(t *testing.T) {
 	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MessageRatePerMinute: 1})
 	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "h1"}
+	fixture.programsRun()
 	fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1", ParentAgentID: "r1"}, nil)
 	fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "R1"}, nil)
 	fixture.links.On("FindByAgentID", mock.Anything, "h1").Return(nil, ErrAgentWorktreeNotFound)
 	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
-	_, err := fixture.useCase.SendMessage(context.Background(), caller, "r1", "one")
+	_, err := fixture.useCase.SendMessage(context.Background(), caller, SendMessageDto{TargetAgentID: "r1", Body: "one"})
 	require.NoError(t, err)
-	_, err = fixture.useCase.SendMessage(context.Background(), caller, "r1", "two")
+	_, err = fixture.useCase.SendMessage(context.Background(), caller, SendMessageDto{TargetAgentID: "r1", Body: "two"})
 	require.ErrorIs(t, err, ErrMessageRateLimit)
 
 	_, err = fixture.useCase.ReportResult(context.Background(), caller, "login done")
@@ -1455,14 +1485,15 @@ func TestOrchestratorUseCase_ClearRateLimitWarning(t *testing.T) {
 func TestOrchestratorUseCase_SendMessage_AMessageThatIsNotStoredDoesNotCount(t *testing.T) {
 	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
 	fixture := newUseCaseFixtureWithLimits(t, GuardrailLimitsVo{MessageRatePerMinute: 1})
+	fixture.programsRun()
 	fixture.agents.On("Get", mock.Anything, "r1").Return(agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "R1"}, nil)
 	fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", Name: "H1"}, nil)
 	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(errBoom).Once()
 	fixture.messages.On("Create", mock.Anything, mock.Anything).Return(nil).Once()
 
-	_, err := fixture.useCase.SendMessage(context.Background(), caller, "h1", "first try")
+	_, err := fixture.useCase.SendMessage(context.Background(), caller, SendMessageDto{TargetAgentID: "h1", Body: "first try"})
 	require.ErrorIs(t, err, errBoom)
-	_, err = fixture.useCase.SendMessage(context.Background(), caller, "h1", "second try")
+	_, err = fixture.useCase.SendMessage(context.Background(), caller, SendMessageDto{TargetAgentID: "h1", Body: "second try"})
 
 	assert.NoError(t, err, "the failed store did not use up the allowance of 1 per minute")
 	assert.Empty(t, fixture.useCase.RateLimitWarnings())

@@ -46,6 +46,7 @@ func (d ProjectMessageDto) ToProto() *orchestratorv1.ProjectMessage {
 		Body:             d.Body,
 		SentAtUnixMilli:  d.SentAt.UnixMilli(),
 		Read:             d.Read,
+		ReplyTo:          d.ReplyToMessageID,
 	}
 }
 

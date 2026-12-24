@@ -47,6 +47,9 @@ const (
 	// OrchestratorServiceReadInboxProcedure is the fully-qualified name of the OrchestratorService's
 	// ReadInbox RPC.
 	OrchestratorServiceReadInboxProcedure = "/cajex.orchestrator.v1.OrchestratorService/ReadInbox"
+	// OrchestratorServiceAwaitWakeProcedure is the fully-qualified name of the OrchestratorService's
+	// AwaitWake RPC.
+	OrchestratorServiceAwaitWakeProcedure = "/cajex.orchestrator.v1.OrchestratorService/AwaitWake"
 	// OrchestratorServiceReportResultProcedure is the fully-qualified name of the OrchestratorService's
 	// ReportResult RPC.
 	OrchestratorServiceReportResultProcedure = "/cajex.orchestrator.v1.OrchestratorService/ReportResult"
@@ -82,6 +85,8 @@ type OrchestratorServiceClient interface {
 	ListAgents(context.Context, *connect.Request[v1.ListAgentsRequest]) (*connect.Response[v1.ListAgentsResponse], error)
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	ReadInbox(context.Context, *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error)
+	// Held open by a waiting command of the caller's own Agent Program; answers once, when the agent is to be woken.
+	AwaitWake(context.Context, *connect.Request[v1.AwaitWakeRequest]) (*connect.Response[v1.AwaitWakeResponse], error)
 	ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error)
 	ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error)
 	// Tells what every supported Agent Program reports about its models and its Allowance.
@@ -129,6 +134,12 @@ func NewOrchestratorServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(orchestratorServiceMethods.ByName("ReadInbox")),
 			connect.WithClientOptions(opts...),
 		),
+		awaitWake: connect.NewClient[v1.AwaitWakeRequest, v1.AwaitWakeResponse](
+			httpClient,
+			baseURL+OrchestratorServiceAwaitWakeProcedure,
+			connect.WithSchema(orchestratorServiceMethods.ByName("AwaitWake")),
+			connect.WithClientOptions(opts...),
+		),
 		reportResult: connect.NewClient[v1.ReportResultRequest, v1.ReportResultResponse](
 			httpClient,
 			baseURL+OrchestratorServiceReportResultProcedure,
@@ -174,6 +185,7 @@ type orchestratorServiceClient struct {
 	listAgents           *connect.Client[v1.ListAgentsRequest, v1.ListAgentsResponse]
 	sendMessage          *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
 	readInbox            *connect.Client[v1.ReadInboxRequest, v1.ReadInboxResponse]
+	awaitWake            *connect.Client[v1.AwaitWakeRequest, v1.AwaitWakeResponse]
 	reportResult         *connect.Client[v1.ReportResultRequest, v1.ReportResultResponse]
 	reportProgramSession *connect.Client[v1.ReportProgramSessionRequest, v1.ReportProgramSessionResponse]
 	lookAtPrograms       *connect.Client[v1.LookAtProgramsRequest, v1.LookAtProgramsResponse]
@@ -200,6 +212,11 @@ func (c *orchestratorServiceClient) SendMessage(ctx context.Context, req *connec
 // ReadInbox calls cajex.orchestrator.v1.OrchestratorService.ReadInbox.
 func (c *orchestratorServiceClient) ReadInbox(ctx context.Context, req *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error) {
 	return c.readInbox.CallUnary(ctx, req)
+}
+
+// AwaitWake calls cajex.orchestrator.v1.OrchestratorService.AwaitWake.
+func (c *orchestratorServiceClient) AwaitWake(ctx context.Context, req *connect.Request[v1.AwaitWakeRequest]) (*connect.Response[v1.AwaitWakeResponse], error) {
+	return c.awaitWake.CallUnary(ctx, req)
 }
 
 // ReportResult calls cajex.orchestrator.v1.OrchestratorService.ReportResult.
@@ -239,6 +256,8 @@ type OrchestratorServiceHandler interface {
 	ListAgents(context.Context, *connect.Request[v1.ListAgentsRequest]) (*connect.Response[v1.ListAgentsResponse], error)
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	ReadInbox(context.Context, *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error)
+	// Held open by a waiting command of the caller's own Agent Program; answers once, when the agent is to be woken.
+	AwaitWake(context.Context, *connect.Request[v1.AwaitWakeRequest]) (*connect.Response[v1.AwaitWakeResponse], error)
 	ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error)
 	ReportProgramSession(context.Context, *connect.Request[v1.ReportProgramSessionRequest]) (*connect.Response[v1.ReportProgramSessionResponse], error)
 	// Tells what every supported Agent Program reports about its models and its Allowance.
@@ -280,6 +299,12 @@ func NewOrchestratorServiceHandler(svc OrchestratorServiceHandler, opts ...conne
 		OrchestratorServiceReadInboxProcedure,
 		svc.ReadInbox,
 		connect.WithSchema(orchestratorServiceMethods.ByName("ReadInbox")),
+		connect.WithHandlerOptions(opts...),
+	)
+	orchestratorServiceAwaitWakeHandler := connect.NewUnaryHandler(
+		OrchestratorServiceAwaitWakeProcedure,
+		svc.AwaitWake,
+		connect.WithSchema(orchestratorServiceMethods.ByName("AwaitWake")),
 		connect.WithHandlerOptions(opts...),
 	)
 	orchestratorServiceReportResultHandler := connect.NewUnaryHandler(
@@ -328,6 +353,8 @@ func NewOrchestratorServiceHandler(svc OrchestratorServiceHandler, opts ...conne
 			orchestratorServiceSendMessageHandler.ServeHTTP(w, r)
 		case OrchestratorServiceReadInboxProcedure:
 			orchestratorServiceReadInboxHandler.ServeHTTP(w, r)
+		case OrchestratorServiceAwaitWakeProcedure:
+			orchestratorServiceAwaitWakeHandler.ServeHTTP(w, r)
 		case OrchestratorServiceReportResultProcedure:
 			orchestratorServiceReportResultHandler.ServeHTTP(w, r)
 		case OrchestratorServiceReportProgramSessionProcedure:
@@ -363,6 +390,10 @@ func (UnimplementedOrchestratorServiceHandler) SendMessage(context.Context, *con
 
 func (UnimplementedOrchestratorServiceHandler) ReadInbox(context.Context, *connect.Request[v1.ReadInboxRequest]) (*connect.Response[v1.ReadInboxResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.ReadInbox is not implemented"))
+}
+
+func (UnimplementedOrchestratorServiceHandler) AwaitWake(context.Context, *connect.Request[v1.AwaitWakeRequest]) (*connect.Response[v1.AwaitWakeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.orchestrator.v1.OrchestratorService.AwaitWake is not implemented"))
 }
 
 func (UnimplementedOrchestratorServiceHandler) ReportResult(context.Context, *connect.Request[v1.ReportResultRequest]) (*connect.Response[v1.ReportResultResponse], error) {

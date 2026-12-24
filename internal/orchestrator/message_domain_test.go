@@ -28,7 +28,7 @@ func TestNewMessageDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			message, err := NewMessageDomain("p1", sender, "h1", MessageKindMessage, tt.body, now)
+			message, err := NewMessageDomain("p1", sender, "h1", MessageKindRequest, tt.body, now)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)
@@ -39,16 +39,16 @@ func TestNewMessageDomain(t *testing.T) {
 			record := message.ToEntity()
 			assert.Equal(t, Message{
 				ID: message.ID(), ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1",
-				Kind: "message", Body: tt.body, CreatedAt: now,
+				Kind: "message", Body: tt.body, CreatedAt: now, Wakes: true,
 			}, *record)
 			assert.Nil(t, record.ReadAt)
 		})
 	}
 
 	t.Run("every message has its own identity", func(t *testing.T) {
-		first, err := NewMessageDomain("p1", sender, "h1", MessageKindMessage, "a", now)
+		first, err := NewMessageDomain("p1", sender, "h1", MessageKindRequest, "a", now)
 		require.NoError(t, err)
-		second, err := NewMessageDomain("p1", sender, "h1", MessageKindMessage, "a", now)
+		second, err := NewMessageDomain("p1", sender, "h1", MessageKindRequest, "a", now)
 		require.NoError(t, err)
 
 		assert.NotEqual(t, first.ID(), second.ID())
@@ -61,6 +61,11 @@ func TestMessage_ToDto(t *testing.T) {
 	dto := Message{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "done", CreatedAt: sentAt}.ToDto()
 
 	assert.Equal(t, InboxMessageDto{MessageID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: MessageKindResultReport, Body: "done", SentAt: sentAt}, dto)
+}
+
+func TestMessage_Excerpt(t *testing.T) {
+	assert.Equal(t, "which port?", Message{Body: "which port?"}.Excerpt())
+	assert.Equal(t, strings.Repeat("字", 80), Message{Body: strings.Repeat("字", 81)}.Excerpt(), "at most eighty characters")
 }
 
 func TestResultReportDomain_Body(t *testing.T) {

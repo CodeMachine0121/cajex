@@ -59,7 +59,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		TokenKey: key, ProjectReader: fixture.projects, WorktreeProvisioner: fixture.worktrees, WorktreeChangeCounter: fixture.counter, AgentRunner: fixture.agents,
 		ProgramSessionRecorder: fixture.sessions, MessageRepository: fixture.messages, AgentWorktreeRepository: fixture.links, ProgramChooser: fixture.chooser,
 		ProgramReporter: fixture.reports, AgentTreeReader: fixture.tree,
-		Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
+		Inboxes: newQuietInboxes(fixture.agents, fixture.messages), Limits: GuardrailLimitsVo{MessageRatePerMinute: 1},
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -83,6 +83,15 @@ func authorized[T any](fixture *deliveryFixture, message *T) *connect.Request[T]
 	request := connect.NewRequest(message)
 	request.Header().Set("Authorization", "Bearer "+fixture.token)
 	return request
+}
+
+// awaitWake holds a waiting command's call with the caller's token.
+func (f *deliveryFixture) awaitWake(ctx context.Context, protocol string) (*orchestratorv1.AwaitWakeResponse, error) {
+	response, err := f.client.AwaitWake(ctx, authorized(f, &orchestratorv1.AwaitWakeRequest{HookProtocol: protocol}))
+	if err != nil {
+		return nil, err
+	}
+	return response.Msg, nil
 }
 
 func TestHandler_EveryCallNeedsAValidAgentToken(t *testing.T) {
@@ -111,6 +120,12 @@ func TestHandler_EveryCallNeedsAValidAgentToken(t *testing.T) {
 			request := connect.NewRequest(&orchestratorv1.ReadInboxRequest{})
 			request.Header()["Authorization"] = header.Values("Authorization")
 			_, err := fixture.client.ReadInbox(ctx, request)
+			return err
+		},
+		"await wake": func(header http.Header) error {
+			request := connect.NewRequest(&orchestratorv1.AwaitWakeRequest{HookProtocol: "claude-code"})
+			request.Header()["Authorization"] = header.Values("Authorization")
+			_, err := fixture.client.AwaitWake(ctx, request)
 			return err
 		},
 		"report": func(header http.Header) error {
@@ -256,6 +271,20 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Regexp(t, `^msg-[0-9a-f]{12}$`, response.Msg.GetMessageId())
+	})
+	t.Run("a waiting command of an agent nobody wakes is let go; one that is not its program's is refused", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+		fixture.callerIsLive()
+		fixture.agents.On("VerifyHookOrigin", "h1", mock.MatchedBy(func(origin agent.HookOriginVo) bool { return origin.Protocol == "claude-code" })).Return(nil)
+		fixture.agents.On("VerifyHookOrigin", "h1", mock.Anything).Return(agent.ErrReportOriginNotProgram)
+
+		released, err := fixture.awaitWake(ctx, "claude-code")
+		_, foreign := fixture.awaitWake(ctx, "codex")
+
+		require.NoError(t, err)
+		assert.Equal(t, "replaced", released.GetOutcome())
+		assert.Empty(t, released.GetText())
+		assert.Equal(t, agent.ErrReportOriginNotProgram.Error(), connectMessage(t, foreign))
 	})
 	t.Run("inbox", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

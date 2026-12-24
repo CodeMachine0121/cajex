@@ -42,7 +42,7 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 		AgentID: dto.AgentID, Token: token, CajexProgram: p.settings.ProgramPath, CajexHome: p.settings.HomeDirectory,
 		AgentFilesFolder: filepath.Join(p.settings.AgentFilesDirectory, dto.AgentID), WorkingDirectory: dto.WorkingDirectory,
 		Environment: dto.Environment, Options: dto.Arguments, Model: dto.Model, PermissionLevel: dto.PermissionLevel, Task: dto.Task,
-		TrustFolders: p.settings.TrustFolders, ProgramSessionID: dto.ProgramSessionID, Resume: dto.Resume,
+		TrustFolders: p.settings.TrustFolders, ProgramSessionID: dto.ProgramSessionID, Resume: dto.Resume, Wake: p.settings.WakeAgents,
 	})
 	if err != nil {
 		return agent.LaunchAdditionsDto{}, err
@@ -57,6 +57,7 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 		Environment:      environment,
 		Arguments:        programAdditions.Arguments,
 		ProgramSessionID: programAdditions.ProgramSessionID,
+		Host:             programAdditions.Host,
 	}, nil
 }
 

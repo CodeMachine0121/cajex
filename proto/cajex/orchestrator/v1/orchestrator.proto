@@ -8,6 +8,8 @@ service OrchestratorService {
   rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   rpc ReadInbox(ReadInboxRequest) returns (ReadInboxResponse);
+  // Held open by a waiting command of the caller's own Agent Program; answers once, when the agent is to be woken.
+  rpc AwaitWake(AwaitWakeRequest) returns (AwaitWakeResponse);
   rpc ReportResult(ReportResultRequest) returns (ReportResultResponse);
   rpc ReportProgramSession(ReportProgramSessionRequest) returns (ReportProgramSessionResponse);
   // Tells what every supported Agent Program reports about its models and its Allowance.
@@ -51,6 +53,8 @@ message TeamAgent {
   bool turn_reminder = 17;
   // The name of the Board the agent is on; empty when it is on no Board.
   string board = 18;
+  // Whether what arrives wakes the agent when it is idle: "woken" | "not_woken" | "cannot_be_woken" (tries failed).
+  string wake = 19;
 }
 
 message SpawnAgentRequest {
@@ -102,15 +106,24 @@ message ListAgentsResponse {
 message SendMessageRequest {
   string target_agent_id = 1;
   string body = 2;
+  // "request" (default when empty) or "note"; empty for a Reply.
+  string kind = 3;
+  // Makes the message a Reply: the id of a message the caller received from the target.
+  string reply_to = 4;
 }
 
 message SendMessageResponse {
   string message_id = 1;
+  // What the sender should know about the recipient (it is not woken, it has ended); empty when there is nothing.
+  string notice = 2;
 }
 
 message ReadInboxRequest {
-  // Optional hook protocol (claude-code, codex, antigravity) when called by a Turn Reminder hook.
+  // Optional hook protocol (claude-code, codex, antigravity, opencode) when called by a Turn Reminder hook.
   string hook_protocol = 1;
+  // What the hook saw: "session_started" | "turn_began" | "turn_ended" | "interrupted"; empty outside a hook. It
+  // decides what is handed out.
+  string turn_moment = 2;
 }
 
 message ReadInboxResponse {
@@ -119,10 +132,17 @@ message ReadInboxResponse {
 
 enum MessageKind {
   MESSAGE_KIND_UNSPECIFIED = 0;
+  // A Request: the recipient is to do something.
   MESSAGE_KIND_MESSAGE = 1;
   MESSAGE_KIND_RESULT_REPORT = 2;
   // Sent by Cajex in the name of a Sub-agent that went quiet, or ended, without a Result Report.
   MESSAGE_KIND_QUIET_NOTICE = 3;
+  // Answers a message its sender received.
+  MESSAGE_KIND_REPLY = 4;
+  // Asks for nothing and wakes nobody.
+  MESSAGE_KIND_NOTE = 5;
+  // Sent by Cajex in the name of a Sub-agent that could not be woken.
+  MESSAGE_KIND_WAKE_FAILURE_NOTICE = 6;
 }
 
 message InboxMessage {
@@ -132,6 +152,21 @@ message InboxMessage {
   MessageKind kind = 4;
   string body = 5;
   int64 sent_at_unix_milli = 6;
+  // Only for a Reply: the message it answers, and how that one begins.
+  string reply_to = 7;
+  string reply_to_excerpt = 8;
+}
+
+message AwaitWakeRequest {
+  // Hook protocol (claude-code, opencode) of the waiting command.
+  string hook_protocol = 1;
+}
+
+message AwaitWakeResponse {
+  // "wake" | "replaced" (a newer waiting command took over, the agent ended, or nobody is woken).
+  string outcome = 1;
+  // What to give the program to start its turn with; only for "wake".
+  string text = 2;
 }
 
 message DiffStats {
@@ -180,6 +215,10 @@ message ProgramReport {
   repeated string permission_levels = 5;
   ProgramModels models = 6;
   ProgramAllowance allowance = 7;
+  // "woken" | "not_woken": whether agents on the program are woken when something arrives.
+  string wake = 8;
+  // False while waking agents on the program has never been tried on a real installation.
+  bool wake_tried = 9;
 }
 
 message ProgramModels {
@@ -231,6 +270,8 @@ message LookAtAgentResponse {
   string output_state = 9;
   // Plain text, oldest line first.
   repeated string output = 10;
+  // As TeamAgent.wake.
+  string wake = 11;
 }
 
 message TypeToAgentRequest {
@@ -274,6 +315,8 @@ message ProjectMessage {
   string body = 7;
   int64 sent_at_unix_milli = 8;
   bool read = 9;
+  // Only for a Reply: the message it answers.
+  string reply_to = 10;
 }
 
 message RateLimitWarning {

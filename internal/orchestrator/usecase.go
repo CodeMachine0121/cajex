@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
@@ -25,6 +26,7 @@ type OrchestratorUseCase struct {
 	agents    IAgentRunner
 	sessions  IProgramSessionRecorder
 	messages  IMessageRepository
+	inboxes   *AgentWakeUseCase
 	links     IAgentWorktreeRepository
 	chooser   IAgentProgramChooser
 	reports   IProgramReporter
@@ -35,10 +37,10 @@ type OrchestratorUseCase struct {
 
 // NewOrchestratorUseCase creates the use case; limits are the guardrails it enforces and clock tells the current time.
 func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, worktrees IWorktreeProvisioner, counter IWorktreeChangeCounter, agents IAgentRunner,
-	sessions IProgramSessionRecorder, messages IMessageRepository, links IAgentWorktreeRepository, chooser IAgentProgramChooser, reports IProgramReporter, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
+	sessions IProgramSessionRecorder, messages IMessageRepository, inboxes *AgentWakeUseCase, links IAgentWorktreeRepository, chooser IAgentProgramChooser, reports IProgramReporter, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
 	return &OrchestratorUseCase{
 		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents, sessions: sessions,
-		messages: messages, links: links, chooser: chooser, reports: reports,
+		messages: messages, inboxes: inboxes, links: links, chooser: chooser, reports: reports,
 		depth: NewSpawnDepthLimitDomain(limits.MaxSpawnDepth), rate: NewMessageRateDomain(limits.MessageRatePerMinute), clock: clock,
 	}
 }
@@ -182,7 +184,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		return SpawnedAgentDto{}, errors.Join(err, removeCut())
 	}
 	if place.WorktreeID == "" {
-		return SpawnedAgentDto{TeamAgentDto: NewTeamMemberDomain(started, nil).ToDto(), Reminders: u.reports.Reminders(ctx, launch.Kind, launch.Model)}, nil
+		return SpawnedAgentDto{TeamAgentDto: NewTeamMemberDomain(started, nil, u.inboxes.Outlook(started)).ToDto(), Reminders: u.reports.Reminders(ctx, launch.Kind, launch.Model)}, nil
 	}
 	link := &AgentWorktree{
 		AgentID: started.ID, ProjectID: claims.ProjectID, WorktreeID: place.WorktreeID,
@@ -192,7 +194,7 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		_, stopErr := u.agents.Stop(cleanup, started.ID)
 		return SpawnedAgentDto{}, errors.Join(err, stopErr, removeCut())
 	}
-	spawned := NewTeamMemberDomain(started, link).ToDto()
+	spawned := NewTeamMemberDomain(started, link, u.inboxes.Outlook(started)).ToDto()
 	spawned.Repository = place.RepositoryPlace
 	return SpawnedAgentDto{TeamAgentDto: spawned, Reminders: u.reports.Reminders(ctx, launch.Kind, launch.Model)}, nil
 }
@@ -268,7 +270,7 @@ func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenC
 	// outside holds the folders, and outsideAt the team positions, of the agents working outside every worktree.
 	outside, outsideAt := []string{}, []int{}
 	for _, member := range members {
-		dto := NewTeamMemberDomain(member, linksByAgent[member.ID]).ToDto()
+		dto := NewTeamMemberDomain(member, linksByAgent[member.ID], u.inboxes.Outlook(member)).ToDto()
 		index := slices.IndexFunc(worktrees, func(candidate worktree.WorktreeDto) bool {
 			return candidate.WorktreeID == dto.WorktreeID ||
 				(dto.WorktreeID == "" && filepath.Clean(candidate.CheckoutPath) == filepath.Clean(member.WorkingDirectory))
@@ -294,56 +296,68 @@ func (u *OrchestratorUseCase) ListAgents(ctx context.Context, claims AgentTokenC
 	return team, nil
 }
 
-// SendMessage puts a message in the Inbox of another agent of the caller's project and returns its identifier.
-// An agent of another project reads as unknown. A message from the Parent Agent is work given.
-func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentTokenClaimsVo, targetAgentID, body string) (string, error) {
+// SendMessage puts a Request, a Note or a Reply in the Inbox of another agent of the caller's project, which wakes the
+// recipient when it is due. An agent of another project reads as unknown. A Request from the Parent Agent is work given.
+func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentTokenClaimsVo, dto SendMessageDto) (SentMessageDto, error) {
+	kind := MessageKindRequest
+	switch dto.Kind {
+	case "", sentAsRequest:
+	case sentAsNote:
+		kind = MessageKindNote
+	default:
+		return SentMessageDto{}, ErrMessageKindUnknown
+	}
+	if dto.ReplyToMessageID != "" && dto.Kind != "" {
+		return SentMessageDto{}, ErrReplyAddress
+	}
 	sender, err := u.agents.Get(ctx, claims.AgentID)
 	if err != nil {
-		return "", err
+		return SentMessageDto{}, err
 	}
-	message, err := NewMessageDomain(claims.ProjectID, sender, targetAgentID, MessageKindMessage, body, u.clock())
+	message, err := NewMessageDomain(claims.ProjectID, sender, dto.TargetAgentID, kind, dto.Body, u.clock())
 	if err != nil {
-		return "", err
+		return SentMessageDto{}, err
 	}
-	target, err := u.agents.Get(ctx, targetAgentID)
+	target, err := u.agents.Get(ctx, dto.TargetAgentID)
 	if err != nil {
-		return "", err
+		return SentMessageDto{}, err
 	}
 	if target.ProjectID != claims.ProjectID {
-		return "", ErrAgentNotFound
+		return SentMessageDto{}, ErrAgentNotFound
+	}
+	if dto.ReplyToMessageID != "" {
+		answered, err := u.messages.FindByID(ctx, dto.ReplyToMessageID)
+		if errors.Is(err, ErrMessageNotFound) {
+			// A message that does not exist was received by nobody.
+			answered, err = &Message{}, nil
+		}
+		if err != nil {
+			return SentMessageDto{}, err
+		}
+		if message, err = message.Answering(*answered); err != nil {
+			return SentMessageDto{}, err
+		}
 	}
 	sentAt := u.clock()
 	if !u.rate.Allow(claims.ProjectID, sentAt) {
-		return "", ErrMessageRateLimit.WithDetail(fmt.Sprintf("%d per minute in this project, stop sending messages and wait for the developer", u.rate.Limit()))
+		return SentMessageDto{}, ErrMessageRateLimit.WithDetail(fmt.Sprintf("%d per minute in this project, stop sending messages and wait for the developer", u.rate.Limit()))
 	}
-	if err := u.messages.Create(ctx, message.ToEntity()); err != nil {
+	if err := u.inboxes.Deliver(ctx, message); err != nil {
 		// A message that was not delivered must not use up the project's allowance.
 		u.rate.Withdraw(claims.ProjectID, sentAt)
-		return "", err
+		return SentMessageDto{}, err
 	}
-	if target.ParentAgentID == sender.ID {
+	if message.AsksForWork() && target.ParentAgentID == sender.ID {
 		u.agents.WorkGiven(target.ID)
 	}
-	return message.ID(), nil
-}
-
-// ReadInbox hands out the caller's unread messages oldest first and marks them read. When called from a program hook
-// (origin.Protocol non-empty), the hook origin is verified before any message is marked read.
-func (u *OrchestratorUseCase) ReadInbox(ctx context.Context, claims AgentTokenClaimsVo, origin agent.HookOriginVo) ([]InboxMessageDto, error) {
-	if origin.Protocol != "" {
-		if err := u.agents.VerifyHookOrigin(claims.AgentID, origin); err != nil {
-			return nil, err
-		}
+	sent := SentMessageDto{MessageID: message.ID()}
+	switch {
+	case target.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(target.ID):
+		sent.Notice = target.Name + " has ended and will not answer"
+	case u.inboxes.Outlook(target) == agentprogram.WakeOutlookNotWoken:
+		sent.Notice = target.Name + " is not woken by itself; it sees the message when it reads its inbox"
 	}
-	records, err := u.messages.TakeUnread(ctx, claims.ProjectID, claims.AgentID, u.clock())
-	if err != nil {
-		return nil, err
-	}
-	messages := make([]InboxMessageDto, 0, len(records))
-	for _, record := range records {
-		messages = append(messages, record.ToDto())
-	}
-	return messages, nil
+	return sent, nil
 }
 
 // ReportResult tells the caller's Parent Agent that the work is done, with the change counts of the caller's worktree:
@@ -384,7 +398,7 @@ func (u *OrchestratorUseCase) ReportResult(ctx context.Context, claims AgentToke
 	if err != nil {
 		return ReportResultDto{}, err
 	}
-	if err := u.messages.Create(ctx, message.ToEntity()); err != nil {
+	if err := u.inboxes.Deliver(ctx, message); err != nil {
 		return ReportResultDto{}, err
 	}
 	return ReportResultDto{MessageID: message.ID(), ParentAgentID: caller.ParentAgentID, Stats: stats}, nil

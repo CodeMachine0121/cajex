@@ -270,3 +270,52 @@ func (m *MockProjectReader) Locate(ctx context.Context, dto project.LocatePlaceD
 	args := m.Called(ctx, dto)
 	return args.Get(0).(project.ProjectPlaceDto), args.Error(1)
 }
+
+func (m *MockMessageRepository) FindByID(ctx context.Context, id string) (*Message, error) {
+	args := m.Called(ctx, id)
+	record, _ := args.Get(0).(*Message)
+	return record, args.Error(1)
+}
+
+func (m *MockMessageRepository) HasUnreadWaking(ctx context.Context, projectID, recipientAgentID string) (bool, error) {
+	args := m.Called(ctx, projectID, recipientAgentID)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockAgentRunner) RunningProgram(id string) (agent.RunningProgramDto, error) {
+	args := m.Called(id)
+	running, _ := args.Get(0).(agent.RunningProgramDto)
+	return running, args.Error(1)
+}
+
+// MockWakeOutlookReader is a testify mock of IWakeOutlookReader.
+type MockWakeOutlookReader struct {
+	mock.Mock
+}
+
+func (m *MockWakeOutlookReader) WakeOutlook(kind agentprogram.AgentProgramKind) agentprogram.WakeOutlook {
+	return m.Called(kind).Get(0).(agentprogram.WakeOutlook)
+}
+
+// MockAgentWakeProxy is a testify mock of IAgentWakeProxy.
+type MockAgentWakeProxy struct {
+	mock.Mock
+}
+
+func (m *MockAgentWakeProxy) Wake(ctx context.Context, dto WakeAgentDto) error {
+	return m.Called(ctx, dto).Error(0)
+}
+
+// MockWaitingLine is a testify mock of IWaitingLine.
+type MockWaitingLine struct {
+	mock.Mock
+}
+
+func (m *MockWaitingLine) Await(ctx context.Context, agentID string) (WakeCallVo, error) {
+	args := m.Called(ctx, agentID)
+	return args.Get(0).(WakeCallVo), args.Error(1)
+}
+
+func (m *MockWaitingLine) Dismiss(agentID string) { m.Called(agentID) }
+
+func (m *MockWaitingLine) Close() { m.Called() }

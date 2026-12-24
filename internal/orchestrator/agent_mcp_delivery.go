@@ -27,6 +27,7 @@ type GetAgentOutput struct {
 	LastReport   string `json:"last_report" jsonschema:"its newest result report; empty when it sent none"`
 	LastReportAt string `json:"last_report_at" jsonschema:"RFC 3339 time; empty when it sent none"`
 	QuietSeconds *int64 `json:"quiet_seconds,omitempty" jsonschema:"for how long its screen has not changed; only while it runs"`
+	Wake         string `json:"wake" jsonschema:"woken: what you send wakes it when it is idle; not_woken: it sees messages only when it reads its inbox; cannot_be_woken: three tries failed"`
 	OutputState  string `json:"output_state" jsonschema:"shown; withheld: it is not below you; not_kept: it has ended and its output is gone"`
 	Output       string `json:"output" jsonschema:"what is on its screen and just above, as plain text"`
 }
@@ -77,7 +78,7 @@ func addAgentTools(server *mcp.Server, services ToolServices, token string) {
 		output := GetAgentOutput{
 			AgentID: seen.GetAgentId(), Name: seen.GetName(), Status: seen.GetStatus(), ExitReason: seen.GetExitReason(), Task: seen.GetTask(),
 			LastReport: seen.GetLastReport(), LastReportAt: toolTime(seen.GetLastReportAtUnixMilli()),
-			OutputState: seen.GetOutputState(), Output: strings.Join(seen.GetOutput(), "\n"),
+			Wake: seen.GetWake(), OutputState: seen.GetOutputState(), Output: strings.Join(seen.GetOutput(), "\n"),
 		}
 		if seen.QuietMilli != nil {
 			output.QuietSeconds = new(seen.GetQuietMilli() / time.Second.Milliseconds())
@@ -109,8 +110,8 @@ func addAgentTools(server *mcp.Server, services ToolServices, token string) {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "cajex_type_to_agent",
-		Description: "Type a text to an agent below you as if at its screen, and press Enter: to wake it, or to answer a question it waits on. " +
-			"Look at it with cajex_get_agent first. For anything that can wait for its next turn use cajex_send_message.",
+		Description: "Type a text to an agent below you as if at its screen, and press Enter: to answer a question it waits on, or when it cannot be " +
+			"woken. Look at it with cajex_get_agent first. To give it work use cajex_send_message, which wakes it when it is idle.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input TypeToAgentInput) (*mcp.CallToolResult, TypeToAgentOutput, error) {
 		submit := input.Submit == nil || *input.Submit
 		if _, err := callDaemon(ctx, token, &orchestratorv1.TypeToAgentRequest{AgentId: input.AgentID, Text: input.Text, Submit: submit}, services.Orchestrator.TypeToAgent); err != nil {

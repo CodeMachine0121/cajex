@@ -17,10 +17,23 @@ import (
 type MessageKind string
 
 const (
-	MessageKindMessage      MessageKind = "message"
+	// MessageKindRequest asks its recipient to do something; it is stored as it was before there were other kinds.
+	MessageKindRequest MessageKind = "message"
+	// MessageKindReply answers a message its sender received.
+	MessageKindReply MessageKind = "reply"
+	// MessageKindNote tells something and asks for nothing.
+	MessageKindNote         MessageKind = "note"
 	MessageKindResultReport MessageKind = "result_report"
 	// MessageKindQuietNotice is a message Cajex sends in the name of a Sub-agent that went quiet or ended.
 	MessageKindQuietNotice MessageKind = "quiet_notice"
+	// MessageKindWakeFailureNotice is a message Cajex sends in the name of a Sub-agent that could not be woken.
+	MessageKindWakeFailureNotice MessageKind = "wake_failure_notice"
+)
+
+// Names a sender chooses a kind by.
+const (
+	sentAsRequest = "request"
+	sentAsNote    = "note"
 )
 
 // MessageDomain is one message from an agent to another agent of the same project.
@@ -33,9 +46,14 @@ type MessageDomain struct {
 	kind        MessageKind
 	body        string
 	createdAt   time.Time
+	// wakes tells whether the message wakes an idle recipient; it is decided once, here.
+	wakes bool
+	// replyToID is the message a Reply answers.
+	replyToID string
 }
 
-// NewMessageDomain validates the body (not blank, at most 64 KiB) and gives the message a new identity.
+// NewMessageDomain validates the body (not blank, at most 64 KiB) and gives the message a new identity. A Note wakes
+// nobody; a Reply is made with Answering.
 func NewMessageDomain(projectID string, sender agent.AgentDto, recipientID string, kind MessageKind, body string, now time.Time) (MessageDomain, error) {
 	if strings.TrimSpace(body) == "" {
 		return MessageDomain{}, ErrMessageBodyRequired
@@ -56,8 +74,25 @@ func NewMessageDomain(projectID string, sender agent.AgentDto, recipientID strin
 		kind:        kind,
 		body:        body,
 		createdAt:   now,
+		wakes:       kind != MessageKindNote,
 	}, nil
 }
+
+// Answering is the message as a Reply to another one, which its sender must have received and which must come from its
+// recipient. It wakes the recipient only when it answers a Request, so an exchange of Replies ends by itself.
+func (m MessageDomain) Answering(answered Message) (MessageDomain, error) {
+	if answered.ProjectID != m.projectID || answered.RecipientAgentID != m.senderID {
+		return MessageDomain{}, ErrMessageNotReceived.Reworded(m.senderName + " did not receive that message")
+	}
+	if answered.SenderAgentID != m.recipientID {
+		return MessageDomain{}, ErrReplyAddress
+	}
+	m.kind, m.replyToID, m.wakes = MessageKindReply, answered.ID, MessageKind(answered.Kind) == MessageKindRequest
+	return m, nil
+}
+
+// AsksForWork reports whether the recipient is to do something for the sender.
+func (m MessageDomain) AsksForWork() bool { return m.kind == MessageKindRequest }
 
 // ID is the identity of the message.
 func (m MessageDomain) ID() string { return m.id }
@@ -73,6 +108,8 @@ func (m MessageDomain) ToEntity() *Message {
 		Kind:             string(m.kind),
 		Body:             m.body,
 		CreatedAt:        m.createdAt,
+		ReplyToMessageID: m.replyToID,
+		Wakes:            m.wakes,
 	}
 }
 

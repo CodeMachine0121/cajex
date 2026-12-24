@@ -57,6 +57,20 @@ func TestNewToolServer(t *testing.T) {
 			"cajex_merge_worktree", "cajex_remove_worktree", "cajex_list_boards", "cajex_close_board"}, names)
 		assert.Equal(t, "cajex-orchestrator", session.InitializeResult().ServerInfo.Name)
 	})
+	t.Run("an agent is told the rules of messages; without a token there is no tool and no rule", func(t *testing.T) {
+		fixture := newDeliveryFixture(t)
+
+		told := connectBridge(t, fixture, fixture.client, fixture.token).InitializeResult()
+		bare := connectBridge(t, fixture, fixture.client, "")
+		tools, err := bare.ListTools(ctx, nil)
+
+		assert.Contains(t, told.Instructions, "it approves nothing on the Developer's behalf")
+		assert.Contains(t, told.Instructions, "When you wait for a teammate, end your turn: its answer wakes you.")
+		assert.Empty(t, bare.InitializeResult().Instructions)
+		if err == nil {
+			assert.Empty(t, tools.Tools)
+		}
+	})
 	t.Run("spawn answers with the new agent's identity and branch", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
@@ -306,7 +320,7 @@ func TestNewToolServer(t *testing.T) {
 		require.Len(t, inbox, 3)
 		assert.Equal(t, "quiet_notice", inbox[2].(map[string]any)["kind"])
 		assert.Equal(t, map[string]any{
-			"message_id": "m1", "from_agent_id": "r1", "from_name": "R1", "kind": "message", "body": "use JWT", "sent_at": "2026-12-01T09:30:00Z",
+			"message_id": "m1", "from_agent_id": "r1", "from_name": "R1", "kind": "request", "body": "use JWT", "sent_at": "2026-12-01T09:30:00Z", "reply_to": "", "reply_to_excerpt": "",
 		}, inbox[0])
 		assert.Equal(t, "result_report", inbox[1].(map[string]any)["kind"])
 	})

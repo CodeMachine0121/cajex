@@ -66,6 +66,7 @@ type ListedAgent struct {
 	Program          string `json:"program" jsonschema:"the agent program it runs"`
 	PermissionLevel  string `json:"permission_level" jsonschema:"the permission level it runs at"`
 	TurnReminder     bool   `json:"turn_reminder" jsonschema:"false for a degraded agent (no turn reminder): it sees messages only when it reads its inbox, so a reply may wait"`
+	Wake             string `json:"wake" jsonschema:"woken: what you send wakes it when it is idle; not_woken: it sees messages only when it reads its inbox; cannot_be_woken: three tries failed, look at it with cajex_get_agent"`
 	Board            string `json:"board" jsonschema:"the board the agent is on"`
 }
 
@@ -77,12 +78,15 @@ type ListAgentsOutput struct {
 // SendMessageInput is what the send tool takes.
 type SendMessageInput struct {
 	TargetAgentID string `json:"target_agent_id" jsonschema:"agent id of the recipient, from cajex_list_agents"`
-	Body          string `json:"body" jsonschema:"the message text"`
+	Body          string `json:"body" jsonschema:"the message text, understandable without your conversation: what to do, which files or changes"`
+	Kind          string `json:"kind,omitempty" jsonschema:"request (default): the recipient has something to do, and is woken for it; note: it has not, and sees it when it works next"`
+	ReplyTo       string `json:"reply_to,omitempty" jsonschema:"message_id of a message you received from the recipient: makes this the answer to it. Omit kind then"`
 }
 
 // SendMessageOutput is what the send tool answers.
 type SendMessageOutput struct {
 	MessageID string `json:"message_id"`
+	Notice    string `json:"notice" jsonschema:"what you should know about the recipient, for example that it is not woken or has ended; empty when there is nothing"`
 }
 
 // InboxEntry is one message in the inbox tool's answer.
@@ -90,9 +94,12 @@ type InboxEntry struct {
 	MessageID   string `json:"message_id"`
 	FromAgentID string `json:"from_agent_id"`
 	FromName    string `json:"from_name"`
-	Kind        string `json:"kind" jsonschema:"message, result_report, or quiet_notice: Cajex tells you that an agent you started stands still or ended without a result report"`
+	Kind        string `json:"kind" jsonschema:"request: you have something to do; reply: the answer to a message of yours; note: nothing to do; result_report; quiet_notice: Cajex tells you that an agent you started stands still or ended without a result report; wake_failure_notice: Cajex could not wake an agent you started"`
 	Body        string `json:"body"`
 	SentAt      string `json:"sent_at" jsonschema:"RFC 3339 time"`
+	ReplyTo     string `json:"reply_to" jsonschema:"only for a reply: the message_id of the message it answers"`
+	// ReplyToExcerpt helps the reader to recognise the answered message.
+	ReplyToExcerpt string `json:"reply_to_excerpt" jsonschema:"only for a reply: how the message it answers begins"`
 }
 
 // ReadInboxOutput is what the inbox tool answers.
@@ -157,7 +164,7 @@ func addTeamTools(server *mcp.Server, services ToolServices, token string) {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "cajex_list_agents",
-		Description: "List the agents of your project: who they are, their board, role and state, whom they report to, the repository they work in, their agent program, model and permission level, and whether each gets turn reminders.",
+		Description: "List the agents of your project: who they are, their board, role and state, whom they report to, the repository they work in, their agent program, model and permission level, and whether each gets turn reminders and is woken by messages.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ NoInput) (*mcp.CallToolResult, ListAgentsOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.ListAgentsRequest{}, services.Orchestrator.ListAgents)
 		if err != nil {
@@ -170,26 +177,32 @@ func addTeamTools(server *mcp.Server, services ToolServices, token string) {
 				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(), Repository: listed.GetRepository(),
 				WorkingDirectory: listed.GetWorkingDirectory(), WorktreeID: listed.GetWorktreeId(), QueuePosition: listed.GetQueuePosition(),
 				Model: listed.GetModel(), Program: listed.GetProgram(), PermissionLevel: listed.GetPermissionLevel(),
-				TurnReminder: listed.GetTurnReminder(), Board: listed.GetBoard(),
+				TurnReminder: listed.GetTurnReminder(), Wake: listed.GetWake(), Board: listed.GetBoard(),
 			})
 		}
 		return nil, output, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "cajex_send_message",
-		Description: "Send a message to another agent of your project; it reads it at its next turn.",
+		Name: "cajex_send_message",
+		Description: "Send a message to any agent of your project. A request wakes the recipient when it is idle, so send one only when it has " +
+			"something to do; use kind note for what it only should know, and reply_to to answer a message. Do not send thanks or bare " +
+			"confirmations. Settle details directly with the agent concerned; ask your parent agent before you change the scope. " +
+			"Expect no answer from this call: end your turn, and the answer wakes you.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SendMessageInput) (*mcp.CallToolResult, SendMessageOutput, error) {
-		response, err := callDaemon(ctx, token, &orchestratorv1.SendMessageRequest{TargetAgentId: input.TargetAgentID, Body: input.Body}, services.Orchestrator.SendMessage)
+		response, err := callDaemon(ctx, token, &orchestratorv1.SendMessageRequest{
+			TargetAgentId: input.TargetAgentID, Body: input.Body, Kind: input.Kind, ReplyTo: input.ReplyTo,
+		}, services.Orchestrator.SendMessage)
 		if err != nil {
 			return nil, SendMessageOutput{}, err
 		}
-		return nil, SendMessageOutput{MessageID: response.GetMessageId()}, nil
+		return nil, SendMessageOutput{MessageID: response.GetMessageId(), Notice: response.GetNotice()}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "cajex_read_inbox",
-		Description: "Read your unread messages, oldest first. Reading marks them read.",
+		Name: "cajex_read_inbox",
+		Description: "Read your unread messages, oldest first. Reading marks them read. You are normally shown them by yourself when a turn begins; " +
+			"do not call this again and again to wait for an answer.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ NoInput) (*mcp.CallToolResult, ReadInboxOutput, error) {
 		response, err := callDaemon(ctx, token, &orchestratorv1.ReadInboxRequest{}, services.Orchestrator.ReadInbox)
 		if err != nil {
@@ -197,9 +210,15 @@ func addTeamTools(server *mcp.Server, services ToolServices, token string) {
 		}
 		output := ReadInboxOutput{Messages: make([]InboxEntry, 0, len(response.GetMessages()))}
 		for _, received := range response.GetMessages() {
+			kind := wireName(received.GetKind(), "MESSAGE_KIND_")
+			if received.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE {
+				// Its name on the wire is older than the other kinds.
+				kind = "request"
+			}
 			output.Messages = append(output.Messages, InboxEntry{
 				MessageID: received.GetMessageId(), FromAgentID: received.GetSenderAgentId(), FromName: received.GetSenderName(),
-				Kind: wireName(received.GetKind(), "MESSAGE_KIND_"), Body: received.GetBody(), SentAt: toolTime(received.GetSentAtUnixMilli()),
+				Kind: kind, Body: received.GetBody(), SentAt: toolTime(received.GetSentAtUnixMilli()),
+				ReplyTo: received.GetReplyTo(), ReplyToExcerpt: received.GetReplyToExcerpt(),
 			})
 		}
 		return nil, output, nil

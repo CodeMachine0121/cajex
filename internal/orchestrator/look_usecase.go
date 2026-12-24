@@ -12,12 +12,13 @@ import (
 type LookUseCase struct {
 	agents   IAgentRunner
 	messages IMessageRepository
+	inboxes  *AgentWakeUseCase
 	reach    *authorization.ReachUseCase
 }
 
 // NewLookUseCase creates the use case; reach tells whose output the one that looks may see.
-func NewLookUseCase(agents IAgentRunner, messages IMessageRepository, reach *authorization.ReachUseCase) *LookUseCase {
-	return &LookUseCase{agents: agents, messages: messages, reach: reach}
+func NewLookUseCase(agents IAgentRunner, messages IMessageRepository, inboxes *AgentWakeUseCase, reach *authorization.ReachUseCase) *LookUseCase {
+	return &LookUseCase{agents: agents, messages: messages, inboxes: inboxes, reach: reach}
 }
 
 // Look shows an agent of the caller's project: its Task, state, newest Result Report and how long it has been quiet,
@@ -35,7 +36,7 @@ func (u *LookUseCase) Look(ctx context.Context, claims AgentTokenClaimsVo, dto L
 	}
 	view := AgentViewDto{
 		AgentID: look.Agent.ID, Name: look.Agent.Name, Status: string(look.Agent.Status), ExitReason: string(look.Agent.ExitReason),
-		Task: look.Agent.Task, QuietFor: look.QuietFor, OutputState: OutputStateNotKept,
+		Task: look.Agent.Task, QuietFor: look.QuietFor, OutputState: OutputStateNotKept, Wake: u.inboxes.Outlook(look.Agent),
 	}
 	if look.Agent.ParentAgentID != "" {
 		report, err := u.messages.FindLastBetween(ctx, claims.ProjectID, look.Agent.ID, look.Agent.ParentAgentID, MessageKindResultReport)

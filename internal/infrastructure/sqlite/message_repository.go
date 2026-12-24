@@ -58,6 +58,34 @@ func (r *MessageRepository) TakeUnread(ctx context.Context, projectID, recipient
 	return records, nil
 }
 
+// FindByID returns the message or orchestrator.ErrMessageNotFound.
+func (r *MessageRepository) FindByID(ctx context.Context, id string) (*orchestrator.Message, error) {
+	if id == "" {
+		return nil, ErrEmptyIdentifier
+	}
+	var records []orchestrator.Message
+	if err := r.db.WithContext(ctx).Where("id = ?", id).Limit(1).Find(&records).Error; err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, orchestrator.ErrMessageNotFound
+	}
+	return &records[0], nil
+}
+
+// HasUnreadWaking reports whether something that wakes is unread in the recipient's Inbox.
+func (r *MessageRepository) HasUnreadWaking(ctx context.Context, projectID, recipientAgentID string) (bool, error) {
+	if projectID == "" || recipientAgentID == "" {
+		return false, ErrEmptyIdentifier
+	}
+	var records []orchestrator.Message
+	err := r.db.WithContext(ctx).
+		Where("project_id = ? AND recipient_agent_id = ? AND read_at IS NULL AND wakes = ?", projectID, recipientAgentID, true).
+		Limit(1).
+		Find(&records).Error
+	return len(records) > 0, err
+}
+
 // ListByProject returns the newest limit messages of the project, oldest first; nothing is marked read.
 func (r *MessageRepository) ListByProject(ctx context.Context, projectID string, limit int) ([]orchestrator.Message, error) {
 	if projectID == "" {

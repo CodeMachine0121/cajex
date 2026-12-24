@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
@@ -47,17 +48,17 @@ func TestLookUseCase_Look(t *testing.T) {
 			name: "Success: an agent of the subtree is shown with its output", agentID: "coder",
 			look:     agent.AgentLookDto{Agent: coder, QuietFor: &quietFor, Output: []string{"a", "b", "c"}, OutputKept: true},
 			setup:    reported,
-			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "running", Task: "add login", LastReport: "half done", LastReportAt: reportedAt, QuietFor: &quietFor, OutputState: OutputStateShown, Output: []string{"a", "b", "c"}},
+			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "running", Wake: agentprogram.WakeOutlookNotWoken, Task: "add login", LastReport: "half done", LastReportAt: reportedAt, QuietFor: &quietFor, OutputState: OutputStateShown, Output: []string{"a", "b", "c"}},
 		},
 		{
 			name: "Success: only the newest lines asked for", agentID: "coder", lines: new(2),
 			look: agent.AgentLookDto{Agent: coder, Output: []string{"a", "b", "c"}, OutputKept: true}, setup: reported,
-			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "running", Task: "add login", LastReport: "half done", LastReportAt: reportedAt, OutputState: OutputStateShown, Output: []string{"b", "c"}},
+			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "running", Wake: agentprogram.WakeOutlookNotWoken, Task: "add login", LastReport: "half done", LastReportAt: reportedAt, OutputState: OutputStateShown, Output: []string{"b", "c"}},
 		},
 		{
 			name: "Success: more lines asked for than there are", agentID: "coder", lines: new(100),
 			look: agent.AgentLookDto{Agent: coder, Output: []string{"a"}, OutputKept: true}, setup: reported,
-			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "running", Task: "add login", LastReport: "half done", LastReportAt: reportedAt, OutputState: OutputStateShown, Output: []string{"a"}},
+			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "running", Wake: agentprogram.WakeOutlookNotWoken, Task: "add login", LastReport: "half done", LastReportAt: reportedAt, OutputState: OutputStateShown, Output: []string{"a"}},
 		},
 		{
 			name: "Success: the output of an ended agent is no longer kept", agentID: "coder",
@@ -65,13 +66,13 @@ func TestLookUseCase_Look(t *testing.T) {
 			setup: func(messages *MockMessageRepository) {
 				messages.On("FindLastBetween", mock.Anything, "p1", "coder", "lead", MessageKindResultReport).Return(nil, ErrMessageNotFound)
 			},
-			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "exited", ExitReason: "process_exited", Task: "add login", OutputState: OutputStateNotKept},
+			expected: AgentViewDto{AgentID: "coder", Name: "Coder", Status: "exited", Wake: agentprogram.WakeOutlookNotWoken, ExitReason: "process_exited", Task: "add login", OutputState: OutputStateNotKept},
 		},
 		{
 			name: "Success: an agent outside the subtree is shown without its output", agentID: "other",
 			look:     agent.AgentLookDto{Agent: agent.AgentDto{ID: "other", ProjectID: "p1", Name: "Other", Status: agent.AgentStatusRunning}, QuietFor: &quietFor, Output: []string{"secret"}, OutputKept: true},
 			setup:    func(*MockMessageRepository) {},
-			expected: AgentViewDto{AgentID: "other", Name: "Other", Status: "running", QuietFor: &quietFor, OutputState: OutputStateWithheld},
+			expected: AgentViewDto{AgentID: "other", Name: "Other", Status: "running", Wake: agentprogram.WakeOutlookNotWoken, QuietFor: &quietFor, OutputState: OutputStateWithheld},
 		},
 		{
 			name: "Fail: an agent of another project reads as unknown", agentID: "stranger",
@@ -94,7 +95,7 @@ func TestLookUseCase_Look(t *testing.T) {
 			agents, messages := new(MockAgentRunner), new(MockMessageRepository)
 			agents.On("Look", mock.Anything, tt.agentID).Return(tt.look, tt.lookError).Maybe()
 			tt.setup(messages)
-			useCase := NewLookUseCase(agents, messages, leadReach(new(authorization.MockAgentTreeReader)))
+			useCase := NewLookUseCase(agents, messages, newQuietInboxes(agents, messages), leadReach(new(authorization.MockAgentTreeReader)))
 
 			view, err := useCase.Look(context.Background(), leadCaller, LookAtAgentDto{AgentID: tt.agentID, Lines: tt.lines})
 
@@ -108,7 +109,7 @@ func TestLookUseCase_Look(t *testing.T) {
 		agents, tree := new(MockAgentRunner), new(authorization.MockAgentTreeReader)
 		agents.On("Look", mock.Anything, "other").Return(agent.AgentLookDto{Agent: agent.AgentDto{ID: "other", ProjectID: "p1"}, OutputKept: true}, nil)
 		tree.On("ProjectAgentsOf", mock.Anything, "lead").Return(nil, errBoom)
-		useCase := NewLookUseCase(agents, new(MockMessageRepository), authorization.NewReachUseCase(tree, nil, nil))
+		useCase := NewLookUseCase(agents, new(MockMessageRepository), newQuietInboxes(agents, new(MockMessageRepository)), authorization.NewReachUseCase(tree, nil, nil))
 
 		view, err := useCase.Look(context.Background(), leadCaller, LookAtAgentDto{AgentID: "other"})
 

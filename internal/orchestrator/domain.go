@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/domainerror"
 )
 
@@ -24,6 +25,8 @@ const (
 	messageIdentityBytes      = 6
 	messageIDPrefix           = "msg-"
 	messageRateWindow         = time.Minute
+	// excerptCharacters is how much of an answered message a Reply shows.
+	excerptCharacters = 80
 )
 
 // Business errors of the orchestrator feature.
@@ -35,6 +38,11 @@ var (
 	ErrMessageBodyRequired   = domainerror.New(domainerror.InvalidArgument, "message body is required")
 	ErrMessageBodyTooLong    = domainerror.New(domainerror.InvalidArgument, "message body is too long")
 	ErrMessageNotFound       = domainerror.New(domainerror.NotFound, "message not found")
+	ErrMessageNotReceived    = domainerror.New(domainerror.InvalidArgument, "the sender did not receive that message")
+	ErrReplyAddress          = domainerror.New(domainerror.InvalidArgument, "a reply goes to the agent that sent the message, without a kind")
+	ErrMessageKindUnknown    = domainerror.New(domainerror.InvalidArgument, "kind must be request or note")
+	ErrTurnMomentUnknown     = domainerror.New(domainerror.InvalidArgument, "turn_moment must be one of session_started, turn_began, turn_ended, interrupted")
+	ErrNoWayToWake           = domainerror.New(domainerror.FailedPrecondition, "there is no way to wake agents on this program")
 	ErrLinesOutOfRange       = domainerror.New(domainerror.InvalidArgument, "lines must be from 1 to 100")
 	ErrAllowanceNotUsable    = domainerror.New(domainerror.InvalidArgument, "allowance report cannot be used")
 	ErrResultSummaryTooLong  = domainerror.New(domainerror.InvalidArgument, "result summary is too long")
@@ -63,11 +71,12 @@ var (
 type TeamMemberDomain struct {
 	member agent.AgentDto
 	link   *AgentWorktree
+	wake   agentprogram.WakeOutlook
 }
 
-// NewTeamMemberDomain joins an agent with its worktree link, which may be nil.
-func NewTeamMemberDomain(member agent.AgentDto, link *AgentWorktree) TeamMemberDomain {
-	return TeamMemberDomain{member: member, link: link}
+// NewTeamMemberDomain joins an agent with its worktree link, which may be nil, and whether it is woken.
+func NewTeamMemberDomain(member agent.AgentDto, link *AgentWorktree, wake agentprogram.WakeOutlook) TeamMemberDomain {
+	return TeamMemberDomain{member: member, link: link, wake: wake}
 }
 
 // ToDto is the member as the team sees it.
@@ -87,6 +96,7 @@ func (t TeamMemberDomain) ToDto() TeamAgentDto {
 		PermissionLevel:  string(t.member.PermissionLevel),
 		TurnReminder:     t.member.TurnReminder,
 		Board:            t.member.BoardName,
+		Wake:             t.wake,
 	}
 	if t.link != nil {
 		dto.Branch = t.link.Branch

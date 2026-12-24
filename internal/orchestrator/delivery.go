@@ -29,6 +29,8 @@ type Deps struct {
 	AgentWorktreeRepository IAgentWorktreeRepository
 	ProgramChooser          IAgentProgramChooser
 	ProgramReporter         IProgramReporter
+	// Inboxes puts Messages in and hands them out, and wakes whom they wake.
+	Inboxes *AgentWakeUseCase
 	// AgentTreeReader and MergeTargetReader tell which agents are in a caller's Agent Subtree.
 	AgentTreeReader   authorization.IAgentTreeReader
 	MergeTargetReader authorization.IMergeTargetReader
@@ -38,13 +40,14 @@ type Deps struct {
 // Handler serves the Connect-RPC orchestrator service; every call must carry an Agent Token.
 type Handler struct {
 	useCase *OrchestratorUseCase
+	inboxes *AgentWakeUseCase
 	look    *LookUseCase
 	typing  *TypeUseCase
 }
 
 // NewHandler creates the handler around its use cases.
-func NewHandler(useCase *OrchestratorUseCase, look *LookUseCase, typing *TypeUseCase) *Handler {
-	return &Handler{useCase: useCase, look: look, typing: typing}
+func NewHandler(useCase *OrchestratorUseCase, inboxes *AgentWakeUseCase, look *LookUseCase, typing *TypeUseCase) *Handler {
+	return &Handler{useCase: useCase, inboxes: inboxes, look: look, typing: typing}
 }
 
 // ToProto is the wire form of a team member.
@@ -68,13 +71,17 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 		TurnReminder:       d.TurnReminder,
 		Repository:         d.Repository,
 		Board:              d.Board,
+		Wake:               string(d.Wake),
 	}
 }
 
 var protoMessageKinds = map[MessageKind]orchestratorv1.MessageKind{
-	MessageKindMessage:      orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE,
-	MessageKindResultReport: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
-	MessageKindQuietNotice:  orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE,
+	MessageKindRequest:           orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE,
+	MessageKindReply:             orchestratorv1.MessageKind_MESSAGE_KIND_REPLY,
+	MessageKindNote:              orchestratorv1.MessageKind_MESSAGE_KIND_NOTE,
+	MessageKindResultReport:      orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
+	MessageKindQuietNotice:       orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE,
+	MessageKindWakeFailureNotice: orchestratorv1.MessageKind_MESSAGE_KIND_WAKE_FAILURE_NOTICE,
 }
 
 // ToProto is the wire form of an inbox message.
@@ -86,6 +93,8 @@ func (d InboxMessageDto) ToProto() *orchestratorv1.InboxMessage {
 		Kind:            protoMessageKinds[d.Kind],
 		Body:            d.Body,
 		SentAtUnixMilli: d.SentAt.UnixMilli(),
+		ReplyTo:         d.ReplyToMessageID,
+		ReplyToExcerpt:  d.ReplyToExcerpt,
 	}
 }
 
@@ -141,11 +150,13 @@ func (h *Handler) SendMessage(ctx context.Context, request *connect.Request[orch
 	if err != nil {
 		return nil, err
 	}
-	messageID, err := h.useCase.SendMessage(ctx, claims, request.Msg.GetTargetAgentId(), request.Msg.GetBody())
+	sent, err := h.useCase.SendMessage(ctx, claims, SendMessageDto{
+		TargetAgentID: request.Msg.GetTargetAgentId(), Body: request.Msg.GetBody(), Kind: request.Msg.GetKind(), ReplyToMessageID: request.Msg.GetReplyTo(),
+	})
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orchestratorv1.SendMessageResponse{MessageId: messageID}), nil
+	return connect.NewResponse(&orchestratorv1.SendMessageResponse{MessageId: sent.MessageID, Notice: sent.Notice}), nil
 }
 
 // hookOrigin extracts the hook protocol and calling process lineage from the request context.
@@ -166,7 +177,9 @@ func (h *Handler) ReadInbox(ctx context.Context, request *connect.Request[orches
 	if err != nil {
 		return nil, err
 	}
-	inbox, err := h.useCase.ReadInbox(ctx, claims, h.hookOrigin(ctx, request.Msg.GetHookProtocol()))
+	inbox, err := h.inboxes.HandOut(ctx, claims, HandOutDto{
+		Origin: h.hookOrigin(ctx, request.Msg.GetHookProtocol()), Moment: TurnMoment(request.Msg.GetTurnMoment()),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +188,19 @@ func (h *Handler) ReadInbox(ctx context.Context, request *connect.Request[orches
 		messages = append(messages, message.ToProto())
 	}
 	return connect.NewResponse(&orchestratorv1.ReadInboxResponse{Messages: messages}), nil
+}
+
+// AwaitWake holds the call of the caller's waiting command until the agent is to be woken.
+func (h *Handler) AwaitWake(ctx context.Context, request *connect.Request[orchestratorv1.AwaitWakeRequest]) (*connect.Response[orchestratorv1.AwaitWakeResponse], error) {
+	claims, err := h.authenticate(ctx, request.Header())
+	if err != nil {
+		return nil, err
+	}
+	call, err := h.inboxes.Await(ctx, claims, h.hookOrigin(ctx, request.Msg.GetHookProtocol()))
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orchestratorv1.AwaitWakeResponse{Outcome: string(call.Outcome), Text: call.Text}), nil
 }
 
 // ReportResult reports the caller's finished work to its Parent Agent.
@@ -220,10 +246,10 @@ func (h *Handler) ReportProgramSession(ctx context.Context, request *connect.Req
 // cut for.
 func Register(mux *http.ServeMux, deps Deps) *OrchestratorUseCase {
 	useCase := NewOrchestratorUseCase(deps.TokenKey, deps.ProjectReader, deps.WorktreeProvisioner, deps.WorktreeChangeCounter, deps.AgentRunner,
-		deps.ProgramSessionRecorder, deps.MessageRepository, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.ProgramReporter, deps.Limits, time.Now)
+		deps.ProgramSessionRecorder, deps.MessageRepository, deps.Inboxes, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.ProgramReporter, deps.Limits, time.Now)
 	reach := authorization.NewReachUseCase(deps.AgentTreeReader, useCase, deps.MergeTargetReader)
 	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
-	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase, NewLookUseCase(deps.AgentRunner, deps.MessageRepository, reach), NewTypeUseCase(deps.AgentRunner, reach)), interceptors)
+	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase, deps.Inboxes, NewLookUseCase(deps.AgentRunner, deps.MessageRepository, deps.Inboxes, reach), NewTypeUseCase(deps.AgentRunner, reach)), interceptors)
 	mux.Handle(path, handler)
 	messagePath, messageHandler := orchestratorv1connect.NewMessageServiceHandler(NewMessageHandler(useCase), interceptors)
 	mux.Handle(messagePath, messageHandler)

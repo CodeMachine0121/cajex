@@ -111,7 +111,7 @@ func TestMessageRepository_FindLastBetween(t *testing.T) {
 		assert.True(t, found.CreatedAt.Equal(start.Add(time.Second)))
 	})
 	t.Run("an agent that sent none has none", func(t *testing.T) {
-		_, err := repository.FindLastBetween(ctx, "p1", "r1", "h1", orchestrator.MessageKindMessage)
+		_, err := repository.FindLastBetween(ctx, "p1", "r1", "h1", orchestrator.MessageKindRequest)
 
 		assert.ErrorIs(t, err, orchestrator.ErrMessageNotFound)
 	})
@@ -192,6 +192,9 @@ func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		{"finding between nobody and an agent", func() error { _, err := repository.FindLastBetween(ctx, "p1", "", "c1", "message"); return err }},
 		{"finding between an agent and nobody", func() error { _, err := repository.FindLastBetween(ctx, "p1", "r1", "", "message"); return err }},
 		{"finding in no project", func() error { _, err := repository.FindLastBetween(ctx, "", "r1", "c1", "message"); return err }},
+		{"finding no message", func() error { _, err := repository.FindByID(ctx, ""); return err }},
+		{"asking in no project", func() error { _, err := repository.HasUnreadWaking(ctx, "", "c1"); return err }},
+		{"asking for no recipient", func() error { _, err := repository.HasUnreadWaking(ctx, "p1", ""); return err }},
 		{"deleting no project", func() error { return repository.DeleteByProject(ctx, "") }},
 	}
 	for _, tt := range tests {
@@ -225,4 +228,54 @@ func TestMessageRepository_DeleteByProject(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, p2, 1)
 	assert.Equal(t, "m2", p2[0].ID)
+}
+
+func TestMessageRepository_FindByID(t *testing.T) {
+	ctx := context.Background()
+	repository := newMessageRepository(t)
+	reply := message("m2", "p1", "h1", "8080", time.Now())
+	reply.ReplyToMessageID = "m1"
+	require.NoError(t, repository.Create(ctx, reply))
+
+	found, err := repository.FindByID(ctx, "m2")
+	_, missing := repository.FindByID(ctx, "m1")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"8080", "m1"}, []string{found.Body, found.ReplyToMessageID})
+	assert.ErrorIs(t, missing, orchestrator.ErrMessageNotFound)
+}
+
+func TestMessageRepository_HasUnreadWaking(t *testing.T) {
+	ctx := context.Background()
+	repository := newMessageRepository(t)
+	ask := func(projectID, agentID string) bool {
+		t.Helper()
+		found, err := repository.HasUnreadWaking(ctx, projectID, agentID)
+		require.NoError(t, err)
+		return found
+	}
+	note, request := message("m1", "p1", "h1", "note", time.Now()), message("m2", "p1", "h1", "request", time.Now())
+	request.Wakes = true
+	require.NoError(t, repository.Create(ctx, note))
+	assert.False(t, ask("p1", "h1"), "nothing that wakes")
+	require.NoError(t, repository.Create(ctx, request))
+
+	assert.True(t, ask("p1", "h1"))
+	assert.False(t, ask("p1", "h2"))
+	assert.False(t, ask("p2", "h1"))
+	_, err := repository.TakeUnread(ctx, "p1", "h1", time.Now())
+	require.NoError(t, err)
+	assert.False(t, ask("p1", "h1"), "it was read")
+}
+
+func TestMessageRepository_FindByIDAndHasUnreadWaking_StoreFailure(t *testing.T) {
+	repository := newMessageRepository(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, findErr := repository.FindByID(ctx, "m1")
+	_, askErr := repository.HasUnreadWaking(ctx, "p1", "h1")
+
+	assert.ErrorIs(t, findErr, context.Canceled)
+	assert.ErrorIs(t, askErr, context.Canceled)
 }

@@ -12,7 +12,7 @@ import (
 func (d AgentViewDto) ToProto() *orchestratorv1.LookAtAgentResponse {
 	response := &orchestratorv1.LookAtAgentResponse{
 		AgentId: d.AgentID, Name: d.Name, Status: d.Status, ExitReason: d.ExitReason, Task: d.Task,
-		LastReport: d.LastReport, OutputState: string(d.OutputState), Output: d.Output,
+		LastReport: d.LastReport, OutputState: string(d.OutputState), Output: d.Output, Wake: string(d.Wake),
 	}
 	if !d.LastReportAt.IsZero() {
 		response.LastReportAtUnixMilli = d.LastReportAt.UnixMilli()

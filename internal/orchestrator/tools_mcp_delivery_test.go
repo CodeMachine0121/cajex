@@ -34,21 +34,21 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 			setup: func(f *deliveryFixture) {
 				f.reports.On("Look", mock.Anything, true).Return(agentprogram.ProgramReportsDto{HighestLevel: "auto", Programs: []agentprogram.ProgramReportDto{
 					{
-						AgentProgramDto: agentprogram.AgentProgramDto{ID: "antigravity", DisplayName: "Antigravity", Installed: true, Default: true, OfferedLevels: []agentprogram.PermissionLevel{"auto"}},
+						AgentProgramDto: agentprogram.AgentProgramDto{ID: "antigravity", DisplayName: "Antigravity", Installed: true, Default: true, OfferedLevels: []agentprogram.PermissionLevel{"auto"}, Wake: "woken", WakeTried: true},
 						Models:          agentprogram.ModelsReportDto{State: "listed", Names: []string{"m-1"}},
 						Allowance: agentprogram.AllowanceReportDto{State: "known", LearnedAgo: 40*time.Minute + 900*time.Millisecond, Limits: []agentprogram.AllowanceLimitVo{
 							{Name: "Weekly limit", PercentLeft: 22, ResetsAt: opened}, {Name: "Other limit", PercentLeft: 100},
 						}},
 					},
 					{
-						AgentProgramDto: agentprogram.AgentProgramDto{ID: "junie", DisplayName: "Junie"},
+						AgentProgramDto: agentprogram.AgentProgramDto{ID: "junie", DisplayName: "Junie", Wake: "not_woken"},
 						Models:          agentprogram.ModelsReportDto{State: "failed", Reason: "no answer"}, Allowance: agentprogram.AllowanceReportDto{State: "unknown"},
 					},
 				}}, nil)
 			},
 			expected: map[string]any{"highest_permission_level": "auto", "programs": []any{
 				map[string]any{
-					"id": "antigravity", "name": "Antigravity", "installed": true, "default": true, "permission_levels": []any{"auto"},
+					"id": "antigravity", "name": "Antigravity", "installed": true, "default": true, "permission_levels": []any{"auto"}, "wake": "woken", "wake_tried": true,
 					"models": map[string]any{"state": "listed", "reason": "", "names": []any{"m-1"}},
 					"allowance": map[string]any{"state": "known", "reason": "", "learned_seconds_ago": float64(2400), "limits": []any{
 						map[string]any{"name": "Weekly limit", "percent_left": float64(22), "resets_at": "2026-12-01T09:30:00Z"},
@@ -56,7 +56,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 					}},
 				},
 				map[string]any{
-					"id": "junie", "name": "Junie", "installed": false, "default": false, "permission_levels": []any{},
+					"id": "junie", "name": "Junie", "installed": false, "default": false, "permission_levels": []any{}, "wake": "not_woken", "wake_tried": false,
 					"models":    map[string]any{"state": "failed", "reason": "no answer", "names": []any{}},
 					"allowance": map[string]any{"state": "unknown", "reason": "", "limits": []any{}},
 				},
@@ -71,7 +71,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 			},
 			expected: map[string]any{
 				"agent_id": "c1", "name": "Coder", "status": "running", "exit_reason": "", "task": "add login", "last_report": "half done",
-				"last_report_at": "2026-12-01T09:30:00Z", "quiet_seconds": float64(61), "output_state": "shown", "output": "b\nc",
+				"last_report_at": "2026-12-01T09:30:00Z", "quiet_seconds": float64(61), "wake": "not_woken", "output_state": "shown", "output": "b\nc",
 			},
 		},
 		{
@@ -83,7 +83,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 			},
 			expected: map[string]any{
 				"agent_id": "c1", "name": "Coder", "status": "running", "exit_reason": "", "task": "add login", "last_report": "",
-				"last_report_at": "", "output_state": "shown", "output": "a\nb\nc",
+				"last_report_at": "", "wake": "not_woken", "output_state": "shown", "output": "a\nb\nc",
 			},
 		},
 		{

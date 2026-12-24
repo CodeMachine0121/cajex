@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"slices"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
@@ -63,6 +64,8 @@ type TeamAgentDto struct {
 	TurnReminder bool
 	// Board is the name of the Board the agent is on; empty when it is on no Board.
 	Board string
+	// Wake tells whether what arrives wakes the agent when it is idle.
+	Wake agentprogram.WakeOutlook
 }
 
 // SpawnedAgentDto is the Sub-agent a spawn started, with what may keep it from working.
@@ -102,6 +105,8 @@ type AgentViewDto struct {
 	QuietFor    *time.Duration
 	OutputState OutputState
 	Output      []string
+	// Wake is as in TeamAgentDto.
+	Wake agentprogram.WakeOutlook
 }
 
 // TypeToAgentDto is a text to type to an agent, with or without Enter after it.
@@ -125,6 +130,79 @@ type InboxMessageDto struct {
 	Kind          MessageKind
 	Body          string
 	SentAt        time.Time
+	// ReplyToMessageID is the message a Reply answers and ReplyToExcerpt how that one begins; empty for other kinds.
+	ReplyToMessageID string
+	ReplyToExcerpt   string
+}
+
+// SendMessageDto is what an agent sends to another: a Request (also when Kind is empty) or a note, or a Reply when it
+// names the message it answers.
+type SendMessageDto struct {
+	TargetAgentID    string
+	Body             string
+	Kind             string
+	ReplyToMessageID string
+}
+
+// SentMessageDto is the message sent, with what its sender should know about the recipient; Notice is empty when there
+// is nothing.
+type SentMessageDto struct {
+	MessageID string
+	Notice    string
+}
+
+// TurnMoment is what a hook of an agent's program saw of the agent's turns.
+type TurnMoment string
+
+const (
+	// TurnMomentNone: the agent reads its Inbox by itself.
+	TurnMomentNone           TurnMoment = ""
+	TurnMomentSessionStarted TurnMoment = "session_started"
+	TurnMomentTurnBegan      TurnMoment = "turn_began"
+	TurnMomentTurnEnded      TurnMoment = "turn_ended"
+	// TurnMomentInterrupted: the Developer ended the turn.
+	TurnMomentInterrupted TurnMoment = "interrupted"
+)
+
+// IsKnown reports whether the moment is one of those above.
+func (m TurnMoment) IsKnown() bool {
+	return slices.Contains([]TurnMoment{TurnMomentNone, TurnMomentSessionStarted, TurnMomentTurnBegan, TurnMomentTurnEnded, TurnMomentInterrupted}, m)
+}
+
+// HandOutDto asks for what an agent is to see now; Origin tells where the call comes from.
+type HandOutDto struct {
+	Origin agent.HookOriginVo
+	Moment TurnMoment
+}
+
+// AgentWakeSettingsVo says whether idle agents are woken, how long a woken one may take to begin its turn, and whether
+// anybody checks on the tries, so that a failed one can be followed by another.
+type AgentWakeSettingsVo struct {
+	Enabled  bool
+	WakeWait time.Duration
+	Retries  bool
+}
+
+// WakeAgentDto is what a way of waking needs: the agent, its running program and the text its turn is to begin with.
+type WakeAgentDto struct {
+	AgentID string
+	Program agent.RunningProgramDto
+	Text    string
+}
+
+// WakeCallOutcome is how a waiting call ends.
+type WakeCallOutcome string
+
+const (
+	WakeCallWake WakeCallOutcome = "wake"
+	// WakeCallReplaced: a newer waiting call took over, the agent has ended, or nobody is woken.
+	WakeCallReplaced WakeCallOutcome = "replaced"
+)
+
+// WakeCallVo is the answer to a waiting call; Text is set only for WakeCallWake.
+type WakeCallVo struct {
+	Outcome WakeCallOutcome
+	Text    string
 }
 
 // ReportResultDto is what a Sub-agent learns after reporting to its parent.
@@ -148,6 +226,8 @@ type LaunchSettingsVo struct {
 	AgentFilesDirectory string
 	// TrustFolders marks each agent's starting folder trusted, for every Agent Program that asks, before it starts.
 	TrustFolders bool
+	// WakeAgents tells whether idle agents are woken.
+	WakeAgents bool
 }
 
 // ProgramLaunchDto is what an Agent Program's proxy needs to turn one agent's launch into what its program takes.
@@ -175,6 +255,8 @@ type ProgramLaunchDto struct {
 	ProgramSessionID string
 	// Resume is true when continuing ProgramSessionID without repeating Task.
 	Resume bool
+	// Wake is true when idle agents are woken, so the program is started in a way it can be.
+	Wake bool
 }
 
 // ProgramLaunchAdditionsDto is what a proxy makes of the start: the program's whole argument list (the agent's options
@@ -183,6 +265,8 @@ type ProgramLaunchAdditionsDto struct {
 	Arguments        []string
 	Environment      map[string]string
 	ProgramSessionID string
+	// Host, when set, is a command that runs the program instead of being it: the program's place and Arguments follow.
+	Host []string
 }
 
 // GuardrailLimitsVo are the two limits the orchestrator enforces; 0 means no limit.
@@ -210,6 +294,8 @@ type ProjectMessageDto struct {
 	Body             string
 	SentAt           time.Time
 	Read             bool
+	// ReplyToMessageID is the message a Reply answers; empty for other kinds.
+	ReplyToMessageID string
 }
 
 // ProjectMessagesDto is a project's messages, oldest first, with its rate-limit warning when it has one.
