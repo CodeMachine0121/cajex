@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -19,7 +18,6 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/settingsfile"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
-	"github.com/CodeMachine0121/cajex/internal/utilities/orderedjson"
 )
 
 const (
@@ -67,6 +65,17 @@ type hookEntry struct {
 	Stop          []hookHandler `json:"Stop"`
 }
 
+// newHookEntry has the hooks of an agent: they report its Program Session, tell when it waits and show unread messages.
+func newHookEntry(cajex launch.CajexProgram) hookEntry {
+	inbox := hookHandler{Type: "command", Command: cajex.HookCommand(hookProtocol), Timeout: hookTimeoutSeconds}
+	session := hookHandler{Type: "command", Command: cajex.SessionHookCommand(hookProtocol), Timeout: hookTimeoutSeconds}
+	return hookEntry{
+		SessionStart:  []hookHandler{session, inbox},
+		PreInvocation: []hookHandler{inbox, session},
+		Stop:          []hookHandler{inbox},
+	}
+}
+
 // AgentProgramProxy implements orchestrator.IAgentProgramProxy for Antigravity, which reads its MCP servers and hooks
 // only from global files: an entry named for Cajex is kept there, once, idempotently. In a session the Developer
 // starts on their own, the entries do nothing: without an Agent Token "cajex mcp" serves no tools and "cajex inbox
@@ -76,15 +85,6 @@ type AgentProgramProxy struct {
 	userHome string
 	// mutex serialises the edits of the global files.
 	mutex sync.Mutex
-}
-
-// trustMarkVo records, in the agent's own files folder, the folder the agent's start relied on being trusted and
-// whether Cajex put it in the trusted folder list (Added), so Release takes back only what Cajex added and nothing the
-// Developer trusted.
-type trustMarkVo struct {
-	Settings string `json:"settings"`
-	Folder   string `json:"folder"`
-	Added    bool   `json:"added"`
 }
 
 // NewAgentProgramProxy keeps the user's home folder, where Antigravity keeps its files unless the agent's own
@@ -115,44 +115,13 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if err := settingsfile.NewJSONFile(filepath.Join(home, configFolder, mcpConfigFileName)).CreatedWhenMissing().PutEntry(mcpServersKey, orchestrator.BridgeName, bridge); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("give Antigravity the agent tools: %w", err)
 	}
-	cajex := launch.CajexProgram(dto.CajexProgram)
-	inboxHandler := hookHandler{
-		Type: "command", Command: cajex.HookCommand(hookProtocol),
-		Timeout: hookTimeoutSeconds,
-	}
-	sessionHandler := hookHandler{
-		Type: "command", Command: cajex.SessionHookCommand(hookProtocol),
-		Timeout: hookTimeoutSeconds,
-	}
-	hooks, _ := json.Marshal(hookEntry{
-		SessionStart:  []hookHandler{sessionHandler, inboxHandler},
-		PreInvocation: []hookHandler{inboxHandler, sessionHandler},
-		Stop:          []hookHandler{inboxHandler},
-	})
+	hooks, _ := json.Marshal(newHookEntry(launch.CajexProgram(dto.CajexProgram)))
 	if err := settingsfile.NewJSONFile(filepath.Join(home, configFolder, hooksFileName)).CreatedWhenMissing().PutEntry("", hookName, hooks); err != nil {
 		slog.Warn("give Antigravity the turn reminders", "agent", dto.AgentID, "error", err)
 	}
 	if dto.TrustFolders {
 		folder := launch.Folder(dto.WorkingDirectory).Resolved()
-		settingsPath, listed := filepath.Join(home, cliSettingsFile), false
-		err := p.editTrusted(settingsPath, func(trusted []string) []string {
-			listed = slices.Contains(trusted, folder)
-			return trusted
-		})
-		if err == nil {
-			// Cajex owns the entry when it adds it now, or when another agent's mark (also one whose trust could not be
-			// taken back) says Cajex added it. The mark is written before the entry, so whatever Cajex trusts can
-			// always be taken back.
-			running, notReleased := p.marksAddedFor(dto.AgentFilesFolder, trustMarkVo{Settings: settingsPath, Folder: folder})
-			added := !listed || len(running)+len(notReleased) > 0
-			// A struct of strings always encodes.
-			mark, _ := json.Marshal(trustMarkVo{Settings: settingsPath, Folder: folder, Added: added})
-			err = p.files.WriteFile(filepath.Join(dto.AgentFilesFolder, trustMarkFileName), mark)
-		}
-		if err == nil && !listed {
-			err = p.editTrusted(settingsPath, func(trusted []string) []string { return append(trusted, folder) })
-		}
-		if err != nil {
+		if err := newFolderTrust(home, dto.AgentFilesFolder, p.files).Trust(folder); err != nil {
 			slog.Warn("trust the agent's folder in Antigravity", "agent", dto.AgentID, "folder", folder, "error", err)
 		}
 	}
@@ -198,31 +167,11 @@ func (p *AgentProgramProxy) Release(_ context.Context, dto orchestrator.ProgramL
 		err = json.Unmarshal(content, &mark)
 	}
 	home, homeErr := p.homeOf(dto.Environment)
-	settingsPath := filepath.Join(home, cliSettingsFile)
-	switch {
-	case err != nil:
-	case homeErr != nil:
+	if err == nil {
 		err = homeErr
-	case mark.Settings != settingsPath:
-		// The settings file is only ever found from the agent's home, never from what a file in its folder says.
-		err = fmt.Errorf("the agent's Antigravity settings %s are not %s", mark.Settings, settingsPath)
-	case mark.Added:
-		running, notReleased := p.marksAddedFor(dto.AgentFilesFolder, mark)
-		if len(running) > 0 {
-			break
-		}
-		err = p.editTrusted(settingsPath, func(trusted []string) []string {
-			return slices.DeleteFunc(trusted, func(folder string) bool { return folder == mark.Folder })
-		})
-		if err != nil {
-			break
-		}
-		// The entry is gone: the marks of agents that could not take it back have nothing left to record.
-		for _, kept := range notReleased {
-			if removeErr := os.Remove(kept); removeErr != nil {
-				slog.Warn("forget a trust mark that is taken back", "mark", kept, "error", removeErr)
-			}
-		}
+	}
+	if err == nil {
+		err = newFolderTrust(home, dto.AgentFilesFolder, p.files).TakeBack(mark)
 	}
 	if err != nil {
 		return errors.Join(fmt.Errorf("take back what was trusted for agent %s in Antigravity: %w", dto.AgentID, err),
@@ -246,54 +195,4 @@ func (p *AgentProgramProxy) homeOf(environment map[string]string) (string, error
 		return "", fmt.Errorf("no home folder to find Antigravity's settings in")
 	}
 	return home, nil
-}
-
-// marksAddedFor lists the marks of other agents, in files folders next to own, that say Cajex added the same folder to
-// the same settings file as wanted: those of running agents, and those kept for agents whose trust could not be taken
-// back. Every agent's files folder lives in the same agent files folder. It is shared by Prepare and Release, which
-// both hold the mutex.
-func (p *AgentProgramProxy) marksAddedFor(own string, wanted trustMarkVo) (running, notReleased []string) {
-	agents, err := os.ReadDir(filepath.Dir(own))
-	if err != nil {
-		return nil, nil
-	}
-	for _, other := range agents {
-		if other.Name() == filepath.Base(own) {
-			continue
-		}
-		for _, name := range []string{trustMarkFileName, failedTrustMarkFileName} {
-			path := filepath.Join(filepath.Dir(own), other.Name(), name)
-			content, err := os.ReadFile(path) // #nosec G304 -- an agent files folder
-			mark := trustMarkVo{}
-			if err != nil || json.Unmarshal(content, &mark) != nil || !mark.Added || mark.Folder != wanted.Folder || mark.Settings != wanted.Settings {
-				continue
-			}
-			if name == trustMarkFileName {
-				running = append(running, path)
-			} else {
-				notReleased = append(notReleased, path)
-			}
-		}
-	}
-	return running, notReleased
-}
-
-// editTrusted changes the trusted folder list of Antigravity's settings file at path; nothing is written when the
-// list stays the same. It is shared by Prepare and Release.
-func (p *AgentProgramProxy) editTrusted(path string, change func(trusted []string) []string) error {
-	return settingsfile.NewJSONFile(path).CreatedWhenMissing().Edit(func(config orderedjson.Object) (orderedjson.Object, bool, error) {
-		trusted := []string{}
-		if raw, found := config.Get(trustedFoldersKey); found {
-			if err := json.Unmarshal(raw, &trusted); err != nil {
-				return config, false, fmt.Errorf("%w: %s holds a trusted folder list it does not understand", settingsfile.ErrUnavailable, path)
-			}
-		}
-		changed := change(slices.Clone(trusted))
-		if slices.Equal(changed, trusted) {
-			return config, false, nil
-		}
-		// A list of strings always encodes.
-		listed, _ := json.Marshal(changed)
-		return config.With(trustedFoldersKey, listed), true, nil
-	})
 }
