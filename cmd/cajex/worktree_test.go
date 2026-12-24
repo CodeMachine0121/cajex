@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,8 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	worktreev1 "github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1"
+	"github.com/CodeMachine0121/cajex/gen/cajex/worktree/v1/worktreev1connect"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 )
 
 // registerShop registers the repository as the Project "shop" with the daemon at home and returns the folder its
@@ -181,6 +188,43 @@ func TestRunWorktree_AgainstDaemon(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Equal(t, "cajex worktree: worktree not found\n", errOut)
 	})
+}
+
+func TestRunWorktree_ShowsNoTerminalSequences(t *testing.T) {
+	home := startTestDaemon(t)
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	repository := filepath.Join(parent, "sh\x1b[2Kop")
+	require.NoError(t, os.Mkdir(repository, 0o755))
+	gitIn(t, repository, "init", "-b", "main")
+	gitIn(t, repository, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-m", "initial")
+	registerShop(t, home, repository)
+	run := func(args ...string) string {
+		var out, errOut bytes.Buffer
+		require.Equal(t, 0, runWorktree(append(args, "--home", home), &out, &errOut), errOut.String())
+		return out.String()
+	}
+	created := run("create", repository, "Al\x1b[31mice")
+	identifier := strings.TrimPrefix(strings.Split(created, "\n")[0], "worktree ")
+	listed := run("list", repository)
+	client := worktreev1connect.NewWorktreeServiceClient(uds.NewHTTPClient(filepath.Join(home, "cajex.sock")), daemonclient.BaseURL)
+	worktrees, err := client.ListWorktrees(context.Background(), connect.NewRequest(&worktreev1.ListWorktreesRequest{RepositoryPath: repository}))
+	require.NoError(t, err)
+	folder := worktrees.Msg.GetWorktrees()[0].GetCheckoutPath()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "a\x1b[1A.txt"), []byte("x\t\x1b[31my\n"), 0o644))
+	gitIn(t, folder, "add", "-A")
+	gitIn(t, folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "add a")
+
+	assert.Contains(t, listed, "\tAlice\t")
+	assert.Equal(t, "1\t0\ta.txt\n1 file changed, 1 insertion(+), 0 deletions(-)\n", run("diff", identifier))
+	assert.Equal(t, "added\t1\t0\ta.txt\n@@ -0,0 +1,1 @@\n\t1\t+x\ty\n", run("changes", "shop", identifier, "--file", "a\x1b[1A.txt"))
+	assert.Equal(t, "viewed a.txt\n", run("viewed", "shop", identifier, "a\x1b[1A.txt"))
+	assert.Equal(t, "unmarked a.txt\n", run("viewed", "shop", identifier, "a\x1b[1A.txt", "--unmark"))
+	assert.NotContains(t, created+listed, "\x1b")
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "b\x1b[1A.txt"), nil, 0o644))
+	var stdout, stderr bytes.Buffer
+	assert.Equal(t, 1, runWorktree([]string{"remove", identifier, "--home", home}, &stdout, &stderr))
+	assert.Equal(t, "cajex worktree: worktree has uncommitted changes: b.txt\n", stderr.String())
 }
 
 func TestRunWorktree_MergeAndDiffAgainstDaemon(t *testing.T) {

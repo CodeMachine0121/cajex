@@ -76,8 +76,9 @@ func createWorktree(flags *flag.FlagSet) actionRun {
 			return err
 		}
 		created := response.Msg.GetWorktree()
+		var sanitizer terminaltext.TerminalTextSanitizer
 		_, _ = fmt.Fprintf(session.stdout, "worktree %s\nfolder %s\nbranch %s\nbase %s\n",
-			created.GetWorktreeId(), created.GetCheckoutPath(), created.GetBranch(), created.GetBaseBranch())
+			created.GetWorktreeId(), sanitizer.SanitizeLine(created.GetCheckoutPath()), sanitizer.SanitizeLine(created.GetBranch()), sanitizer.SanitizeLine(created.GetBaseBranch()))
 		return nil
 	}
 }
@@ -93,9 +94,11 @@ func listWorktrees(*flag.FlagSet) actionRun {
 		if err != nil {
 			return err
 		}
+		var sanitizer terminaltext.TerminalTextSanitizer
 		for _, listed := range response.Msg.GetWorktrees() {
 			_, _ = fmt.Fprintf(session.stdout, "%s\t%s\t%s\t%s\t%s\n",
-				listed.GetWorktreeId(), listed.GetOwnerName(), listed.GetBranch(), listed.GetBaseBranch(), listed.GetCheckoutPath())
+				listed.GetWorktreeId(), sanitizer.SanitizeLine(listed.GetOwnerName()), sanitizer.SanitizeLine(listed.GetBranch()),
+				sanitizer.SanitizeLine(listed.GetBaseBranch()), sanitizer.SanitizeLine(listed.GetCheckoutPath()))
 		}
 		return nil
 	}
@@ -124,16 +127,16 @@ func mergeWorktree(flags *flag.FlagSet) actionRun {
 		if err != nil {
 			return err
 		}
+		var sanitizer terminaltext.TerminalTextSanitizer
 		if response.Msg.GetOutcome() == worktreev1.MergeOutcome_MERGE_OUTCOME_CONFLICT {
 			_, _ = fmt.Fprintln(session.stdout, "conflict: nothing was merged")
-			// File names come from git and may hold terminal sequences.
 			for _, conflicting := range response.Msg.GetConflictingPaths() {
-				_, _ = fmt.Fprintln(session.stdout, terminaltext.TerminalTextSanitizer{}.SanitizeLine(conflicting))
+				_, _ = fmt.Fprintln(session.stdout, sanitizer.SanitizeLine(conflicting))
 			}
 			return exitStatus(1)
 		}
 		mergedCommit := response.Msg.GetMergedCommit()
-		_, _ = fmt.Fprintf(session.stdout, "merged %s into %s as %s\n", positionals[0], response.Msg.GetBaseBranch(), mergedCommit[:min(len(mergedCommit), mergedCommitDisplayLength)])
+		_, _ = fmt.Fprintf(session.stdout, "merged %s into %s as %s\n", positionals[0], sanitizer.SanitizeLine(response.Msg.GetBaseBranch()), mergedCommit[:min(len(mergedCommit), mergedCommitDisplayLength)])
 		if response.Msg.GetRemoved() {
 			_, _ = fmt.Fprintf(session.stdout, "removed %s\n", positionals[0])
 		}
@@ -153,15 +156,16 @@ func diffWorktree(*flag.FlagSet) actionRun {
 		if len(files) == 0 {
 			return nil
 		}
+		var sanitizer terminaltext.TerminalTextSanitizer
 		added, removed := 0, 0
 		for _, file := range files {
 			added += int(file.GetAddedLines())
 			removed += int(file.GetRemovedLines())
 			if file.GetBinary() {
-				_, _ = fmt.Fprintf(session.stdout, "-\t-\t%s\n", file.GetPath())
+				_, _ = fmt.Fprintf(session.stdout, "-\t-\t%s\n", sanitizer.SanitizeLine(file.GetPath()))
 				continue
 			}
-			_, _ = fmt.Fprintf(session.stdout, "%d\t%d\t%s\n", file.GetAddedLines(), file.GetRemovedLines(), file.GetPath())
+			_, _ = fmt.Fprintf(session.stdout, "%d\t%d\t%s\n", file.GetAddedLines(), file.GetRemovedLines(), sanitizer.SanitizeLine(file.GetPath()))
 		}
 		_, _ = fmt.Fprintf(session.stdout, "%s, %s, %s\n", countOf(len(files), "file changed", "files changed"),
 			countOf(added, "insertion(+)", "insertions(+)"), countOf(removed, "deletion(-)", "deletions(-)"))

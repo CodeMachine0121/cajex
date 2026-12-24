@@ -31,3 +31,21 @@ func TestTerminalTextSanitizer(t *testing.T) {
 		})
 	}
 }
+
+func TestTerminalTextSanitizer_SanitizeLineKeepingTabs(t *testing.T) {
+	tests := []struct {
+		name     string
+		text     string
+		expected string
+	}{
+		{name: "Tabs stay where they are", text: "\tif a {\t\t// why", expected: "\tif a {\t\t// why"},
+		{name: "Line breaks become spaces", text: "a\n\tb\u2028c", expected: "a \tb c"},
+		{name: "Everything a terminal acts on is dropped", text: "\t\x1b[2Kover\r\x07write", expected: "\toverwrite"},
+		{name: "A sequence around a tab leaves nothing a terminal acts on", text: "a\x1b]0;ti\ttle\x07b", expected: "a\ttleb"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, TerminalTextSanitizer{}.SanitizeLineKeepingTabs(tt.text))
+		})
+	}
+}

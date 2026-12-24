@@ -93,7 +93,8 @@ func addProject(client projectv1connect.ProjectServiceClient, call projectCall) 
 		return err
 	}
 	added := response.Msg.GetProject()
-	_, _ = fmt.Fprintf(call.stdout, "registered %s %s %s\n", added.GetName(), added.GetProjectId(), added.GetRootPath())
+	var sanitizer terminaltext.TerminalTextSanitizer
+	_, _ = fmt.Fprintf(call.stdout, "registered %s %s %s\n", sanitizer.SanitizeLine(added.GetName()), added.GetProjectId(), sanitizer.SanitizeLine(added.GetRootPath()))
 	return nil
 }
 
@@ -102,12 +103,13 @@ func listProjects(client projectv1connect.ProjectServiceClient, call projectCall
 	if err != nil {
 		return err
 	}
+	var sanitizer terminaltext.TerminalTextSanitizer
 	for _, listed := range response.Msg.GetProjects() {
 		state := "closed"
 		if listed.GetOpen() {
 			state = "open"
 		}
-		_, _ = fmt.Fprintf(call.stdout, "%s\t%s\t%s\t%s\n", listed.GetProjectId(), listed.GetName(), state, listed.GetRootPath())
+		_, _ = fmt.Fprintf(call.stdout, "%s\t%s\t%s\t%s\n", listed.GetProjectId(), sanitizer.SanitizeLine(listed.GetName()), state, sanitizer.SanitizeLine(listed.GetRootPath()))
 	}
 	return nil
 }
@@ -117,8 +119,9 @@ func listProjectRepositories(client projectv1connect.ProjectServiceClient, call 
 	if err != nil {
 		return err
 	}
+	var sanitizer terminaltext.TerminalTextSanitizer
 	for _, repository := range response.Msg.GetRepositories() {
-		_, _ = fmt.Fprintf(call.stdout, "%s\t%s\n", repository.GetPlace(), repository.GetFolder())
+		_, _ = fmt.Fprintf(call.stdout, "%s\t%s\n", sanitizer.SanitizeLine(repository.GetPlace()), sanitizer.SanitizeLine(repository.GetFolder()))
 	}
 	return nil
 }
@@ -128,7 +131,7 @@ func openProjectContext(client projectv1connect.ProjectServiceClient, call proje
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(call.stdout, "opened %s\n", response.Msg.GetProject().GetName())
+	_, _ = fmt.Fprintf(call.stdout, "opened %s\n", terminaltext.TerminalTextSanitizer{}.SanitizeLine(response.Msg.GetProject().GetName()))
 	return nil
 }
 
@@ -137,7 +140,7 @@ func closeProjectContext(client projectv1connect.ProjectServiceClient, call proj
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(call.stdout, "closed %s\n", response.Msg.GetProject().GetName())
+	_, _ = fmt.Fprintf(call.stdout, "closed %s\n", terminaltext.TerminalTextSanitizer{}.SanitizeLine(response.Msg.GetProject().GetName()))
 	return nil
 }
 
@@ -162,7 +165,7 @@ func unregisterProject(client projectv1connect.ProjectServiceClient, call projec
 	if _, err := client.UnregisterProject(context.Background(), connect.NewRequest(&projectv1.UnregisterProjectRequest{Project: call.positionals[0]})); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(call.stdout, "removed %s\n", call.positionals[0])
+	_, _ = fmt.Fprintf(call.stdout, "removed %s\n", terminaltext.TerminalTextSanitizer{}.SanitizeLine(call.positionals[0]))
 	return nil
 }
 

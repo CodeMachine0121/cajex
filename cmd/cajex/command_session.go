@@ -13,6 +13,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/daemon"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 // homeFlagUsage describes --home, which every command that talks to the Daemon takes.
@@ -44,7 +45,8 @@ func newCommandSession(commandName string, unreachable unreachableDaemonVo, chos
 	}
 }
 
-// describeFailure is the one line a failed call ends with.
+// describeFailure is what a failed call ends with. The Daemon's reason may name a file or a folder, so it is made safe to
+// show.
 func (s commandSession) describeFailure(err error) string {
 	broken := s.unreachable.includesBrokenConnection && errors.As(err, new(*net.OpError))
 	var connectError *connect.Error
@@ -52,7 +54,7 @@ func (s commandSession) describeFailure(err error) string {
 	case connect.CodeOf(err) == connect.CodeUnavailable || broken:
 		return fmt.Sprintf("cajex %s: cannot reach %s at %s", s.commandName, s.unreachable.name, s.socketPath)
 	case errors.As(err, &connectError):
-		return fmt.Sprintf("cajex %s: %s", s.commandName, connectError.Message())
+		return fmt.Sprintf("cajex %s: %s", s.commandName, terminaltext.TerminalTextSanitizer{}.Sanitize(connectError.Message()))
 	}
 	return fmt.Sprintf("cajex %s: %v", s.commandName, err)
 }

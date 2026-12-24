@@ -61,6 +61,11 @@ func TestChangedFileRecord(t *testing.T) {
 			file:     &changev1.ChangedFile{Path: "legacy.go", Kind: changev1.ChangeKind_CHANGE_KIND_DELETED, RemovedLines: 88},
 			expected: "deleted\t0\t88\tlegacy.go",
 		},
+		{
+			name:     "names with terminal sequences",
+			file:     &changev1.ChangedFile{Path: "new\x1b[2K\nname", OldPath: "old\tna\x1b[1Ame", Kind: changev1.ChangeKind_CHANGE_KIND_RENAMED},
+			expected: "renamed\t0\t0\told name -> new name",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,6 +91,13 @@ func TestMarkedText(t *testing.T) {
 			expected: "{+b+} := compute(x, {+z+})",
 		},
 		{name: "no words leave the text alone", line: &changev1.DiffLine{Kind: changev1.LineKind_LINE_KIND_UNCHANGED, Text: "same"}, expected: "same"},
+		{name: "a tab stays a tab", line: &changev1.DiffLine{Text: "\tif a {\t// why"}, expected: "\tif a {\t// why"},
+		{name: "terminal sequences are not shown", line: &changev1.DiffLine{Text: "\tgo\x1b[2K\x1b]52;c;aGk=\aod\r"}, expected: "\tgood"},
+		{
+			name:     "a word inside a terminal sequence keeps its marks",
+			line:     &changev1.DiffLine{Kind: changev1.LineKind_LINE_KIND_ADDED, Text: "a \x1b[31mb", ChangedWords: []*changev1.WordRange{{Start: 3, End: 6}}},
+			expected: "a {+[31+}mb",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

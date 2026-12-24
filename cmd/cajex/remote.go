@@ -13,6 +13,7 @@ import (
 	remotev1 "github.com/CodeMachine0121/cajex/gen/cajex/remote/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 const remoteUsage = `usage: cajex remote <action> [--home <dir>]
@@ -114,13 +115,14 @@ func listRemoteDevices(client remotev1connect.RemoteServiceClient, call remoteCa
 	if err != nil {
 		return err
 	}
+	var sanitizer terminaltext.TerminalTextSanitizer
 	for _, device := range response.Msg.GetDevices() {
 		state := "active"
 		if device.GetRevoked() {
 			state = "revoked"
 		}
 		pairedAt := time.UnixMilli(device.GetPairedAtUnixMilli()).Local().Format(time.RFC3339)
-		_, _ = fmt.Fprintf(call.stdout, "%s\t%s\t%s\t%s\t%s\n", device.GetDeviceId(), device.GetName(), device.GetPlatform(), state, pairedAt)
+		_, _ = fmt.Fprintf(call.stdout, "%s\t%s\t%s\t%s\t%s\n", device.GetDeviceId(), sanitizer.SanitizeLine(device.GetName()), sanitizer.SanitizeLine(device.GetPlatform()), state, pairedAt)
 	}
 	return nil
 }
@@ -142,7 +144,7 @@ func revokeRemoteDevices(client remotev1connect.RemoteServiceClient, call remote
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(call.stdout, "revoked %s (%s)\n", response.Msg.GetDevice().GetDeviceId(), response.Msg.GetDevice().GetName())
+	_, _ = fmt.Fprintf(call.stdout, "revoked %s (%s)\n", response.Msg.GetDevice().GetDeviceId(), terminaltext.TerminalTextSanitizer{}.SanitizeLine(response.Msg.GetDevice().GetName()))
 	return nil
 }
 

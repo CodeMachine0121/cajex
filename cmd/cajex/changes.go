@@ -13,6 +13,7 @@ import (
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
 var changeScopes = map[string]changev1.ChangeRange{
@@ -41,9 +42,10 @@ func changedFileRecord(file *changev1.ChangedFile) string {
 	if file.GetBinary() {
 		added, removed = "-", "-"
 	}
-	path := file.GetPath()
+	var sanitizer terminaltext.TerminalTextSanitizer
+	path := sanitizer.SanitizeLine(file.GetPath())
 	if file.GetKind() == changev1.ChangeKind_CHANGE_KIND_RENAMED {
-		path = file.GetOldPath() + " -> " + file.GetPath()
+		path = sanitizer.SanitizeLine(file.GetOldPath()) + " -> " + path
 	}
 	columns := []string{changeKindNames[file.GetKind()], added, removed, path}
 	if file.GetBinary() {
@@ -74,18 +76,21 @@ func changedFileRecord(file *changev1.ChangedFile) string {
 	return strings.Join(columns, "\t")
 }
 
-// markedText wraps each Changed Word range of the line's text in the opening and closing marks.
+// markedText wraps each Changed Word range of the line's text in the opening and closing marks. What a terminal would act
+// on is left out between the marks, so that no mark is taken for a part of it.
 func markedText(line *changev1.DiffLine) string {
 	opening, closing := "[-", "-]"
 	if line.GetKind() == changev1.LineKind_LINE_KIND_ADDED {
 		opening, closing = "{+", "+}"
 	}
+	var sanitizer terminaltext.TerminalTextSanitizer
 	text, marked, position := line.GetText(), strings.Builder{}, 0
 	for _, word := range line.GetChangedWords() {
-		marked.WriteString(text[position:word.GetStart()] + opening + text[word.GetStart():word.GetEnd()] + closing)
+		marked.WriteString(sanitizer.SanitizeLineKeepingTabs(text[position:word.GetStart()]) + opening +
+			sanitizer.SanitizeLineKeepingTabs(text[word.GetStart():word.GetEnd()]) + closing)
 		position = int(word.GetEnd())
 	}
-	marked.WriteString(text[position:])
+	marked.WriteString(sanitizer.SanitizeLineKeepingTabs(text[position:]))
 	return marked.String()
 }
 
@@ -215,17 +220,18 @@ func markWorktreeFileViewed(flags *flag.FlagSet) actionRun {
 		client := changev1connect.NewChangeServiceClient(session.httpClient, daemonclient.BaseURL)
 		ctx := context.Background()
 		project, worktreeID, path := positionals[0], positionals[1], positionals[2]
+		shownPath := terminaltext.TerminalTextSanitizer{}.SanitizeLine(path)
 		if *unmark {
 			if _, err := client.UnmarkViewed(ctx, connect.NewRequest(&changev1.UnmarkViewedRequest{Project: project, WorktreeId: worktreeID, Path: path})); err != nil {
 				return err
 			}
-			_, _ = fmt.Fprintf(session.stdout, "unmarked %s\n", path)
+			_, _ = fmt.Fprintf(session.stdout, "unmarked %s\n", shownPath)
 			return nil
 		}
 		if _, err := client.MarkViewed(ctx, connect.NewRequest(&changev1.MarkViewedRequest{Project: project, WorktreeId: worktreeID, Path: path})); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(session.stdout, "viewed %s\n", path)
+		_, _ = fmt.Fprintf(session.stdout, "viewed %s\n", shownPath)
 		return nil
 	}
 }

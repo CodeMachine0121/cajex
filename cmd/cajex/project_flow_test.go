@@ -128,3 +128,39 @@ func TestRunProject_RelativeFolderResolvesFromWorkingDirectory(t *testing.T) {
 	assert.Contains(t, stderr.String(), "folder does not exist")
 	proxy.AssertExpectations(t)
 }
+
+func TestRunProject_ShowsNoTerminalSequences(t *testing.T) {
+	repository := new(project.MockProjectRepository)
+	proxy := new(project.MockRepositoryProxy)
+	shop := &project.Project{ProjectID: "id-shop", Name: "sh\x1b[2Kop", RootPath: "/w/sh\x1b[31mop"}
+	proxy.On("ResolveFolder", mock.Anything, shop.RootPath).Return(shop.RootPath, nil)
+	proxy.On("ResolveFolder", mock.Anything, "/w/store").Return("/w/sto\x1b[31mre", nil)
+	proxy.On("TopLevel", mock.Anything, shop.RootPath).Return("", project.ErrNotARepository)
+	proxy.On("FindRepositories", mock.Anything, mock.Anything).Return([]string{shop.RootPath + "/a\x1b[1Api"}, nil)
+	proxy.On("CurrentBranch", mock.Anything, mock.Anything).Return("main", nil)
+	repository.On("FindByName", mock.Anything, "store").Return(nil, project.ErrProjectNotFound)
+	repository.On("Create", mock.Anything, mock.Anything).Return(nil)
+	repository.On("FindByID", mock.Anything, "id-shop").Return(shop, nil)
+	repository.On("List", mock.Anything).Return([]project.Project{*shop}, nil)
+	home := serveProjects(t, repository, proxy)
+	tests := []struct {
+		args     []string
+		expected string
+	}{
+		{args: []string{"add", "/w/store", "--name", "store"}, expected: `^registered store \S+ /w/store\n$`},
+		{args: []string{"list"}, expected: `^id-shop\tshop\tclosed\t/w/shop\n$`},
+		{args: []string{"repos", "id-shop"}, expected: `^api\t/w/shop/api\n$`},
+		{args: []string{"open", "id-shop"}, expected: `^opened shop\n$`},
+		{args: []string{"close", "id-shop"}, expected: `^closed shop\n$`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.args[0], func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+
+			code := runProject(append(tt.args, "--home", home), &stdout, &stderr)
+
+			assert.Equal(t, 0, code, stderr.String())
+			assert.Regexp(t, tt.expected, stdout.String())
+		})
+	}
+}

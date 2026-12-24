@@ -31,3 +31,12 @@ func (TerminalTextSanitizer) Sanitize(text string) string {
 func (s TerminalTextSanitizer) SanitizeLine(text string) string {
 	return strings.NewReplacer("\n", " ", "\u2028", " ", "\u2029", " ").Replace(s.Sanitize(text))
 }
+
+// SanitizeLineKeepingTabs is SanitizeLine for a line of a file, whose tabs are part of what it says.
+func (s TerminalTextSanitizer) SanitizeLineKeepingTabs(text string) string {
+	parts := strings.Split(text, "\t")
+	for index, part := range parts {
+		parts[index] = s.SanitizeLine(part)
+	}
+	return strings.Join(parts, "\t")
+}
