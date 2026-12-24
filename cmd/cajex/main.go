@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/user"
+
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/codex"
 )
 
 const usage = `usage: cajex <command>
@@ -70,6 +72,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "attach":
 		return runAttach(args[1:], os.Stdin, os.Stdout, stderr)
+	case codex.HostCommand:
+		// Run by Cajex itself for a Codex agent, so it is not part of the usage.
+		return runCodexHost(args[1:], stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "cajex: unknown command %q\n\n%s", command, usage)
 		return 2

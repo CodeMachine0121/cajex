@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,9 +24,10 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		"-c", `mcp_servers.cajex-orchestrator.args=["mcp"]`,
 		"-c", `mcp_servers.cajex-orchestrator.env_vars=["CAJEX_AGENT_TOKEN","CAJEX_HOME"]`,
 		"-c", `mcp_servers.cajex-orchestrator.tool_timeout_sec=330`,
-		"-c", `hooks.SessionStart=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' agent report-session --hook codex"}]}]`,
+		"-c", `hooks.SessionStart=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' agent report-session --hook codex"}]},{matcher="startup|resume|clear",hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex"}]}]`,
 		"-c", `hooks.UserPromptSubmit=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex"}]}]`,
 		"-c", `hooks.Stop=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex"}]}]`,
+		"-c", `hooks.Interrupt=[{hooks=[{type="command",command="'/opt/it'\\''s \"cajex\"' inbox --hook codex",timeout=3}]}]`,
 		"--dangerously-bypass-hook-trust",
 	}
 	trust := []string{"-c", `projects={"` + work + `"={trust_level="trusted"}}`}
@@ -96,5 +98,30 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		assert.Equal(t, "0f8fad5b-d9cb-469f-a165-70867728950e", additions.ProgramSessionID)
 		assert.NotContains(t, additions.Arguments, "--")
 		assert.NotContains(t, additions.Arguments, "first task must not repeat")
+	})
+	t.Run("Success: an agent that can be woken runs below a host, fresh and resumed", func(t *testing.T) {
+		for _, resume := range []bool{false, true} {
+			additions, err := NewAgentProgramProxy().Prepare(context.Background(), orchestrator.ProgramLaunchDto{
+				CajexProgram: "/opt/cajex", WorkingDirectory: link, AgentFilesFolder: "/home/.cajex/agents/a1", PermissionLevel: agentprogram.PermissionLevelAuto,
+				ProgramSessionID: "s1", Resume: resume, Wake: true,
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"/opt/cajex", "codex-host", "--socket", "/home/.cajex/agents/a1/codex.sock"}, additions.Host)
+		}
+	})
+	t.Run("Fail: a socket no system can listen on is refused by its place; an agent that is not woken needs none", func(t *testing.T) {
+		launch := orchestrator.ProgramLaunchDto{AgentFilesFolder: "/" + strings.Repeat("a", 92), PermissionLevel: agentprogram.PermissionLevelAuto, Wake: true}
+
+		_, err := NewAgentProgramProxy().Prepare(context.Background(), launch)
+		launch.Wake = false
+		additions, unwokenErr := NewAgentProgramProxy().Prepare(context.Background(), launch)
+		launch.Wake, launch.AgentFilesFolder = true, "/"+strings.Repeat("a", 91)
+		_, fittingErr := NewAgentProgramProxy().Prepare(context.Background(), launch)
+
+		assert.ErrorContains(t, err, "/"+strings.Repeat("a", 92)+"/codex.sock")
+		require.NoError(t, unwokenErr)
+		assert.Empty(t, additions.Host)
+		assert.NoError(t, fittingErr)
 	})
 }

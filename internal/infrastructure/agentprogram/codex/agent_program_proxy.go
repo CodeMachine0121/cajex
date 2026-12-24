@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -21,6 +22,14 @@ const (
 	// threadIDVariable is cleared from every Codex agent's environment so an outer Codex thread inherited from the
 	// Daemon never hides the agent's own session reports.
 	threadIDVariable = "CODEX_THREAD_ID"
+	// interruptHookSeconds is the longest Codex lets a hook on Interrupt run; it gives it one second unless told.
+	interruptHookSeconds = "3"
+	// newConversation are the sources of a SessionStart that leaves the agent waiting.
+	newConversation = "startup|resume|clear"
+	// HostCommand is the sub-command of cajex that runs a Codex agent with a server of its own.
+	HostCommand = "codex-host"
+	// longestSocketPath is the longest place of a socket every supported system takes.
+	longestSocketPath = 103
 )
 
 // permissionOptions maps each Permission Level to Codex's sandbox and approval options. Ask every time reads freely
@@ -41,6 +50,16 @@ type AgentProgramProxy struct{}
 // worktree removal waits for the Developer.
 const bridgeToolTimeoutSeconds = "330"
 
+// SocketPath is where the private server of the Codex agent with the files folder listens.
+func SocketPath(agentFilesFolder string) string {
+	return filepath.Join(agentFilesFolder, "codex.sock")
+}
+
+// ServerAddress is how Codex is told to use the private server of the agent with the files folder.
+func ServerAddress(agentFilesFolder string) string {
+	return "unix://" + SocketPath(agentFilesFolder)
+}
+
 // NewAgentProgramProxy creates the proxy.
 func NewAgentProgramProxy() *AgentProgramProxy {
 	return &AgentProgramProxy{}
@@ -48,10 +67,11 @@ func NewAgentProgramProxy() *AgentProgramProxy {
 
 // Prepare frames the agent's options: the bridge (run "<cajex> mcp", passing the agent's token and the Cajex Home
 // through from the environment, never on the command line), the session-reporting hook on SessionStart and turn-reminder
-// hooks on UserPromptSubmit and Stop (allowed to run without Codex's hook review), with folder trust on the starting
-// folder trusted, then the options, the level, the model (replacing any the options name) and either "-- <task>" on a
+// hooks on UserPromptSubmit, Stop and Interrupt (allowed to run without Codex's hook review), with folder trust on the
+// starting folder trusted, then the options, the level, the model (replacing any the options name) and either "-- <task>" on a
 // fresh launch or "resume <framed> <session id>" on resume. Codex's dotted keys cannot quote a folder name, so the
-// trusted folder is given as a whole "projects" table.
+// trusted folder is given as a whole "projects" table. An agent that can be woken runs below "<cajex> codex-host", which
+// gives it a server of its own: through that one, and no other, it is reached from outside.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	// toml writes a string as a TOML basic string: JSON's escapes (\" \\ \uXXXX) are TOML's too.
 	toml := func(text string) string {
@@ -64,10 +84,10 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 	cajex := launch.CajexProgram(dto.CajexProgram)
 	bridge := "mcp_servers." + orchestrator.BridgeName
-	inboxHook := "[{hooks=[{type=\"command\",command=" +
-		toml(cajex.HookCommand(hookProtocol)) + "}]}]"
-	sessionHook := "[{hooks=[{type=\"command\",command=" +
-		toml(cajex.SessionHookCommand(hookProtocol)) + "}]}]"
+	inboxCommand := "type=\"command\",command=" + toml(cajex.HookCommand(hookProtocol))
+	inboxHook := "[{hooks=[{" + inboxCommand + "}]}]"
+	sessionHook := "[{hooks=[{type=\"command\",command=" + toml(cajex.SessionHookCommand(hookProtocol)) + "}]}," +
+		"{matcher=" + toml(newConversation) + ",hooks=[{" + inboxCommand + "}]}]"
 	arguments := []string{
 		configOption, bridge + ".command=" + toml(dto.CajexProgram),
 		configOption, bridge + ".args=" + "[" + toml("mcp") + "]",
@@ -76,6 +96,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		configOption, "hooks.SessionStart=" + sessionHook,
 		configOption, "hooks.UserPromptSubmit=" + inboxHook,
 		configOption, "hooks.Stop=" + inboxHook,
+		configOption, "hooks.Interrupt=[{hooks=[{" + inboxCommand + ",timeout=" + interruptHookSeconds + "}]}]",
 		"--dangerously-bypass-hook-trust",
 	}
 	if dto.TrustFolders {
@@ -103,18 +124,26 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		arguments = append(arguments, "-m", dto.Model)
 	}
 	environment := map[string]string{threadIDVariable: ""}
+	var host []string
+	if dto.Wake {
+		if socketPath := SocketPath(dto.AgentFilesFolder); len(socketPath) > longestSocketPath {
+			return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("the place of Codex's socket is too long for this system (at most %d characters): %s", longestSocketPath, socketPath)
+		}
+		host = []string{dto.CajexProgram, HostCommand, "--socket", SocketPath(dto.AgentFilesFolder)}
+	}
 	if dto.Resume {
 		arguments = append(append([]string{"resume"}, arguments...), dto.ProgramSessionID)
 		return orchestrator.ProgramLaunchAdditionsDto{
 			Arguments:        arguments,
 			Environment:      environment,
 			ProgramSessionID: dto.ProgramSessionID,
+			Host:             host,
 		}, nil
 	}
 	if dto.Task != "" {
 		arguments = append(arguments, "--", dto.Task)
 	}
-	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, Environment: environment}, nil
+	return orchestrator.ProgramLaunchAdditionsDto{Arguments: arguments, Environment: environment, Host: host}, nil
 }
 
 // Release has nothing to undo: everything the program was given lives in the agent's own files folder or its

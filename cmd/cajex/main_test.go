@@ -18,6 +18,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv(runCajexEnvironment) == "1" {
 		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 	}
+	if folder := os.Getenv(codexStandInFolder); folder != "" {
+		os.Exit(runCodexStandIn(folder, os.Args[1:]))
+	}
 	os.Exit(m.Run())
 }
 
