@@ -83,69 +83,76 @@ func NewChangedRunDomain(removed, added []DiffLineDto, ignoreWhitespace bool, bu
 	return ChangedRunDomain{removed: removed, added: added, ignoreWhitespace: ignoreWhitespace, budget: budget}
 }
 
-type linePair struct {
-	removed int
-	added   int
-}
-
-// MarkChangedWords attaches Changed Words to every pair of lines that are two versions of the same line. Pairs match
-// removed lines with added lines in order, so the sum of their similarities is the highest and every pair is at least
-// pairingSimilarityThreshold similar. Runs too big for that, or too costly to compare, pair line i with line i.
+// MarkChangedWords attaches Changed Words to every pair of lines that are two versions of the same line.
 func (r ChangedRunDomain) MarkChangedWords() {
 	if len(r.removed) == 0 || len(r.added) == 0 {
 		return
 	}
-	removedLines, removedVisible := make([]LineVo, len(r.removed)), 0
-	for index, line := range r.removed {
-		removedLines[index] = NewLineVo(line.Text)
-		removedVisible += len(removedLines[index].visible)
-	}
-	addedLines, addedVisible := make([]LineVo, len(r.added)), 0
-	for index, line := range r.added {
-		addedLines[index] = NewLineVo(line.Text)
-		addedVisible += len(addedLines[index].visible)
-	}
-	var pairs []linePair
-	if len(r.removed)*len(r.added) > exactPairingCellLimit || !r.budget.Spend(removedVisible*addedVisible) {
-		for index := 0; index < min(len(r.removed), len(r.added)); index++ {
-			if NewChangedWordsDomainOfLines(removedLines[index], addedLines[index], r.ignoreWhitespace, r.budget).Similarity() >= pairingSimilarityThreshold {
-				pairs = append(pairs, linePair{removed: index, added: index})
-			}
-		}
-	} else {
-		pairs = NewLinePairingDomain(removedLines, addedLines, r.ignoreWhitespace).BestPairs()
-	}
-	for _, pair := range pairs {
-		oldRanges, newRanges := NewChangedWordsDomainOfLines(removedLines[pair.removed], addedLines[pair.added], r.ignoreWhitespace, r.budget).Ranges()
+	pairing := NewLinePairingDomain(r.removed, r.added, r.ignoreWhitespace)
+	for _, pair := range pairing.Pairs(r.budget) {
+		oldRanges, newRanges := NewChangedWordsDomainOfLines(pairing.removed[pair.removed], pairing.added[pair.added], r.ignoreWhitespace, r.budget).Ranges()
 		r.removed[pair.removed].ChangedWords = oldRanges
 		r.added[pair.added].ChangedWords = newRanges
 	}
 }
 
-// LinePairingDomain is the removed and added lines of one run, cut into tokens, and the rule that pairs them.
+type linePair struct {
+	removed int
+	added   int
+}
+
+// LinePairingDomain is the removed and added lines of one run, cut into tokens, and the rules that pair them.
 type LinePairingDomain struct {
 	removed          []LineVo
 	added            []LineVo
 	ignoreWhitespace bool
 }
 
-// NewLinePairingDomain wraps the run's lines.
-func NewLinePairingDomain(removed, added []LineVo, ignoreWhitespace bool) LinePairingDomain {
-	return LinePairingDomain{removed: removed, added: added, ignoreWhitespace: ignoreWhitespace}
+// NewLinePairingDomain cuts the run's lines into tokens.
+func NewLinePairingDomain(removed, added []DiffLineDto, ignoreWhitespace bool) LinePairingDomain {
+	pairing := LinePairingDomain{ignoreWhitespace: ignoreWhitespace}
+	for _, line := range removed {
+		pairing.removed = append(pairing.removed, NewLineVo(line.Text))
+	}
+	for _, line := range added {
+		pairing.added = append(pairing.added, NewLineVo(line.Text))
+	}
+	return pairing
+}
+
+// Pairs matches removed lines with added lines in order, so the sum of their similarities is the highest and every pair
+// is at least pairingSimilarityThreshold similar. Runs too big for that, or too costly to compare, pair line i with
+// line i.
+func (p LinePairingDomain) Pairs(budget *ComparisonBudgetDomain) []linePair {
+	removedVisible, addedVisible := 0, 0
+	for _, line := range p.removed {
+		removedVisible += len(line.visible)
+	}
+	for _, line := range p.added {
+		addedVisible += len(line.visible)
+	}
+	// A run that is too big anyway takes nothing from the budget.
+	if len(p.removed)*len(p.added) <= exactPairingCellLimit && budget.Spend(removedVisible*addedVisible) {
+		return p.BestPairs()
+	}
+	pairs := []linePair{}
+	for index := range min(len(p.removed), len(p.added)) {
+		if NewChangedWordsDomainOfLines(p.removed[index], p.added[index], p.ignoreWhitespace, budget).Similarity() >= pairingSimilarityThreshold {
+			pairs = append(pairs, linePair{removed: index, added: index})
+		}
+	}
+	return pairs
 }
 
 // BestPairs aligns the removed and added lines in order so the sum of the similarities of the pairs, each at least
 // pairingSimilarityThreshold, is the highest.
 func (p LinePairingDomain) BestPairs() []linePair {
-	similarity := func(removedIndex, addedIndex int) float64 {
-		return NewChangedWordsDomainOfLines(p.removed[removedIndex], p.added[addedIndex], p.ignoreWhitespace, nil).Similarity()
-	}
 	rows, columns := len(p.removed), len(p.added)
 	scores := make([][]float64, rows)
 	for row := range scores {
 		scores[row] = make([]float64, columns)
 		for column := range scores[row] {
-			scores[row][column] = similarity(row, column)
+			scores[row][column] = NewChangedWordsDomainOfLines(p.removed[row], p.added[column], p.ignoreWhitespace, nil).Similarity()
 		}
 	}
 	// best[i][j] is the highest sum for removed[i:] and added[j:].
