@@ -104,11 +104,36 @@ func TestAgentSwitcher_US01_Open(t *testing.T) {
 		w.openSwitcher()
 	})
 
-	for name, page := range map[string]int{"Open from another page": 3, "Open from the Terminals page": 2} {
+	t.Run("A pop-up of the page is open", func(t *testing.T) {
+		t.Parallel()
+		w := newSwitcherTeam(t).window(t)
+		w.alt(3)
+		w.waitShows("Pick a worktree to review")
+		w.waitFor("the list to have a selected worktree", func() bool { return w.rvPickerSelected() != "" })
+		before := w.rvPickerSelected()
+
+		w.alt(0)
+
+		w.typeText("j")
+		w.waitFor("the list to take the next key", func() bool {
+			selected := w.rvPickerSelected()
+			return selected != "" && selected != before
+		})
+		w.requireNoSwitcher("the list of worktrees is open")
+		assert.Contains(t, w.text(), "Pick a worktree to review")
+		w.enter()
+		w.waitGone("Pick a worktree to review")
+		w.openSwitcher() // the same key does open it here
+	})
+
+	for name, openPage := range map[string]func(w *window){
+		"Open from another page":       func(w *window) { w.rvReview("core") },
+		"Open from the Terminals page": func(w *window) { w.alt(2) },
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := newSwitcherTeam(t).window(t)
-			w.alt(page)
+			openPage(w)
 			w.waitNoTile("lead")
 
 			w.choose("core")
@@ -452,6 +477,47 @@ func TestAgentSwitcher_US04_GoToAnAgent(t *testing.T) {
 		w.waitFocus("web")
 		assert.Equal(t, map[string]rect{"lead": before["lead"], "web": before["core"], "api": before["api"]}, w.places("lead", "core", "api", "web"))
 	})
+
+	t.Run("The agent that was replaced is stopped", func(t *testing.T) {
+		t.Parallel()
+		team := newSwitcherTeam(t)
+		w := team.window(t)
+		w.focusCore()
+		w.choose("web")
+		w.waitFocus("web")
+		w.waitNoTile("core")
+		w.openSwitcher() // its list tells when the window has heard about the end of core
+
+		team.leadStops(t, "core")
+
+		w.waitListed("lead", "api", "api-test", "web", "docs")
+		web, _ := w.agentRow("web")
+		require.Equal(t, "current", web.Place, "web is still focused in a tile\n%s", w.text())
+		w.escape()
+		w.waitSwitcherClosed()
+		w.waitFocus("web")
+		w.typeText("x")
+		team.waitStatus(t, team.members["web"].ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+		team.requireOthersRunning(t, "core", "web")
+	})
+
+	t.Run("A new agent starts while there is no room", func(t *testing.T) {
+		t.Parallel()
+		team := newSwitcherTeam(t)
+		w := team.window(t)
+		w.focusApi()
+		w.openSwitcher() // its list tells when the window has heard about core-test
+
+		team.starts(t, "core", "core-test", "")
+
+		w.waitListed("lead", "core", "core-test", "api", "api-test", "web", "docs")
+		api, _ := w.agentRow("api")
+		require.Equal(t, "current", api.Place, "api is still focused in a tile\n%s", w.text())
+		w.escape()
+		w.waitSwitcherClosed()
+		w.waitFocus("api")
+		assert.Equal(t, 3, w.tileCount(), "every tile was taken before")
+	})
 }
 
 // ---- US-05 -------------------------------------------------------------------------------------
@@ -633,6 +699,33 @@ func TestAgentSwitcher_US06_StoppedAgents(t *testing.T) {
 		w.typeText("x")
 		team.waitStatus(t, team.members[next].ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
 		team.requireOthersRunning(t, "core", next)
+	})
+
+	t.Run("The Board of a focused finished agent is closed from elsewhere", func(t *testing.T) {
+		t.Parallel()
+		team := newSwitcherTeam(t)
+		team.starts(t, "lead", "audit", "release")
+		w := team.window(t)
+		team.endsWithCode3(t, "audit")
+		w.goToBoard("release")
+		w.waitFocus("audit")
+		w.waitTitle("audit", "EXIT 3")
+		tools := team.toolsOf(t, "lead")
+
+		closed := tools.callLater(context.Background(), t, "cajex_close_board", map[string]any{"name": "release"})
+		w.waitNoTile("audit")
+		w.typeText("x")
+
+		require.False(t, waitOutcome(t, closed).IsError)
+		w.waitBoardTabsWithout("release")
+		w.waitTile("lead") // the Board "search" is shown
+		time.Sleep(switcherPause)
+		team.requireOthersRunning(t, "audit")
+
+		next := w.waitAnyFocus()
+		w.typeText("x")
+		team.waitStatus(t, team.members[next].ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+		team.requireOthersRunning(t, "audit", next)
 	})
 
 	t.Run("The stopped agent was zoomed", func(t *testing.T) {

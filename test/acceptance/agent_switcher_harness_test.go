@@ -29,6 +29,8 @@ const (
 	// In a window of this size the right half has room for two tiles, so of lead's team only core and api have one.
 	switcherWidth  = 160
 	switcherHeight = 36
+	// switcherNarrow is a width with room for fewer tiles than switcherWidth.
+	switcherNarrow = 100
 
 	// switcherPause is longer than the second without a key after which keys work again (PRD, section 4).
 	switcherPause = 1500 * time.Millisecond
@@ -227,6 +229,14 @@ func (w *window) focusCore() {
 	w.t.Helper()
 	w.right()
 	w.waitFocus("core")
+}
+
+// focusApi moves the focus from lead to api, the tile below core.
+func (w *window) focusApi() {
+	w.t.Helper()
+	w.focusCore()
+	w.down()
+	w.waitFocus("api")
 }
 
 // waitAnyFocus waits until an agent of lead's team is focused and returns its name.

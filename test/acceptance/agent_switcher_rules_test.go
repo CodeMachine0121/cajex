@@ -152,6 +152,30 @@ func TestAgentSwitcher_Rules_List(t *testing.T) {
 	})
 }
 
+func TestAgentSwitcher_Rules_Open(t *testing.T) {
+	t.Parallel()
+
+	t.Run("The choice of a new Terminal is open", func(t *testing.T) {
+		t.Parallel()
+		config := switcherConfig(t)
+		config.env = []string{"SHELL=/bin/sh"}
+		w := switcherTeamOn(t, config.start(t)).window(t)
+		w.alt(2)
+		w.waitNoTile("lead")
+		w.raw(keyCtrlT)
+		w.waitFor("the choice to open", w.chooserOpen)
+
+		w.alt(0)
+
+		w.enter()
+		w.waitTyping() // the choice took the key: it opened a Terminal
+		w.requireNoSwitcher("the choice was open")
+		w.raw(keyCtrlG)
+		w.waitNotTyping()
+		w.openSwitcher() // the same key does open it here
+	})
+}
+
 func TestAgentSwitcher_Rules_GoToAnAgent(t *testing.T) {
 	t.Parallel()
 
@@ -182,6 +206,21 @@ func TestAgentSwitcher_Rules_GoToAnAgent(t *testing.T) {
 
 		w.waitTileRect("lead", "where it was", func(place rect) bool { return place == before })
 		w.waitNoTile("web")
+	})
+
+	t.Run("The focused agent keeps its tile in a smaller window", func(t *testing.T) {
+		t.Parallel()
+		team := newSwitcherTeam(t)
+		w := team.window(t)
+		w.focusApi()
+
+		w.resize(switcherNarrow, switcherHeight)
+
+		w.waitFor("a page with fewer tiles", func() bool { return w.tileCount() > 0 && w.tileCount() < 3 })
+		w.waitFocus("api")
+		w.typeText("x")
+		team.waitStatus(t, team.members["api"].ID, agentv1.AgentStatus_AGENT_STATUS_EXITED)
+		team.requireOthersRunning(t, "api")
 	})
 }
 
