@@ -323,12 +323,10 @@ func TestReviewSettingsDomain(t *testing.T) {
 		assert.True(t, settings.IgnoreWhitespace())
 	})
 	t.Run("The file list is 40 columns from 110 and a third of the window below", func(t *testing.T) {
-		settings := NewReviewSettingsDomain()
-
-		assert.Equal(t, 40, settings.FileListWidth(160))
-		assert.Equal(t, 40, settings.FileListWidth(110))
-		assert.Equal(t, 36, settings.FileListWidth(109))
-		assert.Equal(t, 36, settings.FileListWidth(108))
-		assert.Equal(t, 26, settings.FileListWidth(80))
+		assert.Equal(t, 40, ReviewLayoutVo{Width: 160}.FileListWidth())
+		assert.Equal(t, 40, ReviewLayoutVo{Width: 110}.FileListWidth())
+		assert.Equal(t, 36, ReviewLayoutVo{Width: 109}.FileListWidth())
+		assert.Equal(t, 36, ReviewLayoutVo{Width: 108}.FileListWidth())
+		assert.Equal(t, 26, ReviewLayoutVo{Width: 80}.FileListWidth())
 	})
 }

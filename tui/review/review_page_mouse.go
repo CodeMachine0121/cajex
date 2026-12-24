@@ -16,23 +16,20 @@ func (p *ReviewPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	if delta == 0 {
 		return nil
 	}
-	panesHeight := p.height - 1
-	if p.searchOpen && panesHeight > 3 {
-		panesHeight--
-	}
+	layout := p.layout()
 	switch {
 	case p.pickerOpen:
 		p.picker.Move(delta)
 		return nil
-	case !p.chosen || p.width < minimumPanesWidth || p.height < minimumPanesHeight || wheel.Y < 1 || wheel.Y > panesHeight:
+	case !p.target.IsChosen() || !layout.HasRoomForPanes() || wheel.Y < toolbarHeight || wheel.Y > layout.PanesHeight():
 		return nil
-	case wheel.X < p.settings.FileListWidth(p.width):
+	case wheel.X < layout.FileListWidth():
 		if delta > 0 {
 			return p.openAfter(p.files.Next())
 		}
 		return p.openAfter(p.files.Prev())
 	}
-	p.cursor.Scroll(p.rows(), delta*screen.WheelScrollLines, p.viewHeight())
+	p.cursor.Scroll(p.rows(), delta*screen.WheelScrollLines, layout.RowsHeight())
 	return nil
 }
 

@@ -48,11 +48,11 @@ func (p *ReviewPage) KeyHints() []page.KeyHintVo {
 		return hintsReviewTyping
 	case p.searchOpen:
 		split := page.KeyHintVo{Key: "s", Label: "split/unified"}
-		if !p.settings.IsSplit(p.width) && p.width < splitMinimumWidth {
+		if !p.settings.HasRoomForSplit(p.width) {
 			split = page.KeyHintVo{Key: "s", Label: "split (needs 120 cols)"}
 		}
 		return []page.KeyHintVo{{Key: "n/N", Label: "next match"}, split, {Key: "esc", Label: "close search"}}
-	case !p.chosen:
+	case !p.target.IsChosen():
 		return hintsReviewNothing
 	case p.focusList:
 		return hintsReviewFiles
@@ -69,7 +69,7 @@ func (p *ReviewPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		return p.pickerKey(text)
 	case p.searchTyping:
 		return p.searchKey(key)
-	case !p.chosen:
+	case !p.target.IsChosen():
 		if text == "w" {
 			return p.openPicker()
 		}
@@ -119,7 +119,7 @@ func (p *ReviewPage) pickerKey(text string) tea.Cmd {
 
 // changesKey handles the keys of the changes area.
 func (p *ReviewPage) changesKey(text string) (tea.Cmd, bool) {
-	rows, height := p.rows(), p.viewHeight()
+	rows, height := p.rows(), p.layout().RowsHeight()
 	switch text {
 	case "j", "down":
 		p.cursor.Move(rows, 1, height)
@@ -156,7 +156,7 @@ func (p *ReviewPage) enter(rows []ReviewRowVo) tea.Cmd {
 		return nil
 	}
 	p.document.Expand(rows[p.cursor.Index()].Fold)
-	p.cursor.Fit(p.rows(), p.viewHeight())
+	p.cursor.Fit(p.rows(), p.layout().RowsHeight())
 	p.search.Refresh(p.rows())
 	return nil
 }
@@ -194,7 +194,7 @@ func (p *ReviewPage) commonKey(text string) tea.Cmd {
 	case "/":
 		p.searchOpen, p.searchTyping = true, true
 		p.search.Set("", p.rows())
-		p.cursor.Fit(p.rows(), p.viewHeight())
+		p.cursor.Fit(p.rows(), p.layout().RowsHeight())
 	case "esc":
 		p.closeSearch()
 	}
@@ -219,7 +219,7 @@ func (p *ReviewPage) toggleView() tea.Cmd {
 		return page.StatusCmd("split needs 120 columns", page.LevelWarning)
 	}
 	if hadDocument {
-		p.cursor.Restore(p.rows(), anchor, p.viewHeight())
+		p.cursor.Restore(p.rows(), anchor, p.layout().RowsHeight())
 		p.search.Refresh(p.rows())
 	}
 	return nil
@@ -234,7 +234,7 @@ func (p *ReviewPage) toggleViewed() tea.Cmd {
 		}
 		return nil
 	}
-	query, changes := ViewedQueryDto{ProjectID: p.projectID, WorktreeID: p.worktree.WorktreeID, Path: file.Path}, p.changes
+	query, changes := p.target.ViewedQuery(file.Path), p.changes
 	return func() tea.Msg {
 		if file.Viewed {
 			return reviewViewedMsg{err: changes.UnmarkViewed(context.Background(), query)}
@@ -246,7 +246,7 @@ func (p *ReviewPage) toggleViewed() tea.Cmd {
 // nextChange moves to the next (delta 1) or previous (delta -1) match of a kept search, else change; after the last
 // change of a file it continues into the next file.
 func (p *ReviewPage) nextChange(delta int) tea.Cmd {
-	rows, height := p.rows(), p.viewHeight()
+	rows, height := p.rows(), p.layout().RowsHeight()
 	if p.fileState == fileStateLoading {
 		// The file being opened has no rows yet: remember what the Developer asked for and act when it arrives.
 		switch {
@@ -322,7 +322,7 @@ func (p *ReviewPage) showCurrentMatch() {
 		p.search.Refresh(p.rows())
 		match, _ = p.search.Current()
 	}
-	p.cursor.Goto(p.rows(), match.Row, p.viewHeight())
+	p.cursor.Goto(p.rows(), match.Row, p.layout().RowsHeight())
 }
 
 func (p *ReviewPage) typeSearch(query string) {
@@ -335,5 +335,5 @@ func (p *ReviewPage) closeSearch() {
 	}
 	p.searchOpen, p.searchTyping = false, false
 	p.search.Clear()
-	p.cursor.Fit(p.rows(), p.viewHeight())
+	p.cursor.Fit(p.rows(), p.layout().RowsHeight())
 }

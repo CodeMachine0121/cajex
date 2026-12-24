@@ -97,7 +97,7 @@ func (r *reviewRig) prefer(call *mock.Call) {
 
 // cursorLine is the Current Line as the changes pane shows it ("" when none is on screen).
 func (r *reviewRig) cursorLine() string {
-	left := r.page.settings.FileListWidth(rigWidth) + 1
+	left := ReviewLayoutVo{Width: rigWidth}.FileListWidth() + 1
 	for _, line := range r.lines() {
 		if runes := []rune(line); len(runes) > left && strings.Contains(string(runes[left:]), "▌") {
 			return string(runes[left:])
@@ -108,7 +108,7 @@ func (r *reviewRig) cursorLine() string {
 
 // cursorRow is the screen row of the Current Line, -1 when none is on screen.
 func (r *reviewRig) cursorRow() int {
-	left := r.page.settings.FileListWidth(rigWidth) + 1
+	left := ReviewLayoutVo{Width: rigWidth}.FileListWidth() + 1
 	for index, line := range r.lines() {
 		if runes := []rune(line); len(runes) > left && strings.Contains(string(runes[left:]), "▌") {
 			return index

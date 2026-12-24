@@ -110,14 +110,14 @@ func TestReviewPage_SplitAndUnifiedViews(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
 
-		toolbar := rig.page.renderToolbar(rigWidth)
+		toolbar := rig.page.target.View(rigWidth)
 
-		assert.Contains(t, toolbar, button("All", true, canvas.ColourAmber))
-		assert.Contains(t, toolbar, button("Committed", false, canvas.ColourAmber))
-		assert.Contains(t, toolbar, button("Split", true, canvas.ColourCyan))
-		assert.Contains(t, toolbar, button("Unified", false, canvas.ColourCyan))
-		assert.Contains(t, toolbar, button("Show", true, canvas.ColourButtonGrey))
-		assert.Contains(t, toolbar, button("Hide", false, canvas.ColourButtonGrey))
+		assert.Contains(t, toolbar, ButtonVo{"All", true, canvas.ColourAmber}.View())
+		assert.Contains(t, toolbar, ButtonVo{"Committed", false, canvas.ColourAmber}.View())
+		assert.Contains(t, toolbar, ButtonVo{"Split", true, canvas.ColourCyan}.View())
+		assert.Contains(t, toolbar, ButtonVo{"Unified", false, canvas.ColourCyan}.View())
+		assert.Contains(t, toolbar, ButtonVo{"Show", true, canvas.ColourButtonGrey}.View())
+		assert.Contains(t, toolbar, ButtonVo{"Hide", false, canvas.ColourButtonGrey}.View())
 		assert.Contains(t, rig.lines()[0], "scope  All   Committed   Uncommitted   │  view  Split   Unified   │  whitespace  Show   Hide")
 		assert.Equal(t, rigWidth, len([]rune(rig.lines()[0])))
 	})
@@ -367,13 +367,13 @@ func TestReviewPage_RangeAndWhitespace(t *testing.T) {
 		rig.press("c")
 		assert.Contains(t, rig.screen(), "a.go")
 		assert.NotContains(t, rig.screen(), "login.go")
-		assert.Contains(t, rig.lines()[0], button("Committed", true, canvas.ColourAmber)[:0]+"Committed")
-		assert.Contains(t, rig.page.renderToolbar(rigWidth), button("Committed", true, canvas.ColourAmber))
+		assert.Contains(t, rig.lines()[0], ButtonVo{"Committed", true, canvas.ColourAmber}.View()[:0]+"Committed")
+		assert.Contains(t, rig.page.target.View(rigWidth), ButtonVo{"Committed", true, canvas.ColourAmber}.View())
 		rig.press("u")
-		assert.Contains(t, rig.page.renderToolbar(rigWidth), button("Uncommitted", true, canvas.ColourAmber))
+		assert.Contains(t, rig.page.target.View(rigWidth), ButtonVo{"Uncommitted", true, canvas.ColourAmber}.View())
 		rig.press("a")
 
-		assert.Contains(t, rig.page.renderToolbar(rigWidth), button("All", true, canvas.ColourAmber))
+		assert.Contains(t, rig.page.target.View(rigWidth), ButtonVo{"All", true, canvas.ColourAmber}.View())
 		assert.Equal(t, ChangeRangeCommitted, rangeOf(rig)[len(rangeOf(rig))-3])
 		assert.Equal(t, ChangeRangeAll, rangeOf(rig)[len(rangeOf(rig))-1])
 	})
@@ -396,7 +396,7 @@ func TestReviewPage_RangeAndWhitespace(t *testing.T) {
 
 		assert.Contains(t, rig.screen(), "only whitespace changed · press i to show it")
 		assert.Contains(t, rig.screen(), "whitespace only", "its row in the list keeps the note")
-		assert.Contains(t, rig.page.renderToolbar(rigWidth), button("Hide", true, canvas.ColourButtonGrey))
+		assert.Contains(t, rig.page.target.View(rigWidth), ButtonVo{"Hide", true, canvas.ColourButtonGrey}.View())
 	})
 	t.Run("A Range that no longer lists the open file opens the first file of the new list", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
@@ -758,7 +758,7 @@ func TestReviewPage_SpecialFiles(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		rig.page.listLoaded(reviewListMsg{generation: rig.page.listGeneration, list: rig.lists["wt-auth"]})
+		rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
 
 		assert.Contains(t, rig.screen(), "loading…")
 	})
@@ -880,9 +880,9 @@ func TestReviewPage_StaysCurrentWhileTheAgentWrites(t *testing.T) {
 		rig.open()
 		before := rig.screen()
 
-		rig.page.Update(reviewListMsg{generation: rig.page.listGeneration - 1, list: ChangeListDto{Files: []ChangedFileDto{file("stale.go")}, FileCount: 1}})
-		rig.page.Update(reviewFileMsg{generation: rig.page.fileGeneration - 1, path: rig.page.openPath, err: errors.New("stale")})
-		rig.page.Update(reviewFileMsg{generation: rig.page.fileGeneration, path: "other.go", err: errors.New("other")})
+		rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation - 1, list: ChangeListDto{Files: []ChangedFileDto{file("stale.go")}, FileCount: 1}})
+		rig.page.Update(reviewFileMsg{generation: rig.page.fileLoad.generation - 1, path: rig.page.openPath, err: errors.New("stale")})
+		rig.page.Update(reviewFileMsg{generation: rig.page.fileLoad.generation, path: "other.go", err: errors.New("other")})
 
 		assert.Equal(t, before, rig.screen())
 	})
@@ -973,7 +973,7 @@ func TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		load := rig.page.listLoaded(reviewListMsg{generation: rig.page.listGeneration, list: rig.lists["wt-auth"]})
+		load := rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
 
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("n")))
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("n")))
@@ -986,7 +986,7 @@ func TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		load := rig.page.listLoaded(reviewListMsg{generation: rig.page.listGeneration, list: rig.lists["wt-auth"]})
+		load := rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
 
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("N")))
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("n")))

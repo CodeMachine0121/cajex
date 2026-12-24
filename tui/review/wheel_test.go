@@ -33,7 +33,7 @@ func TestReviewPage_Wheel(t *testing.T) {
 		rig.settle(rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"}))
 		return rig
 	}
-	changesColumn := func(rig *reviewRig) int { return rig.page.settings.FileListWidth(rigWidth) + 10 }
+	changesColumn := func(rig *reviewRig) int { return ReviewLayoutVo{Width: rigWidth}.FileListWidth() + 10 }
 
 	t.Run("Success: the wheel over the changes scrolls the document three lines a turn", func(t *testing.T) {
 		rig := openTwoFiles(t)

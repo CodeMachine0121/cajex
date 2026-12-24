@@ -21,9 +21,6 @@ const (
 	numberColumnsMinimum = 2
 	// prefixPadding is the columns around a line number: the cursor bar, a space, the marker and a space.
 	prefixPadding = 4
-	// minimumPanesWidth and minimumPanesHeight are the smallest page area that has room for the panes.
-	minimumPanesWidth  = 40
-	minimumPanesHeight = 5
 )
 
 var sanitizer terminaltext.TerminalTextSanitizer
@@ -65,19 +62,21 @@ func (p *ReviewPage) View(width, height int) string {
 	if height == 0 {
 		return ""
 	}
-	lines[0] = p.renderToolbar(width)
-	if width < minimumPanesWidth || height < minimumPanesHeight {
+	lines[0] = p.target.View(width)
+	layout := ReviewLayoutVo{Width: width, Height: height, HasSearchLine: p.searchOpen}
+	if !layout.HasRoomForPanes() {
 		return strings.Join(lines, "\n")
 	}
 	switch {
-	case p.chosen:
-		panesHeight := height - 1
-		if p.searchOpen && panesHeight > 3 {
-			panesHeight--
+	case p.target.IsChosen():
+		if p.searchOpen {
 			lines[height-1] = p.renderSearchLine(width)
 		}
-		for index, line := range p.renderPanes(width, panesHeight) {
-			lines[1+index] = line
+		listWidth, panesHeight := layout.FileListWidth(), layout.PanesHeight()
+		list := canvas.Pane(p.files.Title(), p.renderFileList(listWidth, panesHeight-2), listWidth, panesHeight, p.focusList)
+		changes := canvas.Pane("", p.renderChanges(width-listWidth-2, panesHeight-2), width-listWidth, panesHeight, !p.focusList)
+		for index := range list {
+			lines[toolbarHeight+index] = list[index] + changes[index]
 		}
 	case !p.pickerOpen:
 		text := paint("Reviewing nothing yet · w pick a worktree", canvas.ColourTextMuted, nil)
@@ -90,62 +89,6 @@ func (p *ReviewPage) View(width, height int) string {
 		lines[index] = padTo(lines[index], width)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// --- toolbar -----------------------------------------------------------------------------------------------------
-
-func (p *ReviewPage) renderToolbar(width int) string {
-	if !p.chosen {
-		return padTo(" "+paint("Reviewing", canvas.ColourTextMuted, nil)+" "+paint("nothing yet", canvas.ColourText, nil), width)
-	}
-	split := p.settings.IsSplit(width)
-	owner := sanitizer.SanitizeLine(p.worktree.OwnerName)
-	if owner == "" {
-		owner = sanitizer.SanitizeLine(p.worktree.Branch)
-	}
-	chip := paintBold(" "+owner+" ▾ ", canvas.ColourText, canvas.ColourBar)
-	branch := paint(" "+sanitizer.SanitizeLine(p.worktree.Branch)+" → "+sanitizer.SanitizeLine(p.worktree.BaseBranch), canvas.ColourTextMuted, nil)
-	var left, right string
-	for _, option := range []struct{ branch, labels bool }{{true, true}, {false, true}, {false, false}} {
-		left = " " + chip
-		if option.branch {
-			left += branch
-		}
-		right = p.toolbarGroups(width, split, option.labels)
-		if ansi.StringWidth(left)+ansi.StringWidth(right) <= width {
-			break
-		}
-	}
-	gap := max(width-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
-	return padTo(left+strings.Repeat(" ", gap)+right, width)
-}
-
-func button(label string, filled bool, fill color.Color) string {
-	if filled {
-		return paintBold(" "+label+" ", canvas.ColourOnAmber, fill)
-	}
-	return paint(" "+label+" ", canvas.ColourButtonGrey, canvas.ColourBar)
-}
-
-func (p *ReviewPage) toolbarGroups(width int, split, labels bool) string {
-	label := func(text string) string {
-		if !labels {
-			return ""
-		}
-		return paint(text+" ", canvas.ColourTextMuted, nil)
-	}
-	divider := paint("  │  ", canvas.ColourTextMuted, nil)
-	scope := p.settings.Range()
-	view := button("Split", split, canvas.ColourCyan) + " " + button("Unified", !split, canvas.ColourCyan)
-	if width < splitMinimumWidth {
-		view = button("Unified", true, canvas.ColourCyan) + paint(fmt.Sprintf(" auto: terminal is %d cols", width), canvas.ColourTextMuted, nil)
-	}
-	hidden := p.settings.IgnoreWhitespace()
-	return label("scope") + button("All", scope == ChangeRangeAll, canvas.ColourAmber) + " " +
-		button("Committed", scope == ChangeRangeCommitted, canvas.ColourAmber) + " " +
-		button("Uncommitted", scope == ChangeRangeUncommitted, canvas.ColourAmber) +
-		divider + label("view") + view +
-		divider + label("whitespace") + button("Show", !hidden, canvas.ColourButtonGrey) + " " + button("Hide", hidden, canvas.ColourButtonGrey) + " "
 }
 
 func (p *ReviewPage) renderSearchLine(width int) string {
@@ -161,19 +104,6 @@ func (p *ReviewPage) renderSearchLine(width int) string {
 		line += canvas.OnBar(canvas.StyleText, "  ") + canvas.OnBar(canvas.StyleSecondary, status)
 	}
 	return padOn(line, width, canvas.ColourBar)
-}
-
-// --- panes -------------------------------------------------------------------------------------------------------
-
-func (p *ReviewPage) renderPanes(width, height int) []string {
-	listWidth := p.settings.FileListWidth(width)
-	list := canvas.Pane(p.files.Title(), p.renderFileList(listWidth, height-2), listWidth, height, p.focusList)
-	changes := canvas.Pane("", p.renderChanges(width-listWidth-2, height-2), width-listWidth, height, !p.focusList)
-	lines := make([]string, height)
-	for index := range lines {
-		lines[index] = list[index] + changes[index]
-	}
-	return lines
 }
 
 func (p *ReviewPage) renderFileList(width, height int) []string {
@@ -247,7 +177,3 @@ func (p *ReviewPage) fileListLine(row FileListRowVo, selected bool, width int) s
 	gap := max(width-ansi.StringWidth(left)-ansi.StringWidth(counts)-1, 1)
 	return padOn(left+paint(strings.Repeat(" ", gap), canvas.ColourText, background)+counts, width, background)
 }
-
-// --- changes -----------------------------------------------------------------------------------------------------
-
-// --- picker ------------------------------------------------------------------------------------------------------

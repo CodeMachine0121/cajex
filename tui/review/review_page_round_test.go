@@ -246,7 +246,7 @@ func TestReviewPage_DocumentIsBuiltWhereTheAnswerIsRead(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		load := rig.page.listLoaded(reviewListMsg{generation: rig.page.listGeneration, list: rig.lists["wt-auth"]})
+		load := rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
 
 		answer, isAnswer := tuitest.MessagesOf(load)[0].(reviewFileMsg)
 

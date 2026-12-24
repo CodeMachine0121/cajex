@@ -108,12 +108,10 @@ func (p *ReviewPage) numberWidth() int {
 // changesArea is where the document rows are drawn on the page: inside the changes pane's border, under the file bar;
 // false while no document is shown.
 func (p *ReviewPage) changesArea() (canvas.RectVo, bool) {
-	if !p.chosen || p.pickerOpen || p.fileState != fileStateLines || p.document == nil || p.width < minimumPanesWidth || p.height < minimumPanesHeight {
+	if !p.target.IsChosen() || p.pickerOpen || p.fileState != fileStateLines || p.document == nil || !p.layout().HasRoomForPanes() {
 		return canvas.RectVo{}, false
 	}
-	listWidth := p.settings.FileListWidth(p.width)
-	// The toolbar, the pane's top border and the file bar lie above the rows.
-	return canvas.RectVo{X: listWidth + 1, Y: 3, Width: max(p.width-listWidth-2, 1), Height: p.viewHeight()}, true
+	return p.layout().ChangesArea(), true
 }
 
 // ViewTop is the document row on the changes area's first row.
@@ -123,7 +121,7 @@ func (p *ReviewPage) ViewTop() int { return p.cursor.Top() }
 func (p *ReviewPage) LineCount() int { return len(p.rows()) }
 
 // ScrollView scrolls the changes area as the wheel does: the Current Line stays on screen.
-func (p *ReviewPage) ScrollView(lines int) { p.cursor.Scroll(p.rows(), lines, p.viewHeight()) }
+func (p *ReviewPage) ScrollView(lines int) { p.cursor.Scroll(p.rows(), lines, p.layout().RowsHeight()) }
 
 // PlainLine is a document row as the changes area draws it, without styles and without the Current Line's bar.
 func (p *ReviewPage) PlainLine(index int) string {

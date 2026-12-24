@@ -45,7 +45,7 @@ func TestReviewPage_MouseSelection(t *testing.T) {
 	t.Run("Success: a drag over the changes copies the rows as drawn, without the Current Line's bar", func(t *testing.T) {
 		rig := open(t)
 		first := rig.changesCell("+ text 1 ", 0)
-		left := tuitest.Cell(rig.page.settings.FileListWidth(rigWidth)+1, first.Row)
+		left := tuitest.Cell(ReviewLayoutVo{Width: rigWidth}.FileListWidth()+1, first.Row)
 		end := rig.changesCell("+ text 2 ", len("+ text 2")-1)
 		require.Contains(t, rig.cursorLine(), "text 1")
 

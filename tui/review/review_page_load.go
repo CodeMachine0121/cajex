@@ -17,14 +17,8 @@ func (p *ReviewPage) reload() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (p *ReviewPage) query() ChangeQueryDto {
-	return ChangeQueryDto{ProjectID: p.projectID, WorktreeID: p.worktree.WorktreeID, Range: p.settings.Range(), IgnoreWhitespace: p.settings.IgnoreWhitespace()}
-}
-
 func (p *ReviewPage) loadList() tea.Cmd {
-	p.listGeneration++
-	p.loadingList = true
-	generation, query, changes := p.listGeneration, p.query(), p.changes
+	generation, query, changes := p.listLoad.Begin(), p.target.Query(), p.changes
 	return func() tea.Msg {
 		list, err := changes.ListChanges(context.Background(), query)
 		return reviewListMsg{generation: generation, list: list, err: err}
@@ -34,10 +28,9 @@ func (p *ReviewPage) loadList() tea.Cmd {
 // listLoaded applies a list: the first one opens the first file, a file that is no longer listed stays on screen with
 // a note.
 func (p *ReviewPage) listLoaded(msg reviewListMsg) tea.Cmd {
-	if msg.generation != p.listGeneration {
+	if !p.listLoad.End(msg.generation) {
 		return nil
 	}
-	p.loadingList = false
 	if msg.err != nil {
 		if p.openPath == "" {
 			p.fileState, p.fileMessage = fileStateError, msg.err.Error()
@@ -80,8 +73,7 @@ func (p *ReviewPage) openSelected(jump reviewJumpVo) tea.Cmd {
 	if !selected {
 		p.openPath, p.document = "", nil
 		p.fileState = fileStateNone
-		p.fileGeneration++
-		p.loadingFile = false
+		p.fileLoad.Cancel()
 		return nil
 	}
 	p.openPath, p.document, p.deletedNote, p.pendingJump, p.pendingNext = file.Path, nil, false, jump, 0
@@ -96,10 +88,8 @@ func (p *ReviewPage) openSelected(jump reviewJumpVo) tea.Cmd {
 // (syntax colours included) there, off the update loop. An answer equal to the one on screen swaps nothing; one that
 // replaces a document of the same file keeps the reader's place and the folds that are open.
 func (p *ReviewPage) loadFile(filePath string) tea.Cmd {
-	p.fileGeneration++
-	p.loadingFile = true
-	generation, changes, colourer := p.fileGeneration, p.changes, p.colourer
-	query := FileChangeQueryDto{ChangeQueryDto: p.query(), Path: filePath, IncludeLarge: p.files.Confirmed(filePath)}
+	generation, changes, colourer := p.fileLoad.Begin(), p.changes, p.colourer
+	query := FileChangeQueryDto{ChangeQueryDto: p.target.Query(), Path: filePath, IncludeLarge: p.files.Confirmed(filePath)}
 	ignoreWhitespace, openedKind, onScreen := p.settings.IgnoreWhitespace(), p.openedKind, p.lastAnswer
 	if p.document == nil {
 		onScreen, openedKind = nil, ChangeKindModified
@@ -140,10 +130,9 @@ func (p *ReviewPage) loadFile(filePath string) tea.Cmd {
 
 // fileLoaded shows a file: its lines as a document, or the screen that explains why there are none.
 func (p *ReviewPage) fileLoaded(msg reviewFileMsg) {
-	if msg.generation != p.fileGeneration || msg.path != p.openPath {
+	if msg.path != p.openPath || !p.fileLoad.End(msg.generation) {
 		return
 	}
-	p.loadingFile = false
 	if p.deletedNote && p.document != nil {
 		// The list already said the file left the Changes; an answer to a question asked before that must not undo it.
 		return
@@ -198,29 +187,28 @@ func (p *ReviewPage) place(previous *FileDocumentDomain, anchor LineAnchorVo, ju
 	rows := p.rows()
 	switch {
 	case previous != nil:
-		p.cursor.Restore(rows, anchor, p.viewHeight())
+		p.cursor.Restore(rows, anchor, p.layout().RowsHeight())
 	case jump == jumpLastChange:
-		p.cursor.LastChange(rows, p.viewHeight())
+		p.cursor.LastChange(rows, p.layout().RowsHeight())
 	case jump == jumpFirstChange:
-		p.cursor.FirstChange(rows, p.viewHeight())
+		p.cursor.FirstChange(rows, p.layout().RowsHeight())
 		for range steps {
-			p.cursor.NextChange(rows, p.viewHeight())
+			p.cursor.NextChange(rows, p.layout().RowsHeight())
 		}
 	default:
 		p.cursor.Reset()
-		p.cursor.Goto(rows, max(slices.IndexFunc(rows, func(row ReviewRowVo) bool { return row.Kind != RowNote }), 0), p.viewHeight()) // below the notes
+		p.cursor.Goto(rows, max(slices.IndexFunc(rows, func(row ReviewRowVo) bool { return row.Kind != RowNote }), 0), p.layout().RowsHeight()) // below the notes
 	}
 }
 
 // openPicker shows the picker and reads what each Worktree changed.
 func (p *ReviewPage) openPicker() tea.Cmd {
 	p.pickerOpen = true
-	p.pickerGeneration++
 	p.searchTyping = false
 	worktrees := p.window.Worktrees()
 	p.picker.Apply(worktrees, nil)
-	p.picker.Select(p.worktree.WorktreeID)
-	generation, changes, projectID := p.pickerGeneration, p.changes, p.projectID
+	p.picker.Select(p.target.WorktreeID())
+	generation, changes, projectID := p.pickerLoad.Begin(), p.changes, p.target.ProjectID()
 	return func() tea.Msg {
 		counts := make(map[string]ChangeListDto, len(worktrees))
 		for _, worktree := range worktrees {
