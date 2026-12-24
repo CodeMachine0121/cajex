@@ -261,30 +261,28 @@ func (g *RemoteCallerGuard) Wrap(next http.Handler) http.Handler {
 		case RemoteAccessPublic:
 			next.ServeHTTP(writer, request.WithContext(authorization.ContextWithCaller(ctx, remoteCaller)))
 			return
-		case RemoteAccessRequireDeviceToken:
-			header := request.Header.Get("Authorization")
-			rawToken := ""
-			if strings.HasPrefix(header, bearerPrefix) {
-				rawToken = strings.TrimSpace(strings.TrimPrefix(header, bearerPrefix))
-			}
-			device, err := g.authenticator.AuthenticateAccessToken(ctx, rawToken)
-			if err != nil {
-				var domainError *domainerror.Error
-				if errors.As(err, &domainError) && domainError.Kind == domainerror.Unauthenticated {
-					g.refuse(writer, request, connect.NewError(connect.CodeUnauthenticated, domainError))
-					return
-				}
-				slog.Error("authenticate remote device token", "error", err)
-				g.refuse(writer, request, connect.NewError(connect.CodeInternal, errors.New("internal error")))
-				return
-			}
-			ctx = authorization.ContextWithCaller(ctx, remoteCaller)
-			ctx = ContextWithRemoteDevice(ctx, device)
+		}
+		// A header that names no token leaves an empty one, which is refused like any other that is not valid.
+		rawToken, isBearer := strings.CutPrefix(request.Header.Get("Authorization"), bearerPrefix)
+		if !isBearer {
+			rawToken = ""
+		}
+		device, err := g.authenticator.AuthenticateAccessToken(ctx, strings.TrimSpace(rawToken))
+		var domainError *domainerror.Error
+		switch {
+		case err == nil:
+			ctx = ContextWithRemoteDevice(authorization.ContextWithCaller(ctx, remoteCaller), device)
 			next.ServeHTTP(writer, request.WithContext(ctx))
+		case errors.As(err, &domainError) && domainError.Kind == domainerror.Unauthenticated:
+			g.refuse(writer, request, connect.NewError(connect.CodeUnauthenticated, domainError))
+		default:
+			slog.Error("authenticate remote device token", "error", err)
+			g.refuse(writer, request, connect.NewError(connect.CodeInternal, errors.New("internal error")))
 		}
 	})
 }
 
+// refuse writes the refusal in the protocol the caller speaks; a plain HTTP request gets the status that fits it.
 func (g *RemoteCallerGuard) refuse(writer http.ResponseWriter, request *http.Request, refusal *connect.Error) {
 	errorWriter := connect.NewErrorWriter()
 	if errorWriter.IsSupported(request) {
