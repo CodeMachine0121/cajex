@@ -90,9 +90,11 @@ None of these is changed by the refactoring.
 | 7 | "opened project" can stay longer than its lifetime after `ctrl+r`, until the resume answers (at most 15 s) | read in the code, not reproduced |
 | 8 | Names seen from outside that read badly: section 7 of each area file | listed |
 
-Two mistakes **are** fixed, each in a commit of its own with a test that fails before it:
+Three mistakes **are** fixed, each in a commit of its own with a test that fails before it:
 
 - `fix(shell)`: the data race in the start of a Terminal.
 - `fix(review)`: `n` crashed the Review page when the file opened during a search could not be read, because the search
   kept the matches of the file before. The search line now says "no matches" for such a file. Agreed by the owner on
   2026-12-24.
+- `fix(review)`: after a change to a range without Changes, the search line still showed the count of the file before. It
+  now says "no matches". Agreed by the owner on 2026-12-24.
