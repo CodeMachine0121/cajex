@@ -20,7 +20,8 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/project"
 )
 
-const testGrace = 50 * time.Millisecond
+// testGrace is long enough for a polite stop on a machine that is busy; a test that waits for its end shortens it.
+const testGrace = 5 * time.Second
 
 var errStorage = errors.New("storage failed")
 
@@ -177,6 +178,16 @@ func workBoards() *MockBoardRepository {
 	boards := new(MockBoardRepository)
 	expectWorkBoard(boards)
 	return boards
+}
+
+// awaitStopping returns once the Daemon refuses new starts and has drained the lines.
+func (f *useCaseFixture) awaitStopping(t *testing.T) {
+	t.Helper()
+	assert.Eventually(t, func() bool {
+		f.useCase.live.mutex.Lock()
+		defer f.useCase.live.mutex.Unlock()
+		return f.useCase.live.stopping
+	}, 5*time.Second, time.Millisecond)
 }
 
 func (f *useCaseFixture) expectCreate() {
@@ -515,6 +526,9 @@ func TestAgentUseCase_Stop(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newFixture(t)
+			if tt.expectedKilled {
+				fixture.useCase.stopGracePeriod = 50 * time.Millisecond
+			}
 			process := newScriptedProcess(tt.exitCode)
 			for _, signal := range tt.endsOn {
 				process.endsOn(signal)

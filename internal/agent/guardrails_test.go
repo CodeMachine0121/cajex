@@ -242,6 +242,7 @@ func TestAgentUseCase_Stop_NotWaitingAnymore(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newFixtureWithCap(t, 1)
+			fixture.useCase.stopGracePeriod = 50 * time.Millisecond
 			fixture.repository.On("FindByID", mock.Anything, "x").Return(tt.record, tt.findError)
 
 			stopped, err := fixture.useCase.Stop(context.Background(), "x")
@@ -678,14 +679,9 @@ func TestAgentUseCase_NothingIsQueuedOnceTheDaemonIsStopping(t *testing.T) {
 	fixture.startAgent(t, "r1", process, true)
 	fixture.repository.On("FindByID", mock.Anything, mock.Anything).Return(&Agent{Status: "exited"}, nil)
 	fixture.projects.ExpectedCalls = nil
-	stopBegun := make(chan struct{})
 	fixture.projects.On("Get", mock.Anything, "p1").Run(func(mock.Arguments) {
-		go func() {
-			close(stopBegun)
-			fixture.useCase.StopAll(context.Background())
-		}()
-		<-stopBegun
-		time.Sleep(50 * time.Millisecond) // StopAll has set its flag and drained the lines, and now waits for this start
+		go fixture.useCase.StopAll(context.Background())
+		fixture.awaitStopping(t) // StopAll has set its flag and drained the lines, and now waits for this start
 	}).Return(project.ProjectDto{ProjectID: "p1", Name: "shop", IsOpen: true}, nil)
 
 	_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Board: "work", Launch: launchOf("h2"), QueueWhenFull: true})

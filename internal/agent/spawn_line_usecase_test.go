@@ -129,7 +129,7 @@ func TestAgentUseCase_ResumeProject_AnAgentThatHasToWait(t *testing.T) {
 		_, _, err := resumeTwo(t, func(fixture *useCaseFixture) {
 			fixture.boards.On("FindByIDs", mock.Anything, []string{searchBoard.ID}).Run(func(mock.Arguments) {
 				go fixture.useCase.StopAll(context.Background())
-				time.Sleep(50 * time.Millisecond) // StopAll refuses new starts by now, and waits for this one
+				fixture.awaitStopping(t) // StopAll refuses new starts by now, and waits for this one
 			}).Return([]Board{searchBoard}, nil)
 		})
 
