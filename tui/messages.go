@@ -32,7 +32,7 @@ func (m *MessagesDomain) Placement() canvas.PlacementVo { return canvas.Inset }
 
 func (m *MessagesDomain) KeyHints() []page.KeyHintVo {
 	if len(m.messages) > 0 {
-		return hintsMessages
+		return hintsGoToAgent
 	}
 	return hintsClose
 }

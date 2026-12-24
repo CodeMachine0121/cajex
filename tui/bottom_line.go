@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -71,8 +72,8 @@ func (b *BottomLineDomain) Expire(sequence int) {
 	}
 }
 
-// View draws the line. Unless the policy truncates, keys that do not fit are dropped whole from the end and the global
-// ones show only when all of them fit.
+// View draws the line. Keys that do not fit are dropped whole from the end: a line that truncates keeps room for the
+// first global key and cuts the others, any other shows the global ones only when all of them fit.
 func (b *BottomLineDomain) View(hints BottomHintsVo, width int) string {
 	line := func(hints string) string {
 		if b.status.text != "" {
@@ -84,8 +85,12 @@ func (b *BottomLineDomain) View(hints BottomHintsVo, width int) string {
 		typing := "Every key goes to " + hints.TypingInto + ". " + canvas.StyleAmberBold.Render("ctrl+g") + canvas.StyleSecondary.Render(" back to Cajex")
 		return ansi.Truncate(line(typing), width, "…")
 	}
-	keys := hints.Keys
-	for hints.Policy != page.HintsTruncate && len(keys) > 1 && ansi.StringWidth(line(renderHints(keys, canvas.StyleAmberBold))) > width {
+	var kept []page.KeyHintVo
+	if hints.Policy == page.HintsTruncate {
+		kept = hints.Globals[:min(len(hints.Globals), 1)]
+	}
+	keys, dropsKeys := hints.Keys, hints.Policy != page.HintsTruncate || len(kept) > 0
+	for dropsKeys && len(keys) > 1 && ansi.StringWidth(line(renderHints(slices.Concat(keys, kept), canvas.StyleAmberBold))) > width {
 		keys = keys[:len(keys)-1]
 	}
 	text := renderHints(keys, canvas.StyleAmberBold)

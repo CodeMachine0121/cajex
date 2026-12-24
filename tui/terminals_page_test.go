@@ -115,7 +115,7 @@ func TestTerminalsPage_EmptyProject(t *testing.T) {
 	assert.Contains(t, h.topBar(), " 2 Terminals ")
 	assert.Contains(t, h.screen(), "No terminals · ctrl+t opens one")
 	assert.Contains(t, h.tabRow(), "+ new terminal")
-	assert.Equal(t, " ctrl+t new · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+	assert.Equal(t, " ctrl+t new · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	assert.False(t, h.isTyping())
 }
 
@@ -129,7 +129,7 @@ func TestTerminalsPage_OpeningATerminal(t *testing.T) {
 		assert.Contains(t, h.screen(), "New terminal")
 		assert.Contains(t, h.screen(), "project folder  /alpha")
 		assert.Contains(t, h.screen(), "auth-worker     /home/dev/alpha/.worktrees/w1")
-		assert.Equal(t, " enter open · ↑↓ choose · esc cancel · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " enter open · ↑↓ choose · esc cancel · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		h.press("enter")
 
 		assert.Contains(t, h.tabRow(), " main  × ")
@@ -231,7 +231,7 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 	})
 	t.Run("Success: ] and [ move between tabs and stop at the ends", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell(), workerShell())
-		assert.Equal(t, " enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		assert.True(t, strings.HasSuffix(h.tabRow(), "/alpha"))
 
 		h.press("]")
@@ -289,7 +289,7 @@ func TestTerminalsPage_SwitchingAndClosing(t *testing.T) {
 		h.pressKeys(ctrlW)
 
 		assert.Contains(t, h.screen(), "No terminals · ctrl+t opens one")
-		assert.Equal(t, " ctrl+t new · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " ctrl+t new · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})
 	t.Run("Success: the tab goes at once, before the Daemon has answered, and a stale list does not bring it back", func(t *testing.T) {
 		h := terminalsWindow(t, mainShell(), workerShell())
@@ -432,7 +432,7 @@ func TestTerminalsPage_ExitedShells(t *testing.T) {
 		assert.Contains(t, h.screen(), "bye")
 		assert.False(t, h.isTyping())
 		h.press("enter")
-		assert.Equal(t, " main has exited · enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " main has exited · enter type · [ ] switch tab · v/s split · n rename · ctrl+t new · ctrl+w close · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 …", h.bottomLine())
 		assert.False(t, h.isTyping())
 		h.press("n")
 		assert.NotContains(t, h.screen(), "Rename terminal", "no name is asked for")

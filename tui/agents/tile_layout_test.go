@@ -29,12 +29,12 @@ func rectsOf(layout LayoutVo) map[string]canvas.RectVo {
 func TestTileLayoutDomain_Arrange(t *testing.T) {
 	page := canvas.RectVo{Width: 160, Height: 44}
 	tests := []struct {
-		name          string
-		agents        []TileAgentVo
-		parents       map[string]string
-		area          canvas.RectVo
-		expectedRects map[string]canvas.RectVo
-		expectedStrip []string
+		name            string
+		agents          []TileAgentVo
+		parents         map[string]string
+		area            canvas.RectVo
+		expectedRects   map[string]canvas.RectVo
+		expectedWaiting []string
 	}{
 		{
 			name: "No agents place nothing", agents: nil, area: page, expectedRects: map[string]canvas.RectVo{},
@@ -60,14 +60,14 @@ func TestTileLayoutDomain_Arrange(t *testing.T) {
 			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a1": {X: 81, Y: 0, Width: 79, Height: 15}, "a2": {X: 81, Y: 15, Width: 79, Height: 15}, "a3": {X: 81, Y: 30, Width: 79, Height: 14}},
 		},
 		{
-			name: "The fourth agent waits in the strip and the page loses a row to it", agents: started("r", "a1", "a2", "a3", "a4"),
-			parents:       map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r", "a4": "r"},
-			area:          page,
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 43}, "a1": {X: 81, Y: 0, Width: 79, Height: 15}, "a2": {X: 81, Y: 15, Width: 79, Height: 14}, "a3": {X: 81, Y: 29, Width: 79, Height: 14}},
-			expectedStrip: []string{"a4"},
+			name: "The fourth agent waits; the tiles keep the whole page", agents: started("r", "a1", "a2", "a3", "a4"),
+			parents:         map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r", "a4": "r"},
+			area:            page,
+			expectedRects:   map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 80, Height: 44}, "a1": {X: 81, Y: 0, Width: 79, Height: 15}, "a2": {X: 81, Y: 15, Width: 79, Height: 15}, "a3": {X: 81, Y: 30, Width: 79, Height: 14}},
+			expectedWaiting: []string{"a4"},
 		},
 		{
-			name: "A wide right half uses two columns and needs no strip", agents: started("r", "a1", "a2", "a3", "a4"),
+			name: "A wide right half uses two columns so none waits", agents: started("r", "a1", "a2", "a3", "a4"),
 			parents:       map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r", "a4": "r"},
 			area:          canvas.RectVo{Width: 260, Height: 44},
 			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 130, Height: 44}, "a1": {X: 131, Y: 0, Width: 64, Height: 22}, "a2": {X: 131, Y: 22, Width: 64, Height: 22}, "a3": {X: 196, Y: 0, Width: 64, Height: 22}, "a4": {X: 196, Y: 22, Width: 64, Height: 22}},
@@ -91,18 +91,18 @@ func TestTileLayoutDomain_Arrange(t *testing.T) {
 			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 80, Height: 44}, "r2": {X: 81, Y: 0, Width: 79, Height: 22}, "b": {X: 81, Y: 22, Width: 79, Height: 22}},
 		},
 		{
-			name: "A group that does not fit 60 columns waits in the strip", agents: started("r1", "r2", "r3"),
-			parents:       map[string]string{"r1": "", "r2": "", "r3": ""},
-			area:          canvas.RectVo{Width: 100, Height: 30},
-			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 100, Height: 29}},
-			expectedStrip: []string{"r2", "r3"},
+			name: "A group that does not fit 60 columns waits", agents: started("r1", "r2", "r3"),
+			parents:         map[string]string{"r1": "", "r2": "", "r3": ""},
+			area:            canvas.RectVo{Width: 100, Height: 30},
+			expectedRects:   map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 100, Height: 30}},
+			expectedWaiting: []string{"r2", "r3"},
 		},
 		{
 			name: "Two groups need 60 columns each plus the 1-column gap: 120 columns show one", agents: started("r1", "r2"),
-			parents:       map[string]string{"r1": "", "r2": ""},
-			area:          canvas.RectVo{Width: 120, Height: 30},
-			expectedRects: map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 120, Height: 29}},
-			expectedStrip: []string{"r2"},
+			parents:         map[string]string{"r1": "", "r2": ""},
+			area:            canvas.RectVo{Width: 120, Height: 30},
+			expectedRects:   map[string]canvas.RectVo{"r1": {X: 0, Y: 0, Width: 120, Height: 30}},
+			expectedWaiting: []string{"r2"},
 		},
 		{
 			name: "Two groups need 60 columns each plus the 1-column gap: 121 columns show both", agents: started("r1", "r2"),
@@ -136,10 +136,10 @@ func TestTileLayoutDomain_Arrange(t *testing.T) {
 		},
 		{
 			name: "Without 12 rows for an agent below the root the root fills the group and the agent waits", agents: started("r", "a"),
-			parents:       map[string]string{"r": "", "a": "r"},
-			area:          canvas.RectVo{Width: 100, Height: 20},
-			expectedRects: map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 100, Height: 19}},
-			expectedStrip: []string{"a"},
+			parents:         map[string]string{"r": "", "a": "r"},
+			area:            canvas.RectVo{Width: 100, Height: 20},
+			expectedRects:   map[string]canvas.RectVo{"r": {X: 0, Y: 0, Width: 100, Height: 20}},
+			expectedWaiting: []string{"a"},
 		},
 		{
 			name: "A single agent gets a tile whatever the size", agents: started("r"), parents: map[string]string{"r": ""},
@@ -152,7 +152,7 @@ func TestTileLayoutDomain_Arrange(t *testing.T) {
 			layout := NewTileLayoutDomain().Arrange(tt.agents, tt.parents, tt.area)
 
 			assert.Equal(t, tt.expectedRects, rectsOf(layout))
-			assert.Equal(t, tt.expectedStrip, layout.Strip)
+			assert.Equal(t, tt.expectedWaiting, layout.Waiting)
 			assert.False(t, layout.IsZoomed)
 		})
 	}
@@ -172,7 +172,7 @@ func TestTileLayoutDomain_Zoom(t *testing.T) {
 	page := canvas.RectVo{Width: 160, Height: 44}
 	parents := map[string]string{"r": "", "a": "r", "b": "r"}
 
-	t.Run("A zoomed agent fills the page alone and the strip is empty", func(t *testing.T) {
+	t.Run("A zoomed agent fills the page alone", func(t *testing.T) {
 		layout := NewTileLayoutDomain()
 		layout.ToggleZoom("a")
 
@@ -180,7 +180,7 @@ func TestTileLayoutDomain_Zoom(t *testing.T) {
 
 		assert.True(t, arranged.IsZoomed)
 		assert.Equal(t, map[string]canvas.RectVo{"a": page}, rectsOf(arranged))
-		assert.Empty(t, arranged.Strip)
+		assert.Empty(t, arranged.Waiting)
 	})
 	t.Run("Zooming again restores the layout", func(t *testing.T) {
 		layout := NewTileLayoutDomain()
@@ -214,58 +214,96 @@ func TestTileLayoutDomain_Zoom(t *testing.T) {
 	})
 }
 
-func TestTileLayoutDomain_Swap(t *testing.T) {
+func TestTileLayoutDomain_BringIn(t *testing.T) {
 	page := canvas.RectVo{Width: 160, Height: 44}
-	parents := map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r", "a4": "r"}
-	agents := started("r", "a1", "a2", "a3", "a4")
+	parents := map[string]string{"r": "", "a1": "r", "a2": "r", "a3": "r", "a4": "r", "a5": "r"}
+	agents := started("r", "a1", "a2", "a3", "a4", "a5")
+	original := NewTileLayoutDomain().Arrange(agents, parents, page)
 
-	t.Run("A waiting agent takes the tile of a shown one, which takes its place in the strip", func(t *testing.T) {
+	tests := []struct {
+		name            string
+		focusedID       string
+		agentID         string
+		expectedTileOf  string // the agent that had the tile before
+		expectedWaiting []string
+	}{
+		{"A waiting agent takes the tile of the focused one", "a1", "a4", "a1", []string{"a1", "a5"}},
+		{"Without a focused tile it takes the first one", "", "a4", "r", []string{"r", "a5"}},
+		{"An agent with a tile stays where it is", "a1", "a2", "a2", []string{"a4", "a5"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			layout := NewTileLayoutDomain()
+
+			layout.BringIn(tt.agentID, tt.focusedID, agents, parents, page)
+
+			layout.Arrange(agents, parents, page)
+			after := layout.Arrange(agents, parents, page) // it lasts
+			assert.Equal(t, rectsOf(original)[tt.expectedTileOf], rectsOf(after)[tt.agentID])
+			assert.Equal(t, tt.expectedWaiting, after.Waiting)
+			assert.False(t, after.IsZoomed)
+		})
+	}
+
+	t.Run("A zoomed page is zoomed on the agent, which has the tile once restored", func(t *testing.T) {
 		layout := NewTileLayoutDomain()
-		before := layout.Arrange(agents, parents, page)
-		layout.Swap("a1", "a4")
+		layout.ToggleZoom("a1")
 
-		after := layout.Arrange(agents, parents, page)
+		layout.BringIn("a4", "a1", agents, parents, page)
 
-		assert.Equal(t, rectsOf(before)["a1"], rectsOf(after)["a4"])
-		assert.NotContains(t, rectsOf(after), "a1")
-		assert.Equal(t, []string{"a1"}, after.Strip)
+		zoomed := layout.Arrange(agents, parents, page)
+		assert.True(t, zoomed.IsZoomed)
+		assert.Equal(t, map[string]canvas.RectVo{"a4": page}, rectsOf(zoomed))
+		layout.ToggleZoom("a4")
+		assert.Equal(t, rectsOf(original)["a1"], rectsOf(layout.Arrange(agents, parents, page))["a4"])
 	})
-	t.Run("The swap survives later arrangements", func(t *testing.T) {
+	t.Run("An agent that had a tile is not moved later either, when a smaller page leaves it without one", func(t *testing.T) {
+		smaller := canvas.RectVo{Width: 160, Height: 30}
+		expected := NewTileLayoutDomain().Arrange(agents, parents, smaller)
+		require.Contains(t, expected.Waiting, "a3")
 		layout := NewTileLayoutDomain()
-		layout.Arrange(agents, parents, page)
-		layout.Swap("a1", "a4")
-		layout.Arrange(agents, parents, page)
 
-		again := layout.Arrange(agents, parents, page)
+		layout.BringIn("a3", "a1", agents, parents, page)
 
-		assert.Contains(t, rectsOf(again), "a4")
-		assert.Equal(t, []string{"a1"}, again.Strip)
+		assert.Equal(t, expected, layout.Arrange(agents, parents, smaller))
 	})
-	t.Run("Swapping back restores the original layout", func(t *testing.T) {
+	t.Run("Bringing the first agent back restores the layout", func(t *testing.T) {
 		layout := NewTileLayoutDomain()
-		original := layout.Arrange(agents, parents, page)
-		layout.Swap("a1", "a4")
-		layout.Swap("a4", "a1")
+		layout.BringIn("a4", "a1", agents, parents, page)
+
+		layout.BringIn("a1", "a4", agents, parents, page)
 
 		assert.Equal(t, original, layout.Arrange(agents, parents, page))
 	})
-	t.Run("A swap ends when one of its two agents is gone", func(t *testing.T) {
+	t.Run("The layout forgets it when one of the two agents is gone", func(t *testing.T) {
 		layout := NewTileLayoutDomain()
-		layout.Swap("a1", "a4")
-		layout.Arrange(started("r", "a2", "a3", "a4"), map[string]string{"r": "", "a2": "r", "a3": "r", "a4": "r"}, page)
+		layout.BringIn("a4", "a1", agents, parents, page)
 
-		restored := layout.Arrange(agents, parents, page)
-
-		assert.Contains(t, rectsOf(restored), "a1")
-		assert.Equal(t, []string{"a4"}, restored.Strip)
-	})
-	t.Run("A swap whose waiting agent is not in the strip changes nothing", func(t *testing.T) {
-		layout := NewTileLayoutDomain()
-		original := layout.Arrange(agents, parents, page)
-		layout.Swap("a1", "a2")
+		layout.Arrange(started("r", "a1", "a2", "a3", "a5"), parents, page)
 
 		assert.Equal(t, original, layout.Arrange(agents, parents, page))
 	})
+}
+
+func TestAgentTreeDomain_Branches(t *testing.T) {
+	parents := map[string]string{"r": "", "a": "r", "b": "r", "a1": "a", "a2": "a1", "s": "", "elsewhere": "", "c": "elsewhere"}
+	tests := []struct {
+		name     string
+		agentIDs []string
+		expected []BranchVo
+	}{
+		{"Nobody", nil, nil},
+		{"Every agent stands under the one that started it, in start order", []string{"r", "a", "b", "a1", "a2", "s"},
+			[]BranchVo{{"r", 0}, {"a", 1}, {"a1", 2}, {"a2", 3}, {"b", 1}, {"s", 0}}},
+		{"Without its starter it hangs from the closest agent above that is there", []string{"r", "b", "a2"},
+			[]BranchVo{{"r", 0}, {"b", 1}, {"a2", 1}}},
+		{"With nobody above it is a root", []string{"c", "a1"}, []BranchVo{{"c", 0}, {"a1", 0}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, NewAgentTreeDomain(tt.agentIDs, parents).Branches())
+		})
+	}
 }
 
 func TestLayoutVo_Neighbour(t *testing.T) {

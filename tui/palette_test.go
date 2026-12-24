@@ -23,7 +23,7 @@ func TestPaletteDomain_Filter(t *testing.T) {
 		query    string
 		expected []string
 	}{
-		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Open board", "Close board", "Start agent", "Stop agent", "Zoom agent", "Review changes", "Merge worktree", "Answer worktree removal", "Freeze all projects", "Thaw all projects", "Remote access", "Show keys", "Refresh", "Quit"}},
+		{"Empty query lists everything", "", []string{"Add project", "Switch project", "Close project", "Freeze project", "Thaw project", "Show messages", "Clear rate-limit warning", "Open board", "Close board", "Start agent", "Stop agent", "Switch agent", "Zoom agent", "Review changes", "Merge worktree", "Answer worktree removal", "Freeze all projects", "Thaw all projects", "Remote access", "Show keys", "Refresh", "Quit"}},
 		{"Matches remote access", "remote acc", []string{"Remote access"}},
 		{"Matches remote access and remote settings", "remote settings", []string{"Remote access"}},
 		{"Matches a search word that is not in the title", "settings", []string{"Remote access"}},
@@ -34,7 +34,7 @@ func TestPaletteDomain_Filter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			palette := NewPaletteDomain(nil)
+			palette := NewPaletteDomain(KeyScopeDomain{}, nil)
 
 			palette.Filter(tt.query)
 
@@ -44,7 +44,7 @@ func TestPaletteDomain_Filter(t *testing.T) {
 }
 
 func TestPaletteDomain_Cursor(t *testing.T) {
-	palette := NewPaletteDomain(nil)
+	palette := NewPaletteDomain(KeyScopeDomain{}, nil)
 	palette.Filter("agent")
 
 	palette.Move(-1)
@@ -65,7 +65,7 @@ func TestPaletteDomain_Cursor(t *testing.T) {
 }
 
 func TestPaletteDomain_SetBoards(t *testing.T) {
-	palette := NewPaletteDomain(nil)
+	palette := NewPaletteDomain(KeyScopeDomain{}, nil)
 	palette.SetBoards([]window.BoardDto{
 		{ID: "b0", Name: "lead"},
 		{ID: "b1", Name: "billing"},
@@ -95,7 +95,7 @@ func TestPaletteDomain_KeepsHighlight(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			palette := NewPaletteDomain(nil)
+			palette := NewPaletteDomain(KeyScopeDomain{}, nil)
 			palette.SetBoards(boards)
 			palette.Filter(tt.query)
 			palette.Move(tt.moves)

@@ -26,7 +26,7 @@ type Config struct {
 	CountsInterval  time.Duration      // default 5s: how often tile titles learn the lines changed
 	Clock           func() time.Time   // default time.Now: tells which agents ended before the window opened
 	UserHome        string             // shortened to ~ in the Terminals tab row; default the user's home folder
-	MacOptionKeys   bool               // true on macOS: Option+1-3 switch pages even when Option does not send Meta
+	MacOptionKeys   bool               // true on macOS: Option+0-3 work even when Option does not send Meta
 
 	// The window reaches the Daemon through one Connect proxy over HTTPClient; a test injects its own for any part.
 	WindowProxy IWindowProxy

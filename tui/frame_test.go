@@ -209,7 +209,7 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith(liveAgent("r", "", 1)))
 
-		assert.Equal(t, " enter type · z zoom · d review changes · x stop · [ ] board · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " enter type · z zoom · d review changes · x stop · [ ] board · ←↑↓→ move · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		h.press("ctrl+p")
 
 		assert.Equal(t, " enter choose · ctrl+r resume · ctrl+d delete · esc close", h.bottomLine())
@@ -232,7 +232,7 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 
 		h.press("alt+3")
 
-		assert.Equal(t, " ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})
 	t.Run("Palette entries that act on a tile are refused on a page without tiles", func(t *testing.T) {
 		h := newHarness(t)

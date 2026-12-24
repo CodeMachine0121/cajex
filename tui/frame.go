@@ -177,10 +177,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.popUp == nil && (!ownsPopUps || !owner.HasPopUpOpen()) && m.removals.ShowNext(m.focus() != FocusNavigate) {
 			m.popUp = m.removals
 		}
+		// The pages first: a pop-up may list what a page shows.
+		changed := m.pages.Broadcast(page.SnapshotChangedMsg{})
 		if follower, follows := m.popUp.(IPopUpFollower); follows {
 			follower.Follow(m.window.BoardsOfCurrent(), msg.messages)
 		}
-		return m, tea.Batch(next, m.pages.Broadcast(page.SnapshotChangedMsg{}))
+		return m, tea.Batch(next, changed)
 	case refreshFailedMsg:
 		next := m.afterRefresh(msg.err)
 		if errors.Is(msg.err, ErrDaemonUnreachable) {

@@ -168,9 +168,12 @@ type IHintPolicy interface {
 	HintPolicy() page.HintPolicyVo
 }
 
-// IBoardPage is the page that shows the Boards; the frame reads the shown one and adds a new one.
+// IBoardPage is the page that shows the Boards; the frame reads the shown one, adds a new one and lists the agents to go
+// to.
 type IBoardPage interface {
 	IPage
 	ShownBoard() (window.BoardDto, bool)
 	AddAndShowBoard(board window.BoardDto) tea.Cmd
+	// AgentChoices are the agents of every Board, each Board from top to bottom of its tree, the shown Board first.
+	AgentChoices() []window.AgentChoiceDto
 }

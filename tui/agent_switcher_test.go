@@ -1,0 +1,450 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/window"
+)
+
+var (
+	searchBoard  = window.BoardDto{ID: "b-search", Name: "search"}
+	releaseBoard = window.BoardDto{ID: "b-release", Name: "release"}
+)
+
+// searchAndRelease is Board "search" with lead, what it started and what api started, and Board "release" with pack, notes
+// and audit, which lead started.
+func searchAndRelease() window.WindowSnapshotDto {
+	return alphaWithBoards([]window.BoardDto{searchBoard, releaseBoard},
+		boardAgent("lead", "", searchBoard.ID, 1), boardAgent("core", "lead", searchBoard.ID, 2), boardAgent("api", "lead", searchBoard.ID, 3),
+		boardAgent("web", "lead", searchBoard.ID, 4), boardAgent("docs", "lead", searchBoard.ID, 5), boardAgent("api-test", "api", searchBoard.ID, 6),
+		boardAgent("pack", "", releaseBoard.ID, 7), boardAgent("notes", "pack", releaseBoard.ID, 8), boardAgent("audit", "lead", releaseBoard.ID, 9))
+}
+
+// bigTeam is lead and 24 agents it started, more than a small window has rows for.
+func bigTeam() window.WindowSnapshotDto {
+	var names []string
+	for index := range 24 {
+		names = append(names, fmt.Sprintf("agent-%02d", index+1))
+	}
+	return team(names...)
+}
+
+// newSwitcherHarness shows searchAndRelease in a window with tiles for lead, core and api only, lead focused.
+func newSwitcherHarness(t *testing.T) harness {
+	h := newHarness(t)
+	h.resize(122, 32)
+	h.show(searchAndRelease())
+	return h
+}
+
+// listed are the rows of the open Agent Switcher below its query, without its border.
+func (h harness) listed() []string {
+	h.t.Helper()
+	var rows []string
+	isInside := false
+	for _, line := range h.lines() {
+		start := strings.Index(line, "┌─ Agents ─")
+		switch {
+		case start >= 0:
+			isInside = true
+		case isInside:
+			cells := []rune(line)
+			column := (len(cells) - min(widestAgentSwitcher, len(cells)-2)) / 2
+			if cells[column] == '└' {
+				return rows[2:]
+			}
+			rows = append(rows, strings.TrimRight(string(cells[column+1:len(cells)-column-1]), " │"))
+		}
+	}
+	h.t.Fatalf("no agent switcher is open:\n%s", h.screen())
+	return nil
+}
+
+func (h harness) isSwitcherOpen() bool { return h.model.isPopUpOpen(FocusAgentSwitcher) }
+
+// highlightedAgent is the agent the Agent Switcher highlights, by the row that starts with the bar.
+func (h harness) highlightedAgent() string {
+	h.t.Helper()
+	for _, row := range h.listed() {
+		if strings.HasPrefix(row, "▌") {
+			return strings.Fields(row[strings.IndexAny(row, "●○"):])[1]
+		}
+	}
+	return ""
+}
+
+// focused is the agent whose tile enter types into, seen by typing and leaving again.
+func (h harness) focused() string {
+	h.t.Helper()
+	h.press("enter")
+	name, typing := h.model.pages.Current().Typing()
+	require.True(h.t, typing, h.screen())
+	h.press("ctrl+g")
+	return name
+}
+
+// choose opens the Agent Switcher and goes to the agent with this name.
+func (h harness) choose(name string) {
+	h.press("alt+0")
+	h.typeText(name)
+	require.Equal(h.t, name, h.highlightedAgent())
+	h.press("enter")
+	require.False(h.t, h.isSwitcherOpen())
+}
+
+// placeOf is where the agent's tile title starts; false when it has no tile.
+func (h harness) placeOf(name string) ([2]int, bool) {
+	for _, dot := range []string{"● ", "○ "} {
+		if row, column, found := h.where(dot + name + " "); found {
+			return [2]int{row, column}, true
+		}
+	}
+	return [2]int{}, false
+}
+
+func TestAgentSwitcher_Open(t *testing.T) {
+	t.Run("alt+0 opens it on every page with the focused agent highlighted", func(t *testing.T) {
+		for _, pageKey := range []string{"alt+1", "alt+2", "alt+3"} {
+			h := newSwitcherHarness(t)
+			h.press(pageKey)
+			if pageKey == "alt+3" {
+				h.press("esc") // the Review page asks for a worktree first
+			}
+
+			h.press("alt+0")
+
+			assert.Equal(t, "lead", h.highlightedAgent(), pageKey)
+			assert.Contains(t, h.listed()[1], "current")
+			assert.Equal(t, " ↑↓ select · enter go to agent · esc close", h.bottomLine())
+			assert.Contains(t, h.screen(), "find an agent")
+		}
+	})
+	t.Run("While typing alt+0 goes to the agent; after ctrl+g it opens", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.press("enter", "alt+0")
+
+		assert.False(t, h.isSwitcherOpen())
+		assert.Eventually(t, func() bool { return h.input.of("lead") == "\x1b0" }, 2*time.Second, 5*time.Millisecond)
+
+		h.press("ctrl+g", "alt+0")
+		assert.True(t, h.isSwitcherOpen())
+	})
+	t.Run("An open Command Palette stays", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.press("ctrl+k", "alt+0")
+
+		assert.True(t, h.model.isPopUpOpen(FocusPalette))
+	})
+	t.Run("Switch agent in the Command Palette opens it", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+
+		h.runFromPalette("switch agent")
+
+		assert.Equal(t, "lead", h.highlightedAgent())
+	})
+	t.Run("esc changes nothing", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		before := h.raw()
+		h.press("alt+0", "down", "down", "down", "down")
+		require.Equal(t, "web", h.highlightedAgent())
+
+		h.press("esc")
+
+		assert.Equal(t, before, h.raw())
+	})
+	t.Run("Without agents it says so, and enter keeps it open", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWith())
+
+		h.press("alt+0", "down", "up", "enter")
+
+		assert.Equal(t, []string{" No agents"}, h.listed())
+	})
+	t.Run("Without a Board it says so too", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWithBoards(nil))
+
+		h.press("alt+0")
+
+		assert.Equal(t, []string{" No agents"}, h.listed())
+	})
+}
+
+func TestAgentSwitcher_Tree(t *testing.T) {
+	t.Run("The shown Board first, each Board as a tree, with marks and status words", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+
+		h.press("alt+0")
+
+		// The columns between are the pop-up's: the oracle is what stands in a row and in which order.
+		var rows []string
+		for _, row := range h.listed() {
+			rows = append(rows, strings.Join(strings.Fields(row), " "))
+		}
+		assert.Equal(t, []string{
+			"search", "▌ ● lead current RUN", "├ ● core on screen RUN", "├ ● api on screen RUN", "│ └ ● api-test RUN", "├ ● web RUN", "└ ● docs RUN",
+			"release", "● pack RUN", "└ ● notes RUN", "● audit by lead RUN",
+		}, rows)
+	})
+	t.Run("The shown Board stands above one that was opened before it", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+
+		h.press("]", "alt+0")
+
+		assert.Equal(t, " release", h.listed()[0])
+		assert.Equal(t, "pack", h.highlightedAgent())
+		assert.Contains(t, h.screen(), " search")
+	})
+	t.Run("A Board without listed agents is not named, nor is an agent on no Board", func(t *testing.T) {
+		h := newHarness(t)
+		h.show(alphaWithBoards([]window.BoardDto{searchBoard, releaseBoard}, boardAgent("legacy", "", "", 1), boardAgent("lead", "legacy", searchBoard.ID, 2)))
+
+		h.press("alt+0")
+
+		assert.Len(t, h.listed(), 2)
+		assert.NotContains(t, h.screen(), "legacy", "not as the starter either")
+	})
+	t.Run("The highlighted agent is visible in a small window", func(t *testing.T) {
+		for _, size := range [][2]int{{80, 24}, {60, 15}} {
+			h := newHarness(t)
+			h.resize(size[0], size[1])
+			h.show(bigTeam())
+			h.press("alt+0")
+			for index := range 24 {
+				h.press("down")
+
+				require.Equal(t, fmt.Sprintf("agent-%02d", index+1), h.highlightedAgent(), "%v", size)
+			}
+			assert.Len(t, h.lines(), size[1])
+			for _, line := range h.lines() {
+				assert.LessOrEqual(t, ansi.StringWidth(line), size[0])
+			}
+			h.press("down")
+			assert.Equal(t, "agent-24", h.highlightedAgent(), "it stops at the last one")
+		}
+	})
+	t.Run("A name with control characters is drawn without them", func(t *testing.T) {
+		h := newHarness(t)
+		hostile := liveAgent("r", "", 1)
+		hostile.Name = "evil\x1b[2Jname"
+		h.show(alphaWith(hostile))
+
+		h.press("alt+0")
+
+		assert.Equal(t, "evilname", h.highlightedAgent())
+		assert.NotContains(t, h.raw(), "\x1b[2J")
+	})
+}
+
+func TestAgentSwitcher_FollowsTheTeam(t *testing.T) {
+	open := func(t *testing.T, name string) harness {
+		h := newSwitcherHarness(t)
+		h.press("alt+0")
+		for range len(searchAndRelease().Agents) {
+			if h.highlightedAgent() != name {
+				h.press("down")
+			}
+		}
+		require.Equal(t, name, h.highlightedAgent())
+		return h
+	}
+
+	t.Run("A new agent is listed with the refresh that brings it, and the highlight stays", func(t *testing.T) {
+		h := open(t, "web")
+		snapshot := searchAndRelease()
+		snapshot.Agents = append(snapshot.Agents, boardAgent("bench", "core", searchBoard.ID, 10))
+		h.expectStream("bench", "")
+
+		h.model.Update(snapshotMsg{snapshot: snapshot})
+
+		assert.Contains(t, strings.Join(h.listed(), "\n"), "● bench")
+		assert.Equal(t, "web", h.highlightedAgent())
+	})
+
+	t.Run("When the last agent leaves it says so", func(t *testing.T) {
+		h := open(t, "web")
+
+		h.show(alphaWithBoards([]window.BoardDto{searchBoard}))
+
+		assert.Equal(t, []string{" No agents"}, h.listed())
+	})
+}
+
+func TestAgentSwitcher_Filter(t *testing.T) {
+	names := func(h harness) []string {
+		var found []string
+		for _, row := range h.listed() {
+			if at := strings.IndexAny(row, "●○"); at >= 0 {
+				found = append(found, strings.Fields(row[at:])[1])
+			}
+		}
+		return found
+	}
+
+	t.Run("A match is highlighted and the agents above it stay, muted and out of reach", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.press("alt+0")
+
+		h.typeText("test")
+
+		assert.Equal(t, []string{"lead", "api", "api-test"}, names(h))
+		assert.Contains(t, h.listed()[2], "└ ● api")
+		assert.Contains(t, h.listed()[3], "  └ ● api-test")
+		assert.Contains(t, h.raw(), canvas.StyleMuted.Render("lead"))
+		assert.Contains(t, h.raw(), canvas.StyleMuted.Render("api"))
+		for _, key := range []string{"up", "down"} {
+			h.press(key)
+			assert.Equal(t, "api-test", h.highlightedAgent())
+		}
+	})
+	t.Run("Every word has to be in the name or the Board's name, in any case", func(t *testing.T) {
+		tests := map[string][]string{
+			"release":    {"pack", "notes", "audit"},
+			"RELEASE pa": {"pack"},
+			"search web": {"lead", "web"},
+		}
+		for query, expected := range tests {
+			h := newSwitcherHarness(t)
+			h.press("alt+0")
+
+			h.typeText(query)
+
+			assert.Equal(t, expected, names(h), query)
+		}
+	})
+	t.Run("Another query highlights its first match; a key that does not edit it moves nothing", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.press("alt+0", "down", "left")
+		assert.Equal(t, "core", h.highlightedAgent())
+
+		h.typeText("a")
+		assert.Equal(t, "lead", h.highlightedAgent())
+	})
+	t.Run("Nothing matches", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.press("alt+0")
+
+		h.typeText("zzz")
+		h.press("enter")
+
+		assert.Equal(t, []string{" No matching agents"}, h.listed())
+	})
+	t.Run("Pasted text filters", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.press("alt+0")
+
+		h.model.Update(tea.PasteMsg{Content: "docs"})
+
+		assert.Equal(t, "docs", h.highlightedAgent())
+	})
+}
+
+func TestAgentSwitcher_GoToAgent(t *testing.T) {
+	t.Run("An agent without a tile takes the focused one", func(t *testing.T) {
+		for _, replaced := range []string{"lead", "core"} {
+			h := newSwitcherHarness(t)
+			if replaced != "lead" {
+				h.choose(replaced)
+			}
+			before, _ := h.placeOf(replaced)
+
+			h.choose("web")
+
+			after, _ := h.placeOf("web")
+			assert.Equal(t, before, after, replaced)
+			_, hasTile := h.placeOf(replaced)
+			assert.False(t, hasTile, replaced)
+			assert.Equal(t, "web", h.focused())
+			h.agents.AssertNotCalled(t, "StopAgent", mock.Anything, mock.Anything)
+		}
+	})
+	t.Run("An agent with a tile only gets the focus", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		before := h.screen()
+
+		h.choose("core")
+
+		assert.Equal(t, before, h.screen())
+		assert.Equal(t, "core", h.focused())
+	})
+	t.Run("A zoomed page stays zoomed, and restored the agent has the tile", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		before, _ := h.placeOf("lead")
+		h.press("z")
+
+		h.choose("web")
+
+		assert.Contains(t, h.screen(), "ZOOMED")
+		assert.Contains(t, h.screen(), "● web RUN")
+		h.press("z")
+		after, _ := h.placeOf("web")
+		assert.Equal(t, before, after)
+	})
+	t.Run("The Board of the agent is shown, zoomed when the page was", func(t *testing.T) {
+		for _, keys := range [][]string{nil, {"z"}} {
+			h := newSwitcherHarness(t)
+			h.press(keys...)
+
+			h.choose("audit")
+
+			_, isShown := h.placeOf("audit")
+			assert.True(t, isShown)
+			_, isLeadShown := h.placeOf("lead")
+			assert.False(t, isLeadShown)
+			assert.Equal(t, len(keys) > 0, strings.Contains(h.screen(), "ZOOMED"))
+			assert.Equal(t, "audit", h.focused())
+		}
+	})
+	t.Run("From the Review page it shows the Agents page", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.press("alt+3", "esc")
+
+		h.choose("core")
+
+		assert.True(t, h.model.pages.ShowsBoards())
+		assert.Equal(t, "core", h.focused())
+	})
+	t.Run("Typing starts only with enter", func(t *testing.T) {
+		h := newSwitcherHarness(t)
+		h.choose("web")
+
+		h.press("z")
+		assert.Contains(t, h.screen(), "ZOOMED")
+		h.press("z", "enter")
+		h.typeText("go")
+
+		assert.Eventually(t, func() bool { return h.input.of("web") == "go" }, 2*time.Second, 5*time.Millisecond)
+	})
+}
+
+func TestModel_AgentsKeyIsShown(t *testing.T) {
+	for isMac, expected := range map[bool]string{true: "opt+0 agents", false: "alt+0 agents"} {
+		h := newHarness(t, func(cfg *Config) { cfg.MacOptionKeys = isMac })
+		snapshot := searchAndRelease()
+		snapshot.Warnings = []window.RateLimitWarningDto{{ProjectID: "p1", RefusedCount: 2}}
+		for _, width := range []int{80, 122, 160} {
+			h.resize(width, 24)
+			h.show(snapshot)
+			assert.Contains(t, h.bottomLine(), expected, "%d columns", width)
+			assert.Contains(t, h.bottomLine(), "enter type", "%d columns", width)
+		}
+
+		h.resize(122, 50)
+		h.press("?")
+		assert.Contains(t, h.screen(), expected)
+		assert.NotContains(t, h.screen(), "strip")
+		h.press("esc", "ctrl+k")
+		h.typeText("switch agent")
+		assert.Contains(t, h.screen(), strings.Fields(expected)[0], "the palette labels the key the same way")
+	}
+}

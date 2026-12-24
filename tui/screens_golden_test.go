@@ -156,10 +156,22 @@ func TestGoldenScreens(t *testing.T) {
 			h.expectStream("done", "last words")
 			h.show(alphaWith(exitedAgent("done", 0, 2_000_000), exitedAgent("failed", 1, 2_000_000), stopped("resumable", true), stopped("lost", false)))
 		}},
-		{name: "strip", width: 80, height: 24, show: func(h harness) { h.show(team("a", "b", "c", "d", "e", "f")) }},
-		{name: "strip with a highlighted card", width: 120, height: 30, show: func(h harness) {
-			h.show(team("a", "b", "c", "d", "e", "f"))
-			h.press("tab", "tab")
+		{name: "more agents than tiles", width: 80, height: 24, show: func(h harness) { h.show(team("a", "b", "c", "d", "e", "f")) }},
+		{name: "agent switcher", width: 122, height: 32, show: func(h harness) {
+			h.show(searchAndRelease())
+			h.press("alt+0")
+		}},
+		{name: "agent switcher filtered", show: func(h harness) {
+			h.show(searchAndRelease())
+			h.press("alt+0")
+			h.typeText("test")
+		}},
+		{name: "agent switcher with more agents than rows", width: 80, height: 24, show: func(h harness) {
+			h.show(bigTeam())
+			h.press("alt+0")
+			for range 12 {
+				h.press("down")
+			}
 		}},
 		{name: "board tabs scrolled", width: 80, height: 24, show: func(h harness) {
 			failed := exitedAgent("x", 1, 2_000_000)

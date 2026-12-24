@@ -11,7 +11,8 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-// ShownAgentsDomain are the agents that have a tile or wait in the strip: those of the current project's shown Board.
+// ShownAgentsDomain knows which of the current project's agents are open, that is, have a tile when there is room for one,
+// and holds those of the shown Board.
 type ShownAgentsDomain struct {
 	window    *window.WindowDomain
 	tabs      *BoardTabsDomain
@@ -26,12 +27,14 @@ type ShownAgentsDomain struct {
 
 // NewShownAgentsDomain shows nobody until the first Follow; openedAt is when the window opened.
 func NewShownAgentsDomain(window *window.WindowDomain, tabs *BoardTabsDomain, openedAt time.Time) *ShownAgentsDomain {
-	return &ShownAgentsDomain{window: window, tabs: tabs, openedAt: openedAt, closedTiles: map[string]bool{}, seenLive: map[string]bool{}}
+	return &ShownAgentsDomain{
+		window: window, tabs: tabs, openedAt: openedAt,
+		closedTiles: map[string]bool{}, seenLive: map[string]bool{},
+	}
 }
 
 // Follow takes over the window's current project, its Boards and the shown Board's agents, and reports whether the
-// project is another one than before. An agent whose tile was closed is not shown, nor one that had ended before the
-// window opened.
+// project is another one than before.
 func (s *ShownAgentsDomain) Follow() bool {
 	project, _ := s.window.CurrentProject()
 	switched := project.ProjectID != s.projectID
@@ -46,12 +49,50 @@ func (s *ShownAgentsDomain) Follow() bool {
 		if agent.Status != window.AgentStatusExited {
 			s.seenLive[agent.AgentID] = true
 		}
-		isOnBoard := hasBoard && agent.BoardID == board.ID
-		if isOnBoard && !s.closedTiles[agent.AgentID] && (s.seenLive[agent.AgentID] || !agent.EndedBefore(s.openedAt)) {
+		if hasBoard && agent.BoardID == board.ID && s.IsOpen(agent) {
 			s.agents = append(s.agents, agent)
 		}
 	}
 	return switched
+}
+
+// IsOpen reports whether the agent has a tile when there is room for one: not one whose tile was closed, nor one that had
+// ended before the window opened.
+func (s *ShownAgentsDomain) IsOpen(agent window.AgentDto) bool {
+	if s.closedTiles[agent.AgentID] {
+		return false
+	}
+	return s.seenLive[agent.AgentID] || !agent.EndedBefore(s.openedAt)
+}
+
+// Choices are the open agents of every Board as a tree for each: the shown Board first, then the others in the order of
+// their tabs.
+func (s *ShownAgentsDomain) Choices(focusedID string, layout LayoutVo) []window.AgentChoiceDto {
+	boards, parents := s.tabs.ShownFirst(), parentsVo(s.window.Parents())
+	byBoard := map[string][]string{}
+	var listed []string
+	for _, agent := range s.window.AgentsOfCurrent() {
+		hasTab := slices.ContainsFunc(boards, func(board window.BoardDto) bool { return board.ID == agent.BoardID })
+		if hasTab && s.IsOpen(agent) {
+			byBoard[agent.BoardID] = append(byBoard[agent.BoardID], agent.AgentID)
+			listed = append(listed, agent.AgentID)
+		}
+	}
+	choices := make([]window.AgentChoiceDto, 0, len(listed))
+	for _, board := range boards {
+		for _, branch := range NewAgentTreeDomain(byBoard[board.ID], parents).Branches() {
+			agent, _ := s.window.AgentOfCurrent(branch.AgentID)
+			choice := window.AgentChoiceDto{
+				Agent: agent, Board: board, Depth: branch.Depth,
+				IsFocused: agent.AgentID == focusedID, HasTile: layout.IndexOf(agent.AgentID) >= 0,
+			}
+			if starter, isListed := s.window.AgentOfCurrent(parents.ClosestAmong(listed, agent.AgentID)); isListed && branch.Depth == 0 {
+				choice.StartedBy = starter.DisplayName()
+			}
+			choices = append(choices, choice)
+		}
+	}
+	return choices
 }
 
 // ProjectID is the project whose agents are shown; empty for none.

@@ -103,6 +103,9 @@ func (p *PagesDomain) TabAt(column int) (int, bool) {
 // ShownBoard is the Board the Boards' page shows; false when it shows none.
 func (p *PagesDomain) ShownBoard() (window.BoardDto, bool) { return p.boards.ShownBoard() }
 
+// AgentChoices are the agents the Developer can go to on the Boards' page.
+func (p *PagesDomain) AgentChoices() []window.AgentChoiceDto { return p.boards.AgentChoices() }
+
 // AddAndShowBoard shows a new Board on the Boards' page.
 func (p *PagesDomain) AddAndShowBoard(board window.BoardDto) tea.Cmd {
 	return p.boards.AddAndShowBoard(board)

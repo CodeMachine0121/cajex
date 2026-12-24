@@ -32,7 +32,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 
 	switch id {
 	case page.ActionShowPalette:
-		palette := NewPaletteDomain(m.runAction)
+		palette := NewPaletteDomain(m.scope, m.runAction)
 		palette.SetBoards(m.window.BoardsOfCurrent())
 		m.popUp = palette
 	case page.ActionAddProject:
@@ -60,6 +60,8 @@ func (m *Model) runAction(id string) tea.Cmd {
 				return nil
 			},
 		})
+	case page.ActionSwitchAgent:
+		m.popUp = NewAgentSwitcherDomain(m.pages.AgentChoices, m.goToAgent)
 	case page.ActionCloseProject:
 		if !project.Open {
 			return m.bottomLine.Show("project is already closed", page.LevelWarning)
@@ -137,9 +139,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if err := m.window.CheckProjectChosen(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
-		m.popUp = NewMessagesDomain(m.window, func(agentID string) tea.Cmd {
-			return m.switchPage(boardsPage, page.TargetVo{AgentID: agentID})
-		})
+		m.popUp = NewMessagesDomain(m.window, m.goToAgent)
 		return m.refresh()
 	case page.ActionShowKeys:
 		if m.isPopUpOpen(FocusKeyList) {
@@ -162,6 +162,11 @@ func (m *Model) runAction(id string) tea.Cmd {
 		return tea.Quit
 	}
 	return nil
+}
+
+// goToAgent shows an agent on the page with the Boards.
+func (m *Model) goToAgent(agentID string) tea.Cmd {
+	return m.switchPage(boardsPage, page.TargetVo{AgentID: agentID})
 }
 
 // resumeIntentVo is how the Developer entered a project.

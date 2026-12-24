@@ -11,13 +11,12 @@ import (
 )
 
 var (
-	hintsStrip   = []page.KeyHintVo{{Key: "enter", Label: "swap in"}, {Key: "tab", Label: "next"}, {Key: "esc", Label: "back"}}
 	hintsMove    = page.KeyHintVo{Key: "←↑↓→", Label: "move"}
 	hintsBoard   = page.KeyHintVo{Key: "[ ]", Label: "board"}
 	hintsStart   = []page.KeyHintVo{{Key: "s", Label: "start"}, hintsBoard}
 	hintsHelpAll = []page.KeyHintVo{
 		{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "x", Label: "stop"}, {Key: "s", Label: "start"}, hintsBoard, {Key: "d", Label: "review changes"}, {Key: "f", Label: "freeze project, again to thaw"},
-		{Key: "F", Label: "freeze all"}, {Key: "v", Label: "messages"}, {Key: "c", Label: "clear warning"}, {Key: "tab", Label: "strip"}, hintsMove,
+		{Key: "F", Label: "freeze all"}, {Key: "v", Label: "messages"}, {Key: "c", Label: "clear warning"}, hintsMove,
 		page.HintSelectText, page.HintSelectOverMouseProgram,
 	}
 )
@@ -38,11 +37,6 @@ func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "down", "j":
 		p.focus.Move(p.lastLayout, canvas.DirectionDown)
 	case "enter":
-		if waiting, highlighted := p.focus.WaitingCard(p.lastLayout); highlighted && p.focus.AgentID() != "" {
-			p.layout.Swap(p.focus.AgentID(), waiting)
-			p.focus.On(waiting)
-			return p.sync()
-		}
 		agent, focused := p.shown.ByID(p.focus.AgentID())
 		if !focused {
 			return nil
@@ -51,10 +45,6 @@ func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 			return page.StatusCmd(refusal, page.LevelWarning)
 		}
 		p.live.BeginTyping(agent.AgentID)
-	case "tab":
-		p.focus.CycleStrip(p.lastLayout)
-	case "esc":
-		p.focus.LeaveStrip()
 	case "z":
 		return p.zoom()
 	case "x":
@@ -65,11 +55,9 @@ func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		return page.FrameCmd(page.ActionStartAgent)
 	case "[":
 		p.tabs.Previous()
-		p.focus.LeaveStrip()
 		return p.sync()
 	case "]":
 		p.tabs.Next()
-		p.focus.LeaveStrip()
 		return p.sync()
 	case "f":
 		return page.FrameCmd(page.ActionSwitchFreeze)
@@ -109,7 +97,6 @@ func (p *AgentsPage) zoom() tea.Cmd {
 		return page.StatusCmd(window.ErrSelectAgent.Error(), page.LevelWarning)
 	}
 	p.layout.ToggleZoom(p.focus.AgentID())
-	p.focus.LeaveStrip()
 	return p.sync()
 }
 
@@ -150,8 +137,6 @@ func (p *AgentsPage) review() tea.Cmd {
 func (p *AgentsPage) KeyHints() []page.KeyHintVo {
 	project, _ := p.window.CurrentProject()
 	switch agent, focused := p.shown.ByID(p.focus.AgentID()); {
-	case p.focus.Card() >= 0:
-		return hintsStrip
 	case !focused:
 		return hintsStart
 	case agent.Status == window.AgentStatusExited:

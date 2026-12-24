@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -29,8 +28,8 @@ type AgentsPage struct {
 	lastLayout    LayoutVo
 }
 
-// NewAgentsPage creates the page over the window's snapshot; the window's clock decides which agents ended before
-// the window opened.
+// NewAgentsPage creates the page over the window's snapshot; openedAt, by the window's clock, decides which agents ended
+// before the window opened.
 func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt time.Time, countsInterval time.Duration) *AgentsPage {
 	tabs := NewBoardTabsDomain()
 	return &AgentsPage{
@@ -43,24 +42,29 @@ func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt tim
 
 func (p *AgentsPage) Title() string { return "Agents" }
 
-// Show makes the page visible, switches to a targeted Board or agent when asked, and starts the counts refresh.
+// Show makes the page visible, goes to a targeted Board or agent when asked, and starts the counts refresh. An agent
+// without a tile takes the focused one; a zoomed page stays zoomed.
 func (p *AgentsPage) Show(target page.TargetVo) tea.Cmd {
 	p.visible = true
 	var show tea.Cmd
 	if member, found := p.window.AgentOfCurrent(target.AgentID); found {
 		p.tabs.Apply(p.window.BoardsOfCurrent())
 		p.tabs.Show(member.BoardID)
-		p.focus.On(target.AgentID)
-		show = p.sync()
-		if slices.Contains(p.lastLayout.Strip, target.AgentID) && len(p.lastLayout.Tiles) > 0 {
-			p.layout.Swap(p.lastLayout.Tiles[0].AgentID, target.AgentID)
-			p.focus.On(target.AgentID)
-			show = tea.Batch(show, p.sync())
+		p.follow()
+		if _, isShown := p.shown.ByID(member.AgentID); isShown {
+			p.layout.BringIn(member.AgentID, p.focus.AgentID(), p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height))
+			p.focus.On(member.AgentID)
 		}
+		show = p.sync()
 	} else if target.AgentID == "" && target.BoardID != "" {
 		show = p.ShowBoard(target.BoardID)
 	}
 	return tea.Batch(show, p.counts.Start())
+}
+
+// AgentChoices are the agents the Developer can go to: those of the shown Board first.
+func (p *AgentsPage) AgentChoices() []window.AgentChoiceDto {
+	return p.shown.Choices(p.focus.AgentID(), p.lastLayout)
 }
 
 // ShownBoard returns the Board currently shown on the Agents Page.
@@ -74,7 +78,6 @@ func (p *AgentsPage) ShowBoard(boardID string) tea.Cmd {
 	if !p.tabs.Show(boardID) {
 		return nil
 	}
-	p.focus.LeaveStrip()
 	return p.sync()
 }
 
@@ -82,7 +85,6 @@ func (p *AgentsPage) ShowBoard(boardID string) tea.Cmd {
 func (p *AgentsPage) AddAndShowBoard(board window.BoardDto) tea.Cmd {
 	p.tabs.Apply(p.window.BoardsOfCurrent())
 	p.tabs.AddAndShow(board)
-	p.focus.LeaveStrip()
 	return p.sync()
 }
 
@@ -131,11 +133,16 @@ func (p *AgentsPage) forgetProject() {
 	p.mouse.Reset()
 }
 
-// sync brings the tiles, their terminals, the focus and the counts in line with the window.
-func (p *AgentsPage) sync() tea.Cmd {
+// follow takes over the agents the window shows now.
+func (p *AgentsPage) follow() {
 	if switched := p.shown.Follow(); switched {
 		p.forgetProject()
 	}
+}
+
+// sync brings the tiles, their terminals, the focus and the counts in line with the window.
+func (p *AgentsPage) sync() tea.Cmd {
+	p.follow()
 	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height))
 	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), p.shown.TypingEnded)
 	p.focus.KeepIn(p.lastLayout)

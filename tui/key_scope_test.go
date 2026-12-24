@@ -19,6 +19,7 @@ func plain(character rune) tea.KeyPressMsg {
 
 func TestKeyScopeDomain_Resolve(t *testing.T) {
 	altOne, altTwo, altThree := chord('1', tea.ModAlt), chord('2', tea.ModAlt), chord('3', tea.ModAlt)
+	altZero := chord('0', tea.ModAlt)
 	ctrlG, ctrlBracket := chord('g', tea.ModCtrl), chord(']', tea.ModCtrl)
 	ctrlK, ctrlP, ctrlC := chord('k', tea.ModCtrl), chord('p', tea.ModCtrl), chord('c', tea.ModCtrl)
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
@@ -71,8 +72,17 @@ func TestKeyScopeDomain_Resolve(t *testing.T) {
 		{"ctrl+c quits while navigating", FocusNavigate, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}},
 		{"a belongs to the page while navigating", FocusNavigate, plain('a'), KeyTargetVo{Kind: TargetPageKey}},
 		{"enter belongs to the page while navigating", FocusNavigate, enter, KeyTargetVo{Kind: TargetPageKey}},
-		{"a belongs to the page while the strip is highlighted", FocusStrip, plain('a'), KeyTargetVo{Kind: TargetPageKey}},
-		{"q quits while the strip is highlighted", FocusStrip, plain('q'), KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}},
+
+		{"alt+0 opens the agent switcher while navigating", FocusNavigate, altZero, KeyTargetVo{Kind: TargetGlobal, Action: page.ActionSwitchAgent}},
+		{"alt+0 goes to the agent while typing", FocusTyping, altZero, KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"alt+0 belongs to the page while it types into its own input", FocusPageInput, altZero, KeyTargetVo{Kind: TargetPageKey}},
+		{"alt+0 belongs to the palette", FocusPalette, altZero, KeyTargetVo{Kind: TargetPopUp}},
+		{"alt+0 belongs to the key list", FocusKeyList, altZero, KeyTargetVo{Kind: TargetPopUp}},
+		{"alt+0 belongs to the messages panel", FocusMessages, altZero, KeyTargetVo{Kind: TargetPopUp}},
+		{"alt+0 does nothing while the Daemon is away", FocusAway, altZero, KeyTargetVo{}},
+		{"q is typed in the agent switcher", FocusAgentSwitcher, plain('q'), KeyTargetVo{Kind: TargetPopUp}},
+		{"ctrl+c quits from the agent switcher", FocusAgentSwitcher, ctrlC, KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}},
+		{"alt+2 switches page from the agent switcher", FocusAgentSwitcher, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
 
 		{"q is typed in the palette", FocusPalette, plain('q'), KeyTargetVo{Kind: TargetPopUp}},
 		{"ctrl+p is typed in the palette", FocusPalette, ctrlP, KeyTargetVo{Kind: TargetPopUp}},
@@ -116,6 +126,10 @@ func TestKeyScopeDomain_MacOptionKeys(t *testing.T) {
 		{"Option+3 (£) switches page on a Mac from a form", true, FocusForm, plain('£'), KeyTargetVo{Kind: TargetPage, Page: 3}},
 		{"Option+2 does nothing on a Mac while the Daemon is away", true, FocusAway, plain('™'), KeyTargetVo{}},
 		{"alt+2 still switches page on a Mac", true, FocusNavigate, chord('2', tea.ModAlt), KeyTargetVo{Kind: TargetPage, Page: 2}},
+		{"Option+0 (º) opens the agent switcher on a Mac", true, FocusNavigate, plain('º'), KeyTargetVo{Kind: TargetGlobal, Action: page.ActionSwitchAgent}},
+		{"º is typed into the agent on a Mac", true, FocusTyping, plain('º'), KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"º is typed in the agent switcher on a Mac", true, FocusAgentSwitcher, plain('º'), KeyTargetVo{Kind: TargetPopUp}},
+		{"º belongs to the page elsewhere", false, FocusNavigate, plain('º'), KeyTargetVo{Kind: TargetPageKey}},
 		{"£ is typed into the agent elsewhere", false, FocusTyping, plain('£'), KeyTargetVo{Kind: TargetForwardToAgent}},
 		{"¡ belongs to the page elsewhere", false, FocusNavigate, plain('¡'), KeyTargetVo{Kind: TargetPageKey}},
 	}
@@ -126,21 +140,22 @@ func TestKeyScopeDomain_MacOptionKeys(t *testing.T) {
 	}
 }
 
-func TestKeyScopeDomain_PageKeysHint(t *testing.T) {
+func TestKeyScopeDomain_AltKeyHints(t *testing.T) {
 	tests := []struct {
 		name          string
 		macOptionKeys bool
-		expected      page.KeyHintVo
+		expected      []page.KeyHintVo
 	}{
-		{"A Mac names the page keys after Option", true, page.KeyHintVo{Key: "opt+1-3", Label: "pages"}},
-		{"Windows and Linux name the page keys after Alt", false, page.KeyHintVo{Key: "alt+1-3", Label: "pages"}},
+		{"A Mac names them after Option", true, []page.KeyHintVo{{Key: "opt+0", Label: "agents"}, {Key: "opt+1-3", Label: "pages"}}},
+		{"Windows and Linux name them after Alt", false, []page.KeyHintVo{{Key: "alt+0", Label: "agents"}, {Key: "alt+1-3", Label: "pages"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			scope := NewKeyScopeDomain(tt.macOptionKeys)
 
-			assert.Contains(t, scope.GlobalHints(), tt.expected, "bottom line")
-			assert.Contains(t, scope.HelpGlobalHints(), tt.expected, "key list")
+			assert.Subset(t, scope.GlobalHints(), tt.expected, "bottom line")
+			assert.Subset(t, scope.HelpGlobalHints(), tt.expected, "key list")
+			assert.Equal(t, "ctrl+k", scope.KeyLabel("ctrl+k"), "a key without Alt has one name")
 		})
 	}
 }

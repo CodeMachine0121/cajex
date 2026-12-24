@@ -22,33 +22,45 @@ type groupVo struct {
 	members []string
 }
 
-// AgentTreeDomain is the agents to place as groups: every agent nobody shown started, with what it started.
-type AgentTreeDomain struct {
-	groups []groupVo
+// parentsVo maps every known agent of the project, closed ones included, to the agent that started it.
+type parentsVo map[string]string
+
+// ClosestAmong is the closest agent above agentID that is one of agentIDs; empty when none is.
+func (p parentsVo) ClosestAmong(agentIDs []string, agentID string) string {
+	parent := p[agentID]
+	for parent != "" && !slices.Contains(agentIDs, parent) {
+		parent = p[parent]
+	}
+	return parent
 }
 
-// NewAgentTreeDomain groups the agents, given in start order. parents maps every known agent of the project, closed ones
-// included, to the agent that started it; an agent belongs under its closest ancestor that is among the agents to place.
-func NewAgentTreeDomain(agentIDs []string, parents map[string]string) AgentTreeDomain {
+// BranchVo is an agent in the tree and how many agents are above it; 0 for a root.
+type BranchVo struct {
+	AgentID string
+	Depth   int
+}
+
+// AgentTreeDomain is a set of agents as groups: every agent that none of the others started, with what it started.
+type AgentTreeDomain struct {
+	groups []groupVo
+	depths map[string]int
+}
+
+// NewAgentTreeDomain groups the agents, given in start order; an agent belongs under the closest agent above it that is
+// among them.
+func NewAgentTreeDomain(agentIDs []string, parents parentsVo) AgentTreeDomain {
 	children := map[string][]string{}
-	var roots []string
 	for _, agentID := range agentIDs {
-		parent := parents[agentID]
-		for parent != "" && !slices.Contains(agentIDs, parent) {
-			parent = parents[parent]
-		}
-		if parent == "" {
-			roots = append(roots, agentID)
-			continue
-		}
+		parent := parents.ClosestAmong(agentIDs, agentID)
 		children[parent] = append(children[parent], agentID)
 	}
-	tree := AgentTreeDomain{}
-	for _, root := range roots {
+	tree := AgentTreeDomain{depths: map[string]int{}}
+	for _, root := range children[""] {
 		group := groupVo{root: root}
 		pending := slices.Clone(children[root])
 		for len(pending) > 0 {
 			next := pending[0]
+			tree.depths[next] = tree.depths[parents.ClosestAmong(agentIDs, next)] + 1
 			group.members = append(group.members, next)
 			pending = slices.Concat(children[next], pending[1:])
 		}
@@ -57,8 +69,19 @@ func NewAgentTreeDomain(agentIDs []string, parents map[string]string) AgentTreeD
 	return tree
 }
 
+// Branches are the agents from top to bottom, each one followed by what it started.
+func (t AgentTreeDomain) Branches() []BranchVo {
+	var branches []BranchVo
+	for _, group := range t.groups {
+		for _, agentID := range append([]string{group.root}, group.members...) {
+			branches = append(branches, BranchVo{AgentID: agentID, Depth: t.depths[agentID]})
+		}
+	}
+	return branches
+}
+
 // PlaceIn splits the area into side-by-side groups (as many as fit 60 columns each with a blank column between them, the
-// rest wait in the strip) and places each group inside its share.
+// rest wait) and places each group inside its share.
 func (t AgentTreeDomain) PlaceIn(area canvas.RectVo) LayoutVo {
 	var layout LayoutVo
 	if len(t.groups) == 0 {
@@ -75,11 +98,11 @@ func (t AgentTreeDomain) PlaceIn(area canvas.RectVo) LayoutVo {
 		tiles, waiting := group.PlaceIn(canvas.RectVo{X: x, Y: area.Y, Width: widths[index], Height: area.Height}, shape)
 		x += widths[index] + tileGap
 		layout.Tiles = append(layout.Tiles, tiles...)
-		layout.Strip = append(layout.Strip, waiting...)
+		layout.Waiting = append(layout.Waiting, waiting...)
 	}
 	for _, group := range t.groups[shown:] {
-		layout.Strip = append(layout.Strip, group.root)
-		layout.Strip = append(layout.Strip, group.members...)
+		layout.Waiting = append(layout.Waiting, group.root)
+		layout.Waiting = append(layout.Waiting, group.members...)
 	}
 	return layout
 }

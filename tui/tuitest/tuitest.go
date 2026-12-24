@@ -118,6 +118,8 @@ func Key(name string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl}
 	case "ctrl+]":
 		return tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl}
+	case "alt+0":
+		return tea.KeyPressMsg{Code: '0', Mod: tea.ModAlt}
 	case "alt+1":
 		return tea.KeyPressMsg{Code: '1', Mod: tea.ModAlt}
 	case "alt+2":

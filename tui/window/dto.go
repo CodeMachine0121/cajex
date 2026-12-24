@@ -134,7 +134,7 @@ func (a AgentDto) TypingRefusal() string {
 	return ""
 }
 
-// ResumeLabel is the resume state shown on an exited agent's tile and strip card: "resumable" when it can be resumed,
+// ResumeLabel is the resume state shown on an exited agent's tile: "resumable" when it can be resumed,
 // "cannot be resumed" when it was ended by a restart or Daemon stop and cannot be resumed, else empty.
 func (a AgentDto) ResumeLabel() string {
 	if a.Status != AgentStatusExited {
@@ -228,6 +228,18 @@ func (a AgentDto) StatusDot() string {
 		return canvas.StyleMuted.Render("○")
 	}
 	return a.StatusStyle().Render("●")
+}
+
+// AgentChoiceDto is one agent the Developer can go to.
+type AgentChoiceDto struct {
+	Agent AgentDto
+	Board BoardDto
+	// Depth is how many listed agents of its Board are above the agent; 0 at the top level.
+	Depth int
+	// StartedBy is the name, safe to draw, of the closest listed agent above it when that is on another Board; else empty.
+	StartedBy string
+	IsFocused bool
+	HasTile   bool
 }
 
 // WorktreeDto is one worktree of the current project.

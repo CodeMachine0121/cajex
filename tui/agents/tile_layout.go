@@ -8,7 +8,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
-// The smallest tile an agent gets; agents without room wait in the strip.
+// The smallest tile an agent gets; agents without room wait.
 const (
 	tileMinWidth  = 60
 	tileMinHeight = 12
@@ -37,10 +37,10 @@ func (t TileVo) ScreenArea() canvas.RectVo {
 	return canvas.RectVo{X: t.Rect.X + 1, Y: t.Rect.Y + 1, Width: max(t.Rect.Width-2, 1), Height: max(t.Rect.Height-2, 1)}
 }
 
-// LayoutVo is where every agent goes: tiles on the page, or the strip below it.
+// LayoutVo is where every agent goes: to a tile on the page, or among those that wait for one.
 type LayoutVo struct {
 	Tiles    []TileVo
-	Strip    []string
+	Waiting  []string
 	IsZoomed bool
 }
 
@@ -51,11 +51,11 @@ func (l LayoutVo) IndexOf(agentID string) int {
 
 // Swap puts the waiting agent in the tile of the shown one, which then waits; nothing happens when either is elsewhere.
 func (l LayoutVo) Swap(swap swapVo) {
-	tileIndex, stripIndex := l.IndexOf(swap.shown), slices.Index(l.Strip, swap.waiting)
-	if tileIndex < 0 || stripIndex < 0 {
+	tileIndex, waitingIndex := l.IndexOf(swap.shown), slices.Index(l.Waiting, swap.waiting)
+	if tileIndex < 0 || waitingIndex < 0 {
 		return
 	}
-	l.Tiles[tileIndex].AgentID, l.Strip[stripIndex] = swap.waiting, swap.shown
+	l.Tiles[tileIndex].AgentID, l.Waiting[waitingIndex] = swap.waiting, swap.shown
 }
 
 // Neighbour is the tile next to the one of fromAgentID in a direction: tiles that overlap it on the other axis first,
@@ -115,10 +115,22 @@ func NewTileLayoutDomain() *TileLayoutDomain {
 	return &TileLayoutDomain{}
 }
 
-// Swap makes the waiting agent take the place of the shown one on the next Arrange; the swap lasts until one of the two
-// agents is gone.
-func (d *TileLayoutDomain) Swap(shownAgentID, stripAgentID string) {
-	d.swaps = append(d.swaps, swapVo{shown: shownAgentID, waiting: stripAgentID})
+// BringIn gives the agent a tile from the next Arrange of these agents on. One that waits takes the tile of the focused
+// agent, or the first tile when that one has none, until one of the two is gone; any other stays where it is. A page
+// that was zoomed is zoomed on the agent.
+func (d *TileLayoutDomain) BringIn(agentID, focusedID string, agents []TileAgentVo, parents parentsVo, area canvas.RectVo) {
+	wasZoomed := d.zoomedID != ""
+	d.zoomedID = ""
+	layout := d.Arrange(agents, parents, area)
+	if slices.Contains(layout.Waiting, agentID) {
+		if layout.IndexOf(focusedID) < 0 {
+			focusedID = layout.Tiles[0].AgentID
+		}
+		d.swaps = append(d.swaps, swapVo{shown: focusedID, waiting: agentID})
+	}
+	if wasZoomed {
+		d.zoomedID = agentID
+	}
 }
 
 // ToggleZoom zooms the agent, or restores the layout when it is the zoomed one.
@@ -130,9 +142,8 @@ func (d *TileLayoutDomain) ToggleZoom(agentID string) {
 	d.zoomedID = agentID
 }
 
-// Arrange places the agents in the area. parents maps every known agent of the project, closed ones included, to the
-// agent that started it; an agent's parent is its closest ancestor that is among the agents to place.
-func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, parents map[string]string, area canvas.RectVo) LayoutVo {
+// Arrange places the agents in the area.
+func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, parents parentsVo, area canvas.RectVo) LayoutVo {
 	ordered := slices.Clone(agents)
 	slices.SortStableFunc(ordered, func(a, b TileAgentVo) int { return cmp.Compare(a.CreatedAtUnixMilli, b.CreatedAtUnixMilli) })
 	agentIDs := make([]string, 0, len(ordered))
@@ -150,12 +161,7 @@ func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, parents map[string]stri
 		return LayoutVo{Tiles: []TileVo{{AgentID: d.zoomedID, Rect: area, IsRoot: true}}, IsZoomed: true}
 	}
 
-	tree := NewAgentTreeDomain(agentIDs, parents)
-	layout := tree.PlaceIn(area)
-	if len(layout.Strip) > 0 {
-		area.Height--
-		layout = tree.PlaceIn(area)
-	}
+	layout := NewAgentTreeDomain(agentIDs, parents).PlaceIn(area)
 	for _, swap := range d.swaps {
 		layout.Swap(swap)
 	}

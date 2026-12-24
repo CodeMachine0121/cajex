@@ -146,6 +146,16 @@ func (d *BoardTabsDomain) Shown() (window.BoardDto, bool) {
 	return d.boards[index], true
 }
 
+// ShownFirst lists the shown Board, then the others in the order of their tabs.
+func (d *BoardTabsDomain) ShownFirst() []window.BoardDto {
+	shown, hasShown := d.Shown()
+	if !hasShown {
+		return nil
+	}
+	others := slices.DeleteFunc(slices.Clone(d.boards), func(board window.BoardDto) bool { return board.ID == shown.ID })
+	return slices.Concat([]window.BoardDto{shown}, others)
+}
+
 // HasBoards reports whether any Board tab is present.
 func (d *BoardTabsDomain) HasBoards() bool { return len(d.boards) > 0 }
 

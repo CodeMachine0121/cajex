@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
@@ -14,9 +16,9 @@ type FocusVo int
 const (
 	FocusNavigate FocusVo = iota
 	FocusTyping
-	FocusStrip
 	FocusPalette
 	FocusProjectSwitcher
+	FocusAgentSwitcher
 	FocusForm
 	FocusResumeConfirm
 	FocusConfirm
@@ -58,7 +60,7 @@ type KeyScopeDomain struct {
 	macOptionKeys bool
 }
 
-// NewKeyScopeDomain creates the scope; macOptionKeys also reads what a Mac terminal types for Option+1-3 as alt+1-3.
+// NewKeyScopeDomain creates the scope; macOptionKeys also reads what a Mac terminal types for Option+0-3 as alt+0-3.
 func NewKeyScopeDomain(macOptionKeys bool) KeyScopeDomain {
 	return KeyScopeDomain{macOptionKeys: macOptionKeys}
 }
@@ -69,24 +71,31 @@ var pageKeys = map[string]int{"alt+1": 1, "alt+2": 2, "alt+3": 3}
 // Option is not set to send Meta.
 var macOptionPageKeys = map[string]int{"¡": 1, "™": 2, "£": 3}
 
+// navigationKeys work everywhere while navigating only: any other place with focus gets them as ordinary keys, because
+// "º", what a Mac terminal types for Option+0, is a letter.
+var (
+	navigationKeys          = map[string]string{"alt+0": page.ActionSwitchAgent}
+	macOptionNavigationKeys = map[string]string{"º": page.ActionSwitchAgent}
+)
+
 var globalKeys = map[string]string{"ctrl+k": page.ActionShowPalette, "ctrl+p": page.ActionSwitchProject, "R": page.ActionRemoteSettings, "?": page.ActionShowKeys, "q": page.ActionQuit, "ctrl+c": page.ActionQuit}
 
-// GlobalHints are the keys that work everywhere, as the bottom line shows them.
+// GlobalHints are the keys that work everywhere, as the bottom line shows them: the one a short line keeps comes first.
 func (s KeyScopeDomain) GlobalHints() []page.KeyHintVo {
-	return []page.KeyHintVo{{Key: "ctrl+p", Label: "projects"}, {Key: "ctrl+k", Label: "commands"}, s.pageKeysHint()}
+	return []page.KeyHintVo{{Key: s.KeyLabel("alt+0"), Label: "agents"}, {Key: "ctrl+p", Label: "projects"}, {Key: "ctrl+k", Label: "commands"}, {Key: s.KeyLabel("alt+1-3"), Label: "pages"}}
 }
 
 // HelpGlobalHints are the keys that work everywhere, as the key list shows them.
 func (s KeyScopeDomain) HelpGlobalHints() []page.KeyHintVo {
-	return []page.KeyHintVo{{Key: "ctrl+k", Label: "commands"}, {Key: "ctrl+p", Label: "projects"}, {Key: "R", Label: "remote access"}, s.pageKeysHint(), {Key: "?", Label: "keys"}, {Key: "q", Label: "quit"}}
+	return []page.KeyHintVo{{Key: "ctrl+k", Label: "commands"}, {Key: "ctrl+p", Label: "projects"}, {Key: s.KeyLabel("alt+0"), Label: "agents"}, {Key: "R", Label: "remote access"}, {Key: s.KeyLabel("alt+1-3"), Label: "pages"}, {Key: "?", Label: "keys"}, {Key: "q", Label: "quit"}}
 }
 
-// pageKeysHint names the page keys the way the Developer's keyboard labels them: Option on a Mac, Alt elsewhere.
-func (s KeyScopeDomain) pageKeysHint() page.KeyHintVo {
-	if s.macOptionKeys {
-		return page.KeyHintVo{Key: "opt+1-3", Label: "pages"}
+// KeyLabel names a key the way the Developer's keyboard labels it: Alt is Option on a Mac.
+func (s KeyScopeDomain) KeyLabel(key string) string {
+	if withoutAlt, hasAlt := strings.CutPrefix(key, "alt+"); hasAlt && s.macOptionKeys {
+		return "opt+" + withoutAlt
 	}
-	return page.KeyHintVo{Key: "alt+1-3", Label: "pages"}
+	return key
 }
 
 // IsLeaveKey is true for ctrl+g and ctrl+] in every encoding Bubble Tea decodes them from (the plain control byte, the
@@ -125,7 +134,7 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		}
 		return KeyTargetVo{Kind: TargetPageKey}
-	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusRemoteSettings:
+	case FocusPalette, FocusProjectSwitcher, FocusAgentSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusRemoteSettings:
 		if text == "ctrl+c" {
 			return KeyTargetVo{Kind: TargetGlobal, Action: page.ActionQuit}
 		}
@@ -139,6 +148,12 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 		}
 		return KeyTargetVo{Kind: TargetPopUp}
 	default:
+		if !isGlobal {
+			action, isGlobal = navigationKeys[text]
+		}
+		if !isGlobal && s.macOptionKeys {
+			action, isGlobal = macOptionNavigationKeys[text]
+		}
 		if isGlobal {
 			return KeyTargetVo{Kind: TargetGlobal, Action: action}
 		}

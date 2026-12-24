@@ -38,6 +38,7 @@ var actionCatalogue = []ActionVo{
 	{ID: page.ActionCloseBoard, Title: "Close board", Group: "BOARD", Key: "—"},
 	{ID: page.ActionStartAgent, Title: "Start agent", Group: "AGENT", Key: "s"},
 	{ID: page.ActionStopAgent, Title: "Stop agent", Group: "AGENT", Key: "x"},
+	{ID: page.ActionSwitchAgent, Title: "Switch agent", Group: "AGENT", Key: "alt+0"},
 	{ID: page.ActionZoom, Title: "Zoom agent", Group: "AGENT", Key: "z"},
 	{ID: page.ActionReviewChanges, Title: "Review changes", Group: "AGENT", Key: "d"},
 	{ID: page.ActionMergeWorktree, Title: "Merge worktree", Group: "AGENT", Key: "—"},
@@ -53,6 +54,7 @@ var actionCatalogue = []ActionVo{
 // PaletteDomain is the pop-up that finds an action of the catalogue by its title or search words and runs it.
 type PaletteDomain struct {
 	input   textinput.Model
+	scope   KeyScopeDomain
 	run     func(actionID string) tea.Cmd
 	boards  []window.BoardDto
 	query   string
@@ -60,9 +62,9 @@ type PaletteDomain struct {
 	cursor  int
 }
 
-// NewPaletteDomain starts with every action listed; run runs the chosen one.
-func NewPaletteDomain(run func(actionID string) tea.Cmd) *PaletteDomain {
-	palette := &PaletteDomain{input: textinput.New(), run: run}
+// NewPaletteDomain starts with every action listed; the scope labels their keys, run runs the chosen one.
+func NewPaletteDomain(scope KeyScopeDomain, run func(actionID string) tea.Cmd) *PaletteDomain {
+	palette := &PaletteDomain{input: textinput.New(), scope: scope, run: run}
 	palette.input.Focus()
 	palette.Filter("")
 	return palette
@@ -118,7 +120,7 @@ func (p *PaletteDomain) View(width, _ int) []string {
 			lines = append(lines, canvas.StyleMuted.Render(group))
 		}
 		isSelected := index == p.Cursor()
-		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.RowText(action.Title, isSelected, true), canvas.StyleMuted.Render(action.Key)+" ", boxWidth-2))
+		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.RowText(action.Title, isSelected, true), canvas.StyleMuted.Render(p.scope.KeyLabel(action.Key))+" ", boxWidth-2))
 	}
 	return canvas.PopUp(paletteTitle, lines, boxWidth)
 }

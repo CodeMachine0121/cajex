@@ -116,7 +116,7 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		assert.Equal(t, 84, cColumn)
 		assert.Less(t, aRow, cRow)
 	})
-	t.Run("Agents that do not fit wait in the strip", func(t *testing.T) {
+	t.Run("Agents that do not fit are not named, and the tiles reach the bottom", func(t *testing.T) {
 		h := newHarness(t)
 
 		h.show(team("a1", "a2", "a3", "a4"))
@@ -124,18 +124,14 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		for _, shown := range []string{"● a1 RUN", "● a2 RUN", "● a3 RUN"} {
 			assert.Contains(t, h.screen(), shown)
 		}
-		_, belowTopBar, _ := strings.Cut(h.screen(), "\n")
-		assert.NotContains(t, belowTopBar, "● a4 RUN ·", "a4 has no tile")
-		stripRow, _, found := h.where("+1 more")
-		require.True(t, found)
-		assert.Equal(t, 44, stripRow, "the strip is the line above the bottom line")
-		assert.Contains(t, h.lines()[44], "[ ● a4 RUN ]")
-		assert.Contains(t, h.lines()[44], "tab to cycle · enter to swap in")
+		assert.NotContains(t, h.screen(), "a4")
+		assert.NotContains(t, h.screen(), "more")
+		assert.True(t, strings.HasPrefix(h.lines()[44], "└"), "the tiles end right above the bottom line")
 		row1, _, _ := h.where("● a1 RUN")
 		row3, _, _ := h.where("● a3 RUN")
 		assert.GreaterOrEqual(t, row3-row1, 24, "tiles are at least 12 rows tall")
 	})
-	t.Run("A wide window uses two columns in the right half and shows no strip", func(t *testing.T) {
+	t.Run("A wide window uses two columns in the right half", func(t *testing.T) {
 		h := newHarness(t)
 		h.resize(260, 46)
 
@@ -145,7 +141,6 @@ func TestAgentsPage_Tiles(t *testing.T) {
 		_, column3, _ := h.where("● a3 RUN")
 		assert.Equal(t, 131+3, column1)
 		assert.Equal(t, 196+3, column3)
-		assert.NotContains(t, h.screen(), "more")
 	})
 	t.Run("Two root agents form two groups side by side", func(t *testing.T) {
 		h := newHarness(t)
@@ -233,7 +228,7 @@ func TestAgentsPage_Titles(t *testing.T) {
 		h.show(team())
 
 		assert.Contains(t, h.screen(), "● r RUN · main")
-		assert.NotContains(t, h.screen(), "+0")
+		assert.NotContains(t, h.screen(), " +0")
 	})
 	t.Run("Counts refresh on the counts tick", func(t *testing.T) {
 		h := newHarness(t)
@@ -350,7 +345,7 @@ func TestAgentsPage_Zoom(t *testing.T) {
 		assert.NotContains(t, h.screen(), "● r RUN")
 		assert.NotContains(t, h.screen(), "● b RUN")
 		assert.Contains(t, h.screen(), "ZOOMED · 2 more agents · z to restore")
-		assert.Equal(t, " z restore · enter type · x stop · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " z restore · enter type · x stop · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		h.press("z")
 
 		assert.Contains(t, h.screen(), "● r RUN")
@@ -396,92 +391,17 @@ func TestAgentsPage_Zoom(t *testing.T) {
 	})
 }
 
-func TestAgentsPage_Strip(t *testing.T) {
-	five := func() window.WindowSnapshotDto { return team("a1", "a2", "a3", "a4") }
+func TestAgentsPage_TabDoesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.show(team("a1", "a2", "a3", "a4"))
+	before := h.raw()
 
-	t.Run("tab highlights the next card and the bottom line says what the strip keys do", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(five())
+	h.press("tab")
 
-		h.press("tab")
-
-		assert.Contains(t, h.raw(), canvas.StyleAmberBold.Render("[ ● a4 RUN ]"))
-		assert.Equal(t, " enter swap in · tab next · esc back · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
-	})
-	t.Run("enter swaps the highlighted agent in and the tile's agent into the strip", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(five())
-		h.press("right") // a1
-
-		h.press("tab", "enter")
-
-		assert.Contains(t, h.screen(), "● a4 RUN")
-		assert.NotContains(t, h.lines()[1], "● a1 RUN")
-		assert.Contains(t, h.lines()[44], "[ ● a1 RUN ]")
-		assert.NotContains(t, h.lines()[44], "a4")
-		h.press("enter")
-		name, _ := h.model.pages.Current().Typing()
-		assert.Equal(t, "a4", name, "the swapped-in agent is focused")
-	})
-	t.Run("The swap survives a refresh", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(five())
-		h.press("right", "tab", "enter")
-
-		h.show(five())
-
-		assert.Contains(t, h.lines()[44], "[ ● a1 RUN ]")
-	})
-	t.Run("tab wraps around the cards", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(team("a1", "a2", "a3", "a4", "a5"))
-
-		h.press("tab", "tab")
-		assert.Contains(t, h.raw(), canvas.StyleAmberBold.Render("[ ● a5 RUN ]"))
-		h.press("tab")
-
-		assert.Contains(t, h.raw(), canvas.StyleAmberBold.Render("[ ● a4 RUN ]"))
-	})
-	t.Run("esc and move keys end the highlight", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(five())
-
-		h.press("tab", "esc")
-		assert.Contains(t, h.bottomLine(), "enter type")
-		h.press("tab", "right")
-
-		assert.Contains(t, h.bottomLine(), "enter type")
-		assert.NotContains(t, h.raw(), canvas.StyleAmberBold.Render("[ ● a4 RUN ]"))
-	})
-	t.Run("tab does nothing without a strip", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(team("a"))
-
-		h.press("tab")
-
-		assert.Contains(t, h.bottomLine(), "enter type")
-	})
-	t.Run("The highlight ends when the strip empties", func(t *testing.T) {
-		h := newHarness(t)
-		h.show(five())
-		h.press("tab")
-
-		h.show(team("a1", "a2", "a3"))
-
-		assert.Contains(t, h.bottomLine(), "enter type")
-	})
-	t.Run("A narrow window truncates the strip instead of overflowing", func(t *testing.T) {
-		h := newHarness(t)
-		h.resize(100, 30)
-		agents := []window.AgentDto{liveAgent("r1", "", 1), liveAgent("r2", "", 2), liveAgent("r3", "", 3)}
-
-		h.show(alphaWith(agents...))
-
-		for _, line := range h.lines() {
-			assert.LessOrEqual(t, len([]rune(line)), 100)
-		}
-		assert.Contains(t, h.screen(), "+2 more")
-	})
+	assert.Equal(t, before, h.raw())
+	h.press("enter")
+	name, _ := h.model.pages.Current().Typing()
+	assert.Equal(t, "r", name)
 }
 
 func TestAgentsPage_Typing(t *testing.T) {
@@ -807,7 +727,7 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 		h.press("right")
 
 		assert.Contains(t, h.screen(), " x close ─┘")
-		assert.Equal(t, " x close · d review changes · [ ] board · ←↑↓→ move · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " x close · d review changes · [ ] board · ←↑↓→ move · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})
 	t.Run("x closes a finished tile and the other tile fills the page", func(t *testing.T) {
 		h := newHarness(t)
@@ -906,23 +826,6 @@ func TestAgentsPage_FinishedTiles(t *testing.T) {
 		assert.Contains(t, h.screen(), "○ rev EXIT · cannot be resumed")
 		assert.NotContains(t, h.bottomLine(), "r resume")
 		assert.NotContains(t, h.screen(), "r resume")
-	})
-	t.Run("Strip cards show resumable and cannot be resumed", func(t *testing.T) {
-		h := newHarness(t)
-		a4 := liveAgent("a4", "r", 5)
-		a4.Status = window.AgentStatusExited
-		a4.ExitReason = window.ExitReasonDaemonStopped
-		a4.Resumable = true
-		a4.ExitedAtUnixMilli = openedAt.UnixMilli() - 10_000
-		a5 := liveAgent("a5", "r", 6)
-		a5.Status = window.AgentStatusExited
-		a5.ExitReason = window.ExitReasonInterruptedByRestart
-		a5.ExitedAtUnixMilli = openedAt.UnixMilli() - 10_000
-
-		h.show(alphaWith(liveAgent("r", "", 1), liveAgent("a1", "r", 2), liveAgent("a2", "r", 3), liveAgent("a3", "r", 4), a4, a5))
-
-		assert.Contains(t, h.lines()[44], "[ ○ a4 EXIT · resumable ]")
-		assert.Contains(t, h.lines()[44], "[ ○ a5 EXIT · cannot be resumed ]")
 	})
 }
 
@@ -1038,7 +941,7 @@ func TestAgentsPage_StartAndReview(t *testing.T) {
 		h := newHarness(t)
 		h.show(alphaWith())
 
-		assert.Equal(t, " s start · [ ] board · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " s start · [ ] board · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})
 	t.Run("d on an agent with a worktree shows the Review page aimed at it", func(t *testing.T) {
 		h := newHarness(t)

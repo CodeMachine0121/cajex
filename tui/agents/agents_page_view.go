@@ -7,7 +7,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-// View draws the Board tab row, the tiles, the strip below them, or the empty state.
+// View draws the Board tab row, the tiles, or the empty state.
 func (p *AgentsPage) View(width, height int) string {
 	blocks := make([][]string, 0, len(p.lastLayout.Tiles))
 	for _, tile := range p.lastLayout.Tiles {
@@ -42,14 +42,6 @@ func (p *AgentsPage) View(width, height int) string {
 				lines[row] = canvas.Fit(canvas.Centre(text, width), width)
 			}
 		}
-	}
-	if len(p.lastLayout.Strip) > 0 && height > 0 {
-		strip := StripVo{Highlighted: p.focus.Card()}
-		for _, agentID := range p.lastLayout.Strip {
-			agent, _ := p.shown.ByID(agentID)
-			strip.Agents = append(strip.Agents, agent)
-		}
-		lines[height-1] = canvas.Fit(strip.View(width), width)
 	}
 	if p.tabs.HasBoards() && height > 0 {
 		lines[0] = p.tabs.Line(p.window.AgentsOfCurrent(), width)

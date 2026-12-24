@@ -7,6 +7,7 @@ const (
 	ActionCloseProject  = "close-project"
 	ActionStartAgent    = "start-agent"
 	ActionStopAgent     = "stop-agent"
+	ActionSwitchAgent   = "switch-agent"
 	ActionZoom          = "zoom"
 	ActionReviewChanges = "review-changes"
 	ActionMergeWorktree = "merge-worktree"
