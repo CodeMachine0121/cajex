@@ -510,6 +510,27 @@ func TestShellUseCase_OpenRacingAProjectClose(t *testing.T) {
 	assert.Empty(t, f.useCase.List("alpha"), "no shell is left in the closed project")
 }
 
+// The shell ends while Open looks at the project for the second time. Nothing here waits for the end through the use
+// case: that would order the two sides, and the race detector could no longer see one that is not guarded.
+func TestShellUseCase_OpenWhoseShellEndsMeanwhile(t *testing.T) {
+	f := newShellFixture()
+	process := newScriptedShell(true)
+	f.startsShell("/w/alpha", process)
+	open := project.ProjectDto{ProjectID: "alpha", RootPath: "/w/alpha", IsOpen: true}
+	f.projectReader.ExpectedCalls = nil
+	f.projectReader.On("Get", mock.Anything, "alpha").Return(open, nil).Once()
+	f.projectReader.On("Get", mock.Anything, "alpha").Run(func(mock.Arguments) {
+		process.exit()
+		time.Sleep(100 * time.Millisecond)
+	}).Return(open, nil).Once()
+
+	opened, err := f.useCase.Open(context.Background(), OpenShellDto{ProjectID: "alpha"})
+
+	require.NoError(t, err)
+	assert.Equal(t, ShellStatusRunning, opened.Status, "the shell as it was when it was opened")
+	assert.Eventually(t, func() bool { return exitedShell(f, "alpha") }, time.Second, time.Millisecond)
+}
+
 func TestShellUseCase_OpenWhoseProjectReadFailsAfterStarting(t *testing.T) {
 	ctx := context.Background()
 	f := newShellFixture()

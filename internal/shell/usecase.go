@@ -357,7 +357,8 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 	}
 	u.mutex.Lock()
 	u.pending[projectID] = slices.DeleteFunc(u.pending[projectID], func(other ShellDto) bool { return other == reservation })
-	tabID := ""
+	// The shell is shown as it is now: once the lock is let go its waiter may record its end.
+	opened := ShellDto{}
 	if err == nil {
 		u.shells[live.domain.ID()] = live
 		u.order = append(u.order, live.domain.ID())
@@ -374,8 +375,8 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 			if !split {
 				u.remember(ctx, tabs.Place(live.domain.ID()))
 			}
-			tabID, _ = tabs.TabOf(live.domain.ID())
 		}
+		opened = u.toDto(live)
 	}
 	u.mutex.Unlock()
 	if err != nil {
@@ -397,8 +398,6 @@ func (u *ShellUseCase) start(ctx context.Context, projectID string, place ShellP
 		}
 		return ShellDto{}, ErrProjectNotOpen
 	}
-	opened := live.domain.ToDto()
-	opened.TabID = tabID
 	return opened, nil
 }
 
