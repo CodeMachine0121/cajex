@@ -76,6 +76,9 @@ func TestKeyScopeDomain_Resolve(t *testing.T) {
 		{"alt+0 opens the agent switcher while navigating", FocusNavigate, altZero, KeyTargetVo{Kind: TargetGlobal, Action: page.ActionSwitchAgent}},
 		{"alt+0 goes to the agent while typing", FocusTyping, altZero, KeyTargetVo{Kind: TargetForwardToAgent}},
 		{"alt+0 belongs to the page while it types into its own input", FocusPageInput, altZero, KeyTargetVo{Kind: TargetPageKey}},
+		{"alt+0 belongs to the page while it asks in a pop-up", FocusPagePopUp, altZero, KeyTargetVo{Kind: TargetPageKey}},
+		{"ctrl+k opens the palette over a pop-up of the page", FocusPagePopUp, chord('k', tea.ModCtrl), KeyTargetVo{Kind: TargetGlobal, Action: page.ActionShowPalette}},
+		{"alt+2 switches page from a pop-up of the page", FocusPagePopUp, altTwo, KeyTargetVo{Kind: TargetPage, Page: 2}},
 		{"alt+0 belongs to the palette", FocusPalette, altZero, KeyTargetVo{Kind: TargetPopUp}},
 		{"alt+0 belongs to the key list", FocusKeyList, altZero, KeyTargetVo{Kind: TargetPopUp}},
 		{"alt+0 belongs to the messages panel", FocusMessages, altZero, KeyTargetVo{Kind: TargetPopUp}},
@@ -128,6 +131,7 @@ func TestKeyScopeDomain_MacOptionKeys(t *testing.T) {
 		{"alt+2 still switches page on a Mac", true, FocusNavigate, chord('2', tea.ModAlt), KeyTargetVo{Kind: TargetPage, Page: 2}},
 		{"Option+0 (º) opens the agent switcher on a Mac", true, FocusNavigate, plain('º'), KeyTargetVo{Kind: TargetGlobal, Action: page.ActionSwitchAgent}},
 		{"º is typed into the agent on a Mac", true, FocusTyping, plain('º'), KeyTargetVo{Kind: TargetForwardToAgent}},
+		{"º belongs to the page while it asks in a pop-up on a Mac", true, FocusPagePopUp, plain('º'), KeyTargetVo{Kind: TargetPageKey}},
 		{"º is typed in the agent switcher on a Mac", true, FocusAgentSwitcher, plain('º'), KeyTargetVo{Kind: TargetPopUp}},
 		{"º belongs to the page elsewhere", false, FocusNavigate, plain('º'), KeyTargetVo{Kind: TargetPageKey}},
 		{"£ is typed into the agent elsewhere", false, FocusTyping, plain('£'), KeyTargetVo{Kind: TargetForwardToAgent}},
@@ -153,7 +157,7 @@ func TestKeyScopeDomain_AltKeyHints(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			scope := NewKeyScopeDomain(tt.macOptionKeys)
 
-			assert.Subset(t, scope.GlobalHints(), tt.expected, "bottom line")
+			assert.Subset(t, scope.GlobalHints(FocusNavigate), tt.expected, "bottom line")
 			assert.Subset(t, scope.HelpGlobalHints(), tt.expected, "key list")
 			assert.Equal(t, "ctrl+k", scope.KeyLabel("ctrl+k"), "a key without Alt has one name")
 		})

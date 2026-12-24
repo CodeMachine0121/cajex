@@ -16,6 +16,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/terminals"
+	"github.com/CodeMachine0121/cajex/tui/tuitest"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
@@ -129,7 +130,7 @@ func TestTerminalsPage_OpeningATerminal(t *testing.T) {
 		assert.Contains(t, h.screen(), "New terminal")
 		assert.Contains(t, h.screen(), "project folder  /alpha")
 		assert.Contains(t, h.screen(), "auth-worker     /home/dev/alpha/.worktrees/w1")
-		assert.Equal(t, " enter open · ↑↓ choose · esc cancel · alt+0 agents · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " enter open · ↑↓ choose · esc cancel · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 		h.press("enter")
 
 		assert.Contains(t, h.tabRow(), " main  × ")
@@ -138,6 +139,21 @@ func TestTerminalsPage_OpeningATerminal(t *testing.T) {
 		assert.Equal(t, " Every key goes to main. ctrl+g back to Cajex", h.bottomLine())
 		assert.NotContains(t, h.screen(), "No terminals")
 		assert.Contains(t, h.lines()[2], "▔▔▔▔▔▔▔▔")
+	})
+	t.Run("A removal question waits while the page asks again, also when the terminal opened before is typed into", func(t *testing.T) {
+		h := terminalsWindow(t)
+		h.runningStream("sh-1", "")
+		h.shells.On("OpenShell", mock.Anything, mock.Anything).Return(mainShell(), nil).Once()
+		h.pressKeys(ctrlT)
+		opening := h.pressUnrun(tuitest.Key("enter"))
+		h.pressKeys(ctrlT)
+		settle(h.model, opening)
+		require.True(t, h.isTyping())
+		require.Contains(t, h.screen(), "New terminal")
+
+		h.show(alphaWaiting(removalOf("r1")))
+
+		assert.NotContains(t, h.screen(), removalQuestion)
 	})
 	t.Run("Success: a worktree row opens a terminal in that worktree", func(t *testing.T) {
 		h := terminalsWindow(t)

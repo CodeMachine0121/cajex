@@ -29,6 +29,9 @@ const (
 	FocusAway
 	// FocusPageInput is a page typing into a text input of its own: every key but the page and quit keys goes to it.
 	FocusPageInput
+	// FocusPagePopUp is a page asking something in a pop-up of its own: the keys that work everywhere still do, but
+	// nothing goes to an agent.
+	FocusPagePopUp
 )
 
 // KeyTargetKind says who a key is for.
@@ -81,8 +84,13 @@ var (
 var globalKeys = map[string]string{"ctrl+k": page.ActionShowPalette, "ctrl+p": page.ActionSwitchProject, "R": page.ActionRemoteSettings, "?": page.ActionShowKeys, "q": page.ActionQuit, "ctrl+c": page.ActionQuit}
 
 // GlobalHints are the keys that work everywhere, as the bottom line shows them: the one a short line keeps comes first.
-func (s KeyScopeDomain) GlobalHints() []page.KeyHintVo {
-	return []page.KeyHintVo{{Key: s.KeyLabel("alt+0"), Label: "agents"}, {Key: "ctrl+p", Label: "projects"}, {Key: "ctrl+k", Label: "commands"}, {Key: s.KeyLabel("alt+1-3"), Label: "pages"}}
+// alt+0 is not one of them while a page shows a pop-up of its own.
+func (s KeyScopeDomain) GlobalHints(focus FocusVo) []page.KeyHintVo {
+	hints := []page.KeyHintVo{{Key: "ctrl+p", Label: "projects"}, {Key: "ctrl+k", Label: "commands"}, {Key: s.KeyLabel("alt+1-3"), Label: "pages"}}
+	if focus == FocusPagePopUp {
+		return hints
+	}
+	return append([]page.KeyHintVo{{Key: s.KeyLabel("alt+0"), Label: "agents"}}, hints...)
 }
 
 // HelpGlobalHints are the keys that work everywhere, as the key list shows them.
@@ -147,6 +155,11 @@ func (s KeyScopeDomain) Resolve(focus FocusVo, key tea.KeyPressMsg) KeyTargetVo 
 			return KeyTargetVo{Kind: TargetGlobal, Action: action}
 		}
 		return KeyTargetVo{Kind: TargetPopUp}
+	case FocusPagePopUp:
+		if isGlobal {
+			return KeyTargetVo{Kind: TargetGlobal, Action: action}
+		}
+		return KeyTargetVo{Kind: TargetPageKey}
 	default:
 		if !isGlobal {
 			action, isGlobal = navigationKeys[text]

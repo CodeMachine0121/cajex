@@ -177,10 +177,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next := m.afterRefresh(nil)
 		// A question opens at once, also while the Developer types, but never over another pop-up. The one after an ended
 		// question waits for the next look, so one never turns into another under the Developer's eyes.
-		owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
 		if ended := m.removals.Follow(msg.snapshot.RemovalRequests); ended && m.isPopUpOpen(FocusRemoval) {
 			m.popUp = nil
-		} else if m.popUp == nil && (!ownsPopUps || !owner.HasPopUpOpen()) && m.removals.ShowNext(m.focus() != FocusNavigate) {
+		} else if m.popUp == nil && !m.isPageAsking() && m.removals.ShowNext(m.focus() != FocusNavigate) {
 			m.popUp = m.removals
 		}
 		// The pages first: a pop-up may list what a page shows.
@@ -320,12 +319,12 @@ func (m *Model) View() tea.View {
 	switch focus := m.focus(); focus {
 	case FocusTyping:
 		hints.TypingInto, hints.IsTyping = m.pages.Current().Typing()
-	case FocusNavigate, FocusPageInput:
+	case FocusNavigate, FocusPagePopUp, FocusPageInput:
 		if policy, hasPolicy := m.pages.Current().(IHintPolicy); hasPolicy {
 			hints.Policy = policy.HintPolicy()
 		}
-		if focus == FocusNavigate {
-			hints.Globals = m.scope.GlobalHints()
+		if focus != FocusPageInput {
+			hints.Globals = m.scope.GlobalHints(focus)
 		}
 	}
 	view.SetContent(strings.Join(slices.Concat([]string{topBar}, lines, []string{m.bottomLine.View(hints, width)}), "\n"))
@@ -407,7 +406,17 @@ func (m *Model) focus() FocusVo {
 	if capturing, isCapturing := m.pages.Current().(IInputCapture); isCapturing && capturing.CapturesInput() {
 		return FocusPageInput
 	}
+	if m.isPageAsking() {
+		return FocusPagePopUp
+	}
 	return FocusNavigate
+}
+
+// isPageAsking reports whether the page on screen shows a pop-up of its own. It may be typing at the same time: a Terminal
+// that opened late is typed into at once.
+func (m *Model) isPageAsking() bool {
+	owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
+	return ownsPopUps && owner.HasPopUpOpen()
 }
 
 // isPopUpOpen reports whether the pop-up with this focus is open.

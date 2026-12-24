@@ -164,6 +164,29 @@ func TestAgentSwitcher_Open(t *testing.T) {
 
 		assert.True(t, h.model.isPopUpOpen(FocusPalette))
 	})
+	t.Run("A pop-up of the page stays, and the bottom line does not offer the key", func(t *testing.T) {
+		tests := map[string]struct {
+			open  []string
+			title string
+		}{
+			"the worktrees of Review": {[]string{"alt+3"}, "Pick a worktree to review"},
+			"the choice of Terminals": {[]string{"alt+2", "ctrl+t"}, "New terminal"},
+		}
+		for name, tt := range tests {
+			h, _ := newSwitcherHarness(t)
+			h.press(tt.open...)
+			require.Contains(t, h.screen(), tt.title, name)
+			before := h.screen()
+
+			h.press("alt+0")
+
+			assert.False(t, h.isSwitcherOpen(), name)
+			assert.Equal(t, before, h.screen(), name)
+			assert.NotContains(t, h.bottomLine(), "alt+0", name)
+			h.press("esc", "alt+0")
+			assert.True(t, h.isSwitcherOpen(), name)
+		}
+	})
 	t.Run("Switch agent in the Command Palette opens it", func(t *testing.T) {
 		h, _ := newSwitcherHarness(t)
 
