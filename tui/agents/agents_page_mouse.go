@@ -5,7 +5,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
 	"github.com/CodeMachine0121/cajex/tui/window"
@@ -24,7 +23,7 @@ func (p *AgentsPage) paneAt(column, row int) (screen.MousePaneVo, bool) {
 	}
 	pane := screen.MousePaneVo{
 		ID: tile.AgentID, Text: stream.Screen(), Screen: stream.Screen(),
-		Area: canvas.RectVo{X: tile.Rect.X + 1, Y: tile.Rect.Y + 1, Width: max(tile.Rect.Width-2, 1), Height: max(tile.Rect.Height-2, 1)},
+		Area: tile.ScreenArea(),
 	}
 	if agent, _ := p.agentByID(tile.AgentID); agent.Status != window.AgentStatusExited && agent.Status != window.AgentStatusQueued {
 		pane.Send = p.sendInput(tile.AgentID)

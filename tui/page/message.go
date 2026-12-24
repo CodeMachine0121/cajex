@@ -61,8 +61,7 @@ func FrameCmd(id string) tea.Cmd {
 // TargetVo says why a page was opened: the worktree, agent or Board the Developer asked for. The zero value is a plain
 // page switch.
 type TargetVo struct {
-	WorktreeID  string
-	AgentID     string
-	BoardID     string
-	SelectBoard bool
+	WorktreeID string
+	AgentID    string
+	BoardID    string
 }

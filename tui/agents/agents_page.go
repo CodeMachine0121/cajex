@@ -99,7 +99,7 @@ func (p *AgentsPage) Show(target page.TargetVo) tea.Cmd {
 				cmds = append(cmds, cmd)
 			}
 		}
-	} else if target.SelectBoard {
+	} else if target.BoardID != "" {
 		if cmd := p.ShowBoard(target.BoardID); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
@@ -267,7 +267,7 @@ func (p *AgentsPage) sync() tea.Cmd {
 // syncFocus keeps the focus on the same agent; when it is gone the first tile has it. Typing into an agent that is gone
 // or has ended stops.
 func (p *AgentsPage) syncFocus() []tea.Cmd {
-	if !slices.ContainsFunc(p.lastLayout.Tiles, func(tile TileVo) bool { return tile.AgentID == p.focusedID }) {
+	if p.lastLayout.IndexOf(p.focusedID) < 0 {
 		p.focusedID = ""
 		if len(p.lastLayout.Tiles) > 0 {
 			p.focusedID = p.lastLayout.Tiles[0].AgentID
@@ -304,13 +304,13 @@ func (p *AgentsPage) Typing() (string, bool) {
 // TextCursor is the cursor of the agent being typed into, placed inside its tile's border.
 func (p *AgentsPage) TextCursor() (canvas.TextCursorVo, bool) {
 	stream := p.streams[p.typingID]
-	index := slices.IndexFunc(p.lastLayout.Tiles, func(tile TileVo) bool { return tile.AgentID == p.typingID })
+	index := p.lastLayout.IndexOf(p.typingID)
 	if stream == nil || index < 0 {
 		return canvas.TextCursorVo{}, false
 	}
 	cursor, active := stream.Screen().Cursor()
-	rect := p.lastLayout.Tiles[index].Rect
-	position := canvas.CursorPositionVo{Column: rect.X + 1 + cursor.Position.Column, Row: rect.Y + 1 + cursor.Position.Row}
+	area := p.lastLayout.Tiles[index].ScreenArea()
+	position := canvas.CursorPositionVo{Column: area.X + cursor.Position.Column, Row: area.Y + cursor.Position.Row}
 	return canvas.TextCursorVo{Position: position, Hidden: cursor.Hidden}, active
 }
 

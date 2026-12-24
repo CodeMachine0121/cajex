@@ -21,7 +21,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 	project, _ := m.window.CurrentProject()
 
 	if boardID, ok := strings.CutPrefix(id, page.ActionGoToBoardPrefix); ok {
-		return m.switchPage(boardsPage, page.TargetVo{BoardID: boardID, SelectBoard: true})
+		return m.switchPage(boardsPage, page.TargetVo{BoardID: boardID})
 	}
 
 	if slices.Contains(actionsOnProject, id) {

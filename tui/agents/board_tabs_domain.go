@@ -37,6 +37,20 @@ func (t BoardTabVo) Label() string {
 	return fmt.Sprintf(" %s %d ", t.Name, t.LiveCount)
 }
 
+// View is the label in the tab's colours: amber when shown, rose when an agent on the Board needs a look.
+func (t BoardTabVo) View() string {
+	style := canvas.StyleSecondary
+	switch {
+	case t.Shown && t.Warning:
+		style = styleBoardTabShownWarning
+	case t.Shown:
+		style = styleBoardTabShown
+	case t.Warning:
+		style = canvas.StyleRoseBold
+	}
+	return style.Render(t.Label())
+}
+
 type tabHitRangeVo struct {
 	boardID string
 	start   int
@@ -94,29 +108,21 @@ func (d *BoardTabsDomain) AddAndShow(board window.BoardDto) {
 }
 
 // Next moves to the next Board, stopping at the last tab.
-func (d *BoardTabsDomain) Next() {
-	if len(d.boards) == 0 {
-		return
-	}
-	index := d.indexOf(d.shownID)
-	if index < 0 {
-		d.shownID, d.hasShown = d.boards[0].ID, true
-		return
-	}
-	d.shownID, d.hasShown = d.boards[min(index+1, len(d.boards)-1)].ID, true
-}
+func (d *BoardTabsDomain) Next() { d.step(1) }
 
 // Previous moves to the previous Board, stopping at the first tab.
-func (d *BoardTabsDomain) Previous() {
+func (d *BoardTabsDomain) Previous() { d.step(-1) }
+
+// step shows the Board delta tabs further; the first one when none is shown.
+func (d *BoardTabsDomain) step(delta int) {
 	if len(d.boards) == 0 {
 		return
 	}
-	index := d.indexOf(d.shownID)
-	if index < 0 {
-		d.shownID, d.hasShown = d.boards[0].ID, true
-		return
+	next := 0
+	if index := d.indexOf(d.shownID); index >= 0 {
+		next = min(max(index+delta, 0), len(d.boards)-1)
 	}
-	d.shownID, d.hasShown = d.boards[max(index-1, 0)].ID, true
+	d.shownID, d.hasShown = d.boards[next].ID, true
 }
 
 // Show makes the Board with boardID shown when it is open; returns whether it was found.
@@ -195,38 +201,28 @@ func (d *BoardTabsDomain) Line(agents []window.AgentDto, width int) string {
 
 	rendered := make([]string, len(tabs))
 	widths := make([]int, len(tabs))
-	shownIdx := 0
+	shownIndex := 0
 	for index, tab := range tabs {
-		label := tab.Label()
-		widths[index] = ansi.StringWidth(label)
-		switch {
-		case tab.Shown && tab.Warning:
-			rendered[index] = styleBoardTabShownWarning.Render(label)
-		case tab.Shown:
-			rendered[index] = styleBoardTabShown.Render(label)
-		case tab.Warning:
-			rendered[index] = canvas.StyleRoseBold.Render(label)
-		default:
-			rendered[index] = canvas.StyleSecondary.Render(label)
-		}
+		rendered[index] = tab.View()
+		widths[index] = ansi.StringWidth(rendered[index])
 		if tab.Shown {
-			shownIdx = index
+			shownIndex = index
 		}
 	}
 
 	start := min(max(d.scrollOffset, 0), len(tabs)-1)
-	if shownIdx < start {
-		start = shownIdx
+	if shownIndex < start {
+		start = shownIndex
 	}
-	for start < shownIdx {
+	for start < shownIndex {
 		used := 1 // leading space
 		if start > 0 {
 			used += 2 // "‹ "
 		}
-		for index := start; index <= shownIdx; index++ {
+		for index := start; index <= shownIndex; index++ {
 			used += widths[index]
 		}
-		if shownIdx < len(tabs)-1 {
+		if shownIndex < len(tabs)-1 {
 			used += 2 // " ›"
 		}
 		if used <= width {
