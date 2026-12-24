@@ -10,6 +10,7 @@ import (
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/utilities/keyedmutex"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
@@ -76,7 +77,7 @@ type ShellUseCase struct {
 	// stopBegun is closed with stopping set, so a shell waiting before its end is forgotten stops waiting.
 	stopBegun chan struct{}
 	// restoring holds, per Project, the lock that lets one bringing back of its Terminals run at a time.
-	restoring map[string]*sync.Mutex
+	restoring keyedmutex.Mutex
 	// opening counts the opens accepted before stopping began, so StopAll can wait for their shells to be held.
 	opening sync.WaitGroup
 }
@@ -89,7 +90,7 @@ func NewShellUseCase(processProxy IShellProcessProxy, repository IShellRepositor
 		processProxy: processProxy, repository: repository, tabRepository: tabRepository, projectReader: projectReader,
 		worktreeLister: worktreeLister, program: program, scrollbackCapacity: scrollbackCapacity, closeGracePeriod: closeGracePeriod,
 		exitForgetDelay: drainWindow, clock: clock, tabs: map[string]*ShellTabsDomain{},
-		shells: map[string]*liveShell{}, pending: map[string][]ShellDto{}, restoring: map[string]*sync.Mutex{}, stopBegun: make(chan struct{}),
+		shells: map[string]*liveShell{}, pending: map[string][]ShellDto{}, stopBegun: make(chan struct{}),
 	}
 }
 
@@ -162,15 +163,7 @@ func (u *ShellUseCase) Open(ctx context.Context, dto OpenShellDto) (ShellDto, er
 // its tab, for the next open. Nothing comes back in a Project that is not open. The bringing back of one Project waits
 // for an earlier one still under way (a close and an open overlapping it), so a Terminal never comes back twice.
 func (u *ShellUseCase) ProjectOpened(ctx context.Context, projectID string) {
-	u.mutex.Lock()
-	restoring, found := u.restoring[projectID]
-	if !found {
-		restoring = &sync.Mutex{}
-		u.restoring[projectID] = restoring
-	}
-	u.mutex.Unlock()
-	restoring.Lock()
-	defer restoring.Unlock()
+	defer u.restoring.Lock(projectID)()
 
 	// Bringing the Terminals back does not depend on the caller that opened the Project staying.
 	ctx = context.WithoutCancel(ctx)
