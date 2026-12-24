@@ -8,18 +8,18 @@ import (
 
 // RemoteSettingsSourcesDto carries raw CLI flag and environment variable inputs for Tailscale remote settings.
 type RemoteSettingsSourcesDto struct {
-	ChosenEnabled    string
-	EnvEnabled       string
-	ChosenHostname   string
-	EnvHostname      string
-	ChosenStateDir   string
-	EnvStateDir      string
-	ChosenAuthKey    string
-	EnvAuthKey       string
-	ChosenListenAddr string
-	EnvListenAddr    string
-	ChosenTLS        string
-	EnvTLS           string
+	ChosenEnabled             string
+	EnvironmentEnabled        string
+	ChosenHostname            string
+	EnvironmentHostname       string
+	ChosenStateDirectory      string
+	EnvironmentStateDirectory string
+	ChosenAuthKey             string
+	EnvironmentAuthKey        string
+	ChosenListenAddress       string
+	EnvironmentListenAddress  string
+	ChosenTLS                 string
+	EnvironmentTLS            string
 }
 
 // PairedDeviceDto is the external summary of one paired remote device.

@@ -17,8 +17,8 @@ import (
 
 const (
 	defaultTailscaleHostname = "cajex"
-	defaultListenAddr        = ":41643"
-	defaultTLSListenAddr     = ":443"
+	defaultListenAddress     = ":41643"
+	defaultTLSListenAddress  = ":443"
 
 	defaultPairingCodeTTLSeconds = 300
 	minPairingCodeTTLSeconds     = 30
@@ -51,62 +51,67 @@ var (
 	ErrRemoteRuntimeUnavailable = domainerror.New(domainerror.FailedPrecondition, "remote listener runtime control is unavailable")
 )
 
+// switchVo is one on/off setting as it was written, with the name it is refused by.
+type switchVo struct {
+	name string
+	text string
+}
+
+// IsOn reads the setting, or refuses a text that is neither on nor off.
+func (s switchVo) IsOn() (bool, error) {
+	text := strings.ToLower(strings.TrimSpace(s.text))
+	switch text {
+	case "on", "true", "1":
+		return true, nil
+	case "off", "false", "0":
+		return false, nil
+	}
+	return false, fmt.Errorf("invalid %s %q (use on or off)", s.name, text)
+}
+
 // RemoteSettingsDomain holds validated start-up settings for the embedded Tailscale remote listener.
 type RemoteSettingsDomain struct {
-	enabled       bool
-	hostname      string
-	stateDir      string
-	authKey       string
-	listenAddress string
-	tlsEnabled    bool
+	enabled        bool
+	hostname       string
+	stateDirectory string
+	authKey        string
+	listenAddress  string
+	tlsEnabled     bool
 }
 
 // NewRemoteSettingsDomain resolves and validates CLI flags and environment variables for the Tailscale receiver.
 // Remote listening is disabled by default unless explicitly enabled with "on".
 func NewRemoteSettingsDomain(sources RemoteSettingsSourcesDto) (RemoteSettingsDomain, error) {
-	enabledText := strings.ToLower(strings.TrimSpace(cmp.Or(sources.ChosenEnabled, sources.EnvEnabled, "off")))
-	var enabled bool
-	switch enabledText {
-	case "on", "true", "1":
-		enabled = true
-	case "off", "false", "0":
-		enabled = false
-	default:
-		return RemoteSettingsDomain{}, fmt.Errorf("invalid tailscale switch %q (use on or off)", enabledText)
+	enabled, err := switchVo{name: "tailscale switch", text: cmp.Or(sources.ChosenEnabled, sources.EnvironmentEnabled, "off")}.IsOn()
+	if err != nil {
+		return RemoteSettingsDomain{}, err
+	}
+	tlsEnabled, err := switchVo{name: "tailscale tls switch", text: cmp.Or(sources.ChosenTLS, sources.EnvironmentTLS, "off")}.IsOn()
+	if err != nil {
+		return RemoteSettingsDomain{}, err
 	}
 
-	tlsText := strings.ToLower(strings.TrimSpace(cmp.Or(sources.ChosenTLS, sources.EnvTLS, "off")))
-	var tlsEnabled bool
-	switch tlsText {
-	case "on", "true", "1":
-		tlsEnabled = true
-	case "off", "false", "0":
-		tlsEnabled = false
-	default:
-		return RemoteSettingsDomain{}, fmt.Errorf("invalid tailscale tls switch %q (use on or off)", tlsText)
-	}
-
-	hostname := strings.TrimSpace(cmp.Or(sources.ChosenHostname, sources.EnvHostname, defaultTailscaleHostname))
+	hostname := strings.TrimSpace(cmp.Or(sources.ChosenHostname, sources.EnvironmentHostname, defaultTailscaleHostname))
 	if hostname == "" || strings.ContainsAny(hostname, " \t\r\n/\\:") {
 		return RemoteSettingsDomain{}, fmt.Errorf("invalid tailscale hostname %q", hostname)
 	}
 
-	fallbackAddr := defaultListenAddr
+	fallbackAddress := defaultListenAddress
 	if tlsEnabled {
-		fallbackAddr = defaultTLSListenAddr
+		fallbackAddress = defaultTLSListenAddress
 	}
-	listenAddress := strings.TrimSpace(cmp.Or(sources.ChosenListenAddr, sources.EnvListenAddr, fallbackAddr))
+	listenAddress := strings.TrimSpace(cmp.Or(sources.ChosenListenAddress, sources.EnvironmentListenAddress, fallbackAddress))
 	if _, _, err := net.SplitHostPort(listenAddress); err != nil {
 		return RemoteSettingsDomain{}, fmt.Errorf("invalid tailscale listen address %q: %w", listenAddress, err)
 	}
 
 	return RemoteSettingsDomain{
-		enabled:       enabled,
-		hostname:      hostname,
-		stateDir:      strings.TrimSpace(cmp.Or(sources.ChosenStateDir, sources.EnvStateDir)),
-		authKey:       strings.TrimSpace(cmp.Or(sources.ChosenAuthKey, sources.EnvAuthKey)),
-		listenAddress: listenAddress,
-		tlsEnabled:    tlsEnabled,
+		enabled:        enabled,
+		hostname:       hostname,
+		stateDirectory: strings.TrimSpace(cmp.Or(sources.ChosenStateDirectory, sources.EnvironmentStateDirectory)),
+		authKey:        strings.TrimSpace(cmp.Or(sources.ChosenAuthKey, sources.EnvironmentAuthKey)),
+		listenAddress:  listenAddress,
+		tlsEnabled:     tlsEnabled,
 	}, nil
 }
 
@@ -117,7 +122,7 @@ func (s RemoteSettingsDomain) Enabled() bool { return s.enabled }
 func (s RemoteSettingsDomain) Hostname() string { return s.hostname }
 
 // StateDirectory is the optional user-chosen state directory; empty means use Cajex Home's default.
-func (s RemoteSettingsDomain) StateDirectory() string { return s.stateDir }
+func (s RemoteSettingsDomain) StateDirectory() string { return s.stateDirectory }
 
 // AuthKey is the optional Tailscale auth key (empty uses interactive login or existing persisted node state).
 func (s RemoteSettingsDomain) AuthKey() string { return s.authKey }
@@ -130,7 +135,7 @@ func (s RemoteSettingsDomain) TLSEnabled() bool { return s.tlsEnabled }
 
 // WithResolvedStateDirectory returns a copy with the resolved absolute state directory.
 func (s RemoteSettingsDomain) WithResolvedStateDirectory(directory string) RemoteSettingsDomain {
-	s.stateDir = directory
+	s.stateDirectory = directory
 	return s
 }
 

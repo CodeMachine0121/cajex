@@ -151,18 +151,18 @@ func (f *daemonFlags) Settings() (daemonSettings, error) {
 		return daemonSettings{}, err
 	}
 	remoteSettings, err := remote.NewRemoteSettingsDomain(remote.RemoteSettingsSourcesDto{
-		ChosenEnabled:    f.tailscale,
-		EnvEnabled:       os.Getenv("CAJEX_TAILSCALE"),
-		ChosenHostname:   f.tailscaleHostname,
-		EnvHostname:      os.Getenv("CAJEX_TAILSCALE_HOSTNAME"),
-		ChosenStateDir:   f.tailscaleStateDirectory,
-		EnvStateDir:      os.Getenv("CAJEX_TAILSCALE_STATE_DIR"),
-		ChosenAuthKey:    f.tailscaleAuthKey,
-		EnvAuthKey:       os.Getenv("CAJEX_TAILSCALE_AUTH_KEY"),
-		ChosenListenAddr: f.tailscaleAddress,
-		EnvListenAddr:    os.Getenv("CAJEX_TAILSCALE_ADDR"),
-		ChosenTLS:        f.tailscaleTLS,
-		EnvTLS:           os.Getenv("CAJEX_TAILSCALE_TLS"),
+		ChosenEnabled:             f.tailscale,
+		EnvironmentEnabled:        os.Getenv("CAJEX_TAILSCALE"),
+		ChosenHostname:            f.tailscaleHostname,
+		EnvironmentHostname:       os.Getenv("CAJEX_TAILSCALE_HOSTNAME"),
+		ChosenStateDirectory:      f.tailscaleStateDirectory,
+		EnvironmentStateDirectory: os.Getenv("CAJEX_TAILSCALE_STATE_DIR"),
+		ChosenAuthKey:             f.tailscaleAuthKey,
+		EnvironmentAuthKey:        os.Getenv("CAJEX_TAILSCALE_AUTH_KEY"),
+		ChosenListenAddress:       f.tailscaleAddress,
+		EnvironmentListenAddress:  os.Getenv("CAJEX_TAILSCALE_ADDR"),
+		ChosenTLS:                 f.tailscaleTLS,
+		EnvironmentTLS:            os.Getenv("CAJEX_TAILSCALE_TLS"),
 	})
 	if err != nil {
 		return daemonSettings{}, err

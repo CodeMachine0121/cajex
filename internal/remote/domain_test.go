@@ -31,12 +31,12 @@ func TestNewRemoteSettingsDomain(t *testing.T) {
 		{
 			name: "flags override environment variables",
 			sources: RemoteSettingsSourcesDto{
-				ChosenEnabled:    "on",
-				EnvEnabled:       "off",
-				ChosenHostname:   "macbook-dev",
-				EnvHostname:      "ignored",
-				ChosenListenAddr: ":9443",
-				ChosenTLS:        "on",
+				ChosenEnabled:       "on",
+				EnvironmentEnabled:  "off",
+				ChosenHostname:      "macbook-dev",
+				EnvironmentHostname: "ignored",
+				ChosenListenAddress: ":9443",
+				ChosenTLS:           "on",
 			},
 			wantEnabled:  true,
 			wantHostname: "macbook-dev",
@@ -46,8 +46,8 @@ func TestNewRemoteSettingsDomain(t *testing.T) {
 		{
 			name: "tls defaults port to 443",
 			sources: RemoteSettingsSourcesDto{
-				EnvEnabled: "on",
-				EnvTLS:     "on",
+				EnvironmentEnabled: "on",
+				EnvironmentTLS:     "on",
 			},
 			wantEnabled:  true,
 			wantHostname: "cajex",
@@ -71,7 +71,7 @@ func TestNewRemoteSettingsDomain(t *testing.T) {
 		},
 		{
 			name:    "invalid listen address refused",
-			sources: RemoteSettingsSourcesDto{ChosenListenAddr: "not-a-hostport"},
+			sources: RemoteSettingsSourcesDto{ChosenListenAddress: "not-a-hostport"},
 			wantErr: "invalid tailscale listen address",
 		},
 	}
@@ -319,7 +319,7 @@ func TestRemoteSettingsDomain_FormatEndpoint(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings, err := NewRemoteSettingsDomain(RemoteSettingsSourcesDto{ChosenListenAddr: tt.listenAddress, ChosenTLS: tt.tls})
+			settings, err := NewRemoteSettingsDomain(RemoteSettingsSourcesDto{ChosenListenAddress: tt.listenAddress, ChosenTLS: tt.tls})
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, settings.FormatEndpoint(tt.host))
@@ -329,7 +329,7 @@ func TestRemoteSettingsDomain_FormatEndpoint(t *testing.T) {
 
 func TestRemoteSettingsDomain_StateDirectoryAndAuthKey(t *testing.T) {
 	settings, err := NewRemoteSettingsDomain(RemoteSettingsSourcesDto{
-		ChosenStateDir: " /chosen ", EnvStateDir: "/environment", EnvAuthKey: " key ",
+		ChosenStateDirectory: " /chosen ", EnvironmentStateDirectory: "/environment", EnvironmentAuthKey: " key ",
 	})
 	require.NoError(t, err)
 
