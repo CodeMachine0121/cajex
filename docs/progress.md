@@ -3,14 +3,15 @@
 What has shipped, what was decided along the way, and what is scheduled next. Plan of record: [mvp-plan.md](mvp-plan.md);
 technical decisions and spec amendments: [tech-stack.md](tech-stack.md).
 
-**Status (2026-12-23):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
-**v1.5.0 released (2026-12-23).**
+**Status (2026-12-24):** MVP done; the agent-first workspace done; Cajex has been built with Cajex agents since PR #14.
+**v1.6.0 released (2026-12-24).**
 Every merged change below is on `main`; CI (`.github/workflows/ci.yml`) checks every pull request on Linux; macOS is checked locally before shipping.
 
 ## Releases
 
 | Version | Date | Commit | Notes |
 |---|---|---|---|
+| [v1.6.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.6.0) | 2026-12-24 | after #48 | Minor release: Agent Wake (an idle agent starts working by itself when something arrives for it), requests, replies and notes between agents |
 | [v1.5.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.5.0) | 2026-12-23 | after #47 | Minor release: agent team tools (fifteen MCP tools, reported models and allowance, quiet notices; any model may be named while no Allowed Models are set) and the Developer's approval of every worktree removal an agent asks for |
 | [v1.4.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.4.0) | 2026-12-22 | `03d23d0` (after #45) | Minor release: the Terminals page splits, renames and is driven like the Agents page |
 | [v1.3.0](https://github.com/CodeMachine0121/cajex/releases/tag/v1.3.0) | 2026-12-14 | `63ba67f` (after #44) | Minor release: flat Boards (no Main Board; a Project may have no Board; `cajex agent start` requires `--board`; agents left on Main are no longer shown or resumed), default Concurrency Cap 24 (was 6), and the Command Palette keeps its highlight across window refreshes |
@@ -82,6 +83,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Flat Boards, palette highlight, larger Concurrency Cap: no Main Board — a Project starts with no Board, any Board can be closed, a Root Agent must name one (`s` uses the Board shown, `cajex agent start --board` is required), agents of the former Main are shown on no tab and never resumed, an empty Project shows "No boards"; the Command Palette keeps its highlighted action across refreshes; the default Concurrency Cap is 24 (`.sdd/2026-12-14-boards/` Amendments) | branch `fix/palette-selection-and-concurrency-default` |
 | Agent team tools: ten more agent tools (fifteen in all) to choose a program by its reported models and allowance, look at, stop and type to teammates, review, merge and remove worktrees, and list and close Boards; a quiet notice when a Sub-agent stands still or ends without a report (`--quiet-time`, default `2m`); any model may be named unless `--program-models` limits it; files an agent viewed show its name on the Review page; `cajex orchestrator programs\|look\|type`, `cajex agent stop --with-team` (`.sdd/2026-12-23-agent-team-tools/`) | branch `feat/agent-team-tools` |
 | Worktree removal approval: an agent may ask to remove any idle worktree of its Project, also when that loses work; the window asks the Developer (`y` / `n` / `esc` later), who sees what is lost; unanswered after 5 minutes nothing is removed | [#47](https://github.com/CodeMachine0121/cajex/pull/47) |
+| Agent Wake: an idle Claude Code, Antigravity, Codex or OpenCode agent is woken by a request, a reply to its request, a result report or a quiet notice, never while it works or waits for a permission; three failed tries tell its Parent Agent once. Messages are requests, replies or notes. Codex agents run on an app-server of their own, not yet tried with a real Codex. On by default (`--agent-wake`, `--wake-wait`; `.sdd/2026-12-24-agent-wake/`) | [#48](https://github.com/CodeMachine0121/cajex/pull/48) |
 | Agent Wake: an idle agent on Claude Code, OpenCode, Antigravity or Codex (not yet tried) is woken by a request, a reply to its request, a result report or a quiet notice; notes and other replies wake nobody; three failed tries mark it `cannot be woken` and tell its parent (`--agent-wake`, `--wake-wait`). OpenCode agents get Turn Reminders and their Session Reports work again on OpenCode 2 (`.sdd/2026-12-24-agent-wake/`) | on `feat/agent-wake` |
 
 ## Try it
@@ -217,8 +219,15 @@ checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode s
 - A rule for agent names: a name stays on one line in a message's heading, but it may hold text that looks like the rest of
   the heading ("lead (id) at ..."); the real id still follows it. `SpawnPlanDomain` (`internal/orchestrator/spawn_domain.go`)
   and `cajex agent start` take any name today.
-- Freezing OpenCode stops the program Cajex started; what its second process does meanwhile is not checked
-  (`internal/agent/freeze_usecase.go`). Nothing is handed out or woken while a Project is frozen.
+- Freezing OpenCode 2.x stops only the program Cajex started: its second process is not stopped, so a frozen OpenCode agent
+  goes on with its work (`internal/agent/freeze_usecase.go`). Nothing is handed out or woken while a Project is frozen.
+- A hand-out OpenCode refuses at the beginning of a long run counts as a failed try, so the Parent Agent may be told
+  "cannot be woken" about an agent that works (`HandOut` in `internal/orchestrator/agent_wake_usecase.go`).
+- The two seconds a wake waits for a waiting command do not look again at whether the agent is idle: a prompt typed in them
+  leaves the agent without a waiting command until its next turn
+  (`internal/infrastructure/agentwake/waitingline/waiting_line_wake_proxy.go`).
+- Name `wakes` / `Wakes` of a message `wakesRecipient` / `WakesRecipient` (`internal/orchestrator/message_domain.go`,
+  `entity.go`); the stored column is renamed with it.
 - Turn Reminders and waking for Junie: Junie 26.12.1 runs `UserPromptSubmit` and `Stop` hooks from the same `--config-location`
   file (checked on a real installation), so `cajex inbox --hook junie` could join `junie-config.json`
   (`internal/infrastructure/agentprogram/junie/`) and Junie agents stop being Degraded Agents. Needs the Stop hook's
