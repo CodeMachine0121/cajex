@@ -59,7 +59,7 @@ func (c *guardConfig) start(t *testing.T) *guardRig {
 	t.Helper()
 	if c.binDir == "" {
 		c.binDir = NewTempHome(t)
-		require.NoError(t, os.WriteFile(filepath.Join(c.binDir, "claude"), []byte(guardClaudeScript), 0o755))
+		writeStandIn(t, filepath.Join(c.binDir, "claude"), guardClaudeScript)
 		c.dump = NewTempHome(t)
 		c.home = NewTempHome(t)
 	}

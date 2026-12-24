@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -122,14 +121,7 @@ func newTeamRig(t *testing.T, options teamOptions) *teamRig {
 	t.Helper()
 	shared, bin, home, claudeConfig := NewTempHome(t), NewTempHome(t), NewTempHome(t), NewTempHome(t)
 	for _, name := range []string{"claude", "agy", "junie", "opencode"} {
-		script := fmt.Sprintf(teamStandIn, shellQuote(shared))
-		// Linux refuses to start a file that is still open for writing, also in a program another test starts meanwhile.
-		syscall.ForkLock.RLock()
-		err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700) // #nosec G306 -- a program the test runs
-		syscall.ForkLock.RUnlock()
-		require.NoError(t, err)
-		// macOS checks a new program at its first start, one at a time: not while the Daemon waits for an answer.
-		require.NoError(t, exec.Command(filepath.Join(bin, name), "--version").Run()) // #nosec G204 -- the stand-in just written
+		writeStandIn(t, filepath.Join(bin, name), fmt.Sprintf(teamStandIn, shellQuote(shared)))
 	}
 	config := newGuardConfig(options.flags...)
 	config.binDir, config.dump, config.home = bin, shared, NewTempHome(t)

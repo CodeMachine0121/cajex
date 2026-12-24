@@ -44,6 +44,7 @@ AC 測試的規則：
 - **Git 用真的**：在 `t.TempDir()` 內 `git init` 一個暫存 repo 來測 worktree。
 - 不 mock 自家程式碼；只有真正的第三方外部服務可以用 mock 介面替身。
 - 啟動的子程序（daemon、agent）一律在 `t.Cleanup` 收掉，不留殘留程序或 worktree。
+- 替身程式每輪只寫一次，各測試用 `writeStandIn` 取得：macOS 會在每個新程式檔第一次啟動時逐一檢查，全機排隊，每個測試各寫一份會等到逾時。
 
 ## 與共用規則的差異（本架構覆寫）
 

@@ -54,8 +54,7 @@ func (r *agentRig) pid(t *testing.T, name string) string {
 func agentPathEnv(t *testing.T) string {
 	t.Helper()
 	bin := NewTempHome(t)
-	script := standInClaudeScript
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755))
+	writeStandIn(t, filepath.Join(bin, "claude"), standInClaudeScript)
 	return "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 

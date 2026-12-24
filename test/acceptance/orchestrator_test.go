@@ -34,7 +34,7 @@ import (
 // the "ready" marker last, then sleeps.
 // fakeClaudeScript records what it was started with in the dump folder, then runs as the stand-in does.
 var fakeClaudeScript = `#!/bin/sh
-d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
+` + standInVersion + `d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
 mkdir -p "$d"
 : > "$d/args"
 prev=""
@@ -69,7 +69,7 @@ type orchRig struct {
 func newOrchRig(t *testing.T, extraEnv ...string) *orchRig {
 	t.Helper()
 	binDir := NewTempHome(t)
-	require.NoError(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(fakeClaudeScript), 0o755))
+	writeStandIn(t, filepath.Join(binDir, "claude"), fakeClaudeScript)
 	dump := NewTempHome(t)
 	env := append([]string{
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),

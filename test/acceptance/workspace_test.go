@@ -107,7 +107,7 @@ func newWsRig(t *testing.T, flags ...string) *guardRig {
 	t.Helper()
 	config := newGuardConfig(flags...)
 	config.binDir = NewTempHome(t)
-	require.NoError(t, os.WriteFile(filepath.Join(config.binDir, "claude"), []byte(wsClaudeScript), 0o755))
+	writeStandIn(t, filepath.Join(config.binDir, "claude"), wsClaudeScript)
 	config.dump = NewTempHome(t)
 	config.home = NewTempHome(t)
 	return config.start(t)

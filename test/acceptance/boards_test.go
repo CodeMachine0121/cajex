@@ -57,7 +57,7 @@ func bdRunnerConfig(t *testing.T, flags ...string) *guardConfig {
 	t.Helper()
 	config := newGuardConfig(flags...)
 	config.binDir = NewTempHome(t)
-	require.NoError(t, os.WriteFile(filepath.Join(config.binDir, "claude"), []byte(authzRunnerScript), 0o755))
+	writeStandIn(t, filepath.Join(config.binDir, "claude"), authzRunnerScript)
 	config.dump = NewTempHome(t)
 	config.home = NewTempHome(t)
 	config.env = []string{"SHELL=/bin/sh"}
@@ -74,7 +74,7 @@ func bdWsConfig(t *testing.T, flags ...string) *guardConfig {
 	t.Helper()
 	config := newGuardConfig(flags...)
 	config.binDir = NewTempHome(t)
-	require.NoError(t, os.WriteFile(filepath.Join(config.binDir, "claude"), []byte(wsClaudeScript), 0o755))
+	writeStandIn(t, filepath.Join(config.binDir, "claude"), wsClaudeScript)
 	config.dump = NewTempHome(t)
 	config.home = NewTempHome(t)
 	return config
@@ -758,8 +758,7 @@ func TestBoards_US04_OneTabPerBoard(t *testing.T) {
 			queued, err := g.bdTrySpawn(concierge, "search-lead", "search")
 			require.NoError(t, err)
 			require.Equal(t, "queued", queued.GetStatus())
-			// the program can no longer be started: its interpreter is gone
-			require.NoError(t, os.WriteFile(filepath.Join(g.binDir, "claude"), []byte("#!/nonexistent/interpreter\n"), 0o755))
+			breakStandIn(t, filepath.Join(g.binDir, "claude"))
 			g.stop(t, blocker.ID)
 			failed := g.waitStatus(t, queued.GetAgentId(), agentv1.AgentStatus_AGENT_STATUS_EXITED)
 			require.Equal(t, agentv1.ExitReason_EXIT_REASON_START_FAILED, failed.GetExitReason(), "setup: the queued agent could not be started")

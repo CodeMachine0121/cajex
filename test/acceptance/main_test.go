@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -89,7 +91,7 @@ func isolateUserFiles(dir string) (func(), error) {
 			return nil, err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(standInClaudeScript), 0o700); err != nil { // #nosec G306 -- a program the tests run
+	if err := placeStandIn(filepath.Join(bin, "claude"), standInClaudeScript); err != nil {
 		return nil, err
 	}
 	previous := map[string]string{}
@@ -113,19 +115,65 @@ func isolateUserFiles(dir string) (func(), error) {
 const standInVersion = `if [ "$*" = --version ]; then echo "2.99.0"; exit 0; fi
 `
 
+// startedStandIns holds, for each script, the function that returns the one file of this run with that script.
+var startedStandIns sync.Map
+
+// startedStandIn returns a file with the script that was started once already. macOS checks each new program file at its
+// first start, one at a time for the whole machine, so a test that starts a new file may wait for many seconds. The script
+// has to begin with standInVersion's answer. The file is read-only, because every test links to it.
+func startedStandIn(script string) (string, error) {
+	write := func() (string, error) {
+		folder, err := os.MkdirTemp(ScriptDir, "stand-in-")
+		if err != nil {
+			return "", err
+		}
+		program := filepath.Join(folder, "program")
+		// Linux refuses to start a file that is still open for writing, also in a program another test starts meanwhile.
+		syscall.ForkLock.RLock()
+		err = os.WriteFile(program, []byte(script), 0o500) // #nosec G306 -- a program the tests run
+		syscall.ForkLock.RUnlock()
+		if err != nil {
+			return "", err
+		}
+		if out, err := exec.Command(program, "--version").CombinedOutput(); err != nil { // #nosec G204 -- the stand-in just written
+			return "", fmt.Errorf("start the stand-in program once: %w\n%s", err, out)
+		}
+		return program, nil
+	}
+	once, _ := startedStandIns.LoadOrStore(script, sync.OnceValues(write))
+	return once.(func() (string, error))()
+}
+
+// placeStandIn puts the program with the script at place, as a hard link: macOS does not check a link to a file it knows.
+func placeStandIn(place, script string) error {
+	program, err := startedStandIn(script)
+	if err != nil {
+		return err
+	}
+	return os.Link(program, place)
+}
+
+// breakStandIn replaces the program at place with one that cannot be started, because its interpreter does not exist.
+func breakStandIn(t *testing.T, place string) {
+	t.Helper()
+	// Removed first: the file is shared with other tests, only the link is this test's own.
+	require.NoError(t, os.Remove(place))
+	require.NoError(t, os.WriteFile(place, []byte("#!/nonexistent/interpreter\n"), 0o700)) // #nosec G306 -- a program the test runs
+}
+
 // writeStandIn makes a shell script the program at place. Codex runs its hooks in two programs beneath Cajex's host and
 // is known there by its executable, which for a script is the shell. So "codex" is ./standin, which runs the script
-// beside it beneath itself.
+// beside it beneath itself; it is a file of its own, because a program is told from others by its executable.
 func writeStandIn(t *testing.T, place, script string) {
 	t.Helper()
-	content := []byte(script)
-	if filepath.Base(place) == "codex" {
-		require.NoError(t, os.WriteFile(place+".script", content, 0o600))
-		program, err := os.ReadFile(filepath.Join(WakeProgramsDir, "codex")) // #nosec G304 -- the stand-in just built
-		require.NoError(t, err)
-		content = program
+	if filepath.Base(place) != "codex" {
+		require.NoError(t, placeStandIn(place, script))
+		return
 	}
-	require.NoError(t, os.WriteFile(place, content, 0o700)) // #nosec G306 -- a program the test runs
+	require.NoError(t, os.WriteFile(place+".script", []byte(script), 0o600))
+	program, err := os.ReadFile(filepath.Join(WakeProgramsDir, "codex")) // #nosec G304 -- the stand-in just built
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(place, program, 0o700)) // #nosec G306 -- a program the test runs
 }
 
 // standInFramingThen drops what Cajex frames a Claude Code launch with (launch files, level, model, conversation and,
@@ -155,4 +203,4 @@ exec "$@"
 var standInFraming = standInFramingThen("exec sleep 300")
 
 // standInClaudeScript is the Claude Code every Daemon of the suite finds on PATH.
-var standInClaudeScript = "#!/bin/sh\n" + standInFraming
+var standInClaudeScript = "#!/bin/sh\n" + standInVersion + standInFraming

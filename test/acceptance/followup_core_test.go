@@ -593,7 +593,7 @@ func newFcTrustRig(t *testing.T, config []byte, flags []string, env ...string) *
 	}
 	cfg := newGuardConfig(flags...)
 	cfg.binDir = NewTempHome(t)
-	require.NoError(t, os.WriteFile(filepath.Join(cfg.binDir, "claude"), []byte(fcTrustClaudeScript), 0o755))
+	writeStandIn(t, filepath.Join(cfg.binDir, "claude"), fcTrustClaudeScript)
 	cfg.dump = NewTempHome(t)
 	cfg.home = NewTempHome(t)
 	cfg.env = append([]string{"CLAUDE_CONFIG_DIR=" + configDir}, env...)

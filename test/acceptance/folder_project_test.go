@@ -55,7 +55,7 @@ func newFolderRig(t *testing.T, extraEnv ...string) *folderRig {
 func newFolderRigOn(t *testing.T, home string, options []string, extraEnv ...string) *folderRig {
 	t.Helper()
 	binDir := NewTempHome(t)
-	require.NoError(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(fakeClaudeScript), 0o755))
+	writeStandIn(t, filepath.Join(binDir, "claude"), fakeClaudeScript)
 	dump := NewTempHome(t)
 	env := append([]string{"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "CAJEX_DUMP_DIR=" + dump, "SHELL=/bin/sh"}, extraEnv...)
 	d := StartDaemon(t, WithHome(home), WithEnv(env...), WithArgs(append([]string{"--home", home}, options...)...))

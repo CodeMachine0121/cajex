@@ -8,14 +8,11 @@ package acceptance
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -58,18 +55,8 @@ while :; do
 done
 `
 
-// switcherProgramDir holds the stand-in Claude Code of these tests, written once.
-var switcherProgramDir = sync.OnceValues(func() (string, error) {
-	dir := filepath.Join(ScriptDir, "agent-switcher")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	script := strings.Replace(guardClaudeScript, standInFraming, standInFramingThen(switcherAgentBehavior), 1)
-	// Linux refuses to start a file that is still open for writing, also in a program another test starts meanwhile.
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	return dir, os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700) // #nosec G306 -- a program the tests run
-})
+// switcherClaudeScript is the stand-in Claude Code of these tests.
+var switcherClaudeScript = strings.Replace(guardClaudeScript, standInFraming, standInFramingThen(switcherAgentBehavior), 1)
 
 // zeroKeyLabel is how the window names the key of the Agent Switcher on this machine.
 func zeroKeyLabel() string {
@@ -83,10 +70,9 @@ func zeroKeyLabel() string {
 
 func switcherConfig(t *testing.T) *guardConfig {
 	t.Helper()
-	dir, err := switcherProgramDir()
-	require.NoError(t, err)
 	config := newGuardConfig("--project-concurrency", "40")
-	config.binDir, config.dump, config.home = dir, NewTempHome(t), NewTempHome(t)
+	config.binDir, config.dump, config.home = NewTempHome(t), NewTempHome(t), NewTempHome(t)
+	writeStandIn(t, filepath.Join(config.binDir, "claude"), switcherClaudeScript)
 	return config
 }
 

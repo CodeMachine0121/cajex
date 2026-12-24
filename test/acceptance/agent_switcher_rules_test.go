@@ -5,7 +5,6 @@ package acceptance
 // The rules and edge cases of .sdd/2026-12-24-agent-switcher/PRD.md, sections 1, 4 and 6, that no scenario shows.
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -237,8 +236,7 @@ func TestAgentSwitcher_Rules_StoppedAgents(t *testing.T) {
 		require.Equal(t, "queued", queued.GetStatus())
 		w := openWindowSized(t, g.daemon, switcherWidth, switcherHeight)
 		w.waitTitle("late", "QUEUE #1")
-		// the program can no longer be started: its interpreter is gone
-		require.NoError(t, os.WriteFile(filepath.Join(g.binDir, "claude"), []byte("#!/nonexistent/interpreter\n"), 0o755)) // #nosec G306 -- a program the test runs
+		breakStandIn(t, filepath.Join(g.binDir, "claude"))
 
 		g.stop(t, blocker.ID)
 

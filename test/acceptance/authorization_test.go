@@ -47,7 +47,7 @@ const (
 // runs every script dropped as "run" in its record folder (output to "stdout" / "stderr", exit code to "code"), and
 // ends by itself once an "exit" file appears.
 const authzRunnerScript = `#!/bin/sh
-d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
+` + standInVersion + `d="$CAJEX_DUMP_DIR/$(basename "$PWD")"
 mkdir -p "$d"
 printf '%s' "$CAJEX_AGENT_TOKEN" > "$d/token"
 touch "$d/ready"
@@ -76,7 +76,7 @@ type commandResult struct {
 func newAuthzRig(t *testing.T, options ...DaemonOption) *orchRig {
 	t.Helper()
 	binDir := NewTempHome(t)
-	require.NoError(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(authzRunnerScript), 0o755))
+	writeStandIn(t, filepath.Join(binDir, "claude"), authzRunnerScript)
 	dump := NewTempHome(t)
 	env := WithEnv("PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "CAJEX_DUMP_DIR="+dump, "SHELL=/bin/sh")
 	d := StartDaemon(t, append([]DaemonOption{env}, options...)...)
