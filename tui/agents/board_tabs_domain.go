@@ -149,6 +149,15 @@ func (d *BoardTabsDomain) Shown() (window.BoardDto, bool) {
 // HasBoards reports whether any Board tab is present.
 func (d *BoardTabsDomain) HasBoards() bool { return len(d.boards) > 0 }
 
+// AreaBelow is what the tab row leaves of a page for the tiles.
+func (d *BoardTabsDomain) AreaBelow(width, height int) canvas.RectVo {
+	topRows := 0
+	if d.HasBoards() {
+		topRows = boardTabRowHeight
+	}
+	return canvas.RectVo{Y: topRows, Width: width, Height: max(height-topRows, 1)}
+}
+
 // Reset forgets every Board; used when the current project changes.
 func (d *BoardTabsDomain) Reset() {
 	d.boards = nil

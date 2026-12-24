@@ -268,7 +268,7 @@ func TestTileLayoutDomain_Swap(t *testing.T) {
 	})
 }
 
-func TestTileLayoutDomain_Neighbour(t *testing.T) {
+func TestLayoutVo_Neighbour(t *testing.T) {
 	// r | a1 over a2 | wide right column b1 over b2 (two columns of children)
 	layout := LayoutVo{Tiles: []TileVo{
 		{AgentID: "r", Rect: canvas.RectVo{X: 0, Y: 0, Width: 130, Height: 44}},
@@ -296,7 +296,7 @@ func TestTileLayoutDomain_Neighbour(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			neighbour, found := NewTileLayoutDomain().Neighbour(layout, tt.from, tt.direction)
+			neighbour, found := layout.Neighbour(tt.from, tt.direction)
 
 			assert.Equal(t, tt.found, found)
 			assert.Equal(t, tt.expected, neighbour)
@@ -310,7 +310,7 @@ func TestTileLayoutDomain_Neighbour(t *testing.T) {
 			{AgentID: "far-but-level", Rect: canvas.RectVo{X: 60, Y: 0, Width: 40, Height: 10}},
 		}}
 
-		neighbour, _ := NewTileLayoutDomain().Neighbour(offset, "from", canvas.DirectionRight)
+		neighbour, _ := offset.Neighbour("from", canvas.DirectionRight)
 
 		assert.Equal(t, "far-but-level", neighbour)
 	})
@@ -321,7 +321,7 @@ func TestTileLayoutDomain_Neighbour(t *testing.T) {
 			{AgentID: "upper", Rect: canvas.RectVo{X: 40, Y: 0, Width: 40, Height: 10}},
 		}}
 
-		neighbour, _ := NewTileLayoutDomain().Neighbour(tied, "from", canvas.DirectionRight)
+		neighbour, _ := tied.Neighbour("from", canvas.DirectionRight)
 
 		assert.Equal(t, "upper", neighbour)
 	})

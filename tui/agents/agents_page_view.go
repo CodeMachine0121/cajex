@@ -84,10 +84,10 @@ func (p *AgentsPage) renderEmpty(width, height int) []string {
 
 // renderTile draws one tile: a single-line border with the title in the top edge and the agent's screen inside.
 func (p *AgentsPage) renderTile(tile TileVo) []string {
-	agent, _ := p.agentByID(tile.AgentID)
+	agent, _ := p.shown.ByID(tile.AgentID)
 	exited := agent.Status == window.AgentStatusExited
 	border := canvas.StyleBorder
-	if tile.AgentID == p.focusedID {
+	if tile.AgentID == p.focus.AgentID() {
 		border = canvas.StyleAmber
 	}
 	width, height := tile.Rect.Width, tile.Rect.Height
@@ -100,7 +100,7 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 	case agent.ParentAgentID == "":
 		right = canvas.StyleMuted.Render(" root ")
 	}
-	title := ansi.Truncate(p.window.TileTitle(agent, p.counts).View(agent), max(inner-ansi.StringWidth(right)-2, 1), "…")
+	title := ansi.Truncate(p.window.TileTitle(agent, p.counts.ByWorktree()).View(agent), max(inner-ansi.StringWidth(right)-2, 1), "…")
 	fill := max(inner-1-ansi.StringWidth(title)-ansi.StringWidth(right)-1, 0)
 	top := border.Render("┌─") + title + border.Render(strings.Repeat("─", fill)) + right + border.Render("─┐")
 
@@ -109,13 +109,13 @@ func (p *AgentsPage) renderTile(tile TileVo) []string {
 	case hasScreen && shown.ScrolledBack() > 0:
 		bottomText = canvas.StyleAmber.Render(" " + shown.ScrolledBackNote() + " ")
 	case p.lastLayout.Zoomed:
-		others := len(p.agents) - 1
+		others := p.shown.Count() - 1
 		noun := "agents"
 		if others == 1 {
 			noun = "agent"
 		}
 		bottomText = canvas.StyleAmber.Render(fmt.Sprintf(" ZOOMED · %d more %s · z to restore ", others, noun))
-	case exited && tile.AgentID == p.focusedID:
+	case exited && tile.AgentID == p.focus.AgentID():
 		bottomText = canvas.StyleMuted.Render(" x close ")
 	}
 	bottomText = ansi.Truncate(bottomText, max(inner-1, 0), "…")
@@ -148,14 +148,14 @@ func (p *AgentsPage) renderBody(agent window.AgentDto, width, height int) []stri
 func (p *AgentsPage) renderStrip(width int) string {
 	line := " " + canvas.StyleAmberBold.Render(fmt.Sprintf("+%d more", len(p.lastLayout.Strip)))
 	for index, agentID := range p.lastLayout.Strip {
-		agent, _ := p.agentByID(agentID)
+		agent, _ := p.shown.ByID(agentID)
 		status := agent.StatusWord()
 		if label := agent.ResumeLabel(); label != "" {
 			status += " · " + label
 		}
 		card := fmt.Sprintf("[ %s %s %s ]", ansi.Strip(agent.StatusDot()), agent.DisplayName(), status)
 		style := canvas.StyleSecondary
-		if index == p.stripIndex {
+		if index == p.focus.Card() {
 			style = canvas.StyleAmberBold
 		}
 		line += "  " + style.Render(card)

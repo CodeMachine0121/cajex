@@ -57,6 +57,24 @@ func (l LayoutVo) Swap(swap swapVo) {
 	l.Tiles[tileIndex].AgentID, l.Strip[stripIndex] = swap.waiting, swap.shown
 }
 
+// Neighbour is the tile next to the one of fromAgentID in a direction: tiles that overlap it on the other axis first,
+// then the nearest, then the topmost and leftmost.
+func (l LayoutVo) Neighbour(fromAgentID string, direction canvas.DirectionVo) (string, bool) {
+	fromIndex := l.IndexOf(fromAgentID)
+	if fromIndex < 0 {
+		return "", false
+	}
+	rects := make([]canvas.RectVo, 0, len(l.Tiles))
+	for _, tile := range l.Tiles {
+		rects = append(rects, tile.Rect)
+	}
+	nearest, found := canvas.Nearest(l.Tiles[fromIndex].Rect, rects, direction)
+	if !found {
+		return "", false
+	}
+	return l.Tiles[nearest].AgentID, true
+}
+
 // swapVo records that a waiting agent took the place of a shown one.
 type swapVo struct{ shown, waiting string }
 
@@ -117,22 +135,4 @@ func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, ancestors map[string]st
 		layout.Swap(swap)
 	}
 	return layout
-}
-
-// Neighbour is the tile next to the one of fromAgentID in a direction: tiles that overlap it on the other axis first,
-// then the nearest, then the topmost and leftmost.
-func (d *TileLayoutDomain) Neighbour(layout LayoutVo, fromAgentID string, direction canvas.DirectionVo) (string, bool) {
-	fromIndex := layout.IndexOf(fromAgentID)
-	if fromIndex < 0 {
-		return "", false
-	}
-	rects := make([]canvas.RectVo, 0, len(layout.Tiles))
-	for _, tile := range layout.Tiles {
-		rects = append(rects, tile.Rect)
-	}
-	nearest, found := canvas.Nearest(layout.Tiles[fromIndex].Rect, rects, direction)
-	if !found {
-		return "", false
-	}
-	return layout.Tiles[nearest].AgentID, true
 }

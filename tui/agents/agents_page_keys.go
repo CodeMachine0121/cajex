@@ -30,21 +30,31 @@ func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 	}
 	switch key.String() {
 	case "left", "h":
-		return p.move(canvas.DirectionLeft)
+		p.focus.Move(p.lastLayout, canvas.DirectionLeft)
 	case "right", "l":
-		return p.move(canvas.DirectionRight)
+		p.focus.Move(p.lastLayout, canvas.DirectionRight)
 	case "up", "k":
-		return p.move(canvas.DirectionUp)
+		p.focus.Move(p.lastLayout, canvas.DirectionUp)
 	case "down", "j":
-		return p.move(canvas.DirectionDown)
+		p.focus.Move(p.lastLayout, canvas.DirectionDown)
 	case "enter":
-		return p.enter()
-	case "tab":
-		if len(p.lastLayout.Strip) > 0 {
-			p.stripIndex = (p.stripIndex + 1) % len(p.lastLayout.Strip)
+		if waiting, highlighted := p.focus.WaitingCard(p.lastLayout); highlighted && p.focus.AgentID() != "" {
+			p.layout.Swap(p.focus.AgentID(), waiting)
+			p.focus.On(waiting)
+			return p.sync()
 		}
+		agent, focused := p.shown.ByID(p.focus.AgentID())
+		if !focused {
+			return nil
+		}
+		if refusal := agent.TypingRefusal(); refusal != "" {
+			return page.StatusCmd(refusal, page.LevelWarning)
+		}
+		p.live.BeginTyping(agent.AgentID)
+	case "tab":
+		p.focus.CycleStrip(p.lastLayout)
 	case "esc":
-		p.stripIndex = -1
+		p.focus.LeaveStrip()
 	case "z":
 		return p.zoom()
 	case "x":
@@ -55,11 +65,11 @@ func (p *AgentsPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		return page.FrameCmd(page.ActionStartAgent)
 	case "[":
 		p.tabs.Previous()
-		p.stripIndex = -1
+		p.focus.LeaveStrip()
 		return p.sync()
 	case "]":
 		p.tabs.Next()
-		p.stripIndex = -1
+		p.focus.LeaveStrip()
 		return p.sync()
 	case "f":
 		return page.FrameCmd(page.ActionFreezeProject)
@@ -83,59 +93,34 @@ func (p *AgentsPage) RunAction(id string) (tea.Cmd, bool) {
 	case page.ActionReviewChanges:
 		return p.review(), true
 	case page.ActionMergeWorktree:
-		return p.merge(), true
+		if agent, focused := p.shown.ByID(p.focus.AgentID()); focused {
+			if worktree, hasWorktree := p.window.WorktreeOf(agent); hasWorktree {
+				return func() tea.Msg { return page.MergeWorktreeMsg{WorktreeID: worktree.WorktreeID} }, true
+			}
+		}
+		return page.StatusCmd(window.ErrSelectWorktree.Error(), page.LevelWarning), true
 	}
 	return nil, false
 }
 
-func (p *AgentsPage) move(direction canvas.DirectionVo) tea.Cmd {
-	if p.lastLayout.Zoomed {
-		return nil
-	}
-	p.stripIndex = -1
-	if neighbour, found := p.layout.Neighbour(p.lastLayout, p.focusedID, direction); found {
-		p.focusedID = neighbour
-	}
-	return nil
-}
-
-// enter swaps the highlighted strip card in, or starts typing into the focused agent.
-func (p *AgentsPage) enter() tea.Cmd {
-	if p.focusedID == "" {
-		return nil
-	}
-	if p.stripIndex >= 0 && p.stripIndex < len(p.lastLayout.Strip) {
-		waiting := p.lastLayout.Strip[p.stripIndex]
-		p.layout.Swap(p.focusedID, waiting)
-		p.focusedID, p.stripIndex = waiting, -1
-		return p.sync()
-	}
-	agent, _ := p.agentByID(p.focusedID)
-	if refusal := agent.TypingRefusal(); refusal != "" {
-		return page.StatusCmd(refusal, page.LevelWarning)
-	}
-	p.live.BeginTyping(agent.AgentID)
-	return nil
-}
-
 // zoom makes the focused tile fill the page, or restores the layout.
 func (p *AgentsPage) zoom() tea.Cmd {
-	if p.focusedID == "" {
+	if p.focus.AgentID() == "" {
 		return page.StatusCmd(window.ErrSelectAgent.Error(), page.LevelWarning)
 	}
-	p.layout.ToggleZoom(p.focusedID)
-	p.stripIndex = -1
+	p.layout.ToggleZoom(p.focus.AgentID())
+	p.focus.LeaveStrip()
 	return p.sync()
 }
 
 // stop closes a finished tile, or stops a running agent whose tile then stays as a finished one.
 func (p *AgentsPage) stop() tea.Cmd {
-	agent, found := p.agentByID(p.focusedID)
+	agent, found := p.shown.ByID(p.focus.AgentID())
 	if !found {
 		return page.StatusCmd(window.ErrSelectAgent.Error(), page.LevelWarning)
 	}
 	if agent.Status == window.AgentStatusExited {
-		p.closed[agent.AgentID] = true
+		p.shown.RemoveTile(agent.AgentID)
 		return p.sync()
 	}
 	daemon := p.proxy
@@ -146,7 +131,7 @@ func (p *AgentsPage) stop() tea.Cmd {
 
 // review opens the Review page aimed at the focused agent's worktree.
 func (p *AgentsPage) review() tea.Cmd {
-	agent, found := p.agentByID(p.focusedID)
+	agent, found := p.shown.ByID(p.focus.AgentID())
 	if !found {
 		return page.StatusCmd(window.ErrSelectAgent.Error(), page.LevelWarning)
 	}
@@ -161,23 +146,11 @@ func (p *AgentsPage) review() tea.Cmd {
 	return func() tea.Msg { return page.PageSwitchMsg{Page: 3, Target: target} }
 }
 
-func (p *AgentsPage) merge() tea.Cmd {
-	agent, found := p.agentByID(p.focusedID)
-	if !found {
-		return page.StatusCmd(window.ErrSelectWorktree.Error(), page.LevelWarning)
-	}
-	worktree, hasWorktree := p.window.WorktreeOf(agent)
-	if !hasWorktree {
-		return page.StatusCmd(window.ErrSelectWorktree.Error(), page.LevelWarning)
-	}
-	return func() tea.Msg { return page.MergeWorktreeMsg{WorktreeID: worktree.WorktreeID} }
-}
-
 // KeyHints are the keys that work on the page right now.
 func (p *AgentsPage) KeyHints() []page.KeyHintVo {
 	project, _ := p.window.CurrentProject()
-	switch agent, focused := p.agentByID(p.focusedID); {
-	case p.stripIndex >= 0:
+	switch agent, focused := p.shown.ByID(p.focus.AgentID()); {
+	case p.focus.Card() >= 0:
 		return hintsStrip
 	case !focused:
 		return hintsStart

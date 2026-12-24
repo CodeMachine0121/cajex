@@ -14,8 +14,7 @@ func (p *AgentsPage) paneAt(column, row int) (screen.MousePaneVo, bool) {
 	if index < 0 {
 		return screen.MousePaneVo{}, false
 	}
-	agent, _ := p.agentByID(p.lastLayout.Tiles[index].AgentID)
-	return p.live.Pane(p.terminalOf(agent))
+	return p.live.Pane(p.shown.TerminalOf(p.lastLayout.Tiles[index].AgentID, p.lastLayout))
 }
 
 // HandleWheel scrolls the tile under the pointer, or hands the wheel to its agent when the agent's program takes the
