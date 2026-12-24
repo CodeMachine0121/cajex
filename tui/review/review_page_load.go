@@ -110,15 +110,14 @@ func (p *ReviewPage) loadFile(filePath string) tea.Cmd {
 		if err != nil {
 			return reviewFileMsg{generation: generation, path: filePath, err: err}
 		}
-		hasLines := !change.File.Binary && !change.LinesWithheld && len(change.Sections) > 0
 		var newVersion []DiffLineDto
-		if hasLines && change.File.Kind != ChangeKindDeleted {
+		if change.HasLines() && change.File.Kind != ChangeKindDeleted {
 			if newVersion, err = changes.GetNewVersion(context.Background(), query); err != nil {
 				return reviewFileMsg{generation: generation, path: filePath, err: err}
 			}
 		}
 		answer := reviewFileMsg{generation: generation, path: filePath, change: change, newVersion: newVersion}
-		if !hasLines {
+		if !change.HasLines() {
 			return answer
 		}
 		if onScreen != nil && onScreen.ignoreWhitespace == ignoreWhitespace && reflect.DeepEqual(onScreen.change, change) && reflect.DeepEqual(onScreen.newVersion, newVersion) {

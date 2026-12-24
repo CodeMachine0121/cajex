@@ -28,11 +28,7 @@ func (p *ReviewPage) renderFileBar(width int) string {
 	}
 	letter := file.StatusLetter()
 	letterColour := statusColours[letter]
-	pathName := file.Path
-	if file.Kind == ChangeKindRenamed && file.OldPath != "" {
-		pathName = file.OldPath + " → " + file.Path
-	}
-	left := canvas.OnBar(canvas.StyleText, " ") + paintBold(letter, letterColour, canvas.ColourBar) + canvas.OnBar(canvas.StyleText, " ") + paintBold(sanitizer.SanitizeLine(pathName), canvas.ColourText, canvas.ColourBar)
+	left := canvas.OnBar(canvas.StyleText, " ") + paintBold(letter, letterColour, canvas.ColourBar) + canvas.OnBar(canvas.StyleText, " ") + paintBold(sanitizer.SanitizeLine(file.DisplayPath()), canvas.ColourText, canvas.ColourBar)
 	if !file.Binary {
 		left += canvas.OnBar(canvas.StyleText, " ") + paint(fmt.Sprintf("+%d", file.AddedLines), canvas.ColourEmerald, canvas.ColourBar) +
 			canvas.OnBar(canvas.StyleText, " ") + paint(fmt.Sprintf("−%d", file.RemovedLines), canvas.ColourRose, canvas.ColourBar)

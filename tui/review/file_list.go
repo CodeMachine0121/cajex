@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"sort"
 )
 
 // FileListRowKindVo says what a row of the file list is.
@@ -58,26 +57,13 @@ func (f *FileListDomain) Reset() { *f = *NewFileListDomain() }
 func (f *FileListDomain) Apply(list ChangeListDto) {
 	selectedIndex := f.SelectedIndex()
 	f.list = list
-	f.ordered = displayOrder(list.Files)
+	f.ordered = list.FilesByFolder()
 	if !f.none && !f.Has(f.selected) {
 		f.selected = ""
 		if len(f.ordered) > 0 {
 			f.selected = f.ordered[max(min(selectedIndex, len(f.ordered)-1), 0)].Path
 		}
 	}
-}
-
-// displayOrder puts the files of the top folder first, then each folder in byte order; files keep the Daemon's order.
-func displayOrder(files []ChangedFileDto) []ChangedFileDto {
-	ordered := slices.Clone(files)
-	folderKey := func(file ChangedFileDto) string {
-		if dir := path.Dir(file.Path); dir != "." {
-			return "1" + dir
-		}
-		return "0"
-	}
-	sort.SliceStable(ordered, func(i, j int) bool { return folderKey(ordered[i]) < folderKey(ordered[j]) })
-	return ordered
 }
 
 // Paths are the listed files' paths in the order shown.

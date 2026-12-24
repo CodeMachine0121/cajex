@@ -11,40 +11,6 @@ const (
 	noteWhitespaceShown = "only whitespace changed · press i to hide it"
 )
 
-// RowKindVo says what a row of the changes area is.
-type RowKindVo int
-
-// The kinds of row.
-const (
-	RowLine RowKindVo = iota
-	RowFold
-	RowNote
-)
-
-// FoldVo is a hidden stretch of unchanged lines, by the new numbers of the lines.
-type FoldVo struct {
-	FromNew int
-	ToNew   int
-	Count   int
-}
-
-// ReviewRowVo is one row of the changes area.
-type ReviewRowVo struct {
-	Kind RowKindVo
-	// Left is the old side in split view (nil: blank) and the one line in unified view.
-	Left *ReviewLineDomain
-	// Right is the new side in split view; nil in unified view.
-	Right *ReviewLineDomain
-	// Fold is the hidden stretch of a RowFold.
-	Fold FoldVo
-	// Hidden are the unchanged lines a RowFold hides, so a search finds them.
-	Hidden []DiffLineDto
-	// Note is the text of a RowNote.
-	Note string
-	// ChangeIndex numbers the change a row belongs to; -1 for unchanged, fold and note rows.
-	ChangeIndex int
-}
-
 // FileDocumentDomain is the shape of one file's Changes: its rows in split and unified view, its folds and its
 // syntax colours. It never reads the Daemon; everything comes from the Changed Sections and the new version.
 type FileDocumentDomain struct {
@@ -71,7 +37,7 @@ type documentSegment struct {
 // NewFileDocumentDomain splits the file into stretches of unchanged lines and Changed Sections. newVersion holds every
 // line of the new version (empty for a deleted file).
 func NewFileDocumentDomain(change FileChangeDto, newVersion []DiffLineDto, colourer SyntaxColourer) *FileDocumentDomain {
-	oldTexts, newTexts := versionTexts(change, newVersion)
+	oldTexts, newTexts := change.VersionTexts(newVersion)
 	oldSpans := colourer.Colour(change.File.Path, oldTexts)
 	newSpans := colourer.Colour(change.File.Path, newTexts)
 	spansOf := func(all [][]SyntaxSpanVo) func(number int) []SyntaxSpanVo {
@@ -111,38 +77,6 @@ func NewFileDocumentDomain(change FileChangeDto, newVersion []DiffLineDto, colou
 		document.segments = append(document.segments, documentSegment{isGap: true, gap: linesBetween(newVersion, shown+1, len(newVersion)), oldSpans: spansOf(oldSpans), newSpans: spansOf(newSpans)})
 	}
 	return document
-}
-
-// versionTexts rebuilds both full versions: the new one from the new version's lines, the old one from the unchanged
-// lines of the new version plus the removed lines of the sections, each at its own number.
-func versionTexts(change FileChangeDto, newVersion []DiffLineDto) (oldTexts, newTexts []string) {
-	newTexts = make([]string, len(newVersion))
-	oldCount := 0
-	remember := func(line DiffLineDto) { oldCount = max(oldCount, line.OldNumber) }
-	for index, line := range newVersion {
-		newTexts[index] = line.Text
-		remember(line)
-	}
-	for _, section := range change.Sections {
-		for _, line := range section.Lines {
-			remember(line)
-		}
-	}
-	oldTexts = make([]string, oldCount)
-	place := func(line DiffLineDto) {
-		if line.OldNumber > 0 {
-			oldTexts[line.OldNumber-1] = line.Text
-		}
-	}
-	for _, line := range newVersion {
-		place(line)
-	}
-	for _, section := range change.Sections {
-		for _, line := range section.Lines {
-			place(line)
-		}
-	}
-	return oldTexts, newTexts
 }
 
 func linesBetween(newVersion []DiffLineDto, from, to int) []DiffLineDto {

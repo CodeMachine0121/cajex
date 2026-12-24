@@ -3,6 +3,8 @@ package review
 import (
 	"fmt"
 	"path"
+	"slices"
+	"strings"
 )
 
 // ChangeRangeVo says which Changes of a Worktree are read.
@@ -86,6 +88,30 @@ type ChangeListDto struct {
 	LinesLeft    int
 }
 
+// FilesByFolder are the files of the top folder first, then each folder in byte order; files keep the Daemon's order.
+func (l ChangeListDto) FilesByFolder() []ChangedFileDto {
+	folderOf := func(file ChangedFileDto) string {
+		if folder := path.Dir(file.Path); folder != "." {
+			return folder
+		}
+		return "" // the top folder sorts before any other
+	}
+	ordered := slices.Clone(l.Files)
+	slices.SortStableFunc(ordered, func(left, right ChangedFileDto) int { return strings.Compare(folderOf(left), folderOf(right)) })
+	return ordered
+}
+
+// Summary is "3 files", "1 file" or "no changes".
+func (l ChangeListDto) Summary() string {
+	switch l.FileCount {
+	case 0:
+		return "no changes"
+	case 1:
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", l.FileCount)
+}
+
 // WordRangeDto is a byte range of a line's text, end exclusive.
 type WordRangeDto struct {
 	Start int
@@ -116,6 +142,43 @@ type FileChangeDto struct {
 	File          ChangedFileDto
 	Sections      []ChangedSectionDto
 	LinesWithheld bool
+}
+
+// HasLines is true when there are lines to show: not for a binary file, a file held back for its size, or one whose
+// content did not change.
+func (c FileChangeDto) HasLines() bool {
+	return !c.File.Binary && !c.LinesWithheld && len(c.Sections) > 0
+}
+
+// VersionTexts rebuilds both full versions: the new one from the new version's lines, the old one from the unchanged
+// lines of the new version plus the removed lines of the sections, each at its own number.
+func (c FileChangeDto) VersionTexts(newVersion []DiffLineDto) (oldTexts, newTexts []string) {
+	lines := slices.Clone(newVersion)
+	for _, section := range c.Sections {
+		lines = append(lines, section.Lines...)
+	}
+	oldCount := 0
+	for _, line := range lines {
+		oldCount = max(oldCount, line.OldNumber)
+	}
+	oldTexts, newTexts = make([]string, oldCount), make([]string, len(newVersion))
+	for index, line := range newVersion {
+		newTexts[index] = line.Text
+	}
+	for _, line := range lines {
+		if line.OldNumber > 0 {
+			oldTexts[line.OldNumber-1] = line.Text
+		}
+	}
+	return oldTexts, newTexts
+}
+
+// DisplayPath is the file's path; a renamed one shows "old → new".
+func (f ChangedFileDto) DisplayPath() string {
+	if f.Kind == ChangeKindRenamed && f.OldPath != "" {
+		return f.OldPath + " → " + f.Path
+	}
+	return f.Path
 }
 
 // Label is the base name of a file; a renamed one shows "old → new", with the old folder when it moved.

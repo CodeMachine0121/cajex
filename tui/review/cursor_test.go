@@ -223,7 +223,7 @@ func TestReviewCursorDomain_Anchor(t *testing.T) {
 		cursor.Move(rows, 2, 20)
 
 		assert.Equal(t, 2, cursor.Anchor(rows).NeighbourNew)
-		assert.Equal(t, 0, neighbourNewNumber(unifiedRows("-", []int{0}), 0))
+		assert.Equal(t, 0, ReviewRowsVo(unifiedRows("-", []int{0})).NewNumberNear(0))
 	})
 	t.Run("A fold is found by the first line it hid, even in split rows", func(t *testing.T) {
 		split := []ReviewRowVo{

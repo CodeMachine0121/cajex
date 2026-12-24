@@ -1,7 +1,6 @@
 package review
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -48,21 +47,11 @@ func (p *WorktreePickerDomain) Apply(worktrees []window.WorktreeDto, counts map[
 		}
 		if list, known := counts[worktree.WorktreeID]; known {
 			row.HasCounts, row.Added, row.Removed = true, list.AddedLines, list.RemovedLines
-			row.Summary = summaryOf(list)
+			row.Summary = list.Summary()
 		}
 		p.rows = append(p.rows, row)
 	}
 	p.Select(chosen.WorktreeID)
-}
-
-func summaryOf(list ChangeListDto) string {
-	switch list.FileCount {
-	case 0:
-		return "no changes"
-	case 1:
-		return "1 file"
-	}
-	return fmt.Sprintf("%d files", list.FileCount)
 }
 
 // Rows are the picker's rows.

@@ -23,6 +23,30 @@ const (
 	sideRight = 1
 )
 
+// searchedLineVo is one line a search looks through, and where a row shows it.
+type searchedLineVo struct {
+	Side   int
+	Kind   LineKindVo
+	Number int
+	Text   string
+	InFold bool
+}
+
+// MatchesOf are the places a query matches in the line, left to right, without their row.
+func (l searchedLineVo) MatchesOf(query string) []SearchMatchVo {
+	var matches []SearchMatchVo
+	for from := 0; from <= len(l.Text); {
+		found := strings.Index(l.Text[from:], query)
+		if found < 0 {
+			break
+		}
+		start, end := from+found, from+found+len(query)
+		matches = append(matches, SearchMatchVo{Side: l.Side, Kind: l.Kind, Number: l.Number, Range: CellMarkVo{Start: start, End: end}, InFold: l.InFold})
+		from = end
+	}
+	return matches
+}
+
 // ReviewSearchDomain searches the lines of the open file, folded ones included, case-sensitively.
 type ReviewSearchDomain struct {
 	query   string
@@ -37,7 +61,7 @@ func NewReviewSearchDomain() *ReviewSearchDomain { return &ReviewSearchDomain{} 
 func (s *ReviewSearchDomain) Query() string { return s.query }
 
 // Set starts searching for a query over the rows.
-func (s *ReviewSearchDomain) Set(query string, rows []ReviewRowVo) {
+func (s *ReviewSearchDomain) Set(query string, rows ReviewRowsVo) {
 	s.query, s.current = query, 0
 	s.matches = s.find(rows)
 }
@@ -46,7 +70,7 @@ func (s *ReviewSearchDomain) Set(query string, rows []ReviewRowVo) {
 func (s *ReviewSearchDomain) Clear() { *s = ReviewSearchDomain{} }
 
 // Refresh searches again after the rows changed; the current match stays where it still exists.
-func (s *ReviewSearchDomain) Refresh(rows []ReviewRowVo) {
+func (s *ReviewSearchDomain) Refresh(rows ReviewRowsVo) {
 	kept, hadCurrent := SearchMatchVo{}, len(s.matches) > 0
 	if hadCurrent {
 		kept = s.matches[s.current]
@@ -62,54 +86,21 @@ func (s *ReviewSearchDomain) Refresh(rows []ReviewRowVo) {
 	}
 }
 
-// find lists every match in the lines the rows show and the lines their folds hide. An unchanged line shows on both
-// sides of a split row but is one line: only its new side counts.
-func (s *ReviewSearchDomain) find(rows []ReviewRowVo) []SearchMatchVo {
+// find lists every match in the lines the rows show and the lines their folds hide.
+func (s *ReviewSearchDomain) find(rows ReviewRowsVo) []SearchMatchVo {
 	var matches []SearchMatchVo
 	if s.query == "" {
 		return matches
 	}
 	for index, row := range rows {
-		if row.Kind == RowFold {
-			for _, line := range row.Hidden {
-				for _, found := range s.rangesIn(line.Text) {
-					matches = append(matches, SearchMatchVo{Row: index, Side: sideRight, Kind: LineUnchanged, Number: line.NewNumber, Range: found, InFold: true})
-				}
-			}
-			continue
-		}
-		if row.Kind != RowLine {
-			continue
-		}
-		sides := []*ReviewLineDomain{row.Left, row.Right}
-		if row.Right != nil && row.Left != nil && row.Left.Kind == LineUnchanged {
-			sides[sideLeft] = nil
-		}
-		for side, line := range sides {
-			if line == nil {
-				continue
-			}
-			for _, found := range s.rangesIn(line.Text) {
-				matches = append(matches, SearchMatchVo{Row: index, Side: side, Kind: line.Kind, Number: line.Number, Range: found})
+		for _, line := range row.SearchedLines() {
+			for _, match := range line.MatchesOf(s.query) {
+				match.Row = index
+				matches = append(matches, match)
 			}
 		}
 	}
 	return matches
-}
-
-// rangesIn are the bytes of every match of the query in one line's text.
-func (s *ReviewSearchDomain) rangesIn(text string) []CellMarkVo {
-	var ranges []CellMarkVo
-	for from := 0; from <= len(text); {
-		found := strings.Index(text[from:], s.query)
-		if found < 0 {
-			break
-		}
-		start := from + found
-		ranges = append(ranges, CellMarkVo{Start: start, End: start + len(s.query)})
-		from = start + len(s.query)
-	}
-	return ranges
 }
 
 // Matches lists every match.
