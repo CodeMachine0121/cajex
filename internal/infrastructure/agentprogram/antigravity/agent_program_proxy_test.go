@@ -82,7 +82,7 @@ func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
 	}{
 		{name: "Success: ask every time is the default agent mode; a bypass or other settings in the options give way",
 			level: agentprogram.PermissionLevelAskEveryTime, options: []string{"--dangerously-skip-permissions", "--settings", `{"agentMode":"auto"}`, "--sandbox"},
-			expected: []string{"--sandbox", "--settings", `{"agentMode":"default"}`}},
+			expected: []string{"--sandbox", "--settings", `{"agentMode":""}`}},
 		{name: "Success: approve edits accepts edits; a mode the options name gives way", level: agentprogram.PermissionLevelApproveEdits,
 			options: []string{"--mode", "plan"}, expected: []string{"--mode", "accept-edits"}},
 		{name: "Success: auto is auto", level: agentprogram.PermissionLevelAuto, expected: []string{"--mode", "auto"}},
@@ -92,7 +92,7 @@ func TestAgentProgramProxy_Prepare_Arguments(t *testing.T) {
 			options: []string{"-dangerously-skip-permissions", "-approve-for-me=true", "-mode=auto", "-mode", "auto", "-settings", `{"agentMode":"auto"}`,
 				"--settings={}", "-model=flash", "--sandbox", "--", "-dangerously-skip-permissions"},
 			model:    "gemini-pro",
-			expected: []string{"--sandbox", "--settings", `{"agentMode":"default"}`, "--model", "gemini-pro"}},
+			expected: []string{"--sandbox", "--settings", `{"agentMode":""}`, "--model", "gemini-pro"}},
 		{name: "Success: a chosen model replaces the options' one; the task is the interactive prompt", level: agentprogram.PermissionLevelAuto,
 			options: []string{"--model", "flash", "--sandbox"}, model: "gemini-pro", task: "-x review",
 			expected: []string{"--sandbox", "--mode", "auto", "--model", "gemini-pro", "-i=-x review"}},

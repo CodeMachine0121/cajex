@@ -44,7 +44,7 @@ const (
 
 // permissionOptions maps each Permission Level to Antigravity's own options.
 var permissionOptions = map[agentprogram.PermissionLevel][]string{
-	agentprogram.PermissionLevelAskEveryTime:      {"--settings", `{"agentMode":"default"}`},
+	agentprogram.PermissionLevelAskEveryTime:      {"--settings", `{"agentMode":""}`},
 	agentprogram.PermissionLevelApproveEdits:      {"--mode", "accept-edits"},
 	agentprogram.PermissionLevelAuto:              {"--mode", "auto"},
 	agentprogram.PermissionLevelApproveEverything: {"--dangerously-skip-permissions"},
