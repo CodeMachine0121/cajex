@@ -130,3 +130,48 @@ No orphan implements an Out of Scope item (no Junie waking, no cross-Project wak
 - Needs James: AC-08 (disagree), AC-14 (disagree), AC-16 / AC-18 / AC-20 / AC-28 (disagree), AC-22 (violation),
   BR-E3 (disagree), and the low-confidence escalations AC-01…06, 10, 12, 13, 17, 21, 23, 24, 29, 33. The reviewer's
   recheck of each is in the notes; only BR-E3 is a real defect in the reviewer's judgement.
+
+---
+
+## Round 2 — re-check at `d0d4a5d` (code changes `2a1a459..d0d4a5d`)
+
+Scope, as the lead asked: BR-E3, the partial rows (BR-E4, BR-E5, NFR-3), the unclear NFR-4, and every clause whose code
+or test changed (AC-21 and AC-22/23 through the wake state and hand-out, AC-26 through `Deliver`, BR-4 through the
+hand-out text). Oracles are unchanged from round 1. Acceptance suite: not re-run by this reviewer; ac-agent verifies
+`d0d4a5d` in parallel and the lead forwards its result. Build, vet, unit tests, `golangci-lint`: green on `d0d4a5d`.
+Jev ran on 6 clauses (BR-E3, BR-E4, NFR-4, AC-21, AC-26, BR-4).
+
+| ID | Clause | Impl (round 2) | Test (round 2) | Test audit | Code audit | Jev test | Jev code | Status | Route |
+|----|--------|----------------|----------------|------------|------------|----------|----------|--------|-------|
+| BR-E3 | The agent ends while it is being woken → what it had not started on stays unread | `agent_wake_usecase.go:171-246` (`hand_out_refused` marks exactly the last hand-out unread), `plugin/index.js:73-85`, `message_repository.go:61-69` | edges `:186-261` (`TestAgentWake_ARefusedHandOutIsNotLost`: next hand-out, end + restart + resume, refused every time) | asserts-oracle | produces-oracle | asserts-oracle 0.93 | produces-oracle 0.61 | ✅ conforms | recheck (mid confidence) |
+| BR-E4 | The Daemon stops while an agent is being woken → still unread afterwards | read only at hand-out; `Stop` `agent_wake_usecase.go:72-76` | edges `:316-336` (4 programs: woken, restart, unread, resumed agent sees it) | asserts-oracle | produces-oracle | asserts-oracle 0.91 | unclear 0.31 | ❔ unclear | escalate (disagree) |
+| BR-E5 | Allowance used up → fails like any failure → "cannot be woken" | unchanged: no turn begins → failed try | unchanged; AC-23 / AC-34 / edges "refused every time" show the general failure path, none plays a used-up Allowance | no-test | produces-oracle | not run | not run | 🟡 partial | — |
+| NFR-3 | What waking needs is readable by the Developer only and gone once the agent ends | unchanged (socket in the 0700 files folder, removed on release) | unchanged | no-test | produces-oracle | not run | not run | 🟡 partial | — |
+| NFR-4 | A woken agent keeps its Permission Level | `codex/agent_program_proxy.go:39-58` (`serverPermissions` per level as `-c` on the host; `approvals_reviewer="user"` on the UI at the asking levels), `codex_host.go:36-50,108-136` | `codex/agent_program_proxy_test.go:22` (level → UI options and host settings), `codex_host_test.go` (settings reach the server) | asserts-oracle | produces-oracle | asserts-oracle 0.99 | produces-oracle 0.52 | ✅ conforms | escalate (low confidence) |
+| AC-21 | A Request counts as read once the agent works on it | `agent_wake_usecase.go:144-246` | `agent_wake_test.go:447` (unchanged) | asserts-oracle | produces-oracle | asserts-oracle 0.71 | produces-oracle 0.57 | ✅ conforms | escalate (low confidence) |
+| AC-22 / AC-23 | The third try works / Three tries in a row fail | `agent_wake_domain.go:81-94` adds `WithHandOutRefused` only; the try / mark path is unchanged | unchanged | asserts-oracle | produces-oracle | not run | not run | ✅ conforms (shadow) | — |
+| AC-26 | The receiver has ended | `agent_wake_usecase.go:90-111` (an ended recipient's message is stored without wake state), `:323-332` | `agent_wake_test.go:543` (unchanged) | asserts-oracle | produces-oracle | asserts-oracle 0.88 | produces-oracle 0.73 | ✅ conforms | recheck (mid confidence) |
+| BR-4 | Seeing: everything unread, oldest first, with sender, kind and what a Reply answers | `cmd/cajex/inbox.go:116-130` (`messageBody` indents every body line; names and excerpts through `SanitizeLine`), `team_output.go:100-111` | edges `:263-314` (forged headings on 4 programs and in `cajex messages`), `inbox_test.go` | asserts-oracle | produces-oracle | asserts-oracle 0.81 | produces-oracle 0.35 | ✅ conforms | escalate (low confidence) |
+
+### Notes
+
+- **BR-E3.** Re-traced: the plugin reports a refusal in the same serial `telling` chain right after the hand-out, so
+  the Daemon's "last hand-out" is that one; `MarkUnread` is limited to the caller's Project, the caller as recipient
+  and those ids. The residual window — OpenCode ending between a hand-out and its refusal — is stated in ARCH §10 and
+  accepted by the lead; it is not graded here.
+- **BR-E4 (Jev unclear 0.31).** Re-traced: nothing marks a message read except `TakeUnread` at a hand-out; the Daemon
+  stopping cancels the try and closes the waiting line, touching no message. The new test asserts exactly the
+  oracle on all four programs. Status left as returned.
+- **NFR-4.** Conforms by reading, on the assumption ARCH §10 still names: that Codex applies `-c sandbox_mode` /
+  `approval_policy` / `approvals_reviewer` given to its own server. Codex remains "not yet tried".
+- **Spec gap from round 1** ("a message cannot pass for another sender's") now has acceptance tests
+  (`TestAgentWake_AMessageCannotPassForAnotherSenders`) but no PRD scenario; recorded here as covered behaviour, not
+  as a clause.
+
+### Round 2 summary
+
+- Shadow verdict on the 58 clauses after round 2: **55 conform, 0 violations**, 2 partial (BR-E5, NFR-3: no test,
+  code produces the oracle), 0 unclear. BR-6 stays 🟠 mis-asserted from round 1 (guidance tested by one sentence) —
+  test strength only, unchanged.
+- Jev statuses this round: 5 conforms, 1 unclear (BR-E4, rechecked above).
+- Contract violations: **0**.

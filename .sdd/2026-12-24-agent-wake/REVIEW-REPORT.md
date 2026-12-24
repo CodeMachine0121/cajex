@@ -88,6 +88,73 @@ None (first round).
 - PRD §4 "Seeing" says a woken agent sees the sender of each message; it does not say that one teammate's text must
   never be shown as another's (R1-10). Worth a scenario: "A message cannot pass for another sender's".
 
+## Round 2 — PASS
+
+- Date: 2026-12-24
+- Reviewer: Claude Opus 5.5 (Anthropic), a different model from the author — fresh context: yes (no code written in
+  this session)
+- Reviewed: `2a1a459..d0d4a5d` (only what changed since round 1) · working tree clean
+- Files reviewed: 37 (ignored: 4 under `gen/`, `.sdd/`)
+- Checks run on `d0d4a5d`: `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run` — all pass. The
+  acceptance suite is verified on the same commit by ac-agent in parallel; this verdict is from the code.
+- Scanners: as in round 1 (no SARIF scanner installed; `gosec` findings unchanged in kind). KEV data: 2026-12-24.
+- Ceiling: no real Agent Program started; Codex behaviour (that its server honours `-c` level settings) is still
+  untried, as ARCH §10 says.
+- Actively exploited (KEV), anywhere in the repo: none found.
+- Known and accepted by the lead, not graded: OpenCode ending between a hand-out and its refusal leaves those
+  messages read (ARCH §10); a name can look like part of a heading, the real id follows (`docs/progress.md`).
+
+### The refused hand-out, looked at hard
+
+`HandOut` keeps per agent only what the **last** hook moment handed out (`agent_wake_usecase.go:191-200`); every
+later moment replaces it, and `cajex_read_inbox` (moment none) never touches it.
+
+- **Other, older or another agent's messages unread?** No. `MarkUnread` (`message_repository.go:61-69`) is limited to
+  the caller's Project, the caller as recipient (both from the token) and the ids of that last hand-out; an empty
+  list returns before the query. What an earlier moment handed out is not in the list (test: "what was handed out
+  before stays read", "the messages of another agent stay as they are").
+- **Twice?** No. The refusal itself resets the remembered hand-out, so a second refusal finds nothing.
+- **Loop?** No. Each refusal is one failed try (`WithHandOutRefused`, `agent_wake_domain.go:81-94`); the third makes
+  the agent `cannot be woken`, and a marked agent is not tried again by itself (test "It is refused every time": one
+  notice, mark stays).
+- **Race with a new hand-out?** The plugin reports the refusal inside the same serial `telling` chain, right after
+  the call whose text was refused (`plugin/index.js:73-85`), and OpenCode has no other source of turn moments; the
+  per-agent mutex orders it against `Deliver`. A refusal from outside the agent's work is ignored
+  (`agent_wake_usecase.go:180-186`).
+- **Freeze?** OpenCode's second process (where the plugin runs) is not stopped by a freeze, so a refusal may arrive
+  while frozen: the messages become unread and the try counts no time until the thaw, when `CheckTries` goes on
+  (`isReachable`). Nothing is handed out while frozen (`takeLocked`).
+- **Stop?** A refusal after the agent has ended fails the hook-origin check (no live agent) before anything changes.
+- **Error path.** If `MarkUnread` fails, the remembered hand-out is restored, so a retried refusal still works.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R1-1 | open (Important) | fixed | Refused text is unread again at once: `agent_wake_usecase.go:191-212`, `plugin/index.js:80-83`; edges `TestAgentWake_ARefusedHandOutIsNotLost` covers next hand-out, end + restart + resume, and refusal every time. The residual window is accepted (ARCH §10). |
+| R1-2 | open | fixed | `waiting_line_wake_proxy.go:16-18,81-95`: a wake waits up to 2 s for a waiter to join. See R2-2 for the one side effect. |
+| R1-3 | open | fixed | `waiting_line_wake_proxy.go:20-34`: unbuffered hand-over, `end` reports `true` only when the waiter took the call; a waiter that has gone makes `Wake` fail truthfully. `end` blocks with the line's mutex held, but only until the waiter's `select` takes the call or its context ends; the waiter takes no lock before that, so there is no deadlock. |
+| R1-4 | open | fixed | `agent_wake_usecase.go:90-100`: a message to an ended agent that has no wake state is stored without creating any. |
+| R1-5 | open | fixed | `handOver` inlined into `tryLocked` (`agent_wake_usecase.go:144-166`). |
+| R1-6 | open | fixed | `report_command.go:56-60,106-111`: the secret is replaced before the complaint is cut; Antigravity passes its token with `WithSecret` (`antigravity_wake_proxy.go:82`). |
+| R1-7 | open | fixed | `codex/agent_program_proxy.go:39-58,160-163`: the host passes each level to the server as `-c sandbox_mode` / `approval_policy` / `approvals_reviewer`; the UI gets `approvals_reviewer="user"` at the asking levels, and the Developer's `approvals_reviewer` / `default_permissions` overrides are dropped. `codex_host.go:42-47,134` puts them after the UI's own `-c`, so they win. Effective only if Codex honours them (untried). |
+| R1-8 | open | fixed | `agent_wake_usecase.go:180-186,290`: from outside the agent's work a turn moment is read as a plain read, a refusal does nothing, and `AwaitWake` is refused. |
+| R1-9 | recorded (Pre-existing) | fixed | `codex/agent_program_proxy.go:136-142`: with Agent Wake off Codex runs with `--no-daemon` (behind `resume`), and the Developer's own `--no-daemon` is dropped in every case. |
+| R1-10 | recorded (Pre-existing) | fixed | `team_output.go:104-111`: every body line is indented, with `\r\n`, `\r`, `\v`, `\f`, NEL, LS and PS all turned into line breaks first; names and excerpts go through `SanitizeLine` (control characters removed, `\n` / LS / PS → space). Applied to the hook text and `cajex messages`. Test `TestAgentWake_AMessageCannotPassForAnotherSenders` (4 programs + the Developer's view). |
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R2-1 | Nit | | `internal/orchestrator/agent_wake_usecase.go:202-212`, `internal/orchestrator/agent_wake_domain.go:81-94` | A refusal of a hand-out made at `turn_began` counts as a failed try although OpenCode's run goes on. Given the refusal is passing (OpenCode refuses `synthetic` once, then the run continues for minutes), the next tries' nudges join the running run, no new `session.execution.started` comes, and after two more Wake Waits lead gets "tester cannot be woken" while tester is working. At the end of the run `turn_ended` hands the messages out and clears the mark, so nothing is lost; the notice is false. ARCH §7.4 chose "it counts as a failed try"; consider leaving the state `working` when the refused hand-out was made at `turn_began`, so the turn's end hands them out. | open |
+| R2-2 | Nit | | `internal/infrastructure/agentwake/waitingline/waiting_line_wake_proxy.go:81-95` | The 2 s wait for a waiter does not look again at whether the agent is still idle. Claude Code arms a new waiter at every `UserPromptSubmit`, so given an idle Claude Code agent with no waiter in line (just started or resumed) when a wake begins, if the Developer submits a prompt within those 2 s, the waiter armed by that turn is released inside the turn (ARCH §2: a release while the agent works puts the nudge into the running turn). The Request is still handed out by that turn's hook, but the agent then has no waiter until its next turn, so the next wake fails three times and the agent shows `cannot be woken`. Narrow window. Releasing only a waiter that was already in line when the try began, or checking the agent's wake state before releasing, would close it. | open |
+
+No Important finding. No security finding this round.
+
+### Spec gaps
+
+- Still open from round 1: "A message cannot pass for another sender's" is tested but is not a PRD scenario.
+
 ---
 
 ## Dismissals
@@ -102,7 +169,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: BLOCKED (round 1 of max 3)
-- Open Important: R1-1
-- Security findings, all rounds: 5 found (R1-6, R1-7, R1-8 Nit; R1-9, R1-10 Pre-existing) · 0 fixed · 0 dismissed
-- Pre-existing recorded: 2
+- Current verdict: PASS (round 2 of max 3)
+- Open Important: none (R1-1 fixed in round 2)
+- Security findings, all rounds: 5 found (R1-6, R1-7, R1-8, R1-9, R1-10) · 5 fixed · 0 dismissed
+- Pre-existing recorded: 2 (both fixed in round 2)
+- Open Nits: R2-1, R2-2
