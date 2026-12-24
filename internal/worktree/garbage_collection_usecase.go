@@ -23,17 +23,13 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 	if err != nil {
 		return GarbageCollectionDto{}, err
 	}
+	// Each repository once, in the order first named.
 	repositoryOrder := make([]string, 0, len(records))
 	for _, record := range records {
-		repositoryOrder = append(repositoryOrder, record.RepositoryPath)
+		if !slices.Contains(repositoryOrder, record.RepositoryPath) {
+			repositoryOrder = append(repositoryOrder, record.RepositoryPath)
+		}
 	}
-	// Each repository once, in the order first named.
-	seen := map[string]bool{}
-	repositoryOrder = slices.DeleteFunc(repositoryOrder, func(repositoryPath string) bool {
-		visited := seen[repositoryPath]
-		seen[repositoryPath] = true
-		return visited
-	})
 
 	result := GarbageCollectionDto{}
 	var failures error
