@@ -95,7 +95,7 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 		assert.Equal(t, PermissionLevelApproveEdits, reports.HighestLevel)
 		antigravity := reports.Programs[4]
 		assert.Equal(t, ProgramReportDto{
-			AgentProgramDto: AgentProgramDto{ID: AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, OfferedLevels: permissionLevelOrder, TurnReminder: true, Wake: WakeOutlookWoken, WakeTried: true},
+			AgentProgramDto: AgentProgramDto{ID: AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, OfferedLevels: permissionLevelOrder, ReceivesTurnReminders: true, Wake: WakeOutlookWoken, WakeTried: true},
 			Models:          ModelsReportDto{State: ModelsStateListed, Names: []string{"model-a"}},
 			Allowance:       AllowanceReportDto{State: AllowanceStateKnown, Limits: []AllowanceLimitVo{{Name: "weekly", PercentLeft: 22, ResetsAt: reset}}},
 		}, antigravity)
@@ -317,8 +317,10 @@ func TestProgramReportUseCase_Reminders(t *testing.T) {
 			{
 				name: "every group used up: the earliest a whole group is usable again", expected: []string{"Antigravity's allowance is used up until 2026-12-23T19:00:00Z"},
 				limits: []AllowanceLimitVo{
-					{Group: "a", PercentLeft: 0, ResetsAt: six}, {Group: "a", PercentLeft: 0, ResetsAt: seven},
-					{Group: "b", PercentLeft: 0, ResetsAt: seven.Add(time.Hour)}, {Group: "c", PercentLeft: 0},
+					{Group: "a", PercentLeft: 0, ResetsAt: six},
+					{Group: "a", PercentLeft: 0, ResetsAt: seven},
+					{Group: "b", PercentLeft: 0, ResetsAt: seven.Add(time.Hour)},
+					{Group: "c", PercentLeft: 0},
 				},
 			},
 			{name: "never learned", expected: []string{}},

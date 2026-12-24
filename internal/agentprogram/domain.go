@@ -70,8 +70,8 @@ type AgentProgramCapabilitiesVo struct {
 	UsualNames []string
 	// OfferedLevels are the Permission Levels it offers, lowest first.
 	OfferedLevels []PermissionLevel
-	// TurnReminder is false for a program that cannot receive Turn Reminders: its agents are Degraded Agents.
-	TurnReminder bool
+	// ReceivesTurnReminders is false for a program that cannot receive Turn Reminders: its agents are Degraded Agents.
+	ReceivesTurnReminders bool
 	// AsksFolderTrust is true for a program that asks whether to trust a folder it has not seen.
 	AsksFolderTrust bool
 	// Resumable is true for a program that reports its session so Cajex can resume it later.
@@ -101,28 +101,28 @@ type WakeSupportVo struct {
 var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramClaudeCode: {
 		DisplayName: "Claude Code", UsualNames: []string{"claude"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true, Resumable: true, LearnsAllowanceFromAgents: true,
+		ReceivesTurnReminders: true, AsksFolderTrust: true, Resumable: true, LearnsAllowanceFromAgents: true,
 		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.1.335"},
 	},
 	AgentProgramCodex: {
 		DisplayName: "Codex", UsualNames: []string{"codex"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true, Resumable: true,
+		ReceivesTurnReminders: true, AsksFolderTrust: true, Resumable: true,
 		Wake: WakeSupportVo{Supported: true},
 	},
 	AgentProgramOpenCode: {
 		DisplayName: "OpenCode", UsualNames: []string{"opencode", "opencode-cli"},
-		OfferedLevels: []PermissionLevel{PermissionLevelAskEveryTime, PermissionLevelApproveEdits, PermissionLevelApproveEverything},
-		TurnReminder:  true, AsksFolderTrust: false, Resumable: true, HookServer: true,
+		OfferedLevels:         []PermissionLevel{PermissionLevelAskEveryTime, PermissionLevelApproveEdits, PermissionLevelApproveEverything},
+		ReceivesTurnReminders: true, AsksFolderTrust: false, Resumable: true, HookServer: true,
 		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.0"},
 	},
 	AgentProgramJunie: {
 		DisplayName: "Junie", UsualNames: []string{"junie"},
-		OfferedLevels: []PermissionLevel{PermissionLevelApproveEdits, PermissionLevelApproveEverything},
-		TurnReminder:  false, AsksFolderTrust: true, Resumable: true,
+		OfferedLevels:         []PermissionLevel{PermissionLevelApproveEdits, PermissionLevelApproveEverything},
+		ReceivesTurnReminders: false, AsksFolderTrust: true, Resumable: true,
 	},
 	AgentProgramAntigravity: {
 		DisplayName: "Antigravity", UsualNames: []string{"agy"}, OfferedLevels: permissionLevelOrder,
-		TurnReminder: true, AsksFolderTrust: true, Resumable: true, HidesIdleness: true,
+		ReceivesTurnReminders: true, AsksFolderTrust: true, Resumable: true, HidesIdleness: true,
 		Wake: WakeSupportVo{Supported: true, Tried: true},
 	},
 }

@@ -946,7 +946,7 @@ func TestOrchestratorUseCase_ListAgents(t *testing.T) {
 				assert.Equal(t, TeamAgentDto{
 					AgentID: "h1", Name: "H1", Role: "coder", Status: "running", ParentAgentID: "r1", SpawnDepth: 1, Branch: "cajex/h1",
 					BaseBranch: "main", WorktreeID: "wt-h", CreatedAt: now, Model: "big", Repository: "backend", Program: "opencode",
-					PermissionLevel: "approve_edits", TurnReminder: false, Wake: agentprogram.WakeOutlookNotWoken,
+					PermissionLevel: "approve_edits", ReceivesTurnReminders: false, Wake: agentprogram.WakeOutlookNotWoken,
 				}, team[1])
 				assert.Empty(t, team[0].Branch)
 			}
@@ -1288,32 +1288,54 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 		{name: "a request, named", dto: SendMessageDto{Kind: "request"}, recipient: lead, expected: Message{Kind: "message", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
 		{name: "a request, not named", recipient: lead, expected: Message{Kind: "message", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
 		{name: "a note wakes nobody and gives no work", dto: SendMessageDto{Kind: "note"}, recipient: lead, expected: Message{Kind: "note"}, expectedNote: notWoken},
-		{name: "a reply to a request wakes", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("message"), recipient: lead,
-			expected: Message{Kind: "reply", ReplyToMessageID: "m1", WakesRecipient: true}, expectedNote: notWoken},
-		{name: "a reply to a reply does not", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("reply"), recipient: lead,
-			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
-		{name: "nor one to a result report", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("result_report"), recipient: lead,
-			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
-		{name: "nor one to a quiet notice", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("quiet_notice"), recipient: lead,
-			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken},
-		{name: "a recipient that has ended is named", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusExited},
-			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer"},
-		{name: "so is one whose program just ended", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusRunning}, ended: true,
-			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer"},
+		{
+			name: "a reply to a request wakes", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("message"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1", WakesRecipient: true}, expectedNote: notWoken,
+		},
+		{
+			name: "a reply to a reply does not", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("reply"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken,
+		},
+		{
+			name: "nor one to a result report", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("result_report"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken,
+		},
+		{
+			name: "nor one to a quiet notice", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("quiet_notice"), recipient: lead,
+			expected: Message{Kind: "reply", ReplyToMessageID: "m1"}, expectedNote: notWoken,
+		},
+		{
+			name: "a recipient that has ended is named", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusExited},
+			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer",
+		},
+		{
+			name: "so is one whose program just ended", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusRunning}, ended: true,
+			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer",
+		},
 		{name: "an unknown kind is refused", dto: SendMessageDto{Kind: "order"}, recipient: lead, expectedError: "kind must be request or note"},
-		{name: "a reply with a kind is refused", dto: SendMessageDto{Kind: "request", ReplyToMessageID: "m1"}, recipient: lead,
-			expectedError: "a reply goes to the agent that sent the message, without a kind"},
-		{name: "a reply to somebody else than the sender is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
+		{
+			name: "a reply with a kind is refused", dto: SendMessageDto{Kind: "request", ReplyToMessageID: "m1"}, recipient: lead,
+			expectedError: "a reply goes to the agent that sent the message, without a kind",
+		},
+		{
+			name: "a reply to somebody else than the sender is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
 			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "x1", RecipientAgentID: "h1", Kind: "message"}, recipient: lead,
-			expectedError: "a reply goes to the agent that sent the message, without a kind"},
-		{name: "a reply to a message that another agent received is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
+			expectedError: "a reply goes to the agent that sent the message, without a kind",
+		},
+		{
+			name: "a reply to a message that another agent received is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
 			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "x1", Kind: "message"}, recipient: lead,
-			expectedError: "coder did not receive that message"},
-		{name: "a reply to a message of another project is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
+			expectedError: "coder did not receive that message",
+		},
+		{
+			name: "a reply to a message of another project is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
 			answered: &Message{ID: "m1", ProjectID: "p2", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "message"}, recipient: lead,
-			expectedError: "coder did not receive that message"},
-		{name: "a reply to a message that does not exist is refused", dto: SendMessageDto{ReplyToMessageID: "m1"}, answeredErr: ErrMessageNotFound, recipient: lead,
-			expectedError: "coder did not receive that message"},
+			expectedError: "coder did not receive that message",
+		},
+		{
+			name: "a reply to a message that does not exist is refused", dto: SendMessageDto{ReplyToMessageID: "m1"}, answeredErr: ErrMessageNotFound, recipient: lead,
+			expectedError: "coder did not receive that message",
+		},
 		{name: "a store that fails is reported", dto: SendMessageDto{ReplyToMessageID: "m1"}, answeredErr: errBoom, recipient: lead, expectedError: "boom"},
 	}
 	for _, tt := range tests {
@@ -1534,7 +1556,7 @@ func TestOrchestratorUseCase_SpawnAgent_ProgramChoice(t *testing.T) {
 	caller := AgentTokenClaimsVo{ProjectID: "p1", AgentID: "r1"}
 	input := SpawnAgentDto{Name: "Reviewer", Role: "reviewer", TaskPrompt: "review", Workspace: "project_folder", Program: " codex ", Model: " gpt-5.5 ", PermissionLevel: " approve_edits "}
 	codexLaunch := agentprogram.ProgramLaunchVo{
-		Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Model: "gpt-5.5", PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true,
+		Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Model: "gpt-5.5", PermissionLevel: agentprogram.PermissionLevelApproveEdits, ReceivesTurnReminders: true,
 	}
 	tooHigh := agentprogram.ErrPermissionLevelTooHigh.Reworded("permission level approve edits is above your own: ask every time")
 	tests := []struct {
@@ -1556,7 +1578,7 @@ func TestOrchestratorUseCase_SpawnAgent_ProgramChoice(t *testing.T) {
 			fixture.projects.On("Get", mock.Anything, "p1").Return(project.ProjectDto{ProjectID: "p1", RootPath: "/repo", IsOpen: true}, nil).Maybe()
 			fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
 				return dto.Launch != nil && assert.ObjectsAreEqual(codexLaunch, *dto.Launch) && dto.Task == "review" && dto.WorkingDirectory == "/repo"
-			})).Return(agent.AgentDto{ID: "a2", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true}, nil).Maybe()
+			})).Return(agent.AgentDto{ID: "a2", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelApproveEdits, ReceivesTurnReminders: true}, nil).Maybe()
 
 			spawned, err := fixture.useCase.SpawnAgent(context.Background(), caller, input)
 
@@ -1571,7 +1593,7 @@ func TestOrchestratorUseCase_SpawnAgent_ProgramChoice(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "codex", spawned.Program)
 			assert.Equal(t, "approve_edits", spawned.PermissionLevel)
-			assert.True(t, spawned.TurnReminder)
+			assert.True(t, spawned.ReceivesTurnReminders)
 		})
 	}
 }

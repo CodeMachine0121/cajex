@@ -46,26 +46,26 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 	}{
 		{
 			name: "Success: no program named runs the default, at auto", installed: everything, choice: ProgramChoiceDto{SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Success: the named program runs", installed: everything, choice: ProgramChoiceDto{Program: "codex", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Success: the Developer's Default Agent Program runs when none is named", installed: everything,
 			sources: AgentProgramSettingsSourcesDto{ChosenDefaultProgram: "codex"}, choice: ProgramChoiceDto{SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Success: each program starts with its own extra options", installed: everything,
 			sources: AgentProgramSettingsSourcesDto{ChosenArguments: []string{"codex=--search on"}}, choice: ProgramChoiceDto{Program: "codex", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", Options: []string{"--search", "on"}, PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", Options: []string{"--search", "on"}, PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Success: a program the Developer pointed to runs from there", installed: []string{"claude"}, places: []string{"/apps/opencode-cli"},
 			sources: AgentProgramSettingsSourcesDto{ChosenPaths: []string{"opencode=/apps/opencode-cli"}}, choice: ProgramChoiceDto{Program: "opencode", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode-cli", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode-cli", PermissionLevel: PermissionLevelApproveEdits, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Fail: a program that is only a personal shell shortcut is not installed", installed: []string{"claude"},
@@ -87,7 +87,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: an Allowed Model of the chosen program is accepted", installed: everything, sources: codexModels,
 			choice:   ProgramChoiceDto{Program: "codex", Model: " gpt-5.5 ", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", Model: "gpt-5.5", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", Model: "gpt-5.5", PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Fail: a model allowed only for another program is refused", installed: everything, sources: codexModels,
@@ -96,7 +96,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: a program without Allowed Models takes any model", installed: everything, sources: AgentProgramSettingsSourcesDto{ChosenModels: []string{"codex=gpt-5.5"}},
 			choice:   ProgramChoiceDto{Model: "sonnet", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", Model: "sonnet", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", Model: "sonnet", PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Fail: a model outside the Developer's limit is refused", installed: everything, sources: codexModels,
@@ -125,7 +125,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: exactly the Highest Permission Level is allowed", installed: everything,
 			choice:   ProgramChoiceDto{Program: "antigravity", PermissionLevel: "auto", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramAntigravity, Executable: "/bin/agy", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramAntigravity, Executable: "/bin/agy", PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Fail: a level above the Highest Permission Level is refused", installed: everything,
@@ -140,17 +140,17 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: a spawner may give exactly its own level", installed: everything,
 			choice:   ProgramChoiceDto{Program: "codex", PermissionLevel: "approve_edits", SpawnerLevel: PermissionLevelApproveEdits},
-			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramCodex, Executable: "/bin/codex", PermissionLevel: PermissionLevelApproveEdits, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Success: with no level named, a spawner below auto passes on its own level", installed: everything,
 			choice:   ProgramChoiceDto{SpawnerLevel: PermissionLevelApproveEdits},
-			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelApproveEdits, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Success: with no level named, a Highest Permission Level below auto is the default", installed: everything,
 			sources: AgentProgramSettingsSourcesDto{ChosenHighestLevel: "approve_edits"}, choice: ProgramChoiceDto{SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelApproveEdits, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Fail: a level the program does not offer is refused", installed: everything,
@@ -160,7 +160,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: with no level named, a program without auto runs at its highest level below auto", installed: everything,
 			choice:   ProgramChoiceDto{Program: "opencode", SpawnerLevel: PermissionLevelAuto},
-			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/bin/opencode", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/bin/opencode", PermissionLevel: PermissionLevelApproveEdits, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Fail: with no level named, a program offering nothing that low is refused as above the spawner", installed: everything,
@@ -178,7 +178,7 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: a Root Agent started by a program's exact place runs that program", installed: []string{"claude"}, places: []string{"/apps/opencode"},
 			choice:   ProgramChoiceDto{Program: "/apps/opencode", Root: true},
-			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode", PermissionLevel: PermissionLevelApproveEdits, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramOpenCode, Executable: "/apps/opencode", PermissionLevel: PermissionLevelApproveEdits, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Fail: an exact place that holds no program is refused", installed: everything, choice: ProgramChoiceDto{Program: "/apps/opencode", Root: true},
@@ -196,12 +196,12 @@ func TestAgentProgramUseCase_Choose(t *testing.T) {
 		{
 			name: "Success: a Root Agent's level is not capped by the Highest Permission Level", installed: everything,
 			choice:   ProgramChoiceDto{PermissionLevel: "approve_everything", Root: true},
-			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelApproveEverything, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelApproveEverything, ReceivesTurnReminders: true},
 		},
 		{
 			name: "Success: a Root Agent with no level named runs at auto", installed: everything,
 			sources: AgentProgramSettingsSourcesDto{ChosenHighestLevel: "ask_every_time"}, choice: ProgramChoiceDto{Root: true},
-			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelAuto, TurnReminder: true},
+			expected: ProgramLaunchVo{Kind: AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: PermissionLevelAuto, ReceivesTurnReminders: true},
 		},
 	}
 	for _, tt := range tests {
@@ -254,8 +254,8 @@ func TestAgentProgramUseCase_List(t *testing.T) {
 	assert.Equal(t, PermissionLevelApproveEdits, listed.HighestLevel)
 	assert.Equal(t, []PermissionLevel{PermissionLevelApproveEdits, PermissionLevelApproveEverything}, listed.Programs[3].OfferedLevels)
 	assert.Equal(t, "Junie", listed.Programs[3].DisplayName)
-	assert.True(t, listed.Programs[2].TurnReminder)
-	assert.False(t, listed.Programs[3].TurnReminder, "Junie cannot receive Turn Reminders")
+	assert.True(t, listed.Programs[2].ReceivesTurnReminders)
+	assert.False(t, listed.Programs[3].ReceivesTurnReminders, "Junie cannot receive Turn Reminders")
 	assert.Contains(t, logged.String(), "junie: no program at the place given")
 	assert.Contains(t, logged.String(), "agent program not installed")
 }

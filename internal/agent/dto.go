@@ -97,8 +97,8 @@ type AgentDto struct {
 	// Program is the Agent Program's id, or for an agent with an unsupported program the name of its command.
 	Program         agentprogram.AgentProgramKind
 	PermissionLevel agentprogram.PermissionLevel
-	// TurnReminder is false for a Degraded Agent and for an agent with an unsupported program.
-	TurnReminder bool
+	// ReceivesTurnReminders is false for a Degraded Agent and for an agent with an unsupported program.
+	ReceivesTurnReminders bool
 	// UnsupportedProgram marks an agent that is recorded without a supported Agent Program.
 	UnsupportedProgram bool
 	// Resumable is true when the Developer may resume this agent into its previous conversation.

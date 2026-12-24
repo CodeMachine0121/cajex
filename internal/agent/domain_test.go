@@ -42,7 +42,7 @@ func TestNewTerminalSizeVo(t *testing.T) {
 // codexLaunch is a checked launch of Codex with the Developer's options.
 var codexLaunch = agentprogram.ProgramLaunchVo{
 	Kind: agentprogram.AgentProgramCodex, Executable: "/opt/bin/codex", Options: []string{"--search"}, Model: "gpt-5.5",
-	PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true,
+	PermissionLevel: agentprogram.PermissionLevelApproveEdits, ReceivesTurnReminders: true,
 }
 
 func TestNewAgentDomain(t *testing.T) {
@@ -82,7 +82,7 @@ func TestNewAgentDomain(t *testing.T) {
 			assert.Equal(t, agentprogram.AgentProgramCodex, dto.Program)
 			assert.Equal(t, agentprogram.PermissionLevelApproveEdits, dto.PermissionLevel)
 			assert.Equal(t, "gpt-5.5", dto.Model)
-			assert.True(t, dto.TurnReminder)
+			assert.True(t, dto.ReceivesTurnReminders)
 		})
 	}
 }
@@ -114,7 +114,7 @@ func TestAgent_ToDomain_AgentProgram(t *testing.T) {
 			dto := domain.ToDto()
 
 			assert.Equal(t, tt.expectedProgram, dto.Program)
-			assert.Equal(t, tt.expectedReminder, dto.TurnReminder)
+			assert.Equal(t, tt.expectedReminder, dto.ReceivesTurnReminders)
 			assert.Equal(t, tt.expectedUnsupported, dto.UnsupportedProgram)
 			assert.Equal(t, tt.expectedRecorded, domain.ToEntity().Program, "an unsupported program is never written as one")
 		})
@@ -185,7 +185,8 @@ func TestAgentDomain_LineageAndProject(t *testing.T) {
 	record := domain.ToEntity()
 	restored := record.ToDomain().ToDto()
 
-	assert.Equal(t, LaunchDto{AgentID: record.ID, ProjectID: "p-shop", SpawnDepth: 1, Program: agentprogram.AgentProgramCodex, Model: "gpt-5.5",
+	assert.Equal(t, LaunchDto{
+		AgentID: record.ID, ProjectID: "p-shop", SpawnDepth: 1, Program: agentprogram.AgentProgramCodex, Model: "gpt-5.5",
 		PermissionLevel: agentprogram.PermissionLevelApproveEdits, Task: "review it", Arguments: []string{"--search"}, WorkingDirectory: "/work/shop",
 		Environment: map[string]string{"CLAUDE_CONFIG_DIR": "/agent/config"},
 	}, launch)

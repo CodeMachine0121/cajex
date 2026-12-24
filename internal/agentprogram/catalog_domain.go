@@ -93,7 +93,7 @@ func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo
 	}
 	return ProgramLaunchVo{
 		Kind: kind, Executable: executable, Options: c.settings.Options(kind), Model: model.String(), PermissionLevel: level,
-		TurnReminder: kind.Capabilities().TurnReminder,
+		ReceivesTurnReminders: kind.Capabilities().ReceivesTurnReminders,
 	}, nil
 }
 
@@ -105,7 +105,7 @@ func (c AgentProgramCatalogDomain) Programs() AgentProgramsDto {
 		row := kind.Capabilities()
 		programs = append(programs, AgentProgramDto{
 			ID: kind, DisplayName: row.DisplayName, Installed: installed, OfferedLevels: slices.Clone(row.OfferedLevels),
-			TurnReminder: row.TurnReminder, Default: kind == c.settings.DefaultProgram(),
+			ReceivesTurnReminders: row.ReceivesTurnReminders, Default: kind == c.settings.DefaultProgram(),
 			Wake: row.Wake.Outlook(ProgramVersionVo{}), WakeTried: row.Wake.Tried || !row.Wake.Supported,
 		})
 	}

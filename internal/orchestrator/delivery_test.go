@@ -77,7 +77,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 
 // claudeLaunch is what the chooser answers unless a test says otherwise: Claude Code at auto.
 var claudeLaunch = agentprogram.ProgramLaunchVo{
-	Kind: agentprogram.AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true,
+	Kind: agentprogram.AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: agentprogram.PermissionLevelAuto, ReceivesTurnReminders: true,
 }
 
 // callerIsLive makes the token's agent a running agent, as every accepted Agent Token must belong to one.
@@ -209,14 +209,16 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 			ProjectID: "p1", ProjectName: "shop", RepositoryPath: "/repo", RepositoryPlace: ".", OwnerName: "Tester", Branch: "feature/tests", BaseBranch: "cajex/h1",
 		}).
 			Return(worktree.WorktreeDto{WorktreeID: "wt-2", Branch: "cajex/tester", BaseBranch: "cajex/h1", CheckoutPath: "/repo/.worktrees/wt-2"}, nil)
-		launch := agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Model: "gpt-5.5", PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true}
+		launch := agentprogram.ProgramLaunchVo{Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Model: "gpt-5.5", PermissionLevel: agentprogram.PermissionLevelApproveEdits, ReceivesTurnReminders: true}
 		fixture.chooser.ExpectedCalls = nil
 		fixture.chooser.On("Choose", agentprogram.ProgramChoiceDto{Program: "codex", Model: "gpt-5.5", PermissionLevel: "approve_edits"}).Return(launch, nil)
 		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
 			return dto.ProjectID == "p1" && dto.ParentAgentID == "h1" && dto.SpawnDepth == 2 && dto.Launch != nil && assert.ObjectsAreEqual(launch, *dto.Launch) &&
 				dto.Task == "write tests" && dto.WorkingDirectory == "/repo/.worktrees/wt-2/src"
-		})).Return(agent.AgentDto{ID: "a2", Name: "Tester", Role: "tester", Status: agent.AgentStatusRunning, ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2", CreatedAt: created,
-			Model: "gpt-5.5", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true}, nil)
+		})).Return(agent.AgentDto{
+			ID: "a2", Name: "Tester", Role: "tester", Status: agent.AgentStatusRunning, ParentAgentID: "h1", SpawnDepth: 2, WorkingDirectory: "/repo/.worktrees/wt-2", CreatedAt: created,
+			Model: "gpt-5.5", Program: agentprogram.AgentProgramCodex, PermissionLevel: agentprogram.PermissionLevelApproveEdits, ReceivesTurnReminders: true,
+		}, nil)
 		fixture.links.On("Create", mock.Anything, mock.Anything).Return(nil)
 		fixture.reports.ExpectedCalls = nil
 		fixture.reports.On("Reminders", mock.Anything, agentprogram.AgentProgramCodex, "gpt-5.5").Return([]string{"Codex did not report the model gpt-5.5"})

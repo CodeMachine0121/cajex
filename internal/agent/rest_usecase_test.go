@@ -18,7 +18,7 @@ import (
 
 // antigravityLaunch is a program that has no hook for every way it comes to wait.
 var antigravityLaunch = agentprogram.ProgramLaunchVo{
-	Kind: agentprogram.AgentProgramAntigravity, Executable: "/bin/agy", PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true,
+	Kind: agentprogram.AgentProgramAntigravity, Executable: "/bin/agy", PermissionLevel: agentprogram.PermissionLevelAuto, ReceivesTurnReminders: true,
 }
 
 // restRig is one running agent whose screen changes whenever it prints, and what the activity listener is told of it.

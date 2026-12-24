@@ -68,7 +68,7 @@ func (d TeamAgentDto) ToProto() *orchestratorv1.TeamAgent {
 		Model:              d.Model,
 		Program:            d.Program,
 		PermissionLevel:    d.PermissionLevel,
-		TurnReminder:       d.TurnReminder,
+		TurnReminder:       d.ReceivesTurnReminders,
 		Repository:         d.Repository,
 		Board:              d.Board,
 		Wake:               string(d.Wake),

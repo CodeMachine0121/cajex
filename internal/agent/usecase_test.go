@@ -98,7 +98,7 @@ type useCaseFixture struct {
 
 // claudeLaunch is what the chooser answers in these tests: Claude Code, installed, at auto.
 var claudeLaunch = agentprogram.ProgramLaunchVo{
-	Kind: agentprogram.AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true,
+	Kind: agentprogram.AgentProgramClaudeCode, Executable: "/bin/claude", PermissionLevel: agentprogram.PermissionLevelAuto, ReceivesTurnReminders: true,
 }
 
 // newChooser is a chooser that lets every Root Agent run Claude Code at auto.
@@ -393,7 +393,7 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.T) {
 	spawned := agentprogram.ProgramLaunchVo{
 		Kind: agentprogram.AgentProgramCodex, Executable: "/opt/codex", Options: []string{"--search"}, Model: "gpt-5.5",
-		PermissionLevel: agentprogram.PermissionLevelApproveEdits, TurnReminder: true,
+		PermissionLevel: agentprogram.PermissionLevelApproveEdits, ReceivesTurnReminders: true,
 	}
 	tests := []struct {
 		name             string
@@ -406,18 +406,24 @@ func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.
 	}{
 		{
 			name: "Success: a Root Agent's program and level are chosen here, uncapped",
-			dto: StartAgentDto{ProjectID: "p1", Board: "work", Command: "claude-code", Arguments: []string{"--own"}, PermissionLevel: "approve_everything",
-				Environment: map[string]string{"KEPT": "yes", "A": "own"}},
+			dto: StartAgentDto{
+				ProjectID: "p1", Board: "work", Command: "claude-code", Arguments: []string{"--own"}, PermissionLevel: "approve_everything",
+				Environment: map[string]string{"KEPT": "yes", "A": "own"},
+			},
 			chosen:          &agentprogram.ProgramChoiceDto{Program: "claude-code", PermissionLevel: "approve_everything", Root: true},
 			expectedLaunch:  LaunchDto{ProjectID: "p1", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, Arguments: []string{"--own"}},
 			expectedProgram: agentprogram.AgentProgramClaudeCode, expectedCommand: "/bin/claude", expectedRecorded: []string{"--own"},
 		},
 		{
 			name: "Success: a Sub-agent starts with the launch its spawn checked and its task",
-			dto: StartAgentDto{ProjectID: "p1", Launch: &spawned, Task: "do it", ParentAgentID: "parent-1", SpawnDepth: 2, Role: "coder",
-				Environment: map[string]string{"KEPT": "yes", "A": "own"}},
-			expectedLaunch: LaunchDto{ProjectID: "p1", SpawnDepth: 2, Program: agentprogram.AgentProgramCodex, Model: "gpt-5.5",
-				PermissionLevel: agentprogram.PermissionLevelApproveEdits, Task: "do it", Arguments: []string{"--search"}},
+			dto: StartAgentDto{
+				ProjectID: "p1", Launch: &spawned, Task: "do it", ParentAgentID: "parent-1", SpawnDepth: 2, Role: "coder",
+				Environment: map[string]string{"KEPT": "yes", "A": "own"},
+			},
+			expectedLaunch: LaunchDto{
+				ProjectID: "p1", SpawnDepth: 2, Program: agentprogram.AgentProgramCodex, Model: "gpt-5.5",
+				PermissionLevel: agentprogram.PermissionLevelApproveEdits, Task: "do it", Arguments: []string{"--search"},
+			},
 			expectedProgram: agentprogram.AgentProgramCodex, expectedCommand: "/opt/codex", expectedRecorded: []string{"--search"},
 		},
 	}
@@ -452,7 +458,7 @@ func TestAgentUseCase_Start_AppliesLaunchAdditionsWithoutStoringThem(t *testing.
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedProgram, dto.Program)
-			assert.True(t, dto.TurnReminder)
+			assert.True(t, dto.ReceivesTurnReminders)
 			if tt.chosen != nil {
 				fixture.chooser.AssertCalled(t, "Choose", *tt.chosen)
 			} else {

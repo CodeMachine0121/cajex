@@ -53,9 +53,11 @@ func TestNewToolServer(t *testing.T) {
 		for _, tool := range listed.Tools {
 			names = append(names, tool.Name)
 		}
-		assert.ElementsMatch(t, []string{"cajex_spawn_agent", "cajex_list_agents", "cajex_send_message", "cajex_read_inbox", "cajex_report_result",
+		assert.ElementsMatch(t, []string{
+			"cajex_spawn_agent", "cajex_list_agents", "cajex_send_message", "cajex_read_inbox", "cajex_report_result",
 			"cajex_list_programs", "cajex_get_agent", "cajex_stop_agent", "cajex_type_to_agent", "cajex_diff_worktree", "cajex_mark_viewed",
-			"cajex_merge_worktree", "cajex_remove_worktree", "cajex_list_boards", "cajex_close_board"}, names)
+			"cajex_merge_worktree", "cajex_remove_worktree", "cajex_list_boards", "cajex_close_board",
+		}, names)
 		assert.Equal(t, "cajex-orchestrator", session.InitializeResult().ServerInfo.Name)
 	})
 	t.Run("an agent is told the rules of messages; without a token there is no tool and no rule", func(t *testing.T) {
@@ -111,8 +113,10 @@ func TestNewToolServer(t *testing.T) {
 		fixture.chooser.On("Choose", agentprogram.ProgramChoiceDto{Program: "opencode", Model: "big", PermissionLevel: "approve_edits"}).Return(launch, nil)
 		fixture.agents.On("Start", mock.Anything, mock.MatchedBy(func(dto agent.StartAgentDto) bool {
 			return dto.Launch != nil && dto.Launch.Kind == agentprogram.AgentProgramOpenCode && dto.Task == "review"
-		})).Return(agent.AgentDto{ID: "a2", Name: "Reviewer", Role: "reviewer", WorkingDirectory: "/repo", Model: "big",
-			Program: agentprogram.AgentProgramOpenCode, PermissionLevel: agentprogram.PermissionLevelApproveEdits}, nil)
+		})).Return(agent.AgentDto{
+			ID: "a2", Name: "Reviewer", Role: "reviewer", WorkingDirectory: "/repo", Model: "big",
+			Program: agentprogram.AgentProgramOpenCode, PermissionLevel: agentprogram.PermissionLevelApproveEdits,
+		}, nil)
 		session := connectBridge(t, fixture, fixture.client, fixture.token)
 
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "cajex_spawn_agent", Arguments: map[string]any{
@@ -149,7 +153,7 @@ func TestNewToolServer(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.agents.On("List", mock.Anything, "p1").Return([]agent.AgentDto{
-			{ID: "v", Name: "Reviewer", Model: "opus", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, TurnReminder: true, BoardName: "boards"},
+			{ID: "v", Name: "Reviewer", Model: "opus", Program: agentprogram.AgentProgramClaudeCode, PermissionLevel: agentprogram.PermissionLevelAuto, ReceivesTurnReminders: true, BoardName: "boards"},
 			{ID: "c", Name: "Coder", Program: agentprogram.AgentProgramJunie, PermissionLevel: agentprogram.PermissionLevelApproveEdits, BoardName: "search"},
 		}, nil)
 		fixture.links.On("ListByProject", mock.Anything, "p1").Return(nil, nil)

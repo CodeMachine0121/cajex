@@ -56,20 +56,20 @@ type ProgramLaunchVo struct {
 	// Executable is the absolute place of the program to start.
 	Executable string
 	// Options are the Developer's extra options for the program.
-	Options         []string
-	Model           string
-	PermissionLevel PermissionLevel
-	TurnReminder    bool
+	Options               []string
+	Model                 string
+	PermissionLevel       PermissionLevel
+	ReceivesTurnReminders bool
 }
 
 // AgentProgramDto is one Agent Program as the picker shows it.
 type AgentProgramDto struct {
-	ID            AgentProgramKind
-	DisplayName   string
-	Installed     bool
-	OfferedLevels []PermissionLevel
-	TurnReminder  bool
-	Default       bool
+	ID                    AgentProgramKind
+	DisplayName           string
+	Installed             bool
+	OfferedLevels         []PermissionLevel
+	ReceivesTurnReminders bool
+	Default               bool
 	// Wake tells whether agents on the program are woken, and WakeTried whether that was ever tried on a real
 	// installation.
 	Wake      WakeOutlook

@@ -83,21 +83,21 @@ func NewTeamMemberDomain(member agent.AgentDto, link *AgentWorktree, wake agentp
 // ToDto is the member as the team sees it.
 func (t TeamMemberDomain) ToDto() TeamAgentDto {
 	dto := TeamAgentDto{
-		AgentID:          t.member.ID,
-		Name:             t.member.Name,
-		Role:             t.member.Role,
-		Status:           string(t.member.Status),
-		QueuePosition:    t.member.QueuePosition,
-		ParentAgentID:    t.member.ParentAgentID,
-		SpawnDepth:       t.member.SpawnDepth,
-		WorkingDirectory: t.member.WorkingDirectory,
-		CreatedAt:        t.member.CreatedAt,
-		Model:            t.member.Model,
-		Program:          string(t.member.Program),
-		PermissionLevel:  string(t.member.PermissionLevel),
-		TurnReminder:     t.member.TurnReminder,
-		Board:            t.member.BoardName,
-		Wake:             t.wake,
+		AgentID:               t.member.ID,
+		Name:                  t.member.Name,
+		Role:                  t.member.Role,
+		Status:                string(t.member.Status),
+		QueuePosition:         t.member.QueuePosition,
+		ParentAgentID:         t.member.ParentAgentID,
+		SpawnDepth:            t.member.SpawnDepth,
+		WorkingDirectory:      t.member.WorkingDirectory,
+		CreatedAt:             t.member.CreatedAt,
+		Model:                 t.member.Model,
+		Program:               string(t.member.Program),
+		PermissionLevel:       string(t.member.PermissionLevel),
+		ReceivesTurnReminders: t.member.ReceivesTurnReminders,
+		Board:                 t.member.BoardName,
+		Wake:                  t.wake,
 	}
 	if t.link != nil {
 		dto.Branch = t.link.Branch

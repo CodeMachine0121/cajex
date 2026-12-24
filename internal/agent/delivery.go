@@ -86,7 +86,7 @@ func (dto AgentDto) ToProto() *agentv1.Agent {
 		QueuePosition:      uint32(dto.QueuePosition),
 		Program:            string(dto.Program),
 		PermissionLevel:    string(dto.PermissionLevel),
-		TurnReminder:       dto.TurnReminder,
+		TurnReminder:       dto.ReceivesTurnReminders,
 		UnsupportedProgram: dto.UnsupportedProgram,
 		Model:              dto.Model,
 		Resumable:          dto.Resumable,

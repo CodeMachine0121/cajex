@@ -62,8 +62,8 @@ type TeamAgentDto struct {
 	// Program is the Agent Program's id; PermissionLevel the level the agent runs at.
 	Program         string
 	PermissionLevel string
-	// TurnReminder is false for a Degraded Agent.
-	TurnReminder bool
+	// ReceivesTurnReminders is false for a Degraded Agent.
+	ReceivesTurnReminders bool
 	// Board is the name of the Board the agent is on; empty when it is on no Board.
 	Board string
 	// Wake tells whether what arrives wakes the agent when it is idle.
