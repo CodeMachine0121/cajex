@@ -55,15 +55,12 @@ func (u *QuietNoticeUseCase) AgentEnded(ctx context.Context, ended agent.EndedAg
 
 // give puts the notice in the Parent Agent's Inbox, unless the parent has ended or the Sub-agent owes no Result Report.
 func (u *QuietNoticeUseCase) give(ctx context.Context, about agent.AgentDto, workGivenAt time.Time, bodyOf func(QuietNoticeDomain) string) error {
-	parent, err := u.agents.Get(ctx, about.ParentAgentID)
-	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && (parent.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(parent.ID))) {
-		return nil
-	}
-	if err != nil {
+	parentID, err := u.inboxes.ParentToTell(ctx, about)
+	if err != nil || parentID == "" {
 		return err
 	}
 	reportedAt := time.Time{}
-	report, err := u.messages.FindLastBetween(ctx, about.ProjectID, about.ID, parent.ID, MessageKindResultReport)
+	report, err := u.messages.FindLastBetween(ctx, about.ProjectID, about.ID, parentID, MessageKindResultReport)
 	if err != nil && !errors.Is(err, ErrMessageNotFound) {
 		return err
 	}
@@ -71,7 +68,7 @@ func (u *QuietNoticeUseCase) give(ctx context.Context, about agent.AgentDto, wor
 		reportedAt = report.CreatedAt
 	}
 	// What was sent before the Daemon started again is remembered only by the store.
-	sent, err := u.messages.FindLastBetween(ctx, about.ProjectID, parent.ID, about.ID, MessageKindRequest)
+	sent, err := u.messages.FindLastBetween(ctx, about.ProjectID, parentID, about.ID, MessageKindRequest)
 	if err != nil && !errors.Is(err, ErrMessageNotFound) {
 		return err
 	}
@@ -86,7 +83,7 @@ func (u *QuietNoticeUseCase) give(ctx context.Context, about agent.AgentDto, wor
 	if !notice.OwesReport() {
 		return nil
 	}
-	message, err := NewMessageDomain(about.ProjectID, about, parent.ID, MessageKindQuietNotice, bodyOf(notice), u.clock())
+	message, err := NewMessageDomain(about.ProjectID, about, parentID, MessageKindQuietNotice, bodyOf(notice), u.clock())
 	if err != nil {
 		return err
 	}

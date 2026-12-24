@@ -269,6 +269,30 @@ func (u *AgentWakeUseCase) Outlook(recipient agent.AgentDto) agentprogram.WakeOu
 	return agentprogram.WakeOutlookWoken
 }
 
+// NoticeAbout is what the sender of a message should know about its recipient: that it will not answer, or will not see
+// the message before it reads its Inbox. It is empty when there is nothing to say.
+func (u *AgentWakeUseCase) NoticeAbout(recipient agent.AgentDto) string {
+	switch {
+	case recipient.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(recipient.ID):
+		return recipient.Name + " has ended and will not answer"
+	case u.Outlook(recipient) == agentprogram.WakeOutlookNotWoken:
+		return recipient.Name + " is not woken by itself; it sees the message when it reads its inbox"
+	}
+	return ""
+}
+
+// ParentToTell is the Parent Agent a notice about the agent goes to; empty when it has none that has not ended.
+func (u *AgentWakeUseCase) ParentToTell(ctx context.Context, about agent.AgentDto) (string, error) {
+	if about.ParentAgentID == "" {
+		return "", nil
+	}
+	parent, err := u.agents.Get(ctx, about.ParentAgentID)
+	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && (parent.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(parent.ID))) {
+		return "", nil
+	}
+	return parent.ID, err
+}
+
 // CheckTries ends the tries that came to nothing and begins the next ones; after the third the agent is marked and its
 // Parent Agent is told. One agent that cannot be checked keeps none of the others from it.
 func (u *AgentWakeUseCase) CheckTries(ctx context.Context) error {
@@ -320,18 +344,15 @@ func (u *AgentWakeUseCase) checkTry(ctx context.Context, agentID string, wake *a
 	}
 	markedBefore := wake.state.CannotBeWoken()
 	wake.state = wake.state.Marked()
-	if markedBefore || recipient.ParentAgentID == "" {
+	if markedBefore {
 		return nil, nil
 	}
-	parent, err := u.agents.Get(ctx, recipient.ParentAgentID)
-	if errors.Is(err, agent.ErrAgentNotFound) || (err == nil && (parent.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(parent.ID))) {
-		return nil, nil
-	}
-	if err != nil {
+	parentID, err := u.ParentToTell(ctx, recipient)
+	if err != nil || parentID == "" {
 		return nil, err
 	}
 	body := fmt.Sprintf("%s cannot be woken: %d tries failed. Its messages are kept; look at it with cajex_get_agent.", recipient.Name, maximumWakeTries)
-	notice, err := NewMessageDomain(recipient.ProjectID, recipient, parent.ID, MessageKindWakeFailureNotice, body, u.clock())
+	notice, err := NewMessageDomain(recipient.ProjectID, recipient, parentID, MessageKindWakeFailureNotice, body, u.clock())
 	return &notice, err
 }
 

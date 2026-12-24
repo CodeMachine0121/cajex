@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
-	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
@@ -350,14 +349,7 @@ func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentToken
 	if message.AsksForWork() && target.ParentAgentID == sender.ID {
 		u.agents.WorkGiven(target.ID)
 	}
-	sent := SentMessageDto{MessageID: message.ID()}
-	switch {
-	case target.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(target.ID):
-		sent.Notice = target.Name + " has ended and will not answer"
-	case u.inboxes.Outlook(target) == agentprogram.WakeOutlookNotWoken:
-		sent.Notice = target.Name + " is not woken by itself; it sees the message when it reads its inbox"
-	}
-	return sent, nil
+	return SentMessageDto{MessageID: message.ID(), Notice: u.inboxes.NoticeAbout(target)}, nil
 }
 
 // ReportResult tells the caller's Parent Agent that the work is done, with the change counts of the caller's worktree:
