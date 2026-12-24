@@ -39,9 +39,9 @@ type actionTable struct {
 	// unknownActionWord is what the command calls an action when it names an unknown one; without it only the usage is
 	// shown.
 	unknownActionWord string
-	// declareUnknown declares the flags that are read before an unknown action is refused, so that a bad flag is told
-	// first; without it an unknown action is refused at once.
-	declareUnknown func(flags *flag.FlagSet)
+	// parsedWhenUnknown is the action whose flags are read before an unknown one is refused, so that a bad flag is told
+	// first. Its run is never called. Without it an unknown action is refused at once.
+	parsedWhenUnknown *commandAction
 }
 
 // run does the action the arguments name and returns the exit code.
@@ -51,20 +51,17 @@ func (t actionTable) run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	name := args[0]
-	action, known := t.actions[name]
 	unknownAction := t.usage
 	if t.unknownActionWord != "" {
 		unknownAction = fmt.Sprintf("cajex %s: unknown %s %q\n\n%s", t.commandName, t.unknownActionWord, name, t.usage)
 	}
-	if !known && t.declareUnknown == nil {
+	action, known := t.actions[name]
+	if !known && t.parsedWhenUnknown == nil {
 		_, _ = io.WriteString(stderr, unknownAction)
 		return 2
 	}
 	if !known {
-		action = commandAction{positionals: anyCount, declare: func(flags *flag.FlagSet) actionRun {
-			t.declareUnknown(flags)
-			return func(commandSession, []string) error { return usageError{unknownAction} }
-		}}
+		action = *t.parsedWhenUnknown
 	}
 
 	flags := flag.NewFlagSet("cajex "+t.commandName+" "+name, flag.ContinueOnError)
@@ -73,6 +70,11 @@ func (t actionTable) run(args []string, stdout, stderr io.Writer) int {
 	positionals, err := parseInterspersed(flags, args[1:])
 	if err != nil || (action.positionals != anyCount && len(positionals) != action.positionals) {
 		_, _ = io.WriteString(stderr, t.usage)
+		return 2
+	}
+
+	if !known {
+		_, _ = io.WriteString(stderr, unknownAction)
 		return 2
 	}
 
