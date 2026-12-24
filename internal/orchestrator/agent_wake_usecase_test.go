@@ -54,7 +54,7 @@ func onWith(settings AgentWakeSettingsVo) *wakeFixture {
 	}
 	f.useCase = NewAgentWakeUseCase(f.agents, f.messages, f.programs, map[agentprogram.AgentProgramKind]IAgentWakeProxy{agentprogram.AgentProgramClaudeCode: f.proxy},
 		f.line, settings, func() time.Time { return f.clock })
-	f.agents.On("VerifyHookOrigin", mock.Anything, hookOrigin).Return(nil).Maybe()
+	f.agents.On("CheckHookOrigin", mock.Anything, hookOrigin).Return(nil).Maybe()
 	f.agents.On("RunningProgram", "h1").Return(agent.RunningProgramDto{ProcessID: 11}, nil).Maybe()
 	f.agents.On("RunningProgram", "r1").Return(agent.RunningProgramDto{ProcessID: 12}, nil).Maybe()
 	return f
@@ -349,7 +349,7 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 			assert.Len(t, messages, 1)
 			f.delivers(t, message(t, leadAgent, "h1", MessageKindRequest))
 			f.proxy.AssertNotCalled(t, "Wake", mock.Anything, mock.Anything)
-			f.agents.AssertNotCalled(t, "VerifyHookOrigin", mock.Anything, mock.Anything)
+			f.agents.AssertNotCalled(t, "CheckHookOrigin", mock.Anything, mock.Anything)
 		})
 	})
 	t.Run("a Reply names what it answers; without that message it is handed out all the same", func(t *testing.T) {
@@ -370,9 +370,9 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 	t.Run("a call that does not come from the agent's own program is refused and marks nothing read", func(t *testing.T) {
 		f := newWakeFixture()
 		foreign := agent.HookOriginVo{Protocol: "codex", FromAgentWork: true}
-		f.agents.On("VerifyHookOrigin", "h1", foreign).Return(agent.ErrReportOriginNotProgram)
+		f.agents.On("CheckHookOrigin", "h1", foreign).Return(agent.ErrReportOriginNotProgram)
 		within := agent.HookOriginVo{FromAgentWork: true}
-		f.agents.On("VerifyHookOrigin", "h1", within).Return(agent.ErrReportOriginNotProgram)
+		f.agents.On("CheckHookOrigin", "h1", within).Return(agent.ErrReportOriginNotProgram)
 
 		_, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: foreign})
 		_, momentErr := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: within, Moment: TurnMomentTurnBegan})
@@ -386,7 +386,7 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 				f := newWakeFixture()
 				f.becomesIdle(t, coderClaims)
 				outside := agent.HookOriginVo{Protocol: "claude-code"}
-				f.agents.On("VerifyHookOrigin", "h1", outside).Return(nil)
+				f.agents.On("CheckHookOrigin", "h1", outside).Return(nil)
 				f.handsOut("h1", "a")
 
 				messages, err := f.useCase.HandOut(context.Background(), coderClaims, HandOutDto{Origin: outside, Moment: moment})
@@ -405,7 +405,7 @@ func TestAgentWakeUseCase_HandOut(t *testing.T) {
 	t.Run("a refusal told from outside the agent's work leaves the agent's own hand-out read", func(t *testing.T) {
 		f := newWakeFixture()
 		outside := agent.HookOriginVo{Protocol: "claude-code"}
-		f.agents.On("VerifyHookOrigin", "h1", outside).Return(nil)
+		f.agents.On("CheckHookOrigin", "h1", outside).Return(nil)
 		f.handsOut("h1", "a")
 		f.moment(t, coderClaims, TurnMomentTurnBegan)
 
@@ -993,7 +993,7 @@ func TestAgentWakeUseCase_Await(t *testing.T) {
 	t.Run("any other command is refused", func(t *testing.T) {
 		f := newWakeFixture()
 		foreign := agent.HookOriginVo{Protocol: "opencode", FromAgentWork: true}
-		f.agents.On("VerifyHookOrigin", "h1", foreign).Return(agent.ErrReportOriginNotProgram)
+		f.agents.On("CheckHookOrigin", "h1", foreign).Return(agent.ErrReportOriginNotProgram)
 
 		_, foreignErr := f.useCase.Await(context.Background(), coderClaims, foreign)
 		_, namelessErr := f.useCase.Await(context.Background(), coderClaims, agent.HookOriginVo{})

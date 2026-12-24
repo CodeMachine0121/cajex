@@ -40,7 +40,7 @@ type StartAgentDto struct {
 // FreezeDto names what to freeze or thaw: one project (id or name) or all of them, never both.
 type FreezeDto struct {
 	ProjectReference string
-	All              bool
+	AllProjects      bool
 }
 
 // FreezeResultDto says which projects were frozen or thawed and how many agents changed state.

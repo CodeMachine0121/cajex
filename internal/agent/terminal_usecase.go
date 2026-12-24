@@ -15,7 +15,7 @@ var enterKey = []byte("\r")
 func (u *AgentUseCase) SendInput(ctx context.Context, id string, data []byte) error {
 	live, _ := u.live.Lookup(id)
 	if live == nil {
-		return u.requireExisting(ctx, id)
+		return u.notLiveError(ctx, id)
 	}
 	if !live.isProgramRunning() {
 		return ErrAgentNotRunning
@@ -73,7 +73,7 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 		}
 	}
 	if dto.TypistID != "" && dto.TypistID == live.domain.ParentAgentID() {
-		u.WorkGiven(dto.AgentID)
+		u.RememberWorkGiven(dto.AgentID)
 	}
 	return nil
 }
@@ -82,7 +82,7 @@ func (u *AgentUseCase) Type(ctx context.Context, dto TypeDto) error {
 func (u *AgentUseCase) Resize(ctx context.Context, id string, size TerminalSizeVo) error {
 	live, _ := u.live.Lookup(id)
 	if live == nil {
-		return u.requireExisting(ctx, id)
+		return u.notLiveError(ctx, id)
 	}
 	if !live.isProgramRunning() {
 		return ErrAgentNotRunning
@@ -91,8 +91,8 @@ func (u *AgentUseCase) Resize(ctx context.Context, id string, size TerminalSizeV
 	return live.process.Resize(size)
 }
 
-// requireExisting turns "not live" into the right refusal: known agents are not running, unknown ones are not found.
-func (u *AgentUseCase) requireExisting(ctx context.Context, id string) error {
+// notLiveError turns "not live" into the right refusal: known agents are not running, unknown ones are not found.
+func (u *AgentUseCase) notLiveError(ctx context.Context, id string) error {
 	if _, err := u.repository.FindByID(ctx, id); err != nil {
 		return err
 	}

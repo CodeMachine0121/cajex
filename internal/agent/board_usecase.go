@@ -33,7 +33,7 @@ func (u *AgentUseCase) OpenBoard(ctx context.Context, dto OpenBoardDto) (BoardDt
 // CloseBoard closes an open Board (by BoardID when set, else by Name) and stops every agent on it that has not ended
 // (queued ones included) in parallel on a context detached from the caller. For an agent caller,
 // the Board must have at least one agent and every agent ever on it must be in its Agent Subtree, or nothing changes.
-// When the caller itself is on the Board, it is stopped last after closerStopDelay so this call is answered first.
+// When the caller itself is on the Board, it is stopped last after callerStopDelay so this call is answered first.
 func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (CloseBoardResultDto, error) {
 	if dto.ProjectID == "" {
 		return CloseBoardResultDto{}, ErrProjectRequired

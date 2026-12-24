@@ -350,15 +350,15 @@ func TestAgentUseCase_Freeze(t *testing.T) {
 		defer first.end()
 		fixture.startAgent(t, "r1", first, false)
 
-		frozen, err := fixture.useCase.Freeze(context.Background(), FreezeDto{All: true})
+		frozen, err := fixture.useCase.Freeze(context.Background(), FreezeDto{AllProjects: true})
 		require.NoError(t, err)
 		assert.Equal(t, FreezeResultDto{ProjectIDs: []string{"p1"}, AgentCount: 1}, frozen)
 
-		thawed, err := fixture.useCase.Thaw(context.Background(), FreezeDto{All: true})
+		thawed, err := fixture.useCase.Thaw(context.Background(), FreezeDto{AllProjects: true})
 		require.NoError(t, err)
 		assert.Equal(t, FreezeResultDto{ProjectIDs: []string{"p1"}, AgentCount: 1}, thawed)
 
-		nothing, err := fixture.useCase.Thaw(context.Background(), FreezeDto{All: true})
+		nothing, err := fixture.useCase.Thaw(context.Background(), FreezeDto{AllProjects: true})
 		require.NoError(t, err)
 		assert.Equal(t, FreezeResultDto{ProjectIDs: []string{}, AgentCount: 0}, nothing)
 	})
@@ -373,7 +373,7 @@ func TestAgentUseCase_Freeze(t *testing.T) {
 	})
 	t.Run("Fail: the target is neither or both", func(t *testing.T) {
 		fixture := newFixture(t)
-		for _, dto := range []FreezeDto{{}, {ProjectReference: "p1", All: true}} {
+		for _, dto := range []FreezeDto{{}, {ProjectReference: "p1", AllProjects: true}} {
 			_, err := fixture.useCase.Freeze(context.Background(), dto)
 			assert.ErrorIs(t, err, ErrFreezeTargetRequired)
 			_, err = fixture.useCase.Thaw(context.Background(), dto)

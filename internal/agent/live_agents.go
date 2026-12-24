@@ -55,7 +55,7 @@ func (l *liveAgents) verifiedLocked(agentID string, origin HookOriginVo) (*runni
 	if !found || !live.isProgramRunning() {
 		return nil, ErrAgentNotRunning.Reworded(fmt.Sprintf("agent %s is not running", agentID))
 	}
-	return live, live.domain.VerifyHookOrigin(origin, live.process.ProcessID())
+	return live, live.domain.CheckHookOrigin(origin, live.process.ProcessID())
 }
 
 // Announce makes the process known as the program of an agent being launched, so that its calls are matched to the agent,
@@ -176,8 +176,8 @@ func (l *liveAgents) RunningProgram(id string) (RunningProgramDto, error) {
 	}, nil
 }
 
-// VerifyHookOrigin checks that a hook call came from the agent's own Agent Program process.
-func (l *liveAgents) VerifyHookOrigin(agentID string, origin HookOriginVo) error {
+// CheckHookOrigin checks that a hook call came from the agent's own Agent Program process.
+func (l *liveAgents) CheckHookOrigin(agentID string, origin HookOriginVo) error {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	_, err := l.verifiedLocked(agentID, origin)
@@ -195,7 +195,7 @@ func (l *liveAgents) TakeSession(ctx context.Context, dto ProgramSessionReportDt
 		return false, err
 	}
 	staged := []stagedRecord{}
-	if live.domain.ReportProgramSession(sessionID, dto.Seq, live.lastReportSeq) {
+	if live.domain.AcceptProgramSession(sessionID, dto.Seq, live.lastReportSeq) {
 		staged = append(staged, l.records.stage(live.domain))
 	}
 	live.lastReportSeq = dto.Seq
@@ -241,8 +241,8 @@ func (l *liveAgents) WatchForRest(live *runningAgent, patience time.Duration) {
 	}()
 }
 
-// WorkGiven remembers that the Parent Agent just gave the agent work: a new quiet spell begins with it.
-func (l *liveAgents) WorkGiven(id string) {
+// RememberWorkGiven remembers that the Parent Agent just gave the agent work: a new quiet spell begins with it.
+func (l *liveAgents) RememberWorkGiven(id string) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	if live, found := l.running[id]; found {

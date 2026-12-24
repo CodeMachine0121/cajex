@@ -282,8 +282,8 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 	t.Run("a waiting command of an agent nobody wakes is let go; one that is not its program's is refused", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
-		fixture.agents.On("VerifyHookOrigin", "h1", mock.MatchedBy(func(origin agent.HookOriginVo) bool { return origin.Protocol == "claude-code" })).Return(nil)
-		fixture.agents.On("VerifyHookOrigin", "h1", mock.Anything).Return(agent.ErrReportOriginNotProgram)
+		fixture.agents.On("CheckHookOrigin", "h1", mock.MatchedBy(func(origin agent.HookOriginVo) bool { return origin.Protocol == "claude-code" })).Return(nil)
+		fixture.agents.On("CheckHookOrigin", "h1", mock.Anything).Return(agent.ErrReportOriginNotProgram)
 
 		_, outside := fixture.awaitWake(ctx, "claude-code")
 		fixture.caller = authorization.CallerVo{Kind: authorization.CallerKindAgent, Source: authorization.CallerSourceAgentWork, AgentID: "h1"}
@@ -383,7 +383,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 	t.Run("inbox with hook protocol maps origin refusal to permission denied", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
-		fixture.agents.On("VerifyHookOrigin", "h1", agent.HookOriginVo{Protocol: "antigravity"}).
+		fixture.agents.On("CheckHookOrigin", "h1", agent.HookOriginVo{Protocol: "antigravity"}).
 			Return(agent.ErrReportOriginNotProgram).Once()
 
 		_, err := fixture.client.ReadInbox(ctx, authorized(fixture, &orchestratorv1.ReadInboxRequest{HookProtocol: "antigravity"}))

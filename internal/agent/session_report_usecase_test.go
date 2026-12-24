@@ -206,8 +206,8 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 		assert.ErrorIs(t, err, ErrReportOriginNotProgram)
 		assert.Empty(t, fixture.updates)
 
-		// VerifyHookOrigin directly: allows valid origin, refuses nested, refuses non-running
-		assert.NoError(t, fixture.useCase.VerifyHookOrigin(started.ID, HookOriginVo{
+		// CheckHookOrigin directly: allows valid origin, refuses nested, refuses non-running
+		assert.NoError(t, fixture.useCase.CheckHookOrigin(started.ID, HookOriginVo{
 			Protocol:      "claude-code",
 			FromAgentWork: true,
 			Ancestors: []authorization.ProcessAncestorVo{
@@ -215,10 +215,10 @@ func TestAgentUseCase_RecordProgramSession(t *testing.T) {
 				{ProcessID: process.ProcessID(), Executable: "/bin/claude"},
 			},
 		}))
-		assert.ErrorIs(t, fixture.useCase.VerifyHookOrigin(started.ID, HookOriginVo{
+		assert.ErrorIs(t, fixture.useCase.CheckHookOrigin(started.ID, HookOriginVo{
 			Protocol: "antigravity",
 		}), ErrReportOriginNotProgram)
-		assert.ErrorIs(t, fixture.useCase.VerifyHookOrigin("missing", HookOriginVo{
+		assert.ErrorIs(t, fixture.useCase.CheckHookOrigin("missing", HookOriginVo{
 			Protocol: "claude-code",
 		}), ErrAgentNotRunning)
 	})

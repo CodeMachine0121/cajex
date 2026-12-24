@@ -433,7 +433,7 @@ func TestNewProgramSessionIDVo(t *testing.T) {
 	}
 }
 
-func TestAgentDomain_ReportProgramSession(t *testing.T) {
+func TestAgentDomain_AcceptProgramSession(t *testing.T) {
 	sessionA, err := NewProgramSessionIDVo("session-A")
 	require.NoError(t, err)
 	sessionB, err := NewProgramSessionIDVo("session-B")
@@ -516,7 +516,7 @@ func TestAgentDomain_ReportProgramSession(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			domain := tt.record.ToDomain()
 
-			changed := domain.ReportProgramSession(tt.reported, tt.seq, tt.lastSeq)
+			changed := domain.AcceptProgramSession(tt.reported, tt.seq, tt.lastSeq)
 
 			assert.Equal(t, tt.expectedChanged, changed)
 			assert.Equal(t, tt.expectedSession, domain.ToEntity().ProgramSessionID)
@@ -567,9 +567,9 @@ func TestAgentDomain_VerifyHookOrigin_SecondProcess(t *testing.T) {
 				ancestors = append(ancestors, authorization.ProcessAncestorVo{ProcessID: 100 + len(tt.ancestors) - 1 - index, Executable: executable})
 			}
 			domain := (&Agent{ID: "a1", Program: tt.program}).ToDomain()
-			domain.RunBelowHost(tt.hosted)
+			domain.RecordHost(tt.hosted)
 
-			err := domain.VerifyHookOrigin(HookOriginVo{Protocol: tt.program, FromAgentWork: true, Ancestors: ancestors}, 100)
+			err := domain.CheckHookOrigin(HookOriginVo{Protocol: tt.program, FromAgentWork: true, Ancestors: ancestors}, 100)
 
 			if tt.accepted {
 				assert.NoError(t, err)
@@ -711,7 +711,7 @@ func TestAgentDomain_VerifyHookOrigin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			domain := (&Agent{ID: "a1", Program: tt.program}).ToDomain()
 
-			err := domain.VerifyHookOrigin(tt.origin, tt.agentPID)
+			err := domain.CheckHookOrigin(tt.origin, tt.agentPID)
 
 			if tt.expectedError != nil {
 				assert.ErrorIs(t, err, tt.expectedError)

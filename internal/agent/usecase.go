@@ -27,7 +27,7 @@ type AgentUseCase struct {
 	folders            IFolderProxy
 	screens            IScreenProxy
 	stopGracePeriod    time.Duration
-	closerStopDelay    time.Duration
+	callerStopDelay    time.Duration
 	scrollbackCapacity int
 	listeners          *agentListeners
 	wakeOutlooks       atomic.Pointer[IWakeOutlookReader]
@@ -50,7 +50,7 @@ func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy
 		folders:            folders,
 		screens:            screens,
 		stopGracePeriod:    stopGracePeriod,
-		closerStopDelay:    closerStopDelay,
+		callerStopDelay:    callerStopDelay,
 		scrollbackCapacity: scrollbackCapacity,
 		listeners:          listeners,
 	}
@@ -183,7 +183,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		return AgentDto{}, err
 	}
 	domain.FixProgramSession(additions.ProgramSessionID)
-	domain.RunBelowHost(len(additions.Host) > 0)
+	domain.RecordHost(len(additions.Host) > 0)
 	defer func() {
 		if err != nil {
 			// The launch files hold the agent's token: a launch that fails after they were made must not leave them.

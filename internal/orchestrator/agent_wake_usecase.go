@@ -112,7 +112,7 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 		return nil, ErrTurnMomentUnknown
 	}
 	if dto.IsHookCall() {
-		if err := u.agents.VerifyHookOrigin(claims.AgentID, dto.Origin); err != nil {
+		if err := u.agents.CheckHookOrigin(claims.AgentID, dto.Origin); err != nil {
 			return nil, err
 		}
 	}
@@ -226,7 +226,7 @@ func (u *AgentWakeUseCase) Await(ctx context.Context, claims AgentTokenClaimsVo,
 	if origin.Protocol == "" || !origin.FromAgentWork {
 		return WakeCallVo{}, agent.ErrReportOriginNotProgram
 	}
-	if err := u.agents.VerifyHookOrigin(claims.AgentID, origin); err != nil {
+	if err := u.agents.CheckHookOrigin(claims.AgentID, origin); err != nil {
 		return WakeCallVo{}, err
 	}
 	if !u.settings.Enabled {

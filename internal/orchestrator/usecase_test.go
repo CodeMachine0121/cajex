@@ -981,7 +981,7 @@ func TestOrchestratorUseCase_SendMessage(t *testing.T) {
 				f.agents.On("Get", mock.Anything, "r1").Return(sender, nil)
 				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1", ParentAgentID: "r1"}, nil)
 				f.messages.On("Create", mock.Anything, mock.Anything).Return(nil)
-				f.agents.On("WorkGiven", "h1").Return()
+				f.agents.On("RememberWorkGiven", "h1").Return()
 			},
 		},
 		{
@@ -1324,7 +1324,7 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 			fixture.agents.On("HasProgramEnded", "r1").Return(tt.ended).Maybe()
 			fixture.messages.On("FindByID", mock.Anything, "m1").Return(tt.answered, tt.answeredErr).Maybe()
 			if tt.givesWork {
-				fixture.agents.On("WorkGiven", "r1").Return().Once()
+				fixture.agents.On("RememberWorkGiven", "r1").Return().Once()
 			}
 			if tt.expectedError == "" {
 				fixture.messages.On("Create", mock.Anything, mock.MatchedBy(func(record *Message) bool {

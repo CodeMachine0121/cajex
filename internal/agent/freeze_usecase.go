@@ -39,10 +39,10 @@ func (u *AgentUseCase) Thaw(ctx context.Context, dto FreezeDto) (FreezeResultDto
 // targetProjects resolves what a freeze or thaw names: exactly one project (found through the project reader), or
 // those allProjects lists.
 func (u *AgentUseCase) targetProjects(ctx context.Context, dto FreezeDto, allProjects func() []string) ([]string, error) {
-	if (dto.ProjectReference != "") == dto.All {
+	if (dto.ProjectReference != "") == dto.AllProjects {
 		return nil, ErrFreezeTargetRequired
 	}
-	if dto.All {
+	if dto.AllProjects {
 		return allProjects(), nil
 	}
 	projectID, err := u.ProjectIDOf(ctx, dto.ProjectReference)

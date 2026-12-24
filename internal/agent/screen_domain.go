@@ -26,13 +26,13 @@ type AgentScreenDomain struct {
 
 	mutex sync.Mutex
 	// screen is nil once the agent has ended or drawing failed.
-	screen IScreen
-	failed bool
-	quiet  QuietDomain
-	// armed is true while a comparison is due.
-	armed bool
-	// ended holds the recent output of an agent that has ended.
-	ended []string
+	screen        IScreen
+	drawingFailed bool
+	quiet         QuietDomain
+	// comparisonDue is true while a comparison is due.
+	comparisonDue bool
+	// lastOutput holds the recent output of an agent that has ended.
+	lastOutput []string
 }
 
 // NewAgentScreenDomain opens a screen of the size for the agent.
@@ -50,7 +50,7 @@ func (s *AgentScreenDomain) drawLocked(action func(screen IScreen)) (done bool) 
 	defer func() {
 		if fault := recover(); fault != nil {
 			slog.Error("draw an agent's screen", "agent", s.agentID, "error", fault)
-			s.screen, s.failed, done = nil, true, false
+			s.screen, s.drawingFailed, done = nil, true, false
 			screen.Close()
 		}
 	}()
@@ -60,14 +60,14 @@ func (s *AgentScreenDomain) drawLocked(action func(screen IScreen)) (done bool) 
 
 // compareSoonLocked arms the comparison unless one is due already. The caller holds the mutex.
 func (s *AgentScreenDomain) compareSoonLocked() {
-	if s.armed || s.screen == nil {
+	if s.comparisonDue || s.screen == nil {
 		return
 	}
-	s.armed = true
+	s.comparisonDue = true
 	time.AfterFunc(comparisonDelay, func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
-		s.armed = false
+		s.comparisonDue = false
 		s.drawLocked(func(screen IScreen) { s.quiet.Observe(screen.Shown(), time.Now()) })
 	})
 }
@@ -118,7 +118,7 @@ func (s *AgentScreenDomain) HasStoodStill(notBefore time.Time, stillness time.Du
 	quietFor, _, known := s.Quiet(notBefore)
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	return known && !s.armed && quietFor >= stillness
+	return known && !s.comparisonDue && quietFor >= stillness
 }
 
 // recentLocked is the newest RecentOutputLines lines without the blank ones at the end. The caller holds the mutex.
@@ -139,7 +139,7 @@ func (s *AgentScreenDomain) RecentOutput() (lines []string, known bool) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if s.screen == nil {
-		return s.ended, !s.failed
+		return s.lastOutput, !s.drawingFailed
 	}
 	return s.recentLocked()
 }
@@ -166,7 +166,7 @@ func (s *AgentScreenDomain) Encode(text string) []byte {
 func (s *AgentScreenDomain) End() {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	s.ended, _ = s.recentLocked()
+	s.lastOutput, _ = s.recentLocked()
 	s.drawLocked(func(screen IScreen) { screen.Close() })
 	s.screen = nil
 }

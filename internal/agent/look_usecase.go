@@ -29,9 +29,9 @@ func (u *AgentUseCase) Look(ctx context.Context, id string) (AgentLookDto, error
 	return look, nil
 }
 
-// WorkGiven remembers that the Parent Agent just gave the agent work: a new quiet spell begins with it.
-func (u *AgentUseCase) WorkGiven(id string) {
-	u.live.WorkGiven(id)
+// RememberWorkGiven remembers that the Parent Agent just gave the agent work: a new quiet spell begins with it.
+func (u *AgentUseCase) RememberWorkGiven(id string) {
+	u.live.RememberWorkGiven(id)
 }
 
 // QuietSubAgents lists, by identifier, the running Sub-agents that have been quiet for at least the time given in a

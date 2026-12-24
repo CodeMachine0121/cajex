@@ -530,7 +530,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 
 	t.Run("Success: closes Board, stops teammates immediately, and stops closer after delay", func(t *testing.T) {
 		fixture := newFixture(t)
-		fixture.useCase.closerStopDelay = 20 * time.Millisecond
+		fixture.useCase.callerStopDelay = 20 * time.Millisecond
 		fixture.expectCreate()
 
 		board := &Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}
@@ -572,7 +572,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		assert.ElementsMatch(t, []string{worker.ID, lead.ID}, result.StoppedAgentIDs)
 		workerProcess.AssertCalled(t, "Signal", ProcessSignalTerminate)
 
-		// The closer is stopped asynchronously after closerStopDelay.
+		// The closer is stopped asynchronously after callerStopDelay.
 		require.Eventually(t, func() bool {
 			return fixture.useCase.HasProgramEnded(lead.ID) || !func() bool { live, _ := fixture.useCase.live.Lookup(lead.ID); return live != nil }()
 		}, 2*time.Second, 5*time.Millisecond)

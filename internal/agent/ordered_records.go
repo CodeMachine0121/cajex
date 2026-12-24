@@ -20,9 +20,9 @@ type orderedRecords struct {
 // state is final, and how many staged states are not written yet. writeMutex lets one write of the agent run at a time.
 type agentRecordLog struct {
 	writeMutex sync.Mutex
-	staged     uint64
-	stored     uint64
-	ended      bool
+	lastStaged uint64
+	lastStored uint64
+	isFinal    bool
 	pending    int
 }
 
@@ -57,11 +57,11 @@ func (o *orderedRecords) stage(domain *AgentDomain) stagedRecord {
 		log = &agentRecordLog{}
 		o.logs[domain.ID()] = log
 	}
-	log.staged++
+	log.lastStaged++
 	log.pending++
 	create := !domain.recorded
 	domain.recorded = true
-	return stagedRecord{log: log, number: log.staged, record: domain.ToEntity(), create: create}
+	return stagedRecord{log: log, number: log.lastStaged, record: domain.ToEntity(), create: create}
 }
 
 // write stores the staged state unless a later state of the same agent is stored already. The agent's log is
@@ -69,7 +69,7 @@ func (o *orderedRecords) stage(domain *AgentDomain) stagedRecord {
 func (o *orderedRecords) write(ctx context.Context, staged stagedRecord) error {
 	staged.log.writeMutex.Lock()
 	var err error
-	if staged.number > staged.log.stored {
+	if staged.number > staged.log.lastStored {
 		record := staged.record
 		if staged.create {
 			err = o.repository.Create(ctx, &record)
@@ -77,8 +77,8 @@ func (o *orderedRecords) write(ctx context.Context, staged stagedRecord) error {
 			err = o.repository.Update(ctx, &record)
 		}
 		if err == nil {
-			staged.log.stored = staged.number
-			staged.log.ended = AgentStatus(record.Status) == AgentStatusExited
+			staged.log.lastStored = staged.number
+			staged.log.isFinal = AgentStatus(record.Status) == AgentStatusExited
 		}
 	}
 	staged.log.writeMutex.Unlock()
@@ -91,7 +91,7 @@ func (o *orderedRecords) write(ctx context.Context, staged stagedRecord) error {
 	}
 	// Nothing else of this agent is being written, so its write mutex is free.
 	staged.log.writeMutex.Lock()
-	forgettable := staged.log.ended || staged.log.stored == 0
+	forgettable := staged.log.isFinal || staged.log.lastStored == 0
 	staged.log.writeMutex.Unlock()
 	if forgettable {
 		delete(o.logs, staged.record.ID)

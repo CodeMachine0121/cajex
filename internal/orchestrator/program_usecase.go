@@ -22,7 +22,7 @@ func (u *OrchestratorUseCase) LookAtPrograms(ctx context.Context, fresh bool) (a
 // ReportAllowance keeps the Allowance the caller's own Agent Program told; a report from any other process, for a
 // program whose Allowance is not learned from its agents, or whose limits make no sense is refused.
 func (u *OrchestratorUseCase) ReportAllowance(ctx context.Context, claims AgentTokenClaimsVo, dto AllowanceReportDto) error {
-	if err := u.agents.VerifyHookOrigin(claims.AgentID, dto.Origin); err != nil {
+	if err := u.agents.CheckHookOrigin(claims.AgentID, dto.Origin); err != nil {
 		return err
 	}
 	if len(dto.Allowance.Limits) == 0 || len(dto.Allowance.Limits) > maximumReportedLimits {

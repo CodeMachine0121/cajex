@@ -37,7 +37,7 @@ func (u *AgentUseCase) StopAlone(ctx context.Context, id string) (StopAgentResul
 
 // StopWithTeam stops an agent and every agent below it: those waiting in the Spawn Queue first, so that no freed place
 // starts one of them, then the others at the same time, and again until none is left, for an agent may start another
-// while it is being stopped. A caller that stops its own team is stopped last, after closerStopDelay, so that it is
+// while it is being stopped. A caller that stops its own team is stopped last, after callerStopDelay, so that it is
 // answered first. Every stop runs to its end even when the caller goes away.
 func (u *AgentUseCase) StopWithTeam(ctx context.Context, id, callerAgentID string) (StopAgentResultDto, error) {
 	top, err := u.Get(ctx, id)
@@ -111,7 +111,7 @@ func (u *AgentUseCase) stopTogether(ctx context.Context, targets []AgentDto, fai
 
 // stopLast stops the agent that asked for a stop which includes itself, a moment later, so that it is answered first.
 func (u *AgentUseCase) stopLast(ctx context.Context, callerAgentID string, failed func(agentID string, stopErr error)) {
-	delay := u.closerStopDelay
+	delay := u.callerStopDelay
 	go func() {
 		time.Sleep(delay)
 		if _, err := u.Stop(ctx, callerAgentID); err != nil {

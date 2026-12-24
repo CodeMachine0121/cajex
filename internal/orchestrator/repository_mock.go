@@ -187,7 +187,7 @@ func (m *MockAgentRunner) IsProjectFrozen(projectID string) bool {
 	return m.Called(projectID).Bool(0)
 }
 
-func (m *MockAgentRunner) VerifyHookOrigin(agentID string, origin agent.HookOriginVo) error {
+func (m *MockAgentRunner) CheckHookOrigin(agentID string, origin agent.HookOriginVo) error {
 	return m.Called(agentID, origin).Error(0)
 }
 
@@ -200,7 +200,7 @@ func (m *MockAgentRunner) Type(ctx context.Context, dto agent.TypeDto) error {
 	return m.Called(ctx, dto).Error(0)
 }
 
-func (m *MockAgentRunner) WorkGiven(id string) { m.Called(id) }
+func (m *MockAgentRunner) RememberWorkGiven(id string) { m.Called(id) }
 
 func (m *MockAgentRunner) QuietSubAgents(atLeast time.Duration) []agent.QuietAgentDto {
 	quiet, _ := m.Called(atLeast).Get(0).([]agent.QuietAgentDto)

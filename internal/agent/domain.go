@@ -335,10 +335,10 @@ func (a *AgentDomain) FixProgramSession(id string) {
 	}
 }
 
-// ReportProgramSession takes a reported session when seq is newer than lastSeq (kept by the caller for the live
+// AcceptProgramSession takes a reported session when seq is newer than lastSeq (kept by the caller for the live
 // agent). It returns changed=true only when the id differs from the current one; an older or equal seq is ignored
 // (changed=false). Unsupported and non-Resumable programs ignore the report.
-func (a *AgentDomain) ReportProgramSession(id ProgramSessionIDVo, seq, lastSeq int64) (changed bool) {
+func (a *AgentDomain) AcceptProgramSession(id ProgramSessionIDVo, seq, lastSeq int64) (changed bool) {
 	if a.unsupportedProgram || !a.program.Capabilities().Resumable || seq <= lastSeq || a.programSessionID == id.value {
 		return false
 	}
@@ -346,8 +346,8 @@ func (a *AgentDomain) ReportProgramSession(id ProgramSessionIDVo, seq, lastSeq i
 	return true
 }
 
-// RunBelowHost records whether the program was started below a host of Cajex instead of being the agent's process.
-func (a *AgentDomain) RunBelowHost(hosted bool) {
+// RecordHost records whether the program was started below a host of Cajex instead of being the agent's process.
+func (a *AgentDomain) RecordHost(hosted bool) {
 	a.hosted = hosted
 }
 
@@ -356,7 +356,7 @@ func (a *AgentDomain) HidesIdleness() bool {
 	return !a.unsupportedProgram && a.program.Capabilities().HidesIdleness
 }
 
-// VerifyHookOrigin checks that a hook call came from this agent's own Agent Program. A named hook protocol must match
+// CheckHookOrigin checks that a hook call came from this agent's own Agent Program. A named hook protocol must match
 // the agent's Agent Program, and inside an agent's work a protocol is required. There the caller must be the agent's
 // process (agentProcessID) itself, or be started by the agent's own program and not by a copy of it run beneath the
 // agent; anything else is refused with ErrReportOriginNotProgram. Which process is the agent's own program:
@@ -364,7 +364,7 @@ func (a *AgentDomain) HidesIdleness() bool {
 //   - for a program that runs its hooks in a second process of its own, also that one: a direct child of the agent's
 //     process that runs the same executable;
 //   - below a host, the host's direct child, or what a script launcher in that place started directly.
-func (a *AgentDomain) VerifyHookOrigin(origin HookOriginVo, agentProcessID int) error {
+func (a *AgentDomain) CheckHookOrigin(origin HookOriginVo, agentProcessID int) error {
 	if origin.Protocol != "" && agentprogram.AgentProgramKind(origin.Protocol) != a.program {
 		return ErrReportOriginNotProgram
 	}

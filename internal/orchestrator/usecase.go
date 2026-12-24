@@ -263,7 +263,7 @@ func (u *OrchestratorUseCase) SendMessage(ctx context.Context, claims AgentToken
 		return SentMessageDto{}, err
 	}
 	if message.AsksForWork() && target.ParentAgentID == sender.ID {
-		u.agents.WorkGiven(target.ID)
+		u.agents.RememberWorkGiven(target.ID)
 	}
 	return SentMessageDto{MessageID: message.ID(), Notice: u.inboxes.NoticeAbout(target)}, nil
 }

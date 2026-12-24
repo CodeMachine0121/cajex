@@ -43,7 +43,7 @@ func TestOrchestratorUseCase_ReportAllowance(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newUseCaseFixture(t)
-			fixture.agents.On("VerifyHookOrigin", "h1", origin).Return(tt.originError)
+			fixture.agents.On("CheckHookOrigin", "h1", origin).Return(tt.originError)
 			fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Program: agentprogram.AgentProgramClaudeCode}, tt.agentError).Maybe()
 			fixture.reports.On("RecordAllowance", agentprogram.AgentProgramClaudeCode, tt.allowance).Return(nil).Maybe()
 
@@ -62,7 +62,7 @@ func TestOrchestratorUseCase_ReportAllowance(t *testing.T) {
 func TestOrchestratorUseCase_ReportAllowance_ProgramRefused(t *testing.T) {
 	fixture := newUseCaseFixture(t)
 	allowance := agentprogram.AllowanceVo{Limits: []agentprogram.AllowanceLimitVo{{Name: "Weekly limit"}}}
-	fixture.agents.On("VerifyHookOrigin", "h1", mock.Anything).Return(nil)
+	fixture.agents.On("CheckHookOrigin", "h1", mock.Anything).Return(nil)
 	fixture.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", Program: agentprogram.AgentProgramJunie}, nil)
 	fixture.reports.On("RecordAllowance", agentprogram.AgentProgramJunie, allowance).Return(agentprogram.ErrAllowanceNotFromAgents)
 

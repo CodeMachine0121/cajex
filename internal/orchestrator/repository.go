@@ -105,16 +105,16 @@ type IAgentRunner interface {
 	HasProgramEnded(agentID string) bool
 	// IsProjectFrozen reports whether the project is frozen, so a spawn can be refused before anything is created.
 	IsProjectFrozen(projectID string) bool
-	// VerifyHookOrigin checks that a hook call came from the agent's own Agent Program process.
-	VerifyHookOrigin(agentID string, origin agent.HookOriginVo) error
+	// CheckHookOrigin checks that a hook call came from the agent's own Agent Program process.
+	CheckHookOrigin(agentID string, origin agent.HookOriginVo) error
 	// RunningProgram tells which process an agent's program is, or agent.ErrAgentNotRunning.
 	RunningProgram(id string) (agent.RunningProgramDto, error)
 	// Look shows the agent with its newest output and how long it has been quiet.
 	Look(ctx context.Context, id string) (agent.AgentLookDto, error)
 	// Type types to the agent as if at its screen; it refuses one that cannot receive text.
 	Type(ctx context.Context, dto agent.TypeDto) error
-	// WorkGiven remembers that the Parent Agent just gave the agent work; an agent that is not running is ignored.
-	WorkGiven(id string)
+	// RememberWorkGiven remembers that the Parent Agent just gave the agent work; an agent that is not running is ignored.
+	RememberWorkGiven(id string)
 	// QuietSubAgents lists the running Sub-agents quiet for at least the time given, in a spell not settled yet.
 	QuietSubAgents(atLeast time.Duration) []agent.QuietAgentDto
 	// SettleQuietSpell keeps the quiet spell that began at the moment given out of QuietSubAgents from now on.

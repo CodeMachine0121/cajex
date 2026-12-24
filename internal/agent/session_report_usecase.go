@@ -14,8 +14,8 @@ func (u *AgentUseCase) RecordProgramSession(ctx context.Context, dto ProgramSess
 	return u.live.TakeSession(ctx, dto, sessionID)
 }
 
-// VerifyHookOrigin checks that a hook call (such as a Turn Reminder reading the inbox) came from the agent's own
+// CheckHookOrigin checks that a hook call (such as a Turn Reminder reading the inbox) came from the agent's own
 // Agent Program process.
-func (u *AgentUseCase) VerifyHookOrigin(agentID string, origin HookOriginVo) error {
-	return u.live.VerifyHookOrigin(agentID, origin)
+func (u *AgentUseCase) CheckHookOrigin(agentID string, origin HookOriginVo) error {
+	return u.live.CheckHookOrigin(agentID, origin)
 }

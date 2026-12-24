@@ -16,9 +16,9 @@ import (
 const (
 	replayChunkBytes = 32 * 1024
 	stopGracePeriod  = 5 * time.Second
-	// closerStopDelay is how long CloseBoard waits before stopping a caller that is itself on the closed Board, so its
+	// callerStopDelay is how long CloseBoard waits before stopping a caller that is itself on the closed Board, so its
 	// call is answered first.
-	closerStopDelay = time.Second
+	callerStopDelay = time.Second
 )
 
 var protoStatuses = map[AgentStatus]agentv1.AgentStatus{
@@ -103,8 +103,8 @@ func (dto AgentDto) ToProto() *agentv1.Agent {
 	return message
 }
 
-// listed is the wire message of an agent together with whether it can be woken.
-func (h *Handler) listed(dto AgentDto) *agentv1.Agent {
+// toProtoWithWake is the wire message of an agent together with whether it can be woken.
+func (h *Handler) toProtoWithWake(dto AgentDto) *agentv1.Agent {
 	message := dto.ToProto()
 	message.Wake = string(h.useCase.WakeOutlook(dto))
 	return message
@@ -157,7 +157,7 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: h.listed(started)}), nil
+	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: h.toProtoWithWake(started)}), nil
 }
 
 // projectWithinReach resolves a project reference (identifier or name) and refuses a project outside the reach. An agent
@@ -197,7 +197,7 @@ func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agent
 	agents := make([]*agentv1.Agent, 0, len(dtos))
 	for _, dto := range dtos {
 		if reach.IncludesAgent(dto.ID) {
-			agents = append(agents, h.listed(dto))
+			agents = append(agents, h.toProtoWithWake(dto))
 		}
 	}
 	frozen := []string{}
@@ -211,7 +211,7 @@ func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agent
 
 // FreezeProjects pauses the agents of one project or all projects.
 func (h *Handler) FreezeProjects(ctx context.Context, request *connect.Request[agentv1.FreezeProjectsRequest]) (*connect.Response[agentv1.FreezeProjectsResponse], error) {
-	result, err := h.useCase.Freeze(ctx, FreezeDto{ProjectReference: request.Msg.GetProject(), All: request.Msg.GetAll()})
+	result, err := h.useCase.Freeze(ctx, FreezeDto{ProjectReference: request.Msg.GetProject(), AllProjects: request.Msg.GetAll()})
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +220,7 @@ func (h *Handler) FreezeProjects(ctx context.Context, request *connect.Request[a
 
 // ThawProjects resumes the agents of one project or all frozen projects.
 func (h *Handler) ThawProjects(ctx context.Context, request *connect.Request[agentv1.ThawProjectsRequest]) (*connect.Response[agentv1.ThawProjectsResponse], error) {
-	result, err := h.useCase.Thaw(ctx, FreezeDto{ProjectReference: request.Msg.GetProject(), All: request.Msg.GetAll()})
+	result, err := h.useCase.Thaw(ctx, FreezeDto{ProjectReference: request.Msg.GetProject(), AllProjects: request.Msg.GetAll()})
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func (h *Handler) GetAgent(ctx context.Context, request *connect.Request[agentv1
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: h.listed(dto)}), nil
+	return connect.NewResponse(&agentv1.GetAgentResponse{Agent: h.toProtoWithWake(dto)}), nil
 }
 
 // ToProto turns what a stop did into the wire response.
