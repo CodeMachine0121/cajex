@@ -143,6 +143,61 @@ What was tried and held:
 - None new. Both round-1 gaps are now in the PRD (four scenarios, the rule "The focused agent keeps its tile", the
   rewritten pause rule, and the edge case for a page's own pop-up).
 
+## Round 3 — PASS
+
+- Date: 2026-12-25
+- Reviewer: Claude Opus 5.5 (Anthropic) — fresh context: yes; the refactor was written by Claude Opus 5.6
+- Reviewed: `eb11cf0..52f80f5`; production change only in `52f80f5` (`ad1c250` is the acceptance report) · working tree
+  clean
+- Files reviewed: 3 (`tui/agents/tile_layout.go`, `tui/agents/tile_seating.go`, `tui/agents/tile_layout_random_test.go`;
+  ignored: `ARCH.md`)
+- Scanners: as in round 1 · KEV data: 2026-12-24
+- Checks run: `go build ./...`, `go vet ./tui/...`, `golangci-lint run ./tui/...` (0 issues), `go run ./tools/singleuse`
+  (clean), `go test -count=1 ./tui/ ./tui/agents/` (green). The round-2 property test was run again on the new code
+  (3,000 random sequences, same invariants and the same-inputs-same-layout check) and removed.
+- Ceiling: as in round 1
+- Actively exploited (KEV), anywhere in the repo: none
+
+### Findings
+
+| ID | Grade | Tags | Location | Failing scenario | Status |
+|----|-------|------|----------|------------------|--------|
+| R3-1 | Nit | | `tui/agents/tile_layout_random_test.go:14-66` | `.claude/rules/testing.md` says tests are always table-driven, one case per set of inputs and outputs. This test is one seeded random walk of 5,000 steps, with no table. It drives only public methods, uses no mock, and runs the same steps every time, which the rule does not object to. But the rule makes no room for this kind of test. Either the owner adds a line to `testing.md` that allows a seeded random-walk test for invariants, or the test is rewritten. Nothing fails | open |
+
+Same behaviour as before, checked line by line:
+
+- "Is there anyway": `byTree.IndexOf(agentID) == place` is the old `place < len(Tiles) && Tiles[place].AgentID == agentID`,
+  because an agent stands in at most one tile.
+- "Gone": `byTree.AgentIDs()` is every agent the tree placed, which is every agent to arrange (the tree drops none: a
+  starter always exists before what it starts).
+- `BringIn` now arranges without zoom, which records that layout as `seating.last`, and `Choose` reads the waiting list
+  and the focused place from that same layout. That is what the old code read from the layout `Arrange` returned.
+- The zoomed path still returns before the seating runs, so the seating neither forgets choices nor remembers a zoomed
+  layout, as before.
+
+Owner's rules:
+
+- **A real responsibility.** `TileSeatingDomain` owns the state that belongs together: the chosen places and the last
+  seated layout, with what is done with them (choose, seat, keep the focused agent).
+- **Steps.** `Arrange` now orders the agents, forgets a gone zoom, draws the zoomed page, and has the tree layout
+  seated: four steps. `Seat` forgets stale choices, seats them, keeps the focused agent, and remembers: four.
+- **Private methods.** `chosenWith` is used twice. `LayoutVo.AgentIDs` reads only its own data and is used twice.
+- **Names.** These follow `naming.md`: `Choose` and `Seat` are verbs, `AgentIDs` is a noun, and the `Domain` suffix
+  marks a stateful model. The comments say what the code does not.
+- **The random test** drives only public methods, uses no mock, and asserts business outcomes: nobody lost or twice,
+  the focused agent in a tile, the zoomed page showing the focused agent. Its seed is fixed, so it is not flaky; see
+  R3-1 for its form.
+
+### Earlier findings re-checked this round
+
+| ID | Was | Now | Evidence |
+|----|-----|-----|----------|
+| R2-1 | open | fixed in round 3 | `Arrange` has four steps (`tile_layout.go:165-182`); the seating has its own object (`tile_seating.go`) |
+
+### Spec gaps
+
+- None.
+
 ---
 
 ## Dismissals
@@ -157,8 +212,8 @@ Human-only. A dismissed `Important` finding no longer blocks.
 
 ## Summary
 
-- Current verdict: PASS (round 2 of max 3)
+- Current verdict: PASS (round 3 of max 3)
 - Open Important: none (R1-1 fixed in round 2)
 - Security findings, all rounds: 0 found · 0 fixed · 0 dismissed
 - Pre-existing recorded: 0 (the older parts of R1-1 are listed with it, one finding per root cause)
-- Open Nit: R2-1
+- Open Nit: R3-1 (R2-1 fixed in round 3)
