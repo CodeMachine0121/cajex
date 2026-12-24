@@ -42,6 +42,7 @@ var (
 	ErrReplyAddress          = domainerror.New(domainerror.InvalidArgument, "a reply goes to the agent that sent the message, without a kind")
 	ErrMessageKindUnknown    = domainerror.New(domainerror.InvalidArgument, "kind must be request or note")
 	ErrTurnMomentUnknown     = domainerror.New(domainerror.InvalidArgument, "turn_moment must be one of session_started, turn_began, turn_ended, interrupted")
+	ErrNoConversation        = domainerror.New(domainerror.FailedPrecondition, "the agent's program has not told its conversation yet")
 	ErrNoWayToWake           = domainerror.New(domainerror.FailedPrecondition, "there is no way to wake agents on this program")
 	ErrLinesOutOfRange       = domainerror.New(domainerror.InvalidArgument, "lines must be from 1 to 100")
 	ErrAllowanceNotUsable    = domainerror.New(domainerror.InvalidArgument, "allowance report cannot be used")

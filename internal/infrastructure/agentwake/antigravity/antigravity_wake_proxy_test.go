@@ -46,8 +46,8 @@ func TestAntigravityWakeProxy_Wake(t *testing.T) {
 		{name: "no session of the agent's process", own: `{"pid":101,"httpPort":7002,"csrfToken":"x"}`, sessionID: "c1", expectedError: ErrNoConnection.Error()},
 		{name: "a session that told no address", own: `{"pid":100,"csrfToken":"x"}`, sessionID: "c1", expectedError: ErrNoConnection.Error()},
 		{name: "a session that told no token", own: `{"pid":100,"httpPort":7002}`, sessionID: "c1", expectedError: ErrNoConnection.Error()},
-		{name: "no conversation yet", own: connected, expectedError: ErrNoConversation.Error()},
-		{name: "a conversation that would be read as an option", own: connected, sessionID: "--help", expectedError: ErrNoConversation.Error()},
+		{name: "no conversation yet", own: connected, expectedError: orchestrator.ErrNoConversation.Error()},
+		{name: "a conversation that would be read as an option", own: connected, sessionID: "--help", expectedError: orchestrator.ErrNoConversation.Error()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

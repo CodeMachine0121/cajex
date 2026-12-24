@@ -26,11 +26,8 @@ const (
 	tokenVariable    = "ANTIGRAVITY_CSRF_TOKEN" // #nosec G101 -- the name of a variable, not a token
 )
 
-// Failures of waking an Antigravity agent.
-var (
-	ErrNoConversation = errors.New("antigravity has not told its conversation yet")
-	ErrNoConnection   = errors.New("antigravity's session has not told where it listens")
-)
+// ErrNoConnection means there is no file that tells where the agent's session listens.
+var ErrNoConnection = errors.New("antigravity's session has not told where it listens")
 
 // connectionFile is what a session writes about itself.
 type connectionFile struct {
@@ -54,9 +51,9 @@ func NewAntigravityWakeProxy(command reportcommand.ReportCommand, userHome strin
 // Wake sends the text to the agent's conversation in the session that runs as the agent's process. The session's token
 // is read when needed, given to the command in its environment only, and never part of an error.
 func (p *AntigravityWakeProxy) Wake(ctx context.Context, dto orchestrator.WakeAgentDto) error {
-	// An identifier that starts with a dash would be read as an option.
-	if dto.Program.ProgramSessionID == "" || strings.HasPrefix(dto.Program.ProgramSessionID, "-") {
-		return ErrNoConversation
+	conversation, err := dto.Conversation()
+	if err != nil {
+		return err
 	}
 	home, chosen := dto.Program.Environment[homeVariable]
 	if !chosen {
@@ -83,7 +80,7 @@ func (p *AntigravityWakeProxy) Wake(ctx context.Context, dto orchestrator.WakeAg
 	}
 	environment[addressVariable] = fmt.Sprintf("http://127.0.0.1:%d", connection.HTTPPort)
 	environment[tokenVariable] = connection.Token
-	if _, err := p.command.WithEnvironment(environment).Output(ctx, dto.Program.Executable, "agentapi", "send-message", dto.Program.ProgramSessionID, dto.Text); err != nil {
+	if _, err := p.command.WithEnvironment(environment).Output(ctx, dto.Program.Executable, "agentapi", "send-message", conversation, dto.Text); err != nil {
 		return errors.New(strings.ReplaceAll(err.Error(), connection.Token, "<token>"))
 	}
 	return nil

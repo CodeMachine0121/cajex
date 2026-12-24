@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
@@ -188,6 +189,15 @@ type WakeAgentDto struct {
 	AgentID string
 	Program agent.RunningProgramDto
 	Text    string
+}
+
+// Conversation is the identifier of the program's conversation, fit to stand on a command line, or ErrNoConversation
+// when the program has told none: one that starts with a dash would be read as an option.
+func (d WakeAgentDto) Conversation() (string, error) {
+	if d.Program.ProgramSessionID == "" || strings.HasPrefix(d.Program.ProgramSessionID, "-") {
+		return "", ErrNoConversation
+	}
+	return d.Program.ProgramSessionID, nil
 }
 
 // WakeCallOutcome is how a waiting call ends.
