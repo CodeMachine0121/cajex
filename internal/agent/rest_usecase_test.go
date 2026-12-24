@@ -278,7 +278,7 @@ func TestAgentUseCase_WakeOutlook(t *testing.T) {
 
 	reader := new(MockWakeOutlookReader)
 	reader.On("Outlook", AgentDto{ID: "a1"}).Return(agentprogram.WakeOutlookCannotBeWoken)
-	fixture.useCase.UseWakeOutlookReader(reader)
+	fixture.useCase.SetWakeOutlookReader(reader)
 
 	assert.Equal(t, agentprogram.WakeOutlookCannotBeWoken, fixture.useCase.WakeOutlook(AgentDto{ID: "a1"}))
 }

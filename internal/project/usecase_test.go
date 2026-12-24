@@ -236,7 +236,7 @@ func TestProjectUseCase_OpenCloseListUnregister(t *testing.T) {
 		f := newFixture()
 		counter := new(MockActiveAgentCounter)
 		counter.On("CountActive", mock.Anything, "id-shop").Return(0, nil)
-		f.useCase.UseActiveAgentCounter(counter)
+		f.useCase.SetActiveAgentCounter(counter)
 		closeListener := new(MockProjectCloseListener)
 		closeListener.On("ProjectClosed", mock.Anything, "id-shop").Return().Once()
 		f.useCase.AddCloseListener(closeListener)
@@ -258,7 +258,7 @@ func TestProjectUseCase_OpenCloseListUnregister(t *testing.T) {
 		f := newFixture()
 		counter := new(MockActiveAgentCounter)
 		counter.On("CountActive", mock.Anything, "id-shop").Return(2, nil)
-		f.useCase.UseActiveAgentCounter(counter)
+		f.useCase.SetActiveAgentCounter(counter)
 		closeListener := new(MockProjectCloseListener)
 		f.useCase.AddCloseListener(closeListener)
 		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
@@ -278,7 +278,7 @@ func TestProjectUseCase_OpenCloseListUnregister(t *testing.T) {
 		f := newFixture()
 		counter := new(MockActiveAgentCounter)
 		counter.On("CountActive", mock.Anything, "id-shop").Return(0, errBoom)
-		f.useCase.UseActiveAgentCounter(counter)
+		f.useCase.SetActiveAgentCounter(counter)
 		f.repository.On("FindByID", mock.Anything, "id-shop").Return(shopRecord, nil)
 
 		err := f.useCase.Unregister(ctx, "id-shop")
@@ -506,7 +506,7 @@ func TestProjectUseCase_UnregisterTellsListeners(t *testing.T) {
 			setup: func(f useCaseFixture) {
 				counter := new(MockActiveAgentCounter)
 				counter.On("CountActive", mock.Anything, "id-shop").Return(1, nil)
-				f.useCase.UseActiveAgentCounter(counter)
+				f.useCase.SetActiveAgentCounter(counter)
 			},
 		},
 		{

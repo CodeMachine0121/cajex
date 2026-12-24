@@ -45,8 +45,8 @@ func (u *ProjectUseCase) AddUnregisterListener(listener IProjectUnregisterListen
 	u.listeners.AddUnregister(listener)
 }
 
-// UseActiveAgentCounter sets the counter checked before a Project is forgotten; only the composition root calls it.
-func (u *ProjectUseCase) UseActiveAgentCounter(counter IActiveAgentCounter) {
+// SetActiveAgentCounter sets the counter checked before a Project is forgotten; only the composition root calls it.
+func (u *ProjectUseCase) SetActiveAgentCounter(counter IActiveAgentCounter) {
 	u.projects.SetActiveAgentCounter(counter)
 }
 

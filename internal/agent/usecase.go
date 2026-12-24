@@ -37,7 +37,8 @@ type AgentUseCase struct {
 // a polite stop waits before forcing the end; concurrencyCap is the most live agents a project may have (0 for no
 // limit).
 func NewAgentUseCase(repository IAgentRepository, boards IBoardRepository, proxy IProcessProxy, projects IProjectReader, preparer IAgentLaunchPreparer,
-	chooser IAgentProgramChooser, folders IFolderProxy, screens IScreenProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int) *AgentUseCase {
+	chooser IAgentProgramChooser, folders IFolderProxy, screens IScreenProxy, stopGracePeriod time.Duration, scrollbackCapacity, concurrencyCap int,
+) *AgentUseCase {
 	listeners := &agentListeners{}
 	return &AgentUseCase{
 		live:               newLiveAgents(repository, concurrencyCap, listeners),
@@ -67,8 +68,8 @@ func (u *AgentUseCase) AddActivityListener(listener IAgentActivityListener) {
 	u.listeners.AddActivity(listener)
 }
 
-// UseWakeOutlookReader sets who tells whether agents can be woken; only the composition root calls it.
-func (u *AgentUseCase) UseWakeOutlookReader(reader IWakeOutlookReader) {
+// SetWakeOutlookReader sets who tells whether agents can be woken; only the composition root calls it.
+func (u *AgentUseCase) SetWakeOutlookReader(reader IWakeOutlookReader) {
 	u.wakeOutlooks.Store(&reader)
 }
 

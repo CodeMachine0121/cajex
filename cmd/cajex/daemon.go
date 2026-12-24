@@ -303,8 +303,8 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, agentWakeUseCase, quietTime.QuietTime(), time.Now)
 
 	// Late dependencies and listeners, once every feature exists. The order within one list is the order they are told in.
-	projectUseCase.UseActiveAgentCounter(agentUseCase)
-	agentUseCase.UseWakeOutlookReader(agentWakeUseCase)
+	projectUseCase.SetActiveAgentCounter(agentUseCase)
+	agentUseCase.SetWakeOutlookReader(agentWakeUseCase)
 	projectUseCase.AddRegisterListener(worktreeUseCase)
 	projectUseCase.AddOpenListener(agentUseCase)
 	projectUseCase.AddOpenListener(shellUseCase)
