@@ -16,7 +16,7 @@ var (
 	hintsBoard   = page.KeyHintVo{Key: "[ ]", Label: "board"}
 	hintsStart   = []page.KeyHintVo{{Key: "s", Label: "start"}, hintsBoard}
 	hintsHelpAll = []page.KeyHintVo{
-		{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "x", Label: "stop"}, {Key: "s", Label: "start"}, hintsBoard, {Key: "d", Label: "review changes"}, {Key: "f", Label: "freeze project"},
+		{Key: "enter", Label: "type"}, {Key: "z", Label: "zoom"}, {Key: "x", Label: "stop"}, {Key: "s", Label: "start"}, hintsBoard, {Key: "d", Label: "review changes"}, {Key: "f", Label: "freeze project, again to thaw"},
 		{Key: "F", Label: "freeze all"}, {Key: "v", Label: "messages"}, {Key: "c", Label: "clear warning"}, {Key: "tab", Label: "strip"}, hintsMove,
 		page.HintSelectText, page.HintSelectOverMouseProgram,
 	}

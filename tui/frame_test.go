@@ -199,7 +199,7 @@ func TestModel_KeysActOnlyWhereTheFocusIs(t *testing.T) {
 
 		h.press("?")
 
-		for _, expected := range []string{"enter type", "z zoom", "x stop", "s start", "d review changes", "f freeze project", "F freeze all", "v messages", "ctrl+k commands", "ctrl+p projects", "alt+1-3 pages", "? keys", "q quit"} {
+		for _, expected := range []string{"enter type", "z zoom", "x stop", "s start", "d review changes", "f freeze project, again to thaw", "F freeze all", "v messages", "ctrl+k commands", "ctrl+p projects", "alt+1-3 pages", "? keys", "q quit"} {
 			assert.Contains(t, h.screen(), expected)
 		}
 		h.press("esc")

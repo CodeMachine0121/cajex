@@ -33,7 +33,7 @@ bar then says that a removal waits. `ctrl+k` → "Answer worktree removal" opens
 | `z` | Zoom / restore |
 | `x` | Stop the agent |
 | `d` | Review its changes |
-| `f` / `F` | Freeze the project / freeze all projects |
+| `f` / `F` | Freeze the project, or thaw it when it is frozen / freeze all projects |
 | `v` | Messages |
 | `c` | Clear a rate-limit warning |
 | `tab`, `←↑↓→` | Move between the strip and the tiles |
