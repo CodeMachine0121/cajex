@@ -91,8 +91,8 @@ type AgentProgramCapabilitiesVo struct {
 // WakeSupportVo is what is known of waking agents on one Agent Program.
 type WakeSupportVo struct {
 	Supported bool
-	// Tried is false while it has never been tried on a real installation.
-	Tried bool
+	// WasTried is false while it has never been tried on a real installation.
+	WasTried bool
 	// MinimumVersion is the first version that can be woken; empty when it is not known.
 	MinimumVersion string
 }
@@ -102,7 +102,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramClaudeCode: {
 		DisplayName: "Claude Code", UsualNames: []string{"claude"}, OfferedLevels: permissionLevelOrder,
 		ReceivesTurnReminders: true, AsksFolderTrust: true, Resumable: true, LearnsAllowanceFromAgents: true,
-		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.1.335"},
+		Wake: WakeSupportVo{Supported: true, WasTried: true, MinimumVersion: "2.1.335"},
 	},
 	AgentProgramCodex: {
 		DisplayName: "Codex", UsualNames: []string{"codex"}, OfferedLevels: permissionLevelOrder,
@@ -113,7 +113,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 		DisplayName: "OpenCode", UsualNames: []string{"opencode", "opencode-cli"},
 		OfferedLevels:         []PermissionLevel{PermissionLevelAskEveryTime, PermissionLevelApproveEdits, PermissionLevelApproveEverything},
 		ReceivesTurnReminders: true, AsksFolderTrust: false, Resumable: true, HasHookServer: true,
-		Wake: WakeSupportVo{Supported: true, Tried: true, MinimumVersion: "2.0"},
+		Wake: WakeSupportVo{Supported: true, WasTried: true, MinimumVersion: "2.0"},
 	},
 	AgentProgramJunie: {
 		DisplayName: "Junie", UsualNames: []string{"junie"},
@@ -123,7 +123,7 @@ var capabilities = map[AgentProgramKind]AgentProgramCapabilitiesVo{
 	AgentProgramAntigravity: {
 		DisplayName: "Antigravity", UsualNames: []string{"agy"}, OfferedLevels: permissionLevelOrder,
 		ReceivesTurnReminders: true, AsksFolderTrust: true, Resumable: true, HidesIdleness: true,
-		Wake: WakeSupportVo{Supported: true, Tried: true},
+		Wake: WakeSupportVo{Supported: true, WasTried: true},
 	},
 }
 
