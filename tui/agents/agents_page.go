@@ -22,7 +22,7 @@ type AgentsPage struct {
 	focus  *TileFocusDomain
 	counts *LineCountsDomain
 	mouse  screen.MouseSelectionDomain
-	// pause holds back the keys that were on their way to an agent when its tile closed.
+	// pause holds back the keys that were on their way to the focused agent when its tile closed.
 	pause *page.KeyPauseDomain
 
 	width, height int
@@ -31,7 +31,7 @@ type AgentsPage struct {
 }
 
 // NewAgentsPage creates the page over the window's snapshot; openedAt, by the window's clock, decides which agents ended
-// before the window opened. The page begins the pause when the tile typed into closes by itself.
+// before the window opened. The page begins the pause when the focused tile closes by itself.
 func NewAgentsPage(agents IAgentProxy, window *window.WindowDomain, openedAt time.Time, countsInterval time.Duration, pause *page.KeyPauseDomain) *AgentsPage {
 	tabs := NewBoardTabsDomain()
 	return &AgentsPage{
@@ -138,10 +138,14 @@ func (p *AgentsPage) forgetProject() {
 	p.mouse.Reset()
 }
 
-// follow takes over the agents the window shows now.
+// follow takes over the agents the window shows now. When the focused tile on screen closes by itself the focus goes to
+// another agent, and the next keys were not meant for that one: none of them may stop it.
 func (p *AgentsPage) follow() {
 	if switched := p.shown.Follow(); switched {
 		p.forgetProject()
+	}
+	if p.visible && p.shown.IsStoppedByOthers(p.focus.AgentID()) {
+		p.pause.Begin()
 	}
 }
 
@@ -149,13 +153,7 @@ func (p *AgentsPage) follow() {
 func (p *AgentsPage) sync() tea.Cmd {
 	p.follow()
 	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height))
-	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), func(typedID string) tea.Cmd {
-		if _, isShown := p.shown.ByID(typedID); !isShown {
-			// The next keys were meant for that agent: none of them may stop another one.
-			p.pause.Begin()
-		}
-		return p.shown.TypingEnded(typedID)
-	})
+	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), p.shown.TypingEnded)
 	p.focus.KeepIn(p.lastLayout)
 	return tea.Batch(terminals, p.counts.AskForNew(p.shown.ProjectID(), p.shown.WorktreeIDs()))
 }

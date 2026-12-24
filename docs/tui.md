@@ -45,8 +45,9 @@ When there are more agents than tiles, `alt+0` lists them all; the one you choos
 `enter` in `v` Messages goes to the sender in the same way.
 
 An agent that you stop, or that ends by itself, keeps its tile with its last screen until you press `x`. The tile of an
-agent that anybody else stopped, another agent for example, closes by itself. If you were typing into it, the bottom line
-says so and Cajex ignores every key until you have pressed none for a second, so what you were typing does nothing else.
+agent that anybody else stopped, another agent for example, closes by itself. When it was the focused one, Cajex ignores every
+key until you have pressed none for a second, so a key meant for it does not reach the next agent. If you were typing into
+it, the bottom line says that it ended.
 
 **Terminals page**
 

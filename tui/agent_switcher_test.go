@@ -648,6 +648,70 @@ func TestAgentsPage_InterruptedTyping(t *testing.T) {
 	})
 }
 
+func TestAgentsPage_FocusedTileCloses(t *testing.T) {
+	stopApi := func(h harness) { h.agents.On("StopAgent", mock.Anything, "api").Return(nil).Once() }
+
+	for _, keys := range [][]string{nil, {"z"}} {
+		t.Run(fmt.Sprintf("While navigating keys do nothing until a second without one, after %v", keys), func(t *testing.T) {
+			h, pause := newSwitcherHarness(t)
+			h.choose("core")
+			h.press(keys...)
+
+			h.model.Update(snapshotMsg{snapshot: stoppedAgent(searchAndRelease(), "core")}) // its commands are not run yet
+			for _, key := range []string{"x", "x", "q"} {
+				_, cmd := h.model.Update(tuitest.Key(key))
+				assert.Nil(t, cmd, key)
+				pause(page.KeyPauseLength - time.Millisecond)
+			}
+			h.agents.AssertNotCalled(t, "StopAgent", mock.Anything, mock.Anything)
+
+			pause(page.KeyPauseLength)
+			h.agents.On("StopAgent", mock.Anything, "lead").Return(nil).Once()
+			h.press("x")
+			h.agents.AssertNumberOfCalls(t, "StopAgent", 1)
+		})
+	}
+	t.Run("A tile without the focus that closes holds nothing back", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.choose("api")
+		stopApi(h)
+
+		h.show(stoppedAgent(searchAndRelease(), "core"))
+		h.press("x")
+
+		h.agents.AssertNumberOfCalls(t, "StopAgent", 1)
+	})
+	t.Run("A tile the Developer closed holds nothing back", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.choose("api")
+		stopApi(h)
+		h.press("x")
+		h.show(stoppedAgent(searchAndRelease(), "api"))
+
+		h.press("x", "alt+0")
+
+		assert.True(t, h.isSwitcherOpen())
+		assert.NotContains(t, strings.Join(h.listed(), "\n"), "● api ")
+	})
+	t.Run("Going to another Board holds nothing back", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+
+		h.press("]", "alt+0")
+
+		assert.Equal(t, "pack", h.highlightedAgent())
+	})
+	t.Run("Behind another page it holds nothing back, nor when the page is shown again", func(t *testing.T) {
+		h, _ := newSwitcherHarness(t)
+		h.choose("core")
+		h.press("alt+2")
+
+		h.show(stoppedAgent(searchAndRelease(), "core"))
+		h.press("alt+1", "alt+0")
+
+		assert.True(t, h.isSwitcherOpen())
+	})
+}
+
 func TestModel_AgentsKeyIsShown(t *testing.T) {
 	for isMac, expected := range map[bool]string{true: "opt+0 agents", false: "alt+0 agents"} {
 		h := newHarness(t, func(cfg *Config) { cfg.MacOptionKeys = isMac })

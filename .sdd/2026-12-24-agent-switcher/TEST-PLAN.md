@@ -54,3 +54,5 @@ Common ground as in the PRD: `search` with lead → core, api → api-test, web,
 | T44 | US-06 | The last agent is stopped by somebody else | "No agents" on the page | done |
 | T45 | US-04 | A swapped tile's agent is stopped | The layout is the one without the swap | done |
 | T46 | NFR | A name with control characters | Drawn without them | done |
+| T47 | US-06 | core is focused, also zoomed, nothing is typed; lead stops core, "x" at once | Nobody is stopped; x works again after one second without a key | done |
+| T48 | US-06 | A tile without the focus closes; the Developer closes a tile with x; another Board or page is on screen | No key is held back | done |

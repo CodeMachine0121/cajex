@@ -65,7 +65,7 @@ type Model struct {
 	// popUp is open over the page; nil while none is.
 	popUp    IPopUp
 	removals *RemovalPromptDomain
-	// pause holds back every key that was on its way to an agent when its tile closed.
+	// pause holds back every key that was on its way to the focused agent when its tile closed.
 	pause *page.KeyPauseDomain
 
 	width, height int
