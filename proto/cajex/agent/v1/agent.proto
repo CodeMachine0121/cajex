@@ -51,8 +51,8 @@ message Agent {
   string program = 16;
   // ask_every_time, approve_edits, auto or approve_everything; empty for an agent with an unsupported program.
   string permission_level = 17;
-  // False for a Degraded Agent: its program cannot receive Turn Reminders.
-  bool turn_reminder = 18;
+  // The old name of receives_turn_reminders, with the same value.
+  bool turn_reminder = 18 [deprecated = true];
   // True for an ended agent recorded before Agent Programs were known that ran a program that is not a supported
   // Agent Program.
   bool unsupported_program = 19;
@@ -66,6 +66,8 @@ message Agent {
   string board_name = 23;
   // Whether what arrives wakes the agent when it is idle: "woken" | "not_woken" | "cannot_be_woken" (tries failed).
   string wake = 24;
+  // False for a Degraded Agent: its program cannot receive Turn Reminders.
+  bool receives_turn_reminders = 25;
 }
 
 enum AgentStatus {

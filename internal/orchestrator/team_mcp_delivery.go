@@ -27,23 +27,24 @@ type SpawnAgentInput struct {
 
 // SpawnAgentOutput is what the spawn tool answers.
 type SpawnAgentOutput struct {
-	AgentID          string   `json:"agent_id"`
-	Name             string   `json:"name"`
-	Role             string   `json:"role"`
-	Branch           string   `json:"branch"`
-	BaseBranch       string   `json:"base_branch"`
-	WorkingDirectory string   `json:"working_directory" jsonschema:"the folder the new agent works in: its worktree, the shared worktree or the project folder"`
-	WorktreeID       string   `json:"worktree_id" jsonschema:"the worktree the new agent works in; empty for the project folder. Use it to merge, remove or review that worktree once the agent is done"`
-	ParentAgentID    string   `json:"parent_agent_id"`
-	SpawnDepth       uint32   `json:"spawn_depth"`
-	Status           string   `json:"status" jsonschema:"running, or queued when your project is full"`
-	QueuePosition    uint32   `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
-	Model            string   `json:"model" jsonschema:"the model you chose for the new agent; empty when you chose none"`
-	Program          string   `json:"program" jsonschema:"the agent program the new agent runs"`
-	PermissionLevel  string   `json:"permission_level" jsonschema:"the permission level the new agent runs at"`
-	TurnReminder     bool     `json:"turn_reminder" jsonschema:"false when its program cannot receive turn reminders: it sees messages only when it reads its inbox"`
-	Board            string   `json:"board" jsonschema:"the board the new agent is on"`
-	Reminders        []string `json:"reminders" jsonschema:"what may keep the new agent from working: its program's allowance is used up, or its program did not report the model you named. The agent was started all the same"`
+	AgentID               string   `json:"agent_id"`
+	Name                  string   `json:"name"`
+	Role                  string   `json:"role"`
+	Branch                string   `json:"branch"`
+	BaseBranch            string   `json:"base_branch"`
+	WorkingDirectory      string   `json:"working_directory" jsonschema:"the folder the new agent works in: its worktree, the shared worktree or the project folder"`
+	WorktreeID            string   `json:"worktree_id" jsonschema:"the worktree the new agent works in; empty for the project folder. Use it to merge, remove or review that worktree once the agent is done"`
+	ParentAgentID         string   `json:"parent_agent_id"`
+	SpawnDepth            uint32   `json:"spawn_depth"`
+	Status                string   `json:"status" jsonschema:"running, or queued when your project is full"`
+	QueuePosition         uint32   `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
+	Model                 string   `json:"model" jsonschema:"the model you chose for the new agent; empty when you chose none"`
+	Program               string   `json:"program" jsonschema:"the agent program the new agent runs"`
+	PermissionLevel       string   `json:"permission_level" jsonschema:"the permission level the new agent runs at"`
+	ReceivesTurnReminders bool     `json:"receives_turn_reminders" jsonschema:"false when its program cannot receive turn reminders: it sees messages only when it reads its inbox"`
+	TurnReminder          bool     `json:"turn_reminder" jsonschema:"old name of receives_turn_reminders"`
+	Board                 string   `json:"board" jsonschema:"the board the new agent is on"`
+	Reminders             []string `json:"reminders" jsonschema:"what may keep the new agent from working: its program's allowance is used up, or its program did not report the model you named. The agent was started all the same"`
 }
 
 // NoInput is the input of tools that take nothing.
@@ -51,23 +52,24 @@ type NoInput struct{}
 
 // ListedAgent is one agent in the list tool's answer.
 type ListedAgent struct {
-	AgentID          string `json:"agent_id"`
-	Name             string `json:"name"`
-	Role             string `json:"role"`
-	Status           string `json:"status"`
-	ParentAgentID    string `json:"parent_agent_id"`
-	SpawnDepth       uint32 `json:"spawn_depth"`
-	Branch           string `json:"branch"`
-	Repository       string `json:"repository" jsonschema:"the repository the agent works in, as its place inside the project folder; empty when it works in no repository"`
-	WorkingDirectory string `json:"working_directory"`
-	WorktreeID       string `json:"worktree_id" jsonschema:"the worktree the agent works in; empty for the project folder"`
-	QueuePosition    uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
-	Model            string `json:"model" jsonschema:"the model the spawning agent chose; empty when it chose none"`
-	Program          string `json:"program" jsonschema:"the agent program it runs"`
-	PermissionLevel  string `json:"permission_level" jsonschema:"the permission level it runs at"`
-	TurnReminder     bool   `json:"turn_reminder" jsonschema:"false for a degraded agent (no turn reminder): it sees messages only when it reads its inbox, so a reply may wait"`
-	Wake             string `json:"wake" jsonschema:"woken: what you send wakes it when it is idle; not_woken: it sees messages only when it reads its inbox; cannot_be_woken: three tries failed, look at it with cajex_get_agent"`
-	Board            string `json:"board" jsonschema:"the board the agent is on"`
+	AgentID               string `json:"agent_id"`
+	Name                  string `json:"name"`
+	Role                  string `json:"role"`
+	Status                string `json:"status"`
+	ParentAgentID         string `json:"parent_agent_id"`
+	SpawnDepth            uint32 `json:"spawn_depth"`
+	Branch                string `json:"branch"`
+	Repository            string `json:"repository" jsonschema:"the repository the agent works in, as its place inside the project folder; empty when it works in no repository"`
+	WorkingDirectory      string `json:"working_directory"`
+	WorktreeID            string `json:"worktree_id" jsonschema:"the worktree the agent works in; empty for the project folder"`
+	QueuePosition         uint32 `json:"queue_position" jsonschema:"place in the project's Spawn Queue; 0 unless queued"`
+	Model                 string `json:"model" jsonschema:"the model the spawning agent chose; empty when it chose none"`
+	Program               string `json:"program" jsonschema:"the agent program it runs"`
+	PermissionLevel       string `json:"permission_level" jsonschema:"the permission level it runs at"`
+	ReceivesTurnReminders bool   `json:"receives_turn_reminders" jsonschema:"false for a degraded agent (no turn reminder): it sees messages only when it reads its inbox, so a reply may wait"`
+	TurnReminder          bool   `json:"turn_reminder" jsonschema:"old name of receives_turn_reminders"`
+	Wake                  string `json:"wake" jsonschema:"woken: what you send wakes it when it is idle; not_woken: it sees messages only when it reads its inbox; cannot_be_woken: three tries failed, look at it with cajex_get_agent"`
+	Board                 string `json:"board" jsonschema:"the board the agent is on"`
 }
 
 // ListAgentsOutput is what the list tool answers.
@@ -152,12 +154,14 @@ func addTeamTools(server *mcp.Server, services ToolServices, token string) {
 			return nil, SpawnAgentOutput{}, err
 		}
 		spawned := response.GetAgent()
+		receivesTurnReminders := spawned.GetReceivesTurnReminders() || spawned.GetTurnReminder()
 		return nil, SpawnAgentOutput{
 			AgentID: spawned.GetAgentId(), Name: spawned.GetName(), Role: spawned.GetRole(), Branch: spawned.GetBranch(),
 			BaseBranch: spawned.GetBaseBranch(), WorkingDirectory: spawned.GetWorkingDirectory(), WorktreeID: spawned.GetWorktreeId(),
 			ParentAgentID: spawned.GetParentAgentId(), SpawnDepth: spawned.GetSpawnDepth(),
 			Status: spawned.GetStatus(), QueuePosition: spawned.GetQueuePosition(), Model: spawned.GetModel(),
-			Program: spawned.GetProgram(), PermissionLevel: spawned.GetPermissionLevel(), TurnReminder: spawned.GetTurnReminder(),
+			Program: spawned.GetProgram(), PermissionLevel: spawned.GetPermissionLevel(),
+			ReceivesTurnReminders: receivesTurnReminders, TurnReminder: receivesTurnReminders,
 			Board: spawned.GetBoard(), Reminders: append([]string{}, response.GetReminders()...),
 		}, nil
 	})
@@ -172,12 +176,13 @@ func addTeamTools(server *mcp.Server, services ToolServices, token string) {
 		}
 		output := ListAgentsOutput{Agents: make([]ListedAgent, 0, len(response.GetAgents()))}
 		for _, listed := range response.GetAgents() {
+			receivesTurnReminders := listed.GetReceivesTurnReminders() || listed.GetTurnReminder()
 			output.Agents = append(output.Agents, ListedAgent{
 				AgentID: listed.GetAgentId(), Name: listed.GetName(), Role: listed.GetRole(), Status: listed.GetStatus(),
 				ParentAgentID: listed.GetParentAgentId(), SpawnDepth: listed.GetSpawnDepth(), Branch: listed.GetBranch(), Repository: listed.GetRepository(),
 				WorkingDirectory: listed.GetWorkingDirectory(), WorktreeID: listed.GetWorktreeId(), QueuePosition: listed.GetQueuePosition(),
 				Model: listed.GetModel(), Program: listed.GetProgram(), PermissionLevel: listed.GetPermissionLevel(),
-				TurnReminder: listed.GetTurnReminder(), Wake: listed.GetWake(), Board: listed.GetBoard(),
+				ReceivesTurnReminders: receivesTurnReminders, TurnReminder: receivesTurnReminders, Wake: listed.GetWake(), Board: listed.GetBoard(),
 			})
 		}
 		return nil, output, nil

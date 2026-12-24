@@ -15,6 +15,10 @@ linters:
     - unconvert
   exclusions:
     generated: strict # gen/ is produced by buf; never lint generated code
+    rules:
+      # The Daemon fills the old name of a renamed field too, and clients fall back to it, so that versions mix.
+      - linters: [staticcheck]
+        text: "Marked as deprecated in cajex/"
 
 formatters:
   enable:

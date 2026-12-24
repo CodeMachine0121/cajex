@@ -259,8 +259,9 @@ func TestDaemonProxy_Overview(t *testing.T) {
 	projectsResponse := connect.NewResponse(&projectv1.ListProjectsResponse{Projects: []*projectv1.Project{{ProjectId: "p1", Name: "alpha", RootPath: "/alpha", Open: true, CurrentBranch: "main"}}})
 	agentsResponse := connect.NewResponse(&agentv1.ListAgentsResponse{Agents: []*agentv1.Agent{
 		{AgentId: "b", ProjectId: "p1", Name: "second", Status: agentv1.AgentStatus_AGENT_STATUS_EXITED, ExitCode: &exitCode, ExitReason: agentv1.ExitReason_EXIT_REASON_DAEMON_STOPPED, Resumable: true, CreatedAtUnixMilli: 20, WorkingDirectory: "/alpha", ExitedAtUnixMilli: 99, UnsupportedProgram: true},
-		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10, TurnReminder: true},
+		{AgentId: "a", ProjectId: "p1", Name: "first", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 10, ReceivesTurnReminders: true},
 		{AgentId: "c", ProjectId: "p1", ParentAgentId: "b", Name: "third", Status: agentv1.AgentStatus_AGENT_STATUS_STARTING, CreatedAtUnixMilli: 10},
+		{AgentId: "d", ProjectId: "p1", Name: "fourth", Status: agentv1.AgentStatus_AGENT_STATUS_RUNNING, CreatedAtUnixMilli: 30, TurnReminder: true},
 	}})
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("down"))
 
@@ -309,8 +310,8 @@ func TestDaemonProxy_Overview(t *testing.T) {
 			assert.Equal(t, window.ExitReasonDaemonStopped, overview.Agents[0].ExitReason)
 			assert.Equal(t, "unsupported program", overview.Agents[0].Note())
 			for _, listed := range overview.Agents[1:] {
-				if listed.AgentID == "a" {
-					assert.Empty(t, listed.Note(), "an agent with Turn Reminders has no note")
+				if listed.AgentID == "a" || listed.AgentID == "d" {
+					assert.Empty(t, listed.Note(), "an agent with Turn Reminders has no note, also when an older Daemon says it with the old name")
 				} else {
 					assert.Equal(t, "no turn reminder", listed.Note())
 				}
@@ -319,7 +320,7 @@ func TestDaemonProxy_Overview(t *testing.T) {
 			for index, agent := range overview.Agents {
 				agentIDs[index] = agent.AgentID
 			}
-			assert.Equal(t, []string{"b", "a", "c"}, agentIDs, "the Daemon's order is kept")
+			assert.Equal(t, []string{"b", "a", "c", "d"}, agentIDs, "the Daemon's order is kept")
 			assert.Equal(t, window.AgentStatusExited, overview.Agents[0].Status)
 			assert.Equal(t, window.AgentStatusRunning, overview.Agents[1].Status)
 			assert.Equal(t, window.AgentStatusStarting, overview.Agents[2].Status)

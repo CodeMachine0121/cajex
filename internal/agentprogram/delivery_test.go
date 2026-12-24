@@ -31,12 +31,13 @@ func TestHandler_ListAgentPrograms(t *testing.T) {
 	assert.Equal(t, "Claude Code", programs[0].GetDisplayName())
 	assert.True(t, programs[0].GetInstalled())
 	assert.True(t, programs[0].GetDefault())
-	assert.True(t, programs[0].GetTurnReminder())
+	assert.True(t, programs[0].GetReceivesTurnReminders())
+	assert.True(t, programs[0].GetTurnReminder(), "the old name says the same")
 	assert.Equal(t, []string{"ask_every_time", "approve_edits", "auto", "approve_everything"}, programs[0].GetOfferedLevels())
 	assert.Equal(t, "opencode", programs[2].GetId())
 	assert.False(t, programs[2].GetInstalled())
 	assert.False(t, programs[2].GetDefault())
-	assert.True(t, programs[2].GetTurnReminder())
+	assert.True(t, programs[2].GetReceivesTurnReminders())
 	wakes, tried := []string{}, []bool{}
 	for _, program := range programs {
 		wakes, tried = append(wakes, program.GetWake()), append(tried, program.GetWakeTried())

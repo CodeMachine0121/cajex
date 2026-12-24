@@ -49,12 +49,14 @@ message TeamAgent {
   string program = 15;
   // ask_every_time, approve_edits, auto or approve_everything.
   string permission_level = 16;
-  // False for a Degraded Agent: it sees messages only when it reads its Inbox.
-  bool turn_reminder = 17;
+  // The old name of receives_turn_reminders, with the same value.
+  bool turn_reminder = 17 [deprecated = true];
   // The name of the Board the agent is on; empty when it is on no Board.
   string board = 18;
   // Whether what arrives wakes the agent when it is idle: "woken" | "not_woken" | "cannot_be_woken" (tries failed).
   string wake = 19;
+  // False for a Degraded Agent: it sees messages only when it reads its Inbox.
+  bool receives_turn_reminders = 20;
 }
 
 message SpawnAgentRequest {

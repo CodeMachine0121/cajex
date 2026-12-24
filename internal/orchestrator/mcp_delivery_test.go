@@ -104,7 +104,7 @@ func TestNewToolServer(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"agent_id": "a2", "name": "Worker", "role": "coder", "branch": "cajex/worker", "base_branch": "main",
 			"working_directory": "/repo/.worktrees/wt-2", "worktree_id": "wt-2", "parent_agent_id": "h1", "spawn_depth": float64(2),
-			"status": "", "queue_position": float64(0), "model": "", "program": "", "permission_level": "", "turn_reminder": false, "board": "",
+			"status": "", "queue_position": float64(0), "model": "", "program": "", "permission_level": "", "receives_turn_reminders": false, "turn_reminder": false, "board": "",
 			"reminders": []any{"Junie did not report the model nova-9"},
 		}, result.StructuredContent)
 	})
@@ -174,10 +174,12 @@ func TestNewToolServer(t *testing.T) {
 		assert.Equal(t, "search", listed[1].(map[string]any)["board"])
 		assert.Equal(t, "", listed[1].(map[string]any)["model"])
 		assert.Equal(t, "claude-code", listed[0].(map[string]any)["program"])
-		assert.Equal(t, true, listed[0].(map[string]any)["turn_reminder"])
+		assert.Equal(t, true, listed[0].(map[string]any)["receives_turn_reminders"])
+		assert.Equal(t, true, listed[0].(map[string]any)["turn_reminder"], "the old name says the same")
 		assert.Equal(t, "junie", listed[1].(map[string]any)["program"])
 		assert.Equal(t, "approve_edits", listed[1].(map[string]any)["permission_level"])
-		assert.Equal(t, false, listed[1].(map[string]any)["turn_reminder"], "a Degraded Agent is marked")
+		assert.Equal(t, false, listed[1].(map[string]any)["receives_turn_reminders"], "a Degraded Agent is marked")
+		assert.Equal(t, false, listed[1].(map[string]any)["turn_reminder"])
 	})
 	t.Run("spawn passes the workspace choice: a project-folder agent has no branch", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

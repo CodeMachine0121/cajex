@@ -273,7 +273,9 @@ type Agent struct {
 	Program string `protobuf:"bytes,16,opt,name=program,proto3" json:"program,omitempty"`
 	// ask_every_time, approve_edits, auto or approve_everything; empty for an agent with an unsupported program.
 	PermissionLevel string `protobuf:"bytes,17,opt,name=permission_level,json=permissionLevel,proto3" json:"permission_level,omitempty"`
-	// False for a Degraded Agent: its program cannot receive Turn Reminders.
+	// The old name of receives_turn_reminders, with the same value.
+	//
+	// Deprecated: Marked as deprecated in cajex/agent/v1/agent.proto.
 	TurnReminder bool `protobuf:"varint,18,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
 	// True for an ended agent recorded before Agent Programs were known that ran a program that is not a supported
 	// Agent Program.
@@ -287,9 +289,11 @@ type Agent struct {
 	// The name of the Board the agent is on; empty when it is on no Board.
 	BoardName string `protobuf:"bytes,23,opt,name=board_name,json=boardName,proto3" json:"board_name,omitempty"`
 	// Whether what arrives wakes the agent when it is idle: "woken" | "not_woken" | "cannot_be_woken" (tries failed).
-	Wake          string `protobuf:"bytes,24,opt,name=wake,proto3" json:"wake,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Wake string `protobuf:"bytes,24,opt,name=wake,proto3" json:"wake,omitempty"`
+	// False for a Degraded Agent: its program cannot receive Turn Reminders.
+	ReceivesTurnReminders bool `protobuf:"varint,25,opt,name=receives_turn_reminders,json=receivesTurnReminders,proto3" json:"receives_turn_reminders,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -441,6 +445,7 @@ func (x *Agent) GetPermissionLevel() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in cajex/agent/v1/agent.proto.
 func (x *Agent) GetTurnReminder() bool {
 	if x != nil {
 		return x.TurnReminder
@@ -488,6 +493,13 @@ func (x *Agent) GetWake() string {
 		return x.Wake
 	}
 	return ""
+}
+
+func (x *Agent) GetReceivesTurnReminders() bool {
+	if x != nil {
+		return x.ReceivesTurnReminders
+	}
+	return false
 }
 
 type StartAgentRequest struct {
@@ -1964,7 +1976,7 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x1acajex/agent/v1/agent.proto\x12\x0ecajex.agent.v1\"<\n" +
 	"\fTerminalSize\x12\x18\n" +
 	"\acolumns\x18\x01 \x01(\rR\acolumns\x12\x12\n" +
-	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xd7\x06\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\x93\a\n" +
 	"\x05Agent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -1986,15 +1998,16 @@ const file_cajex_agent_v1_agent_proto_rawDesc = "" +
 	"\x04role\x18\x0e \x01(\tR\x04role\x12%\n" +
 	"\x0equeue_position\x18\x0f \x01(\rR\rqueuePosition\x12\x18\n" +
 	"\aprogram\x18\x10 \x01(\tR\aprogram\x12)\n" +
-	"\x10permission_level\x18\x11 \x01(\tR\x0fpermissionLevel\x12#\n" +
-	"\rturn_reminder\x18\x12 \x01(\bR\fturnReminder\x12/\n" +
+	"\x10permission_level\x18\x11 \x01(\tR\x0fpermissionLevel\x12'\n" +
+	"\rturn_reminder\x18\x12 \x01(\bB\x02\x18\x01R\fturnReminder\x12/\n" +
 	"\x13unsupported_program\x18\x13 \x01(\bR\x12unsupportedProgram\x12\x14\n" +
 	"\x05model\x18\x14 \x01(\tR\x05model\x12\x1c\n" +
 	"\tresumable\x18\x15 \x01(\bR\tresumable\x12\x19\n" +
 	"\bboard_id\x18\x16 \x01(\tR\aboardId\x12\x1d\n" +
 	"\n" +
 	"board_name\x18\x17 \x01(\tR\tboardName\x12\x12\n" +
-	"\x04wake\x18\x18 \x01(\tR\x04wakeB\f\n" +
+	"\x04wake\x18\x18 \x01(\tR\x04wake\x126\n" +
+	"\x17receives_turn_reminders\x18\x19 \x01(\bR\x15receivesTurnRemindersB\f\n" +
 	"\n" +
 	"_exit_code\"\x8a\x03\n" +
 	"\x11StartAgentRequest\x12\x1d\n" +

@@ -121,16 +121,20 @@ type AgentProgram struct {
 	Installed bool `protobuf:"varint,3,opt,name=installed,proto3" json:"installed,omitempty"`
 	// The Permission Levels the program offers, lowest first.
 	OfferedLevels []string `protobuf:"bytes,4,rep,name=offered_levels,json=offeredLevels,proto3" json:"offered_levels,omitempty"`
-	// False for a program that cannot receive Turn Reminders (its agents are Degraded Agents).
+	// The old name of receives_turn_reminders, with the same value.
+	//
+	// Deprecated: Marked as deprecated in cajex/agentprogram/v1/agentprogram.proto.
 	TurnReminder bool `protobuf:"varint,5,opt,name=turn_reminder,json=turnReminder,proto3" json:"turn_reminder,omitempty"`
 	// True for the Default Agent Program.
 	Default bool `protobuf:"varint,6,opt,name=default,proto3" json:"default,omitempty"`
 	// "woken" | "not_woken": whether agents on the program are woken when something arrives.
 	Wake string `protobuf:"bytes,7,opt,name=wake,proto3" json:"wake,omitempty"`
 	// False while waking agents on the program has never been tried on a real installation.
-	WakeTried     bool `protobuf:"varint,8,opt,name=wake_tried,json=wakeTried,proto3" json:"wake_tried,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	WakeTried bool `protobuf:"varint,8,opt,name=wake_tried,json=wakeTried,proto3" json:"wake_tried,omitempty"`
+	// False for a program that cannot receive Turn Reminders (its agents are Degraded Agents).
+	ReceivesTurnReminders bool `protobuf:"varint,9,opt,name=receives_turn_reminders,json=receivesTurnReminders,proto3" json:"receives_turn_reminders,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *AgentProgram) Reset() {
@@ -191,6 +195,7 @@ func (x *AgentProgram) GetOfferedLevels() []string {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in cajex/agentprogram/v1/agentprogram.proto.
 func (x *AgentProgram) GetTurnReminder() bool {
 	if x != nil {
 		return x.TurnReminder
@@ -219,6 +224,13 @@ func (x *AgentProgram) GetWakeTried() bool {
 	return false
 }
 
+func (x *AgentProgram) GetReceivesTurnReminders() bool {
+	if x != nil {
+		return x.ReceivesTurnReminders
+	}
+	return false
+}
+
 var File_cajex_agentprogram_v1_agentprogram_proto protoreflect.FileDescriptor
 
 const file_cajex_agentprogram_v1_agentprogram_proto_rawDesc = "" +
@@ -227,17 +239,18 @@ const file_cajex_agentprogram_v1_agentprogram_proto_rawDesc = "" +
 	"\x18ListAgentProgramsRequest\"\x96\x01\n" +
 	"\x19ListAgentProgramsResponse\x12?\n" +
 	"\bprograms\x18\x01 \x03(\v2#.cajex.agentprogram.v1.AgentProgramR\bprograms\x128\n" +
-	"\x18highest_permission_level\x18\x02 \x01(\tR\x16highestPermissionLevel\"\xf8\x01\n" +
+	"\x18highest_permission_level\x18\x02 \x01(\tR\x16highestPermissionLevel\"\xb4\x02\n" +
 	"\fAgentProgram\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x1c\n" +
 	"\tinstalled\x18\x03 \x01(\bR\tinstalled\x12%\n" +
-	"\x0eoffered_levels\x18\x04 \x03(\tR\rofferedLevels\x12#\n" +
-	"\rturn_reminder\x18\x05 \x01(\bR\fturnReminder\x12\x18\n" +
+	"\x0eoffered_levels\x18\x04 \x03(\tR\rofferedLevels\x12'\n" +
+	"\rturn_reminder\x18\x05 \x01(\bB\x02\x18\x01R\fturnReminder\x12\x18\n" +
 	"\adefault\x18\x06 \x01(\bR\adefault\x12\x12\n" +
 	"\x04wake\x18\a \x01(\tR\x04wake\x12\x1d\n" +
 	"\n" +
-	"wake_tried\x18\b \x01(\bR\twakeTried2\x8d\x01\n" +
+	"wake_tried\x18\b \x01(\bR\twakeTried\x126\n" +
+	"\x17receives_turn_reminders\x18\t \x01(\bR\x15receivesTurnReminders2\x8d\x01\n" +
 	"\x13AgentProgramService\x12v\n" +
 	"\x11ListAgentPrograms\x12/.cajex.agentprogram.v1.ListAgentProgramsRequest\x1a0.cajex.agentprogram.v1.ListAgentProgramsResponseB\xef\x01\n" +
 	"\x19com.cajex.agentprogram.v1B\x11AgentprogramProtoP\x01ZIgithub.com/CodeMachine0121/cajex/gen/cajex/agentprogram/v1;agentprogramv1\xa2\x02\x03CAX\xaa\x02\x15Cajex.Agentprogram.V1\xca\x02\x15Cajex\\Agentprogram\\V1\xe2\x02!Cajex\\Agentprogram\\V1\\GPBMetadata\xea\x02\x17Cajex::Agentprogram::V1b\x06proto3"

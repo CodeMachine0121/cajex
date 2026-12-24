@@ -214,7 +214,7 @@ func agentLine(listed *agentv1.Agent) string {
 		note = "unsupported program"
 	case listed.GetWake() == string(agentprogram.WakeOutlookCannotBeWoken):
 		note = cannotBeWokenNote
-	case !listed.GetTurnReminder():
+	case !listed.GetReceivesTurnReminders() && !listed.GetTurnReminder():
 		note = "no turn reminder"
 	}
 	var sanitizer terminaltext.TerminalTextSanitizer

@@ -243,7 +243,8 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		assert.Equal(t, "codex", spawned.GetProgram())
 		assert.Equal(t, "gpt-5.5", spawned.GetModel())
 		assert.Equal(t, "approve_edits", spawned.GetPermissionLevel())
-		assert.True(t, spawned.GetTurnReminder())
+		assert.True(t, spawned.GetReceivesTurnReminders())
+		assert.True(t, spawned.GetTurnReminder(), "the old name says the same")
 	})
 	t.Run("a refusal keeps its meaning on the wire", func(t *testing.T) {
 		fixture := newDeliveryFixture(t)

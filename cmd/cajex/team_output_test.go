@@ -276,10 +276,11 @@ func TestReminderText_NamesEveryKindAndWhatAReplyAnswers(t *testing.T) {
 	}.Reminder())
 }
 
-func TestRunOrchestrator_ListNotesAnAgentThatCannotBeWoken(t *testing.T) {
+func TestRunOrchestrator_ListNotesWhatKeepsAnAgentFromItsMessages(t *testing.T) {
 	service := new(mockTeamService)
 	service.On("ListAgents", "Bearer tok").Return(&orchestratorv1.ListAgentsResponse{Agents: []*orchestratorv1.TeamAgent{
-		{AgentId: "c1", Name: "coder", TurnReminder: true, Wake: "cannot_be_woken"}, {AgentId: "t1", Name: "tester", TurnReminder: true, Wake: "woken"},
+		{AgentId: "c1", Name: "coder", ReceivesTurnReminders: true, Wake: "cannot_be_woken"}, {AgentId: "t1", Name: "tester", ReceivesTurnReminders: true, Wake: "woken"},
+		{AgentId: "o1", Name: "told by an older Daemon", TurnReminder: true, Wake: "woken"}, {AgentId: "j1", Name: "degraded", Wake: "not_woken"},
 	}}, nil)
 	home := startStandInSessionDaemon(t, service)
 	t.Setenv("CAJEX_AGENT_TOKEN", "tok")
@@ -288,7 +289,9 @@ func TestRunOrchestrator_ListNotesAnAgentThatCannotBeWoken(t *testing.T) {
 	require.Equal(t, 0, runOrchestrator([]string{"list", "--home", home}, &stdout, &stderr), stderr.String())
 
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	require.Len(t, lines, 3, "a heading and two agents")
+	require.Len(t, lines, 5, "a heading and four agents")
 	assert.Contains(t, lines[1], "cannot be woken")
 	assert.NotContains(t, lines[2], "woken")
+	assert.NotContains(t, lines[2]+lines[3], "no turn reminder")
+	assert.Contains(t, lines[4], "no turn reminder")
 }

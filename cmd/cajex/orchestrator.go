@@ -158,7 +158,7 @@ func listTeam(*flag.FlagSet) actionRun {
 			switch {
 			case listed.GetWake() == string(agentprogram.WakeOutlookCannotBeWoken):
 				note = cannotBeWokenNote
-			case !listed.GetTurnReminder():
+			case !listed.GetReceivesTurnReminders() && !listed.GetTurnReminder():
 				note = "no turn reminder"
 			}
 			_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", listed.GetAgentId(), dash(listed.GetName()), dash(listed.GetBoard()), dash(listed.GetRole()),

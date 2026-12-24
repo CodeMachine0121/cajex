@@ -25,12 +25,14 @@ message AgentProgram {
   bool installed = 3;
   // The Permission Levels the program offers, lowest first.
   repeated string offered_levels = 4;
-  // False for a program that cannot receive Turn Reminders (its agents are Degraded Agents).
-  bool turn_reminder = 5;
+  // The old name of receives_turn_reminders, with the same value.
+  bool turn_reminder = 5 [deprecated = true];
   // True for the Default Agent Program.
   bool default = 6;
   // "woken" | "not_woken": whether agents on the program are woken when something arrives.
   string wake = 7;
   // False while waking agents on the program has never been tried on a real installation.
   bool wake_tried = 8;
+  // False for a program that cannot receive Turn Reminders (its agents are Degraded Agents).
+  bool receives_turn_reminders = 9;
 }
