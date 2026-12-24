@@ -246,7 +246,7 @@ func TestReviewPage_DocumentIsBuiltWhereTheAnswerIsRead(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		load := rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
+		load := rig.page.Update(reviewListMsg{generation: rig.page.reader.List.generation, list: rig.lists["wt-auth"]})
 
 		answer, isAnswer := tuitest.MessagesOf(load)[0].(reviewFileMsg)
 
@@ -257,24 +257,24 @@ func TestReviewPage_DocumentIsBuiltWhereTheAnswerIsRead(t *testing.T) {
 	t.Run("An answer equal to the one on screen swaps nothing", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
-		onScreen := rig.page.document
+		onScreen := rig.page.changes.File().Document()
 		rig.press("enter")
-		expanded := rig.page.document
+		expanded := rig.page.changes.File().Document()
 
-		messages := tuitest.MessagesOf(rig.page.loadFile("internal/auth/login.go"))
+		messages := tuitest.MessagesOf(rig.page.readOpenFile())
 		answer := messages[0].(reviewFileMsg)
 		rig.page.Update(answer)
 
 		assert.True(t, answer.unchanged)
 		assert.Nil(t, answer.document)
-		assert.Same(t, expanded, rig.page.document)
+		assert.Same(t, expanded, rig.page.changes.File().Document())
 		assert.Same(t, onScreen, expanded)
 	})
 	t.Run("An answer that differs replaces the document and keeps the open folds", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
 		rig.press("enter")
-		onScreen := rig.page.document
+		onScreen := rig.page.changes.File().Document()
 		login, _ := sampleLogin()
 		login.Sections[0].Lines[0].Text = "func Login() {"
 		rig.files["internal/auth/login.go"] = fileFixture{change: login, newVersion: loginNewVersion(login)}
@@ -282,17 +282,17 @@ func TestReviewPage_DocumentIsBuiltWhereTheAnswerIsRead(t *testing.T) {
 
 		rig.refresh()
 
-		assert.NotSame(t, onScreen, rig.page.document)
+		assert.NotSame(t, onScreen, rig.page.changes.File().Document())
 		assert.Contains(t, rig.screen(), "func Login() {")
 		assert.NotContains(t, rig.screen(), "unchanged lines", "the fold that was open stays open")
 	})
 	t.Run("Changing the whitespace setting rebuilds even when the lines are equal", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
-		onScreen := rig.page.document
+		onScreen := rig.page.changes.File().Document()
 		rig.page.settings.ToggleWhitespace()
 
-		answer := tuitest.MessagesOf(rig.page.loadFile("internal/auth/login.go"))[0].(reviewFileMsg)
+		answer := tuitest.MessagesOf(rig.page.readOpenFile())[0].(reviewFileMsg)
 
 		assert.False(t, answer.unchanged)
 		assert.NotNil(t, answer.document)

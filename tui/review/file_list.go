@@ -85,6 +85,9 @@ type FileListDomain struct {
 	selected  string
 	none      bool
 	confirmed map[string]bool
+	// before are the paths as they were before the last Apply, former those from before the open file left.
+	before []string
+	former []string
 }
 
 // NewFileListDomain starts empty.
@@ -99,6 +102,7 @@ func (f *FileListDomain) Reset() { *f = *NewFileListDomain() }
 // same place in the list.
 func (f *FileListDomain) Apply(list ChangeListDto) {
 	selectedIndex := f.SelectedIndex()
+	f.before = f.Paths()
 	f.list = list
 	f.ordered = list.FilesByFolder()
 	if !f.none && !f.Has(f.selected) {
@@ -120,6 +124,29 @@ func (f *FileListDomain) Paths() []string {
 
 // Deselect highlights nothing until a file is selected again; Apply keeps it so.
 func (f *FileListDomain) Deselect() { f.selected, f.none = "", true }
+
+// Leave says the open file went with the last Apply: nothing is highlighted, and Neighbour still knows what was next to
+// it.
+func (f *FileListDomain) Leave() {
+	f.former = f.before
+	f.Deselect()
+}
+
+// Neighbour is the file next to an open one (step 1) or before it (step -1). When the open file left the Changes it is
+// the nearest one that is still listed, in the order from before it left.
+func (f *FileListDomain) Neighbour(filePath string, step int) (string, bool) {
+	paths := f.Paths()
+	if !f.Has(filePath) {
+		paths = f.former
+	}
+	index := slices.Index(paths, filePath)
+	for target := index + step; index >= 0 && target >= 0 && target < len(paths); target += step {
+		if f.Has(paths[target]) {
+			return paths[target], true
+		}
+	}
+	return "", false
+}
 
 // Confirm remembers that the Developer agreed to open a large file.
 func (f *FileListDomain) Confirm(filePath string) { f.confirmed[filePath] = true }

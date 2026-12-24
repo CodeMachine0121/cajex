@@ -5,9 +5,11 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
+	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
@@ -62,10 +64,49 @@ type WorktreePickerDomain struct {
 	rows     []PickerRowVo
 	worktree []window.WorktreeDto
 	selected int
+	isOpen   bool
 }
 
 // NewWorktreePickerDomain starts empty.
 func NewWorktreePickerDomain() *WorktreePickerDomain { return &WorktreePickerDomain{} }
+
+// Open shows the picker with the worktrees, whose counts are not known yet, and selects the one under review.
+func (p *WorktreePickerDomain) Open(worktrees []window.WorktreeDto, reviewedID string) {
+	p.isOpen = true
+	p.Apply(worktrees, nil)
+	p.Select(reviewedID)
+}
+
+// Close hides the picker.
+func (p *WorktreePickerDomain) Close() { p.isOpen = false }
+
+// IsOpen is true while the picker is shown.
+func (p *WorktreePickerDomain) IsOpen() bool { return p.isOpen }
+
+// Lists is true when the picker shows these worktrees and no others.
+func (p *WorktreePickerDomain) Lists(worktrees []window.WorktreeDto) bool {
+	return len(p.rows) == len(worktrees) && !slices.ContainsFunc(worktrees, func(worktree window.WorktreeDto) bool {
+		return !slices.ContainsFunc(p.rows, func(row PickerRowVo) bool { return row.WorktreeID == worktree.WorktreeID })
+	})
+}
+
+// HandleKey moves the selection; enter accepts the selected worktree, esc, or enter in an empty picker, chooses none.
+func (p *WorktreePickerDomain) HandleKey(key tea.KeyPressMsg) page.PopUpAnswerVo {
+	switch key.String() {
+	case "up", "k":
+		p.Move(-1)
+	case "down", "j":
+		p.Move(1)
+	case "esc":
+		return page.PopUpDismissed
+	case "enter":
+		if len(p.rows) == 0 {
+			return page.PopUpDismissed
+		}
+		return page.PopUpAccepted
+	}
+	return page.PopUpPending
+}
 
 // Apply fills the picker grouped by repository (ordered by Repository Place), each group in the order of the
 // worktrees; counts holds the Changes of those that could be read. The selection stays on the same worktree.

@@ -122,7 +122,8 @@ func (c *ReviewCursorDomain) LastChange(rows ReviewRowsVo, viewHeight int) bool 
 // Sideways scrolls long lines by delta columns, never past the start.
 func (c *ReviewCursorDomain) Sideways(delta int) { c.offset = max(c.offset+delta, 0) }
 
-// Anchor names the Current Line by its new number (its old number for a removed line, the fold's first line for a fold).
+// Anchor names the Current Line by its new number (its old number for a removed line, the fold's first line for a
+// fold).
 func (c *ReviewCursorDomain) Anchor(rows ReviewRowsVo) LineAnchorVo {
 	anchor := LineAnchorVo{ScreenRow: c.index - c.top}
 	if c.index >= len(rows) {

@@ -72,6 +72,11 @@ func (t *ReviewTargetDomain) Query() ChangeQueryDto {
 	return ChangeQueryDto{ProjectID: t.projectID, WorktreeID: t.worktree.WorktreeID, Range: t.settings.Range(), IgnoreWhitespace: t.settings.IgnoreWhitespace()}
 }
 
+// FileQuery asks for one file of them; the lines of a large one come only when includeLarge is true.
+func (t *ReviewTargetDomain) FileQuery(filePath string, includeLarge bool) FileChangeQueryDto {
+	return FileChangeQueryDto{ChangeQueryDto: t.Query(), Path: filePath, IncludeLarge: includeLarge}
+}
+
 // ViewedQuery names a file to tick off or untick.
 func (t *ReviewTargetDomain) ViewedQuery(filePath string) ViewedQueryDto {
 	return ViewedQueryDto{ProjectID: t.projectID, WorktreeID: t.worktree.WorktreeID, Path: filePath}

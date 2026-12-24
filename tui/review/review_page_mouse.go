@@ -9,46 +9,34 @@ import (
 // HandleWheel scrolls what is under the pointer: the picker's list, the file list (one file per turn, opening it as j/k
 // do), or the changes area (the view scrolls and the Current Line stays on screen).
 func (p *ReviewPage) HandleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
-	if p.mouse.Wheel(wheel) {
+	if p.changes.Selection().Wheel(wheel) {
 		return nil
 	}
-	delta := screen.WheelStep(wheel)
-	if delta == 0 {
-		return nil
-	}
-	layout := p.layout()
+	step, layout := screen.WheelStep(wheel), p.changes.Layout()
 	switch {
-	case p.pickerOpen:
-		p.picker.Move(delta)
-		return nil
+	case step == 0:
+	case p.picker.IsOpen():
+		p.picker.Move(step)
 	case !p.target.IsChosen() || !layout.HasRoomForPanes() || wheel.Y < toolbarHeight || wheel.Y > layout.PanesHeight():
-		return nil
 	case wheel.X < layout.FileListWidth():
-		if delta > 0 {
-			return p.openAfter(p.files.Next())
-		}
-		return p.openAfter(p.files.Prev())
+		return p.stepFile(step)
+	default:
+		p.changes.ScrollView(step * screen.WheelScrollLines)
 	}
-	p.cursor.Scroll(p.rows(), delta*screen.WheelScrollLines, layout.RowsHeight())
 	return nil
 }
 
 // HandleMousePress starts selecting text in the changes area; elsewhere the press does nothing.
 func (p *ReviewPage) HandleMousePress(press tea.MouseClickMsg) tea.Cmd {
-	area, shown := p.changesArea()
-	if !shown || !area.Contains(press.X, press.Y) {
-		p.mouse.Reset()
-		return nil
-	}
-	return p.mouse.Press(screen.MousePaneVo{ID: reviewChangesPane, Text: p, Area: area}, press)
+	return p.changes.HandleMousePress(press)
 }
 
 // HandleMouseMotion follows a drag that started in the changes area.
 func (p *ReviewPage) HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd {
-	return p.mouse.Motion(motion)
+	return p.changes.Selection().Motion(motion)
 }
 
 // HandleMouseRelease ends a drag: the selected text is copied.
 func (p *ReviewPage) HandleMouseRelease(release tea.MouseReleaseMsg) tea.Cmd {
-	return p.mouse.Release(release)
+	return p.changes.Selection().Release(release)
 }

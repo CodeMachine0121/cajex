@@ -3,6 +3,8 @@ package review
 import (
 	"fmt"
 	"strings"
+
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
 // SearchMatchVo is one place a search matched: the row, the side of a split row, the line (its kind and number: old
@@ -49,13 +51,28 @@ func (l searchedLineVo) MatchesOf(query string) []SearchMatchVo {
 
 // ReviewSearchDomain searches the lines of the open file, folded ones included, case-sensitively.
 type ReviewSearchDomain struct {
-	query   string
-	matches []SearchMatchVo
-	current int
+	// isOpen is true while the search line is shown, isTyping while keys go to it.
+	isOpen   bool
+	isTyping bool
+	query    string
+	matches  []SearchMatchVo
+	current  int
 }
 
 // NewReviewSearchDomain starts with no search.
 func NewReviewSearchDomain() *ReviewSearchDomain { return &ReviewSearchDomain{} }
+
+// Open shows an empty search line and types into it.
+func (s *ReviewSearchDomain) Open() { *s = ReviewSearchDomain{isOpen: true, isTyping: true} }
+
+// StopTyping keeps the search and its line, and gives the keys back.
+func (s *ReviewSearchDomain) StopTyping() { s.isTyping = false }
+
+// IsOpen is true while the search line is shown.
+func (s *ReviewSearchDomain) IsOpen() bool { return s.isOpen }
+
+// IsTyping is true while keys go to the search line.
+func (s *ReviewSearchDomain) IsTyping() bool { return s.isTyping }
 
 // Query is what is searched for.
 func (s *ReviewSearchDomain) Query() string { return s.query }
@@ -66,7 +83,7 @@ func (s *ReviewSearchDomain) Set(query string, rows ReviewRowsVo) {
 	s.matches = s.find(rows)
 }
 
-// Clear ends the search.
+// Clear ends the search and closes its line.
 func (s *ReviewSearchDomain) Clear() { *s = ReviewSearchDomain{} }
 
 // Refresh searches again after the rows changed; the current match stays where it still exists.
@@ -134,6 +151,22 @@ func (s *ReviewSearchDomain) Status() string {
 		return "no matches"
 	}
 	return fmt.Sprintf("match %d of %d", s.current+1, len(s.matches))
+}
+
+// View is the search line: what is typed, which match is the current one and the keys that go on from there.
+func (s *ReviewSearchDomain) View(width int) string {
+	line := canvas.OnBar(canvas.StyleAmber, " /"+sanitizer.SanitizeLine(s.query))
+	if s.isTyping {
+		line += canvas.OnBar(canvas.StyleAmber, "▏")
+	}
+	if s.query != "" {
+		status := s.Status()
+		if len(s.matches) > 0 {
+			status += " · n next · N previous · esc close"
+		}
+		line += canvas.OnBar(canvas.StyleText, "  ") + canvas.OnBar(canvas.StyleSecondary, status)
+	}
+	return padOn(line, width, canvas.ColourBar)
 }
 
 // MarksOf are the matches on one side of one row, and the current match when it is on that side.

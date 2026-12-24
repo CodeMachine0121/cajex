@@ -71,7 +71,7 @@ func gapBetween(newVersion []DiffLineDto, from, to int) documentRunVo {
 // WithNote puts a note row above the lines.
 func (d *FileDocumentDomain) WithNote(text string) *FileDocumentDomain {
 	d.notes = append(d.notes, text)
-	d.rowsCache = map[RowViewVo][]ReviewRowVo{}
+	clear(d.rowsCache)
 	return d
 }
 
@@ -83,14 +83,14 @@ func (d *FileDocumentDomain) WithWhitespaceNote() *FileDocumentDomain {
 // Dim makes every line show muted and without bands: the file is gone from the Changes.
 func (d *FileDocumentDomain) Dim() {
 	d.dimmed = true
-	d.rowsCache = map[RowViewVo][]ReviewRowVo{}
+	clear(d.rowsCache)
 }
 
 // Expand shows the hidden lines of a fold.
 func (d *FileDocumentDomain) Expand(fold FoldVo) {
 	if !slices.Contains(d.expanded, fold.FromNew) {
 		d.expanded = append(d.expanded, fold.FromNew)
-		d.rowsCache = map[RowViewVo][]ReviewRowVo{}
+		clear(d.rowsCache)
 	}
 }
 
@@ -100,7 +100,7 @@ func (d *FileDocumentDomain) Expanded() []int { return slices.Clone(d.expanded) 
 // Restore opens the folds a former reading of this file had open.
 func (d *FileDocumentDomain) Restore(expanded []int) {
 	d.expanded = slices.Clone(expanded)
-	d.rowsCache = map[RowViewVo][]ReviewRowVo{}
+	clear(d.rowsCache)
 }
 
 // MaxNumber is the widest line number the document shows; it sets the number column.

@@ -526,10 +526,10 @@ func TestReviewPage_Search(t *testing.T) {
 		tokenFile(rig)
 
 		rig.press("/", "esc")
-		assert.False(t, rig.page.searchOpen)
+		assert.False(t, rig.page.changes.Search().IsOpen())
 		rig.press("/", "enter")
 
-		assert.False(t, rig.page.searchOpen)
+		assert.False(t, rig.page.changes.Search().IsOpen())
 	})
 	t.Run("A search without matches says so", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
@@ -591,7 +591,7 @@ func TestReviewPage_FilesAndViewedMarks(t *testing.T) {
 
 		assert.Contains(t, rig.page.View(rigWidth, rigHeight), paint("binary", canvas.ColourTextMuted, nil), "a viewed binary file is dimmed")
 		assert.Contains(t, rig.page.View(rigWidth, rigHeight), paintBold("D", canvas.ColourRose, nil), "status letters are bold")
-		assert.Contains(t, rig.page.renderFileBar(100), paintBold("M", canvas.ColourAmber, canvas.ColourBar), "and so is the one in the file bar")
+		assert.Contains(t, rig.page.changes.File().View(100), paintBold("M", canvas.ColourAmber, canvas.ColourBar), "and so is the one in the file bar")
 		screen := rig.screen()
 		for _, expected := range []string{
 			"▾ web/forecast/", "M card.tsx", "+4 −4", "whitespace only", "R old.css → card.css", "A new.go", "+31 −0",
@@ -758,7 +758,7 @@ func TestReviewPage_SpecialFiles(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
+		rig.page.Update(reviewListMsg{generation: rig.page.reader.List.generation, list: rig.lists["wt-auth"]})
 
 		assert.Contains(t, rig.screen(), "loading…")
 	})
@@ -873,16 +873,16 @@ func TestReviewPage_StaysCurrentWhileTheAgentWrites(t *testing.T) {
 		assert.Contains(t, rig.screen(), "      viewed by lead")
 		assert.Contains(t, rig.screen(), "viewed by lead · □ viewed (v)")
 		rig.press("v")
-		rig.changes.AssertCalled(t, "MarkViewed", anyContext, ViewedQueryDto{ProjectID: "p1", WorktreeID: "wt-auth", Path: rig.page.openPath})
+		rig.changes.AssertCalled(t, "MarkViewed", anyContext, ViewedQueryDto{ProjectID: "p1", WorktreeID: "wt-auth", Path: rig.page.changes.File().Path()})
 	})
 	t.Run("An answer that is no longer the latest is dropped", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.open()
 		before := rig.screen()
 
-		rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation - 1, list: ChangeListDto{Files: []ChangedFileDto{file("stale.go")}, FileCount: 1}})
-		rig.page.Update(reviewFileMsg{generation: rig.page.fileLoad.generation - 1, path: rig.page.openPath, err: errors.New("stale")})
-		rig.page.Update(reviewFileMsg{generation: rig.page.fileLoad.generation, path: "other.go", err: errors.New("other")})
+		rig.page.Update(reviewListMsg{generation: rig.page.reader.List.generation - 1, list: ChangeListDto{Files: []ChangedFileDto{file("stale.go")}, FileCount: 1}})
+		rig.page.Update(reviewFileMsg{generation: rig.page.reader.File.generation - 1, path: rig.page.changes.File().Path(), err: errors.New("stale")})
+		rig.page.Update(reviewFileMsg{generation: rig.page.reader.File.generation, path: "other.go", err: errors.New("other")})
 
 		assert.Equal(t, before, rig.screen())
 	})
@@ -973,11 +973,11 @@ func TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		load := rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
+		load := rig.page.Update(reviewListMsg{generation: rig.page.reader.List.generation, list: rig.lists["wt-auth"]})
 
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("n")))
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("n")))
-		assert.Equal(t, "internal/auth/login.go", rig.page.openPath)
+		assert.Equal(t, "internal/auth/login.go", rig.page.changes.File().Path())
 		rig.settle(load)
 
 		assert.Contains(t, rig.cursorLine(), "18 −", "the second change, after two presses")
@@ -986,7 +986,7 @@ func TestReviewPage_ReaderMovesWhileAReloadIsOnItsWay(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		rig.reviewSample()
 		rig.page.Show(page.TargetVo{WorktreeID: "wt-auth"})
-		load := rig.page.Update(reviewListMsg{generation: rig.page.listLoad.generation, list: rig.lists["wt-auth"]})
+		load := rig.page.Update(reviewListMsg{generation: rig.page.reader.List.generation, list: rig.lists["wt-auth"]})
 
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("N")))
 		assert.Nil(t, rig.page.HandleKey(tuitest.Key("n")))

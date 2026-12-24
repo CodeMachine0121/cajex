@@ -1,8 +1,6 @@
 package review
 
 import (
-	"slices"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/page"
@@ -10,125 +8,39 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-// The notes and screens of the Review page that several places need.
-const (
-	noteDeletedWhileReading = "deleted while you were reading · ] next file"
-	pageTitleReview         = "Review"
-)
-
-// reviewFileStateVo says what the changes area shows besides a document.
-type reviewFileStateVo int
-
-const (
-	fileStateNone reviewFileStateVo = iota
-	fileStateLoading
-	fileStateLines
-	fileStateWithheld
-	fileStateBinary
-	fileStateRenamed
-	fileStateWhitespaceHidden
-	fileStateError
-)
-
-// reviewJumpVo says where the cursor goes when the file that is being opened arrives.
-type reviewJumpVo int
-
-const (
-	jumpNone reviewJumpVo = iota
-	jumpFirstChange
-	jumpLastChange
-)
-
-// Messages the Review page sends itself with the answers of its loads. Each carries the generation of the load that
-// asked, so an answer to a question that is no longer the latest is dropped.
-type (
-	reviewListMsg struct {
-		generation int
-		list       ChangeListDto
-		err        error
-	}
-	reviewFileMsg struct {
-		generation int
-		path       string
-		change     FileChangeDto
-		newVersion []DiffLineDto
-		// document is built where the answer was read, off the update loop; nil when there are no lines to show.
-		document *FileDocumentDomain
-		// unchanged says the answer equals the one on screen, so nothing is swapped.
-		unchanged bool
-		err       error
-	}
-	reviewPickerMsg struct {
-		generation int
-		counts     map[string]ChangeListDto
-	}
-	reviewViewedMsg struct{ err error }
-)
-
-// fileAnswerVo is what the document on screen was built from.
-type fileAnswerVo struct {
-	ignoreWhitespace bool
-	change           FileChangeDto
-	newVersion       []DiffLineDto
-}
-
 // ReviewPage reads one Worktree's Changes and shows them: the picker, the toolbar, the file list and the changes. It
 // never changes a Worktree; the rules live in the domain structs it holds.
 type ReviewPage struct {
 	window   *window.WindowDomain
-	changes  IChangeProxy
-	colourer SyntaxColourer
-
 	settings *ReviewSettingsDomain
 	target   *ReviewTargetDomain
-	files    *FileListDomain
 	picker   *WorktreePickerDomain
-	cursor   *ReviewCursorDomain
-	search   *ReviewSearchDomain
-	document *FileDocumentDomain
-	mouse    screen.MouseSelectionDomain
+	files    *FileListDomain
+	changes  *ChangesPaneDomain
+	reader   *ChangeReaderDomain
 
-	openPath        string
-	openFile        ChangedFileDto
-	openedKind      ChangeKindVo
-	fileState       reviewFileStateVo
-	fileMessage     string
-	deletedNote     bool
+	visible   bool
+	focusList bool
+	// settingsChanged is true while the list that is on its way was asked for with other settings than the open file.
 	settingsChanged bool
-	pendingJump     reviewJumpVo
-	pendingNext     int
-	lastAnswer      *fileAnswerVo
-	vanishedOrder   []string
-
-	searchOpen   bool
-	searchTyping bool
-	focusList    bool
-	pickerOpen   bool
-
-	listLoad      LoadDomain
-	fileLoad      LoadDomain
-	pickerLoad    LoadDomain
-	visible       bool
-	width, height int
 }
 
 // NewReviewPage builds the Review page over the window and the Daemon's Changes.
 func NewReviewPage(changes IChangeProxy, window *window.WindowDomain) *ReviewPage {
-	settings := NewReviewSettingsDomain()
+	settings, picker, files := NewReviewSettingsDomain(), NewWorktreePickerDomain(), NewFileListDomain()
 	return &ReviewPage{
-		window: window, changes: changes, settings: settings, target: NewReviewTargetDomain(settings), files: NewFileListDomain(),
-		picker: NewWorktreePickerDomain(), cursor: NewReviewCursorDomain(), search: NewReviewSearchDomain(),
-		width: page.DefaultWidth, height: page.DefaultHeight,
+		window: window, settings: settings, target: NewReviewTargetDomain(settings), picker: picker, files: files,
+		changes: NewChangesPaneDomain(settings, picker, NewOpenFileDomain(files)), reader: NewChangeReaderDomain(changes),
 	}
 }
 
-func (p *ReviewPage) Title() string { return pageTitleReview }
+func (p *ReviewPage) Title() string { return "Review" }
 
 // CapturesInput is true while the search line is being typed.
-func (p *ReviewPage) CapturesInput() bool { return p.searchTyping }
+func (p *ReviewPage) CapturesInput() bool { return p.changes.Search().IsTyping() }
 
 // PopUpOpen is true while the page asks which worktree to review.
-func (p *ReviewPage) PopUpOpen() bool { return p.pickerOpen }
+func (p *ReviewPage) PopUpOpen() bool { return p.picker.IsOpen() }
 
 func (p *ReviewPage) Typing() (string, bool) { return "", false }
 func (p *ReviewPage) StopTyping() tea.Cmd    { return nil }
@@ -156,14 +68,14 @@ func (p *ReviewPage) Show(target page.TargetVo) tea.Cmd {
 // Hide makes the page stop being visible; what it shows stays.
 func (p *ReviewPage) Hide() tea.Cmd {
 	p.visible = false
-	p.searchTyping = false
-	p.mouse.Reset()
+	p.changes.Search().StopTyping()
+	p.changes.Selection().Reset()
 	return nil
 }
 
 func (p *ReviewPage) HandlePaste(text string) tea.Cmd {
-	if p.searchTyping {
-		p.typeSearch(p.search.Query() + text)
+	if p.changes.Search().IsTyping() {
+		p.changes.TypeIntoSearch(text)
 	}
 	return nil
 }
@@ -171,111 +83,101 @@ func (p *ReviewPage) HandlePaste(text string) tea.Cmd {
 func (p *ReviewPage) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		p.resize(msg.Width, msg.Height)
+		p.changes.Resize(msg.Width, msg.Height)
 	case page.SnapshotChangedMsg:
-		return p.snapshotChanged()
+		project, _ := p.window.CurrentProject()
+		switched := p.target.Follow(project.ProjectID)
+		if !switched {
+			if worktree, arrived := p.target.TakeWanted(p.window); arrived {
+				return p.choose(worktree)
+			}
+		}
+		isGone := switched || p.target.IsGoneFrom(p.window)
+		if isGone {
+			p.clear()
+		}
+		switch {
+		case !p.visible:
+			return nil
+		case isGone || p.picker.IsOpen() && !p.picker.Lists(p.window.Worktrees()):
+			return p.openPicker()
+		case !p.target.IsChosen() || p.reader.List.IsRunning():
+			return nil
+		case p.reader.File.IsRunning():
+			return p.reader.ReadList(p.target.Query())
+		}
+		return p.reload()
 	case reviewListMsg:
-		return p.listLoaded(msg)
+		file := p.changes.File()
+		if !p.reader.List.End(msg.generation) {
+			return nil
+		}
+		if msg.err != nil {
+			if file.Path() == "" {
+				file.Fail(msg.err)
+			}
+			return nil
+		}
+		p.files.Apply(msg.list)
+		settingsChanged, isListed := p.settingsChanged, p.files.Has(file.Path())
+		p.settingsChanged = false
+		switch {
+		case isListed:
+			file.Return()
+			p.files.Select(file.Path())
+			if settingsChanged {
+				return p.readOpenFile()
+			}
+		case file.Path() == "" || settingsChanged:
+			return p.openSelected(jumpNone)
+		case !file.HasLeft():
+			// The open file stays on screen, dimmed, with a note; ] and [ go to the files that were next to it.
+			p.files.Leave()
+			p.changes.Leave()
+		}
 	case reviewFileMsg:
-		p.fileLoaded(msg)
+		file := p.changes.File()
+		if msg.path != file.Path() || !p.reader.File.End(msg.generation) || file.Keeps(msg.err) {
+			return nil
+		}
+		switch {
+		case msg.err != nil:
+			p.changes.Fail(msg.err)
+		case msg.unchanged && file.Document() != nil:
+			file.Refresh(msg.answer.Change.File)
+		default:
+			p.changes.Show(msg.answer, msg.document)
+		}
 	case reviewPickerMsg:
-		if p.pickerOpen && p.pickerLoad.End(msg.generation) {
+		if p.picker.IsOpen() && p.reader.Counts.End(msg.generation) {
 			p.picker.Apply(p.window.Worktrees(), msg.counts)
 		}
-	case screen.SelectionScrollMsg:
-		return p.mouse.AutoScroll()
 	case reviewViewedMsg:
+		readList := p.reader.ReadList(p.target.Query())
 		if msg.err != nil {
-			return tea.Batch(page.StatusCmd(msg.err.Error(), page.LevelError), p.loadList())
+			return tea.Batch(page.StatusCmd(msg.err.Error(), page.LevelError), readList)
 		}
-		return p.loadList()
+		return readList
+	case screen.SelectionScrollMsg:
+		return p.changes.Selection().AutoScroll()
 	}
 	return nil
-}
-
-// resize keeps the reader's place while the view may switch between split and unified.
-func (p *ReviewPage) resize(width, height int) {
-	anchor, hadDocument := p.anchor()
-	p.width, p.height = width, height
-	if hadDocument {
-		p.cursor.Restore(p.rows(), anchor, p.layout().RowsHeight())
-		p.search.Refresh(p.rows())
-	}
-}
-
-// anchor names the Current Line in the rows as they are now.
-func (p *ReviewPage) anchor() (LineAnchorVo, bool) {
-	if p.document == nil {
-		return LineAnchorVo{}, false
-	}
-	return p.cursor.Anchor(p.rows()), true
-}
-
-// rows are the document's rows in the view the width allows.
-func (p *ReviewPage) rows() []ReviewRowVo {
-	if p.document == nil {
-		return nil
-	}
-	return p.document.Rows(p.settings.View(p.width))
-}
-
-// layout says where the parts of the page lie in its present size.
-func (p *ReviewPage) layout() ReviewLayoutVo {
-	return ReviewLayoutVo{Width: p.width, Height: p.height, HasSearchLine: p.searchOpen}
-}
-
-// snapshotChanged follows the window: another project clears the page, a vanished Worktree too, and while the page
-// is visible the list and the open file are read again.
-func (p *ReviewPage) snapshotChanged() tea.Cmd {
-	project, _ := p.window.CurrentProject()
-	switched := p.target.Follow(project.ProjectID)
-	if !switched {
-		if worktree, arrived := p.target.TakeWanted(p.window); arrived {
-			return p.choose(worktree)
-		}
-	}
-	if switched || p.target.IsGoneFrom(p.window) {
-		p.clear()
-		if p.visible {
-			return p.openPicker()
-		}
-		return nil
-	}
-	if !p.visible {
-		return nil
-	}
-	if worktrees, rows := p.window.Worktrees(), p.picker.Rows(); p.pickerOpen && (len(rows) != len(worktrees) || slices.ContainsFunc(worktrees, func(worktree window.WorktreeDto) bool {
-		return !slices.ContainsFunc(rows, func(row PickerRowVo) bool { return row.WorktreeID == worktree.WorktreeID })
-	})) {
-		return p.openPicker()
-	}
-	if !p.target.IsChosen() || p.listLoad.IsRunning() {
-		return nil
-	}
-	cmds := []tea.Cmd{p.loadList()}
-	if p.files.Has(p.openPath) && !p.fileLoad.IsRunning() && p.fileState != fileStateLoading {
-		cmds = append(cmds, p.loadFile(p.openPath))
-	}
-	return tea.Batch(cmds...)
 }
 
 // clear forgets everything about the chosen Worktree.
 func (p *ReviewPage) clear() {
 	p.target.Clear()
-	p.openPath, p.document = "", nil
-	p.fileState, p.deletedNote, p.pickerOpen = fileStateNone, false, false
-	p.searchOpen, p.searchTyping, p.focusList = false, false, false
+	p.picker.Close()
 	p.files.Reset()
-	p.lastAnswer, p.vanishedOrder = nil, nil
-	p.search.Clear()
-	p.cursor.Reset()
-	p.listLoad.Cancel()
-	p.fileLoad.Cancel()
+	p.changes.Reset()
+	p.reader.List.Cancel()
+	p.reader.File.Cancel()
+	p.focusList = false
 }
 
 // choose starts reviewing a Worktree; choosing the one already reviewed only reads it again.
 func (p *ReviewPage) choose(worktree window.WorktreeDto) tea.Cmd {
-	p.pickerOpen = false
+	p.picker.Close()
 	if p.target.IsChosen() && p.target.WorktreeID() == worktree.WorktreeID {
 		return p.reload()
 	}
@@ -283,5 +185,64 @@ func (p *ReviewPage) choose(worktree window.WorktreeDto) tea.Cmd {
 	project, _ := p.window.CurrentProject()
 	p.target.Follow(project.ProjectID)
 	p.target.Choose(worktree)
-	return p.loadList()
+	return p.reader.ReadList(p.target.Query())
+}
+
+// openPicker shows the picker and reads what each Worktree changed.
+func (p *ReviewPage) openPicker() tea.Cmd {
+	worktrees := p.window.Worktrees()
+	p.changes.Search().StopTyping()
+	p.picker.Open(worktrees, p.target.WorktreeID())
+	return p.reader.ReadCounts(p.target.ProjectID(), worktrees)
+}
+
+// reload reads the list again and, unless it is on its way for the first time, the open file.
+func (p *ReviewPage) reload() tea.Cmd {
+	readList := p.reader.ReadList(p.target.Query())
+	if file := p.changes.File(); file.IsLoading() || !p.files.Has(file.Path()) {
+		return readList
+	}
+	return tea.Batch(readList, p.readOpenFile())
+}
+
+// readOpenFile reads the open file.
+func (p *ReviewPage) readOpenFile() tea.Cmd {
+	path := p.changes.File().Path()
+	return p.reader.ReadFile(p.target.FileQuery(path, p.files.Confirmed(path)), p.changes.File().Known())
+}
+
+// rereadWithSettings reads the list, then the open file, again after the Range or the whitespace setting changed.
+func (p *ReviewPage) rereadWithSettings() tea.Cmd {
+	p.settingsChanged = true
+	return p.reader.ReadList(p.target.Query())
+}
+
+// openSelected opens the selected file from its start.
+func (p *ReviewPage) openSelected(jump fileJumpVo) tea.Cmd {
+	file, selected := p.files.Selected()
+	if !selected {
+		p.changes.File().Close()
+		p.reader.File.Cancel()
+		return nil
+	}
+	p.changes.Open(file.Path, jump)
+	return p.readOpenFile()
+}
+
+// openNeighbour opens the file after (1) or before (-1) the open one; false when there is none.
+func (p *ReviewPage) openNeighbour(step int, jump fileJumpVo) (tea.Cmd, bool) {
+	neighbour, found := p.files.Neighbour(p.changes.File().Path(), step)
+	if !found {
+		return nil, false
+	}
+	p.files.Select(neighbour)
+	return p.openSelected(jump), true
+}
+
+// stepFile selects the next (1) or previous (-1) file of the list and opens it.
+func (p *ReviewPage) stepFile(step int) tea.Cmd {
+	if step > 0 && p.files.Next() || step < 0 && p.files.Prev() {
+		return p.openSelected(jumpNone)
+	}
+	return nil
 }
