@@ -11,27 +11,27 @@ import (
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
-	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/worktree"
 )
 
 // OrchestratorUseCase is what agents can do for their team. Every method takes the claims of a verified Agent
 // Token: the project is never taken from anywhere else.
 type OrchestratorUseCase struct {
-	key       AgentTokenKeyDomain
-	projects  IProjectReader
-	worktrees IWorktreeProvisioner
-	counter   IWorktreeChangeCounter
-	agents    IAgentRunner
-	sessions  IProgramSessionRecorder
-	messages  IMessageRepository
-	inboxes   *AgentWakeUseCase
-	links     IAgentWorktreeRepository
-	chooser   IAgentProgramChooser
-	reports   IProgramReporter
-	depth     SpawnDepthLimitDomain
-	rate      *MessageRateDomain
-	clock     func() time.Time
+	key        AgentTokenKeyDomain
+	projects   IProjectReader
+	worktrees  IWorktreeProvisioner
+	counter    IWorktreeChangeCounter
+	agents     IAgentRunner
+	sessions   IProgramSessionRecorder
+	messages   IMessageRepository
+	inboxes    *AgentWakeUseCase
+	links      IAgentWorktreeRepository
+	workspaces *workspaceProvisioner
+	chooser    IAgentProgramChooser
+	reports    IProgramReporter
+	depth      SpawnDepthLimitDomain
+	rate       *MessageRateDomain
+	clock      func() time.Time
 }
 
 // NewOrchestratorUseCase creates the use case; limits are the guardrails it enforces and clock tells the current time.
@@ -39,8 +39,10 @@ func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, wo
 	sessions IProgramSessionRecorder, messages IMessageRepository, inboxes *AgentWakeUseCase, links IAgentWorktreeRepository, chooser IAgentProgramChooser, reports IProgramReporter, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
 	return &OrchestratorUseCase{
 		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents, sessions: sessions,
-		messages: messages, inboxes: inboxes, links: links, chooser: chooser, reports: reports,
-		depth: NewSpawnDepthLimitDomain(limits.MaxSpawnDepth), rate: NewMessageRateDomain(limits.MessageRatePerMinute), clock: clock,
+		messages: messages, inboxes: inboxes, links: links, chooser: chooser,
+		workspaces: &workspaceProvisioner{links: links, worktrees: worktrees, projects: projects, agents: agents},
+		reports:    reports,
+		depth:      NewSpawnDepthLimitDomain(limits.MaxSpawnDepth), rate: NewMessageRateDomain(limits.MessageRatePerMinute), clock: clock,
 	}
 }
 
@@ -89,7 +91,8 @@ func (u *OrchestratorUseCase) WorktreeCutFor(ctx context.Context, worktreeID str
 // SpawnAgent starts a Sub-agent in the caller's project, in the workspace the caller chose: a worktree cut for it, the
 // worktree of another agent of the project, or the project folder. The Spawn Depth, the request and the choice of Agent
 // Program, model and Permission Level (capped by the caller's own level) are checked before anything else, so a
-// refusal creates nothing. The answer reminds of what may keep the Sub-agent from working. Nothing is left behind when any later step fails, and only a worktree this spawn cut is ever removed again.
+// refusal creates nothing. The answer reminds of what may keep the Sub-agent from working. Nothing is left behind when
+// any later step fails, and only a worktree this spawn cut is ever removed again.
 func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenClaimsVo, dto SpawnAgentDto) (SpawnedAgentDto, error) {
 	if err := u.depth.Check(claims.SpawnDepth); err != nil {
 		return SpawnedAgentDto{}, err
@@ -117,113 +120,33 @@ func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenC
 		return SpawnedAgentDto{}, agent.ErrProjectFrozen
 	}
 
-	// place stays empty for the project folder; cut is true only for a worktree made by this spawn.
-	place, cut := worktree.WorktreeDto{}, false
-	directory := owner.RootPath
+	workspace := workspaceVo{directory: owner.RootPath}
 	switch plan.Workspace() {
 	case AgentWorkspaceNewWorktree:
-		callerWorktree, inWorktree, err := u.worktreeOf(ctx, caller)
-		// A caller whose own worktree is gone works in no worktree: it names a place or is refused by Locate.
-		if err != nil && !errors.Is(err, ErrSharedWorktreeGone) {
-			return SpawnedAgentDto{}, err
-		}
-		requested := plan.Place()
-		if requested == "" && inWorktree {
-			// A worktree lies outside the Project Folder: the caller works in its repository.
-			requested = callerWorktree.RepositoryPlace
-		}
-		located, err := u.projects.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: requested, From: caller.WorkingDirectory})
-		if err != nil {
-			return SpawnedAgentDto{}, err
-		}
-		// The caller's branch is a base only in its own repository.
-		callerBranch := ""
-		if inWorktree && filepath.Clean(callerWorktree.RepositoryPath) == filepath.Clean(located.RepositoryFolder) {
-			callerBranch = callerWorktree.Branch
-		}
-		if place, err = u.worktrees.Create(ctx, plan.WorktreeRequest(located, callerBranch)); err != nil {
-			return SpawnedAgentDto{}, err
-		}
-		cut = true
-		directory = filepath.Join(place.CheckoutPath, located.SubFolder)
+		workspace, err = u.workspaces.Cut(ctx, plan, caller)
 	case AgentWorkspaceSharedWorktree:
-		target, err := u.agents.Get(ctx, plan.ShareWithAgentID())
-		if err != nil {
-			return SpawnedAgentDto{}, err
-		}
-		if target.ProjectID != claims.ProjectID {
-			return SpawnedAgentDto{}, ErrAgentNotFound
-		}
-		shared, found, err := u.worktreeOf(ctx, target)
-		if err != nil {
-			return SpawnedAgentDto{}, err
-		}
-		if !found {
-			// A spawned agent works in the project folder or in a worktree; elsewhere, its worktree was removed
-			// (and its link with it). An agent the Developer started may work in any folder.
-			if target.ParentAgentID != "" && filepath.Clean(target.WorkingDirectory) != filepath.Clean(owner.RootPath) {
-				return SpawnedAgentDto{}, ErrSharedWorktreeGone
-			}
-			return SpawnedAgentDto{}, ErrNoWorktreeToShare
-		}
-		place = shared
-		directory = place.CheckoutPath
+		workspace, err = u.workspaces.Join(ctx, owner, plan.ShareWithAgentID())
+	}
+	if err != nil {
+		return SpawnedAgentDto{}, err
 	}
 
 	// From here a caller that goes away must not leave a half-spawned agent behind.
 	cleanup := context.WithoutCancel(ctx)
-	removeCut := func() error {
-		if !cut {
-			return nil
-		}
-		return u.worktrees.Remove(cleanup, worktree.RemoveWorktreeDto{WorktreeID: place.WorktreeID, Force: true})
-	}
-	started, err := u.agents.Start(ctx, plan.AgentRequest(directory, launch))
+	started, err := u.agents.Start(ctx, plan.AgentRequest(workspace.directory, launch))
 	if err != nil {
-		return SpawnedAgentDto{}, errors.Join(err, removeCut())
+		return SpawnedAgentDto{}, errors.Join(err, u.workspaces.TakeBack(cleanup, workspace))
 	}
-	if place.WorktreeID == "" {
-		return SpawnedAgentDto{TeamAgentDto: NewTeamMemberDomain(started, nil, u.inboxes.Outlook(started)).ToDto(), Reminders: u.reports.Reminders(ctx, launch.Kind, launch.Model)}, nil
-	}
-	link := &AgentWorktree{
-		AgentID: started.ID, ProjectID: claims.ProjectID, WorktreeID: place.WorktreeID,
-		Branch: place.Branch, BaseBranch: place.BaseBranch, CheckoutPath: place.CheckoutPath, Cut: cut, CreatedAt: u.clock(),
-	}
-	if err := u.links.Create(cleanup, link); err != nil {
-		_, stopErr := u.agents.Stop(cleanup, started.ID)
-		return SpawnedAgentDto{}, errors.Join(err, stopErr, removeCut())
+	link := workspace.ToLink(started.ID, claims.ProjectID, u.clock())
+	if link != nil {
+		if err := u.links.Create(cleanup, link); err != nil {
+			_, stopErr := u.agents.Stop(cleanup, started.ID)
+			return SpawnedAgentDto{}, errors.Join(err, stopErr, u.workspaces.TakeBack(cleanup, workspace))
+		}
 	}
 	spawned := NewTeamMemberDomain(started, link, u.inboxes.Outlook(started)).ToDto()
-	spawned.Repository = place.RepositoryPlace
+	spawned.Repository = workspace.worktree.RepositoryPlace
 	return SpawnedAgentDto{TeamAgentDto: spawned, Reminders: u.reports.Reminders(ctx, launch.Kind, launch.Model)}, nil
-}
-
-// worktreeOf finds the worktree an agent of the Project works in: the one it was spawned into (or given to share),
-// else, for an agent the Developer started, the one whose folder it starts in. found is false when it works in none.
-// A linked worktree that is gone is ErrSharedWorktreeGone: it must not be handed out as a place to start in.
-func (u *OrchestratorUseCase) worktreeOf(ctx context.Context, member agent.AgentDto) (worktree.WorktreeDto, bool, error) {
-	link, err := u.links.FindByAgentID(ctx, member.ID)
-	switch {
-	case err == nil:
-		linked, err := u.worktrees.Get(ctx, link.WorktreeID)
-		if errors.Is(err, worktree.ErrWorktreeNotFound) {
-			return worktree.WorktreeDto{}, false, ErrSharedWorktreeGone
-		}
-		return linked, err == nil, err
-	case !errors.Is(err, ErrAgentWorktreeNotFound):
-		return worktree.WorktreeDto{}, false, err
-	}
-	worktrees, err := u.worktrees.ListByProject(ctx, member.ProjectID)
-	if err != nil {
-		return worktree.WorktreeDto{}, false, err
-	}
-	index := slices.IndexFunc(worktrees, func(candidate worktree.WorktreeDto) bool {
-		return candidate.CheckoutPath != "" && filepath.Clean(candidate.CheckoutPath) == filepath.Clean(member.WorkingDirectory)
-	})
-	if index < 0 {
-		return worktree.WorktreeDto{}, false, nil
-	}
-	return worktrees[index], true, nil
 }
 
 // WorktreeRemoved forgets which agents worked in a worktree that is gone (worktree.IWorktreeRemovalListener). The
