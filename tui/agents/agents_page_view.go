@@ -82,7 +82,7 @@ func (p *AgentsPage) renderEmpty(width, height int) []string {
 	return lines
 }
 
-// tileTitle is " ● name STATUS · repository · branch +a −r · no turn reminder ".
+// tileTitle is " ● name STATUS · repository · branch +a −r · cannot be woken ".
 func (p *AgentsPage) tileTitle(agent window.AgentDto) string {
 	nameStyle := canvas.StyleTextBold
 	if agent.Status == window.AgentStatusExited {

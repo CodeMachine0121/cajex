@@ -592,8 +592,8 @@ func TestModel_Messages(t *testing.T) {
 		h.daemon.On("Snapshot", mock.Anything, "p1").Return(alphaWith(liveAgent("a", "", 1), liveAgent("b", "a", 2)), nil)
 		h.daemon.On("ListMessages", mock.Anything, "p1").Return([]window.MessageDto{
 			{SenderName: "a", RecipientName: "b", Body: "use JWT", SentAtUnixMilli: 1000},
-			{SenderName: "b", RecipientName: "a", Body: "done \x1b[2Jwith it", IsReport: true, SentAtUnixMilli: 2000},
-			{SenderName: "b", RecipientName: "a", Body: "b (b) has stood still", IsQuietNotice: true, SentAtUnixMilli: 3000},
+			{SenderName: "b", RecipientName: "a", Body: "done \x1b[2Jwith it", Kind: "report", SentAtUnixMilli: 2000},
+			{SenderName: "b", RecipientName: "a", Body: "b (b) has stood still", Kind: "quiet", SentAtUnixMilli: 3000},
 		}, nil)
 
 		h.press("v")

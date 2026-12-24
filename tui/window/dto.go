@@ -73,6 +73,8 @@ type AgentDto struct {
 	ExitedAtUnixMilli int64
 	// NoTurnReminder is true for a Degraded Agent (and for an agent with an unsupported program).
 	NoTurnReminder bool
+	// CannotBeWoken is true once three tries to wake the idle agent failed, until it works again.
+	CannotBeWoken bool
 	// UnsupportedProgram marks an earlier agent that ran no supported Agent Program.
 	UnsupportedProgram bool
 	// Resumable is true when the Developer may resume this agent into its previous conversation.
@@ -128,12 +130,14 @@ func (a AgentDto) HasBoardWarning() bool {
 	}
 }
 
-// Note is what the tile title adds about the agent's program: "no turn reminder" for a Degraded Agent, "unsupported
-// program" for an earlier agent on another program, else nothing.
+// Note is what the tile title adds about how the agent can be reached: "unsupported program" for an earlier agent on
+// another program, "cannot be woken" after three failed tries, "no turn reminder" for a Degraded Agent, else nothing.
 func (a AgentDto) Note() string {
 	switch {
 	case a.UnsupportedProgram:
 		return "unsupported program"
+	case a.CannotBeWoken:
+		return "cannot be woken"
 	case a.NoTurnReminder:
 		return "no turn reminder"
 	}
@@ -245,16 +249,16 @@ type RateLimitWarningDto struct {
 	RefusedCount int
 }
 
-// MessageDto is one message, result report or quiet notice between two agents of a project.
+// MessageDto is one message, result report or notice between two agents of a project.
 type MessageDto struct {
 	SenderAgentID    string
 	SenderName       string
 	RecipientAgentID string
 	RecipientName    string
-	IsReport         bool
-	IsQuietNotice    bool
-	Body             string
-	SentAtUnixMilli  int64
+	// Kind says what it is in a word: "request", "reply", "note", "report", "quiet" or "cannot be woken".
+	Kind            string
+	Body            string
+	SentAtUnixMilli int64
 }
 
 // BodyLines is the message text made safe and wrapped to the width: control and escape sequences an agent put in
@@ -291,6 +295,20 @@ type AgentProgramDto struct {
 	// OfferedLevels are the Permission Levels it offers, lowest first.
 	OfferedLevels []string
 	Default       bool
+	// Woken is true when its idle agents are woken by what arrives for them, WakeTried when that was seen to work.
+	Woken     bool
+	WakeTried bool
+}
+
+// WakeNote is what the program picker says about waking the program's idle agents.
+func (a AgentProgramDto) WakeNote() string {
+	switch {
+	case !a.Woken:
+		return "not woken"
+	case !a.WakeTried:
+		return "woken, not yet tried"
+	}
+	return "woken"
 }
 
 // MergeOutcomeDto is how merging a worktree into its base branch ended: merged as one change, or a conflict that

@@ -236,14 +236,17 @@ func TestDaemonProxy_ListMessages(t *testing.T) {
 		{SenderAgentId: "a", SenderName: "A", RecipientAgentId: "b", RecipientName: "B", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE, Body: "hi", SentAtUnixMilli: 1},
 		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT},
 		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE},
+		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY}, {SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_NOTE},
+		{SenderAgentId: "b", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_WAKE_FAILURE_NOTICE}, {SenderAgentId: "b", Kind: orchestratorv1.MessageKind(99)},
 	}}), nil).Once()
 
 	listed, err := proxy.ListMessages(context.Background(), "p1")
 
 	require.NoError(t, err)
 	assert.Equal(t, []window.MessageDto{
-		{SenderAgentID: "a", SenderName: "A", RecipientAgentID: "b", RecipientName: "B", Body: "hi", SentAtUnixMilli: 1},
-		{SenderAgentID: "b", IsReport: true}, {SenderAgentID: "b", IsQuietNotice: true},
+		{SenderAgentID: "a", SenderName: "A", RecipientAgentID: "b", RecipientName: "B", Kind: "request", Body: "hi", SentAtUnixMilli: 1},
+		{SenderAgentID: "b", Kind: "report"}, {SenderAgentID: "b", Kind: "quiet"},
+		{SenderAgentID: "b", Kind: "reply"}, {SenderAgentID: "b", Kind: "note"}, {SenderAgentID: "b", Kind: "cannot be woken"}, {SenderAgentID: "b"},
 	}, listed)
 
 	messages.On("ListMessages", mock.Anything, "p1").Return(nil, connect.NewError(connect.CodeUnavailable, errors.New("down")))
@@ -594,15 +597,15 @@ func TestDaemonProxy_ListAgentPrograms(t *testing.T) {
 	t.Run("the programs are mapped in order", func(t *testing.T) {
 		programs := new(mockAgentProgramClient)
 		programs.On("ListAgentPrograms", mock.Anything).Return(connect.NewResponse(&agentprogramv1.ListAgentProgramsResponse{Programs: []*agentprogramv1.AgentProgram{
-			{Id: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true},
-			{Id: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}},
+			{Id: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true, Wake: "woken", WakeTried: true},
+			{Id: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}, Wake: "not_woken"},
 		}}), nil)
 
 		listed, err := (&DaemonProxy{programs: programs}).ListAgentPrograms(context.Background())
 
 		require.NoError(t, err)
 		assert.Equal(t, []window.AgentProgramDto{
-			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true},
+			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, Default: true, Woken: true, WakeTried: true},
 			{ID: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}},
 		}, listed)
 	})

@@ -302,7 +302,8 @@ func (m *Model) renderResumeConfirm(width int) []string {
 	return canvas.Pane("Resume project", lines, boxWidth, len(lines)+2, true)
 }
 
-// renderProgramPicker lists the Agent Programs (installed ones in normal colour, the others dimmed and marked not
+// renderProgramPicker lists the Agent Programs (installed ones in normal colour with whether their idle agents are
+// woken, the others dimmed and marked not
 // installed), the Permission Level and what the picker has to say.
 func (m *Model) renderProgramPicker(width int) []string {
 	boxWidth := min(overlayWidth, width-2)
@@ -310,7 +311,8 @@ func (m *Model) renderProgramPicker(width int) []string {
 	for index, program := range m.programPicker.Programs() {
 		isSelected := index == m.programPicker.Cursor()
 		if program.Installed {
-			lines = append(lines, canvas.Gutter(isSelected, true)+canvas.RowText(program.DisplayName, isSelected, true))
+			lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.RowText(program.DisplayName, isSelected, true),
+				canvas.StyleMuted.Render(program.WakeNote())+" ", boxWidth-2))
 			continue
 		}
 		lines = append(lines, canvas.Spread(canvas.Gutter(isSelected, true)+canvas.StyleMuted.Render(program.DisplayName),
@@ -394,11 +396,8 @@ func (m *Model) renderMessages(width, height int) []string {
 		header := canvas.Gutter(isSelected, true) +
 			canvas.StyleMuted.Render(time.UnixMilli(message.SentAtUnixMilli).Format("15:04:05")) + " " +
 			canvas.RowText(message.SenderDisplayName()+" → "+message.RecipientDisplayName(), isSelected, true)
-		if message.IsReport {
-			header += " " + canvas.StyleMuted.Render("report")
-		}
-		if message.IsQuietNotice {
-			header += " " + canvas.StyleMuted.Render("quiet")
+		if message.Kind != "" {
+			header += " " + canvas.StyleMuted.Render(message.Kind)
 		}
 		lines = append(lines, header)
 		for _, line := range message.BodyLines(boxWidth - 4) {

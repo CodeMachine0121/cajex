@@ -25,6 +25,22 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
+// What the Daemon tells about waking an agent, or the agents of a program.
+const (
+	wakeWoken         = "woken"
+	wakeCannotBeWoken = "cannot_be_woken"
+)
+
+// messageKinds are the words the Messages View shows for each kind of message; a kind of a newer Daemon shows none.
+var messageKinds = map[orchestratorv1.MessageKind]string{
+	orchestratorv1.MessageKind_MESSAGE_KIND_MESSAGE:             "request",
+	orchestratorv1.MessageKind_MESSAGE_KIND_REPLY:               "reply",
+	orchestratorv1.MessageKind_MESSAGE_KIND_NOTE:                "note",
+	orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT:       "report",
+	orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE:        "quiet",
+	orchestratorv1.MessageKind_MESSAGE_KIND_WAKE_FAILURE_NOTICE: "cannot be woken",
+}
+
 var agentStatuses = map[agentv1.AgentStatus]window.AgentStatus{
 	agentv1.AgentStatus_AGENT_STATUS_STARTING: window.AgentStatusStarting,
 	agentv1.AgentStatus_AGENT_STATUS_RUNNING:  window.AgentStatusRunning,
@@ -143,6 +159,7 @@ func (p *DaemonProxy) Snapshot(ctx context.Context, projectID string) (window.Wi
 			CreatedAtUnixMilli: listed.GetCreatedAtUnixMilli(),
 			QueuePosition:      int(listed.GetQueuePosition()), WorkingDirectory: listed.GetWorkingDirectory(),
 			ExitedAtUnixMilli: listed.GetExitedAtUnixMilli(), NoTurnReminder: !listed.GetTurnReminder(),
+			CannotBeWoken:      listed.GetWake() == wakeCannotBeWoken,
 			UnsupportedProgram: listed.GetUnsupportedProgram(), Resumable: listed.GetResumable(),
 			BoardID: listed.GetBoardId(), BoardName: listed.GetBoardName(),
 		}
@@ -276,6 +293,7 @@ func (p *DaemonProxy) ListAgentPrograms(ctx context.Context) ([]window.AgentProg
 		programs = append(programs, window.AgentProgramDto{
 			ID: listed.GetId(), DisplayName: listed.GetDisplayName(), Installed: listed.GetInstalled(),
 			OfferedLevels: listed.GetOfferedLevels(), Default: listed.GetDefault(),
+			Woken: listed.GetWake() == wakeWoken, WakeTried: listed.GetWakeTried(),
 		})
 	}
 	return programs, nil
@@ -325,9 +343,8 @@ func (p *DaemonProxy) ListMessages(ctx context.Context, projectID string) ([]win
 		messages = append(messages, window.MessageDto{
 			SenderAgentID: listed.GetSenderAgentId(), SenderName: listed.GetSenderName(),
 			RecipientAgentID: listed.GetRecipientAgentId(), RecipientName: listed.GetRecipientName(),
-			IsReport:      listed.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_RESULT_REPORT,
-			IsQuietNotice: listed.GetKind() == orchestratorv1.MessageKind_MESSAGE_KIND_QUIET_NOTICE,
-			Body:          listed.GetBody(), SentAtUnixMilli: listed.GetSentAtUnixMilli(),
+			Kind: messageKinds[listed.GetKind()],
+			Body: listed.GetBody(), SentAtUnixMilli: listed.GetSentAtUnixMilli(),
 		})
 	}
 	return messages, nil
