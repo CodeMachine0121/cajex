@@ -111,17 +111,17 @@ type antigravityInjection struct {
 	InjectSteps []antigravityStep `json:"injectSteps"`
 }
 
-// reminderText is what an agent reads about its unread messages.
+// reminderText is what an agent reads about its unread messages. Only Cajex's own lines begin at the margin.
 func reminderText(messages []*orchestratorv1.InboxMessage) string {
 	text := strings.Builder{}
 	_, _ = fmt.Fprintf(&text, "[cajex] %d unread message(s)\n", len(messages))
 	for _, message := range messages {
-		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s, message %s ---\n", messageKindName(message.GetKind()), message.GetSenderName(), message.GetSenderAgentId(),
+		_, _ = fmt.Fprintf(&text, "--- %s from %s (%s) at %s, message %s ---\n", messageKindName(message.GetKind()), dash(message.GetSenderName()), message.GetSenderAgentId(),
 			time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339), message.GetMessageId())
 		if message.GetReplyTo() != "" {
 			_, _ = fmt.Fprintf(&text, "answers message %s: %s\n", message.GetReplyTo(), dash(message.GetReplyToExcerpt()))
 		}
-		_, _ = fmt.Fprintf(&text, "%s\n", message.GetBody())
+		_, _ = fmt.Fprintf(&text, "%s\n", messageBody(message.GetBody()))
 	}
 	return strings.TrimRight(text.String(), "\n")
 }

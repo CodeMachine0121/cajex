@@ -94,7 +94,7 @@ func messagesOutput(ctx context.Context, client orchestratorv1connect.MessageSer
 	for _, message := range response.Msg.GetMessages() {
 		text += fmt.Sprintf("--- %s %s from %s (%s) to %s (%s) ---\n%s\n", time.UnixMilli(message.GetSentAtUnixMilli()).UTC().Format(time.RFC3339),
 			messageKindName(message.GetKind()), sanitizer.SanitizeLine(message.GetSenderName()), sanitizer.SanitizeLine(message.GetSenderAgentId()),
-			sanitizer.SanitizeLine(message.GetRecipientName()), sanitizer.SanitizeLine(message.GetRecipientAgentId()), sanitizer.Sanitize(message.GetBody()))
+			sanitizer.SanitizeLine(message.GetRecipientName()), sanitizer.SanitizeLine(message.GetRecipientAgentId()), messageBody(sanitizer.Sanitize(message.GetBody())))
 	}
 	return text, nil
 }

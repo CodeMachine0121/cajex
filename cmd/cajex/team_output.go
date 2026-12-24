@@ -100,3 +100,12 @@ func printLook(stdout io.Writer, seen *orchestratorv1.LookAtAgentResponse) {
 		_, _ = fmt.Fprintln(stdout, sanitizer.SanitizeLine(line))
 	}
 }
+
+// everyLineBreak turns whatever a reader may take for the end of a line into a line break.
+var everyLineBreak = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+
+// messageBody is a message's text as it stands below its heading: every line is indented, so that none can pass for the
+// heading of another message.
+func messageBody(body string) string {
+	return "  " + strings.ReplaceAll(everyLineBreak.Replace(body), "\n", "\n  ")
+}

@@ -29,5 +29,5 @@ func (TerminalTextSanitizer) Sanitize(text string) string {
 
 // SanitizeLine is Sanitize for a text that must stay on one line, such as a name: line breaks become spaces.
 func (s TerminalTextSanitizer) SanitizeLine(text string) string {
-	return strings.ReplaceAll(s.Sanitize(text), "\n", " ")
+	return strings.NewReplacer("\n", " ", "\u2028", " ", "\u2029", " ").Replace(s.Sanitize(text))
 }

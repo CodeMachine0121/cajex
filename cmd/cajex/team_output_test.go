@@ -261,11 +261,11 @@ func TestReminderText_NamesEveryKindAndWhatAReplyAnswers(t *testing.T) {
 		orchestratorv1.MessageKind_MESSAGE_KIND_WAKE_FAILURE_NOTICE: "wake failure notice",
 	}
 	for kind, name := range names {
-		assert.Equal(t, "[cajex] 1 unread message(s)\n--- "+name+" from a (a1) at 1970-01-01T00:00:00Z, message m1 ---\nbody", reminderText([]*orchestratorv1.InboxMessage{
+		assert.Equal(t, "[cajex] 1 unread message(s)\n--- "+name+" from a (a1) at 1970-01-01T00:00:00Z, message m1 ---\n  body", reminderText([]*orchestratorv1.InboxMessage{
 			{MessageId: "m1", Kind: kind, SenderName: "a", SenderAgentId: "a1", Body: "body"},
 		}))
 	}
-	assert.Equal(t, "[cajex] 1 unread message(s)\n--- reply from a (a1) at 1970-01-01T00:00:00Z, message m2 ---\nanswers message m1: which port?\n8080", reminderText([]*orchestratorv1.InboxMessage{
+	assert.Equal(t, "[cajex] 1 unread message(s)\n--- reply from a (a1) at 1970-01-01T00:00:00Z, message m2 ---\nanswers message m1: which port?\n  8080", reminderText([]*orchestratorv1.InboxMessage{
 		{MessageId: "m2", Kind: orchestratorv1.MessageKind_MESSAGE_KIND_REPLY, SenderName: "a", SenderAgentId: "a1", Body: "8080", ReplyTo: "m1", ReplyToExcerpt: "which port?"},
 	}))
 }

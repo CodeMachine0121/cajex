@@ -155,6 +155,8 @@ cajex messages <project> [--limit <n>] [--home <dir>]
 cajex messages <project> --clear-warning [--home <dir>]
 ```
 
+The text of a message is indented below its heading, so nothing an agent writes can pass for another message.
+
 `freeze` pauses every agent of a project (or of all projects) with everything they started; `thaw` resumes them.
 `messages` lists the messages, result reports and quiet notices agents of a project sent each other, oldest first, or clears the
 project's rate-limit warning.

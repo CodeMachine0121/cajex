@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,48 @@ func (r *teamRig) inbox(t *testing.T, token, stdin string, args ...string) comma
 	var stdout, stderr bytes.Buffer
 	code := runInbox(append(args, "--home", r.home), strings.NewReader(stdin), &stdout, &stderr)
 	return commandResult{code, stdout.String(), stderr.String()}
+}
+
+// hookingAgent is an agent program that runs "cajex inbox" when the test asks for it, as the program's hooks do: a call
+// about a turn counts only when it comes from the agent's own work.
+type hookingAgent struct {
+	folder string
+}
+
+func newHookingAgent(t *testing.T) hookingAgent {
+	t.Helper()
+	return hookingAgent{folder: t.TempDir()}
+}
+
+// program writes the agent program and returns its path. Started with "sleep 300" it only sleeps.
+func (a hookingAgent) program(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(a.folder, "program")
+	script := "#!/bin/sh\ncase \"$*\" in *'sleep 300'*) exec sleep 300 ;; esac\ncd '" + a.folder + "' || exit 1\n" +
+		"while :; do\nif [ -f go ]; then\nrm go\n" + runCajexEnvironment + "=1 '" + os.Args[0] + "' inbox $(cat args) <in >out 2>err\necho $? >ended\nmv ended code\nfi\nsleep 0.02\ndone\n"
+	require.NoError(t, os.WriteFile(path, []byte(script), 0o700)) // #nosec G306 -- test executable
+	return path
+}
+
+// inbox has the agent run "cajex inbox" with the arguments.
+func (a hookingAgent) inbox(t *testing.T, stdin string, args ...string) commandResult {
+	t.Helper()
+	write := func(name, content string) {
+		require.NoError(t, os.WriteFile(filepath.Join(a.folder, name), []byte(content), 0o600))
+	}
+	read := func(name string) string {
+		content, err := os.ReadFile(filepath.Join(a.folder, name)) // #nosec G304 -- the test's own file
+		require.NoError(t, err)
+		return string(content)
+	}
+	write("args", strings.Join(args, " "))
+	write("in", stdin)
+	write("go", "")
+	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(a.folder, "code")); return err == nil }, 20*time.Second, 10*time.Millisecond)
+	code, err := strconv.Atoi(strings.TrimSpace(read("code")))
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(a.folder, "code")))
+	return commandResult{code, read("out"), read("err")}
 }
 
 func TestRunOrchestrator_UsageAndMissingToken(t *testing.T) {
@@ -188,7 +231,7 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 
 		assert.Equal(t, 0, first.code, first.stderr)
 		assert.Contains(t, first.stdout, "[cajex] 1 unread message(s)")
-		assert.Regexp(t, `--- request from R1 \(`+rig.rootAgentID+`\) at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, message msg-[0-9a-f]{12} ---\nuse JWT`, first.stdout)
+		assert.Regexp(t, `--- request from R1 \(`+rig.rootAgentID+`\) at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, message msg-[0-9a-f]{12} ---\n  use JWT`, first.stdout)
 		assert.Equal(t, "no unread messages\n", again.stdout)
 	})
 	t.Run("an empty message is refused", func(t *testing.T) {
@@ -219,9 +262,9 @@ func TestRunOrchestrator_SpawnListSendAndReportByHand(t *testing.T) {
 
 func TestRunInbox(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	sleepProgram := filepath.Join(t.TempDir(), "sleeper")
-	require.NoError(t, os.WriteFile(sleepProgram, []byte("#!/bin/sh\nexec sleep 300\n"), 0o700)) // #nosec G306 -- test executable
-	rig := newTeamRig(t, "--program-path", "codex="+sleepProgram, "--program-path", "antigravity="+sleepProgram)
+	claude, codex, antigravity := newHookingAgent(t), newHookingAgent(t), newHookingAgent(t)
+	rig := newTeamRig(t, "--agent-wake", "off", "--program-path", "claude-code="+claude.program(t), "--program-path", "codex="+codex.program(t),
+		"--program-path", "antigravity="+antigravity.program(t))
 	root := rig.tokenOf(rig.rootAgentID, 0)
 	spawnWorker := func(name, program string) (string, string) {
 		spawned := rig.orchestrate(t, root, "spawn", "--name", name, "--role", "coder", "--task", "add login", "--workspace", "project_folder", "--program", program)
@@ -241,25 +284,25 @@ func TestRunInbox(t *testing.T) {
 	t.Run("hook: unread messages are shown when a turn begins and marked read", func(t *testing.T) {
 		deliver("use JWT")
 
-		shown := rig.inbox(t, worker, `{"hook_event_name":"UserPromptSubmit"}`, "--hook")
+		shown := claude.inbox(t, `{"hook_event_name":"UserPromptSubmit"}`, "--hook")
 
 		assert.Equal(t, 0, shown.code)
 		assert.Contains(t, shown.stdout, "use JWT")
 		assert.NotContains(t, shown.stdout, `"decision"`)
-		assert.Empty(t, rig.inbox(t, worker, `{"hook_event_name":"UserPromptSubmit"}`, "--hook").stdout)
+		assert.Empty(t, claude.inbox(t, `{"hook_event_name":"UserPromptSubmit"}`, "--hook").stdout)
 	})
 	t.Run("hook: an agent about to stop is told to continue with the message as the reason", func(t *testing.T) {
 		deliver("use JWT")
 
-		held := rig.inbox(t, worker, `{"hook_event_name":"Stop"}`, "--hook")
+		held := claude.inbox(t, `{"hook_event_name":"Stop"}`, "--hook")
 
 		assert.Equal(t, 0, held.code)
 		assert.JSONEq(t, `{"decision":"block","reason":"[cajex] 1 unread message(s)\n--- request from R1 (`+rig.rootAgentID+`) at `+
-			strings.TrimSpace(strings.SplitN(strings.SplitN(held.stdout, " at ", 2)[1], " ---", 2)[0])+` ---\nuse JWT"}`, held.stdout)
+			strings.TrimSpace(strings.SplitN(strings.SplitN(held.stdout, " at ", 2)[1], " ---", 2)[0])+` ---\n  use JWT"}`, held.stdout)
 	})
 	t.Run("hook: nothing is shown and nobody is held back when there is nothing unread", func(t *testing.T) {
 		for _, event := range []string{"UserPromptSubmit", "Stop"} {
-			quiet := rig.inbox(t, worker, `{"hook_event_name":"`+event+`"}`, "--hook")
+			quiet := claude.inbox(t, `{"hook_event_name":"`+event+`"}`, "--hook")
 
 			assert.Equal(t, 0, quiet.code)
 			assert.Empty(t, quiet.stdout)
@@ -268,7 +311,7 @@ func TestRunInbox(t *testing.T) {
 	t.Run("hook: input that cannot be read is treated like a turn that begins", func(t *testing.T) {
 		deliver("hello")
 
-		shown := rig.inbox(t, worker, "not json", "--hook")
+		shown := claude.inbox(t, "not json", "--hook")
 
 		assert.Equal(t, 0, shown.code)
 		assert.Contains(t, shown.stdout, "hello")
@@ -291,6 +334,7 @@ func TestRunInbox(t *testing.T) {
 	})
 	protocols := []struct {
 		name           string
+		agent          hookingAgent
 		agentID        string
 		token          string
 		args           []string
@@ -301,18 +345,18 @@ func TestRunInbox(t *testing.T) {
 		expectedStdout string
 		expectedUnread bool
 	}{
-		{name: "Claude Code named: a turn shows the message", agentID: workerID, token: worker, args: []string{"--hook", "claude-code"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
-		{name: "Codex: a turn shows the message", agentID: codexID, token: codexToken, args: []string{"--hook", "codex"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
-		{name: "Codex: a stop is blocked with the message", agentID: codexID, token: codexToken, args: []string{"--hook=codex"}, input: `{"hook_event_name":"Stop","stop_hook_active":false}`, unread: true, expectedJSON: `"decision":"block"`},
-		{name: "Antigravity: the turn's first model call gets the message as a system message", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
+		{name: "Claude Code named: a turn shows the message", agent: claude, agentID: workerID, token: worker, args: []string{"--hook", "claude-code"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
+		{name: "Codex: a turn shows the message", agent: codex, agentID: codexID, token: codexToken, args: []string{"--hook", "codex"}, input: `{"hook_event_name":"UserPromptSubmit"}`, unread: true, expectedShown: "proto"},
+		{name: "Codex: a stop is blocked with the message", agent: codex, agentID: codexID, token: codexToken, args: []string{"--hook=codex"}, input: `{"hook_event_name":"Stop","stop_hook_active":false}`, unread: true, expectedJSON: `"decision":"block"`},
+		{name: "Antigravity: the turn's first model call gets the message as a system message", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"PreInvocation","invocationNum":0}`, unread: true, expectedJSON: `{"injectSteps":[{"systemMessage":{"systemMessage":"[cajex] 1 unread message(s)`},
-		{name: "Antigravity: a later model call reads nothing", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: a later model call reads nothing", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"PreInvocation","invocationNum":3}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
-		{name: "Antigravity: a stop is continued with the message", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: a stop is continued with the message", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"Stop","continuationActive":false}`, unread: true, expectedJSON: `{"decision":"continue","reason":"[cajex] 1 unread message(s)`},
-		{name: "Antigravity: a stop a Stop hook caused reads nothing", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: a stop a Stop hook caused reads nothing", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"Stop","continuationActive":true}`, unread: true, expectedStdout: "{}\n", expectedUnread: true},
-		{name: "Antigravity: nothing unread is an empty answer", agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
+		{name: "Antigravity: nothing unread is an empty answer", agent: antigravity, agentID: antigravityID, token: antigravityToken, args: []string{"--hook", "antigravity"},
 			input: `{"hookEventName":"Stop","continuationActive":false}`, expectedStdout: "{}\n"},
 	}
 	for _, tt := range protocols {
@@ -321,7 +365,7 @@ func TestRunInbox(t *testing.T) {
 				deliverTo(tt.agentID, "proto")
 			}
 
-			answered := rig.inbox(t, tt.token, tt.input, tt.args...)
+			answered := tt.agent.inbox(t, tt.input, tt.args...)
 
 			assert.Equal(t, 0, answered.code, answered.stderr)
 			switch {
@@ -345,7 +389,7 @@ func TestRunInbox(t *testing.T) {
 	t.Run("hook protocol: a mismatched program hook is refused and leaves messages unread", func(t *testing.T) {
 		deliver("keep-me")
 
-		refused := rig.inbox(t, worker, `{"hookEventName":"PreInvocation","invocationNum":0}`, "--hook", "antigravity")
+		refused := claude.inbox(t, `{"hookEventName":"PreInvocation","invocationNum":0}`, "--hook", "antigravity")
 
 		assert.Equal(t, 0, refused.code)
 		assert.Equal(t, "{}\n", refused.stdout)
