@@ -84,9 +84,7 @@ func (m *Model) handleRemoteSettingsKey(key string) tea.Cmd {
 
 func (m *Model) loadRemoteSettings() tea.Cmd {
 	remoteProxy := m.cfg.RemoteProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-		defer cancel()
+	return page.DaemonCmd(page.ActionTimeout, func(ctx context.Context) tea.Msg {
 		status, err := remoteProxy.GetRemoteStatus(ctx)
 		if err != nil {
 			return remoteLoadedMsg{err: err}
@@ -96,7 +94,7 @@ func (m *Model) loadRemoteSettings() tea.Cmd {
 			return remoteLoadedMsg{err: err}
 		}
 		return remoteLoadedMsg{status: status, devices: devices}
-	}
+	})
 }
 
 func (m *Model) toggleRemote(enable bool) tea.Cmd {
@@ -106,9 +104,7 @@ func (m *Model) toggleRemote(enable bool) tea.Cmd {
 	}
 	m.remoteSettings.BeginBusy(label)
 	remoteProxy := m.cfg.RemoteProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), remoteToggleTimeout)
-		defer cancel()
+	return page.DaemonCmd(remoteToggleTimeout, func(ctx context.Context) tea.Msg {
 		var (
 			status window.RemoteStatusDto
 			err    error
@@ -119,26 +115,22 @@ func (m *Model) toggleRemote(enable bool) tea.Cmd {
 			status, err = remoteProxy.DisableRemote(ctx)
 		}
 		return remoteToggledMsg{status: status, err: err}
-	}
+	})
 }
 
 func (m *Model) requestPairingCode() tea.Cmd {
 	m.remoteSettings.BeginCodeRequest()
 	remoteProxy := m.cfg.RemoteProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-		defer cancel()
+	return page.DaemonCmd(page.ActionTimeout, func(ctx context.Context) tea.Msg {
 		code, err := remoteProxy.CreatePairingCode(ctx, 0)
 		return remotePairingCodeMsg{code: code, err: err}
-	}
+	})
 }
 
 func (m *Model) revokePairedDevice(device window.PairedDeviceDto) tea.Cmd {
 	m.remoteSettings.BeginBusy("revoking…")
 	remoteProxy := m.cfg.RemoteProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-		defer cancel()
+	return page.DaemonCmd(page.ActionTimeout, func(ctx context.Context) tea.Msg {
 		if err := remoteProxy.RevokePairedDevice(ctx, device.DeviceID); err != nil {
 			return remoteDevicesUpdatedMsg{err: err}
 		}
@@ -150,15 +142,13 @@ func (m *Model) revokePairedDevice(device window.PairedDeviceDto) tea.Cmd {
 			devices:    devices,
 			statusText: "revoked " + device.DisplayName(),
 		}
-	}
+	})
 }
 
 func (m *Model) revokeAllPairedDevices() tea.Cmd {
 	m.remoteSettings.BeginBusy("revoking all…")
 	remoteProxy := m.cfg.RemoteProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-		defer cancel()
+	return page.DaemonCmd(page.ActionTimeout, func(ctx context.Context) tea.Msg {
 		count, err := remoteProxy.RevokeAllPairedDevices(ctx)
 		if err != nil {
 			return remoteDevicesUpdatedMsg{err: err}
@@ -171,5 +161,5 @@ func (m *Model) revokeAllPairedDevices() tea.Cmd {
 			devices:    devices,
 			statusText: fmt.Sprintf("revoked %d paired device(s)", count),
 		}
-	}
+	})
 }

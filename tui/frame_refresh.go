@@ -27,9 +27,7 @@ func (m *Model) refresh() tea.Cmd {
 		}
 	}
 	daemon := m.cfg.WindowProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
-		defer cancel()
+	return page.DaemonCmd(refreshTimeout, func(ctx context.Context) tea.Msg {
 		snapshot, err := daemon.Snapshot(ctx, projectID)
 		if err != nil {
 			return refreshFailedMsg{err: err}
@@ -42,7 +40,7 @@ func (m *Model) refresh() tea.Cmd {
 			return refreshFailedMsg{err: err}
 		}
 		return snapshotMsg{snapshot: snapshot, messages: messages}
-	}
+	})
 }
 
 // afterRefresh runs a queued refresh at once, otherwise makes sure the next tick is scheduled.

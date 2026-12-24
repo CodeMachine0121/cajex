@@ -56,7 +56,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if !project.Open {
 			return m.setStatus("project is already closed", page.LevelWarning)
 		}
-		return m.call("closed project "+project.DisplayName(), func(ctx context.Context) error { return daemon.CloseProject(ctx, project.ProjectID) })
+		return page.ActionCmd(page.ActionTimeout, "closed project "+project.DisplayName(), func(ctx context.Context) error { return daemon.CloseProject(ctx, project.ProjectID) })
 	case page.ActionStartAgent:
 		if err := m.window.CanStartAgent(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
@@ -64,15 +64,10 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if _, found := m.shownBoard(); !found {
 			return m.setStatus(window.ErrOpenBoard.Error(), page.LevelWarning)
 		}
-		return func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-			defer cancel()
+		return page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
 			programs, err := daemon.ListAgentPrograms(ctx)
-			if err != nil {
-				return page.ActionFailedMsg{Err: err}
-			}
-			return programsLoadedMsg{programs: programs}
-		}
+			return programsLoadedMsg{programs: programs}, err
+		})
 	case page.ActionStopAgent, page.ActionZoom, page.ActionReviewChanges, page.ActionMergeWorktree:
 		cmd, handled := m.page().RunAction(id)
 		if !handled {
@@ -85,15 +80,15 @@ func (m *Model) runAction(id string) tea.Cmd {
 		}
 		switch {
 		case id == page.ActionFreezeProject && !m.window.IsFrozen(project.ProjectID):
-			return m.call("froze "+project.DisplayName(), func(ctx context.Context) error { return daemon.Freeze(ctx, project.ProjectID) })
+			return page.ActionCmd(page.ActionTimeout, "froze "+project.DisplayName(), func(ctx context.Context) error { return daemon.Freeze(ctx, project.ProjectID) })
 		case id == page.ActionClearWarning:
-			return m.call("cleared warning of "+project.DisplayName(), func(ctx context.Context) error { return daemon.ClearRateLimitWarning(ctx, project.ProjectID) })
+			return page.ActionCmd(page.ActionTimeout, "cleared warning of "+project.DisplayName(), func(ctx context.Context) error { return daemon.ClearRateLimitWarning(ctx, project.ProjectID) })
 		}
-		return m.call("thawed "+project.DisplayName(), func(ctx context.Context) error { return daemon.Thaw(ctx, project.ProjectID) })
+		return page.ActionCmd(page.ActionTimeout, "thawed "+project.DisplayName(), func(ctx context.Context) error { return daemon.Thaw(ctx, project.ProjectID) })
 	case page.ActionFreezeAll:
-		return m.call("froze all projects", func(ctx context.Context) error { return daemon.Freeze(ctx, "") })
+		return page.ActionCmd(page.ActionTimeout, "froze all projects", func(ctx context.Context) error { return daemon.Freeze(ctx, "") })
 	case page.ActionThawAll:
-		return m.call("thawed all projects", func(ctx context.Context) error { return daemon.Thaw(ctx, "") })
+		return page.ActionCmd(page.ActionTimeout, "thawed all projects", func(ctx context.Context) error { return daemon.Thaw(ctx, "") })
 	case page.ActionOpenBoard:
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.setStatus(err.Error(), page.LevelWarning)
@@ -119,15 +114,9 @@ func (m *Model) runAction(id string) tea.Cmd {
 		question := fmt.Sprintf("Close board %s? %d %s will be stopped.", board.DisplayName(), liveCount, noun)
 		m.overlay = overlayConfirm
 		m.confirm = NewConfirmDomain("Close board", question, func() tea.Cmd {
-			projectID, boardID, boardName := project.ProjectID, board.ID, board.DisplayName()
-			return func() tea.Msg {
-				ctx, cancel := context.WithTimeout(context.Background(), closeBoardTimeout)
-				defer cancel()
-				if err := daemon.CloseBoard(ctx, projectID, boardID); err != nil {
-					return page.ActionFailedMsg{Err: err}
-				}
-				return page.ActionDoneMsg{Text: "closed board " + boardName}
-			}
+			return page.ActionCmd(closeBoardTimeout, "closed board "+board.DisplayName(), func(ctx context.Context) error {
+				return daemon.CloseBoard(ctx, project.ProjectID, board.ID)
+			})
 		})
 	case page.ActionAnswerRemoval:
 		if !m.removals.Reopen() {
@@ -205,14 +194,9 @@ func (m *Model) selectProject(project window.ProjectDto) tea.Cmd {
 
 func (m *Model) openProjectForResume(project window.ProjectDto, explicitResume bool) tea.Cmd {
 	daemon := m.cfg.WindowProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-		defer cancel()
-		if err := daemon.OpenProject(ctx, project.ProjectID); err != nil {
-			return page.ActionFailedMsg{Err: err}
-		}
-		return projectOpenedMsg{project: project, explicitResume: explicitResume}
-	}
+	return page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
+		return projectOpenedMsg{project: project, explicitResume: explicitResume}, daemon.OpenProject(ctx, project.ProjectID)
+	})
 }
 
 func (m *Model) openResumeConfirm(project window.ProjectDto, count int) {
@@ -223,15 +207,10 @@ func (m *Model) openResumeConfirm(project window.ProjectDto, count int) {
 
 func (m *Model) resumeProject(project window.ProjectDto) tea.Cmd {
 	daemon := m.cfg.WindowProxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), resumeTimeout)
-		defer cancel()
+	return page.ChangeCmd(resumeTimeout, func(ctx context.Context) (tea.Msg, error) {
 		result, err := daemon.ResumeProject(ctx, project.ProjectID)
-		if err != nil {
-			return page.ActionFailedMsg{Err: err}
-		}
-		return page.ActionDoneMsg{Text: result.Notice()}
-	}
+		return page.ActionDoneMsg{Text: result.Notice()}, err
+	})
 }
 
 // confirmProgram takes the picker's program and level to the Start agent form; a program that is not installed keeps
@@ -276,7 +255,7 @@ func (m *Model) submitForm() tea.Cmd {
 	case page.ActionAddProject:
 		m.overlay = overlayNone
 		request := window.RegisterProjectDto{Path: strings.TrimSpace(values[0]), Name: strings.TrimSpace(values[1])}
-		return m.call("added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
+		return page.ActionCmd(page.ActionTimeout, "added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
 	case page.ActionDeleteProject:
 		if values[0] != m.deleteTarget.Name {
 			m.form.SetNotice("type " + m.deleteTarget.DisplayName() + " to confirm")
@@ -284,20 +263,15 @@ func (m *Model) submitForm() tea.Cmd {
 		}
 		m.overlay = overlayNone
 		target := m.deleteTarget
-		return m.call("deleted project "+target.DisplayName(), func(ctx context.Context) error { return daemon.UnregisterProject(ctx, target.ProjectID) })
+		return page.ActionCmd(page.ActionTimeout, "deleted project "+target.DisplayName(), func(ctx context.Context) error { return daemon.UnregisterProject(ctx, target.ProjectID) })
 	case page.ActionOpenBoard:
 		m.overlay = overlayNone
 		project, _ := m.window.CurrentProject()
 		boardName := strings.TrimSpace(values[0])
-		return func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-			defer cancel()
+		return page.ChangeCmd(page.ActionTimeout, func(ctx context.Context) (tea.Msg, error) {
 			opened, err := daemon.OpenBoard(ctx, project.ProjectID, boardName)
-			if err != nil {
-				return page.ActionFailedMsg{Err: err}
-			}
-			return boardOpenedMsg{board: opened}
-		}
+			return boardOpenedMsg{board: opened}, err
+		})
 	default:
 		options, err := window.NewProgramOptionsVo(values[1])
 		if err != nil {
@@ -309,19 +283,7 @@ func (m *Model) submitForm() tea.Cmd {
 		if board, ok := m.shownBoard(); ok {
 			request.Board = board.Name
 		}
-		return m.call("started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
-	}
-}
-
-// call runs one Daemon change off the update loop and reports it as a status message.
-func (m *Model) call(done string, change func(ctx context.Context) error) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-		defer cancel()
-		if err := change(ctx); err != nil {
-			return page.ActionFailedMsg{Err: err}
-		}
-		return page.ActionDoneMsg{Text: done}
+		return page.ActionCmd(page.ActionTimeout, "started agent "+m.startProgram.DisplayName, func(ctx context.Context) error { return daemon.StartAgent(ctx, request) })
 	}
 }
 
@@ -368,7 +330,7 @@ func (m *Model) answerRemoval(key string) tea.Cmd {
 	m.removals.Settle()
 	m.overlay = overlayNone
 	daemon := m.cfg.WindowProxy
-	return m.call(done+request.Branch, func(ctx context.Context) error { return daemon.AnswerRemoval(ctx, request.RequestID, approved) })
+	return page.ActionCmd(page.ActionTimeout, done+request.Branch, func(ctx context.Context) error { return daemon.AnswerRemoval(ctx, request.RequestID, approved) })
 }
 
 // merge merges the worktree through the Daemon and says on the bottom line how it ended: merged as which change, a
@@ -378,16 +340,14 @@ func (m *Model) merge(worktreeID string) tea.Cmd {
 	if worktree, found := m.window.WorktreeByID(worktreeID); found {
 		name = worktree.Branch
 	}
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), mergeTimeout)
-		defer cancel()
+	return page.ChangeCmd(mergeTimeout, func(ctx context.Context) (tea.Msg, error) {
 		outcome, err := daemon.MergeWorktree(ctx, worktreeID)
 		switch {
 		case err != nil:
-			return page.ActionFailedMsg{Err: fmt.Errorf("cannot merge %s: %w", name, err)}
+			return nil, fmt.Errorf("cannot merge %s: %w", name, err)
 		case !outcome.Merged:
-			return page.ActionFailedMsg{Err: errors.New(outcome.Summary(name))}
+			return nil, errors.New(outcome.Summary(name))
 		}
-		return page.ActionDoneMsg{Text: outcome.Summary(name)}
-	}
+		return page.ActionDoneMsg{Text: outcome.Summary(name)}, nil
+	})
 }

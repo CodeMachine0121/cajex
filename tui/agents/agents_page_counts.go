@@ -6,6 +6,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/CodeMachine0121/cajex/tui/page"
 )
 
 // countsTick schedules the next refresh of the lines-changed counts.
@@ -30,15 +32,13 @@ func (p *AgentsPage) fetchCounts() tea.Cmd {
 		return nil
 	}
 	daemon := p.proxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), countsTimeout)
-		defer cancel()
+	return page.DaemonCmd(countsTimeout, func(ctx context.Context) tea.Msg {
 		counts, err := daemon.ChangeCounts(ctx, project.ProjectID, ids)
 		if err != nil {
 			return nil
 		}
 		return countsMsg{counts: counts}
-	}
+	})
 }
 
 // fetchNewCounts asks at once for the worktrees whose counts were never asked for, so a new tile does not wait for the

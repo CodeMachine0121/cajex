@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/CodeMachine0121/cajex/tui/page"
 	"github.com/CodeMachine0121/cajex/tui/screen"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
@@ -69,11 +70,9 @@ func (p *AgentsPage) syncSizes() []tea.Cmd {
 		}
 		p.sentSize[tile.AgentID] = size
 		daemon, agentID := p.proxy, tile.AgentID
-		cmds = append(cmds, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), resizeTimeout)
-			defer cancel()
+		cmds = append(cmds, page.DaemonCmd(resizeTimeout, func(ctx context.Context) tea.Msg {
 			return resizeResultMsg{agentID: agentID, size: size, failed: daemon.ResizeAgent(ctx, agentID, size[0], size[1]) != nil}
-		})
+		}))
 	}
 	return cmds
 }

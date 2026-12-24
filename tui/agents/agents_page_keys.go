@@ -152,14 +152,9 @@ func (p *AgentsPage) stop() tea.Cmd {
 		return p.sync()
 	}
 	daemon := p.proxy
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), page.ActionTimeout)
-		defer cancel()
-		if err := daemon.StopAgent(ctx, agent.AgentID); err != nil {
-			return page.ActionFailedMsg{Err: err}
-		}
-		return page.ActionDoneMsg{Text: "stopped agent " + agent.DisplayName()}
-	}
+	return page.ActionCmd(page.ActionTimeout, "stopped agent "+agent.DisplayName(), func(ctx context.Context) error {
+		return daemon.StopAgent(ctx, agent.AgentID)
+	})
 }
 
 // review opens the Review page aimed at the focused agent's worktree.
