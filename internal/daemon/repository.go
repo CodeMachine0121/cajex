@@ -20,8 +20,8 @@ type IDaemonControlProxy interface {
 type IDetachedProcessProxy interface {
 	// Start starts the program in a session of its own, input from nowhere, output appended to the log.
 	Start(launch DetachedLaunchVo) (IDetachedProcess, error)
-	// Alive says whether the process still exists.
-	Alive(processID int) bool
+	// IsAlive says whether the process still exists.
+	IsAlive(processID int) bool
 }
 
 // IDetachedProcess is one started detached program. It is reaped in the background, so it never lingers once ended.

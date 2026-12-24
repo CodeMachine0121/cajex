@@ -146,12 +146,12 @@ func TestDetachedProcess_EndedBySignal(t *testing.T) {
 			proxy := NewDetachedProcessProxy()
 			started, err := proxy.Start(shellLaunch(t, "exec sleep 30"))
 			require.NoError(t, err)
-			assert.True(t, proxy.Alive(started.ProcessID()))
+			assert.True(t, proxy.IsAlive(started.ProcessID()))
 
 			tt.end(started)
 
 			assert.Equal(t, tt.expectedCode, waitExit(t, started))
-			assert.Eventually(t, func() bool { return !proxy.Alive(started.ProcessID()) }, 5*time.Second, 10*time.Millisecond,
+			assert.Eventually(t, func() bool { return !proxy.IsAlive(started.ProcessID()) }, 5*time.Second, 10*time.Millisecond,
 				"an ended program is reaped, so it is no longer alive")
 		})
 	}
@@ -160,8 +160,8 @@ func TestDetachedProcess_EndedBySignal(t *testing.T) {
 func TestDetachedProcessProxy_Alive(t *testing.T) {
 	proxy := NewDetachedProcessProxy()
 
-	assert.True(t, proxy.Alive(os.Getpid()), "the running test")
-	assert.True(t, proxy.Alive(1), "a process of someone else")
+	assert.True(t, proxy.IsAlive(os.Getpid()), "the running test")
+	assert.True(t, proxy.IsAlive(1), "a process of someone else")
 }
 
 func TestDetachedProcess_NewOutputOfALogGone(t *testing.T) {

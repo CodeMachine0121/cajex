@@ -41,7 +41,7 @@ func (m *MockDetachedProcessProxy) Start(launch DetachedLaunchVo) (IDetachedProc
 	return started, args.Error(1)
 }
 
-func (m *MockDetachedProcessProxy) Alive(processID int) bool {
+func (m *MockDetachedProcessProxy) IsAlive(processID int) bool {
 	return m.Called(processID).Bool(0)
 }
 

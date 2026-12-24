@@ -93,7 +93,7 @@ func (u *DaemonControlUseCase) Stop(ctx context.Context, home HomeDomain) (Daemo
 	defer stopLimit.Stop()
 	poll := time.NewTicker(u.timing.PollInterval)
 	defer poll.Stop()
-	for u.processProxy.Alive(processID) {
+	for u.processProxy.IsAlive(processID) {
 		select {
 		case <-stopLimit.C:
 			return DaemonStopResultDto{ProcessID: processID}, ErrDaemonStopTimedOut

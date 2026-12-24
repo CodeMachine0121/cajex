@@ -169,8 +169,8 @@ func TestDaemonControlUseCase_Stop(t *testing.T) {
 			name: "Success: the Daemon is asked to stop and the stop returns once its process has ended",
 			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy) {
 				control.On("StopDaemon", mock.Anything, "/h/cajex.sock").Return(4242, nil)
-				processes.On("Alive", 4242).Return(true).Twice()
-				processes.On("Alive", 4242).Return(false).Once()
+				processes.On("IsAlive", 4242).Return(true).Twice()
+				processes.On("IsAlive", 4242).Return(false).Once()
 			},
 			expected: DaemonStopResultDto{Status: DaemonStopStatusStopped, ProcessID: 4242},
 		},
@@ -192,7 +192,7 @@ func TestDaemonControlUseCase_Stop(t *testing.T) {
 			name: "Fail: a Daemon that does not end in time is reported with its process id",
 			mockSetup: func(control *MockDaemonControlProxy, processes *MockDetachedProcessProxy) {
 				control.On("StopDaemon", mock.Anything, "/h/cajex.sock").Return(4242, nil)
-				processes.On("Alive", 4242).Return(true)
+				processes.On("IsAlive", 4242).Return(true)
 			},
 			expected:      DaemonStopResultDto{ProcessID: 4242},
 			expectedError: ErrDaemonStopTimedOut,

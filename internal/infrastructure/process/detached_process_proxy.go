@@ -63,8 +63,8 @@ func (p *DetachedProcessProxy) Start(launch daemon.DetachedLaunchVo) (daemon.IDe
 	return started, nil
 }
 
-// Alive says whether the process exists, also when it belongs to someone else.
-func (p *DetachedProcessProxy) Alive(processID int) bool {
+// IsAlive says whether the process exists, also when it belongs to someone else.
+func (p *DetachedProcessProxy) IsAlive(processID int) bool {
 	err := syscall.Kill(processID, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
