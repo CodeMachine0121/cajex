@@ -1,5 +1,15 @@
 package daemon
 
+// GuardrailSettingsSourcesDto is the text given for each guardrail: chosen at start-up and from the environment.
+type GuardrailSettingsSourcesDto struct {
+	ChosenMaxSpawnDepth           string
+	EnvironmentMaxSpawnDepth      string
+	ChosenProjectConcurrency      string
+	EnvironmentProjectConcurrency string
+	ChosenMessageRate             string
+	EnvironmentMessageRate        string
+}
+
 // DaemonStopDto is the Daemon's answer to a stop request.
 type DaemonStopDto struct {
 	ProcessID int

@@ -38,7 +38,7 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 		}
 	})
 
-	guardrails, err := daemon.NewGuardrailSettingsDomain("", "", "", "", "", "")
+	guardrails, err := daemon.NewGuardrailSettingsDomain(daemon.GuardrailSettingsSourcesDto{})
 	require.NoError(t, err)
 	programs, err := agentprogram.NewAgentProgramSettingsDomain(agentprogram.AgentProgramSettingsSourcesDto{})
 	require.NoError(t, err)
@@ -327,7 +327,7 @@ func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
 		}
 	})
 
-	guardrails, err := daemon.NewGuardrailSettingsDomain("", "", "", "", "", "")
+	guardrails, err := daemon.NewGuardrailSettingsDomain(daemon.GuardrailSettingsSourcesDto{})
 	require.NoError(t, err)
 	programs, err := agentprogram.NewAgentProgramSettingsDomain(agentprogram.AgentProgramSettingsSourcesDto{})
 	require.NoError(t, err)

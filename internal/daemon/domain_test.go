@@ -96,7 +96,11 @@ func TestGuardrailSettingsDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings, err := NewGuardrailSettingsDomain(tt.chosenDepth, tt.environmentDepth, tt.chosenConcurrency, tt.environmentConcurrency, tt.chosenRate, tt.environmentRate)
+			settings, err := NewGuardrailSettingsDomain(GuardrailSettingsSourcesDto{
+				ChosenMaxSpawnDepth: tt.chosenDepth, EnvironmentMaxSpawnDepth: tt.environmentDepth,
+				ChosenProjectConcurrency: tt.chosenConcurrency, EnvironmentProjectConcurrency: tt.environmentConcurrency,
+				ChosenMessageRate: tt.chosenRate, EnvironmentMessageRate: tt.environmentRate,
+			})
 
 			if tt.expectedError != "" {
 				assert.EqualError(t, err, tt.expectedError)

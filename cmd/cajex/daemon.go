@@ -437,8 +437,11 @@ func parseDaemonSettings(name string, args []string, stderr io.Writer) (daemonSe
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return daemonSettings{}, false
 	}
-	guardrails, err := daemon.NewGuardrailSettingsDomain(*chosenMaxSpawnDepth, os.Getenv("CAJEX_MAX_SPAWN_DEPTH"),
-		*chosenProjectConcurrency, os.Getenv("CAJEX_PROJECT_CONCURRENCY"), *chosenMessageRate, os.Getenv("CAJEX_MESSAGE_RATE"))
+	guardrails, err := daemon.NewGuardrailSettingsDomain(daemon.GuardrailSettingsSourcesDto{
+		ChosenMaxSpawnDepth: *chosenMaxSpawnDepth, EnvironmentMaxSpawnDepth: os.Getenv("CAJEX_MAX_SPAWN_DEPTH"),
+		ChosenProjectConcurrency: *chosenProjectConcurrency, EnvironmentProjectConcurrency: os.Getenv("CAJEX_PROJECT_CONCURRENCY"),
+		ChosenMessageRate: *chosenMessageRate, EnvironmentMessageRate: os.Getenv("CAJEX_MESSAGE_RATE"),
+	})
 	if err != nil {
 		return refuse(err)
 	}

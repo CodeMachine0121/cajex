@@ -125,7 +125,7 @@ type GuardrailSettingsDomain struct {
 
 // NewGuardrailSettingsDomain resolves each limit: chosen at start-up, else from the environment, else the default.
 // A value that is not a whole number of zero or more is refused, naming the setting.
-func NewGuardrailSettingsDomain(chosenDepth, environmentDepth, chosenConcurrency, environmentConcurrency, chosenRate, environmentRate string) (GuardrailSettingsDomain, error) {
+func NewGuardrailSettingsDomain(sources GuardrailSettingsSourcesDto) (GuardrailSettingsDomain, error) {
 	settings := GuardrailSettingsDomain{}
 	for _, limit := range []struct {
 		name                string
@@ -133,9 +133,9 @@ func NewGuardrailSettingsDomain(chosenDepth, environmentDepth, chosenConcurrency
 		fallback            int
 		target              *int
 	}{
-		{"max spawn depth", chosenDepth, environmentDepth, defaultMaxSpawnDepth, &settings.maxSpawnDepth},
-		{"project concurrency", chosenConcurrency, environmentConcurrency, defaultProjectConcurrency, &settings.projectConcurrency},
-		{"message rate", chosenRate, environmentRate, defaultMessageRate, &settings.messageRatePerMinute},
+		{"max spawn depth", sources.ChosenMaxSpawnDepth, sources.EnvironmentMaxSpawnDepth, defaultMaxSpawnDepth, &settings.maxSpawnDepth},
+		{"project concurrency", sources.ChosenProjectConcurrency, sources.EnvironmentProjectConcurrency, defaultProjectConcurrency, &settings.projectConcurrency},
+		{"message rate", sources.ChosenMessageRate, sources.EnvironmentMessageRate, defaultMessageRate, &settings.messageRatePerMinute},
 	} {
 		*limit.target = limit.fallback
 		text := cmp.Or(limit.chosen, limit.environment)
