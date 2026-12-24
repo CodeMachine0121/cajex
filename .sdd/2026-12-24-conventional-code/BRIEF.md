@@ -23,7 +23,7 @@ The rules are in `.claude/rules/architecture.md`, `naming.md` and `architecture/
 
 ## Example
 
-`CloseBoard` (`internal/agent/board_usecase.go`) is 111 lines long and unlocks by hand six times. "Stop these agents at
+`CloseBoard` (`internal/agent/board_usecase.go`) is 111 lines long and unlocks by hand in eight places. "Stop these agents at
 the same time" and "answer the caller first, stop it last" are written there and again in `StopWithTeam`: they become
 private methods both share. Which members to stop is asked of the data ("the members except the caller").
 
