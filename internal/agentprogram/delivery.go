@@ -37,7 +37,8 @@ func (dto AgentProgramsDto) ToProto() *agentprogramv1.ListAgentProgramsResponse 
 		response.Programs = append(response.Programs, &agentprogramv1.AgentProgram{
 			Id: string(program.ID), DisplayName: program.DisplayName, Installed: program.Installed, OfferedLevels: levels,
 			TurnReminder: program.ReceivesTurnReminders, ReceivesTurnReminders: program.ReceivesTurnReminders,
-			IsDefault: program.IsDefault, Default: program.IsDefault, Wake: string(program.Wake), WakeTried: program.WakeTried,
+			IsDefault: program.IsDefault, Default: program.IsDefault, Wake: string(program.Wake),
+			WasWakeTried: program.WasWakeTried, WakeTried: program.WasWakeTried,
 		})
 	}
 	return response

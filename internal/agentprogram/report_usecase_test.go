@@ -95,7 +95,7 @@ func TestProgramReportUseCase_Look(t *testing.T) {
 		assert.Equal(t, PermissionLevelApproveEdits, reports.HighestLevel)
 		antigravity := reports.Programs[4]
 		assert.Equal(t, ProgramReportDto{
-			AgentProgramDto: AgentProgramDto{ID: AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, OfferedLevels: permissionLevelOrder, ReceivesTurnReminders: true, Wake: WakeOutlookWoken, WakeTried: true},
+			AgentProgramDto: AgentProgramDto{ID: AgentProgramAntigravity, DisplayName: "Antigravity", Installed: true, OfferedLevels: permissionLevelOrder, ReceivesTurnReminders: true, Wake: WakeOutlookWoken, WasWakeTried: true},
 			Models:          ModelsReportDto{State: ModelsStateListed, Names: []string{"model-a"}},
 			Allowance:       AllowanceReportDto{State: AllowanceStateKnown, Limits: []AllowanceLimitVo{{Name: "weekly", PercentLeft: 22, ResetsAt: reset}}},
 		}, antigravity)
@@ -397,7 +397,7 @@ func TestProgramReportUseCase_WakeOutlook(t *testing.T) {
 			synctest.Wait()
 
 			assert.Equal(t, WakeOutlookNotWoken, junie.Wake)
-			assert.True(t, junie.WakeTried, "there is nothing to try")
+			assert.True(t, junie.WasWakeTried, "there is nothing to try")
 			fixture.versions.AssertNotCalled(t, "Version", mock.Anything, mock.Anything)
 		})
 	})

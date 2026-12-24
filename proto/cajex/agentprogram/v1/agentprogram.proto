@@ -31,10 +31,12 @@ message AgentProgram {
   bool default = 6 [deprecated = true];
   // "woken" | "not_woken": whether agents on the program are woken when something arrives.
   string wake = 7;
-  // False while waking agents on the program has never been tried on a real installation.
-  bool wake_tried = 8;
+  // The old name of was_wake_tried, with the same value.
+  bool wake_tried = 8 [deprecated = true];
   // False for a program that cannot receive Turn Reminders (its agents are Degraded Agents).
   bool receives_turn_reminders = 9;
   // True for the Default Agent Program.
   bool is_default = 10;
+  // False while waking agents on the program has never been tried on a real installation.
+  bool was_wake_tried = 11;
 }

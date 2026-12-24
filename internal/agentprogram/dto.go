@@ -70,10 +70,10 @@ type AgentProgramDto struct {
 	OfferedLevels         []PermissionLevel
 	ReceivesTurnReminders bool
 	IsDefault             bool
-	// Wake tells whether agents on the program are woken, and WakeTried whether that was ever tried on a real
+	// Wake tells whether agents on the program are woken, and WasWakeTried whether that was ever tried on a real
 	// installation.
-	Wake      WakeOutlook
-	WakeTried bool
+	Wake         WakeOutlook
+	WasWakeTried bool
 }
 
 // AgentProgramsDto is every supported Agent Program, in picker order, with the Highest Permission Level.

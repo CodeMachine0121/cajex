@@ -614,9 +614,9 @@ func TestDaemonProxy_ListAgentPrograms(t *testing.T) {
 	t.Run("the programs are mapped in order", func(t *testing.T) {
 		programs := new(mockAgentProgramClient)
 		programs.On("ListAgentPrograms", mock.Anything).Return(connect.NewResponse(&agentprogramv1.ListAgentProgramsResponse{Programs: []*agentprogramv1.AgentProgram{
-			{Id: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, IsDefault: true, Wake: "woken", WakeTried: true},
+			{Id: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, IsDefault: true, Wake: "woken", WasWakeTried: true},
 			{Id: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}, Wake: "not_woken"},
-			{Id: "codex", DisplayName: "Told by an older Daemon", Default: true},
+			{Id: "codex", DisplayName: "Told by an older Daemon", Default: true, WakeTried: true},
 		}}), nil)
 
 		listed, err := (&DaemonProxy{programs: programs}).ListAgentPrograms(context.Background())
@@ -625,7 +625,7 @@ func TestDaemonProxy_ListAgentPrograms(t *testing.T) {
 		assert.Equal(t, []window.AgentProgramDto{
 			{ID: "claude-code", DisplayName: "Claude Code", Installed: true, OfferedLevels: []string{"auto"}, IsDefault: true, WakesIdleAgents: true, WasWakeTried: true},
 			{ID: "junie", DisplayName: "Junie", OfferedLevels: []string{"approve_edits"}},
-			{ID: "codex", DisplayName: "Told by an older Daemon", IsDefault: true},
+			{ID: "codex", DisplayName: "Told by an older Daemon", IsDefault: true, WasWakeTried: true},
 		}, listed)
 	})
 	t.Run("a lost Daemon is unreachable", func(t *testing.T) {

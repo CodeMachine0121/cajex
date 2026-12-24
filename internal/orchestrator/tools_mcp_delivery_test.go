@@ -34,7 +34,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 			setup: func(f *deliveryFixture) {
 				f.reports.On("LookAfresh", mock.Anything).Return(agentprogram.ProgramReportsDto{HighestLevel: "auto", Programs: []agentprogram.ProgramReportDto{
 					{
-						AgentProgramDto: agentprogram.AgentProgramDto{ID: "antigravity", DisplayName: "Antigravity", Installed: true, IsDefault: true, OfferedLevels: []agentprogram.PermissionLevel{"auto"}, Wake: "woken", WakeTried: true},
+						AgentProgramDto: agentprogram.AgentProgramDto{ID: "antigravity", DisplayName: "Antigravity", Installed: true, IsDefault: true, OfferedLevels: []agentprogram.PermissionLevel{"auto"}, Wake: "woken", WasWakeTried: true},
 						Models:          agentprogram.ModelsReportDto{State: "listed", Names: []string{"m-1"}},
 						Allowance: agentprogram.AllowanceReportDto{State: "known", LearnedAgo: 40*time.Minute + 900*time.Millisecond, Limits: []agentprogram.AllowanceLimitVo{
 							{Name: "Weekly limit", PercentLeft: 22, ResetsAt: opened}, {Name: "Other limit", PercentLeft: 100},
@@ -48,7 +48,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 			},
 			expected: map[string]any{"highest_permission_level": "auto", "programs": []any{
 				map[string]any{
-					"id": "antigravity", "name": "Antigravity", "installed": true, "is_default": true, "default": true, "permission_levels": []any{"auto"}, "wake": "woken", "wake_tried": true,
+					"id": "antigravity", "name": "Antigravity", "installed": true, "is_default": true, "default": true, "permission_levels": []any{"auto"}, "wake": "woken", "was_wake_tried": true, "wake_tried": true,
 					"models": map[string]any{"state": "listed", "reason": "", "names": []any{"m-1"}},
 					"allowance": map[string]any{"state": "known", "reason": "", "learned_seconds_ago": float64(2400), "limits": []any{
 						map[string]any{"name": "Weekly limit", "percent_left": float64(22), "resets_at": "2026-12-01T09:30:00Z"},
@@ -56,7 +56,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 					}},
 				},
 				map[string]any{
-					"id": "junie", "name": "Junie", "installed": false, "is_default": false, "default": false, "permission_levels": []any{}, "wake": "not_woken", "wake_tried": false,
+					"id": "junie", "name": "Junie", "installed": false, "is_default": false, "default": false, "permission_levels": []any{}, "wake": "not_woken", "was_wake_tried": false, "wake_tried": false,
 					"models":    map[string]any{"state": "failed", "reason": "no answer", "names": []any{}},
 					"allowance": map[string]any{"state": "unknown", "reason": "", "limits": []any{}},
 				},

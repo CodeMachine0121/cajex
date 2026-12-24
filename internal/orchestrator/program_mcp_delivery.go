@@ -45,7 +45,8 @@ type ListedProgram struct {
 	Default          bool            `json:"default" jsonschema:"old name of is_default"`
 	PermissionLevels []string        `json:"permission_levels"`
 	Wake             string          `json:"wake" jsonschema:"woken: messages wake its agents when they are idle; not_woken: they see them only when they read their inbox"`
-	WakeTried        bool            `json:"wake_tried" jsonschema:"false when waking its agents was built from its documentation and not yet tried"`
+	WasWakeTried     bool            `json:"was_wake_tried" jsonschema:"false when waking its agents was built from its documentation and not yet tried"`
+	WakeTried        bool            `json:"wake_tried" jsonschema:"old name of was_wake_tried"`
 	Models           ListedModels    `json:"models"`
 	Allowance        ListedAllowance `json:"allowance"`
 }
@@ -72,11 +73,12 @@ func addProgramTools(server *mcp.Server, services ToolServices, token string) {
 		for _, program := range response.GetPrograms() {
 			models, allowance := program.GetModels(), program.GetAllowance()
 			isDefault := program.GetIsDefault() || program.GetDefault()
+			wasWakeTried := program.GetWasWakeTried() || program.GetWakeTried()
 			listed := ListedProgram{
 				ID: program.GetId(), Name: program.GetName(), Installed: program.GetInstalled(),
 				IsDefault: isDefault, Default: isDefault,
 				PermissionLevels: append([]string{}, program.GetPermissionLevels()...),
-				Wake:             program.GetWake(), WakeTried: program.GetWakeTried(),
+				Wake:             program.GetWake(), WasWakeTried: wasWakeTried, WakeTried: wasWakeTried,
 				Models:    ListedModels{State: models.GetState(), Reason: models.GetReason(), Names: append([]string{}, models.GetNames()...)},
 				Allowance: ListedAllowance{State: allowance.GetState(), Reason: allowance.GetReason(), Limits: make([]ListedLimit, 0, len(allowance.GetLimits()))},
 			}

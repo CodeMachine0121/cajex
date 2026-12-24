@@ -188,7 +188,7 @@ func lookAtPrograms(flags *flag.FlagSet) actionRun {
 				continue
 			}
 			wake := wakeText(program.GetWake())
-			if program.GetWake() == string(agentprogram.WakeOutlookWoken) && !program.GetWakeTried() {
+			if program.GetWake() == string(agentprogram.WakeOutlookWoken) && !program.GetWasWakeTried() && !program.GetWakeTried() {
 				wake += ", not yet tried"
 			}
 			models, allowance := program.GetModels(), program.GetAllowance()

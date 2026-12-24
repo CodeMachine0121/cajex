@@ -220,10 +220,12 @@ message ProgramReport {
   ProgramAllowance allowance = 7;
   // "woken" | "not_woken": whether agents on the program are woken when something arrives.
   string wake = 8;
-  // False while waking agents on the program has never been tried on a real installation.
-  bool wake_tried = 9;
+  // The old name of was_wake_tried, with the same value.
+  bool wake_tried = 9 [deprecated = true];
   // True for the Default Agent Program.
   bool is_default = 10;
+  // False while waking agents on the program has never been tried on a real installation.
+  bool was_wake_tried = 11;
 }
 
 message ProgramModels {

@@ -63,12 +63,12 @@ func TestNewToolServer_AnOlderDaemon(t *testing.T) {
 			expected: map[string]any{"receives_turn_reminders": true, "turn_reminder": true},
 		},
 		{
-			name: "a program is the default one", tool: "cajex_list_programs",
+			name: "a program is the default one and waking its agents was tried", tool: "cajex_list_programs",
 			setup: func(daemon *mockOlderDaemon) {
-				daemon.On("LookAtPrograms", mock.Anything).Return(&orchestratorv1.LookAtProgramsResponse{Programs: []*orchestratorv1.ProgramReport{{Id: "codex", Default: true}}}, nil)
+				daemon.On("LookAtPrograms", mock.Anything).Return(&orchestratorv1.LookAtProgramsResponse{Programs: []*orchestratorv1.ProgramReport{{Id: "codex", Default: true, WakeTried: true}}}, nil)
 			},
 			answered: func(output map[string]any) map[string]any { return output["programs"].([]any)[0].(map[string]any) },
-			expected: map[string]any{"is_default": true, "default": true},
+			expected: map[string]any{"is_default": true, "default": true, "was_wake_tried": true, "wake_tried": true},
 		},
 	}
 	for _, tt := range tests {

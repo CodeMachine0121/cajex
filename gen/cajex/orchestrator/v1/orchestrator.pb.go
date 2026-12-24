@@ -1387,10 +1387,14 @@ type ProgramReport struct {
 	Allowance        *ProgramAllowance `protobuf:"bytes,7,opt,name=allowance,proto3" json:"allowance,omitempty"`
 	// "woken" | "not_woken": whether agents on the program are woken when something arrives.
 	Wake string `protobuf:"bytes,8,opt,name=wake,proto3" json:"wake,omitempty"`
-	// False while waking agents on the program has never been tried on a real installation.
+	// The old name of was_wake_tried, with the same value.
+	//
+	// Deprecated: Marked as deprecated in cajex/orchestrator/v1/orchestrator.proto.
 	WakeTried bool `protobuf:"varint,9,opt,name=wake_tried,json=wakeTried,proto3" json:"wake_tried,omitempty"`
 	// True for the Default Agent Program.
-	IsDefault     bool `protobuf:"varint,10,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	IsDefault bool `protobuf:"varint,10,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	// False while waking agents on the program has never been tried on a real installation.
+	WasWakeTried  bool `protobuf:"varint,11,opt,name=was_wake_tried,json=wasWakeTried,proto3" json:"was_wake_tried,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1482,6 +1486,7 @@ func (x *ProgramReport) GetWake() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in cajex/orchestrator/v1/orchestrator.proto.
 func (x *ProgramReport) GetWakeTried() bool {
 	if x != nil {
 		return x.WakeTried
@@ -1492,6 +1497,13 @@ func (x *ProgramReport) GetWakeTried() bool {
 func (x *ProgramReport) GetIsDefault() bool {
 	if x != nil {
 		return x.IsDefault
+	}
+	return false
+}
+
+func (x *ProgramReport) GetWasWakeTried() bool {
+	if x != nil {
+		return x.WasWakeTried
 	}
 	return false
 }
@@ -2622,7 +2634,7 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x05fresh\x18\x01 \x01(\bR\x05fresh\"\x94\x01\n" +
 	"\x16LookAtProgramsResponse\x12@\n" +
 	"\bprograms\x18\x01 \x03(\v2$.cajex.orchestrator.v1.ProgramReportR\bprograms\x128\n" +
-	"\x18highest_permission_level\x18\x02 \x01(\tR\x16highestPermissionLevel\"\xf3\x02\n" +
+	"\x18highest_permission_level\x18\x02 \x01(\tR\x16highestPermissionLevel\"\x9d\x03\n" +
 	"\rProgramReport\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
@@ -2631,12 +2643,13 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x11permission_levels\x18\x05 \x03(\tR\x10permissionLevels\x12<\n" +
 	"\x06models\x18\x06 \x01(\v2$.cajex.orchestrator.v1.ProgramModelsR\x06models\x12E\n" +
 	"\tallowance\x18\a \x01(\v2'.cajex.orchestrator.v1.ProgramAllowanceR\tallowance\x12\x12\n" +
-	"\x04wake\x18\b \x01(\tR\x04wake\x12\x1d\n" +
+	"\x04wake\x18\b \x01(\tR\x04wake\x12!\n" +
 	"\n" +
-	"wake_tried\x18\t \x01(\bR\twakeTried\x12\x1d\n" +
+	"wake_tried\x18\t \x01(\bB\x02\x18\x01R\twakeTried\x12\x1d\n" +
 	"\n" +
 	"is_default\x18\n" +
-	" \x01(\bR\tisDefault\"S\n" +
+	" \x01(\bR\tisDefault\x12$\n" +
+	"\x0ewas_wake_tried\x18\v \x01(\bR\fwasWakeTried\"S\n" +
 	"\rProgramModels\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x14\n" +

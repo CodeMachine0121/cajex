@@ -273,7 +273,7 @@ func (p *DaemonProxy) ListAgentPrograms(ctx context.Context) ([]window.AgentProg
 		programs = append(programs, window.AgentProgramDto{
 			ID: listed.GetId(), DisplayName: listed.GetDisplayName(), Installed: listed.GetInstalled(),
 			OfferedLevels: listed.GetOfferedLevels(), IsDefault: listed.GetIsDefault() || listed.GetDefault(),
-			WakesIdleAgents: listed.GetWake() == wakeWoken, WasWakeTried: listed.GetWakeTried(),
+			WakesIdleAgents: listed.GetWake() == wakeWoken, WasWakeTried: listed.GetWasWakeTried() || listed.GetWakeTried(),
 		})
 	}
 	return programs, nil

@@ -41,7 +41,8 @@ func TestHandler_ListAgentPrograms(t *testing.T) {
 	assert.True(t, programs[2].GetReceivesTurnReminders())
 	wakes, tried := []string{}, []bool{}
 	for _, program := range programs {
-		wakes, tried = append(wakes, program.GetWake()), append(tried, program.GetWakeTried())
+		wakes, tried = append(wakes, program.GetWake()), append(tried, program.GetWasWakeTried())
+		assert.Equal(t, program.GetWasWakeTried(), program.GetWakeTried(), "the old name says the same")
 	}
 	assert.Equal(t, []string{"woken", "woken", "woken", "not_woken", "woken"}, wakes, "all but Junie")
 	assert.Equal(t, []bool{true, false, true, true, true}, tried, "waking Codex was never tried")
