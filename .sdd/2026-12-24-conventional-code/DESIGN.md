@@ -33,6 +33,23 @@ Those that frame a lock are allowed by the rule and are listed in the area files
 | `addTeamTools`, `addProgramTools`, `addAgentTools`, `addWorktreeTools`, `addBoardTools` | each registers one group of MCP tools; together one function of about 300 lines |
 | `unifiedDiff` | stateless formatter of a generated type, which can have no method |
 | `parseLineRange`, `markedText`, `formatResumeProjectOutput`, `messageListText`, `endingNote`, `programVersion` (`cmd/cajex`); `parseRaw`, `parseHunks` (`git`) | stateless parsers and formatters that existing tests call directly |
+| `cmd/cajex`: `runAgent`, `runAttach`, `runBoard`, `runCodexHost`, `runDaemon`, `runFreeze`, `runInbox`, `runMcp`, `runMessages`, `runOrchestrator`, `runProject`, `runRemote`, `runThaw`, `runTui`, `runWorktree` | sub-commands of `cajex`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `serveDaemon`, `startDaemon`, `stopDaemon` | actions of `cajex daemon`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `runReportSession`, `runStatusLine` | actions of `cajex agent`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `addProject`, `closeProjectContext`, `listProjectRepositories`, `listProjects`, `openProjectContext`, `resumeProject`, `unregisterProject` | actions of `cajex project`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `createWorktree`, `diffWorktree`, `listWorktrees`, `markWorktreeFileViewed`, `mergeWorktree`, `removeWorktree`, `showWorktreeChanges` | actions of `cajex worktree`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `closeBoard`, `listBoards`, `openBoard` | actions of `cajex board`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `disableRemote`, `enableRemote`, `listRemoteDevices`, `pairRemoteDevice`, `revokeRemoteDevices`, `showRemoteStatus` | actions of `cajex remote`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `listTeam`, `lookAtAgent`, `lookAtPrograms`, `reportResult`, `sendMessage`, `spawnSubAgent`, `typeToAgent` | actions of `cajex orchestrator`, each one entry of a table or switch that chooses by name |
+| `cmd/cajex`: `run` | chooses the sub-command and returns the exit code; `main` can do neither under a test |
+| `cmd/cajex`: `registerFeatures` | the composition root, which tests wire the features through |
+| `internal/infrastructure/process`: `peerProcessID`, `parentProcessID`, `processExecutable` | written once for macOS and once for Linux, so none can move into its caller |
+
+The last eleven rows, 55 functions, were agreed later on 2026-12-24, when `tools/singleuse` found them. That check keeps
+the list with a reason for each: `tools/singleuse/exceptions.go`.
+
+A private function or method used in at least two places may stay, also when all of them lie in one function: agreed by
+the owner on 2026-12-24.
 
 ## Names used by more than one area
 
