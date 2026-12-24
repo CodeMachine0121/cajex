@@ -1,11 +1,16 @@
 package claudecode
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
@@ -27,6 +32,8 @@ const (
 	// time between two.
 	allowanceReportedFileName = "allowance-reported"
 	allowanceReportInterval   = 10 * time.Second
+	// statusLineReleaseDelay is how long the status line's output may stay open after its command ended.
+	statusLineReleaseDelay = time.Second
 )
 
 // StatusLineFolder is an agent's files folder as its status line command uses it.
@@ -39,6 +46,33 @@ func (f StatusLineFolder) Command() (string, error) {
 		return "", nil
 	}
 	return string(content), err
+}
+
+// Draw runs the Developer's status line command as their program would, by the shell and with the program's input, and
+// returns its exit code; without a folder or a command it draws nothing. When ctx ends, everything the command started
+// ends with it.
+func (f StatusLineFolder) Draw(ctx context.Context, input []byte, stdout, stderr io.Writer) int {
+	if f == "" {
+		return 0
+	}
+	command, err := f.Command()
+	if err != nil || command == "" {
+		return 0
+	}
+	line := exec.CommandContext(ctx, "/bin/sh", "-c", command) // #nosec G204 -- the Developer's own status line command, as their settings hold it
+	line.Stdin, line.Stdout, line.Stderr = bytes.NewReader(input), stdout, stderr
+	line.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	line.Cancel = func() error { return syscall.Kill(-line.Process.Pid, syscall.SIGKILL) }
+	line.WaitDelay = statusLineReleaseDelay
+	err = line.Run()
+	var exited *exec.ExitError
+	switch {
+	case errors.As(err, &exited) && exited.ExitCode() > 0:
+		return exited.ExitCode()
+	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
+		return 1
+	}
+	return 0
 }
 
 // TakeReportTurn tells whether the Allowance may be reported now, and notes the report when so: Claude Code draws its

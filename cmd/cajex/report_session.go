@@ -19,8 +19,6 @@ import (
 
 const (
 	reportSessionUsage      = "usage: cajex agent report-session [--home <folder>] --hook <claude-code|codex|antigravity|opencode|junie>\n"
-	hookProtocolOpenCode    = "opencode"
-	hookProtocolJunie       = "junie"
 	codexThreadIDVariable   = "CODEX_THREAD_ID"
 	reportSessionRPCTimeout = 1800 * time.Millisecond
 )
@@ -40,6 +38,32 @@ type sessionHookInput struct {
 	OpenCodeSession  string `json:"sessionID"`
 }
 
+// OwnSession is the Program Session the agent itself runs now; empty when the hook ran for something else, such as an
+// agent within the program, or tells of none. codexThread is the thread of the Codex the command was started by, if any.
+func (i sessionHookInput) OwnSession(protocol hookProtocol, codexThread string) string {
+	sessionID := strings.TrimSpace(i.SessionID)
+	switch protocol {
+	case hookProtocolClaudeCode:
+		if strings.TrimSpace(i.AgentID) == "" {
+			return sessionID
+		}
+	case hookProtocolCodex:
+		if codexThread == "" || codexThread == sessionID {
+			return sessionID
+		}
+	case hookProtocolAntigravity:
+		if i.EventNameCamel != "PreInvocation" || i.InvocationNumber == 0 {
+			return strings.TrimSpace(i.ConversationID)
+		}
+	case hookProtocolOpenCode:
+		return strings.TrimSpace(i.OpenCodeSession)
+	case hookProtocolJunie:
+		// The hook runs for the top-level session only (its "when" condition), so every report is the agent's own.
+		return sessionID
+	}
+	return ""
+}
+
 // runReportSession parses a program hook's JSON input on stdin and reports the agent's current Program Session to the
 // Daemon using the caller's Agent Token. Hook failures go to stderr and exit 0 so reporting never disturbs the agent;
 // Antigravity always receives "{}" on stdout. Only a bad invocation (unknown protocol, bad flag, stray args) exits 2.
@@ -47,17 +71,14 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	seq := time.Now().UnixNano()
 	flags := flag.NewFlagSet("cajex agent report-session", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", homeFlagUsage)
-	protocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity, opencode or junie")
+	chosenProtocol := flags.String("hook", "", "Agent Program hook protocol: claude-code, codex, antigravity, opencode or junie")
 	positionals, err := parseInterspersed(flags, args)
-	known := *protocol == hookProtocolClaudeCode || *protocol == hookProtocolCodex ||
-		*protocol == hookProtocolAntigravity || *protocol == hookProtocolOpenCode || *protocol == hookProtocolJunie
-	if err != nil || len(positionals) != 0 || !known {
+	protocol := hookProtocol(*chosenProtocol)
+	if err != nil || len(positionals) != 0 || !protocol.ReportsSession() {
 		_, _ = io.WriteString(stderr, reportSessionUsage)
 		return 2
 	}
-	if *protocol == hookProtocolAntigravity {
-		defer func() { _, _ = fmt.Fprintln(stdout, "{}") }()
-	}
+	defer func() { _, _ = io.WriteString(stdout, protocol.NothingToSay()) }()
 	session := newOrchestratorSession("agent report-session", *chosenHome, stdout, stderr)
 	if session.token == "" {
 		_, _ = fmt.Fprintf(stderr, "cajex agent report-session: %s is not set\n", agent.EnvironmentToken)
@@ -70,39 +91,18 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		}
 		return 0
 	}
-	var sessionID string
-	switch *protocol {
-	case hookProtocolClaudeCode:
-		if strings.TrimSpace(input.AgentID) == "" {
-			sessionID = strings.TrimSpace(input.SessionID)
-		}
-	case hookProtocolCodex:
-		id := strings.TrimSpace(input.SessionID)
-		if threadID := os.Getenv(codexThreadIDVariable); threadID == "" || threadID == id {
-			sessionID = id
-		}
-	case hookProtocolAntigravity:
-		if input.EventNameCamel != "PreInvocation" || input.InvocationNumber == 0 {
-			sessionID = strings.TrimSpace(input.ConversationID)
-		}
-	case hookProtocolOpenCode:
-		sessionID = strings.TrimSpace(input.OpenCodeSession)
-	case hookProtocolJunie:
-		// The hook runs for the top-level session only (its "when" condition), so every report is the agent's own.
-		sessionID = strings.TrimSpace(input.SessionID)
-	}
+	sessionID := input.OwnSession(protocol, os.Getenv(codexThreadIDVariable))
 	if sessionID == "" {
 		return 0
 	}
-	err = whileAgentStarts(func(left time.Duration) error {
+	_, err = whileAgentStarts(func(left time.Duration) (*connect.Response[orchestratorv1.ReportProgramSessionResponse], error) {
 		ctx, cancel := context.WithTimeout(context.Background(), min(reportSessionRPCTimeout, max(left, time.Millisecond)))
 		defer cancel()
-		_, err := session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
+		return session.client.ReportProgramSession(ctx, authorize(session, &orchestratorv1.ReportProgramSessionRequest{
 			ProgramSessionId: sessionID,
 			Seq:              seq,
-			HookProtocol:     *protocol,
+			HookProtocol:     string(protocol),
 		}))
-		return err
 	})
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, session.describeFailure(err))
@@ -112,14 +112,14 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 
 // whileAgentStarts makes a hook's call again for a while when the Daemon does not know the agent as running yet: a
 // program may run its first hooks before its start is recorded. call is told how much of that while is left.
-func whileAgentStarts(call func(left time.Duration) error) error {
+func whileAgentStarts[T any](call func(left time.Duration) (T, error)) (T, error) {
 	deadline := time.Now().Add(reportSessionRetryWindow)
 	for {
-		err := call(time.Until(deadline))
+		answer, err := call(time.Until(deadline))
 		code := connect.CodeOf(err)
 		retryable := err != nil && (code == connect.CodeUnauthenticated || code == connect.CodeNotFound || code == connect.CodeFailedPrecondition)
 		if !retryable || time.Until(deadline) <= reportSessionRetryInterval {
-			return err
+			return answer, err
 		}
 		time.Sleep(reportSessionRetryInterval)
 	}

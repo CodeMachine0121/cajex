@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"io"
-	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -18,7 +15,6 @@ import (
 const (
 	statusLineUsage        = "usage: cajex agent status-line [--home <folder>] [--files <folder>] --hook claude-code\n"
 	allowanceReportTimeout = time.Second
-	statusLineReleaseDelay = time.Second
 )
 
 // runStatusLine draws the status line of an agent's program: it runs the Developer's own status line command, when they
@@ -28,22 +24,18 @@ func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	flags := flag.NewFlagSet("cajex agent status-line", flag.ContinueOnError)
 	chosenHome := flags.String("home", "", homeFlagUsage)
 	filesFolder := flags.String("files", "", "the agent's files folder")
-	protocol := flags.String("hook", "", "Agent Program hook protocol: claude-code")
+	chosenProtocol := flags.String("hook", "", "Agent Program hook protocol: claude-code")
 	positionals, err := parseInterspersed(flags, args)
-	if err != nil || len(positionals) != 0 || *protocol != hookProtocolClaudeCode {
+	protocol := hookProtocol(*chosenProtocol)
+	if err != nil || len(positionals) != 0 || protocol != hookProtocolClaudeCode {
 		_, _ = io.WriteString(stderr, statusLineUsage)
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	raw, _ := io.ReadAll(stdin) // what could be read is still worth a status line
-	code := 0
 	folder := claudecode.StatusLineFolder(*filesFolder)
-	if *filesFolder != "" {
-		if command, err := folder.Command(); err == nil && command != "" {
-			code = drawDeveloperStatusLine(ctx, command, raw, stdout, stderr)
-		}
-	}
+	code := folder.Draw(ctx, raw, stdout, stderr)
 
 	session := newOrchestratorSession("agent status-line", *chosenHome, stdout, stderr)
 	input, err := claudecode.NewStatusLineInput(raw)
@@ -54,7 +46,7 @@ func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	if *filesFolder != "" && !folder.TakeReportTurn(time.Now()) {
 		return code
 	}
-	request := &orchestratorv1.ReportAllowanceRequest{HookProtocol: *protocol}
+	request := &orchestratorv1.ReportAllowanceRequest{HookProtocol: string(protocol)}
 	for _, limit := range limits {
 		reported := &orchestratorv1.AllowanceLimit{Name: limit.Name, PercentLeft: limit.PercentLeft}
 		if !limit.ResetsAt.IsZero() {
@@ -66,23 +58,4 @@ func runStatusLine(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	defer cancel()
 	_, _ = session.client.ReportAllowance(bounded, authorize(session, request))
 	return code
-}
-
-// drawDeveloperStatusLine runs the Developer's command as their program would: by the shell, with the program's input.
-// When ctx ends, everything the command started ends with it.
-func drawDeveloperStatusLine(ctx context.Context, command string, input []byte, stdout, stderr io.Writer) int {
-	line := exec.CommandContext(ctx, "/bin/sh", "-c", command) // #nosec G204 -- the Developer's own status line command, as their settings hold it
-	line.Stdin, line.Stdout, line.Stderr = bytes.NewReader(input), stdout, stderr
-	line.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	line.Cancel = func() error { return syscall.Kill(-line.Process.Pid, syscall.SIGKILL) }
-	line.WaitDelay = statusLineReleaseDelay
-	err := line.Run()
-	var exited *exec.ExitError
-	switch {
-	case errors.As(err, &exited) && exited.ExitCode() > 0:
-		return exited.ExitCode()
-	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
-		return 1
-	}
-	return 0
 }
