@@ -32,13 +32,7 @@ type HomeDomain struct {
 
 // NewHomeDomain resolves the home folder: chosen at start-up, else from the environment, else <userHome>/.cajex.
 func NewHomeDomain(chosen, environment, userHome string) HomeDomain {
-	if chosen != "" {
-		return HomeDomain{directory: chosen}
-	}
-	if environment != "" {
-		return HomeDomain{directory: environment}
-	}
-	return HomeDomain{directory: filepath.Join(userHome, hiddenDirectoryName)}
+	return HomeDomain{directory: cmp.Or(chosen, environment, filepath.Join(userHome, hiddenDirectoryName))}
 }
 
 // Directory is the home folder itself.
@@ -58,13 +52,7 @@ func (h HomeDomain) LockPath() string {
 
 // DatabaseDsn resolves the record store location: chosen, else from the environment, else <home>/cajex.db.
 func (h HomeDomain) DatabaseDsn(chosen, environment string) string {
-	if chosen != "" {
-		return chosen
-	}
-	if environment != "" {
-		return environment
-	}
-	return filepath.Join(h.directory, databaseFileName)
+	return cmp.Or(chosen, environment, filepath.Join(h.directory, databaseFileName))
 }
 
 // AgentTokenSecretPath is the owner-only file holding the secret that signs Agent Tokens.
@@ -95,19 +83,21 @@ func (h HomeDomain) RotatedLogPath() string {
 // WorktreeHome resolves the folder new worktrees are kept in: chosen at start-up, else from the environment, else
 // <home>/worktrees. isDefault tells the caller it lies in the Cajex Home and is owner-only like it.
 func (h HomeDomain) WorktreeHome(chosen, environment string) (folder string, isDefault bool) {
-	if chosen := cmp.Or(chosen, environment); chosen != "" {
-		return filepath.Clean(chosen), false
-	}
-	return filepath.Join(h.directory, worktreesFolder), true
+	return h.folderOr(chosen, environment, worktreesFolder)
 }
 
 // TailscaleStateDirectory resolves where the embedded Tailscale node keeps its persistent identity state: chosen at
 // start-up, else from the environment, else <home>/tailscale. isDefault tells the caller it lies in the Cajex Home.
 func (h HomeDomain) TailscaleStateDirectory(chosen, environment string) (folder string, isDefault bool) {
-	if chosen := cmp.Or(chosen, environment); chosen != "" {
-		return filepath.Clean(chosen), false
+	return h.folderOr(chosen, environment, tailscaleFolder)
+}
+
+// folderOr is the folder chosen at start-up, else the one from the environment, else the home's own folder of that name.
+func (h HomeDomain) folderOr(chosen, environment, name string) (folder string, isDefault bool) {
+	if given := cmp.Or(chosen, environment); given != "" {
+		return filepath.Clean(given), false
 	}
-	return filepath.Join(h.directory, tailscaleFolder), true
+	return filepath.Join(h.directory, name), true
 }
 
 const (
