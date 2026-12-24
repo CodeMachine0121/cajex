@@ -25,7 +25,7 @@ import (
 const agentUsage = `usage: cajex agent <command>
 
 commands:
-  start --project <project> --dir <path> --board <board> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+  start --project <project> --directory <path> --board <board> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
         <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
         approve_everything
@@ -77,7 +77,7 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	chosenHome := flags.String("home", "", homeFlagUsage)
 	project := flags.String("project", "", "project id or name")
-	directory := flags.String("dir", "", "working directory of the agent")
+	directory := flags.String("directory", "", "working directory of the agent")
 	agentName := flags.String("name", "", "agent name (default: the program name)")
 	board := flags.String("board", "", "Board the agent joins, opened when missing (required)")
 	permissionLevel := flags.String("permission-level", "", "Permission Level of the agent (default auto)")
@@ -85,13 +85,14 @@ func runAgent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if name == "stop" {
 		flags.BoolVar(&withTeam, "with-team", false, "stop every agent below it too")
 	}
+	renamedFlags{"dir": "directory"}.DeclareOn(flags)
 	if err := flags.Parse(rest); err != nil {
 		return 2
 	}
 	positional := flags.Args()
 
 	if name == "start" && (*project == "" || *directory == "" || strings.TrimSpace(*board) == "") {
-		_, _ = fmt.Fprintln(stderr, "cajex agent start: --project, --dir and --board are required")
+		_, _ = fmt.Fprintln(stderr, "cajex agent start: --project, --directory and --board are required")
 		return 2
 	}
 	if (name == "stop" || name == "logs") && len(positional) != 1 {

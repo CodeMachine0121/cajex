@@ -53,7 +53,7 @@ Common commands:
 
 ```bash
 cajex project add ~/code/shop --name shop     # register a folder as a project
-cajex agent start --project shop --dir ~/code/shop --board login -- codex
+cajex agent start --project shop --directory ~/code/shop --board login -- codex
 cajex agent list --project shop               # a project's id or name
 cajex attach <agent-id>                       # your terminal on one agent; detach with ctrl+]
 cajex freeze --all                            # kill switch; cajex thaw --all resumes

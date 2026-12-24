@@ -354,7 +354,7 @@ func TestBoards_US01_EveryAgentIsOnOneBoard(t *testing.T) {
 		result := bdCLI(t, g, "agent", "start", "--project", g.ids["shop"], "--dir", g.repos["shop"], "--name", "solo", "--", "claude", "sleep", "300")
 
 		assert.Equal(t, 2, result.ExitCode)
-		assert.Contains(t, result.Stderr, "--project, --dir and --board are required")
+		assert.Contains(t, result.Stderr, "--project, --directory and --board are required")
 		assert.Zero(t, g.bdCount(t, "shop"))
 	})
 

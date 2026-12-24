@@ -70,7 +70,7 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    `cajex_report_result` counts the whole worktree (sharers included) and reports zero in the project folder or once the
    worktree was removed; a failed spawn removes a worktree only if that spawn cut it, so a shared worktree and the project
    folder are never removed. Stopping or exiting an agent never removes any worktree. The Developer's own agents
-   (`cajex agent start --dir`, TUI `s start`) already pick any folder and are unchanged.
+   (`cajex agent start --directory`, TUI `s start`) already pick any folder and are unchanged.
 6. **Agents are not the Developer (2026-12-09, PR #21).** Every agent runs as the Developer's OS user and can reach the socket, so
    the Daemon decides per request whether it comes from an agent (its process tree, a program the Daemon itself runs, or an Agent
    Token) or from the Developer. Agents get only the agent tools and the Health Check; every other action answers "this action is

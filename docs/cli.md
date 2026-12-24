@@ -38,7 +38,7 @@ cajex worktree list ~/code/shop
 
 # 4. Start an agent in it; after -- comes the Agent Program (claude-code, codex, opencode, junie, antigravity, a usual
 #    name such as agy, or the program's exact place) and its extra options. Nothing after -- is the default program.
-cajex agent start --project shop --dir <worktree-path> --board login --name login --permission-level approve_edits -- codex
+cajex agent start --project shop --directory <worktree-path> --board login --name login --permission-level approve_edits -- codex
 cajex agent list --project shop
 cajex agent logs <agent-id>
 
@@ -120,7 +120,7 @@ cajex worktree <action> [flags]
 
 ```text
 cajex agent <command>
-  start --project <project> --dir <path> --board <board> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
+  start --project <project> --directory <path> --board <board> [--name <name>] [--permission-level <level>] [--home <dir>] [-- <program> [args]]
         <program>: claude-code, codex, opencode, junie, antigravity, a usual name or the program's exact place
         (default: the Daemon's Default Agent Program); <level>: ask_every_time, approve_edits, auto (default) or
         approve_everything; <board>: Board name, opened when missing (required)
@@ -200,6 +200,7 @@ of two environment variables the new one counts.
 | `--tailscale-addr`, `CAJEX_TAILSCALE_ADDR` | `--tailscale-address`, `CAJEX_TAILSCALE_ADDRESS` |
 | `--tailscale-state-dir`, `CAJEX_TAILSCALE_STATE_DIR` | `--tailscale-state-directory`, `CAJEX_TAILSCALE_STATE_DIRECTORY` |
 | `--program-args`, `CAJEX_PROGRAM_ARGS_<PROGRAM>` | `--program-arguments`, `CAJEX_PROGRAM_ARGUMENTS_<PROGRAM>` |
+| `agent start --dir` | `agent start --directory` |
 | `worktree changes --scope` | `worktree changes --range` |
 | `worktree changes --large` | `worktree changes --show-large` |
 | `--hook <program>` of `inbox`, `agent report-session` and `agent status-line`; `inbox --hook` alone is Claude Code's | `--hook-protocol <program>` |

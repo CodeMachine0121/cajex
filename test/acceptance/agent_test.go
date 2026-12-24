@@ -893,6 +893,6 @@ func TestAgent_US08_CommandLine(t *testing.T) {
 		home := NewTempHome(t)
 		res := RunCLI(t, []string{"CAJEX_HOME=" + home}, "agent", "start", "--", "claude", "sleep", "30")
 		assert.Equal(t, 2, res.ExitCode)
-		assert.Contains(t, res.Stderr, "--project, --dir and --board are required")
+		assert.Contains(t, res.Stderr, "--project, --directory and --board are required")
 	})
 }

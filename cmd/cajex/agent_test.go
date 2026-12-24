@@ -81,9 +81,9 @@ func TestRunAgent_UsageErrors(t *testing.T) {
 	}{
 		{name: "no sub-command", args: nil, expectedStderr: "usage: cajex agent"},
 		{name: "unknown sub-command", args: []string{"frobnicate"}, expectedStderr: `unknown action "frobnicate"`},
-		{name: "start without project and folder", args: []string{"start", "--", "claude", "sleep", "30"}, expectedStderr: "cajex agent start: --project, --dir and --board are required"},
-		{name: "start without a folder", args: []string{"start", "--project", "p1", "--board", "work", "--", "claude", "sleep", "30"}, expectedStderr: "--project, --dir and --board are required"},
-		{name: "start without a board", args: []string{"start", "--project", "p1", "--dir", "/work", "--", "claude", "sleep", "30"}, expectedStderr: "--project, --dir and --board are required"},
+		{name: "start without project and folder", args: []string{"start", "--", "claude", "sleep", "30"}, expectedStderr: "cajex agent start: --project, --directory and --board are required"},
+		{name: "start without a folder", args: []string{"start", "--project", "p1", "--board", "work", "--", "claude", "sleep", "30"}, expectedStderr: "--project, --directory and --board are required"},
+		{name: "start without a board", args: []string{"start", "--project", "p1", "--dir", "/work", "--", "claude", "sleep", "30"}, expectedStderr: "--project, --directory and --board are required"},
 		{name: "stop without an id", args: []string{"stop"}, expectedStderr: "exactly one agent id is required"},
 		{name: "logs without an id", args: []string{"logs"}, expectedStderr: "exactly one agent id is required"},
 		{name: "bad flag", args: []string{"list", "--nope"}, expectedStderr: "nope"},
@@ -95,6 +95,34 @@ func TestRunAgent_UsageErrors(t *testing.T) {
 			assert.Equal(t, 2, code)
 			assert.Empty(t, stdout)
 			assert.Contains(t, stderr, tt.expectedStderr)
+		})
+	}
+}
+
+func TestRunAgent_StartTakesTheFolderByItsNewAndItsOldName(t *testing.T) {
+	home, one, other := startTestDaemon(t), t.TempDir(), t.TempDir()
+	openProject(t, home, "p1")
+	whereAmI := writeTestScript(t, "pwd -P")
+	for _, tt := range []struct {
+		name     string
+		args     []string
+		expected string
+	}{
+		{name: "new", args: []string{"--directory", one}, expected: one},
+		{name: "old", args: []string{"--dir", one}, expected: one},
+		{name: "both, the new one later", args: []string{"--dir", one, "--directory", other}, expected: other},
+		{name: "both, the old one later", args: []string{"--directory", one, "--dir", other}, expected: other},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			arguments := append([]string{"start", "--home", home, "--project", "p1", "--board", "work"}, tt.args...)
+			folder, err := filepath.EvalSymlinks(tt.expected)
+			require.NoError(t, err)
+
+			code, started, stderr := runAgentCommand(append(arguments, "--", "claude", "sh", whereAmI)...)
+			require.Equal(t, 0, code, stderr)
+			_, output, _ := runAgentCommand("logs", "--home", home, strings.TrimSpace(started))
+
+			assert.Equal(t, folder, strings.TrimSpace(output))
 		})
 	}
 }

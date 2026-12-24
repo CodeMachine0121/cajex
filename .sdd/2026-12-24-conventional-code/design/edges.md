@@ -377,6 +377,10 @@ Fixed after phase 3, by the owner's decision that every problem found is fixed h
 `worktree`, `project` and `remote`, which printed names, paths and diff text without the control-character filter that
 `board list` uses. See "Fixes after phase 3".
 
+Renamed later, by the owner's decision, with the old names kept: the flags, the variables and the log key (DESIGN.md,
+"Names seen from outside"). `renamedFlags` lets a flag be given by its old name and keeps that name out of the help;
+`hookFlag` does it for `--hook` of `inbox`, whose bare form no other flag has.
+
 ## 8. Risks
 
 | Risk | Kept by | Pinned by |

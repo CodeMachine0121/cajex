@@ -70,7 +70,7 @@ func TestRun_RefusesACallItDoesNotUnderstand(t *testing.T) {
 
 		{name: "agent: no action", args: "agent", expected: agentUsage},
 		{name: "agent: unknown action", args: "agent x --bad", expected: "cajex agent: unknown action \"x\"\n\n" + agentUsage},
-		{name: "agent: start without its flags", args: "agent start --project p", expected: "cajex agent start: --project, --dir and --board are required\n"},
+		{name: "agent: start without its flags", args: "agent start --project p", expected: "cajex agent start: --project, --directory and --board are required\n"},
 		{name: "agent: stop two", args: "agent stop a b", expected: "cajex agent stop: exactly one agent id is required\n\n" + agentUsage},
 		{name: "agent: logs of nothing", args: "agent logs", expected: "cajex agent logs: exactly one agent id is required\n\n" + agentUsage},
 
