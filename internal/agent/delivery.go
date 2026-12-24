@@ -160,6 +160,22 @@ func (h *Handler) StartAgent(ctx context.Context, request *connect.Request[agent
 	return connect.NewResponse(&agentv1.StartAgentResponse{Agent: h.listed(started)}), nil
 }
 
+// projectWithinReach resolves a project reference (identifier or name) and refuses a project outside the reach. An agent
+// is told a project it may not see is out of reach, whether it exists or not.
+func (h *Handler) projectWithinReach(ctx context.Context, reference string, reach authorization.ReachDomain) (string, error) {
+	projectID, err := h.useCase.ProjectIDOf(ctx, reference)
+	if err != nil {
+		if !reach.IncludesProject(reference) {
+			return "", authorization.ErrOutsideReach
+		}
+		return "", err
+	}
+	if !reach.IncludesProject(projectID) {
+		return "", authorization.ErrOutsideReach
+	}
+	return projectID, nil
+}
+
 // ListAgents lists agents, all or one project's (named by identifier or name; an unknown one is refused as not
 // found); an agent sees only its Agent Subtree and may not look into another project.
 func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agentv1.ListAgentsRequest]) (*connect.Response[agentv1.ListAgentsResponse], error) {
@@ -169,18 +185,10 @@ func (h *Handler) ListAgents(ctx context.Context, request *connect.Request[agent
 	}
 	projectID := request.Msg.GetProjectId()
 	if projectID != "" {
-		resolved, err := h.useCase.ProjectIDOf(ctx, projectID)
+		projectID, err = h.projectWithinReach(ctx, projectID, reach)
 		if err != nil {
-			// An agent is told a project it may not see is out of reach, whether it exists or not.
-			if !reach.IncludesProject(projectID) {
-				return nil, authorization.ErrOutsideReach
-			}
 			return nil, err
 		}
-		projectID = resolved
-	}
-	if projectID != "" && !reach.IncludesProject(projectID) {
-		return nil, authorization.ErrOutsideReach
 	}
 	dtos, err := h.useCase.List(ctx, projectID)
 	if err != nil {

@@ -337,9 +337,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 	defer func() {
 		if err != nil {
 			// The launch files hold the agent's token: a launch that fails after they were made must not leave them.
-			if releaseErr := u.preparer.Release(context.WithoutCancel(ctx), domain.LaunchRequest()); releaseErr != nil {
-				slog.Error("remove agent launch files", "agent", domain.ID(), "error", releaseErr)
-			}
+			u.releaseLaunchFiles(context.WithoutCancel(ctx), domain)
 		}
 	}()
 	process, err := u.proxy.Start(domain.ProcessSpecWith(additions))
@@ -472,15 +470,20 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, create b
 		}
 		live.scrollback.Close()
 		// The launch files go before the end is announced, so a Stop or StopAll that returns has left nothing behind.
-		if err := u.preparer.Release(context.Background(), live.domain.LaunchRequest()); err != nil {
-			slog.Error("remove agent launch files", "agent", live.domain.ID(), "error", err)
-		}
+		u.releaseLaunchFiles(context.Background(), live.domain)
 		for _, listener := range listeners {
 			listener.AgentEnded(context.Background(), ended)
 		}
 		close(live.done)
 	}()
 	return started, nil
+}
+
+// releaseLaunchFiles removes what the launch preparer made for the agent.
+func (u *AgentUseCase) releaseLaunchFiles(ctx context.Context, domain *AgentDomain) {
+	if err := u.preparer.Release(ctx, domain.LaunchRequest()); err != nil {
+		slog.Error("remove agent launch files", "agent", domain.ID(), "error", err)
+	}
 }
 
 // startWaiting starts the agents at the head of a project's line while it has room and is not frozen. A fresh agent

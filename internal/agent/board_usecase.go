@@ -108,32 +108,17 @@ func (u *AgentUseCase) CloseBoard(ctx context.Context, dto CloseBoardDto) (Close
 		u.boardMutex.Unlock()
 		return CloseBoardResultDto{}, err
 	}
-	memberCount := 0
-	otherToStop := []string{}
-	callerOnBoard := false
-	for index := range agents {
-		member := agents[index]
-		if member.BoardID != record.ID {
-			continue
-		}
-		memberCount++
-		if !dto.Reach.IncludesAgent(member.ID) {
-			u.boardMutex.Unlock()
-			return CloseBoardResultDto{}, authorization.ErrOutsideReach
-		}
-		if AgentStatus(member.Status) == AgentStatusExited {
-			continue
-		}
-		if dto.CallerAgentID != "" && member.ID == dto.CallerAgentID {
-			callerOnBoard = true
-		} else {
-			otherToStop = append(otherToStop, member.ID)
-		}
-	}
-	// An agent may not close an empty Board (only the Developer reaches everything).
-	if memberCount == 0 && !dto.Reach.IncludesAgent("") {
+	// An agent may not close an empty Board either (only the Developer reaches everything).
+	members := NewRecordedAgentsDomain(agents).OnBoard(record.ID)
+	if !members.AreWithin(dto.Reach) {
 		u.boardMutex.Unlock()
 		return CloseBoardResultDto{}, authorization.ErrOutsideReach
+	}
+	unended := members.Unended()
+	callerOnBoard := unended.Includes(dto.CallerAgentID)
+	otherToStop := []string{}
+	for _, other := range unended.Except(dto.CallerAgentID).ToDtos() {
+		otherToStop = append(otherToStop, other.ID)
 	}
 
 	board := record.ToDomain()

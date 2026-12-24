@@ -40,17 +40,7 @@ func (h *Handler) resolveBoardProject(ctx context.Context, requestedProject stri
 	if projectRef == "" {
 		return "", ErrProjectRequired
 	}
-	resolved, err := h.useCase.ProjectIDOf(ctx, projectRef)
-	if err != nil {
-		if !reach.IncludesProject(projectRef) {
-			return "", authorization.ErrOutsideReach
-		}
-		return "", err
-	}
-	if !reach.IncludesProject(resolved) {
-		return "", authorization.ErrOutsideReach
-	}
-	return resolved, nil
+	return h.projectWithinReach(ctx, projectRef, reach)
 }
 
 // ListBoards lists the Project's Boards in the order they were opened.

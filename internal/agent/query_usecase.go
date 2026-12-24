@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 	"time"
 
@@ -25,9 +24,9 @@ func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, 
 	if err != nil {
 		return nil, err
 	}
-	dtos := make([]AgentDto, 0, len(records))
-	for index := range records {
-		dtos = append(dtos, u.withQueuePosition(records[index].ToDomain().ToDto()))
+	dtos := NewRecordedAgentsDomain(records).ToDtos()
+	for index := range dtos {
+		dtos[index] = u.withQueuePosition(dtos[index])
 	}
 	if err := u.attachBoardNames(ctx, dtos); err != nil {
 		return nil, err
@@ -58,7 +57,12 @@ func (u *AgentUseCase) Get(ctx context.Context, id string) (AgentDto, error) {
 	if err != nil {
 		return AgentDto{}, err
 	}
-	dtos := []AgentDto{u.withQueuePosition(record.ToDomain().ToDto())}
+	return u.describe(ctx, record.ToDomain())
+}
+
+// describe is the agent as clients see it, with its place in line and its Board's name.
+func (u *AgentUseCase) describe(ctx context.Context, domain *AgentDomain) (AgentDto, error) {
+	dtos := []AgentDto{u.withQueuePosition(domain.ToDto())}
 	if err := u.attachBoardNames(ctx, dtos); err != nil {
 		return AgentDto{}, err
 	}
@@ -90,13 +94,13 @@ func (u *AgentUseCase) Watch(ctx context.Context, id string) ([]byte, *WatchDoma
 // NamesWorkingIn returns the names, oldest first, of the agents that have not ended and start in the folder or in a
 // folder inside it.
 func (u *AgentUseCase) NamesWorkingIn(ctx context.Context, folder string) ([]string, error) {
-	workers, err := u.activeWorkingIn(ctx, folder)
+	active, err := u.repository.FindActive(ctx)
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(workers))
-	for _, worker := range workers {
-		names = append(names, worker.ToDto().Name)
+	names := []string{}
+	for _, worker := range NewRecordedAgentsDomain(active).WorkingIn(folder).ToDtos() {
+		names = append(names, worker.Name)
 	}
 	return names, nil
 }
@@ -104,30 +108,15 @@ func (u *AgentUseCase) NamesWorkingIn(ctx context.Context, folder string) ([]str
 // LiveAgentIDsWorkingIn returns the identifiers, oldest first, of the agents of any project that have not exited and
 // start in the folder or in a folder inside it.
 func (u *AgentUseCase) LiveAgentIDsWorkingIn(ctx context.Context, folder string) ([]string, error) {
-	workers, err := u.activeWorkingIn(ctx, folder)
+	active, err := u.repository.FindActive(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(workers))
-	for _, worker := range workers {
-		ids = append(ids, worker.ID())
+	ids := []string{}
+	for _, worker := range NewRecordedAgentsDomain(active).WorkingIn(folder).ToDtos() {
+		ids = append(ids, worker.ID)
 	}
 	return ids, nil
-}
-
-// activeWorkingIn returns the agents that have not ended and start in the folder or in a folder inside it.
-func (u *AgentUseCase) activeWorkingIn(ctx context.Context, folder string) ([]*AgentDomain, error) {
-	records, err := u.repository.FindActive(ctx)
-	if err != nil {
-		return nil, err
-	}
-	workers := []*AgentDomain{}
-	for index := range records {
-		if domain := records[index].ToDomain(); domain.WorksIn(folder) {
-			workers = append(workers, domain)
-		}
-	}
-	return workers, nil
 }
 
 // ProjectAgentsOf returns every agent, whatever its status, of the project the agent belongs to, as the agent tree
@@ -141,11 +130,7 @@ func (u *AgentUseCase) ProjectAgentsOf(ctx context.Context, agentID string) ([]a
 	if err != nil {
 		return nil, err
 	}
-	nodes := make([]authorization.AgentNodeVo, 0, len(records))
-	for index := range records {
-		nodes = append(nodes, records[index].ToAgentNode())
-	}
-	return nodes, nil
+	return NewRecordedAgentsDomain(records).ToAgentNodes(), nil
 }
 
 // RecoverAfterRestart restores agent state after a Daemon restart: every agent recorded as starting, running or frozen
@@ -169,9 +154,7 @@ func (u *AgentUseCase) RecoverAfterRestart(ctx context.Context) error {
 		if err := u.repository.Update(ctx, &record); err != nil {
 			return err
 		}
-		if err := u.preparer.Release(ctx, domain.LaunchRequest()); err != nil {
-			slog.Error("remove agent launch files", "agent", record.ID, "error", err)
-		}
+		u.releaseLaunchFiles(ctx, domain)
 	}
 	slices.SortFunc(waiting, func(a, b *AgentDomain) int { return a.CompareQueueOrder(b) })
 	u.mutex.Lock()

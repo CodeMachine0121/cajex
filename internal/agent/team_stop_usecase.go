@@ -6,8 +6,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/CodeMachine0121/cajex/internal/authorization"
 )
 
 // unendedBelow lists, oldest first, the agents the given one started, directly or through others, that have not ended.
@@ -16,18 +14,7 @@ func (u *AgentUseCase) unendedBelow(ctx context.Context, top AgentDto) ([]AgentD
 	if err != nil {
 		return nil, err
 	}
-	nodes := make([]authorization.AgentNodeVo, 0, len(records))
-	for index := range records {
-		nodes = append(nodes, records[index].ToAgentNode())
-	}
-	team := authorization.NewReachDomain(top.ID, nodes)
-	unended := []AgentDto{}
-	for index := range records {
-		if domain := records[index].ToDomain(); domain.IsActive() && domain.ID() != top.ID && team.IncludesAgent(domain.ID()) {
-			unended = append(unended, domain.ToDto())
-		}
-	}
-	return unended, nil
+	return NewRecordedAgentsDomain(records).Below(top.ID).Unended().ToDtos(), nil
 }
 
 // StopAlone stops one agent (see Stop) and tells which agents below it still run.

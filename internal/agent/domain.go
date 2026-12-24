@@ -418,17 +418,13 @@ func (a *AgentDomain) VerifyHookOrigin(origin HookOriginVo, agentProcessID int) 
 // Resume turns a resumable agent back into a starting one: clears exit code, exit reason and exit time.
 func (a *AgentDomain) Resume() error {
 	if !a.IsResumable() {
-		return a.notResumableError()
+		return ErrAgentNotResumable.Reworded(fmt.Sprintf("agent %s cannot be resumed", a.name))
 	}
 	a.status = AgentStatusStarting
 	a.exitCode = nil
 	a.exitReason = ""
 	a.exitedAt = nil
 	return nil
-}
-
-func (a *AgentDomain) notResumableError() error {
-	return ErrAgentNotResumable.Reworded(fmt.Sprintf("agent %s cannot be resumed", a.name))
 }
 
 // MarkQueued records that the agent waits in its project's Spawn Queue since now.
@@ -513,6 +509,11 @@ func (a *AgentDomain) WorksIn(folder string) bool {
 
 // ToEntity turns the agent into its record.
 func (a *AgentDomain) ToEntity() Agent {
+	// An unsupported program is not recorded, so it is recognised from the command again.
+	program := string(a.program)
+	if a.unsupportedProgram {
+		program = ""
+	}
 	return Agent{
 		ID:               a.id,
 		ProjectID:        a.projectID,
@@ -530,7 +531,7 @@ func (a *AgentDomain) ToEntity() Agent {
 		SpawnDepth:       a.spawnDepth,
 		Role:             a.role,
 		Model:            a.model,
-		Program:          a.recordedProgram(),
+		Program:          program,
 		PermissionLevel:  string(a.permissionLevel),
 		Task:             a.task,
 		ProgramSessionID: a.programSessionID,
@@ -564,13 +565,4 @@ func (a *AgentDomain) ToDto() AgentDto {
 		BoardID:            a.boardID,
 		Task:               a.task,
 	}
-}
-
-// recordedProgram is the program id kept in the record; an unsupported program keeps none, so it is recognised from
-// the command again.
-func (a *AgentDomain) recordedProgram() string {
-	if a.unsupportedProgram {
-		return ""
-	}
-	return string(a.program)
 }

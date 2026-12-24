@@ -36,11 +36,7 @@ func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (Ag
 		case err != nil:
 			return AgentDto{}, err
 		case AgentStatus(record.Status) == AgentStatusExited:
-			dtos := []AgentDto{record.ToDomain().ToDto()}
-			if err := u.attachBoardNames(ctx, dtos); err != nil {
-				return AgentDto{}, err
-			}
-			return dtos[0], nil
+			return u.describe(ctx, record.ToDomain())
 		case AgentStatus(record.Status) != AgentStatusQueued && !launching:
 			// An agent stays launching until it is live and stays live until its exit is recorded, so a record that
 			// says it runs is stale (its exit could not be stored) or was read just before the exit was: there is
@@ -69,11 +65,7 @@ func (u *AgentUseCase) stop(ctx context.Context, id string, daemonStop bool) (Ag
 					go u.startWaiting(domain.ProjectID())
 					return AgentDto{}, err
 				}
-				dtos := []AgentDto{domain.ToDto()}
-				if err := u.attachBoardNames(ctx, dtos); err != nil {
-					return AgentDto{}, err
-				}
-				return dtos[0], nil
+				return u.describe(ctx, domain)
 			}
 			// It was taken out of its line at this very moment and is starting.
 		}
