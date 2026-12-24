@@ -76,6 +76,11 @@ Scenario: Another pop-up is open
   When the Developer presses alt+0
   Then the Command Palette stays open and no agent list appears
 
+Scenario: A pop-up of the page is open
+  Given the Review page shows its list of worktrees to choose from
+  When the Developer presses alt+0
+  Then that list stays open and no agent list appears
+
 Scenario: Open from another page
   Given the Review page is shown and nothing is being typed there
   When the Developer opens the Agent Switcher and chooses "core"
@@ -194,6 +199,17 @@ Scenario: Going to an agent from the messages follows the same rule
   Given "core" is focused and a message was sent by "web"
   When the Developer goes to "web" from the messages
   Then "web" fills the tile "core" had and is focused
+
+Scenario: The agent that was replaced is stopped
+  Given the Developer chose "web" into the tile of "core"
+  When "lead" stops "core"
+  Then "web" still has a tile and is focused
+  And pressing x stops "web" and no other agent
+
+Scenario: A new agent starts while there is no room
+  Given "api" is focused and every tile is taken
+  When "core" starts "core-test"
+  Then "api" still has a tile and is focused
 ```
 
 ### US-05 — Only tiles on the Agents Page [priority: P0]
@@ -258,6 +274,12 @@ Scenario: The focused agent is stopped by another agent while the Developer navi
   Then no other agent is stopped
   And x works again once no key was pressed for one second
 
+Scenario: The Board of a focused finished agent is closed from elsewhere
+  Given "audit" on Board "release" ended by itself and its tile is focused
+  When another agent closes Board "release" and the Developer presses x right after
+  Then Board "search" is shown and no agent is stopped
+  And x works again once no key was pressed for one second
+
 Scenario: The stopped agent was zoomed
   Given "core" is zoomed
   When "lead" stops "core"
@@ -280,13 +302,17 @@ Scenario: The stopped agent was zoomed
     a remote device. Agents that failed to start, ended by themselves or were cut off by a restart keep their tile.
   - **Stopped by the Developer in this window:** with `x` or "Stop agent" in the Command Palette. When the stop fails, the
     agent does not count as stopped by the Developer.
-  - **Pause after the focused tile closed by itself:** the focus goes to another agent then, so no key does anything until one
-    second passed without a key, whether the Developer was typing into the tile or navigating. A tile without the focus
+  - **The focused agent keeps its tile:** as long as it is listed on the shown Board, nothing but the Developer's own keys
+    takes its tile away: not a new agent, not the end of the agent it replaced, not a smaller window. Another agent waits.
+  - **Pause after the focused tile closed by itself:** whenever the focused tile closes and no key of the Developer in this
+    window closed it, for whatever reason. The focus goes to another agent then, so no key does anything until one second
+    passed without a key, whether the Developer was typing into the tile or navigating. A tile without the focus
     that closes holds nothing back. ctrl+c is held back too, because it may have been meant for the agent.
 - **Edge Cases:**
   - The highlighted agent leaves the list: the highlight goes to the agent now at its place, or the last one.
   - The last agent of the page is stopped: the page says that there are no agents, as today.
-  - A swapped tile's agent is stopped: the layout forgets the swap, as today.
+  - An agent that gave its tile to a chosen one is stopped: the chosen one keeps a tile while it is focused.
+  - A pop-up of a page (the worktrees of Review, the choice of Terminals) counts as an open pop-up for alt+0.
 
 ---
 

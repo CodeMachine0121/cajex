@@ -141,6 +141,9 @@ Everything is seen in the Terminal UI (`cajex tui`), driven by keys.
 | Agents without a tile are not listed below the tiles · tab does not switch any more | `AgentsPage`, `TileLayoutDomain` |
 | The key is shown | `KeyScopeDomain` hints |
 | An agent stops its Sub-agent · The Developer stops an agent with x · Closing the tile of an agent the Developer stopped · An agent ends by itself | `ShownAgentsDomain`, `AgentsPage` |
+| A pop-up of the page is open | key scope, `IPage` |
+| The agent that was replaced is stopped · A new agent starts while there is no room | `TileLayoutDomain` |
+| The Board of a focused finished agent is closed from elsewhere | `AgentsPage`, `KeyPauseDomain` |
 | The agent being typed into is stopped by another agent · Keys work again after a pause · The focused agent is stopped by another agent while the Developer navigates | `Model`, `KeyPauseDomain` |
 | The stopped agent was zoomed | `TileLayoutDomain` |
 
