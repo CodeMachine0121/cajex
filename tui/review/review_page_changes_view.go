@@ -61,7 +61,7 @@ func (p *ReviewPage) centred(content []string, width, height int) []string {
 		lines[index] = ""
 		if index >= top && index-top < len(content) {
 			text := content[index-top]
-			lines[index] = strings.Repeat(" ", max((width-ansi.StringWidth(text))/2, 0)) + text
+			lines[index] = canvas.Centre(text, width)
 		}
 	}
 	return lines

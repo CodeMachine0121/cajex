@@ -65,6 +65,16 @@ func TestPane(t *testing.T) {
 	assert.True(t, strings.Contains(Pane("x", nil, 8, 3, true)[0], "\x1b["), "a focused pane is coloured")
 }
 
+func TestPopUp(t *testing.T) {
+	assert.Equal(t, Pane("Files", []string{"a", "b"}, 12, 4, true), PopUp("Files", []string{"a", "b"}, 12), "a focused box around all of its lines")
+	assert.Len(t, PopUp("Files", nil, 12), 2, "without lines only the border is left")
+}
+
+func TestCentre(t *testing.T) {
+	assert.Equal(t, "  "+StyleAmber.Render("abc"), Centre(StyleAmber.Render("abc"), 8), "an odd column goes to the right, styles do not count")
+	assert.Equal(t, "abcdef", Centre("abcdef", 4), "a line that is too wide is not cut")
+}
+
 func TestRectVo(t *testing.T) {
 	rect := RectVo{X: 2, Y: 1, Width: 4, Height: 3}
 

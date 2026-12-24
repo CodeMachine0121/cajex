@@ -159,9 +159,7 @@ func (p *TerminalsPage) areaLines(width, height int) []string {
 	}
 	if !hasCurrent {
 		if height > 0 {
-			text := canvas.StyleMuted.Render(emptyHint)
-			pad := max((width-ansi.StringWidth(text))/2, 0)
-			lines[height/2] = canvas.Fit(strings.Repeat(" ", pad)+text, width)
+			lines[height/2] = canvas.Fit(canvas.Centre(canvas.StyleMuted.Render(emptyHint), width), width)
 		}
 		return lines
 	}
@@ -240,5 +238,5 @@ func (p *TerminalsPage) renderChooser(width int) []string {
 		}
 		lines = append(lines, canvas.Gutter(false, true)+canvas.StyleSecondary.Render(label)+"  "+canvas.StyleMuted.Render(row.Folder))
 	}
-	return canvas.Pane(chooserTitle, lines, boxWidth, len(lines)+2, true)
+	return canvas.PopUp(chooserTitle, lines, boxWidth)
 }

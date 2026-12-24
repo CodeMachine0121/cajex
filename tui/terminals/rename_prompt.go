@@ -77,5 +77,5 @@ func (d *RenamePromptDomain) View(width int) []string {
 	boxWidth := min(renamePromptWidth, width-2)
 	d.input.SetWidth(max(boxWidth-4, 1))
 	lines := []string{"", " " + d.input.View(), ""}
-	return canvas.Pane(renamePromptTitle, lines, boxWidth, len(lines)+2, true)
+	return canvas.PopUp(renamePromptTitle, lines, boxWidth)
 }

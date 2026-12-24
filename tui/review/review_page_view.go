@@ -81,7 +81,7 @@ func (p *ReviewPage) View(width, height int) string {
 		}
 	case !p.pickerOpen:
 		text := paint("Reviewing nothing yet · w pick a worktree", canvas.ColourTextMuted, nil)
-		lines[(height+1)/2] = padTo(strings.Repeat(" ", max((width-ansi.StringWidth(text))/2, 0))+text, width)
+		lines[(height+1)/2] = padTo(canvas.Centre(text, width), width)
 	}
 	if p.pickerOpen {
 		lines = p.placePicker(lines, width, height)
