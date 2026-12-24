@@ -1159,18 +1159,36 @@ func TestFingerprintIn_AnEscapingLinkIsOutside(t *testing.T) {
 	assert.True(t, strings.HasPrefix(fingerprintIn(root, "sub/file"), "link:"), "the link itself is a link, whatever it points to")
 }
 
-func TestLinkFingerprint_ALinkSwappedBackToAFileIsUnreadable(t *testing.T) {
-	// Lstat saw a link, then the agent put a regular file back: reading the link fails with EINVAL.
+func TestFingerprintIn_ALinkSwappedForSomethingElseBeforeItIsReadIsUnreadable(t *testing.T) {
+	// The path is a link when it is looked at and none any more when the link is read, which then fails with EINVAL. A
+	// folder takes its place, not a file: a folder is never opened, so only a look that falls between the two gives
+	// "unreadable", and the swapping goes on until one does.
 	directory := t.TempDir()
-	writeIn(t, directory, "login.go", "now a file\n")
+	path := filepath.Join(directory, "swapping")
 	root, err := os.OpenRoot(directory)
 	require.NoError(t, err)
 	defer func() { _ = root.Close() }()
+	stop := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = os.Symlink("target", path)
+			_ = os.Remove(path)
+			_ = os.Mkdir(path, 0o700)
+			_ = os.Remove(path)
+		}
+	}()
+	defer func() { close(stop); <-finished }()
 
-	_, err = root.Readlink("login.go")
-	require.Error(t, err)
-
-	assert.Equal(t, "unreadable", fingerprintOfError(err))
+	for deadline := time.Now().Add(30 * time.Second); fingerprintIn(root, "swapping") != "unreadable"; {
+		require.True(t, time.Now().Before(deadline), "no look fell between the link and what took its place")
+	}
 }
 
 func TestWorktreeProxy_ALoopingLinkedFolderDoesNotFailTheList(t *testing.T) {
