@@ -4,6 +4,7 @@
 package agentprogram
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -160,30 +161,30 @@ func (k AgentProgramKind) DisplayName() string {
 	return capabilities[k].DisplayName
 }
 
-// Offers reports whether the program offers the level.
-func (k AgentProgramKind) Offers(level PermissionLevel) bool {
-	return slices.Contains(capabilities[k].OfferedLevels, level)
-}
-
-// HighestOfferedUpTo is the highest level the program offers that is not above ceiling; found is false when it offers
-// none that low.
-func (k AgentProgramKind) HighestOfferedUpTo(ceiling PermissionLevel) (PermissionLevel, bool) {
+// LevelUpTo is the highest level the program offers that is not above ceiling, else the lowest it offers: that one is
+// above ceiling, for whoever set the ceiling to refuse.
+func (k AgentProgramKind) LevelUpTo(ceiling PermissionLevel) PermissionLevel {
 	offered := capabilities[k].OfferedLevels
-	for index := len(offered) - 1; index >= 0; index-- {
-		if !offered[index].Exceeds(ceiling) {
-			return offered[index], true
+	for _, level := range slices.Backward(offered) {
+		if !level.Exceeds(ceiling) {
+			return level
 		}
 	}
-	return "", false
+	return offered[0]
 }
 
-// offeredText lists the levels the program offers in words: "approve edits, approve everything".
-func (k AgentProgramKind) offeredText() string {
-	words := make([]string, 0, len(capabilities[k].OfferedLevels))
-	for _, level := range capabilities[k].OfferedLevels {
-		words = append(words, level.Text())
+// CheckOffered refuses a level the program does not offer, naming those it does.
+func (k AgentProgramKind) CheckOffered(level PermissionLevel) error {
+	offered := capabilities[k].OfferedLevels
+	if slices.Contains(offered, level) {
+		return nil
 	}
-	return strings.Join(words, ", ")
+	words := make([]string, 0, len(offered))
+	for _, one := range offered {
+		words = append(words, one.Text())
+	}
+	return ErrPermissionLevelNotOffered.Reworded(fmt.Sprintf(
+		"%s does not offer %s; it offers: %s", k.DisplayName(), level.Text(), strings.Join(words, ", ")))
 }
 
 // versionNumber finds the first dotted number in what a program prints about its version.

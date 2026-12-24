@@ -17,6 +17,31 @@ type programSettingsVo struct {
 	allowedModels []string
 }
 
+// newProgramSettingsVo reads the texts given for one program: its place, its options and its Allowed Models.
+func newProgramSettingsVo(kind AgentProgramKind, place, options, models string) (programSettingsVo, error) {
+	if place != "" {
+		if !filepath.IsAbs(place) {
+			return programSettingsVo{}, fmt.Errorf("place of %s %q must be an absolute path", kind, place)
+		}
+		place = filepath.Clean(place)
+	}
+	words, err := shellwords.Split(options)
+	if err != nil {
+		return programSettingsVo{}, fmt.Errorf("options of %s %q: %w", kind, options, err)
+	}
+	allowedModels := []string{}
+	for entry := range strings.SplitSeq(models, ",") {
+		model, err := NewModelNameVo(entry)
+		if err != nil {
+			return programSettingsVo{}, fmt.Errorf("allowed model %q of %s is not a model name", strings.TrimSpace(entry), kind)
+		}
+		if model.String() != "" {
+			allowedModels = append(allowedModels, model.String())
+		}
+	}
+	return programSettingsVo{place: place, options: words, allowedModels: allowedModels}, nil
+}
+
 // AgentProgramSettingsDomain is the Developer's Agent Program settings, read once when the Daemon starts: the Default
 // Agent Program, the Highest Permission Level, and per program its place, extra options and Allowed Models.
 type AgentProgramSettingsDomain struct {
@@ -56,30 +81,16 @@ func NewAgentProgramSettingsDomain(sources AgentProgramSettingsSourcesDto) (Agen
 	}
 	programs := make(map[AgentProgramKind]programSettingsVo, len(AgentProgramKinds))
 	for _, kind := range AgentProgramKinds {
-		suffix := environmentSuffix(kind)
-		place := cmp.Or(places[kind], sources.Environment[EnvironmentPathPrefix+suffix])
-		if place != "" {
-			if !filepath.IsAbs(place) {
-				return AgentProgramSettingsDomain{}, fmt.Errorf("place of %s %q must be an absolute path", kind, place)
-			}
-			place = filepath.Clean(place)
-		}
-		optionText := cmp.Or(options[kind], sources.Environment[EnvironmentArgumentsPrefix+suffix])
-		words, err := shellwords.Split(optionText)
+		// The program's part of its environment variables: CLAUDE_CODE, CODEX, …
+		suffix := strings.ToUpper(strings.ReplaceAll(string(kind), "-", "_"))
+		settings, err := newProgramSettingsVo(kind,
+			cmp.Or(places[kind], sources.Environment[EnvironmentPathPrefix+suffix]),
+			cmp.Or(options[kind], sources.Environment[EnvironmentArgumentsPrefix+suffix]),
+			cmp.Or(models[kind], sources.Environment[EnvironmentModelsPrefix+suffix]))
 		if err != nil {
-			return AgentProgramSettingsDomain{}, fmt.Errorf("options of %s %q: %w", kind, optionText, err)
+			return AgentProgramSettingsDomain{}, err
 		}
-		allowedModels := []string{}
-		for entry := range strings.SplitSeq(cmp.Or(models[kind], sources.Environment[EnvironmentModelsPrefix+suffix]), ",") {
-			model, err := NewModelNameVo(entry)
-			if err != nil {
-				return AgentProgramSettingsDomain{}, fmt.Errorf("allowed model %q of %s is not a model name", strings.TrimSpace(entry), kind)
-			}
-			if model.String() != "" {
-				allowedModels = append(allowedModels, model.String())
-			}
-		}
-		programs[kind] = programSettingsVo{place: place, options: words, allowedModels: allowedModels}
+		programs[kind] = settings
 	}
 	return AgentProgramSettingsDomain{defaultProgram: defaultProgram, highestLevel: highestLevel, programs: programs}, nil
 }
@@ -96,11 +107,6 @@ func choicesByProgram(flagName string, choices []string) (map[AgentProgramKind]s
 		byProgram[kind] = value
 	}
 	return byProgram, nil
-}
-
-// environmentSuffix is the program's part of its environment variables: CLAUDE_CODE, CODEX, …
-func environmentSuffix(kind AgentProgramKind) string {
-	return strings.ToUpper(strings.ReplaceAll(string(kind), "-", "_"))
 }
 
 // kindIDs lists the program ids for a message.
@@ -135,4 +141,15 @@ func (s AgentProgramSettingsDomain) Options(kind AgentProgramKind) []string {
 // AllowedModels is a copy of the only models a spawner may choose for the program; empty means any model.
 func (s AgentProgramSettingsDomain) AllowedModels(kind AgentProgramKind) []string {
 	return slices.Clone(s.programs[kind].allowedModels)
+}
+
+// CheckModel refuses a model that is not one of the program's Allowed Models; no model named, or no Allowed Models set,
+// is fine.
+func (s AgentProgramSettingsDomain) CheckModel(kind AgentProgramKind, model ModelNameVo) error {
+	allowed := s.programs[kind].allowedModels
+	if model.String() == "" || len(allowed) == 0 || slices.Contains(allowed, model.String()) {
+		return nil
+	}
+	return ErrModelNotAllowed.Reworded(fmt.Sprintf(
+		"model %s is not allowed for %s; allowed: %s", model.String(), kind.DisplayName(), strings.Join(allowed, ", ")))
 }

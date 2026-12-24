@@ -1,6 +1,7 @@
 package agentprogram
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -24,8 +25,8 @@ func NewAgentProgramCatalogDomain(settings AgentProgramSettingsDomain, installed
 // default) must be supported and installed — only a Root Agent may name a program by its exact place, and is started
 // from that place, which the caller has checked; the model must be a model name and, when the Developer set Allowed
 // Models for that program, one of them; the level is the named one, else the highest the program offers that is above
-// neither auto nor, for a Sub-agent, the Highest Permission Level and the spawner's own level. A Sub-agent's level may exceed neither of those two, and every level must be one the program
-// offers.
+// neither auto nor, for a Sub-agent, the Highest Permission Level and the spawner's own level. A Sub-agent's level may
+// exceed neither of those two, and every level must be one the program offers.
 func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo, error) {
 	named := strings.TrimSpace(dto.Program)
 	kind, found := c.settings.DefaultProgram(), true
@@ -33,17 +34,19 @@ func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo
 	if named != "" {
 		kind, found = NewAgentProgramKind(named)
 	}
-	switch {
-	case byPlace && !dto.Root:
+	if (byPlace || !found) && !dto.Root {
 		// Only the Developer may name a program's place: a spawner could otherwise run any program it wrote itself.
+		displayNames := make([]string, 0, len(AgentProgramKinds))
+		for _, supported := range AgentProgramKinds {
+			displayNames = append(displayNames, supported.DisplayName())
+		}
 		return ProgramLaunchVo{}, ErrProgramUnsupported.Reworded(fmt.Sprintf(
-			"%s is not a supported agent program; use one of: %s", named, displayNames()))
-	case !found && dto.Root:
-		return ProgramLaunchVo{}, ErrProgramUnsupported.Reworded("not a supported agent program; open a Terminal for that")
-	case !found:
-		return ProgramLaunchVo{}, ErrProgramUnsupported.Reworded(fmt.Sprintf(
-			"%s is not a supported agent program; use one of: %s", named, displayNames()))
+			"%s is not a supported agent program; use one of: %s", named, strings.Join(displayNames, ", ")))
 	}
+	if !found {
+		return ProgramLaunchVo{}, ErrProgramUnsupported.Reworded("not a supported agent program; open a Terminal for that")
+	}
+
 	executable, installed := c.installed[kind]
 	if byPlace {
 		executable, installed = filepath.Clean(named), true
@@ -55,35 +58,28 @@ func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo
 		return ProgramLaunchVo{}, ErrProgramNotInstalled.Reworded(kind.DisplayName() + " is not installed")
 	}
 
-	modelName, err := NewModelNameVo(dto.Model)
+	model, err := NewModelNameVo(dto.Model)
 	if err != nil {
 		return ProgramLaunchVo{}, err
 	}
-	model := modelName.String()
-	if allowed := c.settings.AllowedModels(kind); model != "" && len(allowed) > 0 && !slices.Contains(allowed, model) {
-		return ProgramLaunchVo{}, ErrModelNotAllowed.Reworded(fmt.Sprintf(
-			"model %s is not allowed for %s; allowed: %s", model, kind.DisplayName(), strings.Join(allowed, ", ")))
+	if err := c.settings.CheckModel(kind, model); err != nil {
+		return ProgramLaunchVo{}, err
 	}
 
 	level, chosen, err := NewPermissionLevel(dto.PermissionLevel)
 	if err != nil {
 		return ProgramLaunchVo{}, err
 	}
-	spawnerLevel := dto.SpawnerLevel
-	if spawnerLevel == "" {
-		// A spawner whose level is not known is held to the lowest.
-		spawnerLevel = PermissionLevelAskEveryTime
-	}
+	// A spawner whose level is not known is held to the lowest.
+	spawnerLevel := cmp.Or(dto.SpawnerLevel, PermissionLevelAskEveryTime)
 	if !chosen {
 		ceiling := PermissionLevelAuto
 		if !dto.Root {
 			ceiling = ceiling.Lower(c.settings.HighestLevel()).Lower(spawnerLevel)
 		}
-		if level, chosen = kind.HighestOfferedUpTo(ceiling); !chosen {
-			// Nothing the program offers is that low: its lowest level is refused below as too high.
-			level = kind.Capabilities().OfferedLevels[0]
-		}
+		level = kind.LevelUpTo(ceiling)
 	}
+
 	switch {
 	case !dto.Root && level.Exceeds(c.settings.HighestLevel()):
 		return ProgramLaunchVo{}, ErrPermissionLevelTooHigh.Reworded(fmt.Sprintf(
@@ -91,12 +87,12 @@ func (c AgentProgramCatalogDomain) Choose(dto ProgramChoiceDto) (ProgramLaunchVo
 	case !dto.Root && level.Exceeds(spawnerLevel):
 		return ProgramLaunchVo{}, ErrPermissionLevelTooHigh.Reworded(fmt.Sprintf(
 			"permission level %s is above your own: %s", level.Text(), spawnerLevel.Text()))
-	case !kind.Offers(level):
-		return ProgramLaunchVo{}, ErrPermissionLevelNotOffered.Reworded(fmt.Sprintf(
-			"%s does not offer %s; it offers: %s", kind.DisplayName(), level.Text(), kind.offeredText()))
+	}
+	if err := kind.CheckOffered(level); err != nil {
+		return ProgramLaunchVo{}, err
 	}
 	return ProgramLaunchVo{
-		Kind: kind, Executable: executable, Options: c.settings.Options(kind), Model: model, PermissionLevel: level,
+		Kind: kind, Executable: executable, Options: c.settings.Options(kind), Model: model.String(), PermissionLevel: level,
 		TurnReminder: kind.Capabilities().TurnReminder,
 	}, nil
 }
@@ -125,13 +121,4 @@ func (c AgentProgramCatalogDomain) Executable(kind AgentProgramKind) (executable
 // AllowedModels is a copy of the only models a spawner may choose for the program; empty means any model.
 func (c AgentProgramCatalogDomain) AllowedModels(kind AgentProgramKind) []string {
 	return c.settings.AllowedModels(kind)
-}
-
-// displayNames lists the supported programs for a refusal: "Claude Code, Codex, OpenCode, Junie, Antigravity".
-func displayNames() string {
-	names := make([]string, 0, len(AgentProgramKinds))
-	for _, kind := range AgentProgramKinds {
-		names = append(names, kind.DisplayName())
-	}
-	return strings.Join(names, ", ")
 }
