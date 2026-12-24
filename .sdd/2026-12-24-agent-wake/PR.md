@@ -27,7 +27,7 @@ Spec: `.sdd/2026-12-24-agent-wake/`.
 
 ## Testing
 
-At `1c4728b` on macOS; only documents follow it:
+At `1c4728b` on macOS; only documents and a fix of the test harness for Linux (`text file busy`) follow it:
 
 - `go build ./...`, `go vet ./...`, `golangci-lint run`: clean. `go test ./...`: pass.
 - `go test -tags acceptance ./test/acceptance/`: 189 of 189 test functions pass, 0 skipped (run as six parallel parts). All 34 acceptance scenarios and 13 further cases are among them.
