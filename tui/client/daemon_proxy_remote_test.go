@@ -21,9 +21,9 @@ type mockRemoteClient struct {
 	remotev1connect.RemoteServiceClient
 }
 
-func (m *mockRemoteClient) GetRemoteStatus(_ context.Context, _ *connect.Request[remotev1.GetRemoteStatusRequest]) (*connect.Response[remotev1.GetRemoteStatusResponse], error) {
+func (m *mockRemoteClient) GetRemoteStatus(_ context.Context, _ *connect.Request[remotev1.GetRemoteStatusRequest]) (*connect.Response[remotev1.RemoteStatus], error) {
 	args := m.Called()
-	response, _ := args.Get(0).(*connect.Response[remotev1.GetRemoteStatusResponse])
+	response, _ := args.Get(0).(*connect.Response[remotev1.RemoteStatus])
 	return response, args.Error(1)
 }
 
@@ -66,7 +66,7 @@ func TestRemoteProxy_StatusTogglePairingAndDevices(t *testing.T) {
 
 	t.Run("maps status, enable, disable, pairing code, list, and revoke responses", func(t *testing.T) {
 		client := new(mockRemoteClient)
-		statusProto := &remotev1.GetRemoteStatusResponse{
+		statusProto := &remotev1.RemoteStatus{
 			Enabled:        true,
 			Hostname:       "cajex",
 			StateDirectory: "/home/dev/.cajex/tailscale",
@@ -79,7 +79,7 @@ func TestRemoteProxy_StatusTogglePairingAndDevices(t *testing.T) {
 		client.On("GetRemoteStatus").Return(connect.NewResponse(statusProto), nil).Once()
 		client.On("EnableRemote").Return(connect.NewResponse(&remotev1.EnableRemoteResponse{Status: statusProto}), nil).Once()
 		client.On("DisableRemote").Return(connect.NewResponse(&remotev1.DisableRemoteResponse{
-			Status: &remotev1.GetRemoteStatusResponse{Enabled: false},
+			Status: &remotev1.RemoteStatus{Enabled: false},
 		}), nil).Once()
 		client.On("CreatePairingCode", uint32(300)).Return(connect.NewResponse(&remotev1.CreatePairingCodeResponse{
 			Code:               "482-915",

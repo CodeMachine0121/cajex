@@ -11,7 +11,7 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-func toRemoteStatusDto(msg *remotev1.GetRemoteStatusResponse) window.RemoteStatusDto {
+func toRemoteStatusDto(msg *remotev1.RemoteStatus) window.RemoteStatusDto {
 	if msg == nil {
 		return window.RemoteStatusDto{}
 	}

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	remotev1 "github.com/CodeMachine0121/cajex/gen/cajex/remote/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/remote/v1/remotev1connect"
@@ -383,4 +386,32 @@ func TestHandler_ARemoteDeviceRevokesItself(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, revoked.Msg.GetDevice().GetRevoked())
 	repository.AssertExpectations(t)
+}
+
+// What a client reads must not depend on the name of the message: the bytes and the JSON were written down when the
+// message was called GetRemoteStatusResponse.
+func TestRemoteStatusDto_ToProto_ReadsAsItDidUnderItsOldName(t *testing.T) {
+	status := RemoteStatusDto{
+		Endpoint: RemoteEndpointVo{
+			Enabled: true, Hostname: "cajex", StateDirectory: "/home/tailscale", ListenAddress: ":41643", TailscaleIPs: []string{"100.64.0.42", "fd7a::1"},
+			MagicDNSName: "cajex.tailnet.ts.net", Endpoint: "http://cajex.tailnet.ts.net:41643", AuthURL: "https://login.example/a",
+		},
+		CurrentDevice: &PairedDeviceDto{DeviceID: "dev-1", Name: "Phone", Platform: "ios", PairedAtUnixMilli: 1000, LastSeenAtUnixMilli: 2000, Revoked: true, RevokedAtUnixMilli: 3000},
+	}
+	const wantBytes = "0801120563616a65781a0f2f686f6d652f7461696c7363616c6522063a34313634332a0b3130302e36342e302e34322a07666437613a3a31" +
+		"321463616a65782e7461696c6e65742e74732e6e65743a21687474703a2f2f63616a65782e7461696c6e65742e74732e6e65743a3431363433" +
+		"421768747470733a2f2f6c6f67696e2e6578616d706c652f614a1e0a056465762d31120550686f6e651a03696f7320e80728d00f300138b817"
+	const wantJSON = `{"enabled": true, "hostname": "cajex", "stateDirectory": "/home/tailscale", "listenAddress": ":41643",
+		"tailscaleIps": ["100.64.0.42", "fd7a::1"], "magicDnsName": "cajex.tailnet.ts.net",
+		"endpoint": "http://cajex.tailnet.ts.net:41643", "authUrl": "https://login.example/a",
+		"currentDevice": {"deviceId": "dev-1", "name": "Phone", "platform": "ios", "pairedAtUnixMilli": "1000",
+			"lastSeenAtUnixMilli": "2000", "revoked": true, "revokedAtUnixMilli": "3000"}}`
+
+	bytes, err := proto.MarshalOptions{Deterministic: true}.Marshal(status.ToProto())
+	require.NoError(t, err)
+	json, err := protojson.Marshal(status.ToProto())
+	require.NoError(t, err)
+
+	assert.Equal(t, wantBytes, hex.EncodeToString(bytes))
+	assert.JSONEq(t, wantJSON, string(json))
 }

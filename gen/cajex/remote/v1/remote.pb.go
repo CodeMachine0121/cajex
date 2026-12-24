@@ -520,7 +520,8 @@ func (*GetRemoteStatusRequest) Descriptor() ([]byte, []int) {
 	return file_cajex_remote_v1_remote_proto_rawDescGZIP(), []int{7}
 }
 
-type GetRemoteStatusResponse struct {
+// RemoteStatus is the state of the remote listener.
+type RemoteStatus struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Enabled        bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	Hostname       string                 `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
@@ -535,20 +536,20 @@ type GetRemoteStatusResponse struct {
 	sizeCache      protoimpl.SizeCache
 }
 
-func (x *GetRemoteStatusResponse) Reset() {
-	*x = GetRemoteStatusResponse{}
+func (x *RemoteStatus) Reset() {
+	*x = RemoteStatus{}
 	mi := &file_cajex_remote_v1_remote_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *GetRemoteStatusResponse) String() string {
+func (x *RemoteStatus) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*GetRemoteStatusResponse) ProtoMessage() {}
+func (*RemoteStatus) ProtoMessage() {}
 
-func (x *GetRemoteStatusResponse) ProtoReflect() protoreflect.Message {
+func (x *RemoteStatus) ProtoReflect() protoreflect.Message {
 	mi := &file_cajex_remote_v1_remote_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -560,68 +561,68 @@ func (x *GetRemoteStatusResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use GetRemoteStatusResponse.ProtoReflect.Descriptor instead.
-func (*GetRemoteStatusResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use RemoteStatus.ProtoReflect.Descriptor instead.
+func (*RemoteStatus) Descriptor() ([]byte, []int) {
 	return file_cajex_remote_v1_remote_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *GetRemoteStatusResponse) GetEnabled() bool {
+func (x *RemoteStatus) GetEnabled() bool {
 	if x != nil {
 		return x.Enabled
 	}
 	return false
 }
 
-func (x *GetRemoteStatusResponse) GetHostname() string {
+func (x *RemoteStatus) GetHostname() string {
 	if x != nil {
 		return x.Hostname
 	}
 	return ""
 }
 
-func (x *GetRemoteStatusResponse) GetStateDirectory() string {
+func (x *RemoteStatus) GetStateDirectory() string {
 	if x != nil {
 		return x.StateDirectory
 	}
 	return ""
 }
 
-func (x *GetRemoteStatusResponse) GetListenAddress() string {
+func (x *RemoteStatus) GetListenAddress() string {
 	if x != nil {
 		return x.ListenAddress
 	}
 	return ""
 }
 
-func (x *GetRemoteStatusResponse) GetTailscaleIps() []string {
+func (x *RemoteStatus) GetTailscaleIps() []string {
 	if x != nil {
 		return x.TailscaleIps
 	}
 	return nil
 }
 
-func (x *GetRemoteStatusResponse) GetMagicDnsName() string {
+func (x *RemoteStatus) GetMagicDnsName() string {
 	if x != nil {
 		return x.MagicDnsName
 	}
 	return ""
 }
 
-func (x *GetRemoteStatusResponse) GetEndpoint() string {
+func (x *RemoteStatus) GetEndpoint() string {
 	if x != nil {
 		return x.Endpoint
 	}
 	return ""
 }
 
-func (x *GetRemoteStatusResponse) GetAuthUrl() string {
+func (x *RemoteStatus) GetAuthUrl() string {
 	if x != nil {
 		return x.AuthUrl
 	}
 	return ""
 }
 
-func (x *GetRemoteStatusResponse) GetCurrentDevice() *PairedDevice {
+func (x *RemoteStatus) GetCurrentDevice() *PairedDevice {
 	if x != nil {
 		return x.CurrentDevice
 	}
@@ -665,8 +666,8 @@ func (*EnableRemoteRequest) Descriptor() ([]byte, []int) {
 }
 
 type EnableRemoteResponse struct {
-	state         protoimpl.MessageState   `protogen:"open.v1"`
-	Status        *GetRemoteStatusResponse `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *RemoteStatus          `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -701,7 +702,7 @@ func (*EnableRemoteResponse) Descriptor() ([]byte, []int) {
 	return file_cajex_remote_v1_remote_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *EnableRemoteResponse) GetStatus() *GetRemoteStatusResponse {
+func (x *EnableRemoteResponse) GetStatus() *RemoteStatus {
 	if x != nil {
 		return x.Status
 	}
@@ -745,8 +746,8 @@ func (*DisableRemoteRequest) Descriptor() ([]byte, []int) {
 }
 
 type DisableRemoteResponse struct {
-	state         protoimpl.MessageState   `protogen:"open.v1"`
-	Status        *GetRemoteStatusResponse `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *RemoteStatus          `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -781,7 +782,7 @@ func (*DisableRemoteResponse) Descriptor() ([]byte, []int) {
 	return file_cajex_remote_v1_remote_proto_rawDescGZIP(), []int{12}
 }
 
-func (x *DisableRemoteResponse) GetStatus() *GetRemoteStatusResponse {
+func (x *DisableRemoteResponse) GetStatus() *RemoteStatus {
 	if x != nil {
 		return x.Status
 	}
@@ -1085,8 +1086,8 @@ const file_cajex_remote_v1_remote_proto_rawDesc = "" +
 	"\"access_token_expires_at_unix_milli\x18\x03 \x01(\x03R\x1daccessTokenExpiresAtUnixMilli\x12#\n" +
 	"\rrefresh_token\x18\x04 \x01(\tR\frefreshToken\x12K\n" +
 	"#refresh_token_expires_at_unix_milli\x18\x05 \x01(\x03R\x1erefreshTokenExpiresAtUnixMilli\"\x18\n" +
-	"\x16GetRemoteStatusRequest\"\xe7\x02\n" +
-	"\x17GetRemoteStatusResponse\x12\x18\n" +
+	"\x16GetRemoteStatusRequest\"\xdc\x02\n" +
+	"\fRemoteStatus\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12'\n" +
 	"\x0fstate_directory\x18\x03 \x01(\tR\x0estateDirectory\x12%\n" +
@@ -1096,12 +1097,12 @@ const file_cajex_remote_v1_remote_proto_rawDesc = "" +
 	"\bendpoint\x18\a \x01(\tR\bendpoint\x12\x19\n" +
 	"\bauth_url\x18\b \x01(\tR\aauthUrl\x12D\n" +
 	"\x0ecurrent_device\x18\t \x01(\v2\x1d.cajex.remote.v1.PairedDeviceR\rcurrentDevice\"\x15\n" +
-	"\x13EnableRemoteRequest\"X\n" +
-	"\x14EnableRemoteResponse\x12@\n" +
-	"\x06status\x18\x01 \x01(\v2(.cajex.remote.v1.GetRemoteStatusResponseR\x06status\"\x16\n" +
-	"\x14DisableRemoteRequest\"Y\n" +
-	"\x15DisableRemoteResponse\x12@\n" +
-	"\x06status\x18\x01 \x01(\v2(.cajex.remote.v1.GetRemoteStatusResponseR\x06status\"C\n" +
+	"\x13EnableRemoteRequest\"M\n" +
+	"\x14EnableRemoteResponse\x125\n" +
+	"\x06status\x18\x01 \x01(\v2\x1d.cajex.remote.v1.RemoteStatusR\x06status\"\x16\n" +
+	"\x14DisableRemoteRequest\"N\n" +
+	"\x15DisableRemoteResponse\x125\n" +
+	"\x06status\x18\x01 \x01(\v2\x1d.cajex.remote.v1.RemoteStatusR\x06status\"C\n" +
 	"\x18ListPairedDevicesRequest\x12'\n" +
 	"\x0finclude_revoked\x18\x01 \x01(\bR\x0eincludeRevoked\"T\n" +
 	"\x19ListPairedDevicesResponse\x127\n" +
@@ -1112,13 +1113,13 @@ const file_cajex_remote_v1_remote_proto_rawDesc = "" +
 	"\x06device\x18\x01 \x01(\v2\x1d.cajex.remote.v1.PairedDeviceR\x06device\"\x1f\n" +
 	"\x1dRevokeAllPairedDevicesRequest\"E\n" +
 	"\x1eRevokeAllPairedDevicesResponse\x12#\n" +
-	"\rrevoked_count\x18\x01 \x01(\rR\frevokedCount2\xba\a\n" +
+	"\rrevoked_count\x18\x01 \x01(\rR\frevokedCount2\xaf\a\n" +
 	"\rRemoteService\x12j\n" +
 	"\x11CreatePairingCode\x12).cajex.remote.v1.CreatePairingCodeRequest\x1a*.cajex.remote.v1.CreatePairingCodeResponse\x12U\n" +
 	"\n" +
 	"PairDevice\x12\".cajex.remote.v1.PairDeviceRequest\x1a#.cajex.remote.v1.PairDeviceResponse\x12m\n" +
-	"\x12RefreshDeviceToken\x12*.cajex.remote.v1.RefreshDeviceTokenRequest\x1a+.cajex.remote.v1.RefreshDeviceTokenResponse\x12d\n" +
-	"\x0fGetRemoteStatus\x12'.cajex.remote.v1.GetRemoteStatusRequest\x1a(.cajex.remote.v1.GetRemoteStatusResponse\x12[\n" +
+	"\x12RefreshDeviceToken\x12*.cajex.remote.v1.RefreshDeviceTokenRequest\x1a+.cajex.remote.v1.RefreshDeviceTokenResponse\x12Y\n" +
+	"\x0fGetRemoteStatus\x12'.cajex.remote.v1.GetRemoteStatusRequest\x1a\x1d.cajex.remote.v1.RemoteStatus\x12[\n" +
 	"\fEnableRemote\x12$.cajex.remote.v1.EnableRemoteRequest\x1a%.cajex.remote.v1.EnableRemoteResponse\x12^\n" +
 	"\rDisableRemote\x12%.cajex.remote.v1.DisableRemoteRequest\x1a&.cajex.remote.v1.DisableRemoteResponse\x12j\n" +
 	"\x11ListPairedDevices\x12).cajex.remote.v1.ListPairedDevicesRequest\x1a*.cajex.remote.v1.ListPairedDevicesResponse\x12m\n" +
@@ -1148,7 +1149,7 @@ var file_cajex_remote_v1_remote_proto_goTypes = []any{
 	(*RefreshDeviceTokenRequest)(nil),      // 5: cajex.remote.v1.RefreshDeviceTokenRequest
 	(*RefreshDeviceTokenResponse)(nil),     // 6: cajex.remote.v1.RefreshDeviceTokenResponse
 	(*GetRemoteStatusRequest)(nil),         // 7: cajex.remote.v1.GetRemoteStatusRequest
-	(*GetRemoteStatusResponse)(nil),        // 8: cajex.remote.v1.GetRemoteStatusResponse
+	(*RemoteStatus)(nil),                   // 8: cajex.remote.v1.RemoteStatus
 	(*EnableRemoteRequest)(nil),            // 9: cajex.remote.v1.EnableRemoteRequest
 	(*EnableRemoteResponse)(nil),           // 10: cajex.remote.v1.EnableRemoteResponse
 	(*DisableRemoteRequest)(nil),           // 11: cajex.remote.v1.DisableRemoteRequest
@@ -1163,9 +1164,9 @@ var file_cajex_remote_v1_remote_proto_goTypes = []any{
 var file_cajex_remote_v1_remote_proto_depIdxs = []int32{
 	0,  // 0: cajex.remote.v1.PairDeviceResponse.device:type_name -> cajex.remote.v1.PairedDevice
 	0,  // 1: cajex.remote.v1.RefreshDeviceTokenResponse.device:type_name -> cajex.remote.v1.PairedDevice
-	0,  // 2: cajex.remote.v1.GetRemoteStatusResponse.current_device:type_name -> cajex.remote.v1.PairedDevice
-	8,  // 3: cajex.remote.v1.EnableRemoteResponse.status:type_name -> cajex.remote.v1.GetRemoteStatusResponse
-	8,  // 4: cajex.remote.v1.DisableRemoteResponse.status:type_name -> cajex.remote.v1.GetRemoteStatusResponse
+	0,  // 2: cajex.remote.v1.RemoteStatus.current_device:type_name -> cajex.remote.v1.PairedDevice
+	8,  // 3: cajex.remote.v1.EnableRemoteResponse.status:type_name -> cajex.remote.v1.RemoteStatus
+	8,  // 4: cajex.remote.v1.DisableRemoteResponse.status:type_name -> cajex.remote.v1.RemoteStatus
 	0,  // 5: cajex.remote.v1.ListPairedDevicesResponse.devices:type_name -> cajex.remote.v1.PairedDevice
 	0,  // 6: cajex.remote.v1.RevokePairedDeviceResponse.device:type_name -> cajex.remote.v1.PairedDevice
 	1,  // 7: cajex.remote.v1.RemoteService.CreatePairingCode:input_type -> cajex.remote.v1.CreatePairingCodeRequest
@@ -1180,7 +1181,7 @@ var file_cajex_remote_v1_remote_proto_depIdxs = []int32{
 	2,  // 16: cajex.remote.v1.RemoteService.CreatePairingCode:output_type -> cajex.remote.v1.CreatePairingCodeResponse
 	4,  // 17: cajex.remote.v1.RemoteService.PairDevice:output_type -> cajex.remote.v1.PairDeviceResponse
 	6,  // 18: cajex.remote.v1.RemoteService.RefreshDeviceToken:output_type -> cajex.remote.v1.RefreshDeviceTokenResponse
-	8,  // 19: cajex.remote.v1.RemoteService.GetRemoteStatus:output_type -> cajex.remote.v1.GetRemoteStatusResponse
+	8,  // 19: cajex.remote.v1.RemoteService.GetRemoteStatus:output_type -> cajex.remote.v1.RemoteStatus
 	10, // 20: cajex.remote.v1.RemoteService.EnableRemote:output_type -> cajex.remote.v1.EnableRemoteResponse
 	12, // 21: cajex.remote.v1.RemoteService.DisableRemote:output_type -> cajex.remote.v1.DisableRemoteResponse
 	14, // 22: cajex.remote.v1.RemoteService.ListPairedDevices:output_type -> cajex.remote.v1.ListPairedDevicesResponse

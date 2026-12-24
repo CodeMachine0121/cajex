@@ -71,7 +71,9 @@ type RemoteServiceClient interface {
 	// RefreshDeviceToken rotates a valid, non-revoked refresh token for a fresh access token and refresh token.
 	RefreshDeviceToken(context.Context, *connect.Request[v1.RefreshDeviceTokenRequest]) (*connect.Response[v1.RefreshDeviceTokenResponse], error)
 	// GetRemoteStatus returns the Tailscale receiver status and, when called remotely, the authenticated device.
-	GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error)
+	// The answer has no name of its own because EnableRemoteResponse and DisableRemoteResponse carry the same message.
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.RemoteStatus], error)
 	// EnableRemote starts the embedded Tailscale remote listener at runtime. Local Developer only.
 	EnableRemote(context.Context, *connect.Request[v1.EnableRemoteRequest]) (*connect.Response[v1.EnableRemoteResponse], error)
 	// DisableRemote stops the embedded Tailscale remote listener at runtime without affecting local UDS. Local Developer only.
@@ -113,7 +115,7 @@ func NewRemoteServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(remoteServiceMethods.ByName("RefreshDeviceToken")),
 			connect.WithClientOptions(opts...),
 		),
-		getRemoteStatus: connect.NewClient[v1.GetRemoteStatusRequest, v1.GetRemoteStatusResponse](
+		getRemoteStatus: connect.NewClient[v1.GetRemoteStatusRequest, v1.RemoteStatus](
 			httpClient,
 			baseURL+RemoteServiceGetRemoteStatusProcedure,
 			connect.WithSchema(remoteServiceMethods.ByName("GetRemoteStatus")),
@@ -157,7 +159,7 @@ type remoteServiceClient struct {
 	createPairingCode      *connect.Client[v1.CreatePairingCodeRequest, v1.CreatePairingCodeResponse]
 	pairDevice             *connect.Client[v1.PairDeviceRequest, v1.PairDeviceResponse]
 	refreshDeviceToken     *connect.Client[v1.RefreshDeviceTokenRequest, v1.RefreshDeviceTokenResponse]
-	getRemoteStatus        *connect.Client[v1.GetRemoteStatusRequest, v1.GetRemoteStatusResponse]
+	getRemoteStatus        *connect.Client[v1.GetRemoteStatusRequest, v1.RemoteStatus]
 	enableRemote           *connect.Client[v1.EnableRemoteRequest, v1.EnableRemoteResponse]
 	disableRemote          *connect.Client[v1.DisableRemoteRequest, v1.DisableRemoteResponse]
 	listPairedDevices      *connect.Client[v1.ListPairedDevicesRequest, v1.ListPairedDevicesResponse]
@@ -181,7 +183,7 @@ func (c *remoteServiceClient) RefreshDeviceToken(ctx context.Context, req *conne
 }
 
 // GetRemoteStatus calls cajex.remote.v1.RemoteService.GetRemoteStatus.
-func (c *remoteServiceClient) GetRemoteStatus(ctx context.Context, req *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error) {
+func (c *remoteServiceClient) GetRemoteStatus(ctx context.Context, req *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.RemoteStatus], error) {
 	return c.getRemoteStatus.CallUnary(ctx, req)
 }
 
@@ -219,7 +221,9 @@ type RemoteServiceHandler interface {
 	// RefreshDeviceToken rotates a valid, non-revoked refresh token for a fresh access token and refresh token.
 	RefreshDeviceToken(context.Context, *connect.Request[v1.RefreshDeviceTokenRequest]) (*connect.Response[v1.RefreshDeviceTokenResponse], error)
 	// GetRemoteStatus returns the Tailscale receiver status and, when called remotely, the authenticated device.
-	GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error)
+	// The answer has no name of its own because EnableRemoteResponse and DisableRemoteResponse carry the same message.
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.RemoteStatus], error)
 	// EnableRemote starts the embedded Tailscale remote listener at runtime. Local Developer only.
 	EnableRemote(context.Context, *connect.Request[v1.EnableRemoteRequest]) (*connect.Response[v1.EnableRemoteResponse], error)
 	// DisableRemote stops the embedded Tailscale remote listener at runtime without affecting local UDS. Local Developer only.
@@ -334,7 +338,7 @@ func (UnimplementedRemoteServiceHandler) RefreshDeviceToken(context.Context, *co
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.remote.v1.RemoteService.RefreshDeviceToken is not implemented"))
 }
 
-func (UnimplementedRemoteServiceHandler) GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.GetRemoteStatusResponse], error) {
+func (UnimplementedRemoteServiceHandler) GetRemoteStatus(context.Context, *connect.Request[v1.GetRemoteStatusRequest]) (*connect.Response[v1.RemoteStatus], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("cajex.remote.v1.RemoteService.GetRemoteStatus is not implemented"))
 }
 

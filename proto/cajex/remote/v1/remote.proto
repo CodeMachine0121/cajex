@@ -11,7 +11,9 @@ service RemoteService {
   // RefreshDeviceToken rotates a valid, non-revoked refresh token for a fresh access token and refresh token.
   rpc RefreshDeviceToken(RefreshDeviceTokenRequest) returns (RefreshDeviceTokenResponse);
   // GetRemoteStatus returns the Tailscale receiver status and, when called remotely, the authenticated device.
-  rpc GetRemoteStatus(GetRemoteStatusRequest) returns (GetRemoteStatusResponse);
+  // The answer has no name of its own because EnableRemoteResponse and DisableRemoteResponse carry the same message.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetRemoteStatus(GetRemoteStatusRequest) returns (RemoteStatus);
   // EnableRemote starts the embedded Tailscale remote listener at runtime. Local Developer only.
   rpc EnableRemote(EnableRemoteRequest) returns (EnableRemoteResponse);
   // DisableRemote stops the embedded Tailscale remote listener at runtime without affecting local UDS. Local Developer only.
@@ -76,7 +78,8 @@ message RefreshDeviceTokenResponse {
 
 message GetRemoteStatusRequest {}
 
-message GetRemoteStatusResponse {
+// RemoteStatus is the state of the remote listener.
+message RemoteStatus {
   bool enabled = 1;
   string hostname = 2;
   string state_directory = 3;
@@ -91,13 +94,13 @@ message GetRemoteStatusResponse {
 message EnableRemoteRequest {}
 
 message EnableRemoteResponse {
-  GetRemoteStatusResponse status = 1;
+  RemoteStatus status = 1;
 }
 
 message DisableRemoteRequest {}
 
 message DisableRemoteResponse {
-  GetRemoteStatusResponse status = 1;
+  RemoteStatus status = 1;
 }
 
 message ListPairedDevicesRequest {

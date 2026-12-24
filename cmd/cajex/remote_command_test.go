@@ -26,9 +26,9 @@ type mockRemoteService struct {
 	remotev1connect.UnimplementedRemoteServiceHandler
 }
 
-func (m *mockRemoteService) GetRemoteStatus(context.Context, *connect.Request[remotev1.GetRemoteStatusRequest]) (*connect.Response[remotev1.GetRemoteStatusResponse], error) {
+func (m *mockRemoteService) GetRemoteStatus(context.Context, *connect.Request[remotev1.GetRemoteStatusRequest]) (*connect.Response[remotev1.RemoteStatus], error) {
 	args := m.Called()
-	return connect.NewResponse(args.Get(0).(*remotev1.GetRemoteStatusResponse)), args.Error(1)
+	return connect.NewResponse(args.Get(0).(*remotev1.RemoteStatus)), args.Error(1)
 }
 
 func (m *mockRemoteService) EnableRemote(context.Context, *connect.Request[remotev1.EnableRemoteRequest]) (*connect.Response[remotev1.EnableRemoteResponse], error) {
@@ -79,13 +79,13 @@ func TestRunRemote_ShowsTheAnswer(t *testing.T) {
 		expected     string
 		expectedFail string
 	}{
-		{name: "status while off", args: "status", method: "GetRemoteStatus", answer: &remotev1.GetRemoteStatusResponse{}, expected: disabled},
-		{name: "status while on", args: "status", method: "GetRemoteStatus", answer: &remotev1.GetRemoteStatusResponse{
+		{name: "status while off", args: "status", method: "GetRemoteStatus", answer: &remotev1.RemoteStatus{}, expected: disabled},
+		{name: "status while on", args: "status", method: "GetRemoteStatus", answer: &remotev1.RemoteStatus{
 			Enabled: true, Hostname: "cajex", ListenAddress: ":443", StateDirectory: "/s", MagicDnsName: "c.ts.net",
 			TailscaleIps: []string{"100.1.1.1", "fd7a::1"}, Endpoint: "https://c.ts.net", AuthUrl: "https://login",
 		}, expected: "tailscale remote receiver: enabled\nhostname:   cajex\nlisten:     :443\nstate_dir:  /s\nmagic_dns:  c.ts.net\n" +
 			"ips:        100.1.1.1, fd7a::1\nendpoint:   https://c.ts.net\nlogin_url:  https://login\n"},
-		{name: "status with terminal sequences", args: "status", method: "GetRemoteStatus", answer: &remotev1.GetRemoteStatusResponse{
+		{name: "status with terminal sequences", args: "status", method: "GetRemoteStatus", answer: &remotev1.RemoteStatus{
 			Enabled: true, Hostname: "ca\x1b[2Kjex", ListenAddress: ":4\x1b[1A43", StateDirectory: "/s\x1b[31m\nforged: x", MagicDnsName: "c.\x1b[2Kts.net",
 			TailscaleIps: []string{"100.1\x1b[2K.1.1"}, Endpoint: "https://c\x1b]52;c;aGk=\a.ts.net", AuthUrl: "https://lo\rgin",
 		}, expected: "tailscale remote receiver: enabled\nhostname:   cajex\nlisten:     :443\nstate_dir:  /s forged: x\nmagic_dns:  c.ts.net\n" +
@@ -93,7 +93,7 @@ func TestRunRemote_ShowsTheAnswer(t *testing.T) {
 		{name: "pair with terminal sequences", args: "pair", method: "CreatePairingCode", with: []any{uint32(0)},
 			answer:   &remotev1.CreatePairingCodeResponse{Code: "123", ExpiresAtUnixMilli: moment.UnixMilli(), Endpoint: "https://\x1b[2Ke", PairingUri: "cajex://\x1b[1Ap"},
 			expected: "pairing_code: 123\nexpires_at:   " + shownMoment + "\nendpoint:     https://e\npairing_uri:  cajex://p\n"},
-		{name: "enable", args: "enable", method: "EnableRemote", answer: &remotev1.EnableRemoteResponse{Status: &remotev1.GetRemoteStatusResponse{Enabled: true, Hostname: "h"}},
+		{name: "enable", args: "enable", method: "EnableRemote", answer: &remotev1.EnableRemoteResponse{Status: &remotev1.RemoteStatus{Enabled: true, Hostname: "h"}},
 			expected: "tailscale remote receiver: enabled\nhostname:   h\nlisten:     \nstate_dir:  \n"},
 		{name: "disable", args: "disable", method: "DisableRemote", answer: &remotev1.DisableRemoteResponse{}, expected: disabled},
 		{name: "pair", args: "pair --ttl 180", method: "CreatePairingCode", with: []any{uint32(180)},

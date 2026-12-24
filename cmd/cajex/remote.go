@@ -147,7 +147,7 @@ func revokeRemoteDevices(client remotev1connect.RemoteServiceClient, call remote
 }
 
 // formatRemoteStatus tells whether remote access is on and where it is reached.
-func formatRemoteStatus(status *remotev1.GetRemoteStatusResponse) string {
+func formatRemoteStatus(status *remotev1.RemoteStatus) string {
 	if status == nil || !status.GetEnabled() {
 		return "tailscale remote receiver: disabled (enable with 'cajex remote enable', '--tailscale on', or TUI 'R')\n"
 	}

@@ -120,7 +120,7 @@ func (h *Handler) RefreshDeviceToken(ctx context.Context, request *connect.Reque
 
 // GetRemoteStatus reports the Tailscale receiver status and, for remote callers, the authenticated device.
 // Local host filesystem paths (StateDirectory) are omitted from responses to remote devices.
-func (h *Handler) GetRemoteStatus(ctx context.Context, _ *connect.Request[remotev1.GetRemoteStatusRequest]) (*connect.Response[remotev1.GetRemoteStatusResponse], error) {
+func (h *Handler) GetRemoteStatus(ctx context.Context, _ *connect.Request[remotev1.GetRemoteStatusRequest]) (*connect.Response[remotev1.RemoteStatus], error) {
 	var current *PairedDeviceDto
 	if device, found := RemoteDeviceFromContext(ctx); found {
 		current = &device
@@ -204,8 +204,8 @@ func (h *Handler) RevokeAllPairedDevices(ctx context.Context, _ *connect.Request
 }
 
 // ToProto is the status as it goes over the wire.
-func (s RemoteStatusDto) ToProto() *remotev1.GetRemoteStatusResponse {
-	response := &remotev1.GetRemoteStatusResponse{
+func (s RemoteStatusDto) ToProto() *remotev1.RemoteStatus {
+	response := &remotev1.RemoteStatus{
 		Enabled:        s.Endpoint.Enabled,
 		Hostname:       s.Endpoint.Hostname,
 		StateDirectory: s.Endpoint.StateDirectory,
