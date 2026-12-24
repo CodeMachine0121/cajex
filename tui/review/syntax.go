@@ -2,6 +2,7 @@ package review
 
 import (
 	"image/color"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,12 +19,38 @@ const plainLanguage = "text"
 // chromaPlainName is what chroma calls its lexer for plain text files.
 const chromaPlainName = "plaintext"
 
+// syntaxColourVo is the colour of one kind of token.
+type syntaxColourVo struct {
+	colour  color.Color
+	applies func(token chroma.TokenType) bool
+}
+
+// syntaxColours says which colour a kind of token gets, the first that applies; any other token gets none.
+var syntaxColours = []syntaxColourVo{
+	{canvas.ColourSyntaxType, func(token chroma.TokenType) bool {
+		return token == chroma.KeywordType || token == chroma.NameClass || token == chroma.NameNamespace
+	}},
+	{canvas.ColourSyntaxKeyword, func(token chroma.TokenType) bool {
+		return token.InCategory(chroma.Keyword) || token == chroma.NameBuiltin || token == chroma.NameBuiltinPseudo
+	}},
+	{canvas.ColourSyntaxString, func(token chroma.TokenType) bool { return token.InSubCategory(chroma.LiteralString) }},
+	{canvas.ColourSyntaxNumber, func(token chroma.TokenType) bool { return token.InSubCategory(chroma.LiteralNumber) }},
+	{canvas.ColourSyntaxComment, func(token chroma.TokenType) bool { return token.InCategory(chroma.Comment) }},
+	{canvas.ColourSyntaxFunction, func(token chroma.TokenType) bool { return token == chroma.NameFunction }},
+	{canvas.ColourSyntaxPlain, func(token chroma.TokenType) bool {
+		return token.InCategory(chroma.Operator) || token.InCategory(chroma.Punctuation)
+	}},
+}
+
 // SyntaxSpanVo is the colour of a byte range within one line.
 type SyntaxSpanVo struct {
 	Start  int
 	End    int
 	Colour color.Color
 }
+
+// Covers is true for a byte inside the span.
+func (s SyntaxSpanVo) Covers(position int) bool { return position >= s.Start && position < s.End }
 
 // SyntaxColourer turns a file's text into syntax colours. It holds no state.
 type SyntaxColourer struct{}
@@ -53,36 +80,16 @@ func (SyntaxColourer) Colour(path string, lines []string) [][]SyntaxSpanVo {
 	}
 	lineIndex, column := 0, 0
 	for _, token := range iterator.Tokens() {
-		colour, coloured := syntaxColourOf(token.Type)
+		kind := slices.IndexFunc(syntaxColours, func(kind syntaxColourVo) bool { return kind.applies(token.Type) })
 		for index, part := range strings.Split(token.Value, "\n") {
 			if index > 0 {
 				lineIndex, column = lineIndex+1, 0
 			}
-			if coloured && part != "" && lineIndex < len(lines) {
-				spans[lineIndex] = append(spans[lineIndex], SyntaxSpanVo{Start: column, End: column + len(part), Colour: colour})
+			if kind >= 0 && part != "" && lineIndex < len(lines) {
+				spans[lineIndex] = append(spans[lineIndex], SyntaxSpanVo{Start: column, End: column + len(part), Colour: syntaxColours[kind].colour})
 			}
 			column += len(part)
 		}
 	}
 	return spans
-}
-
-func syntaxColourOf(tokenType chroma.TokenType) (color.Color, bool) {
-	switch {
-	case tokenType == chroma.KeywordType, tokenType == chroma.NameClass, tokenType == chroma.NameNamespace:
-		return canvas.ColourSyntaxType, true
-	case tokenType.InCategory(chroma.Keyword), tokenType == chroma.NameBuiltin, tokenType == chroma.NameBuiltinPseudo:
-		return canvas.ColourSyntaxKeyword, true
-	case tokenType.InSubCategory(chroma.LiteralString):
-		return canvas.ColourSyntaxString, true
-	case tokenType.InSubCategory(chroma.LiteralNumber):
-		return canvas.ColourSyntaxNumber, true
-	case tokenType.InCategory(chroma.Comment):
-		return canvas.ColourSyntaxComment, true
-	case tokenType == chroma.NameFunction:
-		return canvas.ColourSyntaxFunction, true
-	case tokenType.InCategory(chroma.Operator), tokenType.InCategory(chroma.Punctuation):
-		return canvas.ColourSyntaxPlain, true
-	}
-	return nil, false
 }

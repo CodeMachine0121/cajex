@@ -59,7 +59,7 @@ func TestFileDocumentDomain_Folds(t *testing.T) {
 	t.Run("A first change on line 15 hides 11 lines and shows lines 12 to 14", func(t *testing.T) {
 		change, all := gapFile(15, 0, 20)
 
-		rows := NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(true)
+		rows := NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(ViewSplit)
 
 		require.Equal(t, RowFold, rows[0].Kind)
 		assert.Equal(t, FoldVo{FromNew: 1, ToNew: 11, Count: 11}, rows[0].Fold)
@@ -69,14 +69,14 @@ func TestFileDocumentDomain_Folds(t *testing.T) {
 	t.Run("40 unchanged lines between two changes fold 34 lines", func(t *testing.T) {
 		change, all := gapFile(5, 49, 60)
 
-		folds := foldsOf(NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(true))
+		folds := foldsOf(NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(ViewSplit))
 
 		assert.Contains(t, folds, FoldVo{FromNew: 9, ToNew: 45, Count: 37})
 	})
 	t.Run("Exactly 34 hidden lines are reported as 34", func(t *testing.T) {
 		change, all := gapFile(5, 46, 60)
 
-		folds := foldsOf(NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(true))
+		folds := foldsOf(NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(ViewSplit))
 
 		assert.Equal(t, FoldVo{FromNew: 9, ToNew: 42, Count: 34}, folds[0])
 	})
@@ -95,7 +95,7 @@ func TestFileDocumentDomain_Folds(t *testing.T) {
 			second := 4 + 3 + tt.gap + 3 + 1
 			change, all := gapFile(4, second, second+3)
 
-			rows := NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(true)
+			rows := NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(ViewSplit)
 
 			assert.Equal(t, tt.expectedFold, len(foldsOf(rows)) > 0)
 		})
@@ -103,11 +103,11 @@ func TestFileDocumentDomain_Folds(t *testing.T) {
 	t.Run("Expanding a fold shows its lines with both numbers and keeps them across a restore", func(t *testing.T) {
 		change, all := gapFile(15, 0, 20)
 		document := NewFileDocumentDomain(change, all, SyntaxColourer{})
-		fold := document.Rows(true)[0].Fold
+		fold := document.Rows(ViewSplit)[0].Fold
 
 		document.Expand(fold)
 		document.Expand(fold)
-		rows := document.Rows(true)
+		rows := document.Rows(ViewSplit)
 
 		assert.Empty(t, foldsOf(rows))
 		assert.Equal(t, 1, rows[0].Left.Number)
@@ -116,12 +116,12 @@ func TestFileDocumentDomain_Folds(t *testing.T) {
 
 		reread := NewFileDocumentDomain(change, all, SyntaxColourer{})
 		reread.Restore(document.Expanded())
-		assert.Empty(t, foldsOf(reread.Rows(false)))
+		assert.Empty(t, foldsOf(reread.Rows(ViewUnified)))
 	})
 	t.Run("The last stretch after the final change folds too", func(t *testing.T) {
 		change, all := gapFile(5, 0, 40)
 
-		folds := foldsOf(NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(true))
+		folds := foldsOf(NewFileDocumentDomain(change, all, SyntaxColourer{}).Rows(ViewSplit))
 
 		assert.Equal(t, []FoldVo{{FromNew: 9, ToNew: 40, Count: 32}}, folds)
 	})
@@ -143,7 +143,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 	newVersion := []DiffLineDto{added(1, "new one"), added(2, "new two"), {Kind: LineUnchanged, OldNumber: 2, NewNumber: 3, Text: "same"}, {Kind: LineUnchanged, OldNumber: 4, NewNumber: 4, Text: "tail"}}
 
 	t.Run("Split pairs the removed and the added lines and leaves a blank side", func(t *testing.T) {
-		rows := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).Rows(true)
+		rows := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).Rows(ViewSplit)
 
 		require.Len(t, rows, 5)
 		assert.Equal(t, "old one", rows[0].Left.Text)
@@ -156,7 +156,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 		assert.Nil(t, rows[3].Right)
 	})
 	t.Run("Unified shows the removed lines above the added lines", func(t *testing.T) {
-		rows := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).Rows(false)
+		rows := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).Rows(ViewUnified)
 
 		texts := make([]string, 0, len(rows))
 		for _, row := range rows {
@@ -169,14 +169,14 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 	t.Run("Changes are numbered in file order and unchanged rows have none", func(t *testing.T) {
 		document := NewFileDocumentDomain(change, newVersion, SyntaxColourer{})
 
-		rows := document.Rows(false)
+		rows := document.Rows(ViewUnified)
 
 		assert.Equal(t, []int{0, 0, 0, -1, 1, -1}, []int{rows[0].ChangeIndex, rows[1].ChangeIndex, rows[2].ChangeIndex, rows[3].ChangeIndex, rows[4].ChangeIndex, rows[5].ChangeIndex})
 	})
 	t.Run("A deleted file has only removed lines and no gaps", func(t *testing.T) {
 		deleted := FileChangeDto{File: ChangedFileDto{Path: "gone.go", Kind: ChangeKindDeleted}, Sections: []ChangedSectionDto{{Lines: []DiffLineDto{removed(1, "package x"), removed(2, "")}}}}
 
-		rows := NewFileDocumentDomain(deleted, nil, SyntaxColourer{}).Rows(true)
+		rows := NewFileDocumentDomain(deleted, nil, SyntaxColourer{}).Rows(ViewSplit)
 
 		require.Len(t, rows, 2)
 		assert.Equal(t, LineRemoved, rows[0].Left.Kind)
@@ -185,7 +185,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 	t.Run("An added file has only added lines", func(t *testing.T) {
 		file := FileChangeDto{File: ChangedFileDto{Path: "new.go", Kind: ChangeKindAdded}, Sections: []ChangedSectionDto{{Lines: []DiffLineDto{added(1, "package x")}}}}
 
-		rows := NewFileDocumentDomain(file, []DiffLineDto{added(1, "package x")}, SyntaxColourer{}).Rows(true)
+		rows := NewFileDocumentDomain(file, []DiffLineDto{added(1, "package x")}, SyntaxColourer{}).Rows(ViewSplit)
 
 		require.Len(t, rows, 1)
 		assert.Nil(t, rows[0].Left)
@@ -195,7 +195,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 		pure := FileChangeDto{File: ChangedFileDto{Path: "a.txt"}, Sections: []ChangedSectionDto{{Lines: []DiffLineDto{removed(1, "x")}}}}
 		tail := fillerLines(1, 12)
 
-		rows := NewFileDocumentDomain(pure, tail, SyntaxColourer{}).Rows(true)
+		rows := NewFileDocumentDomain(pure, tail, SyntaxColourer{}).Rows(ViewSplit)
 
 		assert.Equal(t, RowLine, rows[0].Kind)
 		assert.Equal(t, RowFold, rows[1].Kind)
@@ -203,7 +203,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 	t.Run("Notes come first and the whitespace note names the key", func(t *testing.T) {
 		document := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).WithWhitespaceNote().WithNote("another")
 
-		rows := document.Rows(true)
+		rows := document.Rows(ViewSplit)
 
 		assert.Equal(t, RowNote, rows[0].Kind)
 		assert.Equal(t, "only whitespace changed · press i to hide it", rows[0].Note)
@@ -214,7 +214,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 		document := NewFileDocumentDomain(change, newVersion, SyntaxColourer{})
 		document.Dim()
 
-		for _, row := range document.Rows(true) {
+		for _, row := range document.Rows(ViewSplit) {
 			if row.Left != nil {
 				assert.True(t, row.Left.Dimmed)
 			}
@@ -230,7 +230,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 func TestFileDocumentDomain_LinesNeverSeenInAFullVersionHaveNoSpans(t *testing.T) {
 	withheld := FileChangeDto{File: ChangedFileDto{Path: "a.go"}, Sections: []ChangedSectionDto{{Lines: []DiffLineDto{{Kind: LineAdded, NewNumber: 7, Text: "package main"}}}}}
 
-	rows := NewFileDocumentDomain(withheld, nil, SyntaxColourer{}).Rows(true)
+	rows := NewFileDocumentDomain(withheld, nil, SyntaxColourer{}).Rows(ViewSplit)
 
 	assert.Empty(t, rows[0].Right.Spans)
 }
@@ -243,7 +243,7 @@ func TestFileDocumentDomain_SyntaxSpansFollowTheNumbersOfEachSide(t *testing.T) 
 	}}}}
 	newVersion := []DiffLineDto{{Kind: LineAdded, NewNumber: 1, Text: "package main"}, {Kind: LineUnchanged, OldNumber: 2, NewNumber: 2, Text: "func main() {}"}}
 
-	rows := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).Rows(true)
+	rows := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).Rows(ViewSplit)
 
 	require.Len(t, rows, 2)
 	assert.Equal(t, canvas.ColourSyntaxComment, rows[0].Left.Spans[0].Colour, "the old side is coloured from the old version")

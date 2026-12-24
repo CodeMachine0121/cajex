@@ -222,7 +222,7 @@ func (p *ReviewPage) rows() []ReviewRowVo {
 	if p.document == nil {
 		return nil
 	}
-	return p.document.Rows(p.settings.IsSplit(p.width))
+	return p.document.Rows(p.settings.View(p.width))
 }
 
 // viewHeight is how many document rows fit under the file bar.

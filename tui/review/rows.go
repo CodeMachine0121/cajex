@@ -12,6 +12,15 @@ const (
 	RowNote
 )
 
+// RowViewVo is how rows show the two versions of a line.
+type RowViewVo int
+
+// The views: old and new side by side, or one below the other.
+const (
+	ViewSplit RowViewVo = iota
+	ViewUnified
+)
+
 // FoldVo is a hidden stretch of unchanged lines, by the new numbers of the lines.
 type FoldVo struct {
 	FromNew int

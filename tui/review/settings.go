@@ -41,6 +41,14 @@ func (s *ReviewSettingsDomain) IsSplit(width int) bool {
 	return s.splitChosen && width >= splitMinimumWidth
 }
 
+// View is IsSplit as the view a document's rows are asked for in.
+func (s *ReviewSettingsDomain) View(width int) RowViewVo {
+	if s.IsSplit(width) {
+		return ViewSplit
+	}
+	return ViewUnified
+}
+
 // ToggleView flips the chosen view; false (and nothing changes) while the window is too narrow for the split view.
 func (s *ReviewSettingsDomain) ToggleView(width int) bool {
 	if width < splitMinimumWidth {

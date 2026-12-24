@@ -1,8 +1,6 @@
 package review
 
-import (
-	"slices"
-)
+import "slices"
 
 const (
 	// foldThreshold is the longest unchanged stretch that is shown instead of folded.
@@ -14,98 +12,66 @@ const (
 // FileDocumentDomain is the shape of one file's Changes: its rows in split and unified view, its folds and its
 // syntax colours. It never reads the Daemon; everything comes from the Changed Sections and the new version.
 type FileDocumentDomain struct {
-	segments  []documentSegment
-	maxNumber int
-	changes   int
+	runs []documentRunVo
+	// oldSpans and newSpans are the syntax colours of both versions, line by line.
+	oldSpans  [][]SyntaxSpanVo
+	newSpans  [][]SyntaxSpanVo
 	notes     []string
 	expanded  []int
 	dimmed    bool
-	rowsCache map[bool][]ReviewRowVo
+	rowsCache map[RowViewVo][]ReviewRowVo
 }
 
-// documentSegment is either a stretch of unchanged lines or a Changed Section.
-type documentSegment struct {
-	isGap   bool
-	gap     []DiffLineDto
-	section []DiffLineDto
-	// firstChange is the index of the section's first change.
-	firstChange int
-	oldSpans    func(number int) []SyntaxSpanVo
-	newSpans    func(number int) []SyntaxSpanVo
+// documentRunVo is a stretch of the file whose lines are all unchanged or all changed.
+type documentRunVo struct {
+	LineRunVo
+	// changeIndex numbers the changes of the file; -1 for unchanged lines.
+	changeIndex int
+	// isGap is true for the lines between two Changed Sections: a long gap is folded, a section's own context never.
+	isGap bool
 }
 
-// NewFileDocumentDomain splits the file into stretches of unchanged lines and Changed Sections. newVersion holds every
+// NewFileDocumentDomain splits the file into stretches of unchanged lines and of changed ones. newVersion holds every
 // line of the new version (empty for a deleted file).
 func NewFileDocumentDomain(change FileChangeDto, newVersion []DiffLineDto, colourer SyntaxColourer) *FileDocumentDomain {
 	oldTexts, newTexts := change.VersionTexts(newVersion)
-	oldSpans := colourer.Colour(change.File.Path, oldTexts)
-	newSpans := colourer.Colour(change.File.Path, newTexts)
-	spansOf := func(all [][]SyntaxSpanVo) func(number int) []SyntaxSpanVo {
-		return func(number int) []SyntaxSpanVo {
-			if number < 1 || number > len(all) {
-				return nil
-			}
-			return all[number-1]
-		}
-	}
 	document := &FileDocumentDomain{
-		rowsCache: map[bool][]ReviewRowVo{},
-		maxNumber: max(len(oldTexts), len(newTexts)),
+		oldSpans: colourer.Colour(change.File.Path, oldTexts), newSpans: colourer.Colour(change.File.Path, newTexts),
+		rowsCache: map[RowViewVo][]ReviewRowVo{},
 	}
-	shown := 0
+	shown, changes := 0, 0
 	for _, section := range change.Sections {
-		first, last := 0, 0
-		for _, line := range section.Lines {
-			if line.NewNumber > 0 {
-				if first == 0 {
-					first = line.NewNumber
-				}
-				last = line.NewNumber
+		first, last := section.NewNumbers()
+		document.runs = append(document.runs, gapBetween(newVersion, shown+1, first-1))
+		for _, run := range section.Runs() {
+			numbered := documentRunVo{LineRunVo: run, changeIndex: -1}
+			if run.IsChange() {
+				numbered.changeIndex = changes
+				changes++
 			}
+			document.runs = append(document.runs, numbered)
 		}
-		if first == 0 {
-			first = shown + 1
-		}
-		if shown+1 < first {
-			document.segments = append(document.segments, documentSegment{isGap: true, gap: linesBetween(newVersion, shown+1, first-1), oldSpans: spansOf(oldSpans), newSpans: spansOf(newSpans)})
-		}
-		document.segments = append(document.segments, documentSegment{section: section.Lines, firstChange: document.changes, oldSpans: spansOf(oldSpans), newSpans: spansOf(newSpans)})
-		document.changes += countChanges(section.Lines)
 		shown = max(shown, last)
 	}
-	if shown < len(newVersion) {
-		document.segments = append(document.segments, documentSegment{isGap: true, gap: linesBetween(newVersion, shown+1, len(newVersion)), oldSpans: spansOf(oldSpans), newSpans: spansOf(newSpans)})
-	}
+	document.runs = append(document.runs, gapBetween(newVersion, shown+1, len(newVersion)))
 	return document
 }
 
-func linesBetween(newVersion []DiffLineDto, from, to int) []DiffLineDto {
-	var lines []DiffLineDto
+// gapBetween is the lines of the new version from one new number to another, which lie in no Changed Section.
+func gapBetween(newVersion []DiffLineDto, from, to int) documentRunVo {
+	gap := documentRunVo{changeIndex: -1, isGap: true}
 	for _, line := range newVersion {
 		if line.NewNumber >= from && line.NewNumber <= to {
-			lines = append(lines, line)
+			gap.Unchanged = append(gap.Unchanged, line)
 		}
 	}
-	return lines
-}
-
-// countChanges counts the maximal runs of changed lines of a section.
-func countChanges(lines []DiffLineDto) int {
-	count, inChange := 0, false
-	for _, line := range lines {
-		changed := line.Kind != LineUnchanged
-		if changed && !inChange {
-			count++
-		}
-		inChange = changed
-	}
-	return count
+	return gap
 }
 
 // WithNote puts a note row above the lines.
 func (d *FileDocumentDomain) WithNote(text string) *FileDocumentDomain {
 	d.notes = append(d.notes, text)
-	d.rowsCache = map[bool][]ReviewRowVo{}
+	d.rowsCache = map[RowViewVo][]ReviewRowVo{}
 	return d
 }
 
@@ -117,14 +83,14 @@ func (d *FileDocumentDomain) WithWhitespaceNote() *FileDocumentDomain {
 // Dim makes every line show muted and without bands: the file is gone from the Changes.
 func (d *FileDocumentDomain) Dim() {
 	d.dimmed = true
-	d.rowsCache = map[bool][]ReviewRowVo{}
+	d.rowsCache = map[RowViewVo][]ReviewRowVo{}
 }
 
 // Expand shows the hidden lines of a fold.
 func (d *FileDocumentDomain) Expand(fold FoldVo) {
 	if !slices.Contains(d.expanded, fold.FromNew) {
 		d.expanded = append(d.expanded, fold.FromNew)
-		d.rowsCache = map[bool][]ReviewRowVo{}
+		d.rowsCache = map[RowViewVo][]ReviewRowVo{}
 	}
 }
 
@@ -134,106 +100,57 @@ func (d *FileDocumentDomain) Expanded() []int { return slices.Clone(d.expanded) 
 // Restore opens the folds a former reading of this file had open.
 func (d *FileDocumentDomain) Restore(expanded []int) {
 	d.expanded = slices.Clone(expanded)
-	d.rowsCache = map[bool][]ReviewRowVo{}
+	d.rowsCache = map[RowViewVo][]ReviewRowVo{}
 }
 
 // MaxNumber is the widest line number the document shows; it sets the number column.
-func (d *FileDocumentDomain) MaxNumber() int { return d.maxNumber }
+func (d *FileDocumentDomain) MaxNumber() int { return max(len(d.oldSpans), len(d.newSpans)) }
 
-// Rows is the document as rows of split or unified view.
-func (d *FileDocumentDomain) Rows(split bool) []ReviewRowVo {
-	if rows, cached := d.rowsCache[split]; cached {
+// Rows is the document as rows of split or unified view. In split view a row holds the old line and the new one beside
+// each other; in unified view the removed lines of a change come before its added ones.
+func (d *FileDocumentDomain) Rows(view RowViewVo) []ReviewRowVo {
+	if rows, cached := d.rowsCache[view]; cached {
 		return rows
 	}
 	var rows []ReviewRowVo
 	for _, note := range d.notes {
 		rows = append(rows, ReviewRowVo{Kind: RowNote, Note: note, ChangeIndex: -1})
 	}
-	for _, segment := range d.segments {
-		if segment.isGap {
-			rows = append(rows, d.gapRows(segment, split)...)
-		} else {
-			rows = append(rows, d.sectionRows(segment, split)...)
-		}
-	}
-	d.rowsCache[split] = rows
-	return rows
-}
-
-func (d *FileDocumentDomain) gapRows(segment documentSegment, split bool) []ReviewRowVo {
-	if len(segment.gap) > foldThreshold && !slices.Contains(d.expanded, segment.gap[0].NewNumber) {
-		fold := FoldVo{FromNew: segment.gap[0].NewNumber, ToNew: segment.gap[len(segment.gap)-1].NewNumber, Count: len(segment.gap)}
-		return []ReviewRowVo{{Kind: RowFold, Fold: fold, Hidden: segment.gap, ChangeIndex: -1}}
-	}
-	rows := make([]ReviewRowVo, 0, len(segment.gap))
-	for _, line := range segment.gap {
-		rows = append(rows, d.unchangedRow(line, segment, split))
-	}
-	return rows
-}
-
-func (d *FileDocumentDomain) sectionRows(segment documentSegment, split bool) []ReviewRowVo {
-	var rows []ReviewRowVo
-	change := segment.firstChange - 1
-	for index := 0; index < len(segment.section); {
-		line := segment.section[index]
-		if line.Kind == LineUnchanged {
-			rows = append(rows, d.unchangedRow(line, segment, split))
-			index++
-			continue
-		}
-		var removed, added []DiffLineDto
-		for ; index < len(segment.section) && segment.section[index].Kind != LineUnchanged; index++ {
-			if segment.section[index].Kind == LineRemoved {
-				removed = append(removed, segment.section[index])
-			} else {
-				added = append(added, segment.section[index])
+	for _, run := range d.runs {
+		switch {
+		case run.isGap && len(run.Unchanged) > foldThreshold && !slices.Contains(d.expanded, run.Unchanged[0].NewNumber):
+			fold := FoldVo{FromNew: run.Unchanged[0].NewNumber, ToNew: run.Unchanged[len(run.Unchanged)-1].NewNumber, Count: len(run.Unchanged)}
+			rows = append(rows, ReviewRowVo{Kind: RowFold, Fold: fold, Hidden: run.Unchanged, ChangeIndex: -1})
+		case view == ViewUnified:
+			for _, line := range run.Removed {
+				rows = append(rows, ReviewRowVo{Kind: RowLine, Left: d.line(line, line.OldNumber, d.oldSpans), ChangeIndex: run.changeIndex})
+			}
+			for _, line := range slices.Concat(run.Unchanged, run.Added) {
+				rows = append(rows, ReviewRowVo{Kind: RowLine, Left: d.line(line, line.NewNumber, d.newSpans), ChangeIndex: run.changeIndex})
+			}
+		default:
+			oldSide, newSide := slices.Concat(run.Unchanged, run.Removed), slices.Concat(run.Unchanged, run.Added)
+			for index := range max(len(oldSide), len(newSide)) {
+				row := ReviewRowVo{Kind: RowLine, ChangeIndex: run.changeIndex}
+				if index < len(oldSide) {
+					row.Left = d.line(oldSide[index], oldSide[index].OldNumber, d.oldSpans)
+				}
+				if index < len(newSide) {
+					row.Right = d.line(newSide[index], newSide[index].NewNumber, d.newSpans)
+				}
+				rows = append(rows, row)
 			}
 		}
-		change++
-		rows = append(rows, d.changeRows(removed, added, change, segment, split)...)
 	}
+	d.rowsCache[view] = rows
 	return rows
 }
 
-func (d *FileDocumentDomain) changeRows(removed, added []DiffLineDto, change int, segment documentSegment, split bool) []ReviewRowVo {
-	oldLine := func(line DiffLineDto) *ReviewLineDomain {
-		return d.line(line, line.OldNumber, segment.oldSpans(line.OldNumber))
+// line is a line as one side of a row shows it, in the colours its version gives that number.
+func (d *FileDocumentDomain) line(line DiffLineDto, number int, spans [][]SyntaxSpanVo) *ReviewLineDomain {
+	shown := &ReviewLineDomain{Kind: line.Kind, Number: number, Text: line.Text, ChangedWords: line.ChangedWords, Dimmed: d.dimmed}
+	if number >= 1 && number <= len(spans) {
+		shown.Spans = spans[number-1]
 	}
-	newLine := func(line DiffLineDto) *ReviewLineDomain {
-		return d.line(line, line.NewNumber, segment.newSpans(line.NewNumber))
-	}
-	var rows []ReviewRowVo
-	if !split {
-		for _, line := range removed {
-			rows = append(rows, ReviewRowVo{Kind: RowLine, Left: oldLine(line), ChangeIndex: change})
-		}
-		for _, line := range added {
-			rows = append(rows, ReviewRowVo{Kind: RowLine, Left: newLine(line), ChangeIndex: change})
-		}
-		return rows
-	}
-	for index := range max(len(removed), len(added)) {
-		row := ReviewRowVo{Kind: RowLine, ChangeIndex: change}
-		if index < len(removed) {
-			row.Left = oldLine(removed[index])
-		}
-		if index < len(added) {
-			row.Right = newLine(added[index])
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-func (d *FileDocumentDomain) unchangedRow(line DiffLineDto, segment documentSegment, split bool) ReviewRowVo {
-	newSide := d.line(line, line.NewNumber, segment.newSpans(line.NewNumber))
-	if !split {
-		return ReviewRowVo{Kind: RowLine, Left: newSide, ChangeIndex: -1}
-	}
-	return ReviewRowVo{Kind: RowLine, Left: d.line(line, line.OldNumber, segment.oldSpans(line.OldNumber)), Right: newSide, ChangeIndex: -1}
-}
-
-func (d *FileDocumentDomain) line(line DiffLineDto, number int, spans []SyntaxSpanVo) *ReviewLineDomain {
-	return &ReviewLineDomain{Kind: line.Kind, Number: number, Text: line.Text, ChangedWords: line.ChangedWords, Spans: spans, Dimmed: d.dimmed}
+	return shown
 }

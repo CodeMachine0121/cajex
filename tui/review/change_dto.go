@@ -118,6 +118,9 @@ type WordRangeDto struct {
 	End   int
 }
 
+// Covers is true for a byte inside the range.
+func (w WordRangeDto) Covers(position int) bool { return position >= w.Start && position < w.End }
+
 // DiffLineDto is one line of a file's Changes.
 type DiffLineDto struct {
 	Kind           LineKindVo
@@ -135,6 +138,50 @@ type ChangedSectionDto struct {
 	NewStart int
 	NewCount int
 	Lines    []DiffLineDto
+}
+
+// LineRunVo is a stretch of neighbouring lines that are all unchanged, or all changed: then the removed and the added
+// ones, each in their order.
+type LineRunVo struct {
+	Unchanged []DiffLineDto
+	Removed   []DiffLineDto
+	Added     []DiffLineDto
+}
+
+// IsChange is true for a run of changed lines.
+func (r LineRunVo) IsChange() bool { return len(r.Removed)+len(r.Added) > 0 }
+
+// Runs are the section's lines as the longest possible runs, in order.
+func (s ChangedSectionDto) Runs() []LineRunVo {
+	var runs []LineRunVo
+	for _, line := range s.Lines {
+		if len(runs) == 0 || runs[len(runs)-1].IsChange() != (line.Kind != LineUnchanged) {
+			runs = append(runs, LineRunVo{})
+		}
+		run := &runs[len(runs)-1]
+		switch line.Kind {
+		case LineUnchanged:
+			run.Unchanged = append(run.Unchanged, line)
+		case LineRemoved:
+			run.Removed = append(run.Removed, line)
+		default:
+			run.Added = append(run.Added, line)
+		}
+	}
+	return runs
+}
+
+// NewNumbers are the first and the last new number among the section's lines, 0 when none has one.
+func (s ChangedSectionDto) NewNumbers() (first, last int) {
+	for _, line := range s.Lines {
+		if line.NewNumber > 0 {
+			last = line.NewNumber
+			if first == 0 {
+				first = last
+			}
+		}
+	}
+	return first, last
 }
 
 // FileChangeDto is one file's Changed Sections.
