@@ -3,8 +3,7 @@
 `tui` itself, `tui/client`, `tui/window`, `tui/agents`, `tui/page`, `tui/tuitest`. Every production file read line by line on
 14610ff. No key, no text and no byte of a drawn line changes.
 
-**Agreement with `refactor-tui-pages`:** reached on 2026-12-24. Their `design/tui-pages.md` (c01277e) §0, S1–S6, is the
-shared part; this file uses the same names.
+**Agreement with `refactor-tui-pages`:** reached on 2026-12-24. Their `design/tui-pages.md` §0, S1–S6, is the shared part; this file uses the same names.
 
 ## 0. Shape
 
@@ -25,6 +24,9 @@ type IPopUp interface {
 // optional, like the optional page interfaces of today
 type IPopUpPaste interface{ HandlePaste(paste tea.PasteMsg) tea.Cmd }   // palette, switcher, form
 type IPopUpPlacement interface{ Placement() canvas.PlacementVo }        // messages (Inset); all others are centred
+type IPopUpFollower interface {                                         // palette, messages: what a refresh brought
+	Follow(boards []window.BoardDto, messages []window.MessageDto)
+}
 type IPopUpPointer interface {                                          // remote settings
 	HandleMousePress(press tea.MouseClickMsg, width, height int) tea.Cmd
 	HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd
@@ -55,20 +57,22 @@ would leave one frame without the pop-up, in which a key goes to the page.
 |---|---|---|
 | `PagesDomain` (`pages.go`) | the pages, the shown one | `Current`, `Switch(index, target)`, `Broadcast(msg)`, `StopTyping`, `Close`, `Tabs()`, `TabAt(column)`, `ShownBoard`, `AddAndShowBoard(board)` |
 | `BottomLineDomain` (`bottom_line.go`) | status, its sequence | `Show(text, level) tea.Cmd`, `Expire(sequence)`, `View(hints BottomHintsVo, width) string` |
-| `RefreshCycleDomain` (`refresh_cycle.go`) | proxy, two intervals; running, queued, tick pending, away | `Ask(projectID, messagesOf)`, `Succeed()`, `Fail(err)`, `Next()`, `ScheduleTick()`, `IsAway()` |
-| `agents.ShownAgentsDomain` (`shown_agents.go`) | the `WindowDomain`, opening time, closed tiles, agents seen live, the shown agents | `Follow(board)`, `ByID`, `Close(agentID)`, `Forget()`, `WorktreeIDs()` |
+| `RefreshCycleDomain` (`refresh_cycle.go`) | proxy, two intervals; running, queued, tick pending, away | `Ask(projectID, messagesOf)`, `End(err)`, `TakeQueued() bool`, `ScheduleTick()`, `IsAway()` |
+| `agents.ShownAgentsDomain` (`shown_agents.go`) | the `WindowDomain`, project id, the `BoardTabsDomain`, opening time, closed tiles, agents seen live, the shown agents | who is shown: `Follow() bool` (says whether the project changed), `ByID`, `RemoveTile(agentID)`, `Reset()`, `WorktreeIDs()`, `TileAgents()`, `Terminals(layout) []screen.LiveTerminalVo`, `TypingEnded(agentID) tea.Cmd` |
 | `agents.TileFocusDomain` (`tile_focus.go`) | focused agent, highlighted strip card | `KeepIn(layout)`, `Move(layout, direction)`, `On(agentID)`, `CycleStrip(layout)`, `LeaveStrip()`, `WaitingCard(layout)` |
 | `agents.LineCountsDomain` (`line_counts.go`) | proxy, interval, counts, what was asked for, ticking | asks for the lines changed: on a tick, and at once for a new worktree |
 | `agents.AgentTreeDomain` (`agent_tree.go`) | agents in start order, children of each | `Groups() []groupVo` |
 | `client.repositoriesMemoDomain` (`repositories_memo.go`) | mutex, clock, last search | `Fresh(projectID)`, `LastOf(projectID)`, `Remember(projectID, repositories)` |
 
 Drawn data: `AwayScreenVo`, `agents.AgentTileVo`, `agents.StripVo`, each with a `View`. `screen.LiveTerminalsDomain` (theirs)
-takes the streams, sizes and typing of `AgentsPage`.
+takes the streams, sizes and typing of `AgentsPage`: `Follow(shown, ended)` drops, starts and restarts, resizes and reports,
+then ends the typing into an agent that is gone or has ended and asks `ended` for the command that says so. An agent is
+`LiveRunning`, `LiveQueued` (resized on screen only) or `LiveEnded` (its size is forgotten); a strip card has the zero `Area`.
 
 | Private methods | Now | Then |
 |---|---|---|
 | `Model` | 64 | 11: `size`, `topBarLead`, `focus`, `switchPage`, `refresh`, `afterRefresh`, `runAction`, `enterProject`, `offerResume`, `resumeProject`, `quit` |
-| `AgentsPage` | 26 | 7: `resetForProject`, `sync`, `move`, `zoom`, `stop`, `review`, `paneAt` |
+| `AgentsPage` | 26 | 7: `forgetProject`, `sync`, `move`, `zoom`, `stop`, `review`, `paneAt` |
 
 Each has two places that use it. Both types stay above the five that ask for a check. Checked: what is left coordinates
 pages, pop-up and Daemon, which is the frame's own job.
@@ -96,7 +100,7 @@ case, after its rules moved out.
 | `frame_actions.go: answerRemoval` | waits? fits? read long enough? settle; ask | `RemovalPromptDomain.HandleKey`. Sketch D |
 | `frame_actions.go: applyRemovals` | close the ended question; may one open? open | case `snapshotMsg` |
 | `frame_actions.go: merge` | name; ask; how it ended | case `page.MergeWorktreeMsg`; the outcome → `MergeOutcomeDto.ToMessage(name)`, which reads only its own data |
-| `frame_refresh.go: refresh` | queue; which project; which messages; ask twice | first and last → `RefreshCycleDomain.Ask`; `refresh` says which project and messages |
+| `frame_refresh.go: refresh` | queue; which project; which messages; ask twice | first and last → `RefreshCycleDomain.Ask`; `refresh` says which project and messages. `Ask` runs one command under the one deadline: `Overview`, then `ProjectDetails` when there is a project, then the messages when asked for; the first failure ends it with `refreshFailedMsg`, else one `snapshotMsg` |
 | `frame_remote.go` (7 methods) | open; keys; five questions | `RemoteSettingsPopUp`; both revokes → `changeDevices(label, change)`; one deadline helper |
 | `frame_view.go: renderBottomLine` (59 lines) | hints of the focus; status; drop hints; add global ones; cut | which hints → the pop-up's or the page's `KeyHints`; the rest → `BottomLineDomain.View`. Sketch E |
 | `frame_view.go: renderAway` | text; widest; centre | `AwayScreenVo{SocketPath, RetryInterval}.View(width, height)` |
@@ -132,7 +136,7 @@ case, after its rules moved out.
 
 | Function | Steps today | Where they go |
 |---|---|---|
-| `client: Snapshot` (94 lines) | seven questions, each turned into DTOs | see decision Q3. The order and what each failure does stay. `projectRepositories` inline over the memo |
+| `client: Snapshot` (94 lines) | seven questions, each turned into DTOs | two capabilities of `IWindowProxy`. `Overview(ctx) (window.WindowOverviewDto, error)`, **four things**: projects, agents, warnings, removals. `ProjectDetails(ctx, projectID) (window.ProjectDetailsDto, error)`, **three things**: Boards, Worktrees, repositories (`projectRepositories` inline over the memo). `overview.ToSnapshot(details)` gives today's `WindowSnapshotDto`, so `WindowDomain` stays as it is |
 | `client: ChangeCounts` | limit; ask; collect | stays: three steps around a lock |
 | `window: Apply`, `SetCurrentProject` | — | "forget the old project's lists" → §3 |
 | `window: ResumeProjectDto.Notice` (36 lines) | count; words | two steps: stays |
@@ -240,23 +244,47 @@ if at, shown := r.settings.QRCodeRow(); shown {
 	lines = slices.Insert(lines, at, NewQRCodeVo(…).PopUpLines(len(lines), inner, height)...)
 }
 
-// G
+// G — five things: who is shown, where, their terminals, the focus, the counts
 func (p *AgentsPage) sync() tea.Cmd {
-	/* another project: resetForProject */
-	p.tabs.Apply(p.window.BoardsOfCurrent())
-	p.shown.Follow(p.tabs.Shown())
-	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height))
-	p.live.Keep(p.shown.IDs())
-	var cmds []tea.Cmd
-	/* per shown agent: Start when it needs one, in the size its old screen had */
-	/* per tile: Resize; then ForgetSize when it ended, ReportSize unless it is queued */
+	if switched := p.shown.Follow(); switched { // project, its Boards, the shown Board's agents
+		p.forgetProject()
+	}
+	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.shown.AreaBelowTabs(p.width, p.height))
+	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), p.shown.TypingEnded)
 	p.focus.KeepIn(p.lastLayout) // after the sizes, as today
-	/* typed into an agent that is gone or ended: its name first, then EndTyping, then TypingEndedMsg */
-	return tea.Batch(append(cmds, p.counts.AskForNew(p.shown.WorktreeIDs()))...)
+	return tea.Batch(terminals, p.counts.AskForNew(p.shown.WorktreeIDs()))
 }
+
+// H — case snapshotMsg
+m.window.Apply(msg.snapshot)
+next := m.afterRefresh(nil) // no longer running, not away; the queued refresh or the next tick
+if follower, follows := m.popUp.(IPopUpFollower); follows {
+	follower.Follow(m.window.BoardsOfCurrent(), msg.messages)
+}
+/* removals: Follow; close the ended question, or open the next one while the Developer navigates */
+return m, tea.Batch(next, m.pages.Broadcast(page.SnapshotChangedMsg{}))
 ```
 
 Sketches show the shape; names of small locals may change.
+
+### Cases of `Update`, counted like functions of their own
+
+| Case | Things |
+|---|---|
+| `snapshotMsg` | 5: apply; end the refresh; the pop-up follows; the removals; tell the pages. Sketch H. Ending the refresh moves before the pop-up and the removals: it reads the project (applied by then) and whether the messages are open (which neither changes) |
+| `refreshFailedMsg` | 2: end the refresh; end typing or say why |
+| key | 3: who gets it; hand it over; close the pop-up it answered. Sketch B |
+| click | 4: ignored while away; the pop-up; the page; the tab |
+| motion, release, wheel | 2 each: the pop-up; the page |
+| paste | 2: the page; the pop-up |
+| window size | 3: keep it; tell the removal question; tell the pages |
+| tick | 3: the tick is no longer pending; refresh; the Remote pop-up asks |
+| `boardOpenedMsg` | 5: add it; tell an open palette; show it on the Agents page; say so; refresh |
+| `projectOpenedMsg` | 3: say so; offer or resume; refresh |
+| `MergeWorktreeMsg` | 3: its name; merge; how it ended |
+| the others | 1 or 2 |
+
+The largest cases of `runAction`: start agent 3, close board 4, messages 4. A function literal in a case is counted on its own.
 
 ## 2. Single-use private methods and functions
 
@@ -274,8 +302,8 @@ Sketches show the shape; names of small locals may change.
 | | `toggleRemote`, `revokePairedDevice`, `revokeAllPairedDevices`, `remotePane`, `pressRemoteSettings`, `dragRemoteSettings`, `releaseRemoteSettings` | move: `RemoteSettingsPopUp`, inline in its keys and mouse methods |
 | | `renderPairingQR` | move: `QRCodeVo` (never used `Model`) |
 | root, functions | `typingHint`, `paintPaneSelection` | inline in `BottomLineDomain.View`; method of `PaneTextVo`, which has the rows |
-| `AgentsPage` | `visibleAgents`, `fetchNewCounts`, `syncFocus` | move: §0 |
-| | `syncStreams`, `startStream`, `syncSizes` | `LiveTerminalsDomain`; the walk over the tiles inline |
+| `AgentsPage` | `visibleAgents`, `fetchNewCounts`, `syncFocus` | move: §0; the typing half of `syncFocus` → `LiveTerminalsDomain.Follow` |
+| | `syncStreams`, `startStream`, `syncSizes` | `LiveTerminalsDomain.Follow` |
 | | `enter`, `merge` | inline |
 | | `tileTitle`, `renderTile`, `renderBody`, `renderStrip` | move: §1 |
 | `TileLayoutDomain` | `dropStaleState`, `applySwaps`, `placeGroup` | inline; `LayoutVo.Swap`; `groupVo.PlaceIn` |
@@ -309,7 +337,7 @@ Left alone: the two-line `Display…` methods (each names what is made safe), th
 
 | Old → new | Why | Outside my area? |
 |---|---|---|
-| `WindowDomain.CanStartAgent` → `CheckProjectOpen` | reads as yes / no, returns an error; not only for agents | **yes** `tui/terminals` |
+| `WindowDomain.CanStartAgent` → `CheckProjectOpen` | returns an error: `CheckXxx`; not only for agents | **yes** `tui/terminals` |
 | `WindowDomain.CanToggleProject` → `CheckProjectChosen` | same; asked for seven actions | no |
 | `WindowDomain.WorktreesOfCurrent` → `Worktrees` | same method twice | **yes** `tui/terminals` |
 | `IPopUpOwner.PopUpOpen` → `HasPopUpOpen` | reads as a question | **yes** `tui/terminals`, `tui/review` |
@@ -323,7 +351,7 @@ Left alone: the two-line `Display…` methods (each names what is made safe), th
 | `statusSeq`, `shownIdx`, `rs` | abbreviations | no |
 | `defaultScreenW`, `defaultScreenH` → `…Columns`, `…Rows` | abbreviation; the unit | no |
 | `AgentsPage.closed`, `seenLive` → `closedTiles`, `seenLive` in `ShownAgentsDomain` | the tile was closed, not the agent | no |
-| `AgentProgramDto.Woken` → `WakesIdleAgents`, `AgentDto.NoTurnReminder` → `LacksTurnReminder` | subject; a bool that starts with "No" | no |
+| `window.AgentProgramDto.Woken` → `WakesIdleAgents`, `.Default` → `IsDefault`, `.WakeTried` → `WasWakeTried`, `window.AgentDto.NoTurnReminder` → `LacksTurnReminders` | subject; a bool that starts with "No"; same words as the lead's `IsDefault`, `WasTried`, `ReceivesTurnReminders` | no: the window's own DTOs |
 | `sendInput(agentID)` → goes with `LiveTerminalsDomain` | returned a function instead of sending | no |
 | `TileVo.Root`, `TileTitleVo.Root` → `IsRoot`; `LayoutVo.Zoomed` → `IsZoomed`; `BoardTabVo.Warning`, `Done`, `Shown` → `HasWarning`, `IsDone`, `IsShown` | bools that read as things | no |
 | Theirs, called here: `Motion` → `Drag`, `Wheel` → `ScrollSelection`, `CopyCmd` → `Copy`, `ScrolledBack` → `LinesBack` | see `tui-pages.md` §4 | theirs |
@@ -393,11 +421,13 @@ No log keys in this area.
 | Remote tick: refresh, then load unless busy, then code | `remote_settings_ux_test.go` | — |
 | Removal question opens only while navigating, no page pop-up open, one snapshot after the last ended | `removal_prompt_test.go` | — |
 | Removal "fits" uses the raw window size, 0×0 before the first one | `Long names never push what is lost off a small window` | T5: before any size `y` is refused |
-| Status "opened project" after ctrl+r on a closed project never expires by itself: its command is dropped | nothing | T6, as it is today (Q4) |
+| ctrl+r on a closed project without resumable agents: the expiry of "opened project …" is dropped (`frame.go:233-240`) | nothing | T6, as it is today. **No lasting effect:** the answer to the resume always replaces that status, by its notice (never empty: "no agent to resume") or by the failure, at the latest after `resumeTimeout` (15 s), and both have their own expiry. What can be seen: the first status stays longer than its lifetime only while the Daemon takes longer to answer |
 | A Developer's drag continues on the page when a pop-up opens over it | nothing | T7 |
 | `ctrl+v` in palette and switcher: the command of the text input is dropped for a key, kept for a paste | nothing | T8 |
-| Agents: streams, sizes, focus, typing ended, counts, in this order; name read before typing ends | `agents_page_test.go` (typing, streams, sizes) | — |
-| Agents: a reconnected stream starts in the old size; a queued one is resized on screen only | `agents_page_test.go` for the first | T9 for the second |
+| The two halves of a refresh: one command, one deadline, one message; a failure ends it where it does today; without a project the second is not asked | `TestDaemonProxy_Snapshot` for each half, refresh tests | T12: a failing `ProjectDetails` fails the whole refresh and `ListMessages` is not asked |
+| `Overview` has no project id, so a mock can no longer give p1 and p2 different projects and agents by argument, as about 35 set-ups do | — | one helper `h.answerRefresh(projectID, snapshot, err)` splits the snapshot into both expectations; the few tests whose lists differ per project register the second answer when they switch. Without a project it expects no `ProjectDetails`, so asking fails the test |
+| Agents: streams, sizes, focus, typing ended, counts, in this order. The terminals follow in one call; the name is looked up by the id typing ended for | `agents_page_test.go` (typing, streams, sizes) | — |
+| Agents: a reconnected stream starts in the old size; a queued one is resized on screen only | `agents_page_test.go` for the first | T9 for the second. A tiled agent's first screen is created in the size of its tile instead of 80×24 and resized before any output: T9 compares the drawn screen |
 | `CursorHidden` is read from another goroutine | `cursor_visibility_output_test.go`, `-race` | — |
 
 ### Behaviour no test runs today
@@ -425,7 +455,7 @@ Each one builds, lints and passes on its own. "after theirs" means the numbered 
 
 | # | Commit |
 |---|---|
-| 1 | `test(tui)`: T1–T11 against today's code |
+| 1 | `test(tui)`: T1–T11 (T12 with commit 16) against today's code |
 | 2 | `refactor(tui)`: `page.DaemonCmd`, `ChangeCmd`, `ActionCmd`, `PopUpAnswerVo`; used by frame and agents. **`tui-pages` waits for this one** |
 | 3 | `refactor(tui)`: remove what nobody reads (§6) |
 | 4 | `refactor(tui)`: `PagesDomain`, `BottomLineDomain`, `AwayScreenVo` |
@@ -440,17 +470,17 @@ Each one builds, lints and passes on its own. "after theirs" means the numbered 
 | 13 | `refactor(agents)`: `ShownAgentsDomain`, `TileFocusDomain`, `LineCountsDomain` |
 | 14 | `refactor(agents)`: `LiveTerminalsDomain` (after theirs 3–5) |
 | 15 | `refactor(agents)`: tiles and strip draw themselves |
-| 16 | `refactor(client)`: repositories memo, `Snapshot` as decided in Q3 |
+| 16 | `test(tui)`: `answerRefresh` in the harness, still over `Snapshot`; then `refactor(client)`: repositories memo, `Overview` and `ProjectDetails` |
 | 17 | renames inside the area, one commit per package; test names |
-| 18 | cross-area renames of §4, together with `tui-pages` |
-| 19 | `docs`: `ARCH.md` §11 of `tui`, UL-MAP code names (`overlay…`) |
+| 18 | cross-area renames of §4, together with `tui-pages`; the two of us do them, not the lead |
+| 19 | `docs`: `ARCH.md` §11 of `tui`, UL-MAP code names (`overlay…`, `RemoteSettingsPopUp`) |
 
-## 10. Decisions needed
+## 10. Decisions of the lead (2026-12-24)
 
-| # | Question | Proposal |
+| # | Question | Decision |
 |---|---|---|
-| Q1 | Same as Q1–Q4 of `tui-pages.md` (cases of `Update`, a Domain that draws itself, golden files kept, tests pointed at the new place) | yes to all, one answer for both areas |
-| Q2 | `RemoteSettingsPopUp`: a pop-up that talks to the Daemon, suffix `PopUp` as pages have `Page`? | yes; add it to UL-MAP |
-| Q3 | `DaemonProxy.Snapshot` asks seven questions one after the other. Count "a list of questions of the same kind" as one thing, as a dispatch table is? | yes. Otherwise split `IWindowProxy.Snapshot` into two capabilities, `Overview` (projects, agents, warnings, removals) and `ProjectDetails(projectID)` (Boards, Worktrees, Repositories); this touches the mock set-up of most `tui` tests |
-| Q4 | Three things look like mistakes: the program picker's bottom line, the highlighted message when a refresh is on its way, the status that does not expire | keep them in this refactoring; the owner decides afterwards |
-| Q5 | Pop-ups stay in package `tui`? | yes; a package of their own would need `FocusVo` and the hints exported for one user |
+| Q1 | Handler of one case written in the case; a Domain draws itself; golden files kept; tests pointed at the new place | yes; each case holds at most five things (table in §1) |
+| Q2 | `RemoteSettingsPopUp` | yes, and into UL-MAP |
+| Q3 | `DaemonProxy.Snapshot` as one thing | no: `Overview` and `ProjectDetails` (§1) |
+| Q4 | Three things that look like mistakes: the program picker's bottom line; the first message highlighted when a refresh was already on its way; the dropped expiry after ctrl+r | kept as they are, on the owner's list |
+| Q5 | Pop-ups stay in package `tui` | yes |
