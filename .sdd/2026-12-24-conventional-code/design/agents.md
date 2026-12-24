@@ -1,7 +1,7 @@
 # Design — area `agents`
 
 **Covers:** `internal/agent`, `internal/orchestrator` · **Read at:** 14610ff · **Status:** revision 3, accepted by the
-lead; no code changed, phase 3 has not begun
+lead; implemented in phase 3, with the deviations in section 10
 
 Every production file was read. Baseline: the unit tests of both packages pass (statement coverage 94.1 % and 98.8 %).
 Not run for this design: acceptance tests, `-race`, lint.
@@ -32,7 +32,7 @@ Not run for this design: acceptance tests, `-race`, lint.
 | `agentListeners` | the listeners, own mutex held only to copy the list | `Thawed`, `CameToRest`, `Gone`, `Ended` |
 | `RecordedAgentsDomain` | agents as recorded, of one project or of all | `OnBoard(id)`, `Below(id)`, `WorkingIn(folder)`, `Unended()`, `Except(id)`, `Includes(id)`, `AreWithin(reach)`, `ToDtos()`, `ToAgentNodes()` |
 | `workspaceProvisioner` (orchestrator) | links, worktrees, projects, agents | `Cut`, `Join`, `TakeBack`: where a Sub-agent works |
-| `workspaceVo` (orchestrator) | directory, worktree, `createdForAgent` | `IsWorktree()`, `ToLink(agentID, projectID, now)` |
+| `workspaceVo` (orchestrator) | directory, worktree, `createdForAgent` | `ToLink(agentID, projectID, now)`, nil in the project folder |
 | `agentWaker` (orchestrator) | ways of waking, settings, the context that ends every try | `Wake`, `Try`, `CanBeWoken`, `IsReachable`, `Stop` |
 
 `AgentUseCase` keeps the repository, the proxies, the projects, the chooser, the preparer and the delays, and coordinates.
@@ -203,7 +203,8 @@ see D1.
 | `AgentUseCase` | 19 | **12** |
 | `openBoards` | — | 2 |
 | `liveAgents` | — | 2 |
-| `agentListeners`, `RecordedAgentsDomain` | — | 0 |
+| `agentListeners` | — | 1 (`tellActivity`) |
+| `RecordedAgentsDomain` | — | 1 (`keep`) |
 | `runningAgent` | 3, called by the use case | 0; exported-style names, called by `liveAgents` and the use case |
 | `orderedRecords` | 3, called by the use case | 3, called by `liveAgents` only |
 | `SpawnQueueDomain` | 2 | 2 |
@@ -232,6 +233,8 @@ see D1.
 | `AgentUseCase.releaseLaunchFiles` | `launch`, `RecoverAfterRestart` |
 | `openBoards.findOpenLocked` | `Plan`, `Find`, `Hold`, `Close` |
 | `openBoards.createLocked` | `Open`, `Hold` |
+| `agentListeners.tellActivity` | `Thawed`, `CameToRest`, `Gone` |
+| `RecordedAgentsDomain.keep` | `OnBoard`, `Below`, `WorkingIn`, `Unended`, `Except` |
 | `liveAgents.isStartingLocked` | `Lookup`, `ClaimResume` |
 | `liveAgents.verifiedLocked` | `CheckHookOrigin`, `TakeSession` |
 | `SpawnQueueDomain.book`, `hasRoom` | nearly all; `Admit` and `NextToStart` |
@@ -429,3 +432,26 @@ Each is green on its own (`go build`, `go vet`, lint, unit tests with `-race`); 
 | 14 | `refactor`: `ListOpenByProject`, with the sqlite repository and its test |
 | 15 | `refactor`: renames in this area, one commit per package |
 | 16 | `style`: statements and comments of section 6 not already gone |
+
+## 10. Deviations in phase 3
+
+| Design | Code | Why |
+|---|---|---|
+| Commit 14 comes late | `ListOpenByProject` was the first commit | Area `edges` waited for it |
+| `create` goes with commit 6 | A commit of its own, before `openBoards` | It stands alone |
+| `waitInLine`, `ClaimResume`, `AbandonStart` in commits 9 and 10 | With `openBoards` and with the line | Both objects need them to be complete; a step in between would have been thrown away |
+| Commits 12 and 13 | `LastBetween` came with `agentWaker`; `callDaemon` is a commit of its own | Same file; the other is independent |
+| `agentListeners`, `RecordedAgentsDomain`: no private method | One each: `tellActivity` with three callers, `keep` with five | The same loop would stand there three and five times |
+| `Lookup` answers whether an agent is live | It answers the live agent or nil, and whether it is launching | It also serves the plain look-up |
+| — | `ClaimResume` refuses an agent that is live already with the unexported `errAlreadyLive` | `resumeOne` leaves such an agent alone and has to tell it from the other refusals |
+| Separate checks for "on no Board" | `findOpenLocked` answers `ErrBoardClosed` for an empty id | Both cases were treated alike in `resumeOne` and `startWaiting` |
+| `commit` and `Find` give a `Board` | They give a `BoardDomain` | Callers ask it for name and id |
+| — | The `ErrBoardRequired` for a plan with neither id nor name is gone from the commit of a Board | `Plan` refuses it before; it could not be reached |
+| — | `stopTogether` and `stopLast` take what to do with a failure | Each place keeps its own log text and keys |
+| — | `stopLast` in `CloseBoard` uses `context.WithoutCancel(ctx)`, not `context.Background()` | One way for both callers; the stop goes on after the call in both |
+| — | A map from the kind of stop to the exit reason replaces a `switch` | Shorter |
+| `workspaceVo.IsWorktree()` | Not made; `ToLink` gives nil | Nobody else asked |
+| Local `launch` in `Start` becomes `chosen` | `program` | Says what it is |
+
+Tests: `testGrace` in `internal/agent` is 5 s instead of 50 ms, and tests that slept until the Daemon was stopping wait for it.
+With 50 ms a busy machine killed programs that were about to end politely, before this work as well.
