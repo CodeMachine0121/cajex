@@ -100,7 +100,8 @@ program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_age
    `cajex_report_result`. Spawned agents read the same `CLAUDE.md`; their prompts are:
    - imple: "You are imple-agent for <feature>. Read CLAUDE.md, `.sdd/<folder>/PRD.md` and `ARCH.md`. Run `/implement`
      in CODE-FIRST mode, then `/improve-codebase` on the changed code. Never edit `test/acceptance/`. Commit with
-     `/commit`. `go build ./...`, `go vet ./...`, `go test ./...` and `golangci-lint run` must pass. Then
+     `/commit`. `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run` and
+     `go run ./tools/singleuse` must pass. Then
      `cajex_send_message` me `IMPLE_DONE` and wait for my next message."
    - ac: "You are ac-agent for <feature>. Read CLAUDE.md and `.claude/rules/testing/go-package-by-feature.md`. Turn
      every Gherkin scenario in `.sdd/<folder>/PRD.md` into an acceptance test under `test/acceptance/` (build tag

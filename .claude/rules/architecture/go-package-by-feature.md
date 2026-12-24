@@ -55,6 +55,8 @@ cajex/
 ├── tui/                       # Bubble Tea 前端，是 daemon 的 client：根套件是外框，頁面各一個子套件，client/ 是唯一的 Daemon Proxy
 ├── test/
 │   └── acceptance/            # AC 整合測試（build tag: acceptance）
+├── tools/
+│   └── singleuse/             # CI 檢查：只被一處使用的 private function / method
 ├── docs/                      # 產品規格、技術選型、進度
 ├── go.mod
 └── go.sum

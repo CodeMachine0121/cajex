@@ -125,6 +125,7 @@ the TUI; every other Developer action (projects, freeze, Terminals, other teams)
 ```bash
 go build ./... && go vet ./...                   # always
 golangci-lint run                                # lint, same config as CI (.golangci.yml)
+go run ./tools/singleuse                         # private functions used in one place only (.claude/rules/architecture.md)
 go test ./...                                    # unit tests (imple-agent)
 go test -tags acceptance ./test/acceptance/...   # acceptance tests (ac-agent)
 ```

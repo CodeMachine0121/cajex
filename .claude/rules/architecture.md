@@ -74,6 +74,9 @@
 抽 method 的理由只有「消除重複」與「行為屬於別人」，不是「這段太長」。太長是拆物件的訊號。
 
 門檻同樣適用於未匯出的 package 層級 function（Go）。**不准用改成 public、或包一個沒有自己資料的新型別來繞過。**
+`go run ./tools/singleuse`（CI 也會跑）會抓出只被一處使用的 private function / method。同意過的例外與理由列在
+`tools/singleuse/exceptions.go`；沒有 owner 同意不准自己加，不再需要的要刪掉。
+不算違規的有：建構子 `newXxx`、介面需要的 method、由自己型別以外呼叫的 method。
 一個型別的 `private` method 超過 5 個，就檢查它是不是揹了別人的責任。
 
 #### 兩處相同的程式碼放哪裡

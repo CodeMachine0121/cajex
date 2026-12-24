@@ -91,6 +91,7 @@
 | `tui/client` | `DaemonProxy`: the TUI's only Connect client, implementing every page's consumer interfaces |
 | `cmd/cajex` | Sub-commands and the composition root |
 | `test/acceptance` | Acceptance suite (build tag `acceptance`) |
+| `tools/singleuse` | Check run in CI: a private function or method used in one place only fails |
 
 ---
 
@@ -109,7 +110,7 @@
 - **Code Review Rules:** `.sdd/REVIEW.md`. Tier 2 passes `/contract`, `/review` (different model than the author) and
   the acceptance suite on the same HEAD; max 3 fix rounds, then `BLOCKED`.
 - **CI:** `.github/workflows/ci.yml` on every pull request and on `main`, on Linux (macOS checked locally before shipping): build, vet, `golangci-lint`
-  (`.golangci.yml`), unit tests with the race detector, the acceptance suite and `govulncheck`. A merge waits for it.
+  (`.golangci.yml`), private functions used in one place only (`tools/singleuse`), unit tests with the race detector, the acceptance suite and `govulncheck`. A merge waits for it.
 - **Commits:** English Conventional Commits with a body (what and why); author and committer `CodeMachine0121`.
 
 ---
