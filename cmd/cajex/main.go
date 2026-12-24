@@ -1,4 +1,5 @@
-// Command cajex is the single Cajex binary: daemon, tui, attach, mcp and version sub-commands.
+// Command cajex is the single Cajex binary: the Daemon, and every client of it (the terminal UI, the commands for the
+// Developer, and those an agent's program runs).
 package main
 
 import (

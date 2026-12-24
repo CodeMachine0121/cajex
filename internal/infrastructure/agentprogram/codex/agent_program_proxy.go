@@ -94,7 +94,7 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	cajex := launch.CajexProgram(dto.CajexProgram)
 	bridge := "mcp_servers." + orchestrator.BridgeName
-	inboxCommand := "type=\"command\",command=" + tomlText(cajex.HookCommand(hookProtocol)).Quoted()
+	inboxCommand := "type=\"command\",command=" + tomlText(cajex.InboxHookCommand(hookProtocol)).Quoted()
 	inboxHook := "[{hooks=[{" + inboxCommand + "}]}]"
 	sessionHook := "[{hooks=[{type=\"command\",command=" + tomlText(cajex.SessionHookCommand(hookProtocol)).Quoted() + "}]}," +
 		"{matcher=" + tomlText(newConversation).Quoted() + ",hooks=[{" + inboxCommand + "}]}]"

@@ -90,7 +90,7 @@ type settings struct {
 // newSettings has the hooks of an agent and its status line, drawn by cajex as the Developer set it.
 func newSettings(dto orchestrator.ProgramLaunchDto, developerLine developerStatusLine) settings {
 	cajex := launch.CajexProgram(dto.CajexProgram)
-	inbox := hookCommand{Type: "command", Command: cajex.HookCommand(hookProtocol)}
+	inbox := hookCommand{Type: "command", Command: cajex.InboxHookCommand(hookProtocol)}
 	newSession, turnBegins := []hookCommand{inbox}, []hookCommand{inbox}
 	if dto.Wake {
 		// The waiting command is put in place before the agent can be idle, and again by every turn: one put in place at

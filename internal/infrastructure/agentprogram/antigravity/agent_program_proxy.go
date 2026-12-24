@@ -67,7 +67,7 @@ type hookEntry struct {
 
 // newHookEntry has the hooks of an agent: they report its Program Session, tell when it waits and show unread messages.
 func newHookEntry(cajex launch.CajexProgram) hookEntry {
-	inbox := hookHandler{Type: "command", Command: cajex.HookCommand(hookProtocol), Timeout: hookTimeoutSeconds}
+	inbox := hookHandler{Type: "command", Command: cajex.InboxHookCommand(hookProtocol), Timeout: hookTimeoutSeconds}
 	session := hookHandler{Type: "command", Command: cajex.SessionHookCommand(hookProtocol), Timeout: hookTimeoutSeconds}
 	return hookEntry{
 		SessionStart:  []hookHandler{session, inbox},

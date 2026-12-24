@@ -281,8 +281,8 @@ func (p *WorktreeProxy) BranchTip(ctx context.Context, repositoryPath, branch st
 	return worktree.NewBranchTipVo(commitID, treeID), nil
 }
 
-// MergeTree merges the branch into the base revision (a branch name or a change id) in memory: git writes objects only and exits 1 on conflict, with the
-// tree id and then every conflicting file name as NUL-terminated fields.
+// MergeTree merges the branch into the base revision (a branch name or a change id) in memory: git writes objects only
+// and exits 1 on conflict, with the tree id and then every conflicting file name as NUL-terminated fields.
 func (p *WorktreeProxy) MergeTree(ctx context.Context, repositoryPath, baseRevision, branch string) (worktree.MergeTreeVo, error) {
 	output, _, err := p.capture(ctx, repositoryPath, "", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "--end-of-options", baseRevision, branch)
 	// Exit 1 also reports an unusable branch, but then git prints no tree id.

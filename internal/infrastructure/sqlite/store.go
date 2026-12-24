@@ -31,13 +31,13 @@ func Open(dsn string) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open record store %q: %w", dsn, err)
 	}
-	sqlDB, err := db.DB()
+	connection, err := db.DB()
 	if err != nil {
 		return nil, fmt.Errorf("open record store %q: %w", dsn, err)
 	}
-	sqlDB.SetMaxOpenConns(1)
-	if err := sqlDB.Ping(); err != nil {
-		_ = sqlDB.Close()
+	connection.SetMaxOpenConns(1)
+	if err := connection.Ping(); err != nil {
+		_ = connection.Close()
 		return nil, fmt.Errorf("open record store %q: %w", dsn, err)
 	}
 	return db, nil

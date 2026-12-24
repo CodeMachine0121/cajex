@@ -19,7 +19,7 @@ func TestCajexProgram_HookCommand(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			command := tt.program.HookCommand("codex")
+			command := tt.program.InboxHookCommand("codex")
 
 			assert.Equal(t, tt.expected, command)
 			words, err := exec.Command("sh", "-c", `for w in `+command+`; do printf '%s\n' "$w"; done`).Output()
