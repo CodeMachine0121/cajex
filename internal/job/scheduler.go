@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"sync"
-	"time"
 )
 
 // JobScheduler runs every enabled job on its own interval. It knows no concrete job.
@@ -27,23 +26,9 @@ func (s *JobScheduler) Start(ctx context.Context) {
 		return
 	}
 	for _, backgroundJob := range s.jobs {
-		if backgroundJob.Interval() <= 0 {
-			continue
+		if backgroundJob.Interval() > 0 {
+			s.running.Go(func() { scheduledJob{job: backgroundJob, logger: s.logger}.RunUntilDone(ctx) })
 		}
-		s.running.Go(func() {
-			ticker := time.NewTicker(backgroundJob.Interval())
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					if err := backgroundJob.Run(ctx); err != nil {
-						s.logger.Error("background job failed", "job", backgroundJob.Name(), "error", err)
-					}
-				}
-			}
-		})
 	}
 }
 
