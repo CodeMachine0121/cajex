@@ -208,11 +208,14 @@ func TestStopStages_EveryHookHasItsOwnBudget(t *testing.T) {
 		"a stage's hooks run side by side and the next stage waits for all of them")
 }
 
-func TestPrepareWorktreeHome(t *testing.T) {
+func TestPrivateFolder_MakeResolved_WorktreeHome(t *testing.T) {
+	makeWorktreeHome := func(folder string, isDefault bool) (string, error) {
+		return privateFolder{label: "worktree home", path: folder, ownerOnly: isDefault}.MakeResolved()
+	}
 	t.Run("the default Worktree Home is made owner-only inside the Cajex Home", func(t *testing.T) {
 		home := shortHome(t)
 
-		folder, err := prepareWorktreeHome(daemon.NewHomeDomain(home, "", ""), "", "")
+		folder, err := makeWorktreeHome(daemon.NewHomeDomain(home, "", "").WorktreeHome("", ""))
 
 		require.NoError(t, err)
 		resolved, err := filepath.EvalSymlinks(filepath.Join(home, "worktrees"))
@@ -225,7 +228,7 @@ func TestPrepareWorktreeHome(t *testing.T) {
 	t.Run("a chosen Worktree Home is created and wins over the environment", func(t *testing.T) {
 		chosen := filepath.Join(shortHome(t), "trees")
 
-		folder, err := prepareWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", ""), chosen, "/elsewhere/trees")
+		folder, err := makeWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", "").WorktreeHome(chosen, "/elsewhere/trees"))
 
 		require.NoError(t, err)
 		assert.DirExists(t, folder)
@@ -238,12 +241,12 @@ func TestPrepareWorktreeHome(t *testing.T) {
 		home := shortHome(t)
 		require.NoError(t, os.Symlink("/", filepath.Join(home, "worktrees")))
 
-		_, err := prepareWorktreeHome(daemon.NewHomeDomain(home, "", ""), "", "")
+		_, err := makeWorktreeHome(daemon.NewHomeDomain(home, "", "").WorktreeHome("", ""))
 
 		assert.ErrorContains(t, err, "cannot restrict worktree home")
 	})
 	t.Run("a relative Worktree Home is refused", func(t *testing.T) {
-		_, err := prepareWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", ""), "trees", "")
+		_, err := makeWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", "").WorktreeHome("trees", ""))
 
 		assert.ErrorContains(t, err, "must be an absolute path")
 	})
@@ -251,7 +254,7 @@ func TestPrepareWorktreeHome(t *testing.T) {
 		file := filepath.Join(shortHome(t), "file")
 		require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
 
-		_, err := prepareWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", ""), filepath.Join(file, "trees"), "")
+		_, err := makeWorktreeHome(daemon.NewHomeDomain(shortHome(t), "", "").WorktreeHome(filepath.Join(file, "trees"), ""))
 
 		assert.ErrorContains(t, err, "cannot create worktree home")
 	})

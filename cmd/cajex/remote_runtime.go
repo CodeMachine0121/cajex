@@ -59,7 +59,9 @@ func (c *remoteRuntimeController) Enable(ctx context.Context) (remote.IRemoteEnd
 		return c.listener, nil
 	}
 
-	stateDir, err := prepareTailscaleStateDirectory(c.home, c.settings.StateDirectory())
+	// Kept across restarts of the Daemon, so that the node keeps its identity.
+	stateFolder, _ := c.home.TailscaleStateDirectory(c.settings.StateDirectory(), "")
+	stateDir, err := privateFolder{label: "tailscale state directory", path: stateFolder, ownerOnly: true}.MakeResolved()
 	if err != nil {
 		return nil, err
 	}

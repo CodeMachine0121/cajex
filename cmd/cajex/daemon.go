@@ -546,7 +546,8 @@ func serveDaemon(args []string, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
 	}
-	worktreeHome, err := prepareWorktreeHome(home, settings.chosenWorktreeHome, os.Getenv("CAJEX_WORKTREE_HOME"))
+	worktreeFolder, isDefault := home.WorktreeHome(settings.chosenWorktreeHome, os.Getenv("CAJEX_WORKTREE_HOME"))
+	worktreeHome, err := privateFolder{label: "worktree home", path: worktreeFolder, ownerOnly: isDefault}.MakeResolved()
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex daemon: %v\n", err)
 		return 1
@@ -683,53 +684,8 @@ func prepareHome(chosen string) (daemon.HomeDomain, string, error) {
 		return daemon.HomeDomain{}, "", fmt.Errorf("cannot find the user's home folder: %w", err)
 	}
 	home := daemon.NewHomeDomain(chosen, os.Getenv("CAJEX_HOME"), userHome)
-	if err := os.MkdirAll(home.Directory(), 0o700); err != nil {
-		return daemon.HomeDomain{}, "", fmt.Errorf("cannot create home %s: %w", home.Directory(), err)
-	}
-	if err := os.Chmod(home.Directory(), 0o700); err != nil { // #nosec G302 -- a directory needs the execute bit; 0700 is owner-only
-		return daemon.HomeDomain{}, "", fmt.Errorf("cannot restrict home %s: %w", home.Directory(), err)
+	if err := (privateFolder{label: "home", path: home.Directory(), ownerOnly: true}).Make(); err != nil {
+		return daemon.HomeDomain{}, "", err
 	}
 	return home, userHome, nil
-}
-
-// prepareWorktreeHome creates the Worktree Home (owner-only when it is the default one inside the Cajex Home) and
-// returns it with links resolved.
-func prepareWorktreeHome(home daemon.HomeDomain, chosen, environment string) (string, error) {
-	folder, isDefault := home.WorktreeHome(chosen, environment)
-	if !filepath.IsAbs(folder) {
-		return "", fmt.Errorf("worktree home %s must be an absolute path", folder)
-	}
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return "", fmt.Errorf("cannot create worktree home %s: %w", folder, err)
-	}
-	if isDefault {
-		if err := os.Chmod(folder, 0o700); err != nil { // #nosec G302 -- a directory needs the execute bit; 0700 is owner-only
-			return "", fmt.Errorf("cannot restrict worktree home %s: %w", folder, err)
-		}
-	}
-	resolved, err := filepath.EvalSymlinks(folder)
-	if err != nil {
-		return "", fmt.Errorf("cannot resolve worktree home %s: %w", folder, err)
-	}
-	return resolved, nil
-}
-
-// prepareTailscaleStateDirectory resolves and creates the owner-only Tailscale state folder so node identity persists
-// across daemon restarts.
-func prepareTailscaleStateDirectory(home daemon.HomeDomain, chosen string) (string, error) {
-	folder, _ := home.TailscaleStateDirectory(chosen, "")
-	if !filepath.IsAbs(folder) {
-		return "", fmt.Errorf("tailscale state directory %s must be an absolute path", folder)
-	}
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return "", fmt.Errorf("cannot create tailscale state directory %s: %w", folder, err)
-	}
-	if err := os.Chmod(folder, 0o700); err != nil { // #nosec G302 -- directory needs execute bit; 0700 is owner-only
-		return "", fmt.Errorf("cannot restrict tailscale state directory %s: %w", folder, err)
-	}
-	resolved, err := filepath.EvalSymlinks(folder)
-	if err != nil {
-		return "", fmt.Errorf("cannot resolve tailscale state directory %s: %w", folder, err)
-	}
-	return resolved, nil
 }

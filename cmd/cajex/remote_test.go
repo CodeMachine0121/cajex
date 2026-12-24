@@ -46,7 +46,8 @@ func TestRegisterFeatures_RemoteAuthEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	jobs, err := job.NewBackgroundJobSettingsDomain("off", "", "0", "")
 	require.NoError(t, err)
-	worktreeHome, err := prepareWorktreeHome(home, "", "")
+	worktreeFolder, _ := home.WorktreeHome("", "")
+	worktreeHome, err := privateFolder{label: "worktree home", path: worktreeFolder, ownerOnly: true}.MakeResolved()
 	require.NoError(t, err)
 
 	served, err := registerFeatures(store, featureSettings{
@@ -335,7 +336,8 @@ func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
 	require.NoError(t, err)
 	jobs, err := job.NewBackgroundJobSettingsDomain("off", "", "0", "")
 	require.NoError(t, err)
-	worktreeHome, err := prepareWorktreeHome(home, "", "")
+	worktreeFolder, _ := home.WorktreeHome("", "")
+	worktreeHome, err := privateFolder{label: "worktree home", path: worktreeFolder, ownerOnly: true}.MakeResolved()
 	require.NoError(t, err)
 	remoteSettings, err := remote.NewRemoteSettingsDomain(remote.RemoteSettingsSourcesDto{})
 	require.NoError(t, err)
