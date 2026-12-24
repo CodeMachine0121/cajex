@@ -252,6 +252,12 @@ Scenario: Keys work again after a pause
   When the Developer presses no key for one second and then presses alt+0
   Then the pop-up titled "Agents" opens
 
+Scenario: The focused agent is stopped by another agent while the Developer navigates
+  Given "core" is focused and nothing is being typed
+  When "lead" stops "core" and the Developer presses x right after its tile closed
+  Then no other agent is stopped
+  And x works again once no key was pressed for one second
+
 Scenario: The stopped agent was zoomed
   Given "core" is zoomed
   When "lead" stops "core"
@@ -274,8 +280,9 @@ Scenario: The stopped agent was zoomed
     a remote device. Agents that failed to start, ended by themselves or were cut off by a restart keep their tile.
   - **Stopped by the Developer in this window:** with `x` or "Stop agent" in the Command Palette. When the stop fails, the
     agent does not count as stopped by the Developer.
-  - **Pause after an interrupted typing:** after the tile typed into closed by itself, no key does anything until one second
-    passed without a key. ctrl+c is held back too, because it may have been meant for the agent.
+  - **Pause after the focused tile closed by itself:** the focus goes to another agent then, so no key does anything until one
+    second passed without a key, whether the Developer was typing into the tile or navigating. A tile without the focus
+    that closes holds nothing back. ctrl+c is held back too, because it may have been meant for the agent.
 - **Edge Cases:**
   - The highlighted agent leaves the list: the highlight goes to the agent now at its place, or the last one.
   - The last agent of the page is stopped: the page says that there are no agents, as today.

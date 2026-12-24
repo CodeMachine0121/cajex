@@ -62,6 +62,7 @@ keeps its tile until the Developer closes it.
 | 2 (boundary) | core focused | the Developer presses x | the tile stays; x again closes it |
 | 3 (exception) | core runs | it ends by itself with code 3 | the tile stays, EXIT 3 |
 | 4 (exception) | typing into core | lead stops core, the Developer types on | no other agent is touched until a pause of one second |
+| 5 (exception) | core focused, not typing | lead stops core, the Developer presses x at once | no other agent is stopped |
 
 ## Out of Scope
 - A new sign on the page that some agents have no tile.
@@ -72,7 +73,8 @@ None.
 
 ## Assumptions
 - The Developer's `x` counts in the window where it was pressed only; nothing records it beyond that.
-- The one-second pause after an interrupted typing was added while writing the specs, as for the removal question.
+- The one-second pause after an interrupted typing was added while writing the specs, as for the removal question. It was
+  extended to navigating when the implementation showed that an `x` can hit the wrong agent there too.
 
 ## Context / Background
 The owner approved the behaviour and the prototype in `design/` on 2026-12-24. Stages: clarify → prd → architecture →

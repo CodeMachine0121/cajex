@@ -68,7 +68,7 @@ draws, so a filtered list needs no second tree.
 | `AgentsPage` | the page | `Show(TargetVo)` goes to an agent by the rule of US-04; gives the choices; `x` remembers the stop when it is asked for and forgets it when the stop fails (else a refresh that arrives before the answer would close the tile); no `tab`, no strip |
 | `KeyScopeDomain` | key → target | `FocusStrip` goes, `FocusAgentSwitcher` comes; `alt+0`, and `º` with `macOptionKeys`, is a global action in `FocusNavigate` only; elsewhere it is an ordinary key of that focus |
 | `GlobalHints`, `HelpGlobalHints` | bottom line, key list | `alt+0 agents` / `opt+0 agents` |
-| `Model` (`tui/frame.go`) | the frame | holds keys back after the typed-into tile closed by itself, until one second without a key; uses `cfg.Clock`. `TypingEndedMsg` tells whether that is the case. The removal pop-up has the same rule: share it instead of writing it twice |
+| `Model` (`tui/frame.go`) | the frame | holds keys back after the focused tile closed by itself, until one second without a key; uses `cfg.Clock`. The page begins the pause (`page.KeyPauseDomain`) inside the refresh that closes the tile: a message would arrive one step later, and a key in between would reach the next agent. The removal question uses the same type with an instance of its own |
 | Command Palette | actions by name | "Switch agent" |
 | `IBoardOwner`, `PagesDomain` | the frame's way to the Agents Page | also gives the choices |
 
@@ -111,6 +111,7 @@ Everything is seen in the Terminal UI (`cajex tui`), driven by keys.
 | Stopped by an agent | `cajex_stop_agent`, `cajex agent stop` | — | the tile closes within a refresh |
 | Stopped with `x` | Agents Page | `x` | the tile stays with `○ <name> EXIT …`; `x` again closes it |
 | Interrupted typing | Agents Page, typing | the agent is stopped by another | the tile closes, the bottom line says that the agent ended; keys do nothing until 1 s without a key |
+| Focused tile closed while navigating | Agents Page | the focused agent is stopped by another | the tile closes, another one is focused; keys do nothing until 1 s without a key |
 
 ---
 
@@ -140,7 +141,7 @@ Everything is seen in the Terminal UI (`cajex tui`), driven by keys.
 | Agents without a tile are not listed below the tiles · tab does not switch any more | `AgentsPage`, `TileLayoutDomain` |
 | The key is shown | `KeyScopeDomain` hints |
 | An agent stops its Sub-agent · The Developer stops an agent with x · Closing the tile of an agent the Developer stopped · An agent ends by itself | `ShownAgentsDomain`, `AgentsPage` |
-| The agent being typed into is stopped by another agent · Keys work again after a pause | `Model`, `TypingEndedMsg` |
+| The agent being typed into is stopped by another agent · Keys work again after a pause · The focused agent is stopped by another agent while the Developer navigates | `Model`, `KeyPauseDomain` |
 | The stopped agent was zoomed | `TileLayoutDomain` |
 
 ---
