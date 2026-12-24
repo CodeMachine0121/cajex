@@ -108,7 +108,8 @@ func TestHandler_LookAtPrograms(t *testing.T) {
 	require.Len(t, response.Msg.GetPrograms(), 2)
 	antigravity, junie := response.Msg.GetPrograms()[0], response.Msg.GetPrograms()[1]
 	assert.Equal(t, []string{"antigravity", "Antigravity"}, []string{antigravity.GetId(), antigravity.GetName()})
-	assert.True(t, antigravity.GetInstalled() && antigravity.GetDefault())
+	assert.True(t, antigravity.GetInstalled() && antigravity.GetIsDefault())
+	assert.True(t, antigravity.GetDefault(), "the old name says the same")
 	assert.Equal(t, []string{"auto"}, antigravity.GetPermissionLevels())
 	assert.Equal(t, "listed", antigravity.GetModels().GetState())
 	assert.Equal(t, []string{"m-1"}, antigravity.GetModels().GetNames())
@@ -121,7 +122,7 @@ func TestHandler_LookAtPrograms(t *testing.T) {
 	assert.Equal(t, resetsAt.UnixMilli(), limits[0].GetResetsAtUnixMilli())
 	assert.Equal(t, "Alone", limits[1].GetName())
 	assert.Zero(t, limits[1].GetResetsAtUnixMilli())
-	assert.False(t, junie.GetInstalled() || junie.GetDefault())
+	assert.False(t, junie.GetInstalled() || junie.GetIsDefault() || junie.GetDefault())
 	assert.Equal(t, []string{"failed", "no answer"}, []string{junie.GetModels().GetState(), junie.GetModels().GetReason()})
 	assert.Equal(t, []string{"failed", "not signed in"}, []string{junie.GetAllowance().GetState(), junie.GetAllowance().GetReason()})
 

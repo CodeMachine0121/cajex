@@ -180,7 +180,7 @@ func lookAtPrograms(flags *flag.FlagSet) actionRun {
 		}
 		for _, program := range response.Msg.GetPrograms() {
 			heading := fmt.Sprintf("%s (%s)", dash(program.GetId()), dash(program.GetName()))
-			if program.GetDefault() {
+			if program.GetIsDefault() || program.GetDefault() {
 				heading += ", default"
 			}
 			if !program.GetInstalled() {

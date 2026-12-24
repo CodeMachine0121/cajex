@@ -41,7 +41,8 @@ type ListedProgram struct {
 	ID               string          `json:"id"`
 	Name             string          `json:"name"`
 	Installed        bool            `json:"installed"`
-	Default          bool            `json:"default" jsonschema:"true for the program an agent runs when none is named"`
+	IsDefault        bool            `json:"is_default" jsonschema:"true for the program an agent runs when none is named"`
+	Default          bool            `json:"default" jsonschema:"old name of is_default"`
 	PermissionLevels []string        `json:"permission_levels"`
 	Wake             string          `json:"wake" jsonschema:"woken: messages wake its agents when they are idle; not_woken: they see them only when they read their inbox"`
 	WakeTried        bool            `json:"wake_tried" jsonschema:"false when waking its agents was built from its documentation and not yet tried"`
@@ -70,8 +71,10 @@ func addProgramTools(server *mcp.Server, services ToolServices, token string) {
 		output := ListProgramsOutput{Programs: make([]ListedProgram, 0, len(response.GetPrograms())), HighestPermissionLevel: response.GetHighestPermissionLevel()}
 		for _, program := range response.GetPrograms() {
 			models, allowance := program.GetModels(), program.GetAllowance()
+			isDefault := program.GetIsDefault() || program.GetDefault()
 			listed := ListedProgram{
-				ID: program.GetId(), Name: program.GetName(), Installed: program.GetInstalled(), Default: program.GetDefault(),
+				ID: program.GetId(), Name: program.GetName(), Installed: program.GetInstalled(),
+				IsDefault: isDefault, Default: isDefault,
 				PermissionLevels: append([]string{}, program.GetPermissionLevels()...),
 				Wake:             program.GetWake(), WakeTried: program.GetWakeTried(),
 				Models:    ListedModels{State: models.GetState(), Reason: models.GetReason(), Names: append([]string{}, models.GetNames()...)},

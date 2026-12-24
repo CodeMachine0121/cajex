@@ -1375,9 +1375,12 @@ func (x *LookAtProgramsResponse) GetHighestPermissionLevel() string {
 type ProgramReport struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The Agent Program's id: claude-code, codex, opencode, junie or antigravity.
-	Id               string            `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name             string            `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Installed        bool              `protobuf:"varint,3,opt,name=installed,proto3" json:"installed,omitempty"`
+	Id        string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name      string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Installed bool   `protobuf:"varint,3,opt,name=installed,proto3" json:"installed,omitempty"`
+	// The old name of is_default, with the same value.
+	//
+	// Deprecated: Marked as deprecated in cajex/orchestrator/v1/orchestrator.proto.
 	Default          bool              `protobuf:"varint,4,opt,name=default,proto3" json:"default,omitempty"`
 	PermissionLevels []string          `protobuf:"bytes,5,rep,name=permission_levels,json=permissionLevels,proto3" json:"permission_levels,omitempty"`
 	Models           *ProgramModels    `protobuf:"bytes,6,opt,name=models,proto3" json:"models,omitempty"`
@@ -1385,7 +1388,9 @@ type ProgramReport struct {
 	// "woken" | "not_woken": whether agents on the program are woken when something arrives.
 	Wake string `protobuf:"bytes,8,opt,name=wake,proto3" json:"wake,omitempty"`
 	// False while waking agents on the program has never been tried on a real installation.
-	WakeTried     bool `protobuf:"varint,9,opt,name=wake_tried,json=wakeTried,proto3" json:"wake_tried,omitempty"`
+	WakeTried bool `protobuf:"varint,9,opt,name=wake_tried,json=wakeTried,proto3" json:"wake_tried,omitempty"`
+	// True for the Default Agent Program.
+	IsDefault     bool `protobuf:"varint,10,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1441,6 +1446,7 @@ func (x *ProgramReport) GetInstalled() bool {
 	return false
 }
 
+// Deprecated: Marked as deprecated in cajex/orchestrator/v1/orchestrator.proto.
 func (x *ProgramReport) GetDefault() bool {
 	if x != nil {
 		return x.Default
@@ -1479,6 +1485,13 @@ func (x *ProgramReport) GetWake() string {
 func (x *ProgramReport) GetWakeTried() bool {
 	if x != nil {
 		return x.WakeTried
+	}
+	return false
+}
+
+func (x *ProgramReport) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
 	}
 	return false
 }
@@ -2609,18 +2622,21 @@ const file_cajex_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x05fresh\x18\x01 \x01(\bR\x05fresh\"\x94\x01\n" +
 	"\x16LookAtProgramsResponse\x12@\n" +
 	"\bprograms\x18\x01 \x03(\v2$.cajex.orchestrator.v1.ProgramReportR\bprograms\x128\n" +
-	"\x18highest_permission_level\x18\x02 \x01(\tR\x16highestPermissionLevel\"\xd0\x02\n" +
+	"\x18highest_permission_level\x18\x02 \x01(\tR\x16highestPermissionLevel\"\xf3\x02\n" +
 	"\rProgramReport\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
-	"\tinstalled\x18\x03 \x01(\bR\tinstalled\x12\x18\n" +
-	"\adefault\x18\x04 \x01(\bR\adefault\x12+\n" +
+	"\tinstalled\x18\x03 \x01(\bR\tinstalled\x12\x1c\n" +
+	"\adefault\x18\x04 \x01(\bB\x02\x18\x01R\adefault\x12+\n" +
 	"\x11permission_levels\x18\x05 \x03(\tR\x10permissionLevels\x12<\n" +
 	"\x06models\x18\x06 \x01(\v2$.cajex.orchestrator.v1.ProgramModelsR\x06models\x12E\n" +
 	"\tallowance\x18\a \x01(\v2'.cajex.orchestrator.v1.ProgramAllowanceR\tallowance\x12\x12\n" +
 	"\x04wake\x18\b \x01(\tR\x04wake\x12\x1d\n" +
 	"\n" +
-	"wake_tried\x18\t \x01(\bR\twakeTried\"S\n" +
+	"wake_tried\x18\t \x01(\bR\twakeTried\x12\x1d\n" +
+	"\n" +
+	"is_default\x18\n" +
+	" \x01(\bR\tisDefault\"S\n" +
 	"\rProgramModels\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x14\n" +

@@ -48,7 +48,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 			},
 			expected: map[string]any{"highest_permission_level": "auto", "programs": []any{
 				map[string]any{
-					"id": "antigravity", "name": "Antigravity", "installed": true, "default": true, "permission_levels": []any{"auto"}, "wake": "woken", "wake_tried": true,
+					"id": "antigravity", "name": "Antigravity", "installed": true, "is_default": true, "default": true, "permission_levels": []any{"auto"}, "wake": "woken", "wake_tried": true,
 					"models": map[string]any{"state": "listed", "reason": "", "names": []any{"m-1"}},
 					"allowance": map[string]any{"state": "known", "reason": "", "learned_seconds_ago": float64(2400), "limits": []any{
 						map[string]any{"name": "Weekly limit", "percent_left": float64(22), "resets_at": "2026-12-01T09:30:00Z"},
@@ -56,7 +56,7 @@ func TestNewToolServer_ProgramsAndAgents(t *testing.T) {
 					}},
 				},
 				map[string]any{
-					"id": "junie", "name": "Junie", "installed": false, "default": false, "permission_levels": []any{}, "wake": "not_woken", "wake_tried": false,
+					"id": "junie", "name": "Junie", "installed": false, "is_default": false, "default": false, "permission_levels": []any{}, "wake": "not_woken", "wake_tried": false,
 					"models":    map[string]any{"state": "failed", "reason": "no answer", "names": []any{}},
 					"allowance": map[string]any{"state": "unknown", "reason": "", "limits": []any{}},
 				},

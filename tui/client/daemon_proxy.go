@@ -272,7 +272,7 @@ func (p *DaemonProxy) ListAgentPrograms(ctx context.Context) ([]window.AgentProg
 	for _, listed := range response.Msg.GetPrograms() {
 		programs = append(programs, window.AgentProgramDto{
 			ID: listed.GetId(), DisplayName: listed.GetDisplayName(), Installed: listed.GetInstalled(),
-			OfferedLevels: listed.GetOfferedLevels(), IsDefault: listed.GetDefault(),
+			OfferedLevels: listed.GetOfferedLevels(), IsDefault: listed.GetIsDefault() || listed.GetDefault(),
 			WakesIdleAgents: listed.GetWake() == wakeWoken, WasWakeTried: listed.GetWakeTried(),
 		})
 	}

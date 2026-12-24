@@ -30,6 +30,11 @@ func (m *mockOlderDaemon) ListAgents(ctx context.Context, _ *connect.Request[orc
 	return connect.NewResponse(args.Get(0).(*orchestratorv1.ListAgentsResponse)), args.Error(1)
 }
 
+func (m *mockOlderDaemon) LookAtPrograms(ctx context.Context, _ *connect.Request[orchestratorv1.LookAtProgramsRequest]) (*connect.Response[orchestratorv1.LookAtProgramsResponse], error) {
+	args := m.Called(ctx)
+	return connect.NewResponse(args.Get(0).(*orchestratorv1.LookAtProgramsResponse)), args.Error(1)
+}
+
 func TestNewToolServer_AnOlderDaemon(t *testing.T) {
 	member := &orchestratorv1.TeamAgent{AgentId: "c1", TurnReminder: true}
 	tests := []struct {
@@ -56,6 +61,14 @@ func TestNewToolServer_AnOlderDaemon(t *testing.T) {
 			},
 			answered: func(output map[string]any) map[string]any { return output["agents"].([]any)[0].(map[string]any) },
 			expected: map[string]any{"receives_turn_reminders": true, "turn_reminder": true},
+		},
+		{
+			name: "a program is the default one", tool: "cajex_list_programs",
+			setup: func(daemon *mockOlderDaemon) {
+				daemon.On("LookAtPrograms", mock.Anything).Return(&orchestratorv1.LookAtProgramsResponse{Programs: []*orchestratorv1.ProgramReport{{Id: "codex", Default: true}}}, nil)
+			},
+			answered: func(output map[string]any) map[string]any { return output["programs"].([]any)[0].(map[string]any) },
+			expected: map[string]any{"is_default": true, "default": true},
 		},
 	}
 	for _, tt := range tests {

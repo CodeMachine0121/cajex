@@ -37,7 +37,8 @@ func (h *Handler) LookAtPrograms(ctx context.Context, request *connect.Request[o
 			limits = append(limits, shown)
 		}
 		response.Programs = append(response.Programs, &orchestratorv1.ProgramReport{
-			Id: string(report.ID), Name: report.DisplayName, Installed: report.Installed, Default: report.IsDefault, PermissionLevels: levels, Wake: string(report.Wake), WakeTried: report.WakeTried,
+			Id: string(report.ID), Name: report.DisplayName, Installed: report.Installed, IsDefault: report.IsDefault, Default: report.IsDefault,
+			PermissionLevels: levels, Wake: string(report.Wake), WakeTried: report.WakeTried,
 			Models: &orchestratorv1.ProgramModels{State: string(report.Models.State), Reason: report.Models.Reason, Names: report.Models.Names},
 			Allowance: &orchestratorv1.ProgramAllowance{
 				State: string(report.Allowance.State), Reason: report.Allowance.Reason, Limits: limits, LearnedAgoMilli: report.Allowance.LearnedAgo.Milliseconds(),

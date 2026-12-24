@@ -71,7 +71,7 @@ func TestRunOrchestrator_WatchingATeam(t *testing.T) {
 			setup: func(service *mockTeamService) {
 				service.On("LookAtPrograms", "Bearer tok", true).Return(&orchestratorv1.LookAtProgramsResponse{HighestPermissionLevel: "auto", Programs: []*orchestratorv1.ProgramReport{
 					{
-						Id: "antigravity", Name: "Antigravity", Installed: true, Default: true, PermissionLevels: []string{"ask_every_time", "auto"}, Wake: "woken", WakeTried: true,
+						Id: "antigravity", Name: "Antigravity", Installed: true, IsDefault: true, PermissionLevels: []string{"ask_every_time", "auto"}, Wake: "woken", WakeTried: true,
 						Models: &orchestratorv1.ProgramModels{State: "listed", Names: []string{"m-1", "m\x1b[2J-2"}},
 						Allowance: &orchestratorv1.ProgramAllowance{State: "known", LearnedAgoMilli: 61500, Limits: []*orchestratorv1.AllowanceLimit{
 							{Name: "Weekly limit", PercentLeft: 22.5, ResetsAtUnixMilli: at}, {Name: "Other limit", PercentLeft: 100},
@@ -93,6 +93,13 @@ func TestRunOrchestrator_WatchingATeam(t *testing.T) {
 				"claude-code (Claude Code)\n  permission levels: auto\n  idle agents: woken, not yet tried\n  models: not listed\n  allowance: failed: no answer\n" +
 				"opencode (OpenCode)\n  permission levels: -\n  idle agents: not woken\n  models: limited\n    m-3\n  allowance: unknown\n" +
 				"junie (Junie), not installed\nhighest permission level: auto\n",
+		},
+		{
+			name: "the programs, as an older Daemon names the default one", args: []string{"programs"},
+			setup: func(service *mockTeamService) {
+				service.On("LookAtPrograms", "Bearer tok", false).Return(&orchestratorv1.LookAtProgramsResponse{Programs: []*orchestratorv1.ProgramReport{{Id: "junie", Name: "Junie", Default: true}}}, nil)
+			},
+			expectedOutput: "junie (Junie), default, not installed\nhighest permission level: -\n",
 		},
 		{
 			name: "the programs, from recent answers", args: []string{"programs"},

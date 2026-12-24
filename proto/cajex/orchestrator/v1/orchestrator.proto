@@ -213,7 +213,8 @@ message ProgramReport {
   string id = 1;
   string name = 2;
   bool installed = 3;
-  bool default = 4;
+  // The old name of is_default, with the same value.
+  bool default = 4 [deprecated = true];
   repeated string permission_levels = 5;
   ProgramModels models = 6;
   ProgramAllowance allowance = 7;
@@ -221,6 +222,8 @@ message ProgramReport {
   string wake = 8;
   // False while waking agents on the program has never been tried on a real installation.
   bool wake_tried = 9;
+  // True for the Default Agent Program.
+  bool is_default = 10;
 }
 
 message ProgramModels {
