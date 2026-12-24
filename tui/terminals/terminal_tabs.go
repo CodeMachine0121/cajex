@@ -26,14 +26,6 @@ func (d *TerminalTabsDomain) indexOf(tabID string) int {
 	return slices.IndexFunc(d.tabs, func(tab TerminalTabVo) bool { return tab.TabID == tabID })
 }
 
-// indexOfSplit is the tab holding the shell a new one splits; -1 when it splits none or that shell has no tab.
-func (d *TerminalTabsDomain) indexOfSplit(splitOf *ShellSplitDto) int {
-	if splitOf == nil {
-		return -1
-	}
-	return d.indexOfShell(splitOf.ShellID)
-}
-
 func (d *TerminalTabsDomain) indexOfShell(shellID string) int {
 	return slices.IndexFunc(d.tabs, func(tab TerminalTabVo) bool { return slices.Contains(tab.Layout.ShellIDs(), shellID) })
 }
@@ -97,12 +89,17 @@ func (d *TerminalTabsDomain) Apply(shells []ShellDto, tabs []TerminalTabVo) {
 // tab, else in a tab of its own at the end, which becomes current.
 func (d *TerminalTabsDomain) Add(shell ShellDto, splitOf *ShellSplitDto) {
 	d.shells[shell.ShellID] = shell
-	if index := d.indexOfShell(shell.ShellID); index >= 0 {
-		d.currentTabID = d.tabs[index].TabID
-	} else if index = d.indexOfSplit(splitOf); index >= 0 {
-		d.tabs[index].Layout, _ = d.tabs[index].Layout.Split(splitOf.ShellID, shell.ShellID, splitOf.Direction)
-		d.currentTabID = d.tabs[index].TabID
-	} else {
+	shownIn, splitIn := d.indexOfShell(shell.ShellID), -1
+	if splitOf != nil {
+		splitIn = d.indexOfShell(splitOf.ShellID)
+	}
+	switch {
+	case shownIn >= 0:
+		d.currentTabID = d.tabs[shownIn].TabID
+	case splitIn >= 0:
+		d.tabs[splitIn].Layout, _ = d.tabs[splitIn].Layout.Split(splitOf.ShellID, shell.ShellID, splitOf.Direction)
+		d.currentTabID = d.tabs[splitIn].TabID
+	default:
 		tabID := shell.TabID
 		if tabID == "" || d.indexOf(tabID) >= 0 {
 			tabID = shell.ShellID

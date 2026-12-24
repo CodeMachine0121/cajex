@@ -380,6 +380,7 @@ Each one builds, lints and passes on its own.
 | `SplitLayoutVo.View` is recursive, without sorting | it joins the panes of each row by their position, as `areaRow` did | in an area narrower than its dividers (a window of a few columns) joining half by half draws something else |
 | `PlaceChooserDomain.HandleKey` returns an answer and a command | the answer only | it never has a command |
 | `ReviewPage` keeps 9 private methods | 10: `readOpenFile` as well | four callers ask for the open file again with the same query and the same known document |
+| `TerminalsPage` keeps 11 private methods, `mousePane` among them | 12: `tabRow` and `liveTerminal` instead of `mousePane` | the view and the mouse need the same tab row, and four places the same Terminal of a pane |
 | the page asks `ChangesPaneDomain.IsSearching()` | it asks the search itself: `changes.Search().IsOpen()` | the pane would only pass the question on |
 | `OpenFileDomain.Update` | `Refresh` | `Update` is the name for a Bubble Tea message |
 
