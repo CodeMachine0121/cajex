@@ -51,6 +51,21 @@ func (f ProjectFolderDomain) Contains(folder string) bool {
 	return relation == FolderRelationSame || relation == FolderRelationHolds
 }
 
+// CheckOverlap refuses a folder that is, lies inside or holds the folder of a registered Project.
+func (f ProjectFolderDomain) CheckOverlap(registered []Project) error {
+	for _, other := range registered {
+		switch f.RelationTo(other.RootPath) {
+		case FolderRelationSame:
+			return ErrProjectAlreadyRegistered
+		case FolderRelationInside:
+			return ErrFolderInsideProject.WithSubject(other.Name)
+		case FolderRelationHolds:
+			return ErrFolderHoldsProject.WithSubject(other.Name)
+		}
+	}
+	return nil
+}
+
 // PlaceOf is where a folder this folder contains lies inside it, by path segments: "." for this folder itself,
 // "services/api" for a folder two levels down. A folder it does not contain has no place and is returned cleaned.
 func (f ProjectFolderDomain) PlaceOf(folder string) string {

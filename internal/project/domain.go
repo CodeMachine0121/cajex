@@ -24,7 +24,6 @@ var (
 	ErrProjectNameTaken       = domainerror.New(domainerror.AlreadyExists, "project name already taken")
 	ErrProjectNotFound        = domainerror.New(domainerror.NotFound, "project not found")
 	ErrProjectFolderMissing   = domainerror.New(domainerror.FailedPrecondition, "the Project's folder is missing")
-	ErrProjectOpen            = domainerror.New(domainerror.FailedPrecondition, "project is open: close the project first")
 	ErrProjectHasActiveAgents = domainerror.New(domainerror.FailedPrecondition, "project still has active agents; stop them first")
 
 	ErrPlaceNotInRepository   = domainerror.New(domainerror.FailedPrecondition, "this place is not in a repository; name one")
@@ -61,12 +60,12 @@ func (p ProjectDomain) ToEntity() Project {
 	return Project{ProjectID: p.ProjectID, Name: p.Name, RootPath: p.RootPath}
 }
 
-// ToDto shows the Project; a non-nil context means it is open.
-func (p ProjectDomain) ToDto(context *ProjectContextDomain) ProjectDto {
+// ToDto shows the Project; a context means it is open, nil that it is closed.
+func (p ProjectDomain) ToDto(opened *ProjectContextDomain) ProjectDto {
 	dto := ProjectDto{ProjectID: p.ProjectID, Name: p.Name, RootPath: p.RootPath}
-	if context != nil {
+	if opened != nil {
 		dto.IsOpen = true
-		dto.OpenedAt = context.OpenedAt
+		dto.OpenedAt = opened.OpenedAt
 	}
 	return dto
 }

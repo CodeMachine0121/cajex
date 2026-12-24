@@ -1,6 +1,9 @@
 package project
 
-import "time"
+import (
+	"path/filepath"
+	"time"
+)
 
 // RegisterProjectDto asks to register the folder Path as a Project, optionally under a chosen name.
 type RegisterProjectDto struct {
@@ -33,6 +36,17 @@ type LocatePlaceDto struct {
 	ProjectID string
 	Place     string
 	From      string
+}
+
+// FolderIn is the folder asked for, in a Project whose folder is rootPath; empty when neither Place nor From is given.
+func (d LocatePlaceDto) FolderIn(rootPath string) string {
+	switch {
+	case d.Place == "":
+		return d.From
+	case filepath.IsAbs(d.Place):
+		return d.Place
+	}
+	return filepath.Join(rootPath, d.Place)
 }
 
 // ProjectPlaceDto is a place inside a Project: the Project Repository holding it (its top folder and its Repository

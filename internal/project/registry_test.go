@@ -20,8 +20,8 @@ func TestProjectContextRegistry(t *testing.T) {
 	assert.Equal(t, first, again.OpenedAt, "opening again keeps the original moment")
 
 	registry.Open("b", first)
-	registry.Close("a")
-	registry.Close("a")
+	assert.True(t, registry.Close("a"), "it was open")
+	assert.False(t, registry.Close("a"), "it was closed already")
 	_, aOpen := registry.Get("a")
 	_, bOpen := registry.Get("b")
 	assert.False(t, aOpen)

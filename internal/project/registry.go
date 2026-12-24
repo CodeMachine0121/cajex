@@ -28,11 +28,13 @@ func (r *ProjectContextRegistry) Open(projectID string, now time.Time) ProjectCo
 	return created
 }
 
-// Close drops the Project's context; closing a closed Project does nothing.
-func (r *ProjectContextRegistry) Close(projectID string) {
+// Close drops the Project's context and tells whether there was one; closing a closed Project does nothing.
+func (r *ProjectContextRegistry) Close(projectID string) bool {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
+	_, wasOpen := r.contexts[projectID]
 	delete(r.contexts, projectID)
+	return wasOpen
 }
 
 // Get returns the Project's context when it is open.

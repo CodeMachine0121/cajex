@@ -88,7 +88,7 @@ func (h *Handler) CloseProject(ctx context.Context, request *connect.Request[pro
 	return connect.NewResponse(&projectv1.CloseProjectResponse{Project: dto.ToProto()}), nil
 }
 
-// UnregisterProject removes a closed Project.
+// UnregisterProject forgets a Project, closing it first when it is open.
 func (h *Handler) UnregisterProject(ctx context.Context, request *connect.Request[projectv1.UnregisterProjectRequest]) (*connect.Response[projectv1.UnregisterProjectResponse], error) {
 	if err := h.useCase.Unregister(ctx, request.Msg.GetProject()); err != nil {
 		return nil, err

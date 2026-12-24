@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -13,7 +12,7 @@ import (
 // Folder (Place "."), else every repository below it by the search rules. They are searched on every call, so a
 // repository made after registration is found.
 func (u *ProjectUseCase) Repositories(ctx context.Context, reference string) ([]ProjectRepositoryDto, error) {
-	domain, err := u.resolve(ctx, reference)
+	domain, err := u.projects.Find(ctx, reference)
 	if err != nil {
 		return nil, err
 	}
@@ -45,17 +44,11 @@ func (u *ProjectUseCase) repositoriesOf(ctx context.Context, domain ProjectDomai
 // Locate finds the Project Repository a place belongs to. The place is followed through links first; it must lie
 // inside the Project Folder, outside the Worktree Home, and in a repository.
 func (u *ProjectUseCase) Locate(ctx context.Context, dto LocatePlaceDto) (ProjectPlaceDto, error) {
-	domain, err := u.resolve(ctx, dto.ProjectID)
+	domain, err := u.projects.Find(ctx, dto.ProjectID)
 	if err != nil {
 		return ProjectPlaceDto{}, err
 	}
-	place := dto.Place
-	switch {
-	case place == "":
-		place = dto.From
-	case !filepath.IsAbs(place):
-		place = filepath.Join(domain.RootPath, place)
-	}
+	place := dto.FolderIn(domain.RootPath)
 	if place == "" {
 		return ProjectPlaceDto{}, ErrPlaceNotInRepository
 	}
@@ -96,7 +89,7 @@ func (u *ProjectUseCase) Locate(ctx context.Context, dto LocatePlaceDto) (Projec
 // RepositoryPlaces maps each folder (links resolved) that lies in a Project Repository to that repository's Repository
 // Place, searching the Project's repositories once; a folder in none is left out.
 func (u *ProjectUseCase) RepositoryPlaces(ctx context.Context, reference string, folders []string) (map[string]string, error) {
-	domain, err := u.resolve(ctx, reference)
+	domain, err := u.projects.Find(ctx, reference)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +119,7 @@ func (u *ProjectUseCase) ContainingProject(ctx context.Context, folder string) (
 	if err != nil {
 		return ProjectDto{}, err
 	}
-	records, err := u.repository.List(ctx)
+	records, err := u.projects.List(ctx)
 	if err != nil {
 		return ProjectDto{}, err
 	}
@@ -141,14 +134,14 @@ func (u *ProjectUseCase) ContainingProject(ctx context.Context, folder string) (
 	if found < 0 {
 		return ProjectDto{}, ErrProjectNotFound
 	}
-	return u.show(ctx, records[found].ToDomain()), nil
+	return u.projects.Describe(ctx, records[found].ToDomain()), nil
 }
 
 // ReportNestedProjects logs every pair of Projects whose folders hold one another: Projects registered before Folder
 // Projects may (two repositories, one inside the other), which no Project registered since can. Each keeps working;
 // a folder in both belongs to the inner one. Nothing is reported when the Projects cannot be listed.
 func (u *ProjectUseCase) ReportNestedProjects(ctx context.Context) {
-	records, err := u.repository.List(ctx)
+	records, err := u.projects.List(ctx)
 	if err != nil {
 		slog.Error("list the projects to check for nesting", "error", err)
 		return
