@@ -393,7 +393,7 @@ Scenario: The page changes nothing
 - **Empty / loading:** "No changes"; while the first answer is on its way the changes area says "loading…".
 - **Key hints:** changes focused (US-05 text); file list focused: "w worktree · j/k move · enter read · ]/[ next/prev
   file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes"; search typed:
-  "enter done · esc close search"; search kept: "n/N next match · s split/unified · esc close search" (narrow:
+  "enter done · esc close search"; search kept: "n/N next/prev match · s split/unified · esc close search" (narrow:
   "s split (needs 120 columns)"); large screen adds "enter open anyway"; picker: "↑↓ choose · enter review · esc close".
 
 ---

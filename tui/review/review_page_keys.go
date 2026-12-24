@@ -51,7 +51,7 @@ func (p *ReviewPage) KeyHints() []page.KeyHintVo {
 		if !p.settings.HasRoomForSplit(p.changes.Layout().Width) {
 			split = page.KeyHintVo{Key: "s", Label: "split (needs 120 columns)"}
 		}
-		return []page.KeyHintVo{{Key: "n/N", Label: "next match"}, split, {Key: "esc", Label: "close search"}}
+		return []page.KeyHintVo{{Key: "n/N", Label: "next/prev match"}, split, {Key: "esc", Label: "close search"}}
 	case !p.target.IsChosen():
 		return hintsReviewNothing
 	case p.focusList:

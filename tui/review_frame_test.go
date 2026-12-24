@@ -69,7 +69,7 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 		h.typeText("x")
 		h.press("enter")
 
-		assert.Equal(t, " n/N next match · s split/unified · esc close search · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
+		assert.Equal(t, " n/N next/prev match · s split/unified · esc close search · ctrl+p projects · ctrl+k commands · alt+1-3 pages", h.bottomLine())
 	})
 	t.Run("A line that is too long is cut after the page's hints, not in the middle of the global ones", func(t *testing.T) {
 		h := reviewHarness(t)

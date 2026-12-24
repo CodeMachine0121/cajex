@@ -441,7 +441,7 @@ func TestReviewPage_Search(t *testing.T) {
 		assert.Equal(t, "/token  match 1 of 3 · n next · N previous · esc close", strings.TrimSpace(lines[rigHeight-1]))
 		assert.Contains(t, rig.page.View(rigWidth, rigHeight), paint("token", canvas.ColourText, canvas.ColourSearchCurrent))
 		assert.Contains(t, rig.page.View(rigWidth, rigHeight), paint("token", canvas.ColourText, canvas.ColourSearchMatch))
-		assert.Equal(t, "n/N next match · s split/unified · esc close search", rig.hints())
+		assert.Equal(t, "n/N next/prev match · s split/unified · esc close search", rig.hints())
 	})
 	t.Run("A match inside a fold is counted, and jumping to it opens the fold on the matched line", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
@@ -1066,7 +1066,7 @@ func TestReviewPage_ReadOnly(t *testing.T) {
 		rig.typeText("x")
 		rig.press("enter")
 
-		assert.Equal(t, "n/N next match · s split (needs 120 columns) · esc close search", rig.hints())
+		assert.Equal(t, "n/N next/prev match · s split (needs 120 columns) · esc close search", rig.hints())
 	})
 	t.Run("A tiny window still draws something", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)

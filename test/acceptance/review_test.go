@@ -1083,7 +1083,7 @@ func (w *window) rvSearch(query string) {
 	w.enter()
 	// The search counts matches while it is typed, so the count alone does not say enter has arrived; a key sent
 	// past the terminal's input (escape) could otherwise overtake it. The kept search's hints do say so.
-	w.waitBottom("n/N next match")
+	w.waitBottom("n/N next/prev match")
 }
 
 func TestReview_US06_Search(t *testing.T) {
