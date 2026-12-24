@@ -241,7 +241,7 @@ func (p PairingCodeDomain) ToDto(endpoint string) PairingCodeDto {
 	}
 }
 
-// PairedDeviceDomain encapsulates the credential lifecycle and revocation rules of one paired remote device.
+// PairedDeviceDomain is one paired device: its tokens, and the rules that renew, check and revoke them.
 type PairedDeviceDomain struct {
 	deviceID   string
 	name       string

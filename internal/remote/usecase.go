@@ -14,15 +14,18 @@ import (
 
 const lastSeenUpdateInterval = 1 * time.Minute
 
-// RemoteUseCase orchestrates one-time device pairing, device token verification/rotation, revocation, and remote status.
+// RemoteUseCase pairs remote devices, checks and renews their tokens, revokes them, and turns the remote listener on and
+// off.
 type RemoteUseCase struct {
 	devices        IPairedDeviceRepository
 	endpointReader IRemoteEndpointReader
 	runtime        IRemoteRuntimeController
 	now            func() time.Time
 
-	runtimeMu    sync.Mutex
-	mu           sync.Mutex
+	// runtimeMutex lets one start or stop of the remote listener finish before the next begins.
+	runtimeMutex sync.Mutex
+	// mutex guards the runtime, the endpoint reader and the pending codes.
+	mutex        sync.Mutex
 	pendingCodes PendingPairingCodesDomain
 }
 
@@ -40,28 +43,59 @@ func NewRemoteUseCase(devices IPairedDeviceRepository, endpointReader IRemoteEnd
 
 // SetRuntimeController attaches the runtime controller that starts and stops the remote listener on demand.
 func (u *RemoteUseCase) SetRuntimeController(controller IRemoteRuntimeController) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
 	u.runtime = controller
 }
 
 // SetEndpointReader attaches a live Tailscale endpoint reader once the remote listener starts.
 func (u *RemoteUseCase) SetEndpointReader(reader IRemoteEndpointReader) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
 	u.endpointReader = reader
 }
 
-// EnableRemote dynamically starts the embedded Tailscale remote listener, attaches its live endpoint reader, and returns status.
-func (u *RemoteUseCase) EnableRemote(ctx context.Context) (RemoteStatusDto, error) {
-	u.runtimeMu.Lock()
-	defer u.runtimeMu.Unlock()
+// runtimeController is what starts and stops the remote listener; a Daemon without one refuses.
+func (u *RemoteUseCase) runtimeController() (IRemoteRuntimeController, error) {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	if u.runtime == nil {
+		return nil, ErrRemoteRuntimeUnavailable
+	}
+	return u.runtime, nil
+}
 
-	u.mu.Lock()
-	controller := u.runtime
-	u.mu.Unlock()
-	if controller == nil {
-		return RemoteStatusDto{}, ErrRemoteRuntimeUnavailable
+// endpoint is what the remote listener reports of itself now; nothing while there is none.
+func (u *RemoteUseCase) endpoint() RemoteEndpointVo {
+	u.mutex.Lock()
+	reader := u.endpointReader
+	u.mutex.Unlock()
+	if reader == nil {
+		return RemoteEndpointVo{}
+	}
+	return reader.EndpointStatus()
+}
+
+// findByToken finds the device whose token has the digest find looks for; an empty or unknown token is not valid.
+func (u *RemoteUseCase) findByToken(ctx context.Context, rawToken string, find func(ctx context.Context, tokenHash string) (*PairedDevice, error)) (*PairedDevice, error) {
+	if strings.TrimSpace(rawToken) == "" {
+		return nil, ErrDeviceTokenInvalid
+	}
+	record, err := find(ctx, RawSecretVo{Value: rawToken}.SHA256Hex())
+	if errors.Is(err, ErrDeviceNotFound) {
+		return nil, ErrDeviceTokenInvalid
+	}
+	return record, err
+}
+
+// EnableRemote starts the remote listener and answers its status.
+func (u *RemoteUseCase) EnableRemote(ctx context.Context) (RemoteStatusDto, error) {
+	u.runtimeMutex.Lock()
+	defer u.runtimeMutex.Unlock()
+
+	controller, err := u.runtimeController()
+	if err != nil {
+		return RemoteStatusDto{}, err
 	}
 
 	reader, err := controller.Enable(ctx)
@@ -69,26 +103,24 @@ func (u *RemoteUseCase) EnableRemote(ctx context.Context) (RemoteStatusDto, erro
 		return RemoteStatusDto{}, err
 	}
 	u.SetEndpointReader(reader)
-	return u.GetRemoteStatus(ctx, nil), nil
+	return u.Status(nil), nil
 }
 
-// DisableRemote dynamically stops the embedded Tailscale remote listener without affecting local UDS or running agents.
+// DisableRemote stops the remote listener and answers its status; local callers and running agents notice nothing.
 func (u *RemoteUseCase) DisableRemote(ctx context.Context) (RemoteStatusDto, error) {
-	u.runtimeMu.Lock()
-	defer u.runtimeMu.Unlock()
+	u.runtimeMutex.Lock()
+	defer u.runtimeMutex.Unlock()
 
-	u.mu.Lock()
-	controller := u.runtime
-	u.mu.Unlock()
-	if controller == nil {
-		return RemoteStatusDto{}, ErrRemoteRuntimeUnavailable
+	controller, err := u.runtimeController()
+	if err != nil {
+		return RemoteStatusDto{}, err
 	}
 
 	u.SetEndpointReader(nil)
 	if err := controller.Disable(ctx); err != nil {
 		return RemoteStatusDto{}, err
 	}
-	return u.GetRemoteStatus(ctx, nil), nil
+	return u.Status(nil), nil
 }
 
 // CreatePairingCode generates a short-lived, single-use pairing code and QR pairing URI for a new mobile client.
@@ -99,16 +131,10 @@ func (u *RemoteUseCase) CreatePairingCode(_ context.Context, ttlSeconds uint32) 
 		return PairingCodeDto{}, err
 	}
 
-	u.mu.Lock()
+	u.mutex.Lock()
 	u.pendingCodes.Add(code, now)
-	reader := u.endpointReader
-	u.mu.Unlock()
-
-	endpoint := ""
-	if reader != nil {
-		endpoint = reader.EndpointStatus().Endpoint
-	}
-	return code.ToDto(endpoint), nil
+	u.mutex.Unlock()
+	return code.ToDto(u.endpoint().Endpoint), nil
 }
 
 // PairDevice consumes a valid one-time pairing code and persists a newly paired device with freshly minted tokens.
@@ -119,9 +145,9 @@ func (u *RemoteUseCase) PairDevice(ctx context.Context, input PairDeviceInputDto
 		return IssuedSessionDto{}, ErrDeviceNameRequired
 	}
 
-	u.mu.Lock()
+	u.mutex.Lock()
 	err := u.pendingCodes.Redeem(input.Code, now)
-	u.mu.Unlock()
+	u.mutex.Unlock()
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
@@ -138,15 +164,7 @@ func (u *RemoteUseCase) PairDevice(ctx context.Context, input PairDeviceInputDto
 
 // AuthenticateAccessToken verifies a bearer Device Token against persisted non-revoked devices.
 func (u *RemoteUseCase) AuthenticateAccessToken(ctx context.Context, rawToken string) (PairedDeviceDto, error) {
-	trimmed := strings.TrimSpace(rawToken)
-	if trimmed == "" {
-		return PairedDeviceDto{}, ErrDeviceTokenInvalid
-	}
-	hash := RawSecretVo{Value: trimmed}.SHA256Hex()
-	record, err := u.devices.FindByAccessTokenHash(ctx, hash)
-	if errors.Is(err, ErrDeviceNotFound) {
-		return PairedDeviceDto{}, ErrDeviceTokenInvalid
-	}
+	record, err := u.findByToken(ctx, rawToken, u.devices.FindByAccessTokenHash)
 	if err != nil {
 		return PairedDeviceDto{}, err
 	}
@@ -154,7 +172,7 @@ func (u *RemoteUseCase) AuthenticateAccessToken(ctx context.Context, rawToken st
 	now := u.now()
 	previousLastSeen := time.UnixMilli(record.LastSeenAtUnixMilli)
 	device := record.ToDomain()
-	if err := device.CheckAccessToken(trimmed, now); err != nil {
+	if err := device.CheckAccessToken(rawToken, now); err != nil {
 		return PairedDeviceDto{}, err
 	}
 	device.MarkSeen(now)
@@ -166,31 +184,24 @@ func (u *RemoteUseCase) AuthenticateAccessToken(ctx context.Context, rawToken st
 	return device.ToDto(), nil
 }
 
-// RefreshDeviceToken validates an active refresh token and atomically rotates both access and refresh tokens via compare-and-swap.
+// RefreshDeviceToken gives the device of a valid refresh token two new tokens; of two calls with the same token only one
+// succeeds.
 func (u *RemoteUseCase) RefreshDeviceToken(ctx context.Context, rawRefreshToken string) (IssuedSessionDto, error) {
-	trimmed := strings.TrimSpace(rawRefreshToken)
-	if trimmed == "" {
-		return IssuedSessionDto{}, ErrDeviceTokenInvalid
-	}
-	hash := RawSecretVo{Value: trimmed}.SHA256Hex()
-	record, err := u.devices.FindByRefreshTokenHash(ctx, hash)
-	if errors.Is(err, ErrDeviceNotFound) {
-		return IssuedSessionDto{}, ErrDeviceTokenInvalid
-	}
+	record, err := u.findByToken(ctx, rawRefreshToken, u.devices.FindByRefreshTokenHash)
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
 
 	now := u.now()
 	device := record.ToDomain()
-	if err := device.CheckRefreshToken(trimmed, now); err != nil {
+	if err := device.CheckRefreshToken(rawRefreshToken, now); err != nil {
 		return IssuedSessionDto{}, err
 	}
 	tokens, err := device.RotateTokens(now)
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
-	rotated, err := u.devices.RotateTokens(ctx, device.ToTokenRotationDto(hash))
+	rotated, err := u.devices.RotateTokens(ctx, device.ToTokenRotationDto(record.RefreshTokenHash))
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
@@ -200,21 +211,11 @@ func (u *RemoteUseCase) RefreshDeviceToken(ctx context.Context, rawRefreshToken 
 	return device.ToIssuedSessionDto(tokens), nil
 }
 
-// GetRemoteStatus returns the current Tailscale listener status and optional calling remote device.
-func (u *RemoteUseCase) GetRemoteStatus(_ context.Context, currentDevice *PairedDeviceDto) RemoteStatusDto {
-	u.mu.Lock()
-	reader := u.endpointReader
-	u.mu.Unlock()
-
-	endpoint := RemoteEndpointVo{}
-	if reader != nil {
-		endpoint = reader.EndpointStatus()
-		endpoint.TailscaleIPs = slices.Clone(endpoint.TailscaleIPs)
-	}
-	return RemoteStatusDto{
-		Endpoint:      endpoint,
-		CurrentDevice: currentDevice,
-	}
+// Status is the state of the remote listener, with the remote device that asks, if one does.
+func (u *RemoteUseCase) Status(currentDevice *PairedDeviceDto) RemoteStatusDto {
+	endpoint := u.endpoint()
+	endpoint.TailscaleIPs = slices.Clone(endpoint.TailscaleIPs)
+	return RemoteStatusDto{Endpoint: endpoint, CurrentDevice: currentDevice}
 }
 
 // ListPairedDevices lists every paired device, the revoked ones too.

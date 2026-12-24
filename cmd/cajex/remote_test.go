@@ -360,7 +360,7 @@ func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
 	ctx := context.Background()
 
 	// Initially disabled; Disable when already off is a safe no-op.
-	assert.False(t, served.RemoteUseCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+	assert.False(t, served.RemoteUseCase.Status(nil).Endpoint.Enabled)
 	disabledFirst, err := served.RemoteUseCase.DisableRemote(ctx)
 	require.NoError(t, err)
 	assert.False(t, disabledFirst.Endpoint.Enabled)
@@ -407,7 +407,7 @@ func TestRemoteRuntimeController_DynamicToggle(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, disabled.Endpoint.Enabled)
 	assert.True(t, firstListener.closed.Load())
-	assert.False(t, served.RemoteUseCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+	assert.False(t, served.RemoteUseCase.Status(nil).Endpoint.Enabled)
 
 	// Subsequent request on the stopped listener fails.
 	reqAfterDisable, err := http.NewRequestWithContext(ctx, http.MethodPost, enabled.Endpoint.Endpoint+"/cajex.health.v1.HealthService/Check", bytes.NewReader([]byte("{}")))

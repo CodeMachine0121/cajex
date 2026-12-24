@@ -131,14 +131,14 @@ func TestRemoteUseCase_EnableAndDisableRemote(t *testing.T) {
 		useCase.SetRuntimeController(controller)
 
 		// Initially disabled.
-		initial := useCase.GetRemoteStatus(ctx, nil)
+		initial := useCase.Status(nil)
 		assert.False(t, initial.Endpoint.Enabled)
 
 		// Enable attaches reader and returns live status.
 		enabled, err := useCase.EnableRemote(ctx)
 		require.NoError(t, err)
 		assert.Equal(t, expectedEndpoint, enabled.Endpoint)
-		assert.True(t, useCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+		assert.True(t, useCase.Status(nil).Endpoint.Enabled)
 
 		// Pairing code picks up the live endpoint once enabled.
 		code, err := useCase.CreatePairingCode(ctx, 300)
@@ -150,7 +150,7 @@ func TestRemoteUseCase_EnableAndDisableRemote(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, disabled.Endpoint.Enabled)
 		assert.Empty(t, disabled.Endpoint.Endpoint)
-		assert.False(t, useCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled)
+		assert.False(t, useCase.Status(nil).Endpoint.Enabled)
 
 		controller.AssertExpectations(t)
 		reader.AssertExpectations(t)
@@ -427,9 +427,9 @@ func TestRemoteUseCase_EnableAndDisableRemote_ReportAFailingController(t *testin
 
 	_, err := useCase.EnableRemote(ctx)
 	assert.ErrorIs(t, err, errStore)
-	assert.True(t, useCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled, "a failed start leaves the endpoint as it was")
+	assert.True(t, useCase.Status(nil).Endpoint.Enabled, "a failed start leaves the endpoint as it was")
 
 	_, err = useCase.DisableRemote(ctx)
 	assert.ErrorIs(t, err, errStore)
-	assert.False(t, useCase.GetRemoteStatus(ctx, nil).Endpoint.Enabled, "the endpoint is let go before the listener stops")
+	assert.False(t, useCase.Status(nil).Endpoint.Enabled, "the endpoint is let go before the listener stops")
 }

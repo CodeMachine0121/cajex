@@ -59,10 +59,18 @@ type Handler struct {
 	useCase *RemoteUseCase
 }
 
+// checkLocalCaller refuses a caller that is a remote device.
+func checkLocalCaller(ctx context.Context) error {
+	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
+		return ErrLocalDeveloperRequired
+	}
+	return nil
+}
+
 // CreatePairingCode mints a one-time pairing code; refused if invoked over a remote device connection.
 func (h *Handler) CreatePairingCode(ctx context.Context, request *connect.Request[remotev1.CreatePairingCodeRequest]) (*connect.Response[remotev1.CreatePairingCodeResponse], error) {
-	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
-		return nil, ErrLocalDeveloperRequired
+	if err := checkLocalCaller(ctx); err != nil {
+		return nil, err
 	}
 	code, err := h.useCase.CreatePairingCode(ctx, request.Msg.GetTtlSeconds())
 	if err != nil {
@@ -87,7 +95,7 @@ func (h *Handler) PairDevice(ctx context.Context, request *connect.Request[remot
 		return nil, err
 	}
 	return connect.NewResponse(&remotev1.PairDeviceResponse{
-		Device:                         session.Device.toProto(),
+		Device:                         session.Device.ToProto(),
 		AccessToken:                    session.AccessToken,
 		AccessTokenExpiresAtUnixMilli:  session.AccessTokenExpiresAtMilli,
 		RefreshToken:                   session.RefreshToken,
@@ -102,7 +110,7 @@ func (h *Handler) RefreshDeviceToken(ctx context.Context, request *connect.Reque
 		return nil, err
 	}
 	return connect.NewResponse(&remotev1.RefreshDeviceTokenResponse{
-		Device:                         session.Device.toProto(),
+		Device:                         session.Device.ToProto(),
 		AccessToken:                    session.AccessToken,
 		AccessTokenExpiresAtUnixMilli:  session.AccessTokenExpiresAtMilli,
 		RefreshToken:                   session.RefreshToken,
@@ -117,41 +125,41 @@ func (h *Handler) GetRemoteStatus(ctx context.Context, _ *connect.Request[remote
 	if device, found := RemoteDeviceFromContext(ctx); found {
 		current = &device
 	}
-	status := h.useCase.GetRemoteStatus(ctx, current)
+	status := h.useCase.Status(current)
 	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
 		status.Endpoint.StateDirectory = ""
 	}
-	return connect.NewResponse(status.toProto()), nil
+	return connect.NewResponse(status.ToProto()), nil
 }
 
-// EnableRemote dynamically starts the embedded Tailscale remote listener; refused if invoked remotely.
+// EnableRemote starts the remote listener; refused if invoked remotely.
 func (h *Handler) EnableRemote(ctx context.Context, _ *connect.Request[remotev1.EnableRemoteRequest]) (*connect.Response[remotev1.EnableRemoteResponse], error) {
-	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
-		return nil, ErrLocalDeveloperRequired
+	if err := checkLocalCaller(ctx); err != nil {
+		return nil, err
 	}
 	status, err := h.useCase.EnableRemote(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&remotev1.EnableRemoteResponse{Status: status.toProto()}), nil
+	return connect.NewResponse(&remotev1.EnableRemoteResponse{Status: status.ToProto()}), nil
 }
 
-// DisableRemote dynamically stops the embedded Tailscale remote listener; refused if invoked remotely.
+// DisableRemote stops the remote listener; refused if invoked remotely.
 func (h *Handler) DisableRemote(ctx context.Context, _ *connect.Request[remotev1.DisableRemoteRequest]) (*connect.Response[remotev1.DisableRemoteResponse], error) {
-	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
-		return nil, ErrLocalDeveloperRequired
+	if err := checkLocalCaller(ctx); err != nil {
+		return nil, err
 	}
 	status, err := h.useCase.DisableRemote(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&remotev1.DisableRemoteResponse{Status: status.toProto()}), nil
+	return connect.NewResponse(&remotev1.DisableRemoteResponse{Status: status.ToProto()}), nil
 }
 
 // ListPairedDevices lists paired devices; local Developer only.
 func (h *Handler) ListPairedDevices(ctx context.Context, request *connect.Request[remotev1.ListPairedDevicesRequest]) (*connect.Response[remotev1.ListPairedDevicesResponse], error) {
-	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
-		return nil, ErrLocalDeveloperRequired
+	if err := checkLocalCaller(ctx); err != nil {
+		return nil, err
 	}
 	list := h.useCase.ListActivePairedDevices
 	if request.Msg.GetIncludeRevoked() {
@@ -163,7 +171,7 @@ func (h *Handler) ListPairedDevices(ctx context.Context, request *connect.Reques
 	}
 	protoDevices := make([]*remotev1.PairedDevice, 0, len(devices))
 	for _, device := range devices {
-		protoDevices = append(protoDevices, device.toProto())
+		protoDevices = append(protoDevices, device.ToProto())
 	}
 	return connect.NewResponse(&remotev1.ListPairedDevicesResponse{Devices: protoDevices}), nil
 }
@@ -180,13 +188,13 @@ func (h *Handler) RevokePairedDevice(ctx context.Context, request *connect.Reque
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&remotev1.RevokePairedDeviceResponse{Device: device.toProto()}), nil
+	return connect.NewResponse(&remotev1.RevokePairedDeviceResponse{Device: device.ToProto()}), nil
 }
 
 // RevokeAllPairedDevices revokes every active paired device immediately; local Developer only.
 func (h *Handler) RevokeAllPairedDevices(ctx context.Context, _ *connect.Request[remotev1.RevokeAllPairedDevicesRequest]) (*connect.Response[remotev1.RevokeAllPairedDevicesResponse], error) {
-	if authorization.CallerFromContext(ctx).Source == authorization.CallerSourceRemoteDevice {
-		return nil, ErrLocalDeveloperRequired
+	if err := checkLocalCaller(ctx); err != nil {
+		return nil, err
 	}
 	count, err := h.useCase.RevokeAllPairedDevices(ctx)
 	if err != nil {
@@ -195,7 +203,8 @@ func (h *Handler) RevokeAllPairedDevices(ctx context.Context, _ *connect.Request
 	return connect.NewResponse(&remotev1.RevokeAllPairedDevicesResponse{RevokedCount: count}), nil
 }
 
-func (s RemoteStatusDto) toProto() *remotev1.GetRemoteStatusResponse {
+// ToProto is the status as it goes over the wire.
+func (s RemoteStatusDto) ToProto() *remotev1.GetRemoteStatusResponse {
 	response := &remotev1.GetRemoteStatusResponse{
 		Enabled:        s.Endpoint.Enabled,
 		Hostname:       s.Endpoint.Hostname,
@@ -207,12 +216,13 @@ func (s RemoteStatusDto) toProto() *remotev1.GetRemoteStatusResponse {
 		AuthUrl:        s.Endpoint.AuthURL,
 	}
 	if s.CurrentDevice != nil {
-		response.CurrentDevice = s.CurrentDevice.toProto()
+		response.CurrentDevice = s.CurrentDevice.ToProto()
 	}
 	return response
 }
 
-func (d PairedDeviceDto) toProto() *remotev1.PairedDevice {
+// ToProto is the device as it goes over the wire.
+func (d PairedDeviceDto) ToProto() *remotev1.PairedDevice {
 	return &remotev1.PairedDevice{
 		DeviceId:            d.DeviceID,
 		Name:                d.Name,

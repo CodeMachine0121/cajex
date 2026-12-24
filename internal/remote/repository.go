@@ -38,7 +38,7 @@ type IRemoteListenerProxy interface {
 	Listen(ctx context.Context, settings RemoteSettingsDomain) (IRemoteListener, error)
 }
 
-// IRemoteRuntimeController dynamically starts and stops the embedded Tailscale remote listener while the Daemon runs.
+// IRemoteRuntimeController starts and stops the embedded Tailscale remote listener while the Daemon runs.
 type IRemoteRuntimeController interface {
 	Enable(ctx context.Context) (IRemoteEndpointReader, error)
 	Disable(ctx context.Context) error
