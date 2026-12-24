@@ -11,11 +11,7 @@ import (
 // when the recorded one is gone) and the worktree whose branch that is, if any. Branch names are matched regardless
 // of letter case, so a branch that some file systems take for another one is never taken for nobody's.
 func (u *WorktreeUseCase) MergeTargetOf(ctx context.Context, worktreeID string) (authorization.MergeTargetVo, error) {
-	record, err := u.repository.FindByID(ctx, worktreeID)
-	if err != nil {
-		return authorization.MergeTargetVo{}, err
-	}
-	domain, err := u.liveBase(ctx, record)
+	domain, err := u.withLiveBase(ctx, worktreeID)
 	if err != nil {
 		return authorization.MergeTargetVo{}, err
 	}
@@ -130,11 +126,7 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 
 // Diff lists the files the worktree's branch changed since it left its base branch.
 func (u *WorktreeUseCase) Diff(ctx context.Context, worktreeID string) ([]FileChangeDto, error) {
-	record, err := u.repository.FindByID(ctx, worktreeID)
-	if err != nil {
-		return nil, err
-	}
-	domain, err := u.liveBase(ctx, record)
+	domain, err := u.withLiveBase(ctx, worktreeID)
 	if err != nil {
 		return nil, err
 	}
@@ -143,11 +135,7 @@ func (u *WorktreeUseCase) Diff(ctx context.Context, worktreeID string) ([]FileCh
 
 // DiffStats counts what the worktree changed against its base branch.
 func (u *WorktreeUseCase) DiffStats(ctx context.Context, worktreeID string) (DiffStatsDto, error) {
-	record, err := u.repository.FindByID(ctx, worktreeID)
-	if err != nil {
-		return DiffStatsDto{}, err
-	}
-	domain, err := u.liveBase(ctx, record)
+	domain, err := u.withLiveBase(ctx, worktreeID)
 	if err != nil {
 		return DiffStatsDto{}, err
 	}

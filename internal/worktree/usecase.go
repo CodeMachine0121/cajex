@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/CodeMachine0121/cajex/internal/project"
 	"github.com/CodeMachine0121/cajex/internal/utilities/identifier"
@@ -32,8 +31,7 @@ type WorktreeUseCase struct {
 	// repositoryLocks lets one piece of work on a repository run at a time.
 	repositoryLocks keyedmutex.Mutex
 
-	listenersMutex sync.Mutex
-	listeners      []IWorktreeRemovalListener
+	listeners removalListeners
 }
 
 // NewWorktreeUseCase creates the use case around its outside dependencies; places finds the Project Repository a
@@ -51,14 +49,7 @@ func (u *WorktreeUseCase) CreateAtPlace(ctx context.Context, dto CreateAtPlaceDt
 	if !filepath.IsAbs(dto.Folder) {
 		return WorktreeDto{}, ErrRepositoryPathNotAbsolute
 	}
-	owner, err := u.places.ContainingProject(ctx, dto.Folder)
-	if errors.Is(err, project.ErrProjectNotFound) {
-		return WorktreeDto{}, ErrNotInProject
-	}
-	if err != nil {
-		return WorktreeDto{}, err
-	}
-	place, err := u.places.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: dto.Folder})
+	place, err := u.placeOf(ctx, dto.Folder)
 	if err != nil {
 		return WorktreeDto{}, err
 	}
@@ -66,6 +57,18 @@ func (u *WorktreeUseCase) CreateAtPlace(ctx context.Context, dto CreateAtPlaceDt
 		ProjectID: place.ProjectID, ProjectName: place.ProjectName, RepositoryPath: place.RepositoryFolder,
 		RepositoryPlace: place.RepositoryPlace, OwnerName: dto.OwnerName, Branch: dto.Branch, BaseBranch: dto.BaseBranch,
 	})
+}
+
+// placeOf finds the Project whose folder holds the folder (else ErrNotInProject) and the folder's place in it.
+func (u *WorktreeUseCase) placeOf(ctx context.Context, folder string) (project.ProjectPlaceDto, error) {
+	owner, err := u.places.ContainingProject(ctx, folder)
+	if errors.Is(err, project.ErrProjectNotFound) {
+		return project.ProjectPlaceDto{}, ErrNotInProject
+	}
+	if err != nil {
+		return project.ProjectPlaceDto{}, err
+	}
+	return u.places.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: folder})
 }
 
 // ListOfProject returns the worktrees of every repository of the Project named by identifier or name, oldest first.
@@ -79,9 +82,7 @@ func (u *WorktreeUseCase) ListOfProject(ctx context.Context, reference string) (
 
 // AddRemovalListener tells the listener whenever a worktree is gone; only the composition root calls it.
 func (u *WorktreeUseCase) AddRemovalListener(listener IWorktreeRemovalListener) {
-	u.listenersMutex.Lock()
-	defer u.listenersMutex.Unlock()
-	u.listeners = append(u.listeners, listener)
+	u.listeners.Add(listener)
 }
 
 // refuseInUse refuses, naming them, while any agent that has not ended works in the worktree's folder.
@@ -252,15 +253,11 @@ func (u *WorktreeUseCase) AdoptLegacy(ctx context.Context) {
 		if slices.ContainsFunc(projects, func(candidate project.ProjectDto) bool { return candidate.ProjectID == record.ProjectID }) {
 			continue
 		}
-		owner, err := u.places.ContainingProject(ctx, record.RepositoryPath)
+		place, err := u.placeOf(ctx, record.RepositoryPath)
 		if err != nil {
 			continue
 		}
-		place, err := u.places.Locate(ctx, project.LocatePlaceDto{ProjectID: owner.ProjectID, Place: record.RepositoryPath})
-		if err != nil {
-			continue
-		}
-		if err := u.repository.UpdateProject(ctx, record.ID, owner.ProjectID, place.RepositoryPlace); err != nil {
+		if err := u.repository.UpdateProject(ctx, record.ID, place.ProjectID, place.RepositoryPlace); err != nil {
 			slog.Error("adopt a worktree", "worktree", record.ID, "error", err)
 		}
 	}
@@ -273,11 +270,7 @@ func (u *WorktreeUseCase) ProjectRegistered(ctx context.Context, _ string) {
 
 // Get returns one worktree by identifier, or ErrWorktreeNotFound.
 func (u *WorktreeUseCase) Get(ctx context.Context, worktreeID string) (WorktreeDto, error) {
-	record, err := u.repository.FindByID(ctx, worktreeID)
-	if err != nil {
-		return WorktreeDto{}, err
-	}
-	domain, err := u.liveBase(ctx, record)
+	domain, err := u.withLiveBase(ctx, worktreeID)
 	if err != nil {
 		return WorktreeDto{}, err
 	}
@@ -367,19 +360,17 @@ func (u *WorktreeUseCase) removeLocked(ctx context.Context, domain WorktreeDomai
 	if err := u.repository.Delete(ctx, domain.WorktreeID()); err != nil {
 		return err
 	}
-	u.listenersMutex.Lock()
-	listeners := slices.Clone(u.listeners)
-	u.listenersMutex.Unlock()
-	for _, listener := range listeners {
-		// The worktree is gone whatever the caller does next, so its listeners finish even if the caller goes away.
-		listener.WorktreeRemoved(context.WithoutCancel(ctx), domain.WorktreeID())
-	}
+	u.listeners.TellRemoved(ctx, domain.WorktreeID())
 	return nil
 }
 
-// liveBase returns the worktree counted from a base branch that exists. The recorded base is kept while it exists;
+// withLiveBase finds the worktree, counted from a base branch that exists. The recorded base is kept while it exists;
 // otherwise the repository lock is taken and the base is looked up again and stored.
-func (u *WorktreeUseCase) liveBase(ctx context.Context, record *Worktree) (WorktreeDomain, error) {
+func (u *WorktreeUseCase) withLiveBase(ctx context.Context, worktreeID string) (WorktreeDomain, error) {
+	record, err := u.repository.FindByID(ctx, worktreeID)
+	if err != nil {
+		return WorktreeDomain{}, err
+	}
 	domain := record.ToDomain()
 	baseExists, err := u.proxy.BranchExists(ctx, domain.RepositoryPath(), domain.BaseBranch())
 	if err != nil || baseExists {
