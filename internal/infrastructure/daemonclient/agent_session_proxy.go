@@ -25,32 +25,36 @@ func NewAgentSessionProxy(httpClient connect.HTTPClient, baseURL string) *AgentS
 	return &AgentSessionProxy{client: agentv1connect.NewAgentServiceClient(httpClient, baseURL)}
 }
 
-// mapError turns a failed call into the error attach understands (the daemon's refusal translated by rpcerror, then
-// matched to attach's own errors); others pass through translated. When inputGoesToRunningAgent is set, a failed
-// precondition means the agent is no longer running.
-func mapError(err error, inputGoesToRunningAgent bool) error {
+// attachError turns a failed call into the error attach understands (the daemon's refusal translated by rpcerror, then
+// matched to attach's own errors); others pass through translated.
+func attachError(err error) error {
 	translated := rpcerror.FromClient(err)
-	var refused *domainerror.Error
-	switch {
-	case translated == nil:
-		return nil
-	case errors.Is(translated, rpcerror.ErrUnreachable):
+	if errors.Is(translated, rpcerror.ErrUnreachable) {
 		return attach.ErrDaemonUnreachable
-	case !errors.As(translated, &refused):
-		return translated
-	case refused.Kind == domainerror.NotFound:
+	}
+	var refused *domainerror.Error
+	if errors.As(translated, &refused) && refused.Kind == domainerror.NotFound {
 		return attach.ErrAgentNotFound
-	case inputGoesToRunningAgent && refused.Kind == domainerror.FailedPrecondition:
-		return attach.ErrAgentNotRunning
 	}
 	return translated
+}
+
+// inputError is attachError for a call that needs a running agent: there a failed precondition means the agent is no
+// longer running.
+func inputError(err error) error {
+	var refused *domainerror.Error
+	// Asked before the error becomes attach's own: there an unreachable Daemon is a failed precondition too.
+	if errors.As(rpcerror.FromClient(err), &refused) && refused.Kind == domainerror.FailedPrecondition {
+		return attach.ErrAgentNotRunning
+	}
+	return attachError(err)
 }
 
 // Describe reports whether the agent has exited and with which code.
 func (p *AgentSessionProxy) Describe(ctx context.Context, agentID string) (attach.AgentStateDto, error) {
 	response, err := p.client.GetAgent(ctx, connect.NewRequest(&agentv1.GetAgentRequest{AgentId: agentID}))
 	if err != nil {
-		return attach.AgentStateDto{}, mapError(err, false)
+		return attach.AgentStateDto{}, attachError(err)
 	}
 	agent := response.Msg.GetAgent()
 	state := attach.AgentStateDto{Exited: agent.GetStatus() == agentv1.AgentStatus_AGENT_STATUS_EXITED}
@@ -76,7 +80,7 @@ func (p *AgentSessionProxy) Watch(ctx context.Context, agentID string) (attach.I
 // SendInput types the data into the agent's terminal.
 func (p *AgentSessionProxy) SendInput(ctx context.Context, agentID string, data []byte) error {
 	_, err := p.client.SendInput(ctx, connect.NewRequest(&agentv1.SendInputRequest{AgentId: agentID, Data: data}))
-	return mapError(err, true)
+	return inputError(err)
 }
 
 // Resize gives the agent's terminal the size.
@@ -85,7 +89,7 @@ func (p *AgentSessionProxy) Resize(ctx context.Context, agentID string, size att
 		AgentId: agentID,
 		Size:    &agentv1.TerminalSize{Columns: uint32(size.Columns), Rows: uint32(size.Rows)},
 	}))
-	return mapError(err, true)
+	return inputError(err)
 }
 
 // outputStream adapts the Connect stream to attach.IOutputStream.
@@ -100,13 +104,13 @@ type outputStream struct {
 func (s *outputStream) Receive() ([]byte, error) {
 	<-s.opened
 	if s.openErr != nil {
-		return nil, mapError(s.openErr, false)
+		return nil, attachError(s.openErr)
 	}
 	if s.source.Receive() {
 		return s.source.Msg().GetData(), nil
 	}
 	if err := s.source.Err(); err != nil {
-		return nil, mapError(err, false)
+		return nil, attachError(err)
 	}
 	return nil, io.EOF
 }

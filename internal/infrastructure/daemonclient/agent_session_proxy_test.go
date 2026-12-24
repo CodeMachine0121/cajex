@@ -170,4 +170,12 @@ func TestAgentSessionProxy_InputAndResize(t *testing.T) {
 		assert.ErrorIs(t, proxy.SendInput(context.Background(), "agent-1", []byte("x")), attach.ErrAgentNotRunning)
 		assert.ErrorIs(t, proxy.Resize(context.Background(), "agent-1", attach.TerminalSizeVo{}), attach.ErrAgentNotRunning)
 	})
+	t.Run("a daemon that cannot be reached is not an agent that is not running", func(t *testing.T) {
+		httpServer := httptest.NewServer(http.NewServeMux())
+		proxy := NewAgentSessionProxy(httpServer.Client(), httpServer.URL)
+		httpServer.Close()
+
+		assert.ErrorIs(t, proxy.SendInput(context.Background(), "agent-1", []byte("x")), attach.ErrDaemonUnreachable)
+		assert.ErrorIs(t, proxy.Resize(context.Background(), "agent-1", attach.TerminalSizeVo{}), attach.ErrDaemonUnreachable)
+	})
 }
