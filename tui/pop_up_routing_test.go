@@ -481,6 +481,29 @@ func TestProjectSwitcher_Resume(t *testing.T) {
 		close(answered)
 		assert.True(t, h.awaitLate(func() bool { return strings.Contains(h.bottomLine(), "✓ no agent to resume") }), h.bottomLine())
 	})
+	t.Run("ctrl+r on a closed project says it was opened no longer than any other status, however long the resume takes", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		gamma := window.ProjectDto{ProjectID: "p3", Name: "gamma", RootPath: "/gamma"}
+		snapshot := alphaWith()
+		snapshot.Projects = append(snapshot.Projects, gamma)
+		h.show(snapshot)
+		answered := make(chan time.Time)
+		t.Cleanup(func() { close(answered) })
+		h.daemon.On("OpenProject", mock.Anything, "p3").Return(nil).Once()
+		h.daemon.On("ResumeProject", mock.Anything, "p3").Return(window.ResumeProjectDto{}, nil).WaitUntil(answered)
+		h.answerRefresh("p3", window.WindowSnapshotDto{ProjectID: "p3", Projects: snapshot.Projects}, nil)
+		h.press("ctrl+p", "down", "ctrl+r")
+		require.Contains(t, h.bottomLine(), "✓ opened project gamma")
+
+		isGone := func() bool { return !strings.Contains(h.bottomLine(), "opened project gamma") }
+
+		// A status lives as long as awaitLate waits, so the first wait may end just before it does.
+		if !h.awaitLate(isGone) {
+			h.awaitLate(isGone)
+		}
+		assert.True(t, isGone(), h.bottomLine())
+	})
 }
 
 func TestModel_RefusedChanges(t *testing.T) {

@@ -232,10 +232,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.bottomLine.Show(msg.Text, page.LevelSuccess), m.refresh())
 	case projectOpenedMsg:
 		opened := m.bottomLine.Show("opened project "+msg.project.DisplayName(), page.LevelSuccess)
-		if resume := m.offerResume(msg.project, msg.intent); resume != nil {
-			return m, tea.Batch(resume, m.refresh())
-		}
-		return m, tea.Batch(opened, m.refresh())
+		return m, tea.Batch(opened, m.offerResume(msg.project, msg.intent), m.refresh())
 	case page.ActionFailedMsg:
 		reason := msg.Err.Error()
 		if errors.Is(msg.Err, ErrDaemonUnreachable) {
