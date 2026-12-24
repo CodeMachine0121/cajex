@@ -26,7 +26,7 @@ func (u *AgentUseCase) List(ctx context.Context, projectID string) ([]AgentDto, 
 	}
 	dtos := NewRecordedAgentsDomain(records).ToDtos()
 	for index := range dtos {
-		dtos[index] = u.withQueuePosition(dtos[index])
+		dtos[index] = u.live.WithQueuePosition(dtos[index])
 	}
 	if err := u.boards.AttachNames(ctx, dtos); err != nil {
 		return nil, err
@@ -42,15 +42,6 @@ func (u *AgentUseCase) HasProgramEnded(id string) bool {
 	return live != nil && !live.isProgramRunning()
 }
 
-func (u *AgentUseCase) withQueuePosition(dto AgentDto) AgentDto {
-	if dto.Status == AgentStatusQueued {
-		u.live.mutex.Lock()
-		dto.QueuePosition = u.live.queue.Position(dto.ProjectID, dto.ID)
-		u.live.mutex.Unlock()
-	}
-	return dto
-}
-
 // Get returns one agent or ErrAgentNotFound.
 func (u *AgentUseCase) Get(ctx context.Context, id string) (AgentDto, error) {
 	record, err := u.repository.FindByID(ctx, id)
@@ -62,7 +53,7 @@ func (u *AgentUseCase) Get(ctx context.Context, id string) (AgentDto, error) {
 
 // describe is the agent as clients see it, with its place in line and its Board's name.
 func (u *AgentUseCase) describe(ctx context.Context, domain *AgentDomain) (AgentDto, error) {
-	dtos := []AgentDto{u.withQueuePosition(domain.ToDto())}
+	dtos := []AgentDto{u.live.WithQueuePosition(domain.ToDto())}
 	if err := u.boards.AttachNames(ctx, dtos); err != nil {
 		return AgentDto{}, err
 	}
@@ -154,11 +145,7 @@ func (u *AgentUseCase) RecoverAfterRestart(ctx context.Context) error {
 		u.releaseLaunchFiles(ctx, domain)
 	}
 	slices.SortFunc(waiting, func(a, b *AgentDomain) int { return a.CompareQueueOrder(b) })
-	u.live.mutex.Lock()
-	for _, domain := range waiting {
-		u.live.queue.Enqueue(domain.ProjectID(), domain)
-	}
-	u.live.mutex.Unlock()
+	u.live.Recover(waiting)
 	return nil
 }
 

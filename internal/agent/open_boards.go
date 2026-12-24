@@ -100,7 +100,7 @@ func (b *openBoards) Plan(ctx context.Context, projectID, rawName, parentAgentID
 	}
 }
 
-// Find returns an open Board; ErrBoardClosed when it is closed or missing.
+// Find returns an open Board; ErrBoardClosed when it is closed or missing, or when boardID is empty.
 func (b *openBoards) Find(ctx context.Context, boardID string) (BoardDomain, error) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
@@ -218,9 +218,12 @@ func (b *openBoards) AttachNames(ctx context.Context, dtos []AgentDto) error {
 	return nil
 }
 
-// findOpenLocked looks up a Board by id and returns ErrBoardClosed when it is closed or missing. The caller holds the
-// mutex.
+// findOpenLocked looks up a Board by id and returns ErrBoardClosed when it is closed or missing, or when there is no id,
+// as for an agent started before Boards became flat. The caller holds the mutex.
 func (b *openBoards) findOpenLocked(ctx context.Context, boardID string) (BoardDomain, error) {
+	if boardID == "" {
+		return BoardDomain{}, ErrBoardClosed
+	}
 	records, err := b.repository.FindByIDs(ctx, []string{boardID})
 	if err != nil {
 		return BoardDomain{}, err

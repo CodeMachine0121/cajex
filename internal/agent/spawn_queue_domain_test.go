@@ -12,19 +12,19 @@ func TestSpawnQueueDomain(t *testing.T) {
 	t.Run("A project below its cap starts agents, a full one queues those that may wait", func(t *testing.T) {
 		queue := NewSpawnQueueDomain(2)
 
-		first, err := queue.Admit("shop", true)
+		first, err := queue.Admit("shop")
 		require.NoError(t, err)
-		second, _ := queue.Admit("shop", true)
-		third, _ := queue.Admit("shop", true)
-		own, _ := queue.Admit("shop", false)
+		second, _ := queue.Admit("shop")
+		third, _ := queue.Admit("shop")
+		own, _ := queue.AdmitNow("shop")
 
 		assert.Equal(t, []Admission{AdmissionStart, AdmissionStart, AdmissionQueue, AdmissionStart}, []Admission{first, second, third, own})
 	})
 	t.Run("Another project is not held back by a full one", func(t *testing.T) {
 		queue := NewSpawnQueueDomain(1)
-		_, _ = queue.Admit("shop", true)
+		_, _ = queue.Admit("shop")
 
-		admission, err := queue.Admit("blog", true)
+		admission, err := queue.Admit("blog")
 
 		require.NoError(t, err)
 		assert.Equal(t, AdmissionStart, admission)
@@ -32,13 +32,13 @@ func TestSpawnQueueDomain(t *testing.T) {
 	t.Run("A cap of 0 means no limit", func(t *testing.T) {
 		queue := NewSpawnQueueDomain(0)
 		for range 5 {
-			admission, _ := queue.Admit("shop", true)
+			admission, _ := queue.Admit("shop")
 			assert.Equal(t, AdmissionStart, admission)
 		}
 	})
 	t.Run("The line is first in first out and positions are 1-based", func(t *testing.T) {
 		queue := NewSpawnQueueDomain(1)
-		_, _ = queue.Admit("shop", true)
+		_, _ = queue.Admit("shop")
 
 		assert.Equal(t, 1, queue.Enqueue("shop", waiting("h2")))
 		assert.Equal(t, 2, queue.Enqueue("shop", waiting("h3")))
@@ -113,19 +113,19 @@ func TestSpawnQueueDomain(t *testing.T) {
 		queue := NewSpawnQueueDomain(1)
 		queue.Release("shop")
 
-		admission, _ := queue.Admit("shop", true)
+		admission, _ := queue.Admit("shop")
 
 		assert.Equal(t, AdmissionStart, admission)
-		again, _ := queue.Admit("shop", true)
+		again, _ := queue.Admit("shop")
 		assert.Equal(t, AdmissionQueue, again)
 	})
 	t.Run("A frozen project admits nothing and starts nobody from its line; frozen agents still count as live", func(t *testing.T) {
 		queue := NewSpawnQueueDomain(1)
-		_, _ = queue.Admit("shop", true)
+		_, _ = queue.Admit("shop")
 		queue.Enqueue("shop", waiting("h2"))
 
 		queue.Freeze("shop")
-		_, err := queue.Admit("shop", false)
+		_, err := queue.AdmitNow("shop")
 		queue.Release("shop")
 		_, started := queue.NextToStart("shop")
 
@@ -142,7 +142,7 @@ func TestSpawnQueueDomain(t *testing.T) {
 	})
 	t.Run("Projects with agents are the ones with live or waiting agents, sorted", func(t *testing.T) {
 		queue := NewSpawnQueueDomain(1)
-		_, _ = queue.Admit("shop", true)
+		_, _ = queue.Admit("shop")
 		queue.Enqueue("blog", waiting("b"))
 		queue.Freeze("empty")
 

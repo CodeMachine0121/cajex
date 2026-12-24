@@ -98,60 +98,53 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 			return AgentDto{}, err
 		}
 	}
-	launch := dto.Launch
-	if launch == nil {
+	program := dto.Launch
+	if program == nil {
 		chosen, err := u.chooser.Choose(agentprogram.ProgramChoiceDto{Program: dto.Command, PermissionLevel: dto.PermissionLevel, Root: true})
 		if err != nil {
 			return AgentDto{}, err
 		}
-		launch = &chosen
+		program = &chosen
 	}
-	domain, err := NewAgentDomain(dto, *launch, time.Now())
+	domain, err := NewAgentDomain(dto, *program, time.Now())
 	if err != nil {
 		return AgentDto{}, err
 	}
-	u.live.mutex.Lock()
-	if u.live.stopping {
-		u.live.mutex.Unlock()
-		return AgentDto{}, ErrDaemonStopping
+	done, err := u.live.Accept()
+	if err != nil {
+		return AgentDto{}, err
 	}
-	u.live.inFlight.Add(1)
-	u.live.mutex.Unlock()
-	defer u.live.inFlight.Done()
+	defer done()
 
-	project, err := u.projects.Get(ctx, dto.ProjectID)
+	owner, err := u.projects.Get(ctx, dto.ProjectID)
 	if err != nil {
 		return AgentDto{}, err
 	}
-	if !project.IsOpen {
+	if !owner.IsOpen {
 		return AgentDto{}, ErrProjectNotOpen
 	}
-	domain.AssignProject(project.ProjectID)
-	if u.IsProjectFrozen(project.ProjectID) {
+	domain.AssignProject(owner.ProjectID)
+	if u.IsProjectFrozen(owner.ProjectID) {
 		return AgentDto{}, ErrProjectFrozen
 	}
-	plan, err := u.boards.Plan(ctx, project.ProjectID, dto.Board, dto.ParentAgentID)
+	plan, err := u.boards.Plan(ctx, owner.ProjectID, dto.Board, dto.ParentAgentID)
 	if err != nil {
 		return AgentDto{}, err
 	}
 
-	u.live.mutex.Lock()
-	admission, err := u.live.queue.Admit(project.ProjectID, dto.QueueWhenFull)
-	u.live.mutex.Unlock()
+	admit := u.live.AdmitNow
+	if dto.QueueWhenFull {
+		admit = u.live.Admit
+	}
+	admission, err := admit(owner.ProjectID)
 	if err != nil {
 		return AgentDto{}, err
 	}
 	if admission == AdmissionQueue {
 		queued := AgentDto{}
 		err = u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) error {
-			u.live.mutex.Lock()
-			if u.live.stopping {
-				u.live.mutex.Unlock()
-				return ErrDaemonStopping
-			}
-			admission, err = u.live.queue.Admit(project.ProjectID, true)
-			u.live.mutex.Unlock()
-			if err != nil || admission == AdmissionStart {
+			// No Board is opened for an agent that need not wait any more.
+			if admission, err = u.live.AdmitAgain(owner.ProjectID); err != nil || admission == AdmissionStart {
 				return err
 			}
 			queued, err = u.waitInLine(ctx, domain, commit)
@@ -161,54 +154,30 @@ func (u *AgentUseCase) Start(ctx context.Context, dto StartAgentDto) (AgentDto, 
 			return AgentDto{}, err
 		}
 		if admission == AdmissionQueue {
-			go u.startWaiting(project.ProjectID)
+			go u.startWaiting(owner.ProjectID)
 			return queued, nil
 		}
 	}
 
 	started, err := u.launch(ctx, domain, plan)
 	if err != nil {
-		u.live.mutex.Lock()
-		u.live.queue.Release(project.ProjectID)
-		u.live.mutex.Unlock()
+		u.live.Release(owner.ProjectID)
 		return AgentDto{}, err
 	}
 	return started, nil
 }
 
-// waitInLine puts an agent on its Board and at the end of its project's line, and records it as queued. It runs while the
-// Boards are held, so closing the Board cannot miss the waiting agent. An agent that cannot be recorded leaves the line
-// again and is refused with an unrecordedError.
+// waitInLine puts an agent on its Board and at the end of its project's line. It runs while the Boards are held, so
+// closing the Board cannot miss the waiting agent.
 func (u *AgentUseCase) waitInLine(ctx context.Context, domain *AgentDomain, commit func() (BoardDomain, error)) (AgentDto, error) {
 	board, err := commit()
 	if err != nil {
 		return AgentDto{}, err
 	}
 	domain.AssignBoard(board.ID())
-	u.live.mutex.Lock()
-	if u.live.stopping {
-		u.live.mutex.Unlock()
-		return AgentDto{}, ErrDaemonStopping
-	}
-	domain.MarkQueued(u.live.queue.NextQueuedAt())
-	position := u.live.queue.Enqueue(domain.ProjectID(), domain)
-	queued := domain.ToDto()
-	queued.QueuePosition = position
+	queued, err := u.live.JoinLine(ctx, domain)
 	queued.BoardName = board.Name()
-	staged := u.live.records.stage(domain)
-	u.live.mutex.Unlock()
-
-	if err := u.live.records.write(ctx, staged); err != nil {
-		u.live.mutex.Lock()
-		removed := u.live.queue.Remove(queued.ProjectID, queued.ID)
-		u.live.mutex.Unlock()
-		if removed {
-			return AgentDto{}, unrecordedError{cause: err}
-		}
-		// It was taken out of the line meanwhile and is starting.
-		slog.Error("record queued agent", "agent", queued.ID, "error", err)
-	}
-	return queued, nil
+	return queued, err
 }
 
 // launch starts the program of an admitted agent, verifies or creates its Board and records it atomically under
@@ -313,9 +282,7 @@ func (u *AgentUseCase) launch(ctx context.Context, domain *AgentDomain, plan boa
 		reason := live.markProgramEnded()
 		projectID := live.domain.ProjectID()
 		// The place is free as soon as the program is over; collecting its last output must not delay the next one.
-		u.live.mutex.Lock()
-		u.live.queue.Release(projectID)
-		u.live.mutex.Unlock()
+		u.live.Release(projectID)
 		go u.startWaiting(projectID)
 		select {
 		case <-pumped:
@@ -364,61 +331,32 @@ func (u *AgentUseCase) releaseLaunchFiles(ctx context.Context, domain *AgentDoma
 // start returns to an interrupted, resumable state so the Developer can resume it again later.
 func (u *AgentUseCase) startWaiting(projectID string) {
 	for {
-		u.live.mutex.Lock()
-		if u.live.stopping {
-			u.live.mutex.Unlock()
-			return
-		}
-		next, found := u.live.queue.NextToStart(projectID)
+		next, done, found := u.live.TakeNext(projectID)
 		if !found {
-			u.live.mutex.Unlock()
 			return
 		}
-		u.live.inFlight.Add(1)
-		u.live.mutex.Unlock()
-
-		// A waiting agent on no Board (queued before Boards became flat) or on a closed Board never starts.
-		onNoOpenBoard := next.BoardID() == ""
-		if !onNoOpenBoard {
-			_, boardErr := u.boards.Find(context.Background(), next.BoardID())
-			onNoOpenBoard = errors.Is(boardErr, ErrBoardClosed)
-		}
-		if onNoOpenBoard {
-			u.live.mutex.Lock()
-			u.live.queue.Release(projectID)
-			next.MarkStoppedWhileQueued(time.Now())
-			staged := u.live.records.stage(next)
-			u.live.mutex.Unlock()
-			u.live.records.writeAll(context.Background(), []stagedRecord{staged}, "record queued agent stop on closed board")
-			u.live.inFlight.Done()
-			continue
-		}
-
-		isResume := next.LaunchRequest().Resume
-		var err error
-		if isResume && !u.folders.Exists(next.WorkingDirectory()) {
+		isResume := next.LaunchRequest().Resume // a fresh agent gets its conversation only when it is launched
+		_, err := u.boards.Find(context.Background(), next.BoardID())
+		switch {
+		case errors.Is(err, ErrBoardClosed):
+			// A waiting agent on a closed Board, or on none, never starts.
+		case isResume && !u.folders.Exists(next.WorkingDirectory()):
 			err = ErrWorkingDirectoryMissing
-		} else {
+		default:
+			// Launching looks the Board up again, so a lookup that failed just now does not matter.
 			_, err = u.launch(context.Background(), next, boardPlanVo{projectID: projectID, boardID: next.BoardID()})
 		}
-		if err != nil {
-			u.live.mutex.Lock()
-			u.live.queue.Release(projectID)
-			switch {
-			case errors.Is(err, ErrBoardClosed):
-				next.MarkStoppedWhileQueued(time.Now())
-			case isResume:
-				next.MarkInterrupted(time.Now())
-			default:
-				next.MarkStartFailed(time.Now())
-			}
-			staged := u.live.records.stage(next)
-			u.live.mutex.Unlock()
-			u.live.records.writeAll(context.Background(), []stagedRecord{staged}, "record agent start failure")
-			if !errors.Is(err, ErrBoardClosed) {
-				slog.Error("start queued agent", "agent", next.ID(), "error", err)
-			}
+		switch {
+		case errors.Is(err, ErrBoardClosed):
+			u.live.AbandonStart(context.Background(), next, next.MarkStoppedWhileQueued)
+		case err != nil && isResume:
+			u.live.AbandonStart(context.Background(), next, next.MarkInterrupted)
+		case err != nil:
+			u.live.AbandonStart(context.Background(), next, next.MarkStartFailed)
 		}
-		u.live.inFlight.Done()
+		if err != nil && !errors.Is(err, ErrBoardClosed) {
+			slog.Error("start queued agent", "agent", next.ID(), "error", err)
+		}
+		done()
 	}
 }

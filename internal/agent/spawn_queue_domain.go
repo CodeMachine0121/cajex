@@ -51,15 +51,20 @@ func (q *SpawnQueueDomain) hasRoom(book *projectBook) bool {
 	return q.capacity == 0 || book.live < q.capacity
 }
 
-// Admit decides about a new agent: a frozen project refuses it; a full project queues it when the caller allows
-// waiting; otherwise it starts and counts as live at once.
-func (q *SpawnQueueDomain) Admit(projectID string, queueWhenFull bool) (Admission, error) {
+// Admit decides about a new agent: a frozen project refuses it, a full project makes it wait; otherwise it starts and
+// counts as live at once.
+func (q *SpawnQueueDomain) Admit(projectID string) (Admission, error) {
+	if book := q.book(projectID); !book.frozen && !q.hasRoom(book) {
+		return AdmissionQueue, nil
+	}
+	return q.AdmitNow(projectID)
+}
+
+// AdmitNow decides about a new agent that does not wait: only a frozen project refuses it, a full one takes it too.
+func (q *SpawnQueueDomain) AdmitNow(projectID string) (Admission, error) {
 	book := q.book(projectID)
 	if book.frozen {
 		return 0, ErrProjectFrozen
-	}
-	if queueWhenFull && !q.hasRoom(book) {
-		return AdmissionQueue, nil
 	}
 	book.live++
 	return AdmissionStart, nil

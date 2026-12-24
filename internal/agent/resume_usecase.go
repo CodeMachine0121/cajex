@@ -15,14 +15,11 @@ func (u *AgentUseCase) ResumeProject(ctx context.Context, projectReference strin
 	if projectReference == "" {
 		return ResumeProjectDto{}, ErrProjectRequired
 	}
-	u.live.mutex.Lock()
-	if u.live.stopping {
-		u.live.mutex.Unlock()
-		return ResumeProjectDto{}, ErrDaemonStopping
+	done, err := u.live.Accept()
+	if err != nil {
+		return ResumeProjectDto{}, err
 	}
-	u.live.inFlight.Add(1)
-	u.live.mutex.Unlock()
-	defer u.live.inFlight.Done()
+	defer done()
 
 	owner, err := u.projects.Get(ctx, projectReference)
 	if err != nil {
@@ -47,7 +44,7 @@ func (u *AgentUseCase) ResumeProject(ctx context.Context, projectReference strin
 
 	result := ResumeProjectDto{Agents: []ResumedAgentDto{}}
 	for _, domain := range candidates {
-		entry, handled, err := u.resumeOne(ctx, owner.ProjectID, domain)
+		entry, handled, err := u.resumeOne(ctx, domain)
 		if err != nil {
 			return ResumeProjectDto{}, err
 		}
@@ -58,76 +55,40 @@ func (u *AgentUseCase) ResumeProject(ctx context.Context, projectReference strin
 	return result, nil
 }
 
-func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *AgentDomain) (ResumedAgentDto, bool, error) {
+// resumeOne resumes one interrupted agent, or tells why it cannot be; handled is false for an agent that is left alone. It
+// is a method of its own because it holds the agent exclusively while it works and lets go of it with defer.
+func (u *AgentUseCase) resumeOne(ctx context.Context, domain *AgentDomain) (resumed ResumedAgentDto, handled bool, err error) {
 	// An agent on no Board (started before Boards became flat) is neither resumed nor offered, like one whose Board is
 	// closed.
-	if domain.BoardID() == "" {
+	board, err := u.boards.Find(ctx, domain.BoardID())
+	if errors.Is(err, ErrBoardClosed) {
 		return ResumedAgentDto{}, false, nil
 	}
-	board, boardErr := u.boards.Find(ctx, domain.BoardID())
-	if errors.Is(boardErr, ErrBoardClosed) {
-		return ResumedAgentDto{}, false, nil
+	if err != nil {
+		return ResumedAgentDto{}, false, err
 	}
-	if boardErr != nil {
-		return ResumedAgentDto{}, false, boardErr
-	}
-	boardName := board.Name()
+	before := domain.ToDto()
+	before.BoardName = board.Name()
 	if !domain.IsResumable() {
-		notResumable := domain.ToDto()
-		notResumable.BoardName = boardName
-		return ResumedAgentDto{
-			Agent:   notResumable,
-			Outcome: ResumeOutcomeNotResumable,
-			Reason:  domain.NotResumableReason(),
-		}, true, nil
+		return ResumedAgentDto{Agent: before, Outcome: ResumeOutcomeNotResumable, Reason: domain.NotResumableReason()}, true, nil
 	}
 	if !u.folders.Exists(domain.WorkingDirectory()) {
-		gone := domain.ToDto()
-		gone.BoardName = boardName
-		return ResumedAgentDto{
-			Agent:   gone,
-			Outcome: ResumeOutcomeNotResumable,
-			Reason:  "its folder is gone",
-		}, true, nil
+		return ResumedAgentDto{Agent: before, Outcome: ResumeOutcomeNotResumable, Reason: "its folder is gone"}, true, nil
 	}
 
-	id := domain.ID()
-	beforeDto := domain.ToDto()
-	beforeDto.BoardName = boardName
-
-	u.live.mutex.Lock()
-	if u.live.stopping {
-		u.live.mutex.Unlock()
-		return ResumedAgentDto{}, false, ErrDaemonStopping
-	}
-	_, isRunning := u.live.running[id]
-	_, isResuming := u.live.resuming[id]
-	if isRunning || u.live.isStartingLocked(id) || u.live.queue.Position(projectID, id) > 0 || isResuming {
-		u.live.mutex.Unlock()
+	admission, endClaim, err := u.live.ClaimResume(domain)
+	switch {
+	case errors.Is(err, errAlreadyLive):
 		return ResumedAgentDto{}, false, nil
+	case errors.Is(err, ErrDaemonStopping):
+		return ResumedAgentDto{}, false, err
+	case err != nil:
+		return ResumedAgentDto{Agent: before, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
 	}
-	admission, err := u.live.queue.Admit(projectID, true)
-	if err != nil {
-		u.live.mutex.Unlock()
-		return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
-	}
-	if err := domain.Resume(); err != nil {
-		if admission == AdmissionStart {
-			u.live.queue.Release(projectID)
-		}
-		u.live.mutex.Unlock()
-		return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeNotResumable, Reason: domain.NotResumableReason()}, true, nil
-	}
-	u.live.resuming[id] = struct{}{}
-	defer func() {
-		u.live.mutex.Lock()
-		delete(u.live.resuming, id)
-		u.live.mutex.Unlock()
-	}()
+	defer endClaim()
 
-	plan := boardPlanVo{projectID: projectID, boardID: domain.BoardID()}
+	plan := boardPlanVo{projectID: domain.ProjectID(), boardID: domain.BoardID()}
 	if admission == AdmissionQueue {
-		u.live.mutex.Unlock()
 		queued := AgentDto{}
 		err := u.boards.Hold(ctx, plan, func(commit func() (BoardDomain, error)) (err error) {
 			queued, err = u.waitInLine(ctx, domain, commit)
@@ -138,24 +99,21 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, projectID string, domain *
 		case errors.Is(err, ErrBoardClosed):
 			return ResumedAgentDto{}, false, nil
 		case errors.As(err, &unrecorded):
-			return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
+			return ResumedAgentDto{Agent: before, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
 		case err != nil:
 			return ResumedAgentDto{}, false, err
 		}
-		go u.startWaiting(projectID)
+		go u.startWaiting(queued.ProjectID)
 		return ResumedAgentDto{Agent: queued, Outcome: ResumeOutcomeQueued}, true, nil
 	}
-	u.live.mutex.Unlock()
 
 	started, err := u.launch(ctx, domain, plan)
 	if err != nil {
-		u.live.mutex.Lock()
-		u.live.queue.Release(projectID)
-		u.live.mutex.Unlock()
+		u.live.Release(before.ProjectID)
 		if errors.Is(err, ErrBoardClosed) {
 			return ResumedAgentDto{}, false, nil
 		}
-		return ResumedAgentDto{Agent: beforeDto, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
+		return ResumedAgentDto{Agent: before, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
 	}
 	return ResumedAgentDto{Agent: started, Outcome: ResumeOutcomeResumed}, true, nil
 }
