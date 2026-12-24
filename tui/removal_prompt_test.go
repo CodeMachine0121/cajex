@@ -25,7 +25,7 @@ func removalOf(requestID string, lost ...string) window.RemovalRequestDto {
 func newRemovalHarness(t *testing.T) (h harness, read func()) {
 	now := openedAt
 	h = newHarness(t, func(cfg *Config) { cfg.Clock = func() time.Time { return now } })
-	return h, func() { now = now.Add(removalReadTime) }
+	return h, func() { now = now.Add(page.KeyPauseLength) }
 }
 
 func alphaWaiting(requests ...window.RemovalRequestDto) window.WindowSnapshotDto {

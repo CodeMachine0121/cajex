@@ -17,10 +17,6 @@ import (
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
-// removalReadTime is how long a question that opened by itself is on screen before y counts, so a y meant for the
-// question before it approves nothing. A question that interrupted typing takes no answer until no key came for as long.
-const removalReadTime = time.Second
-
 // The most rows a fact takes, so what is lost always stays on screen.
 const (
 	factRows   = 1
@@ -44,7 +40,6 @@ const (
 // RemovalPromptDomain keeps the worktree removals agents asked for, which of them the window asks about, and which the
 // Developer put off or already answered. It is the pop-up of the shown one.
 type RemovalPromptDomain struct {
-	clock  func() time.Time
 	answer func(request window.RemovalRequestDto, verdict removalVerdictVo) tea.Cmd
 	warn   func(text string) tea.Cmd
 	// windowWidth and windowHeight are 0 until the window knows its size.
@@ -53,8 +48,9 @@ type RemovalPromptDomain struct {
 	waiting []window.RemovalRequestDto
 	settled map[string]bool
 	shownID string
-	// readyAt is when an approval counts: a question that opened by itself has to be on screen for a moment first.
-	readyAt time.Time
+	// pause runs from when a question opens by itself: until it ends y does not count, so a y meant for the question
+	// before approves nothing, and a question that interrupted typing takes no answer at all.
+	pause *page.KeyPauseDomain
 	// interruptsTyping is true for a question that opened while the Developer typed: the keys on their way were meant for
 	// an agent, a Terminal or a search.
 	interruptsTyping bool
@@ -63,7 +59,7 @@ type RemovalPromptDomain struct {
 // NewRemovalPromptDomain starts with nothing waiting. answer sends the Developer's verdict; warn says why a key was
 // refused.
 func NewRemovalPromptDomain(clock func() time.Time, answer func(request window.RemovalRequestDto, verdict removalVerdictVo) tea.Cmd, warn func(text string) tea.Cmd) *RemovalPromptDomain {
-	return &RemovalPromptDomain{clock: clock, answer: answer, warn: warn, settled: map[string]bool{}}
+	return &RemovalPromptDomain{pause: page.NewKeyPauseDomain(clock), answer: answer, warn: warn, settled: map[string]bool{}}
 }
 
 // Resize keeps the size of the window: a question that does not fit it cannot be approved.
@@ -82,9 +78,9 @@ func (p *RemovalPromptDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo
 	if !waits {
 		return page.PopUpDismissed, nil
 	}
-	pressed, verdict, now := key.String(), removalRefused, p.clock()
-	if isAnswer := slices.Contains(removalAnswerKeys, pressed); p.interruptsTyping && (!isAnswer || now.Before(p.readyAt)) {
-		p.readyAt = now.Add(removalReadTime)
+	pressed, verdict := key.String(), removalRefused
+	if isAnswer := slices.Contains(removalAnswerKeys, pressed); p.interruptsTyping && (!isAnswer || p.pause.IsRunning()) {
+		p.pause.Begin()
 		return page.PopUpPending, p.warn("stop typing for a second, then answer")
 	}
 	switch pressed {
@@ -92,7 +88,7 @@ func (p *RemovalPromptDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo
 		if p.windowWidth < widestPopUp || len(p.View(p.windowWidth, p.windowHeight)) > p.windowHeight-chromeHeight {
 			return page.PopUpPending, p.warn("the window is too small to show what is removed")
 		}
-		if now.Before(p.readyAt) {
+		if p.pause.IsRunning() {
 			return page.PopUpPending, nil
 		}
 		verdict = removalApproved
@@ -157,10 +153,11 @@ func (p *RemovalPromptDomain) Shown() (window.RemovalRequestDto, bool) {
 
 // ShowNext asks about the oldest request the Developer has not seen; false when there is none. interruptsTyping says
 // that the Developer types meanwhile.
-func (p *RemovalPromptDomain) ShowNext(now time.Time, interruptsTyping bool) bool {
+func (p *RemovalPromptDomain) ShowNext(interruptsTyping bool) bool {
 	for _, request := range p.waiting {
 		if !p.settled[request.RequestID] {
-			p.shownID, p.readyAt, p.interruptsTyping = request.RequestID, now.Add(removalReadTime), interruptsTyping
+			p.shownID, p.interruptsTyping = request.RequestID, interruptsTyping
+			p.pause.Begin()
 			return true
 		}
 	}
@@ -171,7 +168,9 @@ func (p *RemovalPromptDomain) ShowNext(now time.Time, interruptsTyping bool) boo
 // false when none waits.
 func (p *RemovalPromptDomain) Reopen() bool {
 	clear(p.settled)
-	return p.ShowNext(time.Time{}, false)
+	waits := p.ShowNext(false)
+	p.pause.End()
+	return waits
 }
 
 // Notice is what the top bar says about the waiting requests; empty when none waits.
