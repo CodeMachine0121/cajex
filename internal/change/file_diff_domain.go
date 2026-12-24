@@ -19,20 +19,7 @@ func (f FileDiffDomain) Sections() []ChangedSectionDto {
 	sections := make([]ChangedSectionDto, 0, len(f.hunks))
 	budget := NewComparisonBudgetDomain(pairingComparisonBudget)
 	for _, hunk := range f.hunks {
-		oldNumber, newNumber := hunk.OldStart, hunk.NewStart
-		lines := make([]DiffLineDto, 0, len(hunk.Lines))
-		for _, raw := range hunk.Lines {
-			line := DiffLineDto{Kind: raw.Kind, Text: raw.Text, NoFinalNewline: raw.NoFinalNewline}
-			if raw.Kind != LineKindAdded {
-				line.OldNumber = oldNumber
-				oldNumber++
-			}
-			if raw.Kind != LineKindRemoved {
-				line.NewNumber = newNumber
-				newNumber++
-			}
-			lines = append(lines, line)
-		}
+		lines := hunk.NumberedLines()
 		for index := 0; index < len(lines); {
 			if lines[index].Kind != LineKindRemoved {
 				index++
@@ -190,12 +177,6 @@ func (p LinePairingDomain) BestPairs() []linePair {
 	return pairs
 }
 
-// numberedLine says how a line of the new version is numbered in the old one.
-type numberedLine struct {
-	kind      LineKind
-	oldNumber int
-}
-
 // UnchangedLines returns lines from to to (new-version numbers, inclusive, clipped to the file's length) with their
 // text from newContent and their old numbers; an added line inside the range has no old number.
 func (f FileDiffDomain) UnchangedLines(newContent []byte, from, to int) ([]DiffLineDto, error) {
@@ -208,48 +189,29 @@ func (f FileDiffDomain) UnchangedLines(newContent []byte, from, to int) ([]DiffL
 		texts = texts[:len(texts)-1]
 	}
 
-	inHunks := map[int]numberedLine{}
+	inHunks := map[int]DiffLineDto{}
 	for _, hunk := range f.hunks {
-		oldNumber, newNumber := hunk.OldStart, hunk.NewStart
-		for _, raw := range hunk.Lines {
-			switch raw.Kind {
-			case LineKindUnchanged:
-				inHunks[newNumber] = numberedLine{kind: LineKindUnchanged, oldNumber: oldNumber}
-				oldNumber++
-				newNumber++
-			case LineKindRemoved:
-				oldNumber++
-			case LineKindAdded:
-				inHunks[newNumber] = numberedLine{kind: LineKindAdded}
-				newNumber++
+		for _, line := range hunk.NumberedLines() {
+			if line.Kind != LineKindRemoved {
+				inHunks[line.NewNumber] = line
 			}
 		}
 	}
 
 	lines := []DiffLineDto{}
 	for number := from; number <= min(to, len(texts)); number++ {
-		numbered, inHunk := inHunks[number]
+		line, inHunk := inHunks[number]
 		if !inHunk {
-			// The new version has more lines than the old one by the net growth of the hunks that end before this line.
-			shift := 0
-			for _, hunk := range f.hunks {
-				newEnd := hunk.NewStart + hunk.NewCount - 1
-				if hunk.NewCount == 0 {
-					newEnd = hunk.NewStart
-				}
-				if newEnd < number {
-					shift += hunk.NewCount - hunk.OldCount
-				}
+			line = DiffLineDto{Kind: LineKindUnchanged, OldNumber: number, NewNumber: number}
+		}
+		for _, hunk := range f.hunks {
+			// The new version has more lines than the old one by the growth of the hunks that end before this line.
+			if !inHunk && hunk.EndsBefore(number) {
+				line.OldNumber -= hunk.Growth()
 			}
-			numbered = numberedLine{kind: LineKindUnchanged, oldNumber: number - shift}
 		}
-		line := DiffLineDto{
-			Kind:           numbered.kind,
-			OldNumber:      numbered.oldNumber,
-			NewNumber:      number,
-			Text:           strings.ToValidUTF8(texts[number-1], replacementText),
-			NoFinalNewline: number == len(texts) && !lastLineHasBreak,
-		}
+		line.Text = strings.ToValidUTF8(texts[number-1], replacementText)
+		line.NoFinalNewline = number == len(texts) && !lastLineHasBreak
 		lines = append(lines, line)
 	}
 	return lines, nil

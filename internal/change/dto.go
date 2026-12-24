@@ -86,6 +86,37 @@ type DiffHunkDto struct {
 	Lines    []DiffHunkLineDto
 }
 
+// NumberedLines is the hunk's lines with their numbers: unchanged ones on both sides, removed ones on the old side,
+// added ones on the new side.
+func (h DiffHunkDto) NumberedLines() []DiffLineDto {
+	oldNumber, newNumber := h.OldStart, h.NewStart
+	lines := make([]DiffLineDto, 0, len(h.Lines))
+	for _, raw := range h.Lines {
+		line := DiffLineDto{Kind: raw.Kind, Text: raw.Text, NoFinalNewline: raw.NoFinalNewline}
+		if raw.Kind != LineKindAdded {
+			line.OldNumber = oldNumber
+			oldNumber++
+		}
+		if raw.Kind != LineKindRemoved {
+			line.NewNumber = newNumber
+			newNumber++
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// EndsBefore tells whether the hunk's last line of the new version comes before the line number; a hunk that only
+// removes lines ends at the line it follows.
+func (h DiffHunkDto) EndsBefore(newNumber int) bool {
+	return h.NewStart+max(h.NewCount-1, 0) < newNumber
+}
+
+// Growth is how many lines the hunk makes the new version longer than the old one.
+func (h DiffHunkDto) Growth() int {
+	return h.NewCount - h.OldCount
+}
+
 // FileDiffDto is one listed file with its hunks and, when asked, the new version's content.
 type FileDiffDto struct {
 	File       ChangedFileDto
