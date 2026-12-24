@@ -1,33 +1,22 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"syscall"
 	"time"
 
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/codex"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/process"
 )
 
 const (
 	codexHostUsage = "usage: cajex codex-host --socket <path> [-c <setting of the server>]... <codex> [arguments]\n"
 	// codexServerStartLimit is how long Codex's server may take before the agent's Codex runs without one.
 	codexServerStartLimit = 10 * time.Second
-	codexServerLookDelay  = 50 * time.Millisecond
-	// codexEndLimit is how long one half may take to end after it was asked to, before it is ended.
-	codexEndLimit      = 2 * time.Second
-	codexRemoteOption  = "--remote"
-	codexResumeCommand = "resume"
-	// codexHookTrustOption lets the hooks Cajex sets run without a review.
-	codexHookTrustOption = "--dangerously-bypass-hook-trust"
 )
 
 // runCodexHost runs one Codex agent: a server of its own at the socket, through which it can be reached from outside,
@@ -45,7 +34,7 @@ func runCodexHost(args []string, stderr io.Writer) int {
 	for len(rest) > 2 && rest[0] == "-c" {
 		serverSettings, rest = append(serverSettings, rest[:2]...), rest[2:]
 	}
-	program, arguments := rest[0], rest[1:]
+	program, arguments := rest[0], codexArguments(rest[1:])
 
 	// What ends the agent goes to its whole process group, so the UI gets it as well and decides; a signal sent to the
 	// host alone is passed on. The interrupt keys belong to the UI.
@@ -53,15 +42,9 @@ func runCodexHost(args []string, stderr io.Writer) int {
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
 	defer signal.Stop(signals)
 
-	// withServer puts the option that says which server to use where Codex reads it: behind its own sub-command.
-	withServer := func(option ...string) []string {
-		place := 0
-		if len(arguments) > 0 && arguments[0] == codexResumeCommand {
-			place = 1
-		}
-		return slices.Insert(slices.Clone(arguments), place, option...)
-	}
-	server, serverEnded, err := startCodexServer(socket, program, arguments, serverSettings, codexServerStartLimit)
+	// Without a server this never closes.
+	serverEnded := make(chan struct{})
+	server, err := codexServer{socket: socket, program: program, settings: serverSettings, patience: codexServerStartLimit}.Start(arguments)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex: this agent cannot be woken: %v\n", err)
 		// The UI soon covers the terminal; the log keeps the reason.
@@ -69,101 +52,34 @@ func runCodexHost(args []string, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(log, "cajex: this agent cannot be woken: %v\n", err)
 			_ = log.Close()
 		}
-		arguments = withServer(codex.PrivateOption)
+		arguments = arguments.WithServer(codex.PrivateOption)
 	} else {
-		arguments = withServer(codexRemoteOption, "unix://"+socket)
-		defer func() { endCodexHalf(server, serverEnded) }()
+		arguments = arguments.WithServer(codexRemoteOption, codex.SocketScheme+socket)
+		serverEnded = server.ended
+		defer server.End()
 	}
 
-	terminal := exec.Command(program, arguments...) // #nosec G204 -- the agent's own program, as Cajex was told to run it
-	terminal.Stdin, terminal.Stdout, terminal.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := terminal.Start(); err != nil {
+	command := exec.Command(program, arguments...) // #nosec G204 -- the agent's own program, as Cajex was told to run it
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+	terminal, err := newCodexHalf(command)
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "cajex: cannot run %s: %v\n", program, err)
 		return 1
 	}
-	terminalEnded := make(chan struct{})
-	go func() {
-		_ = terminal.Wait()
-		close(terminalEnded)
-	}()
 	for {
 		select {
 		case received := <-signals:
 			if received == syscall.SIGTERM || received == syscall.SIGHUP {
-				_ = terminal.Process.Signal(received)
+				_ = command.Process.Signal(received)
 			}
 		case <-serverEnded:
-			endCodexHalf(terminal, terminalEnded)
-		case <-terminalEnded:
+			terminal.End()
+		case <-terminal.ended:
 		}
 		select {
-		case <-terminalEnded:
-			return process.ExitCode(terminal.ProcessState)
+		case <-terminal.ended:
+			return terminal.ExitCode()
 		default:
 		}
-	}
-}
-
-// startCodexServer starts the agent's own server and waits, as long as patience lasts, until it takes connections. It
-// gets the configuration overrides and the hook trust of the UI, since it is the server that runs the agent tools and
-// the hooks, and then the settings meant for it alone. The channel closes when the server has ended; without a server it never does.
-func startCodexServer(socket, program string, arguments, settings []string, patience time.Duration) (*exec.Cmd, <-chan struct{}, error) {
-	// A socket left by the agent's run before a restart would refuse the new server.
-	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, err
-	}
-	output, err := os.OpenFile(filepath.Join(filepath.Dir(socket), codex.ServerLogFileName), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- in the agent's own files folder
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = output.Close() }()
-	serverArguments := []string{"app-server", "--listen", "unix://" + socket}
-	for index, argument := range arguments {
-		if argument == "--" {
-			break
-		}
-		switch {
-		case argument == codexHookTrustOption:
-			serverArguments = append(serverArguments, argument)
-		case argument == "-c" && index+1 < len(arguments):
-			serverArguments = append(serverArguments, argument, arguments[index+1])
-		}
-	}
-	serverArguments = append(serverArguments, settings...)
-	server := exec.Command(program, serverArguments...) // #nosec G204 -- the agent's own program, as Cajex was told to run it
-	server.Stdout, server.Stderr = output, output
-	if err := server.Start(); err != nil {
-		return nil, nil, err
-	}
-	ended := make(chan struct{})
-	go func() {
-		_ = server.Wait()
-		close(ended)
-	}()
-	limit := time.After(patience)
-	for {
-		if connection, err := net.Dial("unix", socket); err == nil {
-			_ = connection.Close()
-			return server, ended, nil
-		}
-		select {
-		case <-ended:
-			return nil, nil, errors.New("the server of Codex ended at once")
-		case <-limit:
-			endCodexHalf(server, ended)
-			return nil, nil, errors.New("the server of Codex did not start in time")
-		case <-time.After(codexServerLookDelay):
-		}
-	}
-}
-
-// endCodexHalf asks a half to end, and ends it when it does not.
-func endCodexHalf(half *exec.Cmd, ended <-chan struct{}) {
-	_ = half.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-ended:
-	case <-time.After(codexEndLimit):
-		_ = half.Process.Kill()
-		<-ended
 	}
 }

@@ -15,11 +15,11 @@ import (
 
 	orchestratorv1 "github.com/CodeMachine0121/cajex/gen/cajex/orchestrator/v1"
 	"github.com/CodeMachine0121/cajex/internal/agent"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/codex"
 )
 
 const (
 	reportSessionUsage      = "usage: cajex agent report-session [--home <folder>] --hook <claude-code|codex|antigravity|opencode|junie>\n"
-	codexThreadIDVariable   = "CODEX_THREAD_ID"
 	reportSessionRPCTimeout = 1800 * time.Millisecond
 )
 
@@ -91,7 +91,7 @@ func runReportSession(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		}
 		return 0
 	}
-	sessionID := input.OwnSession(protocol, os.Getenv(codexThreadIDVariable))
+	sessionID := input.OwnSession(protocol, os.Getenv(codex.ThreadIDVariable))
 	if sessionID == "" {
 		return 0
 	}

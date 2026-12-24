@@ -224,17 +224,17 @@ func TestRunCodexHost(t *testing.T) {
 	})
 }
 
-func TestStartCodexServer_GivesUpOnAServerThatDoesNotListen(t *testing.T) {
+func TestCodexServer_Start_GivesUpOnAServerThatDoesNotListen(t *testing.T) {
 	program, folder, socket := standInCodex(t, "ignore", "")
 
-	_, _, err := startCodexServer(socket, program, nil, nil, time.Second)
+	_, err := codexServer{socket: socket, program: program, patience: time.Second}.Start(nil)
 
 	assert.EqualError(t, err, "the server of Codex did not start in time")
 	calls := codexCalls(t, folder)
 	require.Len(t, calls, 1)
 	requireAllEnded(t, calls)
 	assert.IsType(t, &exec.Error{}, func() error {
-		_, _, err := startCodexServer(socket, "no-such-codex", nil, nil, time.Second)
+		_, err := codexServer{socket: socket, program: "no-such-codex", patience: time.Second}.Start(nil)
 		return err
 	}())
 }

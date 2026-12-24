@@ -9,8 +9,8 @@ import (
 	"syscall"
 )
 
-// maxSocketPathLength is the smallest sun_path limit among supported systems (macOS: 104 bytes incl. NUL).
-const maxSocketPathLength = 103
+// MaxSocketPathLength is the smallest sun_path limit among supported systems (macOS: 104 bytes incl. NUL).
+const MaxSocketPathLength = 103
 
 // ErrAlreadyRunning means another daemon holds the lock of this home folder.
 var ErrAlreadyRunning = errors.New("a cajex daemon is already running")
@@ -32,8 +32,8 @@ func (l *Listener) NetListener() net.Listener {
 
 // Listen takes the home lock, reclaims any stale socket file and listens on a 0600 socket.
 func Listen(socketPath, lockPath string) (*Listener, error) {
-	if len(socketPath) > maxSocketPathLength {
-		return nil, fmt.Errorf("socket path is too long (%d bytes, limit %d): %s", len(socketPath), maxSocketPathLength, socketPath)
+	if len(socketPath) > MaxSocketPathLength {
+		return nil, fmt.Errorf("socket path is too long (%d bytes, limit %d): %s", len(socketPath), MaxSocketPathLength, socketPath)
 	}
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- the lock path is derived from the daemon home, not from a request
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
@@ -19,9 +20,9 @@ const (
 	configOption = "-c"
 	// hookProtocol names Codex's hook protocol to "cajex inbox --hook".
 	hookProtocol = "codex"
-	// threadIDVariable is cleared from every Codex agent's environment so an outer Codex thread inherited from the
+	// ThreadIDVariable names the thread of the Codex that started a program. It is cleared from every Codex agent's environment so an outer Codex thread inherited from the
 	// Daemon never hides the agent's own session reports.
-	threadIDVariable = "CODEX_THREAD_ID"
+	ThreadIDVariable = "CODEX_THREAD_ID"
 	// interruptHookSeconds is the longest Codex lets a hook on Interrupt run; it gives it one second unless told.
 	interruptHookSeconds = "3"
 	// newConversation are the sources of a SessionStart that leaves the agent waiting.
@@ -32,8 +33,10 @@ const (
 	ServerLogFileName = "codex-server.log"
 	// PrivateOption keeps Codex off the background server that all Codex sessions of the user share.
 	PrivateOption = "--no-daemon"
-	// longestSocketPath is the longest place of a socket every supported system takes.
-	longestSocketPath = 103
+	// HookTrustOption lets the hooks Cajex sets run without a review.
+	HookTrustOption = "--dangerously-bypass-hook-trust"
+	// SocketScheme goes before the path of a socket that Codex listens at or connects to.
+	SocketScheme = "unix://"
 )
 
 // reviewedByDeveloper keeps the Developer's own configuration from letting Codex answer its questions itself.
@@ -75,7 +78,7 @@ func SocketPath(agentFilesFolder string) string {
 
 // ServerAddress is how Codex is told to use the private server of the agent with the files folder.
 func ServerAddress(agentFilesFolder string) string {
-	return "unix://" + SocketPath(agentFilesFolder)
+	return SocketScheme + SocketPath(agentFilesFolder)
 }
 
 // NewAgentProgramProxy creates the proxy; files writes the owner-only files of an agent.
@@ -116,7 +119,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		configOption, "hooks.UserPromptSubmit=" + inboxHook,
 		configOption, "hooks.Stop=" + inboxHook,
 		configOption, "hooks.Interrupt=[{hooks=[{" + inboxCommand + ",timeout=" + interruptHookSeconds + "}]}]",
-		"--dangerously-bypass-hook-trust",
+		HookTrustOption,
 	}
 	if dto.TrustFolders {
 		folder := dto.WorkingDirectory
@@ -147,11 +150,11 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	if dto.Model != "" {
 		arguments = append(arguments, "-m", dto.Model)
 	}
-	environment := map[string]string{threadIDVariable: ""}
+	environment := map[string]string{ThreadIDVariable: ""}
 	var host []string
 	if dto.Wake {
-		if socketPath := SocketPath(dto.AgentFilesFolder); len(socketPath) > longestSocketPath {
-			return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("the place of Codex's socket is too long for this system (at most %d characters): %s", longestSocketPath, socketPath)
+		if socketPath := SocketPath(dto.AgentFilesFolder); len(socketPath) > uds.MaxSocketPathLength {
+			return orchestrator.ProgramLaunchAdditionsDto{}, fmt.Errorf("the place of Codex's socket is too long for this system (at most %d characters): %s", uds.MaxSocketPathLength, socketPath)
 		}
 		// The host needs the agent's files folder for the socket and the log, and nothing else of Codex's makes it.
 		if err := p.files.WriteFile(filepath.Join(dto.AgentFilesFolder, ServerLogFileName), nil); err != nil {
