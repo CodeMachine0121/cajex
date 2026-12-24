@@ -82,6 +82,8 @@ func (u *AgentUseCase) resumeOne(ctx context.Context, domain *AgentDomain) (resu
 		return ResumedAgentDto{}, false, nil
 	case errors.Is(err, ErrDaemonStopping):
 		return ResumedAgentDto{}, false, err
+	case errors.Is(err, ErrAgentNotResumable):
+		return ResumedAgentDto{Agent: before, Outcome: ResumeOutcomeNotResumable, Reason: domain.NotResumableReason()}, true, nil
 	case err != nil:
 		return ResumedAgentDto{Agent: before, Outcome: ResumeOutcomeFailed, Reason: err.Error()}, true, nil
 	}

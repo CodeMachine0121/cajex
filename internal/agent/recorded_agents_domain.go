@@ -18,53 +18,39 @@ func NewRecordedAgentsDomain(records []Agent) RecordedAgentsDomain {
 
 // OnBoard are those on the Board, ended ones included.
 func (r RecordedAgentsDomain) OnBoard(boardID string) RecordedAgentsDomain {
-	members := []Agent{}
-	for _, record := range r.records {
-		if record.BoardID == boardID {
-			members = append(members, record)
-		}
-	}
-	return NewRecordedAgentsDomain(members)
+	return r.keep(func(record Agent) bool { return record.BoardID == boardID })
 }
 
 // Below are those the given agent started, directly or through others.
 func (r RecordedAgentsDomain) Below(agentID string) RecordedAgentsDomain {
 	team := authorization.NewReachDomain(agentID, r.ToAgentNodes())
-	below := []Agent{}
-	for _, record := range r.records {
-		if record.ID != agentID && team.IncludesAgent(record.ID) {
-			below = append(below, record)
-		}
-	}
-	return NewRecordedAgentsDomain(below)
+	return r.keep(func(record Agent) bool { return record.ID != agentID && team.IncludesAgent(record.ID) })
 }
 
 // WorkingIn are those that start in the folder or in a folder inside it.
 func (r RecordedAgentsDomain) WorkingIn(folder string) RecordedAgentsDomain {
-	workers := []Agent{}
-	for _, record := range r.records {
-		if record.ToDomain().WorksIn(folder) {
-			workers = append(workers, record)
-		}
-	}
-	return NewRecordedAgentsDomain(workers)
+	return r.keep(func(record Agent) bool { return record.ToDomain().WorksIn(folder) })
 }
 
 // Unended are those that have not ended; waiting ones have not.
 func (r RecordedAgentsDomain) Unended() RecordedAgentsDomain {
-	unended := []Agent{}
-	for _, record := range r.records {
-		if record.ToDomain().IsActive() {
-			unended = append(unended, record)
-		}
-	}
-	return NewRecordedAgentsDomain(unended)
+	return r.keep(func(record Agent) bool { return record.ToDomain().IsActive() })
 }
 
 // Except are all but the given agent.
 func (r RecordedAgentsDomain) Except(agentID string) RecordedAgentsDomain {
-	others := slices.DeleteFunc(slices.Clone(r.records), func(record Agent) bool { return record.ID == agentID })
-	return NewRecordedAgentsDomain(others)
+	return r.keep(func(record Agent) bool { return record.ID != agentID })
+}
+
+// keep is the group of those the condition holds for.
+func (r RecordedAgentsDomain) keep(holds func(Agent) bool) RecordedAgentsDomain {
+	kept := []Agent{}
+	for _, record := range r.records {
+		if holds(record) {
+			kept = append(kept, record)
+		}
+	}
+	return NewRecordedAgentsDomain(kept)
 }
 
 // Includes reports whether the agent is one of them.
