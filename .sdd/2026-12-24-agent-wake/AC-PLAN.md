@@ -3,7 +3,7 @@
 - **Tests:** `test/acceptance/agent_wake_test.go`, `agent_wake_edges_test.go`, `agent_wake_harness_test.go`, stand-in programs in `test/acceptance/standin/`
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentWake_ -timeout 15m`
 - **Prepared at:** 291d343 (edge cases: 279229c)
-- **Last verify:** 2026-12-24 at f85bc29 — FAIL, 27/34 scenarios green; see `AC-REPORT.md`
+- **Last verify:** 2026-12-24 at ea27d69 — PASS, 34/34 scenarios green; see `AC-REPORT.md`
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so the branch is not pushed before the feature is in)
 
 First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 broken**.
@@ -14,10 +14,10 @@ First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 b
 | A Result Report wakes the Parent Agent | e2e | lead begins a turn and sees the report and `coder` | lead idle | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | green |
 | A Quiet Notice wakes the Parent Agent | e2e | lead begins a turn and sees `coder (<id>) has been quiet for …` | Quiet Time 4 s, coder owes a report | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | green |
 | A Request arrives at the moment an agent finishes | e2e | each of 8 Requests sent while tester finishes is seen, exactly once, nothing typed | tester working | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | green |
-| The Developer has half typed a text | e2e | tester is woken and sees the Request; its terminal received `check the` and nothing else | typed without Enter; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | **red** (codex) |
-| A Request arrives while the agent works | e2e | no wake reaches tester during the turn, Request unread; seen once it has finished | tester woken by a first Request; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | **red** (codex) |
+| The Developer has half typed a text | e2e | tester is woken and sees the Request; its terminal received `check the` and nothing else | typed without Enter; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US01_GoOnWhenSomethingArrives` | red | green |
+| A Request arrives while the agent works | e2e | no wake reaches tester during the turn, Request unread; seen once it has finished | tester woken by a first Request; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | green |
 | Several Requests arrive while the agent works | e2e | the 3 are shown together, oldest first, each once, with one wake or going on | tester working, 3 Requests | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | green |
-| The agent waits for the Developer's permission | e2e | nothing typed, no wake, Request unread; seen after the answer and the end of the turn | question on the screen; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | **red** (codex) |
+| The agent waits for the Developer's permission | e2e | nothing typed, no wake, Request unread; seen after the answer and the end of the turn | question on the screen; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US02_NotDisturbedWhileWorking` | red | green |
 | A Reply wakes the one who asked | e2e | tester begins a turn and sees the Reply, that it is one, and the Request it answers | tester asked coder | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | green |
 | A second Reply to the same Request wakes again | e2e | the second Reply begins another turn | first Reply `started` | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | green |
 | A Reply to a Reply wakes nobody | e2e | coder begins no turn, `thank you` unread; companion: lead is woken afterwards | coder replied, idle | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | green |
@@ -26,11 +26,11 @@ First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 b
 | A new Request makes a Sub-agent owe a Result Report again | e2e | coder is woken; going idle without a report leads to a Quiet Notice | Quiet Time 4 s, coder reported | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | green |
 | A Reply must answer something the sender received | e2e | refused with `reviewer did not receive that message`; coder untouched; companion: tester's own Reply wakes coder | coder asked tester | `agent_wake_test.go` › `TestAgentWake_US03_ConversationsEndByThemselves` | red | green |
 | Antigravity reports to Claude Code | e2e | lead is woken and sees the report of coder | lead claude-code, coder antigravity | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | green |
-| Sub-agents on different programs work together directly | e2e | tester is woken, lead begins no turn; companion: the report then wakes lead | coder antigravity, tester codex | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | **red** (receiver on Codex) |
-| Every program wakes every program (16 pairs) | e2e | receiver is woken its own program's way and sees the Request and the sender | one pair of agents per example | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | **red** (4 of 16 pairs: receiver Codex) |
+| Sub-agents on different programs work together directly | e2e | tester is woken, lead begins no turn; companion: the report then wakes lead | coder antigravity, tester codex | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | green |
+| Every program wakes every program (16 pairs) | e2e | receiver is woken its own program's way and sees the Request and the sender | one pair of agents per example | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | green |
 | The receiver runs a program that cannot be woken | e2e | `notice` = `helper is not woken by itself; it sees the message when it reads its inbox`; Request unread | helper junie | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | green |
 | The team list says who can be woken | e2e | `wake` = `woken` for tester, `not_woken` for helper | tester opencode, helper junie | `agent_wake_test.go` › `TestAgentWake_US04_DifferentAgentPrograms` | red | green |
-| A Request counts as read once the agent works on it | e2e | unread after the wake, read after the turn began, not shown in a later turn | tester begins no turn by itself; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | **red** (codex) |
+| A Request counts as read once the agent works on it | e2e | unread after the wake, read after the turn began, not shown in a later turn | tester begins no turn by itself; on each of the 4 programs | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | green |
 | The third try works | e2e | 3 wakes, then a turn with the Request; no mark; lead was sent nothing | antigravity, 2 wakes ignored, Wake Wait 2 s | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | green |
 | Three tries in a row fail | e2e | Request unread; `cannot be woken` in `cajex agent list` and on the tile; `cannot_be_woken` in the team list; lead woken by exactly one notice with the text of ARCH 7.2 | antigravity, all wakes ignored, Wake Wait 2 s | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | green |
 | A Root Agent cannot be woken | e2e | mark in `cajex agent list`; no notice about lead; companion: a Sub-agent's failure does lead to a notice | lead antigravity, wakes ignored | `agent_wake_test.go` › `TestAgentWake_US05_LoseNothing` | red | green |
@@ -43,7 +43,7 @@ First run on 2026-12-24: 34 scenarios, all `e2e`: **33 red, 1 already green, 0 b
 | The Developer turned Agent Wake off | e2e | no turn, Request unread, the `notice` of a receiver that is not woken; companion: the same on a Daemon with it on | `CAJEX_AGENT_WAKE=off` and `--agent-wake off` | `agent_wake_test.go` › `TestAgentWake_US07_StayInCharge` | red | green |
 | Agents of different Projects | e2e | refused with `agent not found`; writer begins no turn; companion: a teammate wakes it | writer in blog | `agent_wake_test.go` › `TestAgentWake_US07_StayInCharge` | red | green |
 | Waking Codex is marked | e2e | `wake_tried` false for codex only; `not yet tried` in the TUI's program picker | all programs installed | `agent_wake_test.go` › `TestAgentWake_US08_KnowWhatHasNotBeenTried` | red | green |
-| Waking Codex does not work | e2e | mark, exactly one notice to lead; a Claude Code reviewer is still woken | tester codex, wakes ignored | `agent_wake_test.go` › `TestAgentWake_US08_KnowWhatHasNotBeenTried` | red | **red** (no try reaches Codex) |
+| Waking Codex does not work | e2e | mark, exactly one notice to lead; a Claude Code reviewer is still woken | tester codex, wakes ignored | `agent_wake_test.go` › `TestAgentWake_US08_KnowWhatHasNotBeenTried` | red | green |
 
 - **Why red.** Setup succeeds in every test; then nobody is woken, or `kind`, `notice`, `wake`, the mark or
   `--agent-wake` does not exist. A test stops at its first missing outcome, so the steps after it have not run yet.
@@ -56,7 +56,7 @@ Asked for by the lead on 2026-12-24, after the scenarios were prepared. In `agen
 
 | Case (source) | Expected outcome | Test | First run | Verify |
 |---|---|---|---|---|
-| The Developer interrupts a working agent (PRD §4), on each of the 4 programs | Esc ends the turn; the unread Request wakes the agent; nothing else is typed | `TestAgentWake_EdgeCases` | red | **red** (codex) |
+| The Developer interrupts a working agent (PRD §4), on each of the 4 programs | Esc ends the turn; the unread Request wakes the agent; nothing else is typed | `TestAgentWake_EdgeCases` | red | green |
 | The agent reads its Inbox before it finishes (PRD §4) | it is not kept going or woken for it; companion: a later Request wakes it | `TestAgentWake_EdgeCases` | red | green |
 | The agent reads its Inbox while it is being woken (PRD §4) | no further try, no mark, no notice; companion: another agent fails three tries meanwhile | `TestAgentWake_EdgeCases` | red | green |
 | The agent ends while it is being woken (PRD §4) | the Request stays unread; no mark, no notice that it cannot be woken; same companion | `TestAgentWake_EdgeCases` | red | green |
