@@ -38,7 +38,7 @@ func (u *WorktreeUseCase) CollectGarbage(ctx context.Context) (GarbageCollection
 	result := GarbageCollectionDto{}
 	var failures error
 	for _, repositoryPath := range repositoryOrder {
-		unlock := u.lock(repositoryPath)
+		unlock := u.repositoryLocks.Lock(repositoryPath)
 		if !u.proxy.PathExists(ctx, repositoryPath) {
 			unlock()
 			continue

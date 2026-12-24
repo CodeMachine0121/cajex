@@ -34,7 +34,7 @@ func (u *WorktreeUseCase) PrepareRemoval(ctx context.Context, dto RemoveWorktree
 		return WorktreeDto{}, RemovalLossVo{}, err
 	}
 	domain := record.ToDomain()
-	defer u.lock(domain.RepositoryPath())()
+	defer u.repositoryLocks.Lock(domain.RepositoryPath())()
 	if err := u.refuseInUse(ctx, domain); err != nil {
 		return WorktreeDto{}, RemovalLossVo{}, err
 	}

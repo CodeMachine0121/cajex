@@ -2,10 +2,7 @@ package worktree
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -13,10 +10,13 @@ import (
 	"sync"
 
 	"github.com/CodeMachine0121/cajex/internal/project"
+	"github.com/CodeMachine0121/cajex/internal/utilities/identifier"
+	"github.com/CodeMachine0121/cajex/internal/utilities/keyedmutex"
 )
 
 const (
 	worktreeIDPrefix          = "wt-"
+	worktreeIdentityBytes     = 4
 	mergedCommitDisplayLength = 12
 )
 
@@ -29,8 +29,8 @@ type WorktreeUseCase struct {
 	places     IProjectReader
 	home       WorktreeHomeDomain
 
-	locksMutex sync.Mutex
-	locks      map[string]*sync.Mutex
+	// repositoryLocks lets one piece of work on a repository run at a time.
+	repositoryLocks keyedmutex.Mutex
 
 	listenersMutex sync.Mutex
 	listeners      []IWorktreeRemovalListener
@@ -41,7 +41,7 @@ type WorktreeUseCase struct {
 func NewWorktreeUseCase(repository IWorktreeRepository, proxy IWorktreeProxy, agents IAgentPresenceReader, projects IProjectLister,
 	places IProjectReader, home WorktreeHomeDomain) *WorktreeUseCase {
 	return &WorktreeUseCase{
-		repository: repository, proxy: proxy, agents: agents, projects: projects, places: places, home: home, locks: map[string]*sync.Mutex{},
+		repository: repository, proxy: proxy, agents: agents, projects: projects, places: places, home: home,
 	}
 }
 
@@ -96,19 +96,6 @@ func (u *WorktreeUseCase) refuseInUse(ctx context.Context, domain WorktreeDomain
 	return nil
 }
 
-// lock takes the repository's mutex and returns the function that releases it.
-func (u *WorktreeUseCase) lock(repositoryPath string) func() {
-	u.locksMutex.Lock()
-	repositoryLock, found := u.locks[repositoryPath]
-	if !found {
-		repositoryLock = &sync.Mutex{}
-		u.locks[repositoryPath] = repositoryLock
-	}
-	u.locksMutex.Unlock()
-	repositoryLock.Lock()
-	return repositoryLock.Unlock
-}
-
 // Create cuts a worktree of a Project Repository on a branch and records it. The branch is the one named (started from
 // the base when it does not exist, taken over when it does, followed from the shared remote when only there, refused
 // when in use elsewhere), else one made up for the owner under "cajex/". The folder is <Worktree Home>/<Project>/
@@ -141,17 +128,12 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 	if err != nil {
 		return WorktreeDto{}, err
 	}
-	identifier := make([]byte, 4)
-	if _, err := rand.Read(identifier); err != nil {
-		return WorktreeDto{}, fmt.Errorf("generate worktree id: %w", err)
-	}
-	worktreeID := worktreeIDPrefix + hex.EncodeToString(identifier)
 
 	root, err := u.proxy.RepositoryRoot(ctx, dto.RepositoryPath)
 	if err != nil {
 		return WorktreeDto{}, err
 	}
-	defer u.lock(root)()
+	defer u.repositoryLocks.Lock(root)()
 
 	baseBranch := dto.BaseBranch
 	if baseBranch == "" {
@@ -194,7 +176,7 @@ func (u *WorktreeUseCase) Create(ctx context.Context, dto CreateWorktreeDto) (Wo
 		return WorktreeDto{}, ErrWorktreeFolderExists.WithDetail(checkoutPath)
 	}
 
-	domain := NewWorktreeDomain(worktreeID, dto, root, branch, plan.Origin(), baseBranch, checkoutPath)
+	domain := NewWorktreeDomain(identifier.New(worktreeIDPrefix, worktreeIdentityBytes), dto, root, branch, plan.Origin(), baseBranch, checkoutPath)
 	if err := u.proxy.AddWorktree(ctx, AddWorktreeDto{
 		RepositoryPath: root,
 		CheckoutPath:   checkoutPath,
@@ -330,7 +312,7 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 		return err
 	}
 	domain := record.ToDomain()
-	defer u.lock(domain.RepositoryPath())()
+	defer u.repositoryLocks.Lock(domain.RepositoryPath())()
 
 	if err := u.refuseInUse(ctx, domain); err != nil {
 		return err
@@ -403,7 +385,7 @@ func (u *WorktreeUseCase) liveBase(ctx context.Context, record *Worktree) (Workt
 	if err != nil || baseExists {
 		return domain, err
 	}
-	defer u.lock(domain.RepositoryPath())()
+	defer u.repositoryLocks.Lock(domain.RepositoryPath())()
 	// Another request may have corrected the base, or a removal re-pointed it, while this one waited for the lock.
 	current, err := u.repository.FindByID(ctx, domain.WorktreeID())
 	if err != nil {

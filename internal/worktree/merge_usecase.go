@@ -41,7 +41,7 @@ func (u *WorktreeUseCase) Merge(ctx context.Context, dto MergeWorktreeDto) (Merg
 	if err != nil {
 		return MergeResultDto{}, err
 	}
-	defer u.lock(record.RepositoryPath)()
+	defer u.repositoryLocks.Lock(record.RepositoryPath)()
 	// A removal that held the lock meanwhile may have re-pointed the base: read the record again under the lock.
 	if record, err = u.repository.FindByID(ctx, dto.WorktreeID); err != nil {
 		return MergeResultDto{}, err
