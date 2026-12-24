@@ -269,10 +269,10 @@ func TestRemoteUseCase_PairDevice_ReportsAFailingStore(t *testing.T) {
 func TestRemoteUseCase_AuthenticateAccessToken(t *testing.T) {
 	ctx := context.Background()
 	pairedAt := time.Date(2026, 12, 12, 2, 0, 0, 0, time.UTC)
-	device, accessToken, _, err := NewPairedDeviceDomain("dev-1", "Phone", "ios", pairedAt)
+	device, tokens, err := NewPairedDeviceDomain("dev-1", "Phone", "ios", pairedAt)
 	require.NoError(t, err)
 	record := device.ToEntity()
-	hash := RawSecretVo{Value: accessToken}.SHA256Hex()
+	hash := RawSecretVo{Value: tokens.Access}.SHA256Hex()
 
 	tests := []struct {
 		name         string
@@ -282,33 +282,33 @@ func TestRemoteUseCase_AuthenticateAccessToken(t *testing.T) {
 		wantLastSeen time.Time
 		wantErr      error
 	}{
-		{name: "Success: seen less than a minute ago, nothing is stored", token: " " + accessToken + " ", now: pairedAt.Add(59 * time.Second),
+		{name: "Success: seen less than a minute ago, nothing is stored", token: " " + tokens.Access + " ", now: pairedAt.Add(59 * time.Second),
 			wantLastSeen: pairedAt.Add(59 * time.Second),
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByAccessTokenHash", ctx, hash).Return(&record, nil)
 			}},
-		{name: "Success: seen a minute ago, the new time is stored", token: accessToken, now: pairedAt.Add(time.Minute),
+		{name: "Success: seen a minute ago, the new time is stored", token: tokens.Access, now: pairedAt.Add(time.Minute),
 			wantLastSeen: pairedAt.Add(time.Minute),
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByAccessTokenHash", ctx, hash).Return(&record, nil)
 				repository.On("TouchLastSeen", ctx, "dev-1", pairedAt.Add(time.Minute).UnixMilli()).Return(nil).Once()
 			}},
-		{name: "Success: the device is let in although the time cannot be stored", token: accessToken, now: pairedAt.Add(time.Minute),
+		{name: "Success: the device is let in although the time cannot be stored", token: tokens.Access, now: pairedAt.Add(time.Minute),
 			wantLastSeen: pairedAt.Add(time.Minute),
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByAccessTokenHash", ctx, hash).Return(&record, nil)
 				repository.On("TouchLastSeen", ctx, "dev-1", mock.Anything).Return(errStore).Once()
 			}},
 		{name: "Fail: no token", token: " ", now: pairedAt, setup: func(*MockPairedDeviceRepository) {}, wantErr: ErrDeviceTokenInvalid},
-		{name: "Fail: unknown token", token: accessToken, now: pairedAt, wantErr: ErrDeviceTokenInvalid,
+		{name: "Fail: unknown token", token: tokens.Access, now: pairedAt, wantErr: ErrDeviceTokenInvalid,
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByAccessTokenHash", ctx, hash).Return(nil, ErrDeviceNotFound)
 			}},
-		{name: "Fail: expired token", token: accessToken, now: pairedAt.Add(time.Hour), wantErr: ErrDeviceTokenInvalid,
+		{name: "Fail: expired token", token: tokens.Access, now: pairedAt.Add(time.Hour), wantErr: ErrDeviceTokenInvalid,
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByAccessTokenHash", ctx, hash).Return(&record, nil)
 			}},
-		{name: "Fail: the store fails", token: accessToken, now: pairedAt, wantErr: errStore,
+		{name: "Fail: the store fails", token: tokens.Access, now: pairedAt, wantErr: errStore,
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByAccessTokenHash", ctx, hash).Return(nil, errStore)
 			}},
@@ -337,10 +337,10 @@ func TestRemoteUseCase_AuthenticateAccessToken(t *testing.T) {
 func TestRemoteUseCase_RefreshDeviceToken_Refusals(t *testing.T) {
 	ctx := context.Background()
 	pairedAt := time.Date(2026, 12, 12, 2, 0, 0, 0, time.UTC)
-	device, _, refreshToken, err := NewPairedDeviceDomain("dev-1", "Phone", "ios", pairedAt)
+	device, tokens, err := NewPairedDeviceDomain("dev-1", "Phone", "ios", pairedAt)
 	require.NoError(t, err)
 	record := device.ToEntity()
-	hash := RawSecretVo{Value: refreshToken}.SHA256Hex()
+	hash := RawSecretVo{Value: tokens.Refresh}.SHA256Hex()
 
 	tests := []struct {
 		name    string
@@ -350,19 +350,19 @@ func TestRemoteUseCase_RefreshDeviceToken_Refusals(t *testing.T) {
 		wantErr error
 	}{
 		{name: "no token", token: "", now: pairedAt, setup: func(*MockPairedDeviceRepository) {}, wantErr: ErrDeviceTokenInvalid},
-		{name: "unknown token", token: refreshToken, now: pairedAt, wantErr: ErrDeviceTokenInvalid,
+		{name: "unknown token", token: tokens.Refresh, now: pairedAt, wantErr: ErrDeviceTokenInvalid,
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByRefreshTokenHash", ctx, hash).Return(nil, ErrDeviceNotFound)
 			}},
-		{name: "expired token", token: refreshToken, now: pairedAt.Add(30 * 24 * time.Hour), wantErr: ErrDeviceTokenInvalid,
+		{name: "expired token", token: tokens.Refresh, now: pairedAt.Add(30 * 24 * time.Hour), wantErr: ErrDeviceTokenInvalid,
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByRefreshTokenHash", ctx, hash).Return(&record, nil)
 			}},
-		{name: "the device cannot be looked up", token: refreshToken, now: pairedAt, wantErr: errStore,
+		{name: "the device cannot be looked up", token: tokens.Refresh, now: pairedAt, wantErr: errStore,
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByRefreshTokenHash", ctx, hash).Return(nil, errStore)
 			}},
-		{name: "the new tokens cannot be stored", token: refreshToken, now: pairedAt, wantErr: errStore,
+		{name: "the new tokens cannot be stored", token: tokens.Refresh, now: pairedAt, wantErr: errStore,
 			setup: func(repository *MockPairedDeviceRepository) {
 				repository.On("FindByRefreshTokenHash", ctx, hash).Return(&record, nil)
 				repository.On("RotateTokens", ctx, mock.Anything).Return(false, errStore)

@@ -143,32 +143,32 @@ func TestPairingCodeDomain_Redeem(t *testing.T) {
 func TestPairedDeviceDomain_TokenLifecycleAndRevocation(t *testing.T) {
 	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
 
-	device, accessToken, refreshToken, err := NewPairedDeviceDomain("dev-1", "James iPhone", "ios", now)
+	device, tokens, err := NewPairedDeviceDomain("dev-1", "James iPhone", "ios", now)
 	require.NoError(t, err)
-	assert.NotEmpty(t, accessToken)
-	assert.NotEmpty(t, refreshToken)
-	assert.NotEqual(t, accessToken, device.ToEntity().AccessTokenHash, "entity must store token hash, never raw token")
-	assert.NotEqual(t, refreshToken, device.ToEntity().RefreshTokenHash, "entity must store refresh hash, never raw token")
+	assert.NotEmpty(t, tokens.Access)
+	assert.NotEmpty(t, tokens.Refresh)
+	assert.NotEqual(t, tokens.Access, device.ToEntity().AccessTokenHash, "entity must store token hash, never raw token")
+	assert.NotEqual(t, tokens.Refresh, device.ToEntity().RefreshTokenHash, "entity must store refresh hash, never raw token")
 
-	require.NoError(t, device.VerifyAccessToken(accessToken, now.Add(10*time.Minute)))
-	assert.ErrorIs(t, device.VerifyAccessToken("wrong-token", now.Add(10*time.Minute)), ErrDeviceTokenInvalid)
-	assert.ErrorIs(t, device.VerifyAccessToken(accessToken, now.Add(2*time.Hour)), ErrDeviceTokenInvalid)
+	require.NoError(t, device.CheckAccessToken(tokens.Access, now.Add(10*time.Minute)))
+	assert.ErrorIs(t, device.CheckAccessToken("wrong-token", now.Add(10*time.Minute)), ErrDeviceTokenInvalid)
+	assert.ErrorIs(t, device.CheckAccessToken(tokens.Access, now.Add(2*time.Hour)), ErrDeviceTokenInvalid)
 
-	require.NoError(t, device.VerifyRefreshToken(refreshToken, now.Add(2*time.Hour)))
-	nextAccess, nextRefresh, err := device.RotateTokens(now.Add(2 * time.Hour))
+	require.NoError(t, device.CheckRefreshToken(tokens.Refresh, now.Add(2*time.Hour)))
+	next, err := device.RotateTokens(now.Add(2 * time.Hour))
 	require.NoError(t, err)
-	assert.NotEqual(t, accessToken, nextAccess)
-	assert.NotEqual(t, refreshToken, nextRefresh)
-	assert.ErrorIs(t, device.VerifyAccessToken(accessToken, now.Add(2*time.Hour+time.Minute)), ErrDeviceTokenInvalid)
-	assert.ErrorIs(t, device.VerifyRefreshToken(refreshToken, now.Add(2*time.Hour+time.Minute)), ErrDeviceTokenInvalid)
-	require.NoError(t, device.VerifyAccessToken(nextAccess, now.Add(2*time.Hour+time.Minute)))
+	assert.NotEqual(t, tokens.Access, next.Access)
+	assert.NotEqual(t, tokens.Refresh, next.Refresh)
+	assert.ErrorIs(t, device.CheckAccessToken(tokens.Access, now.Add(2*time.Hour+time.Minute)), ErrDeviceTokenInvalid)
+	assert.ErrorIs(t, device.CheckRefreshToken(tokens.Refresh, now.Add(2*time.Hour+time.Minute)), ErrDeviceTokenInvalid)
+	require.NoError(t, device.CheckAccessToken(next.Access, now.Add(2*time.Hour+time.Minute)))
 
 	device.Revoke(now.Add(3 * time.Hour))
 	assert.True(t, device.Revoked())
 	assert.Empty(t, device.ToEntity().AccessTokenHash)
 	assert.Empty(t, device.ToEntity().RefreshTokenHash)
-	assert.ErrorIs(t, device.VerifyAccessToken(nextAccess, now.Add(3*time.Hour+time.Second)), ErrDeviceTokenInvalid)
-	assert.ErrorIs(t, device.VerifyRefreshToken(nextRefresh, now.Add(3*time.Hour+time.Second)), ErrDeviceTokenInvalid)
+	assert.ErrorIs(t, device.CheckAccessToken(next.Access, now.Add(3*time.Hour+time.Second)), ErrDeviceTokenInvalid)
+	assert.ErrorIs(t, device.CheckRefreshToken(next.Refresh, now.Add(3*time.Hour+time.Second)), ErrDeviceTokenInvalid)
 }
 
 func TestRemoteAccessPolicyDomain_Decide(t *testing.T) {
@@ -270,7 +270,7 @@ func TestNewPairedDeviceDomain_Metadata(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			device, _, _, err := NewPairedDeviceDomain("dev-1", tt.deviceName, tt.platform, now)
+			device, _, err := NewPairedDeviceDomain("dev-1", tt.deviceName, tt.platform, now)
 
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
@@ -285,7 +285,7 @@ func TestNewPairedDeviceDomain_Metadata(t *testing.T) {
 
 func TestPairedDeviceDomain_ARevokedDevice(t *testing.T) {
 	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
-	device, _, _, err := NewPairedDeviceDomain("dev-1", "Phone", "ios", now)
+	device, _, err := NewPairedDeviceDomain("dev-1", "Phone", "ios", now)
 	require.NoError(t, err)
 	device.Revoke(now.Add(time.Minute))
 
@@ -295,10 +295,9 @@ func TestPairedDeviceDomain_ARevokedDevice(t *testing.T) {
 	})
 
 	t.Run("gets no new tokens", func(t *testing.T) {
-		accessToken, refreshToken, err := device.RotateTokens(now.Add(time.Hour))
+		tokens, err := device.RotateTokens(now.Add(time.Hour))
 		assert.ErrorIs(t, err, ErrDeviceTokenInvalid)
-		assert.Empty(t, accessToken)
-		assert.Empty(t, refreshToken)
+		assert.Equal(t, DeviceTokensVo{}, tokens)
 	})
 }
 

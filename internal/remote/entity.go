@@ -22,17 +22,15 @@ type PairedDevice struct {
 // ToDomain converts the persisted entity to its domain model.
 func (d PairedDevice) ToDomain() PairedDeviceDomain {
 	return PairedDeviceDomain{
-		deviceID:              d.DeviceID,
-		name:                  d.Name,
-		platform:              d.Platform,
-		accessTokenHash:       d.AccessTokenHash,
-		accessTokenExpiresAt:  time.UnixMilli(d.AccessTokenExpiresMilli),
-		refreshTokenHash:      d.RefreshTokenHash,
-		refreshTokenExpiresAt: time.UnixMilli(d.RefreshTokenExpiresMilli),
-		pairedAt:              time.UnixMilli(d.PairedAtUnixMilli),
-		lastSeenAt:            time.UnixMilli(d.LastSeenAtUnixMilli),
-		revoked:               d.Revoked,
-		revokedAt:             time.UnixMilli(d.RevokedAtUnixMilli),
+		deviceID:   d.DeviceID,
+		name:       d.Name,
+		platform:   d.Platform,
+		access:     tokenCredentialVo{hash: d.AccessTokenHash, expiresAt: time.UnixMilli(d.AccessTokenExpiresMilli)},
+		refresh:    tokenCredentialVo{hash: d.RefreshTokenHash, expiresAt: time.UnixMilli(d.RefreshTokenExpiresMilli)},
+		pairedAt:   time.UnixMilli(d.PairedAtUnixMilli),
+		lastSeenAt: time.UnixMilli(d.LastSeenAtUnixMilli),
+		revoked:    d.Revoked,
+		revokedAt:  time.UnixMilli(d.RevokedAtUnixMilli),
 	}
 }
 

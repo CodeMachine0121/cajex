@@ -126,14 +126,14 @@ func (u *RemoteUseCase) PairDevice(ctx context.Context, input PairDeviceInputDto
 		return IssuedSessionDto{}, err
 	}
 
-	deviceDomain, accessToken, refreshToken, err := NewPairedDeviceDomain(uuid.NewString(), trimmedName, input.DevicePlatform, now)
+	device, tokens, err := NewPairedDeviceDomain(uuid.NewString(), trimmedName, input.DevicePlatform, now)
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
-	if err := u.devices.Create(ctx, deviceDomain.ToEntity()); err != nil {
+	if err := u.devices.Create(ctx, device.ToEntity()); err != nil {
 		return IssuedSessionDto{}, err
 	}
-	return deviceDomain.ToIssuedSessionDto(accessToken, refreshToken), nil
+	return device.ToIssuedSessionDto(tokens), nil
 }
 
 // AuthenticateAccessToken verifies a bearer Device Token against persisted non-revoked devices.
@@ -153,16 +153,17 @@ func (u *RemoteUseCase) AuthenticateAccessToken(ctx context.Context, rawToken st
 
 	now := u.now()
 	previousLastSeen := time.UnixMilli(record.LastSeenAtUnixMilli)
-	deviceDomain := record.ToDomain()
-	if err := deviceDomain.VerifyAccessToken(trimmed, now); err != nil {
+	device := record.ToDomain()
+	if err := device.CheckAccessToken(trimmed, now); err != nil {
 		return PairedDeviceDto{}, err
 	}
+	device.MarkSeen(now)
 	if now.Sub(previousLastSeen) >= lastSeenUpdateInterval {
 		if err := u.devices.TouchLastSeen(ctx, record.DeviceID, now.UnixMilli()); err != nil {
 			slog.Debug("update paired device last seen", "device_id", record.DeviceID, "error", err)
 		}
 	}
-	return deviceDomain.ToDto(), nil
+	return device.ToDto(), nil
 }
 
 // RefreshDeviceToken validates an active refresh token and atomically rotates both access and refresh tokens via compare-and-swap.
@@ -181,22 +182,22 @@ func (u *RemoteUseCase) RefreshDeviceToken(ctx context.Context, rawRefreshToken 
 	}
 
 	now := u.now()
-	deviceDomain := record.ToDomain()
-	if err := deviceDomain.VerifyRefreshToken(trimmed, now); err != nil {
+	device := record.ToDomain()
+	if err := device.CheckRefreshToken(trimmed, now); err != nil {
 		return IssuedSessionDto{}, err
 	}
-	accessToken, refreshToken, err := deviceDomain.RotateTokens(now)
+	tokens, err := device.RotateTokens(now)
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
-	rotated, err := u.devices.RotateTokens(ctx, deviceDomain.ToTokenRotationDto(hash))
+	rotated, err := u.devices.RotateTokens(ctx, device.ToTokenRotationDto(hash))
 	if err != nil {
 		return IssuedSessionDto{}, err
 	}
 	if !rotated {
 		return IssuedSessionDto{}, ErrDeviceTokenInvalid
 	}
-	return deviceDomain.ToIssuedSessionDto(accessToken, refreshToken), nil
+	return device.ToIssuedSessionDto(tokens), nil
 }
 
 // GetRemoteStatus returns the current Tailscale listener status and optional calling remote device.
@@ -253,12 +254,12 @@ func (u *RemoteUseCase) RevokePairedDevice(ctx context.Context, deviceID string)
 		return PairedDeviceDto{}, err
 	}
 	now := u.now()
-	deviceDomain := record.ToDomain()
-	deviceDomain.Revoke(now)
+	device := record.ToDomain()
+	device.Revoke(now)
 	if _, err := u.devices.Revoke(ctx, trimmedID, now.UnixMilli()); err != nil {
 		return PairedDeviceDto{}, err
 	}
-	return deviceDomain.ToDto(), nil
+	return device.ToDto(), nil
 }
 
 // RevokeAllPairedDevices revokes every active paired device immediately.

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"fmt"
 	"math/big"
 	"net"
@@ -28,9 +27,6 @@ const (
 	pairingCodeUpperBound        = 1_000_000
 	maxPairingAttempts           = 5
 
-	deviceTokenBytes       = 32
-	accessTokenPrefix      = "cjx_at_"
-	refreshTokenPrefix     = "cjx_rt_"
 	defaultAccessTokenTTL  = 1 * time.Hour
 	defaultRefreshTokenTTL = 30 * 24 * time.Hour
 
@@ -242,24 +238,22 @@ func (p PairingCodeDomain) ToDto(endpoint string) PairingCodeDto {
 
 // PairedDeviceDomain encapsulates the credential lifecycle and revocation rules of one paired remote device.
 type PairedDeviceDomain struct {
-	deviceID              string
-	name                  string
-	platform              string
-	accessTokenHash       string
-	accessTokenExpiresAt  time.Time
-	refreshTokenHash      string
-	refreshTokenExpiresAt time.Time
-	pairedAt              time.Time
-	lastSeenAt            time.Time
-	revoked               bool
-	revokedAt             time.Time
+	deviceID   string
+	name       string
+	platform   string
+	access     tokenCredentialVo
+	refresh    tokenCredentialVo
+	pairedAt   time.Time
+	lastSeenAt time.Time
+	revoked    bool
+	revokedAt  time.Time
 }
 
 // NewPairedDeviceDomain creates a newly paired device with normalized metadata and fresh rotated credentials.
-func NewPairedDeviceDomain(deviceID, name, platform string, now time.Time) (PairedDeviceDomain, string, string, error) {
+func NewPairedDeviceDomain(deviceID, name, platform string, now time.Time) (PairedDeviceDomain, DeviceTokensVo, error) {
 	trimmedName := strings.TrimSpace(name)
 	if trimmedName == "" {
-		return PairedDeviceDomain{}, "", "", ErrDeviceNameRequired
+		return PairedDeviceDomain{}, DeviceTokensVo{}, ErrDeviceNameRequired
 	}
 	if len(trimmedName) > maxDeviceNameLength {
 		trimmedName = trimmedName[:maxDeviceNameLength]
@@ -279,60 +273,44 @@ func NewPairedDeviceDomain(deviceID, name, platform string, now time.Time) (Pair
 		pairedAt:   now,
 		lastSeenAt: now,
 	}
-	accessToken, refreshToken, err := device.RotateTokens(now)
+	tokens, err := device.RotateTokens(now)
 	if err != nil {
-		return PairedDeviceDomain{}, "", "", err
+		return PairedDeviceDomain{}, DeviceTokensVo{}, err
 	}
-	return device, accessToken, refreshToken, nil
+	return device, tokens, nil
 }
 
-// RotateTokens generates fresh cryptographically random access and refresh tokens, storing only their SHA-256 hashes.
-func (d *PairedDeviceDomain) RotateTokens(now time.Time) (string, string, error) {
+// RotateTokens gives the device two new tokens, keeping only their digests; a revoked device gets none.
+func (d *PairedDeviceDomain) RotateTokens(now time.Time) (DeviceTokensVo, error) {
 	if d.revoked {
-		return "", "", ErrDeviceTokenInvalid
+		return DeviceTokensVo{}, ErrDeviceTokenInvalid
 	}
-	accessBytes := make([]byte, deviceTokenBytes)
-	if _, err := rand.Read(accessBytes); err != nil {
-		return "", "", fmt.Errorf("generate access token: %w", err)
-	}
-	refreshBytes := make([]byte, deviceTokenBytes)
-	if _, err := rand.Read(refreshBytes); err != nil {
-		return "", "", fmt.Errorf("generate refresh token: %w", err)
-	}
-	accessToken := accessTokenPrefix + base64.RawURLEncoding.EncodeToString(accessBytes)
-	refreshToken := refreshTokenPrefix + base64.RawURLEncoding.EncodeToString(refreshBytes)
-
-	d.accessTokenHash = RawSecretVo{Value: accessToken}.SHA256Hex()
-	d.accessTokenExpiresAt = now.Add(defaultAccessTokenTTL)
-	d.refreshTokenHash = RawSecretVo{Value: refreshToken}.SHA256Hex()
-	d.refreshTokenExpiresAt = now.Add(defaultRefreshTokenTTL)
+	tokens := NewDeviceTokensVo()
+	d.access = tokenCredentialVo{hash: RawSecretVo{Value: tokens.Access}.SHA256Hex(), expiresAt: now.Add(defaultAccessTokenTTL)}
+	d.refresh = tokenCredentialVo{hash: RawSecretVo{Value: tokens.Refresh}.SHA256Hex(), expiresAt: now.Add(defaultRefreshTokenTTL)}
 	d.lastSeenAt = now
-	return accessToken, refreshToken, nil
+	return tokens, nil
 }
 
-// VerifyAccessToken checks that the device is active, not revoked, and its access token matches and is not expired.
-func (d *PairedDeviceDomain) VerifyAccessToken(rawToken string, now time.Time) error {
-	if d.revoked || d.accessTokenHash == "" || !now.Before(d.accessTokenExpiresAt) {
+// CheckAccessToken refuses a token that is not the device's access token, has expired, or whose device is revoked.
+func (d PairedDeviceDomain) CheckAccessToken(rawToken string, now time.Time) error {
+	if d.revoked || !d.access.Matches(rawToken, now) {
 		return ErrDeviceTokenInvalid
 	}
-	candidateHash := RawSecretVo{Value: rawToken}.SHA256Hex()
-	if subtle.ConstantTimeCompare([]byte(candidateHash), []byte(d.accessTokenHash)) != 1 {
-		return ErrDeviceTokenInvalid
-	}
-	d.lastSeenAt = now
 	return nil
 }
 
-// VerifyRefreshToken checks that the device is active, not revoked, and its refresh token matches and is not expired.
-func (d PairedDeviceDomain) VerifyRefreshToken(rawToken string, now time.Time) error {
-	if d.revoked || d.refreshTokenHash == "" || !now.Before(d.refreshTokenExpiresAt) {
-		return ErrDeviceTokenInvalid
-	}
-	candidateHash := RawSecretVo{Value: rawToken}.SHA256Hex()
-	if subtle.ConstantTimeCompare([]byte(candidateHash), []byte(d.refreshTokenHash)) != 1 {
+// CheckRefreshToken refuses a token that is not the device's refresh token, has expired, or whose device is revoked.
+func (d PairedDeviceDomain) CheckRefreshToken(rawToken string, now time.Time) error {
+	if d.revoked || !d.refresh.Matches(rawToken, now) {
 		return ErrDeviceTokenInvalid
 	}
 	return nil
+}
+
+// MarkSeen notes that the device called.
+func (d *PairedDeviceDomain) MarkSeen(now time.Time) {
+	d.lastSeenAt = now
 }
 
 // Revoke marks the device revoked and wipes its active token hashes so existing credentials fail immediately.
@@ -342,8 +320,8 @@ func (d *PairedDeviceDomain) Revoke(now time.Time) {
 	}
 	d.revoked = true
 	d.revokedAt = now
-	d.accessTokenHash = ""
-	d.refreshTokenHash = ""
+	d.access.hash = ""
+	d.refresh.hash = ""
 }
 
 // Revoked reports whether the device has been revoked.
@@ -359,10 +337,10 @@ func (d PairedDeviceDomain) ToEntity() PairedDevice {
 		DeviceID:                 d.deviceID,
 		Name:                     d.name,
 		Platform:                 d.platform,
-		AccessTokenHash:          d.accessTokenHash,
-		AccessTokenExpiresMilli:  d.accessTokenExpiresAt.UnixMilli(),
-		RefreshTokenHash:         d.refreshTokenHash,
-		RefreshTokenExpiresMilli: d.refreshTokenExpiresAt.UnixMilli(),
+		AccessTokenHash:          d.access.hash,
+		AccessTokenExpiresMilli:  d.access.expiresAt.UnixMilli(),
+		RefreshTokenHash:         d.refresh.hash,
+		RefreshTokenExpiresMilli: d.refresh.expiresAt.UnixMilli(),
 		PairedAtUnixMilli:        d.pairedAt.UnixMilli(),
 		LastSeenAtUnixMilli:      d.lastSeenAt.UnixMilli(),
 		Revoked:                  d.revoked,
@@ -376,13 +354,13 @@ func (d PairedDeviceDomain) ToDto() PairedDeviceDto {
 }
 
 // ToIssuedSessionDto packages the paired device and raw issued credentials for one-time delivery to the caller.
-func (d PairedDeviceDomain) ToIssuedSessionDto(accessToken, refreshToken string) IssuedSessionDto {
+func (d PairedDeviceDomain) ToIssuedSessionDto(tokens DeviceTokensVo) IssuedSessionDto {
 	return IssuedSessionDto{
 		Device:                     d.ToDto(),
-		AccessToken:                accessToken,
-		AccessTokenExpiresAtMilli:  d.accessTokenExpiresAt.UnixMilli(),
-		RefreshToken:               refreshToken,
-		RefreshTokenExpiresAtMilli: d.refreshTokenExpiresAt.UnixMilli(),
+		AccessToken:                tokens.Access,
+		AccessTokenExpiresAtMilli:  d.access.expiresAt.UnixMilli(),
+		RefreshToken:               tokens.Refresh,
+		RefreshTokenExpiresAtMilli: d.refresh.expiresAt.UnixMilli(),
 	}
 }
 
@@ -391,10 +369,10 @@ func (d PairedDeviceDomain) ToTokenRotationDto(expectedRefreshTokenHash string) 
 	return TokenRotationDto{
 		DeviceID:                 d.deviceID,
 		ExpectedRefreshTokenHash: expectedRefreshTokenHash,
-		AccessTokenHash:          d.accessTokenHash,
-		AccessTokenExpiresMilli:  d.accessTokenExpiresAt.UnixMilli(),
-		RefreshTokenHash:         d.refreshTokenHash,
-		RefreshTokenExpiresMilli: d.refreshTokenExpiresAt.UnixMilli(),
+		AccessTokenHash:          d.access.hash,
+		AccessTokenExpiresMilli:  d.access.expiresAt.UnixMilli(),
+		RefreshTokenHash:         d.refresh.hash,
+		RefreshTokenExpiresMilli: d.refresh.expiresAt.UnixMilli(),
 		LastSeenAtUnixMilli:      d.lastSeenAt.UnixMilli(),
 	}
 }
