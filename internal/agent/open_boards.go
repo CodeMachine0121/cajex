@@ -198,7 +198,7 @@ func (b *openBoards) AttachNames(ctx context.Context, dtos []AgentDto) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	records, err := b.repository.FindByIDs(ctx, ids)
+	records, err := b.repository.ListByIDs(ctx, ids)
 	if err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func (b *openBoards) findOpenLocked(ctx context.Context, boardID string) (BoardD
 	if boardID == "" {
 		return BoardDomain{}, ErrBoardClosed
 	}
-	records, err := b.repository.FindByIDs(ctx, []string{boardID})
+	records, err := b.repository.ListByIDs(ctx, []string{boardID})
 	if err != nil {
 		return BoardDomain{}, err
 	}

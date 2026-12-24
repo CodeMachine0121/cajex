@@ -170,7 +170,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixture := newFixture(t)
 		existing := &Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(existing, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{*existing}, nil)
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{*existing}, nil)
 		fixture.expectCreate()
 		process := newScriptedProcess(0)
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
@@ -230,7 +230,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 	t.Run("Success: blank Board name inherits parent's Board", func(t *testing.T) {
 		fixture := newFixture(t)
 		fixture.repository.On("FindByID", mock.Anything, "lead").Return(&Agent{ID: "lead", ProjectID: "p1", BoardID: "brd-1"}, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{{ID: "brd-1", Name: "boards"}}, nil)
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{{ID: "brd-1", Name: "boards"}}, nil)
 		fixture.expectCreate()
 		process := newScriptedProcess(0)
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil)
@@ -302,7 +302,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixture := newFixture(t)
 		closedAt := time.Now()
 		fixture.repository.On("FindByID", mock.Anything, "lead").Return(&Agent{ID: "lead", ProjectID: "p1", BoardID: "brd-closed"}, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
 			{ID: "brd-closed", ProjectID: "p1", Name: "boards", NameKey: "boards", ClosedAt: &closedAt},
 		}, nil)
 
@@ -325,7 +325,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		process.endsOn(ProcessSignalKill)
 		// When proxy.Start runs, simulate CloseBoard having closed brd-race before commitBoardLocked runs.
 		fixture.proxy.On("Start", mock.Anything).Return(process, nil).Once()
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
 
 		_, err := fixture.useCase.Start(context.Background(), StartAgentDto{ProjectID: "p1", Name: "racer", Board: "boards"})
 
@@ -394,7 +394,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		fixtureExisting := newFixture(t)
 		existing := &Board{ID: "brd-keep", ProjectID: "p1", Name: "keep", NameKey: "keep"}
 		fixtureExisting.boards.On("FindOpenByKey", mock.Anything, "p1", "keep").Return(existing, nil).Once()
-		fixtureExisting.boards.On("FindByIDs", mock.Anything, []string{"brd-keep"}).Return([]Board{*existing}, nil).Once()
+		fixtureExisting.boards.On("ListByIDs", mock.Anything, []string{"brd-keep"}).Return([]Board{*existing}, nil).Once()
 		processExisting := newScriptedProcess(137)
 		processExisting.endsOn(ProcessSignalKill)
 		fixtureExisting.proxy.On("Start", mock.Anything).Return(processExisting, nil).Once()
@@ -440,7 +440,7 @@ func TestAgentUseCase_Start_Boards(t *testing.T) {
 		closedBoard.ClosedAt = &closedAt
 
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(&board, nil).Once()
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-contend"}).Return([]Board{closedBoard}, nil).Once()
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-contend"}).Return([]Board{closedBoard}, nil).Once()
 
 		process := newScriptedProcess(137)
 		process.endsOn(ProcessSignalKill)
@@ -536,7 +536,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 
 		board := &Board{ID: "brd-1", ProjectID: "p1", Name: "boards", NameKey: "boards"}
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "boards").Return(board, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{*board}, nil).Maybe()
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-1"}).Return([]Board{*board}, nil).Maybe()
 
 		leadProcess := newScriptedProcess(143)
 		leadProcess.endsOn(ProcessSignalTerminate)
@@ -592,7 +592,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 
 		searchBoard := &Board{ID: "brd-s", ProjectID: "p1", Name: "search", NameKey: "search"}
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "search").Return(searchBoard, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-s"}).Return([]Board{*searchBoard}, nil).Maybe()
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-s"}).Return([]Board{*searchBoard}, nil).Maybe()
 
 		queued, err := fixture.useCase.Start(context.Background(), StartAgentDto{
 			ProjectID: "p1", Name: "queued-search", Board: "search", QueueWhenFull: true,
@@ -648,7 +648,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 	t.Run("Success: closing by BoardID ignores a newly opened Board with the same name", func(t *testing.T) {
 		fixture := newFixture(t)
 		closedAt := time.Now()
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-old"}).Return([]Board{
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-old"}).Return([]Board{
 			{ID: "brd-old", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
 		}, nil).Once()
 
@@ -659,7 +659,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 		fixture.boards.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 
 		openBoard := Board{ID: "brd-new", ProjectID: "p1", Name: "search", NameKey: "search"}
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-new"}).Return([]Board{openBoard}, nil).Once()
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-new"}).Return([]Board{openBoard}, nil).Once()
 		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{}, nil).Once()
 		fixture.boards.On("Update", mock.Anything, mock.MatchedBy(func(b *Board) bool {
 			return b.ID == "brd-new" && b.ClosedAt != nil
@@ -711,7 +711,7 @@ func TestAgentUseCase_CloseBoard(t *testing.T) {
 
 		board := &Board{ID: "brd-p", ProjectID: "p1", Name: "parallel", NameKey: "parallel"}
 		fixture.boards.On("FindOpenByKey", mock.Anything, "p1", "parallel").Return(board, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-p"}).Return([]Board{*board}, nil).Maybe()
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-p"}).Return([]Board{*board}, nil).Maybe()
 
 		// Two stubborn processes that ignore SIGTERM and only exit on SIGKILL (each waits stopGracePeriod).
 		// A polite request returns once both were made, or after a while when the other one does not come.
@@ -790,11 +790,11 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 
 		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent, mainAgent}, nil)
 		fixture.repository.On("FindByID", mock.Anything, "a-closed").Return(&closedAgent, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed", "brd-open"}).Return([]Board{
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-closed", "brd-open"}).Return([]Board{
 			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
 			{ID: "brd-open", ProjectID: "p1", Name: "billing", NameKey: "billing"},
 		}, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
 			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
 		}, nil)
 
@@ -822,10 +822,10 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		openAgent.BoardID = "brd-open"
 
 		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{closedAgent, openAgent}, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-closed"}).Return([]Board{
 			{ID: "brd-closed", ProjectID: "p1", Name: "search", NameKey: "search", ClosedAt: &closedAt},
 		}, nil)
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-open"}).Return([]Board{
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-open"}).Return([]Board{
 			{ID: "brd-open", ProjectID: "p1", Name: "billing", NameKey: "billing"},
 		}, nil)
 
@@ -853,9 +853,9 @@ func TestAgentUseCase_ClosedBoardNotResumable(t *testing.T) {
 		closedBoard.ClosedAt = &closedAt
 
 		fixture.repository.On("List", mock.Anything, "p1").Return([]Agent{racer}, nil)
-		// First FindByIDs (top of resumeOne) sees the Board open; second (commitBoardLocked in launch) sees it closed.
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{openBoard}, nil).Once()
-		fixture.boards.On("FindByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
+		// First ListByIDs (top of resumeOne) sees the Board open; second (commitBoardLocked in launch) sees it closed.
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{openBoard}, nil).Once()
+		fixture.boards.On("ListByIDs", mock.Anything, []string{"brd-race"}).Return([]Board{closedBoard}, nil).Once()
 
 		process := newScriptedProcess(137)
 		process.endsOn(ProcessSignalKill)

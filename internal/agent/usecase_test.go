@@ -170,7 +170,7 @@ var workBoard = Board{ID: "brd-work", ProjectID: "p1", Name: "work", NameKey: "w
 // expectWorkBoard lets every start that names the Board "work" join workBoard.
 func expectWorkBoard(boards *MockBoardRepository) {
 	boards.On("FindOpenByKey", mock.Anything, "p1", "work").Return(&workBoard, nil).Maybe()
-	boards.On("FindByIDs", mock.Anything, []string{workBoard.ID}).Return([]Board{workBoard}, nil).Maybe()
+	boards.On("ListByIDs", mock.Anything, []string{workBoard.ID}).Return([]Board{workBoard}, nil).Maybe()
 }
 
 // workBoards is a Board repository that knows only workBoard.
@@ -364,7 +364,7 @@ func TestAgentUseCase_Start_ProjectAndLaunch(t *testing.T) {
 			fixture := newFixture(t)
 			tt.setup(fixture)
 			fixture.boards.On("FindOpenByKey", mock.Anything, "p-shop", "work").Return(&shopBoard, nil).Maybe()
-			fixture.boards.On("FindByIDs", mock.Anything, []string{shopBoard.ID}).Return([]Board{shopBoard}, nil).Maybe()
+			fixture.boards.On("ListByIDs", mock.Anything, []string{shopBoard.ID}).Return([]Board{shopBoard}, nil).Maybe()
 			process := newScriptedProcess(0)
 			fixture.repository.On("Create", mock.Anything, mock.Anything).Return(nil).Maybe()
 			fixture.proxy.On("Start", mock.Anything).Return(process, nil).Maybe()

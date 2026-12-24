@@ -48,7 +48,7 @@ func TestBoardRepository(t *testing.T) {
 		assert.ErrorIs(t, err, agent.ErrBoardNotFound)
 	})
 
-	t.Run("Update closes Board; FindOpenByKey ignores closed; ListByProject and FindByIDs still find it", func(t *testing.T) {
+	t.Run("Update closes Board; FindOpenByKey ignores closed; ListByProject and ListByIDs still find it", func(t *testing.T) {
 		closedAt := base.Add(time.Minute)
 		search.ClosedAt = &closedAt
 		require.NoError(t, repo.Update(ctx, search))
@@ -65,11 +65,11 @@ func TestBoardRepository(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, all, 2)
 
-		byIDs, err := repo.FindByIDs(ctx, []string{"brd-1", "brd-2"})
+		byIDs, err := repo.ListByIDs(ctx, []string{"brd-1", "brd-2"})
 		require.NoError(t, err)
 		require.Len(t, byIDs, 2)
 
-		empty, err := repo.FindByIDs(ctx, nil)
+		empty, err := repo.ListByIDs(ctx, nil)
 		require.NoError(t, err)
 		assert.Empty(t, empty)
 	})
@@ -78,7 +78,7 @@ func TestBoardRepository(t *testing.T) {
 		require.NoError(t, repo.Delete(ctx, "brd-2"))
 		_, err := repo.FindOpenByKey(ctx, "proj-shop", "billing")
 		assert.ErrorIs(t, err, agent.ErrBoardNotFound)
-		byIDs, err := repo.FindByIDs(ctx, []string{"brd-2"})
+		byIDs, err := repo.ListByIDs(ctx, []string{"brd-2"})
 		require.NoError(t, err)
 		assert.Empty(t, byIDs)
 	})

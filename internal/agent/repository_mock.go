@@ -101,7 +101,7 @@ func (m *MockBoardRepository) ListOpenByProject(ctx context.Context, projectID s
 	return args.Get(0).([]Board), args.Error(1)
 }
 
-func (m *MockBoardRepository) FindByIDs(ctx context.Context, ids []string) ([]Board, error) {
+func (m *MockBoardRepository) ListByIDs(ctx context.Context, ids []string) ([]Board, error) {
 	args := m.Called(ctx, ids)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)

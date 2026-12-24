@@ -62,8 +62,8 @@ func (r *BoardRepository) ListOpenByProject(ctx context.Context, projectID strin
 	return records, nil
 }
 
-// FindByIDs returns the persisted Boards (open or closed) with the given identifiers.
-func (r *BoardRepository) FindByIDs(ctx context.Context, ids []string) ([]agent.Board, error) {
+// ListByIDs returns the persisted Boards (open or closed) with the given identifiers.
+func (r *BoardRepository) ListByIDs(ctx context.Context, ids []string) ([]agent.Board, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}

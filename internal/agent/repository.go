@@ -39,8 +39,8 @@ type IBoardRepository interface {
 	ListByProject(ctx context.Context, projectID string) ([]Board, error)
 	// ListOpenByProject lists the project's open Boards oldest first.
 	ListOpenByProject(ctx context.Context, projectID string) ([]Board, error)
-	// FindByIDs returns the persisted Boards (open or closed) with the given identifiers.
-	FindByIDs(ctx context.Context, ids []string) ([]Board, error)
+	// ListByIDs returns the persisted Boards (open or closed) with the given identifiers.
+	ListByIDs(ctx context.Context, ids []string) ([]Board, error)
 }
 
 // ProcessSignal is a request to end or interrupt a process group.
