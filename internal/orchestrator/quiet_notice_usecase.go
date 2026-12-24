@@ -52,7 +52,8 @@ func (u *QuietNoticeUseCase) AgentEnded(ctx context.Context, ended agent.EndedAg
 	}
 }
 
-// deliverToParent puts the notice in the Parent Agent's Inbox, unless the parent has ended or the Sub-agent owes no Result Report.
+// deliverToParent puts the notice in the Parent Agent's Inbox, unless the parent has ended or the Sub-agent owes no
+// Result Report.
 func (u *QuietNoticeUseCase) deliverToParent(ctx context.Context, about agent.AgentDto, workGivenAt time.Time, bodyOf func(QuietNoticeDomain) string) error {
 	parentID, err := u.inboxes.ParentToTell(ctx, about)
 	if err != nil || parentID == "" {

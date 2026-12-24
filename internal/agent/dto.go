@@ -97,7 +97,7 @@ type AgentDto struct {
 	PermissionLevel agentprogram.PermissionLevel
 	// TurnReminder is false for a Degraded Agent and for an agent with an unsupported program.
 	TurnReminder bool
-	// UnsupportedProgram marks an agent recorded before this change that ran no supported Agent Program.
+	// UnsupportedProgram marks an agent that is recorded without a supported Agent Program.
 	UnsupportedProgram bool
 	// Resumable is true when the Developer may resume this agent into its previous conversation.
 	Resumable bool

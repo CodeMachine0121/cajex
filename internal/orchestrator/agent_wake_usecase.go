@@ -105,8 +105,8 @@ func (u *AgentWakeUseCase) Deliver(ctx context.Context, message MessageDomain) e
 
 // HandOut returns what the agent is to see now, oldest first, and marks it read. A moment of a turn also tells whether
 // the agent works, when it comes from inside the agent's own work. A hook call must come from the agent's own program; a
-// paused agent is handed nothing.
-// When the conversation refused what the hook was given last, exactly that is unread again.
+// paused agent is handed nothing. When the conversation refused what the hook was given last, exactly that is unread
+// again.
 func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsVo, dto HandOutDto) ([]InboxMessageDto, error) {
 	if !dto.Moment.IsKnown() {
 		return nil, ErrTurnMomentUnknown

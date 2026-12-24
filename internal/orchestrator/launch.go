@@ -62,8 +62,9 @@ func (p *AgentLaunchPreparer) Prepare(ctx context.Context, dto agent.LaunchDto) 
 }
 
 // Release lets the agent's program's proxy undo what it left outside the agent's files, then removes the folder holding
-// the agent's launch files; when the proxy cannot undo its part, the folder (which records it) is kept. An identifier that is not a single folder name is refused so a bad id can never reach
-// outside the agent files folder. An agent of no supported program has nothing but its folder to remove.
+// the agent's launch files; when the proxy cannot undo its part, the folder (which records it) is kept. An identifier
+// that is not a single folder name is refused so a bad id can never reach outside the agent files folder. An agent of no
+// supported program has nothing but its folder to remove.
 func (p *AgentLaunchPreparer) Release(ctx context.Context, dto agent.LaunchDto) error {
 	agentID := dto.AgentID
 	if agentID == "" || agentID == "." || agentID == ".." || filepath.Base(agentID) != agentID {

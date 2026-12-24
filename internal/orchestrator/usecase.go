@@ -328,15 +328,15 @@ func (u *OrchestratorUseCase) ReportProgramSession(ctx context.Context, claims A
 // ListProjectMessages shows the Developer a project's newest limit messages oldest first, with the names of their
 // recipients and the project's rate-limit warning. Reading never marks a message read.
 func (u *OrchestratorUseCase) ListProjectMessages(ctx context.Context, reference string, limit int) (ProjectMessagesDto, error) {
-	project, err := u.projects.Get(ctx, reference)
+	owner, err := u.projects.Get(ctx, reference)
 	if err != nil {
 		return ProjectMessagesDto{}, err
 	}
-	records, err := u.messages.ListByProject(ctx, project.ProjectID, limit)
+	records, err := u.messages.ListByProject(ctx, owner.ProjectID, limit)
 	if err != nil {
 		return ProjectMessagesDto{}, err
 	}
-	members, err := u.agents.List(ctx, project.ProjectID)
+	members, err := u.agents.List(ctx, owner.ProjectID)
 	if err != nil {
 		return ProjectMessagesDto{}, err
 	}
@@ -344,11 +344,11 @@ func (u *OrchestratorUseCase) ListProjectMessages(ctx context.Context, reference
 	for _, member := range members {
 		names[member.ID] = member.Name
 	}
-	result := ProjectMessagesDto{ProjectID: project.ProjectID, Messages: make([]ProjectMessageDto, 0, len(records))}
+	result := ProjectMessagesDto{ProjectID: owner.ProjectID, Messages: make([]ProjectMessageDto, 0, len(records))}
 	for _, record := range records {
 		result.Messages = append(result.Messages, record.ToProjectMessageDto(names[record.RecipientAgentID]))
 	}
-	if warning, flagged := u.rate.Warning(project.ProjectID); flagged {
+	if warning, flagged := u.rate.Warning(owner.ProjectID); flagged {
 		result.Warning = &warning
 	}
 	return result, nil
@@ -361,10 +361,10 @@ func (u *OrchestratorUseCase) RateLimitWarnings() []RateLimitWarningDto {
 
 // ClearRateLimitWarning removes a project's warning; clearing a project without one is fine.
 func (u *OrchestratorUseCase) ClearRateLimitWarning(ctx context.Context, reference string) error {
-	project, err := u.projects.Get(ctx, reference)
+	owner, err := u.projects.Get(ctx, reference)
 	if err != nil {
 		return err
 	}
-	u.rate.Clear(project.ProjectID)
+	u.rate.Clear(owner.ProjectID)
 	return nil
 }

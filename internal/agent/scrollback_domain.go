@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"slices"
 	"sync"
 )
@@ -81,7 +82,7 @@ func (s *ScrollbackDomain) Write(p []byte) {
 		s.start = (s.start + len(overflow)) % s.capacity
 	}
 	for watcher := range s.watchers {
-		chunk := append([]byte(nil), p...)
+		chunk := bytes.Clone(p)
 		select {
 		case watcher.output <- chunk:
 		default:
@@ -97,7 +98,7 @@ func (s *ScrollbackDomain) Write(p []byte) {
 func (s *ScrollbackDomain) Watch() ([]byte, *WatchDomain) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	replay := append(append([]byte(nil), s.ring[s.start:]...), s.ring[:s.start]...)
+	replay := append(bytes.Clone(s.ring[s.start:]), s.ring[:s.start]...)
 	watcher := &WatchDomain{scrollback: s, output: make(chan []byte, watcherBufferChunks)}
 	if s.closed {
 		close(watcher.output)

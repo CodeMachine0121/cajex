@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -42,7 +43,7 @@ func NewAgentTokenKeyDomain(secret []byte) (AgentTokenKeyDomain, error) {
 	if len(secret) < minimumSecretBytes {
 		return AgentTokenKeyDomain{}, ErrSecretTooShort
 	}
-	return AgentTokenKeyDomain{secret: append([]byte(nil), secret...)}, nil
+	return AgentTokenKeyDomain{secret: bytes.Clone(secret)}, nil
 }
 
 // Issue signs the claims into a token: "v1.<payload>.<signature>" (URL-safe base64 without padding).
