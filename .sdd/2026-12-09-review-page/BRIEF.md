@@ -125,7 +125,7 @@ and mock-ups leave open. Owner review welcome.
    "no later changes" (and "no earlier changes" for `N` at the very first one).
 6. **Below 120 columns** `s` is refused with "split needs 120 columns" and the Split choice is remembered: when the
    terminal grows back to ≥ 120 the chosen view returns. The toolbar's view group then reads `Unified` filled followed by
-   muted `auto: terminal is N cols`, and `branch → base` is dropped when the line has no room for it.
+   muted `split needs 120 columns`, and `branch → base` is dropped when the line has no room for it.
 7. **Bottom line.** On this page the global hints (`ctrl+p projects · …`) are added only when they fit completely;
    otherwise the line ends after the page's own hints, as in the mock-ups (no trailing "…").
 8. **Special files' changes area** (texts taken from `r3-special.png`): renamed without content change → "renamed,

@@ -139,7 +139,7 @@ Scenario: s switches to the unified view
 Scenario: 119 columns is unified automatically
   Given a terminal of 119 columns
   When the Developer opens a changed file
-  Then the unified view is shown and the toolbar says "auto: terminal is 119 cols"
+  Then the unified view is shown and the toolbar says "split needs 120 columns"
   And pressing s keeps the unified view and the bottom line says "split needs 120 columns"
 
 Scenario: 120 columns is split
@@ -394,7 +394,7 @@ Scenario: The page changes nothing
 - **Key hints:** changes focused (US-05 text); file list focused: "w worktree · j/k move · enter read · ]/[ next/prev
   file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes"; search typed:
   "enter done · esc close search"; search kept: "n/N next match · s split/unified · esc close search" (narrow:
-  "s split (needs 120 cols)"); large screen adds "enter open anyway"; picker: "↑↓ choose · enter review · esc close".
+  "s split (needs 120 columns)"); large screen adds "enter open anyway"; picker: "↑↓ choose · enter review · esc close".
 
 ---
 

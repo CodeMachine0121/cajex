@@ -352,7 +352,7 @@ Page area `W × H` (the frame gives `height − 2`). Colours per §3.8.
      `<branch> → <base>` (muted). Right = `range ` (muted) + buttons ` All `, ` Committed `, ` Uncommitted ` separated by
      one space + `  │  ` (muted) + `view ` + ` Split ` ` Unified ` + `  │  ` + `whitespace ` + ` Show ` ` Hide ` + one
      trailing space. Filled button per §3.8; the right block is right-aligned; the gap is spaces.
-   - `W < 120`: the view group is `view ` + filled ` Unified ` + ` auto: terminal is <W> cols` (muted) — `W` is the
+   - `W < 120`: the view group is `view ` + filled ` Unified ` + ` split needs 120 columns` (muted) — `W` is the
      window width (the frame gives the page the full width). If left + right
      does not fit, drop `<branch> → <base>`; if still not, drop the group labels `range ` / `view ` / `whitespace `.
      Owner `""` (worktree without an owner) → the chip shows the branch.
@@ -496,7 +496,7 @@ flowchart TD
 | US-02 c shows committed Changes only, u uncommitted only | keys a/c/u → settings → reload |
 | US-03 Split view at 160 columns | `ReviewSettingsDomain.EffectiveView` · `FileDocumentDomain.Rows(split)` · §4.4 |
 | US-03 s switches to the unified view | `s` → settings toggle |
-| US-03 119 columns is unified automatically | `EffectiveView(119)` · toolbar `auto: terminal is 119 cols` · `s` refusal status |
+| US-03 119 columns is unified automatically | `EffectiveView(119)` · toolbar `split needs 120 columns` · `s` refusal status |
 | US-03 120 columns is split | `EffectiveView(120)` |
 | US-03 The view follows a resize | `tea.WindowSizeMsg` → effective view recomputed, chosen view remembered |
 | US-04 Only the changed word carries the strong band | Daemon Changed Words · `ReviewLineDomain.Render` band precedence |

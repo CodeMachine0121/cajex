@@ -720,7 +720,7 @@ func TestReview_US03_LayoutFollowsWidth(t *testing.T) {
 		w.rvReviewFiles("auth-worker")
 
 		w.waitFor("the unified view", func() bool { return w.rvUnifiedPair(rvOldTimeout, rvNewTimeout) })
-		w.waitFor("the toolbar to explain", func() bool { return strings.Contains(w.rvToolbar(), "auto: terminal is 119 cols") })
+		w.waitFor("the toolbar to explain", func() bool { return strings.Contains(w.rvToolbar(), "split needs 120 columns") })
 
 		w.typeText("s")
 

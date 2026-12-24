@@ -49,7 +49,7 @@ func (p *ReviewPage) KeyHints() []page.KeyHintVo {
 	case p.changes.Search().IsOpen():
 		split := page.KeyHintVo{Key: "s", Label: "split/unified"}
 		if !p.settings.HasRoomForSplit(p.changes.Layout().Width) {
-			split = page.KeyHintVo{Key: "s", Label: "split (needs 120 cols)"}
+			split = page.KeyHintVo{Key: "s", Label: "split (needs 120 columns)"}
 		}
 		return []page.KeyHintVo{{Key: "n/N", Label: "next match"}, split, {Key: "esc", Label: "close search"}}
 	case !p.target.IsChosen():
@@ -126,7 +126,7 @@ func (p *ReviewPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 	case "s":
 		if !p.changes.ToggleView() {
-			return page.StatusCmd("split needs 120 columns", page.LevelWarning)
+			return page.StatusCmd(noteSplitNeedsWidth, page.LevelWarning)
 		}
 	case "i":
 		p.settings.ToggleWhitespace()

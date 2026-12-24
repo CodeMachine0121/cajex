@@ -1,4 +1,4 @@
-  auth-worker ▾       All   Committed   Uncommitted   │   Unified  auto: terminal is 112 cols  │   Show   Hide
+  auth-worker ▾          All   Committed   Uncommitted   │   Unified  split needs 120 columns  │   Show   Hide
 ┌─ Files · 0/1 viewed · 6 lines left ──┐┌──────────────────────────────────────────────────────────────────────┐
 │  ▾ auth/                             ││ M auth/login.go +4 −2                              Go · □ viewed (v) │
 │▌   M login.go                  +4 −2 ││▌ 1   package auth                                                    │

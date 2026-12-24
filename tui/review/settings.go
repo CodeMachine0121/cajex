@@ -1,7 +1,6 @@
 package review
 
 import (
-	"fmt"
 	"image/color"
 	"strings"
 
@@ -13,6 +12,8 @@ const (
 	splitMinimumWidth = 120
 	// sidewaysStep is how many columns ← and → move the view of long lines.
 	sidewaysStep = 8
+	// noteSplitNeedsWidth says why the split view cannot be chosen in a window narrower than splitMinimumWidth.
+	noteSplitNeedsWidth = "split needs 120 columns"
 )
 
 // ButtonVo is one choice of a setting on the toolbar.
@@ -106,7 +107,7 @@ func (s *ReviewSettingsDomain) ButtonGroups(width int) []ButtonGroupVo {
 	isSplit := s.IsSplit(width)
 	view := ButtonGroupVo{Name: "view", Buttons: []ButtonVo{{"Split", isSplit, canvas.ColourCyan}, {"Unified", !isSplit, canvas.ColourCyan}}}
 	if !s.HasRoomForSplit(width) {
-		view.Buttons, view.Note = view.Buttons[1:], fmt.Sprintf(" auto: terminal is %d cols", width)
+		view.Buttons, view.Note = view.Buttons[1:], " "+noteSplitNeedsWidth
 	}
 	return []ButtonGroupVo{
 		{Name: "range", Buttons: []ButtonVo{

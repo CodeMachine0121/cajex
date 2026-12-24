@@ -79,7 +79,7 @@ func TestReviewPage_SplitAndUnifiedViews(t *testing.T) {
 		cmd := rig.page.HandleKey(tuitest.Key("s"))
 
 		unified := screenOf(rig.page, 119, rigHeight)
-		assert.Contains(t, unified, "auto: terminal is 119 cols")
+		assert.Contains(t, unified, "split needs 120 columns")
 		assert.NotEqual(t, rowIn(unified, "15 −"), rowIn(unified, "15 +"))
 		messages := tuitest.MessagesOf(cmd)
 		assert.Equal(t, []tea.Msg{page.StatusMsg{Text: "split needs 120 columns", Level: page.LevelWarning}}, messages)
@@ -133,7 +133,7 @@ func TestReviewPage_SplitAndUnifiedViews(t *testing.T) {
 		assert.Contains(t, wide, "range")
 		assert.NotContains(t, medium, "→ main")
 		assert.Contains(t, medium, "range")
-		assert.Contains(t, narrow, "auto: terminal is 112 cols")
+		assert.Contains(t, narrow, "split needs 120 columns")
 		assert.NotContains(t, narrow, "range")
 		assert.Contains(t, narrow, "Uncommitted")
 	})
@@ -1066,7 +1066,7 @@ func TestReviewPage_ReadOnly(t *testing.T) {
 		rig.typeText("x")
 		rig.press("enter")
 
-		assert.Equal(t, "n/N next match · s split (needs 120 cols) · esc close search", rig.hints())
+		assert.Equal(t, "n/N next match · s split (needs 120 columns) · esc close search", rig.hints())
 	})
 	t.Run("A tiny window still draws something", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
