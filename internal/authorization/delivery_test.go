@@ -428,3 +428,42 @@ func connectMessage(t *testing.T, err error) string {
 	require.ErrorAs(t, err, &connectError)
 	return connectError.Message()
 }
+
+func TestLineageFromContext(t *testing.T) {
+	lineage := ProcessLineageVo{ProcessID: 500, AncestorIDs: []int{400}, Known: true}
+
+	assert.Equal(t, lineage, LineageFromContext(ContextWithLineage(context.Background(), lineage)))
+	assert.False(t, LineageFromContext(context.Background()).Known, "a connection never looked at is unknown")
+}
+
+func TestRequireDeveloper(t *testing.T) {
+	assert.NoError(t, RequireDeveloper(ContextWithCaller(context.Background(), developer)))
+	assert.ErrorIs(t, RequireDeveloper(ContextWithCaller(context.Background(), rootAgent)), ErrDeveloperOnly)
+	assert.ErrorIs(t, RequireDeveloper(context.Background()), ErrDeveloperOnly)
+}
+
+func TestRequireWorktreeInProject(t *testing.T) {
+	tests := []struct {
+		name        string
+		caller      CallerVo
+		projectID   string
+		treeErr     error
+		expectedErr error
+	}{
+		{name: "Success: the Developer reaches every project", caller: developer, projectID: "other"},
+		{name: "Success: an agent reaches its own project", caller: rootAgent, projectID: "shop"},
+		{name: "Fail: an agent does not reach another project", caller: rootAgent, projectID: "other", expectedErr: ErrOutsideReach},
+		{name: "Fail: an unknown project is out of reach", caller: rootAgent, projectID: "", expectedErr: ErrOutsideReach},
+		{name: "Fail: a tree that cannot be read is reported", caller: rootAgent, projectID: "shop", treeErr: errStore, expectedErr: errStore},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := new(MockAgentTreeReader)
+			tree.On("ProjectAgentsOf", mock.Anything, "r").Return(shopAgents, tt.treeErr).Maybe()
+			ctx := ContextWithCaller(context.Background(), tt.caller)
+			ctx = ContextWithReach(ctx, NewReachUseCase(tree, new(MockWorktreeCutReader), new(MockMergeTargetReader)))
+
+			assert.ErrorIs(t, RequireWorktreeInProject(ctx, tt.projectID), tt.expectedErr)
+		})
+	}
+}
