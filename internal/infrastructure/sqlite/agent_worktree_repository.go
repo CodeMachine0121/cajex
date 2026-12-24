@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -33,15 +32,7 @@ func (r *AgentWorktreeRepository) FindByAgentID(ctx context.Context, agentID str
 	if agentID == "" {
 		return nil, ErrEmptyIdentifier
 	}
-	var record orchestrator.AgentWorktree
-	err := r.db.WithContext(ctx).Where("agent_id = ?", agentID).First(&record).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, orchestrator.ErrAgentWorktreeNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &record, nil
+	return find[orchestrator.AgentWorktree](r.db.WithContext(ctx).Where("agent_id = ?", agentID), orchestrator.ErrAgentWorktreeNotFound)
 }
 
 // FindCutByWorktreeID returns the link of the agent a spawn cut the worktree for, or
@@ -50,15 +41,7 @@ func (r *AgentWorktreeRepository) FindCutByWorktreeID(ctx context.Context, workt
 	if worktreeID == "" {
 		return nil, ErrEmptyIdentifier
 	}
-	var record orchestrator.AgentWorktree
-	err := r.db.WithContext(ctx).Where("worktree_id = ? AND cut = ?", worktreeID, true).Order("created_at ASC").First(&record).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, orchestrator.ErrAgentWorktreeNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &record, nil
+	return find[orchestrator.AgentWorktree](r.db.WithContext(ctx).Where("worktree_id = ? AND cut = ?", worktreeID, true).Order("created_at ASC"), orchestrator.ErrAgentWorktreeNotFound)
 }
 
 // ListByProject returns the links of the project's agents, oldest first.

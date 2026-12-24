@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -30,15 +29,7 @@ func (r *WorktreeRepository) Create(ctx context.Context, record *worktree.Worktr
 
 // FindByID returns the record, or worktree.ErrWorktreeNotFound.
 func (r *WorktreeRepository) FindByID(ctx context.Context, worktreeID string) (*worktree.Worktree, error) {
-	record := &worktree.Worktree{}
-	err := r.db.WithContext(ctx).Where("id = ?", worktreeID).First(record).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, worktree.ErrWorktreeNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return record, nil
+	return find[worktree.Worktree](r.db.WithContext(ctx).Where("id = ?", worktreeID), worktree.ErrWorktreeNotFound)
 }
 
 // ListByRepository returns the repository's records oldest first.

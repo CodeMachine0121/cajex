@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -40,17 +39,8 @@ func (r *BoardRepository) Delete(ctx context.Context, boardID string) error {
 
 // FindOpenByKey returns the open Board of the project with the lower-case key, or agent.ErrBoardNotFound.
 func (r *BoardRepository) FindOpenByKey(ctx context.Context, projectID, nameKey string) (*agent.Board, error) {
-	var record agent.Board
-	err := r.db.WithContext(ctx).
-		Where("project_id = ? AND name_key = ? AND closed_at IS NULL", projectID, nameKey).
-		First(&record).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, agent.ErrBoardNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &record, nil
+	return find[agent.Board](r.db.WithContext(ctx).
+		Where("project_id = ? AND name_key = ? AND closed_at IS NULL", projectID, nameKey), agent.ErrBoardNotFound)
 }
 
 // ListByProject lists the project's persisted Boards, open and closed, oldest first.

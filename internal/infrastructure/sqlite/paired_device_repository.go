@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -123,13 +122,5 @@ func (r *PairedDeviceRepository) RevokeAll(ctx context.Context, revokedAtUnixMil
 }
 
 func (r *PairedDeviceRepository) findOne(ctx context.Context, condition string, value string) (*remote.PairedDevice, error) {
-	var record remote.PairedDevice
-	err := r.db.WithContext(ctx).Where(condition, value).First(&record).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, remote.ErrDeviceNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &record, nil
+	return find[remote.PairedDevice](r.db.WithContext(ctx).Where(condition, value), remote.ErrDeviceNotFound)
 }

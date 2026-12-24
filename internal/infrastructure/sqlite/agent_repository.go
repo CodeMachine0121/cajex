@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -35,15 +34,7 @@ func (r *AgentRepository) Update(ctx context.Context, record *agent.Agent) error
 
 // FindByID returns the agent or agent.ErrAgentNotFound.
 func (r *AgentRepository) FindByID(ctx context.Context, id string) (*agent.Agent, error) {
-	var record agent.Agent
-	err := r.db.WithContext(ctx).First(&record, "id = ?", id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, agent.ErrAgentNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &record, nil
+	return find[agent.Agent](r.db.WithContext(ctx).Where("id = ?", id), agent.ErrAgentNotFound)
 }
 
 // FindAll lists agents oldest first; an empty projectID lists every project.

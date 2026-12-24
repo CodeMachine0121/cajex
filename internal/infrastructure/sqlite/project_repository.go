@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -53,13 +52,5 @@ func (r *ProjectRepository) Delete(ctx context.Context, projectID string) error 
 }
 
 func (r *ProjectRepository) findOne(ctx context.Context, condition string, value string) (*project.Project, error) {
-	var record project.Project
-	err := r.db.WithContext(ctx).Where(condition, value).First(&record).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, project.ErrProjectNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &record, nil
+	return find[project.Project](r.db.WithContext(ctx).Where(condition, value), project.ErrProjectNotFound)
 }

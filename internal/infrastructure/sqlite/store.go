@@ -42,3 +42,16 @@ func Open(dsn string) (*gorm.DB, error) {
 	}
 	return db, nil
 }
+
+// find returns the first record of the query, or notFound when it has none.
+func find[T any](query *gorm.DB, notFound error) (*T, error) {
+	record := new(T)
+	err := query.First(record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, notFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return record, nil
+}
