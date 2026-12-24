@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -13,8 +12,7 @@ import (
 
 	changev1 "github.com/CodeMachine0121/cajex/gen/cajex/change/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/change/v1/changev1connect"
-	"github.com/CodeMachine0121/cajex/internal/daemon"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 )
 
 var changeScopes = map[string]changev1.ChangeRange{
@@ -76,18 +74,6 @@ func changedFileRecord(file *changev1.ChangedFile) string {
 	return strings.Join(columns, "\t")
 }
 
-func printChangeList(stdout io.Writer, list *changev1.ListChangesResponse) {
-	if list.GetFileCount() == 0 {
-		_, _ = fmt.Fprintln(stdout, "no changes")
-		return
-	}
-	for _, file := range list.GetFiles() {
-		_, _ = fmt.Fprintln(stdout, changedFileRecord(file))
-	}
-	_, _ = fmt.Fprintf(stdout, "%d files, +%d -%d, %d/%d viewed, %d lines left\n",
-		list.GetFileCount(), list.GetAddedLines(), list.GetRemovedLines(), list.GetViewedCount(), list.GetFileCount(), list.GetLinesLeft())
-}
-
 // markedText wraps each Changed Word range of the line's text in the opening and closing marks.
 func markedText(line *changev1.DiffLine) string {
 	opening, closing := "[-", "-]"
@@ -117,20 +103,6 @@ func printDiffLine(stdout io.Writer, line *changev1.DiffLine) {
 	}
 }
 
-func printFileChange(stdout io.Writer, change *changev1.GetFileChangeResponse) {
-	_, _ = fmt.Fprintln(stdout, changedFileRecord(change.GetFile()))
-	if change.GetLinesWithheld() {
-		_, _ = fmt.Fprintf(stdout, "large: %d changed lines, pass --large to show them\n", change.GetFile().GetAddedLines()+change.GetFile().GetRemovedLines())
-		return
-	}
-	for _, section := range change.GetSections() {
-		_, _ = fmt.Fprintf(stdout, "@@ -%d,%d +%d,%d @@\n", section.GetOldStart(), section.GetOldCount(), section.GetNewStart(), section.GetNewCount())
-		for _, line := range section.GetLines() {
-			printDiffLine(stdout, line)
-		}
-	}
-}
-
 // parseLineRange reads "FROM-TO".
 func parseLineRange(text string) (from, to int32, ok bool) {
 	fromText, toText, found := strings.Cut(text, "-")
@@ -139,90 +111,121 @@ func parseLineRange(text string) (from, to int32, ok bool) {
 	return int32(fromNumber), int32(toNumber), found && fromErr == nil && toErr == nil
 }
 
-// changeClientOf is the daemon's change service client for the home the flags chose, and the socket it talks to.
-func changeClientOf(chosenHome string) (changev1connect.ChangeServiceClient, string) {
-	userHome, _ := userHomeFolder() // without one, the daemon refused to start, so the client reports it cannot reach it
-	socketPath := daemon.NewHomeDomain(chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
-	return changev1connect.NewChangeServiceClient(uds.NewHTTPClient(socketPath), "http://cajex"), socketPath
+// changesQuestion is what every question about one Worktree's Changes names, and where its answer goes.
+type changesQuestion struct {
+	client           changev1connect.ChangeServiceClient
+	stdout           io.Writer
+	project          string
+	worktreeID       string
+	changeRange      changev1.ChangeRange
+	ignoreWhitespace bool
 }
 
-// runWorktreeChanges lists a Worktree's Changes, or prints one file's sections or a range of its unchanged lines.
-func runWorktreeChanges(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("cajex worktree changes", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", homeFlagUsage)
+// PrintList prints one line per changed file and the totals.
+func (q changesQuestion) PrintList(ctx context.Context) error {
+	response, err := q.client.ListChanges(ctx, connect.NewRequest(&changev1.ListChangesRequest{
+		Project: q.project, WorktreeId: q.worktreeID, Range: q.changeRange, IgnoreWhitespace: q.ignoreWhitespace,
+	}))
+	if err != nil {
+		return err
+	}
+	list := response.Msg
+	if list.GetFileCount() == 0 {
+		_, _ = fmt.Fprintln(q.stdout, "no changes")
+		return nil
+	}
+	for _, file := range list.GetFiles() {
+		_, _ = fmt.Fprintln(q.stdout, changedFileRecord(file))
+	}
+	_, _ = fmt.Fprintf(q.stdout, "%d files, +%d -%d, %d/%d viewed, %d lines left\n",
+		list.GetFileCount(), list.GetAddedLines(), list.GetRemovedLines(), list.GetViewedCount(), list.GetFileCount(), list.GetLinesLeft())
+	return nil
+}
+
+// PrintUnchangedLines prints a range of the unchanged lines of the file's new version.
+func (q changesQuestion) PrintUnchangedLines(ctx context.Context, file string, fromLine, toLine int32) error {
+	response, err := q.client.GetUnchangedLines(ctx, connect.NewRequest(&changev1.GetUnchangedLinesRequest{
+		Project: q.project, WorktreeId: q.worktreeID, Path: file, Range: q.changeRange, IgnoreWhitespace: q.ignoreWhitespace,
+		FromLine: fromLine, ToLine: toLine,
+	}))
+	if err != nil {
+		return err
+	}
+	for _, line := range response.Msg.GetLines() {
+		printDiffLine(q.stdout, line)
+	}
+	return nil
+}
+
+// PrintFile prints the file's changed sections; the lines of a large file only when they are asked for.
+func (q changesQuestion) PrintFile(ctx context.Context, file string, includeLarge bool) error {
+	response, err := q.client.GetFileChange(ctx, connect.NewRequest(&changev1.GetFileChangeRequest{
+		Project: q.project, WorktreeId: q.worktreeID, Path: file, Range: q.changeRange, IgnoreWhitespace: q.ignoreWhitespace, IncludeLarge: includeLarge,
+	}))
+	if err != nil {
+		return err
+	}
+	change := response.Msg
+	_, _ = fmt.Fprintln(q.stdout, changedFileRecord(change.GetFile()))
+	if change.GetLinesWithheld() {
+		_, _ = fmt.Fprintf(q.stdout, "large: %d changed lines, pass --large to show them\n", change.GetFile().GetAddedLines()+change.GetFile().GetRemovedLines())
+		return nil
+	}
+	for _, section := range change.GetSections() {
+		_, _ = fmt.Fprintf(q.stdout, "@@ -%d,%d +%d,%d @@\n", section.GetOldStart(), section.GetOldCount(), section.GetNewStart(), section.GetNewCount())
+		for _, line := range section.GetLines() {
+			printDiffLine(q.stdout, line)
+		}
+	}
+	return nil
+}
+
+// showWorktreeChanges lists a Worktree's Changes, or prints one file's sections or a range of its unchanged lines.
+func showWorktreeChanges(flags *flag.FlagSet) actionRun {
 	scope := flags.String("scope", "all", "all, committed or uncommitted")
 	ignoreWhitespace := flags.Bool("ignore-whitespace", false, "ignore changes of spaces and tabs")
 	file := flags.String("file", "", "open this changed file")
 	includeLarge := flags.Bool("large", false, "with --file: show the lines of a large file too")
 	lines := flags.String("lines", "", "with --file: show the unchanged lines FROM-TO of the new version")
-	positionals, err := parseInterspersed(flags, args)
-	changeRange, knownScope := changeScopes[*scope]
-	fromLine, toLine, validLines := parseLineRange(*lines)
-	if err != nil || len(positionals) != 2 || !knownScope ||
-		(*file == "" && (*includeLarge || *lines != "")) || (*lines != "" && !validLines) {
-		_, _ = io.WriteString(stderr, worktreeUsage)
-		return 2
+	return func(session commandSession, positionals []string) error {
+		changeRange, knownScope := changeScopes[*scope]
+		fromLine, toLine, validLines := parseLineRange(*lines)
+		if !knownScope || (*file == "" && (*includeLarge || *lines != "")) || (*lines != "" && !validLines) {
+			return usageError{worktreeUsage}
+		}
+		ctx := context.Background()
+		question := changesQuestion{
+			client: changev1connect.NewChangeServiceClient(session.httpClient, daemonclient.BaseURL), stdout: session.stdout,
+			project: positionals[0], worktreeID: positionals[1], changeRange: changeRange, ignoreWhitespace: *ignoreWhitespace,
+		}
+		switch {
+		case *file == "":
+			return question.PrintList(ctx)
+		case *lines != "":
+			return question.PrintUnchangedLines(ctx, *file, fromLine, toLine)
+		}
+		return question.PrintFile(ctx, *file, *includeLarge)
 	}
-
-	client, socketPath := changeClientOf(*chosenHome)
-	ctx := context.Background()
-	project, worktreeID := positionals[0], positionals[1]
-	switch {
-	case *file == "":
-		response, err := client.ListChanges(ctx, connect.NewRequest(&changev1.ListChangesRequest{
-			Project: project, WorktreeId: worktreeID, Range: changeRange, IgnoreWhitespace: *ignoreWhitespace,
-		}))
-		if err != nil {
-			return reportWorktreeCallError(err, socketPath, stderr)
-		}
-		printChangeList(stdout, response.Msg)
-	case *lines != "":
-		response, err := client.GetUnchangedLines(ctx, connect.NewRequest(&changev1.GetUnchangedLinesRequest{
-			Project: project, WorktreeId: worktreeID, Path: *file, Range: changeRange, IgnoreWhitespace: *ignoreWhitespace,
-			FromLine: fromLine, ToLine: toLine,
-		}))
-		if err != nil {
-			return reportWorktreeCallError(err, socketPath, stderr)
-		}
-		for _, line := range response.Msg.GetLines() {
-			printDiffLine(stdout, line)
-		}
-	default:
-		response, err := client.GetFileChange(ctx, connect.NewRequest(&changev1.GetFileChangeRequest{
-			Project: project, WorktreeId: worktreeID, Path: *file, Range: changeRange, IgnoreWhitespace: *ignoreWhitespace, IncludeLarge: *includeLarge,
-		}))
-		if err != nil {
-			return reportWorktreeCallError(err, socketPath, stderr)
-		}
-		printFileChange(stdout, response.Msg)
-	}
-	return 0
 }
 
-// runWorktreeViewed marks a file of a Worktree viewed, or withdraws the mark.
-func runWorktreeViewed(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("cajex worktree viewed", flag.ContinueOnError)
-	chosenHome := flags.String("home", "", homeFlagUsage)
+// markWorktreeFileViewed marks a file of a Worktree viewed, or withdraws the mark.
+func markWorktreeFileViewed(flags *flag.FlagSet) actionRun {
 	unmark := flags.Bool("unmark", false, "withdraw the mark")
-	positionals, err := parseInterspersed(flags, args)
-	if err != nil || len(positionals) != 3 {
-		_, _ = io.WriteString(stderr, worktreeUsage)
-		return 2
-	}
-
-	client, socketPath := changeClientOf(*chosenHome)
-	ctx := context.Background()
-	project, worktreeID, path := positionals[0], positionals[1], positionals[2]
-	if *unmark {
-		if _, err := client.UnmarkViewed(ctx, connect.NewRequest(&changev1.UnmarkViewedRequest{Project: project, WorktreeId: worktreeID, Path: path})); err != nil {
-			return reportWorktreeCallError(err, socketPath, stderr)
+	return func(session commandSession, positionals []string) error {
+		client := changev1connect.NewChangeServiceClient(session.httpClient, daemonclient.BaseURL)
+		ctx := context.Background()
+		project, worktreeID, path := positionals[0], positionals[1], positionals[2]
+		if *unmark {
+			if _, err := client.UnmarkViewed(ctx, connect.NewRequest(&changev1.UnmarkViewedRequest{Project: project, WorktreeId: worktreeID, Path: path})); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(session.stdout, "unmarked %s\n", path)
+			return nil
 		}
-		_, _ = fmt.Fprintf(stdout, "unmarked %s\n", path)
-		return 0
+		if _, err := client.MarkViewed(ctx, connect.NewRequest(&changev1.MarkViewedRequest{Project: project, WorktreeId: worktreeID, Path: path})); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(session.stdout, "viewed %s\n", path)
+		return nil
 	}
-	if _, err := client.MarkViewed(ctx, connect.NewRequest(&changev1.MarkViewedRequest{Project: project, WorktreeId: worktreeID, Path: path})); err != nil {
-		return reportWorktreeCallError(err, socketPath, stderr)
-	}
-	_, _ = fmt.Fprintf(stdout, "viewed %s\n", path)
-	return 0
 }

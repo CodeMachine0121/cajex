@@ -2,19 +2,15 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
-	"os"
 
 	"connectrpc.com/connect"
 
 	agentv1 "github.com/CodeMachine0121/cajex/gen/cajex/agent/v1"
 	"github.com/CodeMachine0121/cajex/gen/cajex/agent/v1/agentv1connect"
-	"github.com/CodeMachine0121/cajex/internal/daemon"
-	"github.com/CodeMachine0121/cajex/internal/infrastructure/uds"
+	"github.com/CodeMachine0121/cajex/internal/infrastructure/daemonclient"
 	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 )
 
@@ -25,76 +21,59 @@ const boardUsage = `usage: cajex board <list|open|close> [flags]
   close [--project <project>] [--home <dir>] <name>   close a Board and stop every live or queued agent on it
 `
 
-// runBoard dispatches the board sub-command and returns the process exit code.
+// runBoard runs one `cajex board` action against the daemon and returns the exit code.
 func runBoard(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		_, _ = io.WriteString(stderr, boardUsage)
-		return 2
-	}
-	subCommand := args[0]
-	wantedPositionals := 0
-	switch subCommand {
-	case "list":
-	case "open", "close":
-		wantedPositionals = 1
-	default:
-		_, _ = fmt.Fprintf(stderr, "cajex board: unknown command %q\n\n%s", subCommand, boardUsage)
-		return 2
-	}
+	return actionTable{
+		commandName:       "board",
+		usage:             boardUsage,
+		unknownActionWord: "command",
+		unreachable:       unreachableDaemonVo{name: "the daemon", includesBrokenConnection: true},
+		actions: map[string]commandAction{
+			"list":  {positionals: 0, declare: listBoards},
+			"open":  {positionals: 1, declare: openBoard},
+			"close": {positionals: 1, declare: closeBoard},
+		},
+	}.run(args, stdout, stderr)
+}
 
-	flags := flag.NewFlagSet("cajex board "+subCommand, flag.ContinueOnError)
-	chosenHome := flags.String("home", "", homeFlagUsage)
-	projectRef := flags.String("project", "", "project id or name")
-	positionals, err := parseInterspersed(flags, args[1:])
-	if err != nil || len(positionals) != wantedPositionals {
-		_, _ = io.WriteString(stderr, boardUsage)
-		return 2
-	}
+const boardProjectFlagUsage = "project id or name"
 
-	userHome, _ := userHomeFolder()
-	socketPath := daemon.NewHomeDomain(*chosenHome, os.Getenv("CAJEX_HOME"), userHome).SocketPath()
-	client := agentv1connect.NewAgentServiceClient(uds.NewHTTPClient(socketPath), "http://cajex")
-	ctx := context.Background()
+func listBoards(flags *flag.FlagSet) actionRun {
+	project := flags.String("project", "", boardProjectFlagUsage)
+	return func(session commandSession, _ []string) error {
+		client := agentv1connect.NewAgentServiceClient(session.httpClient, daemonclient.BaseURL)
+		response, err := client.ListBoards(context.Background(), connect.NewRequest(&agentv1.ListBoardsRequest{ProjectId: *project}))
+		if err != nil {
+			return err
+		}
+		for _, listed := range response.Msg.GetBoards() {
+			_, _ = fmt.Fprintln(session.stdout, terminaltext.TerminalTextSanitizer{}.SanitizeLine(listed.GetName()))
+		}
+		return nil
+	}
+}
 
-	var sanitizer terminaltext.TerminalTextSanitizer
-	var callErr error
-	switch subCommand {
-	case "list":
-		var response *connect.Response[agentv1.ListBoardsResponse]
-		response, callErr = client.ListBoards(ctx, connect.NewRequest(&agentv1.ListBoardsRequest{ProjectId: *projectRef}))
-		if callErr == nil {
-			for _, listed := range response.Msg.GetBoards() {
-				_, _ = fmt.Fprintln(stdout, sanitizer.SanitizeLine(listed.GetName()))
-			}
+func openBoard(flags *flag.FlagSet) actionRun {
+	project := flags.String("project", "", boardProjectFlagUsage)
+	return func(session commandSession, positionals []string) error {
+		client := agentv1connect.NewAgentServiceClient(session.httpClient, daemonclient.BaseURL)
+		response, err := client.OpenBoard(context.Background(), connect.NewRequest(&agentv1.OpenBoardRequest{ProjectId: *project, Name: positionals[0]}))
+		if err != nil {
+			return err
 		}
-	case "open":
-		var response *connect.Response[agentv1.OpenBoardResponse]
-		response, callErr = client.OpenBoard(ctx, connect.NewRequest(&agentv1.OpenBoardRequest{
-			ProjectId: *projectRef, Name: positionals[0],
-		}))
-		if callErr == nil {
-			_, _ = fmt.Fprintf(stdout, "opened %s\n", sanitizer.SanitizeLine(response.Msg.GetBoard().GetName()))
+		_, _ = fmt.Fprintf(session.stdout, "opened %s\n", terminaltext.TerminalTextSanitizer{}.SanitizeLine(response.Msg.GetBoard().GetName()))
+		return nil
+	}
+}
+
+func closeBoard(flags *flag.FlagSet) actionRun {
+	project := flags.String("project", "", boardProjectFlagUsage)
+	return func(session commandSession, positionals []string) error {
+		client := agentv1connect.NewAgentServiceClient(session.httpClient, daemonclient.BaseURL)
+		if _, err := client.CloseBoard(context.Background(), connect.NewRequest(&agentv1.CloseBoardRequest{ProjectId: *project, Name: positionals[0]})); err != nil {
+			return err
 		}
-	case "close":
-		_, callErr = client.CloseBoard(ctx, connect.NewRequest(&agentv1.CloseBoardRequest{
-			ProjectId: *projectRef, Name: positionals[0],
-		}))
-		if callErr == nil {
-			_, _ = fmt.Fprintf(stdout, "closed %s\n", sanitizer.SanitizeLine(positionals[0]))
-		}
+		_, _ = fmt.Fprintf(session.stdout, "closed %s\n", terminaltext.TerminalTextSanitizer{}.SanitizeLine(positionals[0]))
+		return nil
 	}
-	if callErr == nil {
-		return 0
-	}
-	if connect.CodeOf(callErr) == connect.CodeUnavailable || errors.As(callErr, new(*net.OpError)) {
-		_, _ = fmt.Fprintf(stderr, "cajex board: cannot reach the daemon at %s\n", socketPath)
-		return 1
-	}
-	var connectError *connect.Error
-	if errors.As(callErr, &connectError) {
-		_, _ = fmt.Fprintf(stderr, "cajex board: %s\n", connectError.Message())
-		return 1
-	}
-	_, _ = fmt.Fprintf(stderr, "cajex board: %v\n", callErr)
-	return 1
 }
