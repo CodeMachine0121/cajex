@@ -277,7 +277,7 @@ func (SyntaxColourer) Colour(path string, lines []string) [][]SyntaxSpanVo
   string `#86efac`; number `#fda4af`; comment `#94a3b8` (`#8b9bb4` measured 4.48:1 on the soft green band); type / class `#c4b5fd`; function name `#f1f5f9`; operator /
   punctuation / other `#e2e8f0`. Bands: removed soft `#3a1621`, removed strong `#7a1f35`; added soft `#0f3a2c`, added strong
   `#17694a`; search match `#6b4e0e`, current match `#a16207`; fold row background `#172033`; file bar / toolbar chip
-  background `colourBar` (`#1e293b`). Buttons: scope filled amber `#f59e0b` / view filled cyan `#38bdf8` / whitespace
+  background `colourBar` (`#1e293b`). Buttons: range filled amber `#f59e0b` / view filled cyan `#38bdf8` / whitespace
   filled `#94a3b8`, all with dark text `#0b1220`; unfilled `#94a3b8` text on `#1e293b`. A unit test asserts every
   syntax colour has contrast ≥ 4.5:1 against the four band colours and the page background.
 
@@ -349,12 +349,12 @@ Page area `W × H` (the frame gives `height − 2`). Colours per §3.8.
 1. **Row 0 — toolbar.**
    - Nothing chosen: ` Reviewing` (muted) + ` nothing yet` (text).
    - Chosen, `W ≥ 120`: left = ` ` + chip `<owner> ▾` (bold text on `colourBar`, one space padding each side) + ` ` +
-     `<branch> → <base>` (muted). Right = `scope ` (muted) + buttons ` All `, ` Committed `, ` Uncommitted ` separated by
+     `<branch> → <base>` (muted). Right = `range ` (muted) + buttons ` All `, ` Committed `, ` Uncommitted ` separated by
      one space + `  │  ` (muted) + `view ` + ` Split ` ` Unified ` + `  │  ` + `whitespace ` + ` Show ` ` Hide ` + one
      trailing space. Filled button per §3.8; the right block is right-aligned; the gap is spaces.
    - `W < 120`: the view group is `view ` + filled ` Unified ` + ` auto: terminal is <W> cols` (muted) — `W` is the
      window width (the frame gives the page the full width). If left + right
-     does not fit, drop `<branch> → <base>`; if still not, drop the group labels `scope ` / `view ` / `whitespace `.
+     does not fit, drop `<branch> → <base>`; if still not, drop the group labels `range ` / `view ` / `whitespace `.
      Owner `""` (worktree without an owner) → the chip shows the branch.
 2. **Rows 1 … H−1 (or H−2 when the search line shows) — panes**, side by side, both drawn with the frame's `pane()`
    helper (normal border, amber when focused):

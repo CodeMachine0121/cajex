@@ -104,7 +104,7 @@ Agents page: arrows move · `[` / `]` switch Board tabs (or click a tab; `ctrl+k
 `x` stop / close · `d` review its changes · `v` messages (`enter` jumps to an agent's Board) · `f` / `F` freeze one / all · `c` clear a rate-limit warning.
 Terminals page: `enter` type, `[` / `]` switch tabs (or click a tab), `v` / `s` split, `hjkl` / arrows move the focus,
 `n` rename, `ctrl+t` open, `ctrl+w` close the tab. Review page: `w` pick a worktree, `j/k`, `n/N`,
-`]/[`, `v` viewed, `s` split / unified, `a/c/u` scope, `i` whitespace, `/` search. Drag with the mouse to copy text.
+`]/[`, `v` viewed, `s` split / unified, `a/c/u` range, `i` whitespace, `/` search. Drag with the mouse to copy text.
 
 Agents started by Cajex load the `cajex mcp` Bridge: whatever Agent Program they run they call `cajex_spawn_agent`
 (with `workspace`, `board` — opened when missing, omitted joins your own Board — for a new worktree `place` — e.g. `frontend` — and `branch`, and `program`, `model`,

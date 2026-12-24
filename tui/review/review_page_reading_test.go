@@ -118,7 +118,7 @@ func TestReviewPage_SplitAndUnifiedViews(t *testing.T) {
 		assert.Contains(t, toolbar, ButtonVo{"Unified", false, canvas.ColourCyan}.View())
 		assert.Contains(t, toolbar, ButtonVo{"Show", true, canvas.ColourButtonGrey}.View())
 		assert.Contains(t, toolbar, ButtonVo{"Hide", false, canvas.ColourButtonGrey}.View())
-		assert.Contains(t, rig.lines()[0], "scope  All   Committed   Uncommitted   │  view  Split   Unified   │  whitespace  Show   Hide")
+		assert.Contains(t, rig.lines()[0], "range  All   Committed   Uncommitted   │  view  Split   Unified   │  whitespace  Show   Hide")
 		assert.Equal(t, rigWidth, len([]rune(rig.lines()[0])))
 	})
 	t.Run("A narrow toolbar drops the branch and then the labels to make room", func(t *testing.T) {
@@ -130,11 +130,11 @@ func TestReviewPage_SplitAndUnifiedViews(t *testing.T) {
 		narrow := strings.Split(screenOf(rig.page, 112, rigHeight), "\n")[0]
 
 		assert.Contains(t, wide, "cajex/auth-worker → main")
-		assert.Contains(t, wide, "scope")
+		assert.Contains(t, wide, "range")
 		assert.NotContains(t, medium, "→ main")
-		assert.Contains(t, medium, "scope")
+		assert.Contains(t, medium, "range")
 		assert.Contains(t, narrow, "auto: terminal is 112 cols")
-		assert.NotContains(t, narrow, "scope")
+		assert.NotContains(t, narrow, "range")
 		assert.Contains(t, narrow, "Uncommitted")
 	})
 	t.Run("A Worktree without an owner shows its branch in the chip", func(t *testing.T) {
@@ -301,10 +301,10 @@ func TestReviewPage_MovingBetweenFiles(t *testing.T) {
 	t.Run("tab moves the focus and j in the list opens the next file at once", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		threeFiles(rig)
-		assert.Equal(t, "w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u scope · i whitespace · / search · tab files ⇄ diff", rig.hints())
+		assert.Equal(t, "w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff", rig.hints())
 
 		rig.press("tab")
-		assert.Equal(t, "w worktree · j/k move · enter read · ]/[ next/prev file · v viewed · s split/unified · a/c/u scope · i whitespace · / search · tab files ⇄ diff", rig.hints())
+		assert.Equal(t, "w worktree · j/k move · enter read · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff", rig.hints())
 		rig.press("j")
 		assert.Contains(t, rig.screen(), "M f2.go +")
 		rig.press("down", "k")

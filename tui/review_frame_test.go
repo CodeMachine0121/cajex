@@ -61,7 +61,7 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 		h := reviewHarness(t)
 		h.press("alt+3", "enter")
 
-		assert.Equal(t, " w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u scope · i whitespace · / search · tab files ⇄ diff", h.bottomLine())
+		assert.Equal(t, " w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff", h.bottomLine())
 	})
 	t.Run("When everything fits the global hints follow", func(t *testing.T) {
 		h := reviewHarness(t)
@@ -95,7 +95,7 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 			assert.LessOrEqual(t, ansi.StringWidth(line), width)
 		}
 		h.resize(112, 30)
-		assert.Equal(t, " w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u scope", h.bottomLine())
+		assert.Equal(t, " w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u range", h.bottomLine())
 	})
 	t.Run("While the search line is typed keys are letters, q does not quit and the bottom line shows its hints", func(t *testing.T) {
 		h := reviewHarness(t)

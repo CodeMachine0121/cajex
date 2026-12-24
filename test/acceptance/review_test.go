@@ -620,7 +620,7 @@ func TestReview_US02_ToolbarAndRange(t *testing.T) {
 
 		toolbar := w.rvToolbar()
 		assert.Contains(t, toolbar, "auth-worker ▾ cajex/auth-worker → main")
-		assert.Contains(t, toolbar, "scope All Committed Uncommitted │ view Split Unified │ whitespace Show Hide")
+		assert.Contains(t, toolbar, "range All Committed Uncommitted │ view Split Unified │ whitespace Show Hide")
 		w.waitFor("All, Split and Show to be filled", func() bool {
 			return w.rvFilled("All", rvAmber) && w.rvFilled("Split", rvCyan) && w.rvFilled("Show", rvGrey)
 		})
@@ -1062,7 +1062,7 @@ func TestReview_US05_MovingThroughChanges(t *testing.T) {
 		w.rvReviewFiles("auth-worker")
 
 		w.waitBottom("w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · " +
-			"s split/unified · a/c/u scope · i whitespace · / search · tab files ⇄ diff")
+			"s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff")
 	})
 }
 

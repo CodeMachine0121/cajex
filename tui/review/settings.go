@@ -109,7 +109,7 @@ func (s *ReviewSettingsDomain) ButtonGroups(width int) []ButtonGroupVo {
 		view.Buttons, view.Note = view.Buttons[1:], fmt.Sprintf(" auto: terminal is %d cols", width)
 	}
 	return []ButtonGroupVo{
-		{Name: "scope", Buttons: []ButtonVo{
+		{Name: "range", Buttons: []ButtonVo{
 			{"All", s.chosenRange == ChangeRangeAll, canvas.ColourAmber}, {"Committed", s.chosenRange == ChangeRangeCommitted, canvas.ColourAmber},
 			{"Uncommitted", s.chosenRange == ChangeRangeUncommitted, canvas.ColourAmber},
 		}},

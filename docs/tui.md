@@ -59,7 +59,7 @@ bar then says that a removal waits. `ctrl+k` → "Answer worktree removal" opens
 | `n` / `N`, `]` / `[` | Next / previous change, next / previous file |
 | `v` | Mark the file viewed; a file an agent viewed shows `viewed by <agent>` until you do |
 | `s` | Split / unified |
-| `a` / `c` / `u` | Scope: all / committed / uncommitted |
+| `a` / `c` / `u` | Range: all / committed / uncommitted |
 | `i` | Ignore whitespace |
 | `/` | Search |
 | `tab` | Files ⇄ diff |

@@ -16,7 +16,7 @@ and reads its content from `.sdd/2026-12-09-diff-content/`.
   ("no changes" when empty). `d` on an agent tile of the Agents page opens this page on that agent's worktree. With
   nothing chosen yet, the picker shows by itself.
 - **Toolbar (one line):** on the left the worktree as a chip `auth-worker ▾` followed, muted, by `branch → base`. On the
-  right three labelled groups, separated by `│`: `scope` All / Committed / Uncommitted, `view` Split / Unified,
+  right three labelled groups, separated by `│`: `range` All / Committed / Uncommitted, `view` Split / Unified,
   `whitespace` Show / Hide. The chosen option is filled, the others are grey buttons.
 - **File list (left):** files grouped by folder. Each row: a viewed tick, a status letter (M modified, A added,
   D deleted, R renamed `old → new`, B binary), the name, and added/removed counts (binary shows "binary"). Viewed rows are
@@ -32,7 +32,7 @@ and reads its content from `.sdd/2026-12-09-diff-content/`.
     becomes one line "⋯ N unchanged lines · enter to expand".
   - **Long lines** are cut at the edge with an amber `›`; ← → scroll sideways.
 - **Keys:** j/k scroll, n/N next/previous change (continuing into the next file), ]/[ next/previous file, v viewed,
-  s split/unified, a/c/u scope, i whitespace, / search, tab moves focus between list and changes, w worktree.
+  s split/unified, a/c/u range, i whitespace, / search, tab moves focus between list and changes, w worktree.
   Only the keys of the focused part and the global ones are listed on the bottom line.
 - **Search:** `/` opens a search line at the bottom; all matches are marked; n/N jump; "match i of N"; esc closes.
 - **Large files:** a file over 5000 changed lines shows "This file changed N lines" with "enter open anyway" and
@@ -47,7 +47,7 @@ and reads its content from `.sdd/2026-12-09-diff-content/`.
 ### Rule: what is shown
 | # | Given | When | Then |
 |---|---|---|---|
-| 1 (happy) | worktree has committed file a and uncommitted file b | open the page | a and b listed; scope All |
+| 1 (happy) | worktree has committed file a and uncommitted file b | open the page | a and b listed; range All |
 | 2 (happy) | same | `c` | only a; `u` → only b |
 | 3 (exception) | worktree without changes | open it | "No changes" |
 | 4 (happy) | Agents page, tile of auth-worker focused | `d` | Review page on auth-worker's worktree |

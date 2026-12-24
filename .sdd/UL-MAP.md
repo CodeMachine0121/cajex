@@ -184,7 +184,7 @@ next agent that verifies it.
 | :--- | :--- | :--- | :--- | :--- |
 | Changes | `change.ChangeUseCase` (`ChangeService`) | Changes | What a worktree changed: its changed files (kind, counts, flags) and, per file, its Changed Sections. Read-only; reflects the worktree folder at the moment of asking. | Confirmed |
 | Split-off Point | merge-base of the branch and the Base Branch | — | The latest change a worktree's branch and its Base Branch share; computed on every read so later Base Branch work never shows. | Confirmed |
-| Range (of Changes) | `ChangeRange` | scope All / Committed / Uncommitted | Which part of a worktree's work is shown (values in §4). | Confirmed |
+| Range (of Changes) | `ChangeRange` | range All / Committed / Uncommitted | Which part of a worktree's work is shown (values in §4). | Confirmed |
 | Kind of Change | `ChangeKind` + binary flag | A / M / D / R / B | How a file changed. A renamed file keeps old and new path and may also have content changes (one entry). Binary files carry old/new size and no lines. | Confirmed |
 | Changed Section | `FileDiffDomain` hunk → `ChangedSectionDto` | — | A run of removed / added lines with up to 3 unchanged lines before and after; changes ≤ 6 unchanged lines apart share one section. Removed lines have an old number, added lines a new number, unchanged lines both. | Confirmed |
 | Changed Words | `ChangedRunDomain.MarkChangedWords` / `ChangedWordsDomain` | strong band | Byte ranges inside a removed / added line that differ from its paired version. Lines pair when shared visible characters are ≥ half of both lines' visible characters. | Confirmed |

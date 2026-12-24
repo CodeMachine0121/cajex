@@ -103,19 +103,19 @@ Scenario: A project without Worktrees
 Scenario: The toolbar of a wide terminal
   Given the Developer is reviewing "auth-worker" at 160 columns
   Then the toolbar shows on the left the chip "auth-worker ▾" and, muted, "cajex/auth-worker → main"
-  And on the right the groups "scope All Committed Uncommitted", "view Split Unified", "whitespace Show Hide"
+  And on the right the groups "range All Committed Uncommitted", "view Split Unified", "whitespace Show Hide"
     separated by "│"
   And "All", "Split" and "Show" are filled, the other options are grey
 
 Scenario: All Changes hold committed and uncommitted files
   Given the Worktree has committed file "a.go" and uncommitted file "b.go"
   When the Developer reviews it
-  Then the file list shows "a.go" and "b.go" and the scope "All" is filled
+  Then the file list shows "a.go" and "b.go" and the range "All" is filled
 
 Scenario: c shows committed Changes only, u uncommitted only
   Given the Worktree has committed file "a.go" and uncommitted file "b.go"
   When the Developer presses c
-  Then the file list shows only "a.go" and the scope "Committed" is filled
+  Then the file list shows only "a.go" and the range "Committed" is filled
   And after u the file list shows only "b.go" and "Uncommitted" is filled
   And after a both files are listed again
 ```
@@ -245,7 +245,7 @@ Scenario: tab moves the focus between the file list and the changes
 Scenario: The bottom line lists the keys of the focused part
   Given the changes area has the focus at 160 columns
   Then the bottom line shows "w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed ·
-    s split/unified · a/c/u scope · i whitespace · / search · tab files ⇄ diff"
+    s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff"
 ```
 
 ### US-06 — Search [P1]
@@ -392,7 +392,7 @@ Scenario: The page changes nothing
   `✓ viewed (v)` (emerald).
 - **Empty / loading:** "No changes"; while the first answer is on its way the changes area says "loading…".
 - **Key hints:** changes focused (US-05 text); file list focused: "w worktree · j/k move · enter read · ]/[ next/prev
-  file · v viewed · s split/unified · a/c/u scope · i whitespace · / search · tab files ⇄ diff"; search typed:
+  file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff"; search typed:
   "enter done · esc close search"; search kept: "n/N next match · s split/unified · esc close search" (narrow:
   "s split (needs 120 cols)"); large screen adds "enter open anyway"; picker: "↑↓ choose · enter review · esc back".
 
