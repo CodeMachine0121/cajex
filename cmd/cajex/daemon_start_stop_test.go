@@ -58,7 +58,7 @@ func TestServeDaemon_RemoteAccessThatCannotStartEndsTheDaemon(t *testing.T) {
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	var stderr lockedBuffer
 
-	code := serveDaemon([]string{"--home", home, "--database", "file::memory:", "--tailscale", "on", "--tailscale-state-dir", filepath.Join(blocker, "state")}, &stderr)
+	code := serveDaemon([]string{"--home", home, "--database", "file::memory:", "--tailscale", "on", "--tailscale-state-directory", filepath.Join(blocker, "state")}, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "cajex daemon: cannot create tailscale state directory "+filepath.Join(blocker, "state"))
@@ -130,7 +130,7 @@ func TestNewRunningDaemon_RemoteAccessThatCannotStartLeavesNoJobBehind(t *testin
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	var parsed bytes.Buffer
 	settings, ok := parseDaemonSettings("cajex daemon serve", []string{
-		"--folder-trust", "off", "--worktree-cleanup-interval", "1ms", "--tailscale", "on", "--tailscale-state-dir", filepath.Join(blocker, "state"),
+		"--folder-trust", "off", "--worktree-cleanup-interval", "1ms", "--tailscale", "on", "--tailscale-state-directory", filepath.Join(blocker, "state"),
 	}, &parsed)
 	require.True(t, ok, parsed.String())
 	var logged lockedBuffer

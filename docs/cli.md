@@ -197,3 +197,5 @@ of two environment variables the new one counts.
 | Old | New |
 |---|---|
 | `--worktree-gc-interval`, `CAJEX_WORKTREE_GC_INTERVAL` | `--worktree-cleanup-interval`, `CAJEX_WORKTREE_CLEANUP_INTERVAL` |
+| `--tailscale-addr`, `CAJEX_TAILSCALE_ADDR` | `--tailscale-address`, `CAJEX_TAILSCALE_ADDRESS` |
+| `--tailscale-state-dir`, `CAJEX_TAILSCALE_STATE_DIR` | `--tailscale-state-directory`, `CAJEX_TAILSCALE_STATE_DIRECTORY` |

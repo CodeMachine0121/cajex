@@ -103,12 +103,14 @@ func newDaemonFlags(flags *flag.FlagSet) *daemonFlags {
 	flags.StringVar(&chosen.worktreeHome, "worktree-home", "", "folder new worktrees are kept in, sorted by project, repository and branch (default $CAJEX_WORKTREE_HOME, else <home>/worktrees)")
 	flags.StringVar(&chosen.tailscale, "tailscale", "", "embedded Tailscale remote listener switch: on or off (default $CAJEX_TAILSCALE, else off)")
 	flags.StringVar(&chosen.tailscaleHostname, "tailscale-hostname", "", "Tailscale node hostname (default $CAJEX_TAILSCALE_HOSTNAME, else cajex)")
-	flags.StringVar(&chosen.tailscaleStateDirectory, "tailscale-state-dir", "", "persistent Tailscale node state directory (default $CAJEX_TAILSCALE_STATE_DIR, else <home>/tailscale)")
+	flags.StringVar(&chosen.tailscaleStateDirectory, "tailscale-state-directory", "", "persistent Tailscale node state directory (default $CAJEX_TAILSCALE_STATE_DIRECTORY, else <home>/tailscale)")
 	flags.StringVar(&chosen.tailscaleAuthKey, "tailscale-auth-key", "", "optional Tailscale auth key for non-interactive node registration (default $CAJEX_TAILSCALE_AUTH_KEY)")
-	flags.StringVar(&chosen.tailscaleAddress, "tailscale-addr", "", "Tailscale listener address (default $CAJEX_TAILSCALE_ADDR, else :41643 or :443 with TLS)")
+	flags.StringVar(&chosen.tailscaleAddress, "tailscale-address", "", "Tailscale listener address (default $CAJEX_TAILSCALE_ADDRESS, else :41643 or :443 with TLS)")
 	flags.StringVar(&chosen.tailscaleTLS, "tailscale-tls", "", "serve HTTPS with Tailscale automatic certificates: on or off (default $CAJEX_TAILSCALE_TLS, else off)")
 	renamedFlags{
 		"worktree-gc-interval": "worktree-cleanup-interval",
+		"tailscale-addr":       "tailscale-address",
+		"tailscale-state-dir":  "tailscale-state-directory",
 	}.DeclareOn(flags)
 	return chosen
 }
@@ -160,11 +162,11 @@ func (f *daemonFlags) Settings() (daemonSettings, error) {
 		ChosenHostname:            f.tailscaleHostname,
 		EnvironmentHostname:       os.Getenv("CAJEX_TAILSCALE_HOSTNAME"),
 		ChosenStateDirectory:      f.tailscaleStateDirectory,
-		EnvironmentStateDirectory: os.Getenv("CAJEX_TAILSCALE_STATE_DIR"),
+		EnvironmentStateDirectory: cmp.Or(os.Getenv("CAJEX_TAILSCALE_STATE_DIRECTORY"), os.Getenv("CAJEX_TAILSCALE_STATE_DIR")),
 		ChosenAuthKey:             f.tailscaleAuthKey,
 		EnvironmentAuthKey:        os.Getenv("CAJEX_TAILSCALE_AUTH_KEY"),
 		ChosenListenAddress:       f.tailscaleAddress,
-		EnvironmentListenAddress:  os.Getenv("CAJEX_TAILSCALE_ADDR"),
+		EnvironmentListenAddress:  cmp.Or(os.Getenv("CAJEX_TAILSCALE_ADDRESS"), os.Getenv("CAJEX_TAILSCALE_ADDR")),
 		ChosenTLS:                 f.tailscaleTLS,
 		EnvironmentTLS:            os.Getenv("CAJEX_TAILSCALE_TLS"),
 	})

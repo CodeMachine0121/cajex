@@ -27,6 +27,15 @@ func TestDaemonSettings_RenamedOnesKeepTheirOldNames(t *testing.T) {
 				return settings.jobs.WorktreeGarbageCollectionInterval().Round(time.Second).String()
 			},
 		},
+		{
+			flag: "--tailscale-address", oldFlag: "--tailscale-addr", environment: "CAJEX_TAILSCALE_ADDRESS", oldEnvironment: "CAJEX_TAILSCALE_ADDR",
+			one: ":1001", other: ":1002", read: func(settings daemonSettings) string { return settings.remote.ListenAddress() },
+		},
+		{
+			flag: "--tailscale-state-directory", oldFlag: "--tailscale-state-dir",
+			environment: "CAJEX_TAILSCALE_STATE_DIRECTORY", oldEnvironment: "CAJEX_TAILSCALE_STATE_DIR",
+			one: "/state/one", other: "/state/two", read: func(settings daemonSettings) string { return settings.remote.StateDirectory() },
+		},
 	}
 	for _, setting := range settings {
 		tests := []struct {
