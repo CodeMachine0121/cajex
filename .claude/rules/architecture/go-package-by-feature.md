@@ -40,7 +40,7 @@ cajex/
 │   ├── shell/                 # Developer 的 Terminal
 │   ├── worktree/              # Worktree 建立 / 合併 / 移除 / GC
 │   ├── domainerror/           # 跨 feature 的領域錯誤種類（對映 Connect code）
-│   ├── utilities/             # 不得已的純技術工具：rpcerror（錯誤攔截）、terminaltext（終端控制字元過濾）、shellwords（像 shell 一樣切字）、orderedjson（保留成員順序與原文的 JSON 物件編輯）
+│   ├── utilities/             # 不得已的純技術工具：rpcerror（錯誤攔截）、terminaltext（終端控制字元過濾）、shellwords（像 shell 一樣切字）、orderedjson（保留成員順序與原文的 JSON 物件編輯）、keyedmutex（依鍵上鎖）、identifier（帶前綴的隨機識別碼）
 │   └── infrastructure/        # 基礎設施實作
 │       ├── sqlite/            # GORM + 純 Go SQLite 的 Repository 實作
 │       ├── git/               # 呼叫 git CLI 的 Proxy 實作
