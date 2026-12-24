@@ -2,19 +2,16 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
 	"github.com/CodeMachine0121/cajex/tui/canvas"
 )
 
 const (
-	defaultWidth       = 80
-	defaultHeight      = 24
-	remoteOverlayWidth = 82
+	defaultWidth  = 80
+	defaultHeight = 24
 )
 
 // size is the window size with a sane fallback before the first size message.
@@ -56,11 +53,10 @@ func (m *Model) renderTopBar(width int) string {
 
 func (m *Model) renderBottomLine(width int) string {
 	hints := BottomHintsVo{Keys: m.pages.Current().KeyHints()}
-	switch focus := m.focus(); focus {
-	case FocusPalette, FocusProjectSwitcher, FocusForm, FocusResumeConfirm, FocusConfirm, FocusKeyList, FocusMessages, FocusRemoval:
+	if m.popUp != nil {
 		hints.Keys = m.popUp.KeyHints()
-	case FocusRemoteSettings:
-		hints.Keys = hintsRemoteSettings
+	}
+	switch focus := m.focus(); focus {
 	case FocusTyping:
 		hints.TypingInto, hints.IsTyping = m.pages.Current().Typing()
 	case FocusNavigate, FocusPageInput:
@@ -72,118 +68,4 @@ func (m *Model) renderBottomLine(width int) string {
 		}
 	}
 	return m.bottomLine.View(hints, width)
-}
-
-// renderOverlay draws the open overlay over the page lines, leaving the rest of the page visible around it.
-func (m *Model) renderOverlay(page []string, width int) []string {
-	height := len(page)
-	switch m.overlay {
-	case overlayPopUp:
-		placement := canvas.Centred
-		if placed, isPlaced := m.popUp.(IPopUpPlacement); isPlaced {
-			placement = placed.Placement()
-		}
-		return canvas.PlaceOver(page, m.popUp.View(width, height), width, height, placement)
-	case overlayRemoteSettings:
-		pane := m.renderRemoteSettings(width, height)
-		x, y := canvas.PlacementOf(pane, width, height, canvas.Centred)
-		if m.remoteSelection != nil {
-			pane = paintPaneSelection(pane, m.remoteSelection)
-		}
-		return canvas.PlaceAt(page, pane, x, y)
-	}
-	return page
-}
-
-// renderRemoteSettings draws the pop-up over a page of the given height; the QR code of the pairing URI is part of it
-// only when the whole pop-up still fits that height.
-func (m *Model) renderRemoteSettings(width, height int) []string {
-	boxWidth := min(remoteOverlayWidth, max(width-2, 24))
-	inner := max(boxWidth-2, 1)
-	rs := m.remoteSettings
-	if rs == nil {
-		return canvas.Pane("Remote Access", []string{canvas.StyleMuted.Render(" Loading…")}, boxWidth, 4, true)
-	}
-	now := m.cfg.Clock()
-	status := rs.Status()
-
-	var pill string
-	switch {
-	case rs.Busy():
-		pill = canvas.StyleAmberBold.Render("[ " + rs.BusyLabel() + " ]")
-	case status.Enabled:
-		pill = canvas.StyleEmerald.Bold(true).Render("[ ON ]")
-	default:
-		pill = canvas.StyleMuted.Render("[ OFF ]")
-	}
-
-	lines := []string{
-		canvas.Spread(
-			canvas.Gutter(rs.OnToggle(), true)+canvas.RowText("Tailscale Remote Access", rs.OnToggle(), true),
-			pill+" ",
-			inner,
-		),
-		"",
-	}
-
-	qrAt := -1
-	if status.Enabled {
-		endpoint := status.DisplayEndpoint()
-		authURL := status.DisplayAuthURL()
-		switch {
-		case endpoint != "":
-			lines = append(lines, " "+canvas.StyleSecondary.Render("Endpoint  ")+canvas.StyleCyan.Render(endpoint))
-		case authURL != "":
-			lines = append(lines, " "+canvas.StyleSecondary.Render("Login URL ")+canvas.StyleAmber.Render(authURL))
-		default:
-			lines = append(lines, " "+canvas.StyleSecondary.Render("Status    ")+canvas.StyleMuted.Render("connecting to tailnet…"))
-		}
-		if endpoint != "" && authURL != "" {
-			lines = append(lines, " "+canvas.StyleSecondary.Render("Login URL ")+canvas.StyleAmber.Render(authURL))
-		}
-
-		if code, ok := rs.PairingCode(); ok {
-			countdown := rs.CountdownText(now)
-			lines = append(lines, " "+canvas.StyleSecondary.Render("Pair Code ")+
-				canvas.StyleAmberBold.Render(code.DisplayCode())+"  "+
-				canvas.StyleMuted.Render("("+countdown+")"))
-		} else {
-			lines = append(lines, " "+canvas.StyleSecondary.Render("Pair Code ")+canvas.StyleMuted.Render("generating…"))
-		}
-		if endpoint != "" {
-			qrAt = len(lines)
-		}
-	} else {
-		lines = append(lines, " "+canvas.StyleMuted.Render("Press Space or Enter to turn Tailscale remote access ON."))
-	}
-
-	if notice := rs.Notice(); notice != "" {
-		var sanitizer terminaltext.TerminalTextSanitizer
-		lines = append(lines, "", " "+canvas.StyleRose.Render("✗ "+sanitizer.SanitizeLine(notice)))
-	}
-
-	devices := rs.Devices()
-	lines = append(lines, "", " "+canvas.StyleMuted.Render(fmt.Sprintf("PAIRED DEVICES (%d)", len(devices))))
-	if len(devices) == 0 {
-		lines = append(lines, "  "+canvas.StyleMuted.Render("No paired devices"))
-	} else {
-		for index, device := range devices {
-			isSelected := !rs.OnToggle() && index == rs.DeviceCursor()
-			left := canvas.Gutter(isSelected, true) + canvas.RowText(device.DisplayName(), isSelected, true)
-			if platform := device.DisplayPlatform(); platform != "" {
-				left += " " + canvas.StyleMuted.Render("("+platform+")")
-			}
-			timeLabel := "paired " + rs.FormatDeviceTime(device.PairedAtUnixMilli)
-			if device.LastSeenAtUnixMilli > 0 && device.LastSeenAtUnixMilli != device.PairedAtUnixMilli {
-				timeLabel = "seen " + rs.FormatDeviceTime(device.LastSeenAtUnixMilli)
-			}
-			lines = append(lines, canvas.Spread(left, canvas.StyleMuted.Render(timeLabel)+" ", inner))
-		}
-	}
-
-	lines = append(lines, "", " "+renderHints(hintsRemoteSettings, canvas.StyleTextBold))
-	if qrAt >= 0 {
-		lines = slices.Insert(lines, qrAt, m.renderPairingQR(rs.PairingURI(), len(lines), inner, height)...)
-	}
-	return canvas.Pane("Remote Access (Tailscale)", lines, boxWidth, len(lines)+2, true)
 }

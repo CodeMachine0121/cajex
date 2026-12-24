@@ -10,8 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/page"
-	"github.com/CodeMachine0121/cajex/tui/screen"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
 
@@ -45,14 +45,6 @@ type (
 	}
 )
 
-type overlayKind int
-
-const (
-	overlayNone overlayKind = iota
-	overlayPopUp
-	overlayRemoteSettings
-)
-
 // Model is the window's frame: top bar, the page, the bottom line, overlays and key routing. It only routes: the rules
 // live in the domain structs and the pages.
 type Model struct {
@@ -61,12 +53,9 @@ type Model struct {
 	scope  KeyScopeDomain
 	pages  *PagesDomain
 
-	overlay        overlayKind
-	popUp          IPopUp
-	removals       *RemovalPromptDomain
-	remoteSettings *RemoteSettingsDomain
-	// remoteSelection is the text the Developer is dragging over in the Remote Settings pop-up.
-	remoteSelection *screen.TextSelectionDomain
+	// popUp is open over the page; nil while none is.
+	popUp    IPopUp
+	removals *RemovalPromptDomain
 
 	width, height int
 	refreshes     *RefreshCycleDomain
@@ -100,13 +89,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		m.refreshes.EndTick()
 		cmds := []tea.Cmd{m.refresh()}
-		if m.overlay == overlayRemoteSettings && m.remoteSettings != nil {
-			if !m.remoteSettings.Busy() {
-				cmds = append(cmds, m.loadRemoteSettings())
-			}
-			if m.remoteSettings.NeedsCode(m.cfg.Clock()) {
-				cmds = append(cmds, m.requestPairingCode())
-			}
+		if remote, isOpen := m.popUp.(*RemoteSettingsPopUp); isOpen {
+			cmds = append(cmds, remote.Refresh())
 		}
 		return m, tea.Batch(cmds...)
 	case snapshotMsg:
@@ -117,9 +101,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Developer's eyes.
 		owner, ownsPopUps := m.pages.Current().(IPopUpOwner)
 		if ended := m.removals.Apply(msg.snapshot.RemovalRequests); ended && m.isPopUpOpen(FocusRemoval) {
-			m.overlay = overlayNone
+			m.popUp = nil
 		} else if m.focus() == FocusNavigate && (!ownsPopUps || !owner.PopUpOpen()) && m.removals.ShowNext(m.cfg.Clock()) {
-			m.openPopUp(m.removals)
+			m.popUp = m.removals
 		}
 		if follower, follows := m.popUp.(IPopUpFollower); follows {
 			follower.Follow(m.window.BoardsOfCurrent(), msg.messages)
@@ -132,9 +116,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(next, m.bottomLine.Show(msg.err.Error(), page.LevelError))
 	case programsLoadedMsg:
-		m.openPopUp(NewProgramPickerDomain(msg.programs, func(chosen ProgramChoiceVo) tea.Cmd {
+		m.popUp = NewProgramPickerDomain(msg.programs, func(chosen ProgramChoiceVo) tea.Cmd {
 			project, _ := m.window.CurrentProject()
-			m.openPopUp(NewFormDomain("Start "+chosen.Program.DisplayName+" · "+chosen.LevelText, []FormFieldVo{
+			m.popUp = NewFormDomain("Start "+chosen.Program.DisplayName+" · "+chosen.LevelText, []FormFieldVo{
 				{Label: "Folder", Value: project.RootPath},
 				{Label: "Options", Placeholder: "optional, e.g. --model opus"},
 			}, func(values []string) (page.PopUpAnswerVo, tea.Cmd) {
@@ -151,9 +135,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return page.PopUpAccepted, page.ActionCmd(page.ActionTimeout, "started agent "+chosen.Program.DisplayName, func(ctx context.Context) error {
 					return m.cfg.WindowProxy.StartAgent(ctx, request)
 				})
-			}))
+			})
 			return nil
-		}))
+		})
 		return m, nil
 	case boardOpenedMsg:
 		m.window.AddBoard(msg.board)
@@ -166,52 +150,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmds = append(cmds, m.pages.AddAndShowBoard(msg.board), m.bottomLine.Show("opened board "+msg.board.DisplayName(), page.LevelSuccess), m.refresh())
 		return m, tea.Batch(cmds...)
-	case remoteLoadedMsg:
-		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
-			return m, nil
-		}
-		if msg.err != nil {
-			m.remoteSettings.Fail(msg.err.Error())
-			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
-		}
-		m.remoteSettings.ApplySnapshot(msg.status, msg.devices)
-		if m.remoteSettings.NeedsCode(m.cfg.Clock()) {
-			return m, m.requestPairingCode()
+	case remoteLoadedMsg, remoteToggledMsg, remotePairingCodeMsg, remoteDevicesUpdatedMsg, remoteFailedMsg, remotePairingCodeFailedMsg:
+		if remote, isOpen := m.popUp.(*RemoteSettingsPopUp); isOpen {
+			return m, remote.Update(msg)
 		}
 		return m, nil
-	case remoteToggledMsg:
-		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
-			return m, nil
-		}
-		if msg.err != nil {
-			m.remoteSettings.Fail(msg.err.Error())
-			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
-		}
-		m.remoteSettings.ApplyStatus(msg.status)
-		if msg.status.Enabled {
-			return m, tea.Batch(m.bottomLine.Show("remote access enabled", page.LevelSuccess), m.requestPairingCode())
-		}
-		return m, m.bottomLine.Show("remote access disabled", page.LevelSuccess)
-	case remotePairingCodeMsg:
-		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
-			return m, nil
-		}
-		if msg.err != nil {
-			m.remoteSettings.FailCodeRequest(msg.err.Error())
-			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
-		}
-		m.remoteSettings.ApplyPairingCode(msg.code)
-		return m, nil
-	case remoteDevicesUpdatedMsg:
-		if m.remoteSettings == nil || m.overlay != overlayRemoteSettings {
-			return m, nil
-		}
-		if msg.err != nil {
-			m.remoteSettings.Fail(msg.err.Error())
-			return m, m.bottomLine.Show(msg.err.Error(), page.LevelError)
-		}
-		m.remoteSettings.ApplyDevices(msg.devices)
-		return m, m.bottomLine.Show(msg.statusText, page.LevelSuccess)
 	case page.ActionDoneMsg:
 		return m, tea.Batch(m.bottomLine.Show(msg.Text, page.LevelSuccess), m.refresh())
 	case projectOpenedMsg:
@@ -259,11 +202,18 @@ func (m *Model) View() tea.View {
 	for len(lines) < pageHeight {
 		lines = append(lines, strings.Repeat(" ", width))
 	}
-	lines = m.renderOverlay(lines[:pageHeight], width)
+	lines = lines[:pageHeight]
+	if m.popUp != nil {
+		placement := canvas.Centred
+		if placed, isPlaced := m.popUp.(IPopUpPlacement); isPlaced {
+			placement = placed.Placement()
+		}
+		lines = canvas.PlaceOver(lines, m.popUp.View(width, pageHeight), width, pageHeight, placement)
+	}
 	view.SetContent(strings.Join(slices.Concat([]string{m.renderTopBar(width)}, lines, []string{m.renderBottomLine(width)}), "\n"))
 
 	hidden := false
-	if typist, typesIntoTerminal := m.pages.Current().(ITextCursor); typesIntoTerminal && m.overlay == overlayNone {
+	if typist, typesIntoTerminal := m.pages.Current().(ITextCursor); typesIntoTerminal && m.popUp == nil {
 		if cursor, active := typist.TextCursor(); active {
 			// The cursor is placed even when the terminal hid its own: the host terminal draws an input method's
 			// composition at its cursor, wherever it is. CursorHidden keeps it hidden then.
@@ -307,10 +257,8 @@ func (m *Model) focus() FocusVo {
 	switch {
 	case m.refreshes.IsAway():
 		return FocusAway
-	case m.overlay == overlayPopUp:
+	case m.popUp != nil:
 		return m.popUp.Focus()
-	case m.overlay == overlayRemoteSettings:
-		return FocusRemoteSettings
 	}
 	if _, typing := m.pages.Current().Typing(); typing {
 		return FocusTyping
@@ -321,18 +269,14 @@ func (m *Model) focus() FocusVo {
 	return FocusNavigate
 }
 
-// openPopUp opens a pop-up in place of the one that is open.
-func (m *Model) openPopUp(popUp IPopUp) { m.overlay, m.popUp = overlayPopUp, popUp }
-
 // isPopUpOpen reports whether the pop-up with this focus is open.
 func (m *Model) isPopUpOpen(focus FocusVo) bool {
-	return m.overlay == overlayPopUp && m.popUp.Focus() == focus
+	return m.popUp != nil && m.popUp.Focus() == focus
 }
 
 // switchPage shows another page; an open overlay closes, typing ends (the agent keeps running).
 func (m *Model) switchPage(index int, target page.TargetVo) tea.Cmd {
-	m.overlay = overlayNone
-	m.remoteSelection = nil
+	m.popUp = nil
 	return m.pages.Switch(index, target)
 }
 

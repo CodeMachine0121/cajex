@@ -6,16 +6,34 @@ import (
 	"slices"
 	"time"
 
+	"github.com/CodeMachine0121/cajex/internal/utilities/terminaltext"
+	"github.com/CodeMachine0121/cajex/tui/canvas"
 	"github.com/CodeMachine0121/cajex/tui/window"
 )
+
+// remoteBusyVo is the change or question in flight.
+type remoteBusyVo int
+
+const (
+	busyNot remoteBusyVo = iota
+	busyLoading
+	busyStarting
+	busyStopping
+	busyRevoking
+	busyRevokingAll
+)
+
+// Label describes what is in flight; empty when nothing is.
+func (b remoteBusyVo) Label() string {
+	return [...]string{"", "loading…", "starting…", "stopping…", "revoking…", "revoking all…"}[b]
+}
 
 // RemoteSettingsDomain holds the interactive state of the Remote Settings pop-up overlay:
 // the Tailscale remote toggle, live status/endpoint/login URL, one-time 6-digit pairing code with countdown,
 // and the navigable list of active paired devices.
 type RemoteSettingsDomain struct {
 	loaded       bool
-	busy         bool
-	busyLabel    string
+	busy         remoteBusyVo
 	codePending  bool
 	notice       string
 	status       window.RemoteStatusDto
@@ -28,17 +46,13 @@ type RemoteSettingsDomain struct {
 // NewRemoteSettingsDomain starts focused on the remote toggle switch while loading initial state from the Daemon.
 func NewRemoteSettingsDomain() *RemoteSettingsDomain {
 	return &RemoteSettingsDomain{
-		onToggle:  true,
-		busy:      true,
-		busyLabel: "loading…",
+		onToggle: true,
+		busy:     busyLoading,
 	}
 }
 
 // Busy reports whether a toggle or revoke request is currently in flight.
-func (r *RemoteSettingsDomain) Busy() bool { return r.busy }
-
-// BusyLabel describes the in-flight operation (e.g. "starting…", "stopping…", "revoking…").
-func (r *RemoteSettingsDomain) BusyLabel() string { return r.busyLabel }
+func (r *RemoteSettingsDomain) Busy() bool { return r.busy != busyNot }
 
 // CodePending reports whether a fresh pairing code is currently being generated.
 func (r *RemoteSettingsDomain) CodePending() bool { return r.codePending }
@@ -107,9 +121,8 @@ func (r *RemoteSettingsDomain) SelectedDevice() (window.PairedDeviceDto, bool) {
 }
 
 // BeginBusy marks a toggle or revoke mutation in flight and clears any stale notice.
-func (r *RemoteSettingsDomain) BeginBusy(label string) {
-	r.busy = true
-	r.busyLabel = label
+func (r *RemoteSettingsDomain) BeginBusy(change remoteBusyVo) {
+	r.busy = change
 	r.notice = ""
 }
 
@@ -121,8 +134,7 @@ func (r *RemoteSettingsDomain) BeginCodeRequest() {
 // Fail ends any in-flight busy operation and records the reason to display inside the pop-up.
 func (r *RemoteSettingsDomain) Fail(reason string) {
 	r.loaded = true
-	r.busy = false
-	r.busyLabel = ""
+	r.busy = busyNot
 	r.notice = reason
 }
 
@@ -135,9 +147,8 @@ func (r *RemoteSettingsDomain) FailCodeRequest(reason string) {
 // ApplySnapshot updates both status and active paired devices from a Daemon refresh.
 func (r *RemoteSettingsDomain) ApplySnapshot(status window.RemoteStatusDto, devices []window.PairedDeviceDto) {
 	r.loaded = true
-	if r.busyLabel == "loading…" {
-		r.busy = false
-		r.busyLabel = ""
+	if r.busy == busyLoading {
+		r.busy = busyNot
 	}
 	r.status = status
 	if !status.Enabled {
@@ -150,8 +161,7 @@ func (r *RemoteSettingsDomain) ApplySnapshot(status window.RemoteStatusDto, devi
 // ApplyStatus applies the outcome of EnableRemote or DisableRemote.
 func (r *RemoteSettingsDomain) ApplyStatus(status window.RemoteStatusDto) {
 	r.loaded = true
-	r.busy = false
-	r.busyLabel = ""
+	r.busy = busyNot
 	r.notice = ""
 	r.status = status
 	if !status.Enabled {
@@ -169,8 +179,7 @@ func (r *RemoteSettingsDomain) ApplyPairingCode(code window.PairingCodeDto) {
 
 // ApplyDevices replaces the paired devices list after a revoke operation and clamps cursor focus.
 func (r *RemoteSettingsDomain) ApplyDevices(devices []window.PairedDeviceDto) {
-	r.busy = false
-	r.busyLabel = ""
+	r.busy = busyNot
 	r.notice = ""
 	r.setDevices(devices)
 }
@@ -231,7 +240,7 @@ func (r *RemoteSettingsDomain) CodeRemaining(now time.Time) (time.Duration, bool
 
 // NeedsCode reports whether remote is ON and needs an initial or freshly regenerated pairing code at now.
 func (r *RemoteSettingsDomain) NeedsCode(now time.Time) bool {
-	if !r.loaded || !r.status.Enabled || r.busy || r.codePending {
+	if !r.loaded || !r.status.Enabled || r.Busy() || r.codePending {
 		return false
 	}
 	_, valid := r.CodeRemaining(now)
@@ -259,4 +268,70 @@ func (r *RemoteSettingsDomain) FormatDeviceTime(unixMilli int64) string {
 		return "—"
 	}
 	return time.UnixMilli(unixMilli).Local().Format("01-02 15:04")
+}
+
+// SwitchLine is the row that turns remote access on and off, with what is in flight.
+func (r *RemoteSettingsDomain) SwitchLine(width int) string {
+	pill := canvas.StyleMuted.Render("[ OFF ]")
+	if r.Busy() {
+		pill = canvas.StyleAmberBold.Render("[ " + r.busy.Label() + " ]")
+	} else if r.status.Enabled {
+		pill = canvas.StyleEmerald.Bold(true).Render("[ ON ]")
+	}
+	return canvas.Spread(canvas.Gutter(r.onToggle, true)+canvas.RowText("Tailscale Remote Access", r.onToggle, true), pill+" ", width)
+}
+
+// AddressLines tell where the Daemon is reached and the pairing code, or how to turn remote access on.
+func (r *RemoteSettingsDomain) AddressLines(now time.Time) []string {
+	if !r.status.Enabled {
+		return []string{" " + canvas.StyleMuted.Render("Press Space or Enter to turn Tailscale remote access ON.")}
+	}
+	var lines []string
+	add := func(label, value string) { lines = append(lines, " "+canvas.StyleSecondary.Render(label)+value) }
+	endpoint, authURL := r.status.DisplayEndpoint(), r.status.DisplayAuthURL()
+	if endpoint != "" {
+		add("Endpoint  ", canvas.StyleCyan.Render(endpoint))
+	}
+	if authURL != "" {
+		add("Login URL ", canvas.StyleAmber.Render(authURL))
+	}
+	if endpoint == "" && authURL == "" {
+		add("Status    ", canvas.StyleMuted.Render("connecting to tailnet…"))
+	}
+	if code, found := r.PairingCode(); found {
+		add("Pair Code ", canvas.StyleAmberBold.Render(code.DisplayCode())+"  "+canvas.StyleMuted.Render("("+r.CountdownText(now)+")"))
+	} else {
+		add("Pair Code ", canvas.StyleMuted.Render("generating…"))
+	}
+	return lines
+}
+
+// NoticeLines tell what went wrong last; none when nothing did.
+func (r *RemoteSettingsDomain) NoticeLines() []string {
+	if r.notice == "" {
+		return nil
+	}
+	var sanitizer terminaltext.TerminalTextSanitizer
+	return []string{"", " " + canvas.StyleRose.Render("✗ "+sanitizer.SanitizeLine(r.notice))}
+}
+
+// DeviceLines list the paired devices with when each was last seen, or paired when it was not seen since.
+func (r *RemoteSettingsDomain) DeviceLines(width int) []string {
+	lines := []string{"", " " + canvas.StyleMuted.Render(fmt.Sprintf("PAIRED DEVICES (%d)", len(r.devices)))}
+	if len(r.devices) == 0 {
+		return append(lines, "  "+canvas.StyleMuted.Render("No paired devices"))
+	}
+	for index, device := range r.devices {
+		isSelected := !r.onToggle && index == r.deviceCursor
+		left := canvas.Gutter(isSelected, true) + canvas.RowText(device.DisplayName(), isSelected, true)
+		if platform := device.DisplayPlatform(); platform != "" {
+			left += " " + canvas.StyleMuted.Render("("+platform+")")
+		}
+		timeLabel := "paired " + r.FormatDeviceTime(device.PairedAtUnixMilli)
+		if device.LastSeenAtUnixMilli > 0 && device.LastSeenAtUnixMilli != device.PairedAtUnixMilli {
+			timeLabel = "seen " + r.FormatDeviceTime(device.LastSeenAtUnixMilli)
+		}
+		lines = append(lines, canvas.Spread(left, canvas.StyleMuted.Render(timeLabel)+" ", width))
+	}
+	return lines
 }

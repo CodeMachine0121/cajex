@@ -109,6 +109,14 @@ type IPopUpFollower interface {
 	Follow(boards []window.BoardDto, messages []window.MessageDto)
 }
 
+// IPopUpPointer is implemented by a pop-up the mouse acts on, at cells counted from the top left corner of the page.
+type IPopUpPointer interface {
+	// HandleMousePress handles a press while the page is width x height cells.
+	HandleMousePress(press tea.MouseClickMsg, width, height int) tea.Cmd
+	HandleMouseMotion(motion tea.MouseMotionMsg) tea.Cmd
+	HandleMouseRelease(release tea.MouseReleaseMsg) tea.Cmd
+}
+
 // IClosable is implemented by a page that holds resources (streams, emulators) the window releases when it quits.
 type IClosable interface {
 	Close()

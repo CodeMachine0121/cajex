@@ -23,21 +23,16 @@ func NewQRCodeVo(payload string) (QRCodeVo, error) {
 	return QRCodeVo{modules: code.Bitmap()}, nil
 }
 
-// renderPairingQR is the lines the pop-up shows under the pairing code: a blank line and the QR code of payload centred
-// in the pop-up's inner width, or a muted hint when the pop-up (paneLines lines before the code) plus the code does not
-// fit the page height or the pop-up's width.
-func (m *Model) renderPairingQR(payload string, paneLines, inner, pageHeight int) []string {
+// PopUpLines is what a pop-up shows of the code: a blank line and the code centred in the pop-up's inner width, or a
+// muted hint when the pop-up with its otherLines plus the code does not fit the page height or the pop-up's width.
+func (q QRCodeVo) PopUpLines(otherLines, inner, pageHeight int) []string {
 	const borders = 2
-	qr, err := NewQRCodeVo(payload)
-	if err != nil {
-		return []string{"", " " + canvas.StyleMuted.Render("QR code unavailable")}
-	}
-	if paneLines+borders+1+qr.Height() > pageHeight || qr.Width() > inner {
+	if otherLines+borders+1+q.Height() > pageHeight || q.Width() > inner {
 		return []string{"", " " + canvas.StyleMuted.Render("enlarge terminal to show QR code")}
 	}
-	indent := strings.Repeat(" ", (inner-qr.Width())/2)
+	indent := strings.Repeat(" ", (inner-q.Width())/2)
 	lines := []string{""}
-	for _, row := range qr.Lines() {
+	for _, row := range q.Lines() {
 		lines = append(lines, indent+row)
 	}
 	return lines

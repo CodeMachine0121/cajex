@@ -198,7 +198,7 @@ func TestRemoteSettingsPopup_QRCode(t *testing.T) {
 		h.show(alphaWith(liveAgent("r", "", 1)))
 		readyRemote(h)
 
-		assert.Equal(t, payload, h.model.remoteSettings.PairingURI())
+		assert.Equal(t, payload, h.model.popUp.(*RemoteSettingsPopUp).settings.PairingURI())
 		expected, err := NewQRCodeVo(payload)
 		require.NoError(t, err)
 		for _, row := range expected.Lines() {
@@ -214,7 +214,7 @@ func TestRemoteSettingsPopup_QRCode(t *testing.T) {
 			window.PairingCodeDto{Code: "482-915", Endpoint: "", ExpiresAtUnixMilli: openedAt.Add(5 * time.Minute).UnixMilli()},
 		)
 
-		assert.Equal(t, payload, h.model.remoteSettings.PairingURI())
+		assert.Equal(t, payload, h.model.popUp.(*RemoteSettingsPopUp).settings.PairingURI())
 		assert.True(t, hasQR(h))
 	})
 	t.Run("Edge: without a pairing code yet the code carries the endpoint alone", func(t *testing.T) {
@@ -230,7 +230,7 @@ func TestRemoteSettingsPopup_QRCode(t *testing.T) {
 
 		assert.False(t, hasQR(h))
 		assert.NotContains(t, h.screen(), "enlarge terminal")
-		assert.Empty(t, h.model.remoteSettings.PairingURI())
+		assert.Empty(t, h.model.popUp.(*RemoteSettingsPopUp).settings.PairingURI())
 	})
 	t.Run("Edge: no QR code while only the login URL is known", func(t *testing.T) {
 		h := newHarness(t)
@@ -242,7 +242,7 @@ func TestRemoteSettingsPopup_QRCode(t *testing.T) {
 
 		assert.False(t, hasQR(h))
 		assert.NotContains(t, h.screen(), "enlarge terminal")
-		assert.Empty(t, h.model.remoteSettings.PairingURI())
+		assert.Empty(t, h.model.popUp.(*RemoteSettingsPopUp).settings.PairingURI())
 	})
 	t.Run("Edge: a terminal too short for the code shows a hint and keeps the pop-up whole", func(t *testing.T) {
 		h := newHarness(t)

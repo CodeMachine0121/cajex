@@ -17,7 +17,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case TargetGlobal:
 		return m.runGlobal(target.Action)
 	case TargetOverlay:
-		return m.handleOverlayKey(msg)
+		open := m.popUp
+		answer, cmd := open.HandleKey(msg)
+		if answer != page.PopUpPending && m.popUp == open { // it may have opened the next one
+			m.popUp = nil
+		}
+		return cmd
 	case TargetPageKey, TargetForwardToAgent:
 		return m.pages.Current().HandleKey(msg)
 	}
@@ -25,10 +30,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
-	if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.overlay == overlayNone && !m.refreshes.IsAway() {
+	if focus := m.focus(); (focus == FocusTyping || focus == FocusPageInput) && m.popUp == nil && !m.refreshes.IsAway() {
 		return m.pages.Current().HandlePaste(msg.Content)
 	}
-	if paster, takesText := m.popUp.(IPopUpPaste); takesText && m.overlay == overlayPopUp {
+	if paster, takesText := m.popUp.(IPopUpPaste); takesText {
 		return paster.HandlePaste(msg)
 	}
 	return nil
@@ -40,12 +45,14 @@ func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
 	if m.focus() == FocusAway {
 		return nil
 	}
-	if click.Y >= topBarHeight && m.overlay == overlayRemoteSettings {
-		return m.pressRemoteSettings(click)
+	if pointer, points := m.popUp.(IPopUpPointer); points && click.Y >= topBarHeight {
+		width, height := m.size()
+		click.Y -= topBarHeight
+		return pointer.HandleMousePress(click, width, max(height-chromeHeight, 1))
 	}
 	if click.Y >= topBarHeight {
 		shown, points := m.pages.Current().(IMousePointer)
-		if !points || m.overlay != overlayNone || click.Y >= topBarHeight+max(m.height-chromeHeight, 1) {
+		if !points || m.popUp != nil || click.Y >= topBarHeight+max(m.height-chromeHeight, 1) {
 			return nil
 		}
 		click.Y -= topBarHeight
@@ -63,9 +70,9 @@ func (m *Model) handleClick(click tea.MouseClickMsg) tea.Cmd {
 // handleMotion hands a drag to the page wherever the pointer is, in the page's own cells: past the page's edges a
 // selection keeps scrolling.
 func (m *Model) handleMotion(motion tea.MouseMotionMsg) tea.Cmd {
-	if m.overlay == overlayRemoteSettings {
-		m.dragRemoteSettings(motion)
-		return nil
+	if pointer, points := m.popUp.(IPopUpPointer); points {
+		motion.Y -= topBarHeight
+		return pointer.HandleMouseMotion(motion)
 	}
 	shown, points := m.pages.Current().(IMousePointer)
 	if !points {
@@ -77,8 +84,9 @@ func (m *Model) handleMotion(motion tea.MouseMotionMsg) tea.Cmd {
 
 // handleRelease hands a released button to the page, wherever the pointer is, so a drag always ends.
 func (m *Model) handleRelease(release tea.MouseReleaseMsg) tea.Cmd {
-	if m.overlay == overlayRemoteSettings {
-		return m.releaseRemoteSettings()
+	if pointer, points := m.popUp.(IPopUpPointer); points {
+		release.Y -= topBarHeight
+		return pointer.HandleMouseRelease(release)
 	}
 	shown, points := m.pages.Current().(IMousePointer)
 	if !points {
@@ -93,7 +101,7 @@ func (m *Model) handleRelease(release tea.MouseReleaseMsg) tea.Cmd {
 func (m *Model) handleWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	shown, scrolls := m.pages.Current().(IMouseWheel)
 	pageHeight := max(m.height-chromeHeight, 1)
-	if !scrolls || m.overlay != overlayNone || m.focus() == FocusAway || wheel.Y < topBarHeight || wheel.Y >= topBarHeight+pageHeight {
+	if !scrolls || m.popUp != nil || m.focus() == FocusAway || wheel.Y < topBarHeight || wheel.Y >= topBarHeight+pageHeight {
 		return nil
 	}
 	wheel.Y -= topBarHeight
@@ -105,7 +113,7 @@ func (m *Model) runGlobal(action string) tea.Cmd {
 	case GlobalPalette:
 		palette := NewPaletteDomain(m.runAction)
 		palette.SetBoards(m.window.BoardsOfCurrent())
-		m.openPopUp(palette)
+		m.popUp = palette
 	case GlobalProjects:
 		return m.runAction(page.ActionSwitchProject)
 	case GlobalKeys:
@@ -116,22 +124,6 @@ func (m *Model) runGlobal(action string) tea.Cmd {
 		return m.refresh()
 	case GlobalQuit:
 		return m.quit()
-	}
-	return nil
-}
-
-func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
-	key := msg.String()
-	switch m.overlay {
-	case overlayPopUp:
-		open := m.popUp
-		answer, cmd := open.HandleKey(msg)
-		if answer != page.PopUpPending && m.overlay == overlayPopUp && m.popUp == open { // it may have opened the next one
-			m.overlay = overlayNone
-		}
-		return cmd
-	case overlayRemoteSettings:
-		return m.handleRemoteSettingsKey(key)
 	}
 	return nil
 }

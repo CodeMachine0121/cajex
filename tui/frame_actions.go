@@ -24,15 +24,15 @@ func (m *Model) runAction(id string) tea.Cmd {
 
 	switch id {
 	case page.ActionAddProject:
-		m.openPopUp(NewFormDomain("Add project", []FormFieldVo{
+		m.popUp = NewFormDomain("Add project", []FormFieldVo{
 			{Label: "Folder", Placeholder: "path to a git repository"},
 			{Label: "Name", Placeholder: "optional"},
 		}, func(values []string) (page.PopUpAnswerVo, tea.Cmd) {
 			request := window.RegisterProjectDto{Path: strings.TrimSpace(values[0]), Name: strings.TrimSpace(values[1])}
 			return page.PopUpAccepted, page.ActionCmd(page.ActionTimeout, "added project", func(ctx context.Context) error { return daemon.RegisterProject(ctx, request) })
-		}))
+		})
 	case page.ActionSwitchProject:
-		m.openPopUp(NewProjectSwitcherDomain(m.window, SwitcherActionsVo{
+		m.popUp = NewProjectSwitcherDomain(m.window, SwitcherActionsVo{
 			Add:    func() tea.Cmd { return m.runAction(page.ActionAddProject) },
 			Choose: func(project window.ProjectDto) tea.Cmd { return m.enterProject(project, resumeWhenConfirmed) },
 			Resume: func(project window.ProjectDto) tea.Cmd { return m.enterProject(project, resumeAtOnce) },
@@ -44,10 +44,10 @@ func (m *Model) runAction(id string) tea.Cmd {
 					return page.PopUpAccepted, page.ActionCmd(page.ActionTimeout, "deleted project "+name, func(ctx context.Context) error { return daemon.UnregisterProject(ctx, project.ProjectID) })
 				})
 				form.SetDescription("Delete project " + name + "? Its agents and messages are forgotten; its folder and worktrees stay. Type the name to confirm.")
-				m.openPopUp(form)
+				m.popUp = form
 				return nil
 			},
-		}))
+		})
 	case page.ActionCloseProject:
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
@@ -92,7 +92,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
-		m.openPopUp(NewFormDomain("Open board", []FormFieldVo{
+		m.popUp = NewFormDomain("Open board", []FormFieldVo{
 			{Label: "Name", Placeholder: "e.g. search"},
 		}, func(values []string) (page.PopUpAnswerVo, tea.Cmd) {
 			current, _ := m.window.CurrentProject()
@@ -100,7 +100,7 @@ func (m *Model) runAction(id string) tea.Cmd {
 				opened, err := daemon.OpenBoard(ctx, current.ProjectID, strings.TrimSpace(values[0]))
 				return boardOpenedMsg{board: opened}, err
 			})
-		}))
+		})
 	case page.ActionCloseBoard:
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
@@ -115,36 +115,42 @@ func (m *Model) runAction(id string) tea.Cmd {
 			noun = "live agent"
 		}
 		question := fmt.Sprintf("Close board %s? %d %s will be stopped.", board.DisplayName(), liveCount, noun)
-		m.openPopUp(NewConfirmDomain("Close board", question, func() tea.Cmd {
+		m.popUp = NewConfirmDomain("Close board", question, func() tea.Cmd {
 			return page.ActionCmd(closeBoardTimeout, "closed board "+board.DisplayName(), func(ctx context.Context) error {
 				return daemon.CloseBoard(ctx, project.ProjectID, board.ID)
 			})
-		}))
+		})
 	case page.ActionAnswerRemoval:
 		if !m.removals.Reopen() {
 			return m.bottomLine.Show("no worktree removal waits", page.LevelWarning)
 		}
-		m.openPopUp(m.removals)
+		m.popUp = m.removals
 	case page.ActionShowMessages:
 		if m.isPopUpOpen(FocusMessages) {
-			m.overlay = overlayNone
+			m.popUp = nil
 			return nil
 		}
 		if err := m.window.CanToggleProject(); err != nil {
 			return m.bottomLine.Show(err.Error(), page.LevelWarning)
 		}
-		m.openPopUp(NewMessagesDomain(m.window, func(agentID string) tea.Cmd {
+		m.popUp = NewMessagesDomain(m.window, func(agentID string) tea.Cmd {
 			return m.switchPage(boardsPage, page.TargetVo{AgentID: agentID})
-		}))
+		})
 		return m.refresh()
 	case page.ActionShowKeys:
 		if m.isPopUpOpen(FocusKeyList) {
-			m.overlay = overlayNone
+			m.popUp = nil
 			return nil
 		}
-		m.openPopUp(NewKeyListDomain(m.pages.Current(), m.scope))
+		m.popUp = NewKeyListDomain(m.pages.Current(), m.scope)
 	case page.ActionRemoteSettings:
-		return m.openRemoteSettings()
+		if m.isPopUpOpen(FocusRemoteSettings) {
+			m.popUp = nil
+			return nil
+		}
+		remote := NewRemoteSettingsPopUp(m.cfg.RemoteProxy, m.cfg.Clock, m.bottomLine.Show)
+		m.popUp = remote
+		return tea.Batch(remote.Load(), m.refreshes.ScheduleTick())
 	case page.ActionRefresh:
 		return m.refresh()
 	case page.ActionQuit:
@@ -183,7 +189,7 @@ func (m *Model) enterProject(project window.ProjectDto, intent resumeIntentVo) t
 // once, if the Developer asked for that, else nil.
 func (m *Model) offerResume(project window.ProjectDto, intent resumeIntentVo) tea.Cmd {
 	if count := m.window.ResumableAgentCount(project.ProjectID); count > 0 {
-		m.openPopUp(NewResumePromptDomain(project, count, func() tea.Cmd { return m.resumeProject(project) }))
+		m.popUp = NewResumePromptDomain(project, count, func() tea.Cmd { return m.resumeProject(project) })
 		return nil
 	}
 	if intent == resumeAtOnce {
