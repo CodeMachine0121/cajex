@@ -27,9 +27,7 @@ type WorktreeProxy struct {
 // proxy owns and removes on Close.
 func NewWorktreeProxy(snapshotsDirectory string) *WorktreeProxy {
 	proxy := &WorktreeProxy{fingerprints: newFingerprintMemoStore()}
-	proxy.snapshots = NewChangeSnapshotStore(snapshotsDirectory, func(ctx context.Context, dir string, environment []string, arguments ...string) (string, error) {
-		return proxy.readOnlyGit(ctx, dir, environment, "", arguments...)
-	})
+	proxy.snapshots = NewChangeSnapshotStore(snapshotsDirectory, proxy.readOnlyGit)
 	return proxy
 }
 

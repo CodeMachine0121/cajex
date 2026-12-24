@@ -25,8 +25,9 @@ const (
 // errSnapshotsClosed refuses a look once the Daemon is stopping.
 var errSnapshotsClosed = errors.New("change snapshots are closed")
 
-// gitRunner runs git inside dir with extra environment settings and returns its raw output.
-type gitRunner func(ctx context.Context, dir string, environment []string, arguments ...string) (string, error)
+// gitRunner runs git inside dir with extra environment settings, stdin as its input when given, and returns its raw
+// output.
+type gitRunner func(ctx context.Context, dir string, environment []string, stdin string, arguments ...string) (string, error)
 
 // snapshotState is what one look at a checkout sees: the environment that points git at the snapshot's own staging
 // area and object folder, and the id of the folder's tree as it is right now.
@@ -59,6 +60,74 @@ type changeSnapshot struct {
 
 	users   int
 	evicted bool
+}
+
+// IsOpen reports whether the snapshot has its folder.
+func (c *changeSnapshot) IsOpen() bool {
+	return c.environment != nil
+}
+
+// Open fills the folder newFolder makes: a copy of the checkout's own index, keeping its time, and an empty object
+// folder in front of the repository's. A failure leaves the snapshot unopened for the next look. The caller holds the
+// snapshot's mutex.
+func (c *changeSnapshot) Open(ctx context.Context, git gitRunner, checkoutPath string, newFolder func() (string, error)) error {
+	indexPath, err := git(ctx, checkoutPath, nil, "", "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return err
+	}
+	commonDirectory, err := git(ctx, checkoutPath, nil, "", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	folder, err := newFolder()
+	if err != nil {
+		return err
+	}
+	indexPath = strings.TrimSpace(indexPath)
+	stamp := stampOfIndex(indexPath)
+	if err := errors.Join(os.Mkdir(filepath.Join(folder, "objects"), 0o700), seedIndex(indexPath, filepath.Join(folder, "index"))); err != nil {
+		_ = os.RemoveAll(folder)
+		return err
+	}
+	c.folder = folder
+	c.indexPath = indexPath
+	c.seededFrom = stamp
+	c.environment = []string{
+		"GIT_INDEX_FILE=" + filepath.Join(folder, "index"),
+		"GIT_OBJECT_DIRECTORY=" + filepath.Join(folder, "objects"),
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(strings.TrimSpace(commonDirectory), "objects"),
+	}
+	return nil
+}
+
+// Refresh adds everything the checkout's folder holds now to the snapshot, on a new copy of the checkout's index when
+// that changed. The caller holds the snapshot's mutex.
+func (c *changeSnapshot) Refresh(ctx context.Context, git gitRunner, checkoutPath string) error {
+	if stamp := stampOfIndex(c.indexPath); stamp != c.seededFrom {
+		if err := seedIndex(c.indexPath, filepath.Join(c.folder, "index")); err != nil {
+			return err
+		}
+		c.seededFrom = stamp
+	}
+	// A git that was killed mid-look leaves its lock beside the index; nothing else of ours can hold it now.
+	_ = os.Remove(filepath.Join(c.folder, "index.lock"))
+	if _, err := git(ctx, checkoutPath, c.environment, "", "add", "-A"); err != nil {
+		return err
+	}
+	output, err := git(ctx, checkoutPath, c.environment, "", "write-tree")
+	if err != nil {
+		return err
+	}
+	if folderTree := strings.TrimSpace(output); folderTree != c.folderTree {
+		c.folderTree = folderTree
+		c.treeChanges++
+	}
+	return nil
+}
+
+// HasSeenTooManyTrees reports whether the snapshot's object folder has grown enough to begin a new one.
+func (c *changeSnapshot) HasSeenTooManyTrees() bool {
+	return c.treeChanges > snapshotTreeChangeLimit
 }
 
 // ChangeSnapshotStore keeps, per checkout, a staging area and an object folder of its own under its root folder, so that
@@ -94,77 +163,26 @@ func (s *ChangeSnapshotStore) With(ctx context.Context, checkoutPath string, act
 		snapshot.mutex.Lock()
 		defer snapshot.mutex.Unlock()
 
-		madeByEarlierLook := snapshot.environment != nil
+		madeByEarlierLook := snapshot.IsOpen()
 		if !madeByEarlierLook {
-			if err := s.prepare(ctx, checkoutPath, snapshot); err != nil {
+			if err := snapshot.Open(ctx, s.git, checkoutPath, s.newFolder); err != nil {
 				return false, err
 			}
 		}
-		if stamp := stampOfIndex(snapshot.indexPath); stamp != snapshot.seededFrom {
-			if err := seedIndex(snapshot.indexPath, filepath.Join(snapshot.folder, "index")); err != nil {
-				s.evict(checkoutPath, snapshot)
-				return madeByEarlierLook, err
-			}
-			snapshot.seededFrom = stamp
-		}
-		// A git that was killed mid-look leaves its lock beside the index; nothing else of ours can hold it now.
-		_ = os.Remove(filepath.Join(snapshot.folder, "index.lock"))
-		if _, err := s.git(ctx, checkoutPath, snapshot.environment, "add", "-A"); err != nil {
+		if err := snapshot.Refresh(ctx, s.git, checkoutPath); err != nil {
 			s.evict(checkoutPath, snapshot)
 			return madeByEarlierLook, err
 		}
-		output, err := s.git(ctx, checkoutPath, snapshot.environment, "write-tree")
-		if err != nil {
+		if snapshot.HasSeenTooManyTrees() {
 			s.evict(checkoutPath, snapshot)
-			return madeByEarlierLook, err
 		}
-		folderTree := strings.TrimSpace(output)
-		if folderTree != snapshot.folderTree {
-			snapshot.folderTree = folderTree
-			snapshot.treeChanges++
-			if snapshot.treeChanges > snapshotTreeChangeLimit {
-				s.evict(checkoutPath, snapshot)
-			}
-		}
-		return false, action(snapshotState{environment: snapshot.environment, folderTree: folderTree})
+		return false, action(snapshotState{environment: snapshot.environment, folderTree: snapshot.folderTree})
 	}
 	retry, err := look()
 	if retry {
 		_, err = look()
 	}
 	return err
-}
-
-// prepare makes the snapshot's folder: a copy of the checkout's own index, keeping its time, and an empty object folder
-// in front of the repository's. A failure leaves the snapshot unprepared for the next look.
-func (s *ChangeSnapshotStore) prepare(ctx context.Context, checkoutPath string, snapshot *changeSnapshot) error {
-	indexPath, err := s.git(ctx, checkoutPath, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return err
-	}
-	commonDirectory, err := s.git(ctx, checkoutPath, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return err
-	}
-	folder, err := s.newFolder()
-	if err != nil {
-		return err
-	}
-	indexPath = strings.TrimSpace(indexPath)
-	stamp := stampOfIndex(indexPath)
-	if err := errors.Join(os.Mkdir(filepath.Join(folder, "objects"), 0o700), seedIndex(indexPath, filepath.Join(folder, "index"))); err != nil {
-		_ = os.RemoveAll(folder)
-		return err
-	}
-	snapshot.folder = folder
-	snapshot.indexPath = indexPath
-	snapshot.seededFrom = stamp
-	snapshot.environment = []string{
-		"GIT_INDEX_FILE=" + filepath.Join(folder, "index"),
-		"GIT_OBJECT_DIRECTORY=" + filepath.Join(folder, "objects"),
-		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(strings.TrimSpace(commonDirectory), "objects"),
-	}
-	return nil
 }
 
 // indexStampVo tells whether the checkout's index changed since it was copied.
