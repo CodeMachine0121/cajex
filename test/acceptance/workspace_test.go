@@ -296,8 +296,8 @@ func (w *window) bottom() string {
 	return normalise(lines[len(lines)-1])
 }
 
-// strip is the line above the bottom line, whitespace collapsed.
-func (w *window) strip() string {
+// aboveBottom is the line above the bottom line, whitespace collapsed.
+func (w *window) aboveBottom() string {
 	lines := w.lines()
 	return normalise(lines[len(lines)-2])
 }
@@ -816,36 +816,7 @@ func TestWorkspace_US04_TileLayout(t *testing.T) {
 		}
 
 		assert.Len(t, columns, 2, "the 4 agents are shown in two columns")
-		assert.NotContains(t, w.strip(), "more", "the strip is not shown")
-	})
-
-	t.Run("Swapping an agent in from the strip", func(t *testing.T) {
-		g := newWsRig(t)
-		g.project(t, "alpha")
-		r := g.startRoot(t, "alpha", "r")
-		for _, name := range []string{"a1", "a2", "a3", "a4"} {
-			g.sub(t, r, name)
-		}
-		w := openWindow(t, g.daemon)
-		w.waitTile("a3")
-		w.waitFocus("r")
-		w.right() // the focus moves to the agent next to r: a1
-		w.waitFocus("a1")
-		a1, _ := w.tile("a1")
-
-		w.tab()
-		w.waitFor("the a4 card to be highlighted", func() bool {
-			foreground, background, found := w.colourOf(wsHeight-2, "a4")
-			return found && (foreground == wsAmber || background == wsAmber)
-		})
-		w.enter()
-
-		w.waitTileRect("a4", "where a1 was", func(a rect) bool { return a == a1 })
-		w.waitFocus("a4")
-		w.waitFor("the strip to show a card for a1 instead of a4", func() bool {
-			strip := w.strip()
-			return strings.Contains(strip, "a1") && !strings.Contains(strip, "a4")
-		})
+		assert.NotContains(t, w.pageText(), "more", "no agent is without a tile")
 	})
 }
 
@@ -967,13 +938,12 @@ func TestWorkspace_US06_Typing(t *testing.T) {
 	}
 
 	t.Run("The agent ends while the Developer is typing", func(t *testing.T) {
-		g, w, x, watcher := typingInto(t, wsEchoScript)
-		watcher.waitFor(t, "ready")
+		_, w, _, watcher := typingInto(t, wsEndsOnInput(0))
+		watcher.waitFor(t, "all done")
 		w.enter()
 		w.waitTitle("x", "TYPING")
 
-		_, err := g.rig.stop(x.AgentId)
-		require.NoError(t, err)
+		w.enter() // the line its program waits for before it ends by itself
 
 		w.waitBottom("x ended")
 		w.waitFor("the window to be back to navigating", func() bool { return w.title("x") != "" && !w.typing("x") })

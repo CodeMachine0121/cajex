@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -691,7 +692,7 @@ func TestBoards_US04_OneTabPerBoard(t *testing.T) {
 		leadTile := w.waitTile("search-lead")
 		impleTile := w.waitTile("search-imple")
 		assert.Less(t, leadTile.X, impleTile.X, "the lead heads its group, its teammate to the right (Tile Layout)")
-		assert.NotContains(t, w.pageText(), "billing-lead", "not even in the Overflow Strip")
+		assert.NotContains(t, w.pageText(), "billing-lead")
 		assert.NotContains(t, w.pageText(), "concierge")
 	})
 
@@ -1321,9 +1322,16 @@ func TestBoards_US08_ABoardOnlyGroups(t *testing.T) {
 		w.goToBoard("search")
 
 		w.waitTile("in-backend")
-		for _, name := range []string{"in-backend", "in-frontend", "in-folder"} {
-			w.waitShows(name) // by the Tile Layout: a tile, or the Overflow Strip when it does not fit
-		}
+		w.openSwitcher() // it also lists those without room for a tile
+		w.waitFor("the Board search to hold the 3 agents", func() bool {
+			onSearch := []string{}
+			for _, row := range w.agentRows() {
+				if row.Board == "search" {
+					onSearch = append(onSearch, row.Name)
+				}
+			}
+			return slices.Equal(onSearch, []string{"in-backend", "in-frontend", "in-folder"})
+		})
 	})
 }
 

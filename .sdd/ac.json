@@ -1,5 +1,5 @@
 {
   "tests": "test/acceptance",
-  "test_command": ["go", "test", "-tags", "acceptance", "./test/acceptance/", "-run", "TestAgentWake_", "-timeout", "15m"],
+  "test_command": ["go", "test", "-tags", "acceptance", "./test/acceptance/", "-run", "TestAgentSwitcher_", "-timeout", "15m"],
   "app_command": ["each test starts its own Daemon with an in-memory record store and a temporary Cajex Home"]
 }

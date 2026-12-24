@@ -1,0 +1,129 @@
+# Acceptance Plan — Agent Switcher
+
+- **Tests:** `test/acceptance/agent_switcher_test.go` (scenarios), `agent_switcher_rules_test.go` (rules of the PRD no scenario shows), `agent_switcher_harness_test.go` (team, stand-in program, reading the pop-up)
+- **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 15m`
+- **Prepared at:** PREPARED_AT
+- **Last verify:** not run
+- **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so this branch is not pushed before the feature is in)
+
+First run on 2026-12-24 (macOS): 36 scenarios, all `e2e`: **36 red, 0 already green, 0 broken**. 18 further cases:
+17 red, 1 already green. One changed older test is red as well.
+
+| Scenario (from PRD) | Level | Expected outcome | Data (from Given) | Test | First run | Verify |
+|---|---|---|---|---|---|---|
+| Open while navigating | e2e | pop-up titled `Agents` (`find an agent`); highlight on lead, marked `current`; for ESC `0` and for kitty `CSI 48;3u` | lead focused | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| What a Mac terminal types for Option+0 | e2e | macOS: the pop-up opens. Linux: it does not, the next key still acts on the page, and alt+0 does open it | `º`; the real program `cajex tui` in a PTY | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| Typing goes on | e2e | lead receives bytes 1b 30 and what is typed next; no pop-up; companion: the key opens it after ctrl+g | typing into lead | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| Open after leaving the typing | e2e | the pop-up opens | typing into lead, ctrl+g | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| Another pop-up is open | e2e | the Command Palette stays and takes what is typed next; no agent list; companion: it opens once the palette is closed | Command Palette open | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| Open from another page | e2e | Agents Page shown, core focused | Review page | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| Open from the Command Palette | e2e | `Switch agent` opens the pop-up | — | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| Close without choosing | e2e | pop-up gone, lead focused, every tile where it was | web highlighted | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| No agents | e2e | `No agents` inside the pop-up | empty Board | `agent_switcher_test.go` › `TestAgentSwitcher_US01_Open` | red | — |
+| Agents are listed under the agent that started them | e2e | lead, core, api, api-test, web, docs; branches none, `├`, `├`, `│ └`, `├`, `└` | the team | `agent_switcher_test.go` › `TestAgentSwitcher_US02_Tree` | red | — |
+| The shown Board comes first | e2e | Boards search, release; lead above pack | release opened first | `agent_switcher_test.go` › `TestAgentSwitcher_US02_Tree` | red | — |
+| The starter works on another Board | e2e | audit under release, no branch, `by lead`; notes is a branch of pack | Board release | `agent_switcher_test.go` › `TestAgentSwitcher_US02_Tree` | red | — |
+| Where an agent is now | e2e | lead `current`, core and api `on screen`, the others nothing; status word as in the tile title (`EXIT 3` for api), `RUN` for the others | api ended with code 3 | `agent_switcher_test.go` › `TestAgentSwitcher_US02_Tree` | red | — |
+| The starter is no longer listed | e2e | api not listed; api-test a branch, without `by`, below lead | lead stopped api | `agent_switcher_test.go` › `TestAgentSwitcher_US02_Tree` | red | — |
+| More agents than rows | e2e | the last of 25 agents is highlighted and visible | 80 × 24, 25 agents | `agent_switcher_test.go` › `TestAgentSwitcher_US02_Tree` | red | — |
+| The team changes while the list is open | e2e | bench is listed, web stays highlighted | lead starts bench | `agent_switcher_test.go` › `TestAgentSwitcher_US02_Tree` | red | — |
+| Filter by name | e2e | lead, api (muted colour), api-test (highlighted, not muted), nothing else | `test` | `agent_switcher_test.go` › `TestAgentSwitcher_US03_Filter` | red | — |
+| The highlight skips agents that are only there for context | e2e | after up, enter goes to api-test; companion: up does move the highlight without a filter | `test` | `agent_switcher_test.go` › `TestAgentSwitcher_US03_Filter` | red | — |
+| Filter by Board | e2e | pack, notes, audit; only the Board release is named | `release` | `agent_switcher_test.go` › `TestAgentSwitcher_US03_Filter` | red | — |
+| Nothing matches | e2e | `No matching agents`; still open and taking keys after enter | `zzz` | `agent_switcher_test.go` › `TestAgentSwitcher_US03_Filter` | red | — |
+| The agent has no tile | e2e | web has exactly the place lead had and is focused; lead has no tile and runs | choose web | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
+| The agent has a tile | e2e | core focused, all three tiles where they were | choose core | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
+| A tile is zoomed | e2e | web fills the page, `ZOOMED`; after z it has the place lead had | lead zoomed | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
+| The agent is on another Board | e2e | audit focused, pack shown, lead not | Board release | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
+| Typing starts only when asked | e2e | z zooms the page; after z and enter web receives `k` and never received `z` | choose web | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
+| Going to an agent from the messages follows the same rule | e2e | web has the place core had and is focused; lead and api unmoved | core focused, message sent by web | `agent_switcher_test.go` › `TestAgentSwitcher_US04_GoToAnAgent` | red | — |
+| Agents without a tile are not listed below the tiles | e2e | tiles end directly above the bottom line; web and docs are not named; no `+N more` | only lead, core, api have tiles | `agent_switcher_test.go` › `TestAgentSwitcher_US05_OnlyTiles` | red | — |
+| tab does not switch any more | e2e | tiles unmoved, lead is typed into | tab, enter | `agent_switcher_test.go` › `TestAgentSwitcher_US05_OnlyTiles` | red | — |
+| The key is shown | e2e | bottom line and key list show `opt+0 agents` on macOS, `alt+0 agents` elsewhere; no `strip`; at 160 and at 80 columns | the real program in a PTY | `agent_switcher_test.go` › `TestAgentSwitcher_US05_OnlyTiles` | red | — |
+| An agent stops its Sub-agent | e2e | the tile closes without a key; core not listed | `cajex_stop_agent` by lead | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+| The Developer stops an agent with x | e2e | `○ core EXIT …`, same place, last screen; listed with the same status word; companion: the tile of api, stopped by lead, closes | core focused | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+| Closing the tile of an agent the Developer stopped | e2e | the tile closes, core not listed, nobody else stopped | x twice | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+| An agent ends by itself | e2e | `○ core EXIT 3` with its last screen; companion: as above | code 3 | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+| The agent being typed into is stopped by another agent | e2e | the tile closes, no `TYPING`, bottom line says `core ended`, all others run after 2 s more of typing | x every 50 ms | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+| Keys work again after a pause | e2e | the pop-up opens | 1.5 s without a key | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+| The stopped agent was zoomed | e2e | lead and api have tiles, no `ZOOMED` | core zoomed | `agent_switcher_test.go` › `TestAgentSwitcher_US06_StoppedAgents` | red | — |
+
+**Why red.** The setup succeeds in every test (Daemon, team, window, tiles, focus); then the pop-up does not open, the
+tile of a stopped agent stays, or the strip and its `tab` are still there. A test stops at its first missing outcome, so
+later steps have not run yet. The code that reads the pop-up was tried on the approved prototype's own picture instead.
+
+## Beyond the scenarios
+
+| Case | Source in the PRD | Test | First run | Verify |
+|---|---|---|---|---|
+| Open from the Terminals page | US-01 (any page, ARCH §7) | `TestAgentSwitcher_US01_Open` | red | — |
+| An agent that had ended before the window opened is not listed | §4 Listed agents | `TestAgentSwitcher_Rules_List` | red | — |
+| The other Boards follow in the order of their tabs, and one without agents is not named | §4 Order | `TestAgentSwitcher_Rules_List` | red | — |
+| An agent hangs from the closest listed agent above it on its own Board | §4 Tree | `TestAgentSwitcher_Rules_List` | red | — |
+| by names the closest agent above that is still listed | §4 Tree | `TestAgentSwitcher_Rules_List` | red | — |
+| Every typed word has to occur in the name or the Board, in upper or lower case | §4 Filter | `TestAgentSwitcher_Rules_List` | red | — |
+| The highlighted agent leaves the list | §4 Edge Cases | `TestAgentSwitcher_Rules_List` | red | — |
+| The smallest window | §6, 60 × 15 | `TestAgentSwitcher_Rules_List` | red | — |
+| A name with control characters is shown as plain text | §6 Security | `TestAgentSwitcher_Rules_List` | red | — |
+| Going to an agent from the messages keeps the page zoomed | §1 Changes | `TestAgentSwitcher_Rules_GoToAnAgent` | red | — |
+| The layout forgets a swap when the agent brought in is stopped | §4 Edge Cases | `TestAgentSwitcher_Rules_GoToAnAgent` | red | — |
+| Stopped on the command line | §4 Stopped by somebody else | `TestAgentSwitcher_Rules_StoppedAgents` | red | — |
+| Stopped in another window | §4 Stopped by somebody else | `TestAgentSwitcher_Rules_StoppedAgents` | red | — |
+| Stop agent in the Command Palette keeps the tile | §4 Stopped by the Developer | `TestAgentSwitcher_Rules_StoppedAgents` | red | — |
+| An agent that failed to start keeps its tile | §4 Stopped by somebody else | `TestAgentSwitcher_Rules_StoppedAgents` | red | — |
+| An agent cut off by a restart keeps its tile | §4 Stopped by somebody else | `TestAgentSwitcher_Rules_StoppedAgents` | already green — existing behavior | — |
+| The last agent of the page is stopped | §4 Edge Cases | `TestAgentSwitcher_Rules_StoppedAgents` | red | — |
+| No key does anything before the pause, not even ctrl+c | §4 Pause | `TestAgentSwitcher_Rules_StoppedAgents` | red | — |
+
+**Already green.** An agent cut off by a restart keeps its tile today and has to go on doing so; kept as a guard.
+
+## Not tested from outside
+
+- *When the stop fails, the agent does not count as stopped by the Developer*: nothing outside the Daemon can make a stop
+  fail; left to a unit test.
+- *Stopped from a remote device*: the same request as from the command line; not tested a second time.
+- *Stopped by closing its Board*: the tab goes with its tiles; covered by `TestBoards_US06_ClosingABoard`.
+
+## Changed older tests
+
+Only what the PRD's "Changes to Earlier Behavior" covers.
+
+| Test | Change | Reason |
+|---|---|---|
+| `TestWorkspace_US04_TileLayout` › Swapping an agent in from the strip | removed | no strip, no `tab`; replaced by "The agent has no tile" |
+| `TestWorkspace_US04_TileLayout` › A wide right half uses two columns | "more" is looked for on the whole page instead of in the strip's line | no strip; stricter than before |
+| `TestWorkspace_US06_Typing` › The agent ends while the Developer is typing | the agent now ends by itself instead of being stopped by another client; the expectations are the same | an agent somebody else stopped has no tile any more |
+| `TestBoards_US04_OneTabPerBoard` › A tab shows only its Board's agents, arranged as today | only the message naming the strip | no strip |
+| `TestBoards_US08_ABoardOnlyGroups` › One Board holds agents working in different places | the 3 agents are looked for in the Agent Switcher under the Board; red until the feature is in | the third has no tile and was found in the strip |
+| `strip()` in `workspace_test.go`, used by `review_test.go` | renamed `aboveBottom()` | there it reads the search line of the Review page |
+
+## Decisions
+
+The owner was not available; each is the recommended option.
+
+- The existing suite is extended; every scenario is `e2e`, none is left to unit tests.
+- The window is 160 × 36: there exactly lead, core and api have tiles, as in the PRD's common ground.
+- What only a Mac shows is tested with the real program `cajex tui` in a PTY: the window the other tests open inside the
+  test process does not know that it runs on a Mac (it shows `alt+1-3` there too).
+- lead stops agents with the Agent Tool `cajex_stop_agent`, as a real agent does.
+- That something stays or does not open is shown after a later, visible event, not after a fixed time. Fixed times are
+  used only for the pause of one second.
+- The hint is expected at 80 columns too (ARCH §10), not below.
+- The order of an agent among its new siblings, once its starter is no longer listed, is not asserted.
+- After the pause ctrl+c is expected to quit the window (`docs/tui.md`).
+
+## Shared seed
+
+- None: every test starts its own Daemon with an in-memory record store, a temporary home and a throw-away repository.
+
+## Stand-ins
+
+- Claude Code → a shell script that shows every byte it receives and ends with code 3 on request.
+
+## Temporary connection change
+
+- none
+
+## Changes since prepared
+
+- none

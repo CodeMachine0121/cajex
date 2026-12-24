@@ -162,7 +162,7 @@ const (
 
 func (w *window) rvToolbar() string { return normalise(w.lines()[1]) }
 
-func (w *window) rvSearchLine() string { return w.strip() }
+func (w *window) rvSearchLine() string { return w.aboveBottom() }
 
 // rvChanges is the inside of the changes pane on row y.
 func (w *window) rvChanges(y int) string {
