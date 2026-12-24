@@ -326,7 +326,7 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	projectUseCase.AddUnregisterListener(orchestratorUseCase)
 
 	quietTime := settings.QuietTime.WithBackgroundJobs(settings.Jobs.Enabled())
-	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, messageRepository, agentWakeUseCase, quietTime.QuietTime(), time.Now)
+	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, agentWakeUseCase, quietTime.QuietTime(), time.Now)
 	agentUseCase.AddEndListener(quietNoticeUseCase)
 
 	shellRepository, err := sqlite.NewShellRepository(store)

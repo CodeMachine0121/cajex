@@ -24,7 +24,7 @@ var quietCoder = agent.AgentDto{ID: "coder-1", ProjectID: "p1", Name: "coder", P
 
 func newQuietNoticeFixture(quietTime time.Duration) quietNoticeFixture {
 	fixture := quietNoticeFixture{agents: new(MockAgentRunner), messages: new(MockMessageRepository), sent: &[]Message{}}
-	fixture.useCase = NewQuietNoticeUseCase(fixture.agents, fixture.messages, newQuietInboxes(fixture.agents, fixture.messages), quietTime, func() time.Time { return now })
+	fixture.useCase = NewQuietNoticeUseCase(fixture.agents, newQuietInboxes(fixture.agents, fixture.messages), quietTime, func() time.Time { return now })
 	return fixture
 }
 

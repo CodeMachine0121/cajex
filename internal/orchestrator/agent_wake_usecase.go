@@ -25,18 +25,17 @@ type agentWakeState struct {
 	handOut handOutVo
 }
 
+// rememberHandedOut adds messages to what the present call of a hook was given.
+func (s *agentWakeState) rememberHandedOut(messages []InboxMessageDto) {
+	for _, message := range messages {
+		s.handOut.messageIDs = append(s.handOut.messageIDs, message.MessageID)
+	}
+}
+
 // handOutVo is one hand-out to a hook: the messages, and the agent as it was before.
 type handOutVo struct {
 	messageIDs []string
 	before     AgentWakeDomain
-}
-
-// with is the hand-out with the messages.
-func (h handOutVo) with(messages []InboxMessageDto) handOutVo {
-	for _, message := range messages {
-		h.messageIDs = append(h.messageIDs, message.MessageID)
-	}
-	return h
 }
 
 // AgentWakeUseCase owns every Inbox: it puts Messages in, hands them out, and wakes the recipient when it is idle. What
@@ -44,15 +43,10 @@ func (h handOutVo) with(messages []InboxMessageDto) handOutVo {
 type AgentWakeUseCase struct {
 	agents   IAgentRunner
 	messages IMessageRepository
-	programs IWakeOutlookReader
-	proxies  map[agentprogram.AgentProgramKind]IAgentWakeProxy
+	waker    *agentWaker
 	line     IWaitingLine
 	settings AgentWakeSettingsVo
 	clock    func() time.Time
-
-	// waking ends every try still being handed over when the Daemon stops.
-	waking context.Context
-	stop   context.CancelFunc
 
 	mutex  sync.Mutex
 	states map[string]*agentWakeState
@@ -63,14 +57,14 @@ func NewAgentWakeUseCase(agents IAgentRunner, messages IMessageRepository, progr
 	line IWaitingLine, settings AgentWakeSettingsVo, clock func() time.Time) *AgentWakeUseCase {
 	waking, stop := context.WithCancel(context.Background())
 	return &AgentWakeUseCase{
-		agents: agents, messages: messages, programs: programs, proxies: maps.Clone(proxies), line: line, settings: settings, clock: clock,
-		waking: waking, stop: stop, states: map[string]*agentWakeState{},
+		agents: agents, messages: messages, line: line, settings: settings, clock: clock, states: map[string]*agentWakeState{},
+		waker: &agentWaker{agents: agents, programs: programs, proxies: maps.Clone(proxies), settings: settings, clock: clock, waking: waking, stop: stop},
 	}
 }
 
 // Stop lets every waiting call go and gives up on the tries still being handed over.
 func (u *AgentWakeUseCase) Stop() {
-	u.stop()
+	u.waker.Stop()
 	u.line.Close()
 }
 
@@ -104,64 +98,9 @@ func (u *AgentWakeUseCase) Deliver(ctx context.Context, message MessageDomain) e
 		return err
 	}
 	if message.wakesRecipient {
-		u.wakeLocked(ctx, message.recipientID, wakeState)
+		u.waker.Wake(ctx, message.recipientID, wakeState)
 	}
 	return nil
-}
-
-// wakeLocked begins a series of tries for an idle agent that runs and can be woken. The caller holds the agent's state
-// and has seen that something that wakes is unread.
-func (u *AgentWakeUseCase) wakeLocked(ctx context.Context, agentID string, wakeState *agentWakeState) {
-	if !u.settings.Retries && wakeState.current.WithTimePassed(u.clock(), true).HasTryFailed(u.settings.WakeWait) {
-		// Nobody checks on the tries, so one that came to nothing is noticed only here.
-		wakeState.current = wakeState.current.AtRest()
-	}
-	if !wakeState.current.IsIdle() {
-		return
-	}
-	recipient, err := u.agents.Get(ctx, agentID)
-	if err != nil {
-		slog.Error("wake an agent", "agent", agentID, "error", err)
-		return
-	}
-	if u.isReachable(recipient) && u.canBeWoken(recipient) {
-		u.tryLocked(recipient, wakeState)
-	}
-}
-
-// isReachable reports whether the agent's program runs and is not paused.
-func (u *AgentWakeUseCase) isReachable(recipient agent.AgentDto) bool {
-	return recipient.Status == agent.AgentStatusRunning && !u.agents.IsProjectFrozen(recipient.ProjectID) && !u.agents.HasProgramEnded(recipient.ID)
-}
-
-// canBeWoken reports whether Agent Wake is on and the agent's program, as installed, can be woken.
-func (u *AgentWakeUseCase) canBeWoken(recipient agent.AgentDto) bool {
-	return u.settings.Enabled && !recipient.UnsupportedProgram && u.programs.WakeOutlook(recipient.Program) == agentprogram.WakeOutlookWoken
-}
-
-// tryLocked begins the next try. It is handed over on the side: a sender never waits for the recipient's program. The
-// caller holds the agent's state.
-func (u *AgentWakeUseCase) tryLocked(recipient agent.AgentDto, wakeState *agentWakeState) {
-	wakeState.current = wakeState.current.WithTry(u.clock())
-	serial := wakeState.current.Serial()
-	go func() {
-		bounded, cancel := context.WithTimeout(u.waking, u.settings.WakeWait)
-		defer cancel()
-		err := error(ErrNoWayToWake)
-		if proxy, found := u.proxies[recipient.Program]; found {
-			running, runningErr := u.agents.RunningProgram(recipient.ID)
-			if err = runningErr; err == nil {
-				err = proxy.Wake(bounded, WakeAgentDto{AgentID: recipient.ID, Program: running, Text: WakeNudge})
-			}
-		}
-		if err == nil || u.waking.Err() != nil {
-			return
-		}
-		slog.Warn("wake an agent", "agent", recipient.ID, "program", recipient.Program, "error", err)
-		wakeState.mutex.Lock()
-		defer wakeState.mutex.Unlock()
-		wakeState.current = wakeState.current.WithTryRefused(serial)
-	}()
 }
 
 // HandOut returns what the agent is to see now, oldest first, and marks it read. A moment of a turn also tells whether
@@ -172,27 +111,24 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 	if !dto.Moment.IsKnown() {
 		return nil, ErrTurnMomentUnknown
 	}
-	if dto.Origin.Protocol != "" || dto.Moment != TurnMomentNone {
+	if dto.IsHookCall() {
 		if err := u.agents.VerifyHookOrigin(claims.AgentID, dto.Origin); err != nil {
 			return nil, err
 		}
 	}
-	if !dto.Origin.FromAgentWork {
-		// Whoever only holds the token may read the Inbox, but knows nothing about the agent's turns.
-		if dto.Moment == TurnMomentHandOutRefused {
-			return nil, nil
-		}
-		dto.Moment = TurnMomentNone
+	if dto.Moment == TurnMomentHandOutRefused && !dto.Origin.FromAgentWork {
+		return nil, nil
 	}
+	moment := dto.EffectiveMoment()
 	wakeState := u.wakeStateOf(claims.AgentID)
 	wakeState.mutex.Lock()
 	defer wakeState.mutex.Unlock()
-	if dto.Moment == TurnMomentNone {
-		return u.takeLocked(ctx, claims)
+	if moment == TurnMomentNone {
+		return u.takeUnreadLocked(ctx, claims)
 	}
 	last := wakeState.handOut
 	wakeState.handOut = handOutVo{before: wakeState.current}
-	switch dto.Moment {
+	switch moment {
 	case TurnMomentHandOutRefused:
 		if len(last.messageIDs) == 0 {
 			return nil, nil
@@ -202,7 +138,7 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 			return nil, err
 		}
 		refusing, err := u.agents.Get(ctx, claims.AgentID)
-		if err != nil || !u.canBeWoken(refusing) {
+		if err != nil || !u.waker.CanBeWoken(refusing) {
 			// Nobody tries again; what is unread is handed out at the next moment.
 			wakeState.current = wakeState.current.AtRest()
 			return nil, err
@@ -211,8 +147,8 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 		return nil, nil
 	case TurnMomentTurnBegan:
 		wakeState.current = wakeState.current.WithTurnBegun(u.clock())
-		messages, err := u.takeLocked(ctx, claims)
-		wakeState.handOut = wakeState.handOut.with(messages)
+		messages, err := u.takeUnreadLocked(ctx, claims)
+		wakeState.rememberHandedOut(messages)
 		return messages, err
 	case TurnMomentTurnEnded:
 		wakeState.current = wakeState.current.WithTurnEnded()
@@ -220,8 +156,8 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 		if err != nil || !wakes {
 			return nil, err
 		}
-		messages, err := u.takeLocked(ctx, claims)
-		wakeState.handOut = wakeState.handOut.with(messages)
+		messages, err := u.takeUnreadLocked(ctx, claims)
+		wakeState.rememberHandedOut(messages)
 		if len(messages) > 0 {
 			wakeState.current = wakeState.current.WithTurnBegun(u.clock())
 		}
@@ -240,12 +176,12 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 			return nil, nil
 		}
 	}
-	return nil, u.restLocked(ctx, claims.ProjectID, claims.AgentID, wakeState)
+	return nil, u.recordRestLocked(ctx, claims.ProjectID, claims.AgentID, wakeState)
 }
 
-// takeLocked takes everything unread out of the agent's Inbox, unless its Project is frozen. The caller holds the
+// takeUnreadLocked takes everything unread out of the agent's Inbox, unless its Project is frozen. The caller holds the
 // agent's state.
-func (u *AgentWakeUseCase) takeLocked(ctx context.Context, claims AgentTokenClaimsVo) ([]InboxMessageDto, error) {
+func (u *AgentWakeUseCase) takeUnreadLocked(ctx context.Context, claims AgentTokenClaimsVo) ([]InboxMessageDto, error) {
 	if u.agents.IsProjectFrozen(claims.ProjectID) {
 		return nil, nil
 	}
@@ -270,16 +206,16 @@ func (u *AgentWakeUseCase) takeLocked(ctx context.Context, claims AgentTokenClai
 	return messages, nil
 }
 
-// restLocked records that the agent waits, and wakes it when something that wakes is unread. The caller holds the
+// recordRestLocked records that the agent waits, and wakes it when something that wakes is unread. The caller holds the
 // agent's state.
-func (u *AgentWakeUseCase) restLocked(ctx context.Context, projectID, agentID string, wakeState *agentWakeState) error {
+func (u *AgentWakeUseCase) recordRestLocked(ctx context.Context, projectID, agentID string, wakeState *agentWakeState) error {
 	wakeState.current = wakeState.current.AtRest()
 	wakes, err := u.messages.HasUnreadWaking(ctx, projectID, agentID)
 	if err != nil {
 		return err
 	}
 	if wakes {
-		u.wakeLocked(ctx, agentID, wakeState)
+		u.waker.Wake(ctx, agentID, wakeState)
 	}
 	return nil
 }
@@ -301,7 +237,7 @@ func (u *AgentWakeUseCase) Await(ctx context.Context, claims AgentTokenClaimsVo,
 
 // Outlook tells whether what arrives wakes the agent when it is idle.
 func (u *AgentWakeUseCase) Outlook(recipient agent.AgentDto) agentprogram.WakeOutlook {
-	if recipient.Status == agent.AgentStatusExited || !u.canBeWoken(recipient) {
+	if recipient.Status == agent.AgentStatusExited || !u.waker.CanBeWoken(recipient) {
 		return agentprogram.WakeOutlookNotWoken
 	}
 	u.mutex.Lock()
@@ -321,6 +257,18 @@ func (u *AgentWakeUseCase) Outlook(recipient agent.AgentDto) agentprogram.WakeOu
 // HasEnded reports whether the agent has ended, also when only its program has and its exit is not recorded yet.
 func (u *AgentWakeUseCase) HasEnded(member agent.AgentDto) bool {
 	return member.Status == agent.AgentStatusExited || u.agents.HasProgramEnded(member.ID)
+}
+
+// LastBetween returns the newest message of the kind the sender sent to the recipient; found is false when there is none.
+func (u *AgentWakeUseCase) LastBetween(ctx context.Context, projectID, senderAgentID, recipientAgentID string, kind MessageKind) (last Message, found bool, err error) {
+	record, err := u.messages.FindLastBetween(ctx, projectID, senderAgentID, recipientAgentID, kind)
+	if errors.Is(err, ErrMessageNotFound) {
+		return Message{}, false, nil
+	}
+	if err != nil {
+		return Message{}, false, err
+	}
+	return *record, true, nil
 }
 
 // NoticeAbout is what the sender of a message should know about its recipient: that it will not answer, or will not see
@@ -378,9 +326,12 @@ func (u *AgentWakeUseCase) checkTry(ctx context.Context, agentID string, wakeSta
 	if err != nil {
 		return nil, err
 	}
-	reachable := u.isReachable(recipient)
-	wakeState.current = wakeState.current.WithTimePassed(u.clock(), reachable)
-	if !reachable || !wakeState.current.HasTryFailed(u.settings.WakeWait) {
+	if !u.waker.IsReachable(recipient) {
+		wakeState.current = wakeState.current.WithTimeSkipped(u.clock())
+		return nil, nil
+	}
+	wakeState.current = wakeState.current.WithTimeWaited(u.clock())
+	if !wakeState.current.HasTryFailed(u.settings.WakeWait) {
 		return nil, nil
 	}
 	wakes, err := u.messages.HasUnreadWaking(ctx, recipient.ProjectID, agentID)
@@ -393,7 +344,7 @@ func (u *AgentWakeUseCase) checkTry(ctx context.Context, agentID string, wakeSta
 		return nil, nil
 	}
 	if wakeState.current.HasTriesLeft() {
-		u.tryLocked(recipient, wakeState)
+		u.waker.Try(recipient, wakeState)
 		return nil, nil
 	}
 	markedBefore := wakeState.current.CannotBeWoken()
@@ -421,7 +372,7 @@ func (u *AgentWakeUseCase) AgentThawed(ctx context.Context, thawed agent.AgentDt
 	if !wakeState.current.IsIdle() {
 		return
 	}
-	if err := u.restLocked(ctx, thawed.ProjectID, thawed.ID, wakeState); err != nil {
+	if err := u.recordRestLocked(ctx, thawed.ProjectID, thawed.ID, wakeState); err != nil {
 		slog.Error("wake an agent after a thaw", "agent", thawed.ID, "error", err)
 	}
 }
@@ -435,7 +386,7 @@ func (u *AgentWakeUseCase) AgentCameToRest(ctx context.Context, resting agent.Ag
 	if wakeState.current.IsWaking() || wakeState.current.HasWorkedSince(since) {
 		return
 	}
-	if err := u.restLocked(ctx, resting.ProjectID, resting.ID, wakeState); err != nil {
+	if err := u.recordRestLocked(ctx, resting.ProjectID, resting.ID, wakeState); err != nil {
 		slog.Error("wake an agent that came to rest", "agent", resting.ID, "error", err)
 	}
 }

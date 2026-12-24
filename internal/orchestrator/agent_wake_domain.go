@@ -93,11 +93,14 @@ func (w AgentWakeDomain) WithHandOutRefused(before AgentWakeDomain, now time.Tim
 	return refused
 }
 
-// WithTimePassed counts the time up to now for the running try, or leaves it out when the agent could not have begun.
-func (w AgentWakeDomain) WithTimePassed(now time.Time, counts bool) AgentWakeDomain {
-	if counts {
-		w.waited += now.Sub(w.countedTo)
-	}
+// WithTimeWaited counts the time up to now for the running try.
+func (w AgentWakeDomain) WithTimeWaited(now time.Time) AgentWakeDomain {
+	w.waited += now.Sub(w.countedTo)
+	return w.WithTimeSkipped(now)
+}
+
+// WithTimeSkipped leaves the time up to now out, in which the agent could not have begun a turn.
+func (w AgentWakeDomain) WithTimeSkipped(now time.Time) AgentWakeDomain {
 	w.countedTo = now
 	return w
 }

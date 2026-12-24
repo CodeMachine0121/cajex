@@ -200,6 +200,20 @@ type HandOutDto struct {
 	Moment TurnMoment
 }
 
+// IsHookCall reports whether a hook asks, or says it does, rather than the agent by itself.
+func (d HandOutDto) IsHookCall() bool {
+	return d.Origin.Protocol != "" || d.Moment != TurnMomentNone
+}
+
+// EffectiveMoment is the moment as far as the caller can know it: whoever only holds the token may read the Inbox, but
+// knows nothing about the agent's turns.
+func (d HandOutDto) EffectiveMoment() TurnMoment {
+	if !d.Origin.FromAgentWork {
+		return TurnMomentNone
+	}
+	return d.Moment
+}
+
 // AgentWakeSettingsVo says whether idle agents are woken, how long a woken one may take to begin its turn, and whether
 // anybody checks on the tries, so that a failed one can be followed by another.
 type AgentWakeSettingsVo struct {

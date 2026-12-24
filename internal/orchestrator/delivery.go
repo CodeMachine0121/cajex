@@ -249,7 +249,7 @@ func Register(mux *http.ServeMux, deps Deps) *OrchestratorUseCase {
 		deps.ProgramSessionRecorder, deps.MessageRepository, deps.Inboxes, deps.AgentWorktreeRepository, deps.ProgramChooser, deps.ProgramReporter, deps.Limits, time.Now)
 	reach := authorization.NewReachUseCase(deps.AgentTreeReader, useCase, deps.MergeTargetReader)
 	interceptors := connect.WithInterceptors(rpcerror.NewErrorMappingInterceptor())
-	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase, deps.Inboxes, NewLookUseCase(deps.AgentRunner, deps.MessageRepository, deps.Inboxes, reach), NewTypeUseCase(deps.AgentRunner, reach)), interceptors)
+	path, handler := orchestratorv1connect.NewOrchestratorServiceHandler(NewHandler(useCase, deps.Inboxes, NewLookUseCase(deps.AgentRunner, deps.Inboxes, reach), NewTypeUseCase(deps.AgentRunner, reach)), interceptors)
 	mux.Handle(path, handler)
 	messagePath, messageHandler := orchestratorv1connect.NewMessageServiceHandler(NewMessageHandler(useCase), interceptors)
 	mux.Handle(messagePath, messageHandler)

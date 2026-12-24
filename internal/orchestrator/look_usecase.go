@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"errors"
 
 	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/authorization"
@@ -10,15 +9,14 @@ import (
 
 // LookUseCase shows an agent how another agent of its project is doing.
 type LookUseCase struct {
-	agents   IAgentRunner
-	messages IMessageRepository
-	inboxes  *AgentWakeUseCase
-	reach    *authorization.ReachUseCase
+	agents  IAgentRunner
+	inboxes *AgentWakeUseCase
+	reach   *authorization.ReachUseCase
 }
 
 // NewLookUseCase creates the use case; reach tells whose output the one that looks may see.
-func NewLookUseCase(agents IAgentRunner, messages IMessageRepository, inboxes *AgentWakeUseCase, reach *authorization.ReachUseCase) *LookUseCase {
-	return &LookUseCase{agents: agents, messages: messages, inboxes: inboxes, reach: reach}
+func NewLookUseCase(agents IAgentRunner, inboxes *AgentWakeUseCase, reach *authorization.ReachUseCase) *LookUseCase {
+	return &LookUseCase{agents: agents, inboxes: inboxes, reach: reach}
 }
 
 // Look shows an agent of the caller's project: its Task, state, newest Result Report and how long it has been quiet,
@@ -39,13 +37,11 @@ func (u *LookUseCase) Look(ctx context.Context, claims AgentTokenClaimsVo, dto L
 		Task: look.Agent.Task, QuietFor: look.QuietFor, OutputState: OutputStateNotKept, Wake: u.inboxes.Outlook(look.Agent),
 	}
 	if look.Agent.ParentAgentID != "" {
-		report, err := u.messages.FindLastBetween(ctx, claims.ProjectID, look.Agent.ID, look.Agent.ParentAgentID, MessageKindResultReport)
-		switch {
-		case err == nil:
-			view.LastReport, view.LastReportAt = report.Body, report.CreatedAt
-		case !errors.Is(err, ErrMessageNotFound):
+		report, _, err := u.inboxes.LastBetween(ctx, claims.ProjectID, look.Agent.ID, look.Agent.ParentAgentID, MessageKindResultReport)
+		if err != nil {
 			return AgentViewDto{}, err
 		}
+		view.LastReport, view.LastReportAt = report.Body, report.CreatedAt
 	}
 	reach, err := u.reach.Reach(ctx, claims.ToCaller())
 	if err != nil {

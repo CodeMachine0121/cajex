@@ -12,7 +12,6 @@ import (
 // QuietNoticeUseCase tells Parent Agents about Sub-agents that owe a Result Report and went quiet or ended.
 type QuietNoticeUseCase struct {
 	agents    IAgentRunner
-	messages  IMessageRepository
 	inboxes   *AgentWakeUseCase
 	quietTime time.Duration
 	clock     func() time.Time
@@ -20,8 +19,8 @@ type QuietNoticeUseCase struct {
 
 // NewQuietNoticeUseCase creates the use case; quietTime is how long an agent may be quiet before its Parent Agent is
 // told, 0 for no notice at all.
-func NewQuietNoticeUseCase(agents IAgentRunner, messages IMessageRepository, inboxes *AgentWakeUseCase, quietTime time.Duration, clock func() time.Time) *QuietNoticeUseCase {
-	return &QuietNoticeUseCase{agents: agents, messages: messages, inboxes: inboxes, quietTime: quietTime, clock: clock}
+func NewQuietNoticeUseCase(agents IAgentRunner, inboxes *AgentWakeUseCase, quietTime time.Duration, clock func() time.Time) *QuietNoticeUseCase {
+	return &QuietNoticeUseCase{agents: agents, inboxes: inboxes, quietTime: quietTime, clock: clock}
 }
 
 // GiveDueNotices sends one Quiet Notice for every quiet spell that has just lasted the Quiet Time. A notice that could
@@ -59,27 +58,23 @@ func (u *QuietNoticeUseCase) give(ctx context.Context, about agent.AgentDto, wor
 	if err != nil || parentID == "" {
 		return err
 	}
-	reportedAt := time.Time{}
-	report, err := u.messages.FindLastBetween(ctx, about.ProjectID, about.ID, parentID, MessageKindResultReport)
-	if err != nil && !errors.Is(err, ErrMessageNotFound) {
+	report, _, err := u.inboxes.LastBetween(ctx, about.ProjectID, about.ID, parentID, MessageKindResultReport)
+	if err != nil {
 		return err
-	}
-	if err == nil {
-		reportedAt = report.CreatedAt
 	}
 	// What was sent before the Daemon started again is remembered only by the store.
-	sent, err := u.messages.FindLastBetween(ctx, about.ProjectID, parentID, about.ID, MessageKindRequest)
-	if err != nil && !errors.Is(err, ErrMessageNotFound) {
+	sent, _, err := u.inboxes.LastBetween(ctx, about.ProjectID, parentID, about.ID, MessageKindRequest)
+	if err != nil {
 		return err
 	}
-	if err == nil && sent.CreatedAt.After(workGivenAt) {
+	if sent.CreatedAt.After(workGivenAt) {
 		workGivenAt = sent.CreatedAt
 	}
 	look, err := u.agents.Look(ctx, about.ID)
 	if err != nil {
 		return err
 	}
-	notice := NewQuietNoticeDomain(look, reportedAt, workGivenAt)
+	notice := NewQuietNoticeDomain(look, report.CreatedAt, workGivenAt)
 	if !notice.OwesReport() {
 		return nil
 	}

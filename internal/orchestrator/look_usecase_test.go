@@ -95,7 +95,7 @@ func TestLookUseCase_Look(t *testing.T) {
 			agents, messages := new(MockAgentRunner), new(MockMessageRepository)
 			agents.On("Look", mock.Anything, tt.agentID).Return(tt.look, tt.lookError).Maybe()
 			tt.setup(messages)
-			useCase := NewLookUseCase(agents, messages, newQuietInboxes(agents, messages), leadReach(new(authorization.MockAgentTreeReader)))
+			useCase := NewLookUseCase(agents, newQuietInboxes(agents, messages), leadReach(new(authorization.MockAgentTreeReader)))
 
 			view, err := useCase.Look(context.Background(), leadCaller, LookAtAgentDto{AgentID: tt.agentID, Lines: tt.lines})
 
@@ -109,7 +109,7 @@ func TestLookUseCase_Look(t *testing.T) {
 		agents, tree := new(MockAgentRunner), new(authorization.MockAgentTreeReader)
 		agents.On("Look", mock.Anything, "other").Return(agent.AgentLookDto{Agent: agent.AgentDto{ID: "other", ProjectID: "p1"}, OutputKept: true}, nil)
 		tree.On("ProjectAgentsOf", mock.Anything, "lead").Return(nil, errBoom)
-		useCase := NewLookUseCase(agents, new(MockMessageRepository), newQuietInboxes(agents, new(MockMessageRepository)), authorization.NewReachUseCase(tree, nil, nil))
+		useCase := NewLookUseCase(agents, newQuietInboxes(agents, new(MockMessageRepository)), authorization.NewReachUseCase(tree, nil, nil))
 
 		view, err := useCase.Look(context.Background(), leadCaller, LookAtAgentDto{AgentID: "other"})
 
