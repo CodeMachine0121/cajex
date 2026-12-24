@@ -102,7 +102,7 @@ func (f *OpenFileDomain) Leave() {
 	f.hasLeft, f.answer = true, nil // the dimmed document is no longer what the answers are compared with
 	if f.document != nil {
 		f.document.Dim()
-		f.document.WithNote(noteDeletedWhileReading)
+		f.document.AddNote(noteDeletedWhileReading)
 	}
 }
 
@@ -153,7 +153,7 @@ func (f *OpenFileDomain) Show(answer FileAnswerVo, document *FileDocumentDomain)
 	case hasSections:
 		f.state, f.document, f.answer = fileStateLines, document, &answer
 		if previous != nil {
-			f.document.Restore(previous.Expanded())
+			f.document.RestoreFolds(previous.ExpandedFolds())
 		}
 	case f.file.WhitespaceOnly && answer.IgnoreWhitespace:
 		f.state = fileStateWhitespaceHidden

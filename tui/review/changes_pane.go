@@ -138,7 +138,7 @@ func (c *ChangesPaneDomain) Show(answer FileAnswerVo, document *FileDocumentDoma
 	default:
 		belowNotes := slices.IndexFunc(rows, func(row ReviewRowVo) bool { return row.Kind != RowNote })
 		c.cursor.Reset()
-		c.cursor.Goto(rows, max(belowNotes, 0), height)
+		c.cursor.GoTo(rows, max(belowNotes, 0), height)
 	}
 	c.search.Refresh(rows)
 }
@@ -152,17 +152,17 @@ func (c *ChangesPaneDomain) HandleKey(text string) bool {
 	case "k", "up":
 		c.cursor.Move(rows, -1, height)
 	case "ctrl+d":
-		c.cursor.Page(rows, 1, height)
+		c.cursor.MoveHalfViews(rows, 1, height)
 	case "ctrl+u":
-		c.cursor.Page(rows, -1, height)
+		c.cursor.MoveHalfViews(rows, -1, height)
 	case "g":
-		c.cursor.Goto(rows, 0, height)
+		c.cursor.GoTo(rows, 0, height)
 	case "G":
-		c.cursor.Goto(rows, len(rows)-1, height)
+		c.cursor.GoTo(rows, len(rows)-1, height)
 	case "left":
-		c.cursor.Sideways(-sidewaysStep)
+		c.cursor.ScrollSideways(-sidewaysStep)
 	case "right":
-		c.cursor.Sideways(sidewaysStep)
+		c.cursor.ScrollSideways(sidewaysStep)
 	case "enter":
 		if index := c.cursor.Index(); index < len(rows) && rows[index].Kind == RowFold {
 			c.file.Document().Expand(rows[index].Fold)
@@ -206,7 +206,7 @@ func (c *ChangesPaneDomain) showCurrentMatch() {
 		c.search.Refresh(c.rows())
 		match, _ = c.search.Current()
 	}
-	c.cursor.Goto(c.rows(), match.Row, c.Layout().RowsHeight())
+	c.cursor.GoTo(c.rows(), match.Row, c.Layout().RowsHeight())
 }
 
 // OpenSearch opens an empty search line, which takes a row from the panes.

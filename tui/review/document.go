@@ -68,16 +68,16 @@ func gapBetween(newVersion []DiffLineDto, from, to int) documentRunVo {
 	return gap
 }
 
-// WithNote puts a note row above the lines.
-func (d *FileDocumentDomain) WithNote(text string) *FileDocumentDomain {
+// AddNote puts a note row above the lines.
+func (d *FileDocumentDomain) AddNote(text string) *FileDocumentDomain {
 	d.notes = append(d.notes, text)
 	clear(d.rowsCache)
 	return d
 }
 
-// WithWhitespaceNote adds the note a whitespace-only file gets while whitespace is shown.
-func (d *FileDocumentDomain) WithWhitespaceNote() *FileDocumentDomain {
-	return d.WithNote(noteWhitespaceShown)
+// AddWhitespaceNote adds the note a whitespace-only file gets while whitespace is shown.
+func (d *FileDocumentDomain) AddWhitespaceNote() *FileDocumentDomain {
+	return d.AddNote(noteWhitespaceShown)
 }
 
 // Dim makes every line show muted and without bands: the file is gone from the Changes.
@@ -94,11 +94,11 @@ func (d *FileDocumentDomain) Expand(fold FoldVo) {
 	}
 }
 
-// Expanded lists the folds that are open, by the first new number they hid.
-func (d *FileDocumentDomain) Expanded() []int { return slices.Clone(d.expanded) }
+// ExpandedFolds lists the folds that are open, by the first new number they hid.
+func (d *FileDocumentDomain) ExpandedFolds() []int { return slices.Clone(d.expanded) }
 
-// Restore opens the folds a former reading of this file had open.
-func (d *FileDocumentDomain) Restore(expanded []int) {
+// RestoreFolds opens the folds a former reading of this file had open.
+func (d *FileDocumentDomain) RestoreFolds(expanded []int) {
 	d.expanded = slices.Clone(expanded)
 	clear(d.rowsCache)
 }

@@ -98,10 +98,10 @@ func (r *ChangeReaderDomain) ReadFile(query FileChangeQueryDto, known KnownFileV
 		default:
 			msg.document = NewFileDocumentDomain(change, msg.answer.NewVersion, SyntaxColourer{})
 			if change.File.WhitespaceOnly && !query.IgnoreWhitespace {
-				msg.document.WithWhitespaceNote()
+				msg.document.AddWhitespaceNote()
 			}
 			if known.HasDocument && change.File.Kind == ChangeKindDeleted && known.OpenedKind != ChangeKindDeleted {
-				msg.document.WithNote(noteDeletedWhileReading)
+				msg.document.AddNote(noteDeletedWhileReading)
 			}
 		}
 		return msg

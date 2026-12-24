@@ -54,7 +54,7 @@ func (g ButtonGroupVo) View() string {
 // ReviewSettingsDomain is what the Developer chose to see: the Range, the view and the whitespace setting. They stay
 // while the window runs.
 type ReviewSettingsDomain struct {
-	rangeChosen      ChangeRangeVo
+	chosenRange      ChangeRangeVo
 	splitChosen      bool
 	ignoreWhitespace bool
 }
@@ -65,10 +65,10 @@ func NewReviewSettingsDomain() *ReviewSettingsDomain {
 }
 
 // Range is the chosen Range.
-func (s *ReviewSettingsDomain) Range() ChangeRangeVo { return s.rangeChosen }
+func (s *ReviewSettingsDomain) Range() ChangeRangeVo { return s.chosenRange }
 
-// SetRange chooses a Range.
-func (s *ReviewSettingsDomain) SetRange(rangeChosen ChangeRangeVo) { s.rangeChosen = rangeChosen }
+// ChooseRange chooses a Range.
+func (s *ReviewSettingsDomain) ChooseRange(chosenRange ChangeRangeVo) { s.chosenRange = chosenRange }
 
 // IgnoreWhitespace says whether whitespace is hidden.
 func (s *ReviewSettingsDomain) IgnoreWhitespace() bool { return s.ignoreWhitespace }
@@ -110,8 +110,8 @@ func (s *ReviewSettingsDomain) ButtonGroups(width int) []ButtonGroupVo {
 	}
 	return []ButtonGroupVo{
 		{Name: "scope", Buttons: []ButtonVo{
-			{"All", s.rangeChosen == ChangeRangeAll, canvas.ColourAmber}, {"Committed", s.rangeChosen == ChangeRangeCommitted, canvas.ColourAmber},
-			{"Uncommitted", s.rangeChosen == ChangeRangeUncommitted, canvas.ColourAmber},
+			{"All", s.chosenRange == ChangeRangeAll, canvas.ColourAmber}, {"Committed", s.chosenRange == ChangeRangeCommitted, canvas.ColourAmber},
+			{"Uncommitted", s.chosenRange == ChangeRangeUncommitted, canvas.ColourAmber},
 		}},
 		view,
 		{Name: "whitespace", Buttons: []ButtonVo{{"Show", !s.ignoreWhitespace, canvas.ColourButtonGrey}, {"Hide", s.ignoreWhitespace, canvas.ColourButtonGrey}}},

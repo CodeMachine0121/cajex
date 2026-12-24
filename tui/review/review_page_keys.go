@@ -99,8 +99,8 @@ func (p *ReviewPage) HandleKey(key tea.KeyPressMsg) tea.Cmd {
 	case p.changes.HandleKey(text):
 		return nil
 	}
-	if rangeChosen, isRangeKey := rangeKeys[text]; isRangeKey {
-		p.settings.SetRange(rangeChosen)
+	if chosenRange, isRangeKey := rangeKeys[text]; isRangeKey {
+		p.settings.ChooseRange(chosenRange)
 		return p.rereadWithSettings()
 	}
 	switch text {

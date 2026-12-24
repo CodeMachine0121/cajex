@@ -53,35 +53,35 @@ func TestReviewCursorDomain_Moving(t *testing.T) {
 	t.Run("Half a view moves by half the height", func(t *testing.T) {
 		cursor := NewReviewCursorDomain()
 
-		cursor.Page(rows, 1, 6)
+		cursor.MoveHalfViews(rows, 1, 6)
 		assert.Equal(t, 3, cursor.Index())
-		cursor.Page(rows, -1, 6)
+		cursor.MoveHalfViews(rows, -1, 6)
 		assert.Equal(t, 0, cursor.Index())
-		cursor.Page(rows, 1, 1)
+		cursor.MoveHalfViews(rows, 1, 1)
 		assert.Equal(t, 1, cursor.Index())
 	})
 	t.Run("Sideways moves by the step and never below the start", func(t *testing.T) {
 		cursor := NewReviewCursorDomain()
 
-		cursor.Sideways(sidewaysStep)
+		cursor.ScrollSideways(sidewaysStep)
 		assert.Equal(t, 8, cursor.Offset())
-		cursor.Sideways(-sidewaysStep * 3)
+		cursor.ScrollSideways(-sidewaysStep * 3)
 		assert.Equal(t, 0, cursor.Offset())
 	})
 	t.Run("Goto puts a row that was off screen a third of the way down and leaves a visible one alone", func(t *testing.T) {
 		cursor := NewReviewCursorDomain()
 
-		cursor.Goto(rows, 8, 6)
+		cursor.GoTo(rows, 8, 6)
 		assert.Equal(t, 8, cursor.Index())
 		assert.Equal(t, 4, cursor.Top(), "clamped so the view is full")
-		cursor.Goto(rows, 5, 6)
+		cursor.GoTo(rows, 5, 6)
 		assert.Equal(t, 4, cursor.Top())
-		cursor.Goto(rows, 99, 6)
+		cursor.GoTo(rows, 99, 6)
 		assert.Equal(t, 9, cursor.Index())
 	})
 	t.Run("Fit pulls the view back when the rows got shorter", func(t *testing.T) {
 		cursor := NewReviewCursorDomain()
-		cursor.Goto(rows, 9, 4)
+		cursor.GoTo(rows, 9, 4)
 
 		cursor.Fit(rows[:5], 4)
 
@@ -90,8 +90,8 @@ func TestReviewCursorDomain_Moving(t *testing.T) {
 	})
 	t.Run("Reset goes back to the start", func(t *testing.T) {
 		cursor := NewReviewCursorDomain()
-		cursor.Goto(rows, 9, 4)
-		cursor.Sideways(8)
+		cursor.GoTo(rows, 9, 4)
+		cursor.ScrollSideways(8)
 
 		cursor.Reset()
 
@@ -169,7 +169,7 @@ func TestReviewCursorDomain_Anchor(t *testing.T) {
 	t.Run("Rows added below keep the reader on the same line at the same place on screen", func(t *testing.T) {
 		before := numberedRows(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 		cursor := NewReviewCursorDomain()
-		cursor.Goto(before, 6, 4)
+		cursor.GoTo(before, 6, 4)
 		anchor := cursor.Anchor(before)
 
 		after := NewReviewCursorDomain()
@@ -183,7 +183,7 @@ func TestReviewCursorDomain_Anchor(t *testing.T) {
 		before := []ReviewRowVo{{Kind: RowFold, Fold: FoldVo{FromNew: 1, ToNew: 5, Count: 5}, ChangeIndex: -1}}
 		before = append(before, numberedRows(6, 7, 8, 9, 10, 11)...)
 		cursor := NewReviewCursorDomain()
-		cursor.Goto(before, 4, 3)
+		cursor.GoTo(before, 4, 3)
 		anchor := cursor.Anchor(before)
 
 		after := NewReviewCursorDomain()
@@ -252,7 +252,7 @@ func TestReviewCursorDomain_Anchor(t *testing.T) {
 	})
 	t.Run("No rows resets the cursor and a note row anchors nothing", func(t *testing.T) {
 		cursor := NewReviewCursorDomain()
-		cursor.Sideways(8)
+		cursor.ScrollSideways(8)
 		cursor.Restore(nil, LineAnchorVo{NewNumber: 3}, 5)
 		notes := []ReviewRowVo{{Kind: RowNote, Note: "x", ChangeIndex: -1}}
 
@@ -290,7 +290,7 @@ func TestReviewCursorDomain_Scroll(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cursor := NewReviewCursorDomain()
-			cursor.Goto(tt.rows, tt.startTop, 5)
+			cursor.GoTo(tt.rows, tt.startTop, 5)
 			cursor.Move(tt.rows, tt.startIndex-cursor.Index(), 5)
 
 			cursor.Scroll(tt.rows, tt.delta, 5)

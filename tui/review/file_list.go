@@ -80,11 +80,11 @@ func (r FileListRowVo) View(width int, isSelected bool) string {
 
 // FileListDomain is the file list: files grouped under their folder, the selection kept by path, the viewed counts.
 type FileListDomain struct {
-	list      ChangeListDto
-	ordered   []ChangedFileDto
-	selected  string
-	none      bool
-	confirmed map[string]bool
+	list       ChangeListDto
+	ordered    []ChangedFileDto
+	selected   string
+	deselected bool
+	confirmed  map[string]bool
 	// before are the paths as they were before the last Apply, former those from before the open file left.
 	before []string
 	former []string
@@ -105,7 +105,7 @@ func (f *FileListDomain) Apply(list ChangeListDto) {
 	f.before = f.Paths()
 	f.list = list
 	f.ordered = list.FilesByFolder()
-	if !f.none && !f.Has(f.selected) {
+	if !f.deselected && !f.Has(f.selected) {
 		f.selected = ""
 		if len(f.ordered) > 0 {
 			f.selected = f.ordered[max(min(selectedIndex, len(f.ordered)-1), 0)].Path
@@ -123,7 +123,7 @@ func (f *FileListDomain) Paths() []string {
 }
 
 // Deselect highlights nothing until a file is selected again; Apply keeps it so.
-func (f *FileListDomain) Deselect() { f.selected, f.none = "", true }
+func (f *FileListDomain) Deselect() { f.selected, f.deselected = "", true }
 
 // Leave says the open file went with the last Apply: nothing is highlighted, and Neighbour still knows what was next to
 // it.
@@ -155,15 +155,15 @@ func (f *FileListDomain) Confirm(filePath string) { f.confirmed[filePath] = true
 func (f *FileListDomain) Confirmed(filePath string) bool { return f.confirmed[filePath] }
 
 // Has says whether the file is listed.
-func (f *FileListDomain) Has(filePath string) bool { return f.find(filePath) >= 0 }
+func (f *FileListDomain) Has(filePath string) bool { return f.indexOf(filePath) >= 0 }
 
-func (f *FileListDomain) find(filePath string) int {
+func (f *FileListDomain) indexOf(filePath string) int {
 	return slices.IndexFunc(f.ordered, func(file ChangedFileDto) bool { return file.Path == filePath })
 }
 
 // Lookup finds a listed file by path.
 func (f *FileListDomain) Lookup(filePath string) (ChangedFileDto, bool) {
-	index := f.find(filePath)
+	index := f.indexOf(filePath)
 	if index < 0 {
 		return ChangedFileDto{}, false
 	}
@@ -175,7 +175,7 @@ func (f *FileListDomain) Files() []ChangedFileDto { return f.ordered }
 
 // Selected is the selected file.
 func (f *FileListDomain) Selected() (ChangedFileDto, bool) {
-	index := f.find(f.selected)
+	index := f.indexOf(f.selected)
 	if index < 0 {
 		return ChangedFileDto{}, false
 	}
@@ -183,14 +183,14 @@ func (f *FileListDomain) Selected() (ChangedFileDto, bool) {
 }
 
 // SelectedIndex is the selected file's place among the files, 0 when none.
-func (f *FileListDomain) SelectedIndex() int { return max(f.find(f.selected), 0) }
+func (f *FileListDomain) SelectedIndex() int { return max(f.indexOf(f.selected), 0) }
 
 // Select selects a listed file.
 func (f *FileListDomain) Select(filePath string) bool {
 	if !f.Has(filePath) {
 		return false
 	}
-	f.selected, f.none = filePath, false
+	f.selected, f.deselected = filePath, false
 	return true
 }
 
@@ -201,8 +201,8 @@ func (f *FileListDomain) Next() bool { return f.step(1) }
 func (f *FileListDomain) Prev() bool { return f.step(-1) }
 
 func (f *FileListDomain) step(delta int) bool {
-	target := f.find(f.selected) + delta
-	if f.find(f.selected) < 0 {
+	target := f.indexOf(f.selected) + delta
+	if f.indexOf(f.selected) < 0 {
 		target = 0
 		if delta < 0 {
 			target = len(f.ordered) - 1
@@ -211,7 +211,7 @@ func (f *FileListDomain) step(delta int) bool {
 	if len(f.ordered) == 0 || target < 0 || target >= len(f.ordered) {
 		return false
 	}
-	f.selected, f.none = f.ordered[target].Path, false
+	f.selected, f.deselected = f.ordered[target].Path, false
 	return true
 }
 

@@ -316,7 +316,7 @@ func TestReviewSettingsDomain(t *testing.T) {
 		assert.Equal(t, ChangeRangeAll, settings.Range())
 		assert.False(t, settings.IgnoreWhitespace())
 
-		settings.SetRange(ChangeRangeCommitted)
+		settings.ChooseRange(ChangeRangeCommitted)
 		settings.ToggleWhitespace()
 
 		assert.Equal(t, ChangeRangeCommitted, settings.Range())

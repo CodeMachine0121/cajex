@@ -49,8 +49,8 @@ func (c *ReviewCursorDomain) Scroll(rows ReviewRowsVo, delta, viewHeight int) {
 	}
 }
 
-// Page moves by half a view.
-func (c *ReviewCursorDomain) Page(rows ReviewRowsVo, delta, viewHeight int) {
+// MoveHalfViews moves by half a view.
+func (c *ReviewCursorDomain) MoveHalfViews(rows ReviewRowsVo, delta, viewHeight int) {
 	c.Move(rows, delta*max(viewHeight/2, 1), viewHeight)
 }
 
@@ -60,8 +60,8 @@ func (c *ReviewCursorDomain) Fit(rows ReviewRowsVo, viewHeight int) {
 	c.top = min(c.top, max(len(rows)-viewHeight, 0))
 }
 
-// Goto puts the Current Line on a row; when the row is off screen it lands a third of the way down the view.
-func (c *ReviewCursorDomain) Goto(rows ReviewRowsVo, index, viewHeight int) {
+// GoTo puts the Current Line on a row; when the row is off screen it lands a third of the way down the view.
+func (c *ReviewCursorDomain) GoTo(rows ReviewRowsVo, index, viewHeight int) {
 	c.index = max(min(index, len(rows)-1), 0)
 	if c.index < c.top || c.index >= c.top+viewHeight {
 		c.top = max(c.index-viewHeight/3, 0)
@@ -73,7 +73,7 @@ func (c *ReviewCursorDomain) Goto(rows ReviewRowsVo, index, viewHeight int) {
 func (c *ReviewCursorDomain) NextChange(rows ReviewRowsVo, viewHeight int) bool {
 	for _, first := range rows.FirstRowsOfChanges() {
 		if first > c.index {
-			c.Goto(rows, first, viewHeight)
+			c.GoTo(rows, first, viewHeight)
 			return true
 		}
 	}
@@ -95,7 +95,7 @@ func (c *ReviewCursorDomain) PrevChange(rows ReviewRowsVo, viewHeight int) bool 
 	if previous < 0 {
 		return false
 	}
-	c.Goto(rows, previous, viewHeight)
+	c.GoTo(rows, previous, viewHeight)
 	return true
 }
 
@@ -105,7 +105,7 @@ func (c *ReviewCursorDomain) FirstChange(rows ReviewRowsVo, viewHeight int) bool
 	if len(firsts) == 0 {
 		return false
 	}
-	c.Goto(rows, firsts[0], viewHeight)
+	c.GoTo(rows, firsts[0], viewHeight)
 	return true
 }
 
@@ -115,12 +115,12 @@ func (c *ReviewCursorDomain) LastChange(rows ReviewRowsVo, viewHeight int) bool 
 	if len(firsts) == 0 {
 		return false
 	}
-	c.Goto(rows, firsts[len(firsts)-1], viewHeight)
+	c.GoTo(rows, firsts[len(firsts)-1], viewHeight)
 	return true
 }
 
-// Sideways scrolls long lines by delta columns, never past the start.
-func (c *ReviewCursorDomain) Sideways(delta int) { c.offset = max(c.offset+delta, 0) }
+// ScrollSideways scrolls long lines by delta columns, never past the start.
+func (c *ReviewCursorDomain) ScrollSideways(delta int) { c.offset = max(c.offset+delta, 0) }
 
 // Anchor names the Current Line by its new number (its old number for a removed line, the fold's first line for a
 // fold).

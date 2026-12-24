@@ -112,10 +112,10 @@ func TestFileDocumentDomain_Folds(t *testing.T) {
 		assert.Empty(t, foldsOf(rows))
 		assert.Equal(t, 1, rows[0].Left.Number)
 		assert.Equal(t, 1, rows[0].Right.Number)
-		assert.Equal(t, []int{1}, document.Expanded())
+		assert.Equal(t, []int{1}, document.ExpandedFolds())
 
 		reread := NewFileDocumentDomain(change, all, SyntaxColourer{})
-		reread.Restore(document.Expanded())
+		reread.RestoreFolds(document.ExpandedFolds())
 		assert.Empty(t, foldsOf(reread.Rows(ViewUnified)))
 	})
 	t.Run("The last stretch after the final change folds too", func(t *testing.T) {
@@ -201,7 +201,7 @@ func TestFileDocumentDomain_Rows(t *testing.T) {
 		assert.Equal(t, RowFold, rows[1].Kind)
 	})
 	t.Run("Notes come first and the whitespace note names the key", func(t *testing.T) {
-		document := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).WithWhitespaceNote().WithNote("another")
+		document := NewFileDocumentDomain(change, newVersion, SyntaxColourer{}).AddWhitespaceNote().AddNote("another")
 
 		rows := document.Rows(ViewSplit)
 

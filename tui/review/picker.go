@@ -61,10 +61,10 @@ func (r PickerRowVo) View(ownerWidth, branchWidth int, isSelected bool) string {
 
 // WorktreePickerDomain lists the Current Project's worktrees with what each changed.
 type WorktreePickerDomain struct {
-	rows     []PickerRowVo
-	worktree []window.WorktreeDto
-	selected int
-	isOpen   bool
+	rows      []PickerRowVo
+	worktrees []window.WorktreeDto
+	selected  int
+	isOpen    bool
 }
 
 // NewWorktreePickerDomain starts empty.
@@ -112,12 +112,12 @@ func (p *WorktreePickerDomain) HandleKey(key tea.KeyPressMsg) page.PopUpAnswerVo
 // worktrees; counts holds the Changes of those that could be read. The selection stays on the same worktree.
 func (p *WorktreePickerDomain) Apply(worktrees []window.WorktreeDto, counts map[string]ChangeListDto) {
 	chosen, _ := p.Selected()
-	p.worktree = slices.Clone(worktrees)
-	slices.SortStableFunc(p.worktree, func(left, right window.WorktreeDto) int {
+	p.worktrees = slices.Clone(worktrees)
+	slices.SortStableFunc(p.worktrees, func(left, right window.WorktreeDto) int {
 		return strings.Compare(left.RepositoryPlace, right.RepositoryPlace)
 	})
 	p.rows = make([]PickerRowVo, 0, len(worktrees))
-	for _, worktree := range p.worktree {
+	for _, worktree := range p.worktrees {
 		row := PickerRowVo{
 			WorktreeID: worktree.WorktreeID, Repository: worktree.RepositoryPlace, Owner: worktree.OwnerName, Branch: worktree.Branch,
 			Summary: "…",
@@ -164,10 +164,10 @@ func (p *WorktreePickerDomain) SelectedIndex() int { return p.selected }
 
 // Selected is the selected worktree.
 func (p *WorktreePickerDomain) Selected() (window.WorktreeDto, bool) {
-	if p.selected >= len(p.worktree) {
+	if p.selected >= len(p.worktrees) {
 		return window.WorktreeDto{}, false
 	}
-	return p.worktree[p.selected], true
+	return p.worktrees[p.selected], true
 }
 
 // View is the picker as a pop-up for a page of pageWidth columns, naming the project its worktrees belong to.
