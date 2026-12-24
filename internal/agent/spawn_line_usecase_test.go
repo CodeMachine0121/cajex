@@ -157,6 +157,21 @@ func TestAgentUseCase_ResumeProject_AnAgentThatHasToWait(t *testing.T) {
 	})
 }
 
+func TestAgentUseCase_ResumeProject_EndsWhenTheDaemonIsStoppingBeforeAnAgentIsClaimed(t *testing.T) {
+	fixture := newFixture(t)
+	record := resumableRecord("a", "a", "daemon_stopped", 0, time.Now())
+	fixture.repository.On("FindAll", mock.Anything, "p1").Run(func(mock.Arguments) {
+		go fixture.useCase.StopAll(context.Background())
+		fixture.awaitStopping(t) // the resume was accepted before, so StopAll waits for it
+	}).Return([]Agent{record}, nil)
+
+	_, err := fixture.useCase.ResumeProject(context.Background(), "p1")
+
+	assert.ErrorIs(t, err, ErrDaemonStopping)
+	fixture.proxy.AssertNotCalled(t, "Start", mock.Anything)
+	fixture.repository.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+}
+
 func TestAgentUseCase_AWaitingAgentWithoutAnOpenBoardNeverStarts(t *testing.T) {
 	closedAt := time.Now()
 	tests := []struct {
