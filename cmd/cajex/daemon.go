@@ -206,18 +206,12 @@ var subtreeProcedures = []string{
 // registerFeatures is the only place features are wired: one statement (or block) per feature, all behind the guard
 // that keeps agents to the Health Check, the agent tools and the Subtree Actions on their own Agent Subtree.
 func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures, error) {
-	mux := http.NewServeMux()
-	health.Register(mux, health.Deps{Version: settings.Version, ProcessID: os.Getpid()})
-	daemon.Register(mux, daemon.Deps{StopRequester: settings.StopRequester, ProcessID: os.Getpid()})
-
-	projectRepository, err := sqlite.NewProjectRepository(store)
+	repositories, err := sqlite.NewRepositories(store)
 	if err != nil {
 		return servedFeatures{}, err
 	}
-	projectUseCase := project.Register(mux, project.Deps{
-		ProjectRepository: projectRepository, RepositoryProxy: git.NewRepositoryProxy(), WorktreeHome: settings.WorktreeHome,
-	})
 
+	// Keys and Agent Programs.
 	privateFiles := filesystem.NewPrivateFileProxy()
 	tokenSecret, err := privateFiles.ReadOrCreateSecret(settings.Home.AgentTokenSecretPath())
 	if err != nil {
@@ -228,7 +222,6 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		return servedFeatures{}, err
 	}
 	programUseCase := agentprogram.NewAgentProgramUseCase(settings.Programs, process.NewExecutableLocatorProxy())
-	agentprogram.Register(mux, agentprogram.Deps{UseCase: programUseCase})
 	reportCommand := reportcommand.NewReportCommand(settings.Home.Directory())
 	programReportUseCase := agentprogram.NewProgramReportUseCase(programUseCase, map[agentprogram.AgentProgramKind]agentprogram.IProgramReportProxy{
 		agentprogram.AgentProgramClaudeCode:  claudecode.NewReportProxy(),
@@ -252,55 +245,36 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 		WakeAgents:          settings.AgentWake.Enabled(),
 	}, time.Now)
 
-	agentRepository, err := sqlite.NewAgentRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
-	boardRepository, err := sqlite.NewBoardRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
+	// Features, each on those above it.
+	mux := http.NewServeMux()
+	health.Register(mux, health.Deps{Version: settings.Version, ProcessID: os.Getpid()})
+	daemon.Register(mux, daemon.Deps{StopRequester: settings.StopRequester, ProcessID: os.Getpid()})
+	agentprogram.Register(mux, agentprogram.Deps{UseCase: programUseCase})
+	projectUseCase := project.Register(mux, project.Deps{
+		ProjectRepository: repositories.Projects, RepositoryProxy: git.NewRepositoryProxy(), WorktreeHome: settings.WorktreeHome,
+	})
 	agentUseCase, err := agent.Register(mux, agent.Deps{
-		AgentRepository: agentRepository, BoardRepository: boardRepository, ProcessProxy: pty.NewProcessProxy(),
+		AgentRepository: repositories.Agents, BoardRepository: repositories.Boards, ProcessProxy: pty.NewProcessProxy(),
 		ProjectReader: projectUseCase, LaunchPreparer: launchPreparer, ProgramChooser: programUseCase,
 		FolderProxy: filesystem.NewFolderProxy(), ScreenProxy: terminal.NewScreenProxy(), ConcurrencyCap: settings.Guardrails.ProjectConcurrency(),
 	})
 	if err != nil {
 		return servedFeatures{}, err
 	}
-	projectUseCase.UseActiveAgentCounter(agentUseCase)
-	projectUseCase.AddOpenListener(agentUseCase)
-	projectUseCase.AddUnregisterListener(agentUseCase)
 
-	worktreeRepository, err := sqlite.NewWorktreeRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
 	// One git proxy serves worktrees and change looks, so they share its snapshots and memos.
 	worktreeProxy := git.NewWorktreeProxy(settings.Home.SnapshotsDirectory())
 	worktreeUseCase, removalRequestUseCase := worktree.Register(mux, worktree.Deps{
-		WorktreeRepository: worktreeRepository, WorktreeProxy: worktreeProxy, AgentPresenceReader: agentUseCase, AgentReader: agentUseCase,
+		WorktreeRepository: repositories.Worktrees, WorktreeProxy: worktreeProxy, AgentPresenceReader: agentUseCase, AgentReader: agentUseCase,
 		ProjectLister: projectUseCase, ProjectReader: projectUseCase, WorktreeHome: settings.WorktreeHome,
 	})
 
-	viewedMarkRepository, err := sqlite.NewViewedMarkRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
 	change.Register(mux, change.Deps{
-		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, AgentReader: agentUseCase, WorktreeProxy: worktreeProxy, ViewedMarkRepository: viewedMarkRepository,
+		ProjectReader: projectUseCase, WorktreeReader: worktreeUseCase, AgentReader: agentUseCase, WorktreeProxy: worktreeProxy, ViewedMarkRepository: repositories.ViewedMarks,
 	})
 
-	messageRepository, err := sqlite.NewMessageRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
-	agentWorktreeRepository, err := sqlite.NewAgentWorktreeRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
 	waitingLine := waitingline.NewWaitingLineWakeProxy()
-	agentWakeUseCase := orchestrator.NewAgentWakeUseCase(agentUseCase, messageRepository, programReportUseCase, map[agentprogram.AgentProgramKind]orchestrator.IAgentWakeProxy{
+	agentWakeUseCase := orchestrator.NewAgentWakeUseCase(agentUseCase, repositories.Messages, programReportUseCase, map[agentprogram.AgentProgramKind]orchestrator.IAgentWakeProxy{
 		agentprogram.AgentProgramClaudeCode:  waitingLine,
 		agentprogram.AgentProgramOpenCode:    waitingLine,
 		agentprogram.AgentProgramCodex:       codexwake.NewCodexWakeProxy(reportCommand, settings.Home.AgentFilesDirectory()),
@@ -308,50 +282,44 @@ func registerFeatures(store *gorm.DB, settings featureSettings) (servedFeatures,
 	}, waitingLine, orchestrator.AgentWakeSettingsVo{
 		Enabled: settings.AgentWake.Enabled(), WakeWait: settings.AgentWake.WakeWait(), Retries: settings.Jobs.Enabled(),
 	}, time.Now)
-	agentUseCase.AddActivityListener(agentWakeUseCase)
-	agentUseCase.UseWakeOutlookReader(agentWakeUseCase)
 	orchestratorUseCase := orchestrator.Register(mux, orchestrator.Deps{
 		TokenKey: tokenKey, ProjectReader: projectUseCase, WorktreeProvisioner: worktreeUseCase, WorktreeChangeCounter: worktreeUseCase, AgentRunner: agentUseCase,
-		ProgramSessionRecorder: agentUseCase, MessageRepository: messageRepository, AgentWorktreeRepository: agentWorktreeRepository, ProgramChooser: programUseCase,
+		ProgramSessionRecorder: agentUseCase, MessageRepository: repositories.Messages, AgentWorktreeRepository: repositories.AgentWorktrees, ProgramChooser: programUseCase,
 		Inboxes: agentWakeUseCase, ProgramReporter: programReportUseCase, AgentTreeReader: agentUseCase, MergeTargetReader: worktreeUseCase,
 		Limits: orchestrator.GuardrailLimitsVo{
 			MaxSpawnDepth: settings.Guardrails.MaxSpawnDepth(), MessageRatePerMinute: settings.Guardrails.MessageRatePerMinute(),
 		},
 	})
 
-	worktreeUseCase.AddRemovalListener(orchestratorUseCase)
-	projectUseCase.AddRegisterListener(worktreeUseCase)
-	projectUseCase.AddUnregisterListener(orchestratorUseCase)
-
-	quietTime := settings.QuietTime.WithBackgroundJobs(settings.Jobs.Enabled())
-	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, agentWakeUseCase, quietTime.QuietTime(), time.Now)
-	agentUseCase.AddEndListener(quietNoticeUseCase)
-
-	shellRepository, err := sqlite.NewShellRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
-	shellTabRepository, err := sqlite.NewShellTabRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
 	shellUseCase := shell.Register(mux, shell.Deps{
-		ProcessProxy: pty.NewProcessProxy(), ShellRepository: shellRepository, TabRepository: shellTabRepository, ProjectReader: projectUseCase,
+		ProcessProxy: pty.NewProcessProxy(), ShellRepository: repositories.Shells, TabRepository: repositories.ShellTabs, ProjectReader: projectUseCase,
 		WorktreeLister: worktreeUseCase, Program: settings.ShellProgram,
 	})
-	projectUseCase.AddCloseListener(shellUseCase)
-	projectUseCase.AddOpenListener(shellUseCase)
-	projectUseCase.AddUnregisterListener(shellUseCase)
 
-	pairedDeviceRepository, err := sqlite.NewPairedDeviceRepository(store)
-	if err != nil {
-		return servedFeatures{}, err
-	}
 	remoteUseCase := remote.Register(mux, remote.Deps{
-		PairedDeviceRepository: pairedDeviceRepository,
+		PairedDeviceRepository: repositories.PairedDevices,
 		EndpointReader:         settings.RemoteEndpointReader,
 		Now:                    time.Now,
 	})
+
+	quietTime := settings.QuietTime.WithBackgroundJobs(settings.Jobs.Enabled())
+	quietNoticeUseCase := orchestrator.NewQuietNoticeUseCase(agentUseCase, agentWakeUseCase, quietTime.QuietTime(), time.Now)
+
+	// Late dependencies and listeners, once every feature exists. The order within one list is the order they are told in.
+	projectUseCase.UseActiveAgentCounter(agentUseCase)
+	agentUseCase.UseWakeOutlookReader(agentWakeUseCase)
+	projectUseCase.AddRegisterListener(worktreeUseCase)
+	projectUseCase.AddOpenListener(agentUseCase)
+	projectUseCase.AddOpenListener(shellUseCase)
+	projectUseCase.AddCloseListener(shellUseCase)
+	projectUseCase.AddUnregisterListener(agentUseCase)
+	projectUseCase.AddUnregisterListener(orchestratorUseCase)
+	projectUseCase.AddUnregisterListener(shellUseCase)
+	worktreeUseCase.AddRemovalListener(orchestratorUseCase)
+	agentUseCase.AddActivityListener(agentWakeUseCase)
+	agentUseCase.AddEndListener(quietNoticeUseCase)
+
+	// Guards and jobs.
 	remoteGuard := remote.NewRemoteCallerGuard(
 		remoteUseCase,
 		remote.NewRemoteAccessPolicyDomain(remotePublicProcedures, remoteAllowedProcedures),
