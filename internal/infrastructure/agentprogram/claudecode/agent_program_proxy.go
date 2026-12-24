@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/settingsfile"
@@ -60,6 +59,13 @@ type mcpConfig struct {
 	McpServers map[string]serverConfig `json:"mcpServers"`
 }
 
+// newMcpConfig is the bridge to load, with the agent's token.
+func newMcpConfig(dto orchestrator.ProgramLaunchDto) mcpConfig {
+	return mcpConfig{McpServers: map[string]serverConfig{
+		orchestrator.BridgeName: {Type: "stdio", Command: dto.CajexProgram, Args: []string{"mcp"}, Env: dto.BridgeEnvironment()},
+	}}
+}
+
 type hookCommand struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
@@ -79,6 +85,33 @@ type settings struct {
 	Hooks                   map[string][]hookGroup `json:"hooks"`
 	PromptSuggestionEnabled bool                   `json:"promptSuggestionEnabled"`
 	StatusLine              json.RawMessage        `json:"statusLine"`
+}
+
+// newSettings has the hooks of an agent and its status line, drawn by cajex as the Developer set it.
+func newSettings(dto orchestrator.ProgramLaunchDto, developerLine developerStatusLine) settings {
+	cajex := launch.CajexProgram(dto.CajexProgram)
+	inbox := hookCommand{Type: "command", Command: cajex.HookCommand(hookProtocol)}
+	newSession, turnBegins := []hookCommand{inbox}, []hookCommand{inbox}
+	if dto.Wake {
+		// The waiting command is put in place before the agent can be idle, and again by every turn: one put in place at
+		// the end of a turn would be missing after a turn the Developer interrupts.
+		waiter := hookCommand{Type: "command", Command: cajex.WaitCommand(hookProtocol), AsyncRewake: true, Timeout: waitTimeoutSeconds}
+		newSession, turnBegins = append(newSession, waiter), append(turnBegins, waiter)
+	}
+	turnEnds := []hookGroup{{Hooks: []hookCommand{inbox}}}
+	return settings{
+		Hooks: map[string][]hookGroup{
+			"SessionStart": {
+				{Hooks: []hookCommand{{Type: "command", Command: cajex.SessionHookCommand(hookProtocol)}}},
+				{Matcher: newConversation, Hooks: newSession},
+			},
+			"UserPromptSubmit": {{Hooks: turnBegins}},
+			"Stop":             turnEnds,
+			"Interrupt":        turnEnds,
+		},
+		PromptSuggestionEnabled: false,
+		StatusLine:              developerLine.drawnBy(cajex.StatusLineCommand(hookProtocol, dto.AgentFilesFolder)),
+	}
 }
 
 // AgentProgramProxy implements orchestrator.IAgentProgramProxy for Claude Code.
@@ -101,27 +134,10 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, configDirectory,
 // begins and when the agent is about to stop, and hold a command that ends to wake it, with the status line that also
 // reports the Allowance — and frames the agent's options:
 // "--mcp-config <file> --settings <file> <options> --permission-mode <mode> [--model <model>] [-- <task>]". The level
-// replaces any mode the options name, and a chosen model any model they name. The end-of-options marker keeps a task that starts with "-" a message.
-// With folder trust on, the starting folder is first marked trusted in Claude Code's user config; a folder that cannot
-// be trusted is only logged and the Developer answers the question as before.
+// replaces any mode the options name, and a chosen model any model they name. The end-of-options marker keeps a task
+// that starts with "-" a message. With folder trust on, the starting folder is first marked trusted in Claude Code's
+// user config; a folder that cannot be trusted is only logged and the Developer answers the question as before.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
-	// A struct of strings always encodes, so there is no failure to report.
-	bridge, _ := json.Marshal(mcpConfig{McpServers: map[string]serverConfig{
-		orchestrator.BridgeName: {
-			Type: "stdio", Command: dto.CajexProgram, Args: []string{"mcp"},
-			Env: map[string]string{agent.EnvironmentToken: dto.Token, orchestrator.EnvironmentHome: dto.CajexHome},
-		},
-	}})
-	cajex := launch.CajexProgram(dto.CajexProgram)
-	inbox := hookCommand{Type: "command", Command: cajex.HookCommand(hookProtocol)}
-	newSession, turnBegins := []hookCommand{inbox}, []hookCommand{inbox}
-	if dto.Wake {
-		// The waiting command is put in place before the agent can be idle, and again by every turn: one put in place at
-		// the end of a turn would be missing after a turn the Developer interrupts.
-		waiter := hookCommand{Type: "command", Command: cajex.WaitCommand(hookProtocol), AsyncRewake: true, Timeout: waitTimeoutSeconds}
-		newSession, turnBegins = append(newSession, waiter), append(turnBegins, waiter)
-	}
-	turnEnds := []hookGroup{{Hooks: []hookCommand{inbox}}}
 	settingsPaths := []string{}
 	// Cajex runs a command the folder asks for only when it may trust the folder.
 	if dto.TrustFolders {
@@ -137,19 +153,9 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 			return orchestrator.ProgramLaunchAdditionsDto{}, err
 		}
 	}
-	reminders, _ := json.Marshal(settings{
-		Hooks: map[string][]hookGroup{
-			"SessionStart": {
-				{Hooks: []hookCommand{{Type: "command", Command: cajex.SessionHookCommand(hookProtocol)}}},
-				{Matcher: newConversation, Hooks: newSession},
-			},
-			"UserPromptSubmit": {{Hooks: turnBegins}},
-			"Stop":             turnEnds,
-			"Interrupt":        turnEnds,
-		},
-		PromptSuggestionEnabled: false,
-		StatusLine:              developerLine.drawnBy(cajex.StatusLineCommand(hookProtocol, dto.AgentFilesFolder)),
-	})
+	// Structs of strings always encode, so there is no failure to report.
+	bridge, _ := json.Marshal(newMcpConfig(dto))
+	reminders, _ := json.Marshal(newSettings(dto, developerLine))
 	mcpConfigPath := filepath.Join(dto.AgentFilesFolder, mcpConfigFileName)
 	settingsPath := filepath.Join(dto.AgentFilesFolder, settingsFileName)
 	if err := p.files.WriteFile(mcpConfigPath, bridge); err != nil {

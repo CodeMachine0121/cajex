@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"path/filepath"
 
-	"github.com/CodeMachine0121/cajex/internal/agent"
 	"github.com/CodeMachine0121/cajex/internal/agentprogram"
 	"github.com/CodeMachine0121/cajex/internal/infrastructure/agentprogram/launch"
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
@@ -77,8 +76,7 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
 	// A struct of strings always encodes, so there is no failure to report.
 	content, _ := json.Marshal(mcpConfig{McpServers: map[string]server{orchestrator.BridgeName: {
-		Command: dto.CajexProgram, Args: []string{"mcp"},
-		Env: map[string]string{agent.EnvironmentToken: dto.Token, orchestrator.EnvironmentHome: dto.CajexHome},
+		Command: dto.CajexProgram, Args: []string{"mcp"}, Env: dto.BridgeEnvironment(),
 	}}})
 	mcpFolder := filepath.Join(dto.AgentFilesFolder, mcpFolderName)
 	if err := p.files.WriteFile(filepath.Join(mcpFolder, mcpFileName), content); err != nil {

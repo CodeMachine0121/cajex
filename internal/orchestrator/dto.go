@@ -308,6 +308,11 @@ type ProgramLaunchDto struct {
 	Wake bool
 }
 
+// BridgeEnvironment is what the bridge has to be told when its program does not hand it the agent's environment.
+func (d ProgramLaunchDto) BridgeEnvironment() map[string]string {
+	return map[string]string{agent.EnvironmentToken: d.Token, EnvironmentHome: d.CajexHome}
+}
+
 // ProgramLaunchAdditionsDto is what a proxy makes of the start: the program's whole argument list (the agent's options
 // in the program's frame), settings overlaid on the environment and, for a Resumable program, its ProgramSessionID.
 type ProgramLaunchAdditionsDto struct {
