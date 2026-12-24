@@ -245,7 +245,7 @@ Scenario: tab moves the focus between the file list and the changes
 Scenario: The bottom line lists the keys of the focused part
   Given the changes area has the focus at 160 columns
   Then the bottom line shows "w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed ·
-    s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff"
+    s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes"
 ```
 
 ### US-06 — Search [P1]
@@ -392,7 +392,7 @@ Scenario: The page changes nothing
   `✓ viewed (v)` (emerald).
 - **Empty / loading:** "No changes"; while the first answer is on its way the changes area says "loading…".
 - **Key hints:** changes focused (US-05 text); file list focused: "w worktree · j/k move · enter read · ]/[ next/prev
-  file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff"; search typed:
+  file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes"; search typed:
   "enter done · esc close search"; search kept: "n/N next match · s split/unified · esc close search" (narrow:
   "s split (needs 120 cols)"); large screen adds "enter open anyway"; picker: "↑↓ choose · enter review · esc back".
 

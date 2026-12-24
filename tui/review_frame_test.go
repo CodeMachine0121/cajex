@@ -61,7 +61,7 @@ func TestReviewPage_InTheFrame(t *testing.T) {
 		h := reviewHarness(t)
 		h.press("alt+3", "enter")
 
-		assert.Equal(t, " w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff", h.bottomLine())
+		assert.Equal(t, " w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes", h.bottomLine())
 	})
 	t.Run("When everything fits the global hints follow", func(t *testing.T) {
 		h := reviewHarness(t)

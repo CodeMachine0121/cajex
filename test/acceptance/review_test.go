@@ -1062,7 +1062,7 @@ func TestReview_US05_MovingThroughChanges(t *testing.T) {
 		w.rvReviewFiles("auth-worker")
 
 		w.waitBottom("w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · " +
-			"s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff")
+			"s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes")
 	})
 }
 

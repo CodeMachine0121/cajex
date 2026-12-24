@@ -16,11 +16,11 @@ var (
 
 	hintsReviewChanges = []page.KeyHintVo{
 		{Key: "w", Label: "worktree"}, {Key: "j/k", Label: "scroll"}, {Key: "n/N", Label: "next/prev change"}, {Key: "]/[", Label: "next/prev file"}, {Key: "v", Label: "viewed"},
-		{Key: "s", Label: "split/unified"}, {Key: "a/c/u", Label: "range"}, {Key: "i", Label: "whitespace"}, {Key: "/", Label: "search"}, {Key: "tab", Label: "files ⇄ diff"},
+		{Key: "s", Label: "split/unified"}, {Key: "a/c/u", Label: "range"}, {Key: "i", Label: "whitespace"}, {Key: "/", Label: "search"}, {Key: "tab", Label: "files ⇄ changes"},
 	}
 	hintsReviewFiles = []page.KeyHintVo{
 		{Key: "w", Label: "worktree"}, {Key: "j/k", Label: "move"}, {Key: "enter", Label: "read"}, {Key: "]/[", Label: "next/prev file"}, {Key: "v", Label: "viewed"},
-		{Key: "s", Label: "split/unified"}, {Key: "a/c/u", Label: "range"}, {Key: "i", Label: "whitespace"}, {Key: "/", Label: "search"}, {Key: "tab", Label: "files ⇄ diff"},
+		{Key: "s", Label: "split/unified"}, {Key: "a/c/u", Label: "range"}, {Key: "i", Label: "whitespace"}, {Key: "/", Label: "search"}, {Key: "tab", Label: "files ⇄ changes"},
 	}
 	hintsReviewNothing = []page.KeyHintVo{{Key: "w", Label: "pick a worktree"}}
 

@@ -301,10 +301,10 @@ func TestReviewPage_MovingBetweenFiles(t *testing.T) {
 	t.Run("tab moves the focus and j in the list opens the next file at once", func(t *testing.T) {
 		rig := newReviewRig(t, authWorktree)
 		threeFiles(rig)
-		assert.Equal(t, "w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff", rig.hints())
+		assert.Equal(t, "w worktree · j/k scroll · n/N next/prev change · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes", rig.hints())
 
 		rig.press("tab")
-		assert.Equal(t, "w worktree · j/k move · enter read · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ diff", rig.hints())
+		assert.Equal(t, "w worktree · j/k move · enter read · ]/[ next/prev file · v viewed · s split/unified · a/c/u range · i whitespace · / search · tab files ⇄ changes", rig.hints())
 		rig.press("j")
 		assert.Contains(t, rig.screen(), "M f2.go +")
 		rig.press("down", "k")

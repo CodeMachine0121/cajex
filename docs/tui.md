@@ -62,4 +62,4 @@ bar then says that a removal waits. `ctrl+k` → "Answer worktree removal" opens
 | `a` / `c` / `u` | Range: all / committed / uncommitted |
 | `i` | Ignore whitespace |
 | `/` | Search |
-| `tab` | Files ⇄ diff |
+| `tab` | Files ⇄ changes |
