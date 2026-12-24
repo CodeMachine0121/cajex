@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
@@ -166,7 +165,7 @@ func (p *RemoteSettingsPopUp) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo
 		if pressed == "D" {
 			revoke, busy = func(ctx context.Context) (string, error) {
 				count, err := p.proxy.RevokeAllPairedDevices(ctx)
-				return fmt.Sprintf("revoked %d paired device(s)", count), err
+				return "revoked " + countOf(int(count), "paired device"), err
 			}, busyRevokingAll
 		}
 		p.settings.BeginBusy(busy)

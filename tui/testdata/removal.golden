@@ -7,7 +7,7 @@
 "                      \x1b[38;2;245;158;11m┌─\x1b[m\x1b[1;38;2;245;158;11m Remove worktree? \x1b[m\x1b[38;2;245;158;11m───────────────────────────────────┐\x1b[m                      "
 "                      \x1b[38;2;245;158;11m│\x1b[m \x1b[38;2;241;245;249mlead asks to remove a worktree\x1b[m                       \x1b[38;2;245;158;11m│\x1b[m                      "
 "                      \x1b[38;2;245;158;11m│\x1b[m \x1b[38;2;244;63;94mLost: commits that were never merged\x1b[m                 \x1b[38;2;245;158;11m│\x1b[m                      "
-"                      \x1b[38;2;245;158;11m│\x1b[m \x1b[38;2;244;63;94mLost: uncommitted changes in 8 file(s)\x1b[m               \x1b[38;2;245;158;11m│\x1b[m                      "
+"                      \x1b[38;2;245;158;11m│\x1b[m \x1b[38;2;244;63;94mLost: uncommitted changes in 8 files\x1b[m                 \x1b[38;2;245;158;11m│\x1b[m                      "
 "                      \x1b[38;2;245;158;11m│\x1b[m \x1b[38;2;244;63;94m  a.go\x1b[m                                               \x1b[38;2;245;158;11m│\x1b[m                      "
 "                      \x1b[38;2;245;158;11m│\x1b[m \x1b[38;2;244;63;94m  b.go\x1b[m                                               \x1b[38;2;245;158;11m│\x1b[m                      "
 "                      \x1b[38;2;245;158;11m│\x1b[m \x1b[38;2;244;63;94m  c\x1b[m                                                  \x1b[38;2;245;158;11m│\x1b[m                      "

@@ -200,7 +200,7 @@ func (p *RemovalPromptDomain) Lines() []removalLineVo {
 		lose("Lost: commits that were never merged")
 	}
 	if count := len(request.LostFiles); count > 0 {
-		lose(fmt.Sprintf("Lost: uncommitted changes in %d file(s)", count))
+		lose("Lost: uncommitted changes in " + countOf(count, "file"))
 		for _, file := range request.LostFiles[:min(count, namedLostFiles)] {
 			lose("  " + safe(file))
 		}

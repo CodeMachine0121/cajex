@@ -43,7 +43,7 @@ func TestRemovalPrompt(t *testing.T) {
 		h.show(alphaWaiting(request))
 
 		for _, text := range []string{removalQuestion, "lead asks to remove a worktree", "Project: alpha", "cajex/r1", "/trees/r1",
-			"commits that were never merged", "uncommitted changes in 8 file(s)", "a.go", "and 2 more", "! 1 worktree removal waits"} {
+			"commits that were never merged", "uncommitted changes in 8 files", "a.go", "and 2 more", "! 1 worktree removal waits"} {
 			assert.Contains(t, h.screen(), text)
 		}
 		for _, line := range h.model.removals.Lines() {
@@ -78,7 +78,7 @@ func TestRemovalPrompt(t *testing.T) {
 
 		h.show(alphaWaiting(request))
 
-		for _, text := range []string{"commits that were never merged", "uncommitted changes in 7 file(s)", "a.go", "and 1 more", "Branch:", "Folder:", "y approve · n refuse · esc not now"} {
+		for _, text := range []string{"commits that were never merged", "uncommitted changes in 7 files", "a.go", "and 1 more", "Branch:", "Folder:", "y approve · n refuse · esc not now"} {
 			assert.Contains(t, h.screen(), text)
 		}
 		read()
@@ -102,6 +102,14 @@ func TestRemovalPrompt(t *testing.T) {
 			assert.NotContains(t, h.screen(), removalQuestion)
 		})
 	}
+
+	t.Run("One lost file is one file", func(t *testing.T) {
+		h := newHarness(t)
+
+		h.show(alphaWaiting(removalOf("r1", "a.go")))
+
+		assert.Contains(t, h.screen(), "uncommitted changes in 1 file ")
+	})
 
 	t.Run("Enter and other keys are no answer", func(t *testing.T) {
 		h := newHarness(t)

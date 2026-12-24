@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"fmt"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CodeMachine0121/cajex/tui/canvas"
@@ -39,11 +37,7 @@ func (r *ResumePromptDomain) HandleKey(key tea.KeyPressMsg) (page.PopUpAnswerVo,
 
 func (r *ResumePromptDomain) View(width, _ int) []string {
 	boxWidth := popUpWidth(width)
-	noun := "agents"
-	if r.count == 1 {
-		noun = "agent"
-	}
-	lines := wrapStyled(fmt.Sprintf("Resume %d %s of %s?", r.count, noun, r.project.DisplayName()), boxWidth-2, canvas.StyleTextBold)
+	lines := wrapStyled("Resume "+countOf(r.count, "agent")+" of "+r.project.DisplayName()+"?", boxWidth-2, canvas.StyleTextBold)
 	lines = append(lines, "", renderHints(hintsResumeConfirm, canvas.StyleTextBold))
 	return canvas.PopUp("Resume project", lines, boxWidth)
 }

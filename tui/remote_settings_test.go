@@ -216,6 +216,7 @@ func TestModel_RemoteSettingsPopup(t *testing.T) {
 		h.press("D")
 
 		assert.Contains(t, h.screen(), "No paired devices")
+		assert.Contains(t, h.bottomLine(), "revoked 1 paired device ·")
 		h.remote.AssertExpectations(t)
 	})
 
