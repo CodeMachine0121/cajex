@@ -82,6 +82,7 @@ Briefs and mock-ups agreed with the owner first (`.sdd/2026-12-09-{workspace-pag
 | Flat Boards, palette highlight, larger Concurrency Cap: no Main Board — a Project starts with no Board, any Board can be closed, a Root Agent must name one (`s` uses the Board shown, `cajex agent start --board` is required), agents of the former Main are shown on no tab and never resumed, an empty Project shows "No boards"; the Command Palette keeps its highlighted action across refreshes; the default Concurrency Cap is 24 (`.sdd/2026-12-14-boards/` Amendments) | branch `fix/palette-selection-and-concurrency-default` |
 | Agent team tools: ten more agent tools (fifteen in all) to choose a program by its reported models and allowance, look at, stop and type to teammates, review, merge and remove worktrees, and list and close Boards; a quiet notice when a Sub-agent stands still or ends without a report (`--quiet-time`, default `2m`); any model may be named unless `--program-models` limits it; files an agent viewed show its name on the Review page; `cajex orchestrator programs\|look\|type`, `cajex agent stop --with-team` (`.sdd/2026-12-23-agent-team-tools/`) | branch `feat/agent-team-tools` |
 | Worktree removal approval: an agent may ask to remove any idle worktree of its Project, also when that loses work; the window asks the Developer (`y` / `n` / `esc` later), who sees what is lost; unanswered after 5 minutes nothing is removed | [#47](https://github.com/CodeMachine0121/cajex/pull/47) |
+| Agent Wake: an idle agent on Claude Code, OpenCode, Antigravity or Codex (not yet tried) is woken by a request, a reply to its request, a result report or a quiet notice; notes and other replies wake nobody; three failed tries mark it `cannot be woken` and tell its parent (`--agent-wake`, `--wake-wait`). OpenCode agents get Turn Reminders and their Session Reports work again on OpenCode 2 (`.sdd/2026-12-24-agent-wake/`) | on `feat/agent-wake` |
 
 ## Try it
 
@@ -108,8 +109,9 @@ Agents started by Cajex load the `cajex mcp` Bridge: whatever Agent Program they
 `permission_level`), `cajex_list_agents` (with each agent's board, repository, program, model, level and whether it gets Turn
 Reminders), `cajex_send_message`, `cajex_read_inbox`, `cajex_report_result`, and the tools to watch, stop, review and merge their
 team ([all fifteen](agent-programs.md#agent-tools)). Unread messages are shown at the start of
-a turn and before the agent stops (Claude Code, Codex, Antigravity); OpenCode and Junie agents see them when they read
-their Inbox. An agent that waits for a teammate polls `cajex inbox`.
+a turn and before the agent stops, and an idle agent is woken by what it has to act on (Claude Code, Codex, OpenCode,
+Antigravity; [details](agent-programs.md#waking-idle-agents)). Junie agents see messages when they read their Inbox; one
+that waits for a teammate polls `cajex inbox`.
 
 Useful daemon options (each also has a `CAJEX_*` environment variable):
 - `--default-program claude-code` (or `codex`, `opencode`, `junie`, `antigravity`): the program a Sub-agent runs when
@@ -126,6 +128,7 @@ Useful daemon options (each also has a `CAJEX_*` environment variable):
   program that asks — Claude Code (`.claude.json`, backup `.claude.json.cajex-backup`), Codex (`-c projects=…` for
   that run only), Junie (`--trust-project`), Antigravity (`trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`,
   backup kept). Nothing else changes.
+- `--agent-wake on` (`off`: nobody is woken) and `--wake-wait 30s`: how long a woken agent may take to begin its turn.
 - `--quiet-time 2m` (0 = off): how long a Sub-agent stands still before its parent agent gets a quiet notice.
 - `--background-jobs on|off`, `--worktree-gc-interval 10m` (0 = off).
 - `--worktree-home <folder>`: where new worktrees are kept, as `<project>/<repository place>/<branch>` (default
@@ -179,8 +182,7 @@ Each feature's `BRIEF.md` has an **Assumptions** section. The most consequential
   overridden beyond what the level's own flags set.
 - Global settings files Cajex edits (Claude Code, Antigravity) keep your content from before Cajex's first change as
   `*.cajex-backup`; later changes never replace that backup.
-- Junie and OpenCode get no Turn Reminders yet (Junie's hooks now work, see Open follow-ups; OpenCode would need a
-  plugin): their agents are marked `no turn reminder` and see messages when they read their Inbox.
+- Junie gets no Turn Reminders yet and is not woken (its hooks now work, see Open follow-ups): its agents are marked `no turn reminder` and see messages when they read their Inbox.
 - Every supported Agent Program is Resumable (owner's rule, 2026-12-13). Junie reports its session through a
   `SessionStart` hook limited to its top-level session (`"when": {"scope": "top_level"}`), so a sub-agent Junie starts
   inside the agent never replaces the agent's own conversation; a resume is `--session-id=<id> --resume`.
@@ -210,7 +212,11 @@ Scheduled for agents; none is parked as debt. Product features not yet started (
 checkpoint commits, `worktree_sync`, Conflict-Resolver Agent, Codex / OpenCode support, desktop app) are roadmap, see
 [mvp-plan.md](mvp-plan.md).
 
-- Turn Reminders for Junie: Junie 26.12.1 runs `UserPromptSubmit` and `Stop` hooks from the same `--config-location`
+- Try waking a real Codex agent: that `codex queue` starts a turn in an idle session and fires `UserPromptSubmit`, that the
+  screen shows it, and that `-c` settings and hook trust reach `codex app-server`. Then set `Tried` in its capability row.
+- Freezing OpenCode stops the program Cajex started; what its second process does meanwhile is not checked
+  (`internal/agent/freeze_usecase.go`). Nothing is handed out or woken while a Project is frozen.
+- Turn Reminders and waking for Junie: Junie 26.12.1 runs `UserPromptSubmit` and `Stop` hooks from the same `--config-location`
   file (checked on a real installation), so `cajex inbox --hook junie` could join `junie-config.json`
   (`internal/infrastructure/agentprogram/junie/`) and Junie agents stop being Degraded Agents. Needs the Stop hook's
   answer format checked against Junie and a `junie` row in `cmd/cajex/inbox.go`.

@@ -34,7 +34,7 @@ cajex/
 │   ├── daemon/                # Cajex Home、Guardrail 設定
 │   ├── health/                # Health Check
 │   ├── job/                   # 背景 job 與 JobScheduler
-│   ├── orchestrator/          # Bridge（MCP agent tools）、Agent Token、Message / Inbox、Result Report
+│   ├── orchestrator/          # Bridge（MCP agent tools）、Agent Token、Message / Inbox、喚醒閒置 agent、Result Report
 │   ├── shell/                 # Developer 的 Terminal
 │   ├── worktree/              # Worktree 建立 / 合併 / 移除 / GC
 │   ├── domainerror/           # 跨 feature 的領域錯誤種類（對映 Connect code）
@@ -47,6 +47,7 @@ cajex/
 │       ├── uds/               # 只給擁有者的 Unix Domain Socket、單一實例鎖
 │       ├── filesystem/        # 只給擁有者讀寫的檔案
 │       ├── terminal/          # 使用者自己的終端（raw mode、視窗大小）；agent 畫面的終端模擬（ScreenProxy）
+│       ├── agentwake/         # 各 Agent Program 喚醒閒置 agent 的 Proxy（waitingline / antigravity / codex）
 │       ├── claudecode/        # Claude Code 自己的設定檔（資料夾信任）的 Proxy
 │       └── daemonclient/      # CLI / attach 連 daemon 的 Proxy
 ├── tui/                       # Bubble Tea 前端，是 daemon 的 client：根套件是外框，頁面各一個子套件，client/ 是唯一的 Daemon Proxy

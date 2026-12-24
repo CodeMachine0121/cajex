@@ -3,9 +3,9 @@
 An agent runs one of five Agent Programs: **Claude Code** (`claude`), **Codex** (`codex`), **OpenCode** (`opencode` /
 `opencode-cli`), **Junie** (`junie`) and **Antigravity** (`agy`). Any other program is refused (open a Terminal for a
 shell). A program is installed when the Daemon finds it under its usual name on its `PATH` when it starts, or at the
-place you give it; a shell alias is not enough. Each agent gets the agent tools; Claude Code, Codex and Antigravity also
-get Turn Reminders, while OpenCode and Junie agents are marked `no turn reminder` and see messages only when they read
-their Inbox.
+place you give it; a shell alias is not enough. Each agent gets the agent tools; Claude Code, Codex, OpenCode and
+Antigravity also get Turn Reminders and are [woken when something arrives](#waking-idle-agents), while Junie agents are
+marked `no turn reminder` and see messages only when they read their Inbox.
 
 ## Daemon settings
 
@@ -19,6 +19,8 @@ Pass these to `cajex daemon start` (or set the environment variable before the d
 | `--program-models <program>=<m1,m2>` (repeatable) | `CAJEX_PROGRAM_MODELS_<PROGRAM>` | none (every model may be named) |
 | `--highest-permission-level <level>` | `CAJEX_HIGHEST_PERMISSION_LEVEL` | `auto` |
 | `--folder-trust on\|off` | `CAJEX_FOLDER_TRUST` | `on` |
+| `--agent-wake on\|off` | `CAJEX_AGENT_WAKE` | `on` |
+| `--wake-wait <duration>` | `CAJEX_WAKE_WAIT` | `30s` |
 
 The daemon's other settings (guardrails, worktree home, background jobs) are listed in [cli.md](cli.md#daemon).
 
@@ -81,6 +83,35 @@ nothing is removed. Your own removals ask nothing.
 
 Freezing, the daemon, projects, devices, remote access and rate-limit warnings stay yours: there is no tool for them.
 
+## Waking idle agents
+
+An agent that has ended its turn is woken when something arrives that it has to act on, so nobody needs to poll or to be
+told "continue":
+
+| What arrives | Wakes an idle agent |
+|---|---|
+| a request (every message whose sender says nothing else), a result report, a quiet notice | yes |
+| a reply (`reply_to`) | only when it answers a request |
+| a note (`kind: note`) | no; it is seen the next time the agent works |
+
+An agent that works, or waits for your permission, is never disturbed: it sees what arrived when its turn ends. Nothing is
+typed into its terminal, so a text you have half written stays as it is. A frozen agent is woken after the thaw.
+
+A message counts as read once the agent's turn has begun. When a woken agent does not begin within the Wake Wait
+(`--wake-wait`), it is tried again; after three failed tries it is marked `cannot be woken`, its messages stay unread, and
+its parent agent is told. The mark goes with its next turn.
+
+| Program | Woken | From version |
+|---|---|---|
+| Claude Code | yes | 2.1.335 |
+| OpenCode | yes | 2.0 |
+| Antigravity | yes | any |
+| Codex | yes, not yet tried with a real Codex | any |
+| Junie | no | |
+
+With `--agent-wake off`, or on a program that is not woken, the sender is told that the message is seen only when the
+receiver reads its Inbox.
+
 ## Quiet notices
 
 When a Sub-agent that still owes a result report shows an unchanged screen for the Quiet Time (`--quiet-time`, default
@@ -104,7 +135,16 @@ per quiet spell. Cajex does not guess why the agent stands still; the parent loo
   (`~/.local/bin/junie`) stays a `bash` parent of the Junie binary; that works because Junie runs its hooks with
   `/bin/sh -c` and Cajex's hook is one simple command, which `sh` replaces itself with, so no other `bash` (macOS runs
   `/bin/sh` as `bash`) stands between them.
-- **OpenCode and Junie** get no Turn Reminders: they see messages only when they read their Inbox.
+  Two programs run their hooks in a second process of their own: OpenCode in its server, and Codex below Cajex's host.
+  Only that direct child counts as the agent's program too; a copy the agent starts itself does not.
+- **Junie** gets no Turn Reminders and is not woken: its agents see messages only when they read their Inbox.
+- **OpenCode** 2 shows its start screen until the next key press when a session that was never used is woken; the agent
+  works all the same. While its Project is frozen, only the OpenCode program itself stands still, as before.
+- **Antigravity** tells nobody that you interrupted it. Cajex takes it for idle when you pressed Esc or Ctrl-C and its
+  screen then stood still for 2 seconds.
 - **Codex** is supported from its documentation and source only: it has not been run on a real installation yet, so
   its Permission Level mapping (`approve_edits` is `-s workspace-write -a on-request`, the closest Codex offers), folder
-  trust, Turn Reminders, its `SessionStart` Session Report and `codex resume <id>` are unverified at runtime.
+  trust, Turn Reminders, its `SessionStart` Session Report, `codex resume <id>` and waking it are unverified at runtime.
+  Every Codex agent runs a server of its own (`codex app-server`) beside its screen, so that its commands stay inside the
+  agent; if that server does not start, the agent works but cannot be woken. Its output is in `codex-server.log` in the
+  agent's files folder.

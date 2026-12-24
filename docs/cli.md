@@ -74,6 +74,8 @@ cajex daemon <start|stop> [flags]
 | `--project-concurrency <n>` live agents per project (0 for no limit) | `CAJEX_PROJECT_CONCURRENCY` | `24` |
 | `--message-rate <n>` agent messages per project per minute (0 for no limit) | `CAJEX_MESSAGE_RATE` | `20` |
 | `--worktree-gc-interval <duration>` (0 turns it off) | `CAJEX_WORKTREE_GC_INTERVAL` | `10m` |
+| `--agent-wake on\|off` whether idle agents are woken when something arrives for them | `CAJEX_AGENT_WAKE` | `on` |
+| `--wake-wait <duration>` a woken agent may take to begin before it is tried again | `CAJEX_WAKE_WAIT` | `30s` |
 | `--quiet-time <duration>` before a parent agent is told that a Sub-agent stands still (0 turns the notices off) | `CAJEX_QUIET_TIME` | `2m` |
 | `--background-jobs on\|off` (`off` also turns quiet notices off) | `CAJEX_BACKGROUND_JOBS` | `on` |
 
@@ -178,7 +180,7 @@ cajex orchestrator spawn --name <name> --role <role> --task <task>
         [--base <branch>] [--share-with <agent-id>] [--board <board>]
         [--program <program>] [--model <model>] [--permission-level <level>]
 cajex orchestrator list           list the agents of your project
-cajex orchestrator send <agent-id> <body>
+cajex orchestrator send <agent-id> <body> [--kind request|note] [--reply-to <message-id>]
 cajex orchestrator report <summary>
 cajex mcp                         the stdio MCP bridge an agent launches
 ```

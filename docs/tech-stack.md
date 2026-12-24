@@ -41,10 +41,14 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
 
 ## Spec amendments
 
-1. **Message delivery into an agent.** CLI agents have no reliable push input; writing into PTY stdin mid-output corrupts it. Delivery is
-   pull only: the `cajex_read_inbox` MCP tool (and `cajex inbox`), plus Claude Code hooks (`UserPromptSubmit` / `Stop`) that show
-   unread messages when a turn starts or the agent is about to stop. Nothing is typed into an idle agent, so an agent that waits
-   for a teammate polls `cajex inbox` in a background loop (`.sdd/PLAYBOOK.md`). The spec's PTY nudge was not built.
+1. **Message delivery into an agent (changed 2026-12-24, Agent Wake).** CLI agents have no reliable push input; writing into
+   PTY stdin mid-output corrupts it, so nothing is ever typed into an agent to deliver a message. Unread messages are handed
+   out by each program's own hooks when a turn starts or is about to end (`cajex inbox --hook`), and by `cajex_read_inbox`.
+   An **idle** agent is woken when a request, a reply to its request, a result report or a quiet notice arrives, by its
+   program's own way: Claude Code and OpenCode keep `cajex inbox --wait` running, which the Daemon lets go; Antigravity
+   through `agy agentapi send-message`; Codex through `codex queue` at a private server (built from the documentation, not
+   tried yet). A wake is only a nudge: the content is handed out, and marked read, when the turn begins. Junie is not
+   woken. The spec's PTY nudge was not built.
 2. **Worktrees live outside the repository (2026-12-10, Folder Projects).** New worktrees are kept under the Worktree
    Home (`--worktree-home`, `CAJEX_WORKTREE_HOME`, default `<Cajex Home>/worktrees`, owner-only) at
    `<project>/<repository place>/<branch>`, so nothing is written inside the user's repositories (the earlier
@@ -121,9 +125,9 @@ One Go binary, several sub-commands. The daemon is the product; every UI is a cl
    `internal/infrastructure/agentprogram/`. A spawner chooses program, model and Permission Level (ask every time <
    approve edits < auto < approve everything; default auto, never above `--highest-permission-level` nor its own
    level); a Root Agent's level is the Developer's choice. A program is installed when found under its usual name on the
-   Daemon's `PATH` or at `--program-path`, decided once at start. Codex is given everything as `-c` overrides (which
-   also keep it off its shared server); OpenCode and Junie get owner-only launch files and join degraded, without
-   Turn Reminders; Antigravity reads MCP servers and hooks only from `~/.gemini/config/`, so one idempotent entry
+   Daemon's `PATH` or at `--program-path`, decided once at start. Codex is given everything as `-c` overrides and,
+   since Agent Wake, runs below `cajex codex-host` with a server of its own; OpenCode and Junie get owner-only launch
+   files, and Junie joins degraded, without Turn Reminders; Antigravity reads MCP servers and hooks only from `~/.gemini/config/`, so one idempotent entry
    named for Cajex lives there (harmless without an Agent Token: `cajex mcp` then serves no tool, `cajex inbox --hook`
    says nothing and `cajex agent report-session --hook antigravity` reports nothing, both printing `{}`); the folder it adds to `trustedWorkspaces` is taken out when the agent ends, and every edited global file
    keeps the Developer's content from before Cajex's first change as `*.cajex-backup`. Only the Developer may start a

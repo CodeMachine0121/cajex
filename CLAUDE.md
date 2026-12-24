@@ -104,9 +104,11 @@ reviewer runs `/contract` and `/review` in a fresh sub-session with an explicit 
 
 ### Waiting and hand-off
 
-Messages are not pushed into an agent's terminal and an idle agent is never woken. An agent that waits for a teammate
-runs a **background** loop polling `cajex inbox` (PLAYBOOK, "Waiting for teammates"); it never ends its turn without a
-running loop or `cajex_report_result`. An agent may stop the agents it spawned
+Nothing is typed into an agent's terminal, but an idle agent is woken when a request, a reply to its request, a result
+report or a quiet notice arrives (Agent Wake). So an agent that waits for a teammate **ends its turn** when
+`cajex_list_agents` shows its own `wake` as `woken`; otherwise (`not_woken`, `cannot_be_woken`, or a Daemon that shows no
+`wake`) it runs a **background** loop polling `cajex inbox` (PLAYBOOK, "Waiting for teammates") and never ends its turn
+without that loop or `cajex_report_result`. An agent may stop the agents it spawned
 (its Agent Subtree, PR #25) and ask to remove an idle worktree of its Project, which waits for the Developer's answer in
 the TUI; every other Developer action (projects, freeze, Terminals, other teams) is refused with
 "this action is for the Developer only".

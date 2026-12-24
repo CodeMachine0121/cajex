@@ -44,9 +44,9 @@
 | Antigravity 1.6.3 | `agy agentapi send-message` wakes an idle session, also after Esc; a half-typed text stays; `PreInvocation` runs with `invocationNum` 0 as for a normal turn. |
 | Antigravity | Hooks and MCP servers do **not** get the address and token. Each session writes them to `~/.gemini/antigravity-cli/daemon/cli_<port>.json` (folder 0700, file 0600) with its `pid`, which is the process Cajex started. Keys used: `pid`, `httpPort`, `csrfToken`. |
 | Antigravity | Sending to a conversation that does not exist also reports success, so only the beginning of a turn proves a wake. |
-| Antigravity | Esc fires no hook, and the conversation metadata shows no working / idle state. |
-| OpenCode 2.3.2 | A v2 plugin (`export default {id, setup(ctx)}`, a **folder** named under `plugins`) loads in `--standalone`; `ctx.session.synthetic` starts work in an idle session; a half-typed text stays; `session.execution.started / succeeded / failed` are reported. No complete answer seen: the local model's context is too small. |
-| OpenCode | **Cajex's present plugin does not load on 2.3.2**: it is a single file ("configured plugin path must be a directory"). The present `mcp` form still works. The `permission` form was not checked. |
+| Antigravity | Esc fires no hook, and the conversation metadata shows no working / idle state. The screen stands still within 2 s after Esc or Ctrl-C; Esc on a permission question really ends the turn. A resumed session fires no hook until it is woken. |
+| OpenCode 2.3.2 | A v2 plugin (`export default {id, setup(ctx)}`, a **folder** named under `plugins`) loads in `--standalone`; `ctx.session.synthetic` starts work in an idle session; a half-typed text stays; `session.execution.started / succeeded / failed` are reported. Text given with `synthetic` just after `execution.started` joins the same run. |
+| OpenCode | **Cajex's present plugin does not load on 2.3.2**: it is a single file ("configured plugin path must be a directory"). The `mcp` and `permission` forms Cajex writes still work. Hooks and plugins run in a second OpenCode process, a direct child of the one Cajex started. Starting or resuming with `--session` and no prompt fires no session event. |
 | Codex | Not installed, documentation only. `codex queue --thread <id> --message <text>` queues a text for a session and takes `--remote unix://PATH`. The CLI uses a shared background server unless told otherwise. |
 
 ---
@@ -94,7 +94,7 @@
 | `Await(ctx, claims, origin) (WakeCallVo, error)` | `AwaitWake` | Verifies the hook origin, then waits in the `IWaitingLine` |
 | `Outlook(agent.AgentDto) WakeOutlook` | lists, `SendMessage` | `woken`, `not_woken` or `cannot_be_woken` |
 | `CheckTries(ctx) error` | `AgentWakeJob` | Ends tries that took too long and starts the next |
-| `AgentThawed`, `AgentInterrupted`, `AgentEnded` | `internal/agent` | Consider waking again; treat as idle; forget the agent |
+| `AgentThawed`, `AgentCameToRest`, `AgentGone` | `internal/agent` | Consider waking again; treat as idle; forget the agent |
 
 `Deliver` and `HandOut` hold the same per-agent lock from reading the store until the state has changed. That closes the gap
 at the end of a turn: either the ending turn's `HandOut` sees the message, or the agent is already idle when `Deliver`
@@ -151,14 +151,16 @@ A Note alone therefore no longer keeps a finishing agent going. This holds with 
 
 | Program | Turn moments | Wake |
 | :--- | :--- | :--- |
-| Claude Code | `UserPromptSubmit`, `Stop`, `Interrupt` → `cajex inbox --hook claude-code`; `SessionStart` (sources `startup`, `resume`, `clear` only: `compact` happens during work) | `cajex inbox --wait --hook claude-code` as an `asyncRewake` hook with a 2,000,000 s timeout on `SessionStart` and `Stop`; released → nudge on stderr, exit 2 |
+| Claude Code | `UserPromptSubmit`, `Stop`, `Interrupt` → `cajex inbox --hook claude-code`; `SessionStart` (sources `startup`, `resume`, `clear` only: `compact` happens during work) | `cajex inbox --wait --hook claude-code` as an `asyncRewake` hook with a 2,000,000 s timeout on `SessionStart` and `UserPromptSubmit` (a waiter armed at the beginning of a turn outlives an interrupted one, for which `Stop` never fires); released → nudge on stderr, exit 2 |
 | OpenCode | The plugin follows its own top session's `session.execution.*` events and runs `cajex inbox --hook opencode`; what it gets goes in through `ctx.session.synthetic` | The plugin keeps `cajex inbox --wait --hook opencode` running; released → `synthetic` with the nudge |
 | Antigravity | `SessionStart`, `PreInvocation` with number 0, `Stop`. Interrupted: the Developer's Esc or Ctrl-C passed through Cajex, then a still screen and no new turn | `agentapi send-message`, address and token in the child's environment only |
 | Codex | `SessionStart`, `UserPromptSubmit`, `Stop`, `Interrupt` | `codex queue` |
 
+- **A resumed Antigravity session** tells nothing until its first turn, so it counts as idle once its screen has come to a
+  stand after the start. A `Stop` that a Stop hook itself caused cannot be held up again and counts as `interrupted`.
 - **Waiting line.** One waiter per agent. A newer one replaces the older, which is told `replaced` and exits 0 without a
   word. A waiter whose agent or Daemon has gone does the same. With no waiter in line, `Wake` fails and counts as a try.
-  With Agent Wake off, no waiter is installed.
+  With Agent Wake off, no waiter is installed and Codex runs without the host.
 - **Still screen alone never means idle**: an agent waiting for permission looks the same. The key press is required.
 - **Nudge text:** `[cajex] Something arrived in your inbox. If it is not shown here, read it with cajex_read_inbox.`
 - **Secrets.** The Antigravity token is read when needed, never stored, logged or put on a command line.
@@ -174,8 +176,12 @@ Every Codex agent therefore gets a private server.
   stay in the agent's process group. When either ends the host ends the other and exits with the UI's exit code.
 - The socket lives in the agent's owner-only folder and goes with it. If its path exceeds the system's limit for socket
   paths, the start is refused with a message naming the path.
-- `VerifyHookOrigin`: below a host, the hook must come from a Codex process that is the host's **direct child**, with no
-  other Codex process nearer to the caller. All other programs keep today's rule.
+- The server gets the `-c` settings and the hook trust of the UI as well, since it runs the hooks and the agent tools. When
+  it does not start, Codex runs without it: the agent works and cannot be woken.
+- `VerifyHookOrigin`: below a host, the hook must come from a Codex process that is the host's **direct child** (or what a
+  `node` launcher in that place started directly), with no other Codex process nearer to the caller. A program whose
+  capability row says that it runs hooks in a server of its own (OpenCode) may also call from a **direct child** of the
+  agent's process that runs the same executable, with no further copy nearer. All other programs keep today's rule.
 
 ---
 
@@ -188,7 +194,7 @@ Every Codex agent therefore gets a private server.
 | `QuietNoticeUseCase` | Creates notices | Through `Deliver`; only Requests are work given |
 | `IMessageRepository` | Stores messages | Add `FindByID` and `HasUnreadWaking(projectID, recipientAgentID)` |
 | `TeamMemberDomain`, agent list | Facts about an agent | Add the wake outlook |
-| `agent.AgentUseCase` | Runs agents | `IAgentThawListener`, `IAgentInterruptListener`; process id, program path and session id for `WakeAgentDto` |
+| `agent.AgentUseCase` | Runs agents | one `IAgentActivityListener` (came to rest, thawed, gone); process id, program path and session id for `WakeAgentDto` |
 | `AgentProgramCapabilitiesVo` | Program facts | `Wake WakeSupportVo{Supported, Tried bool; MinimumVersion string}`; OpenCode `TurnReminder: true` |
 | `cajex inbox` | Turn Reminder | `--wait`; protocol `opencode`; events → moments; kinds and answered message in the text |
 | OpenCode launch proxy | v1 plugin file | v2 plugin **folder** under `plugins`: session report, moments, waiter |
@@ -338,7 +344,7 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
 | A Root Agent cannot be woken | The same; no parent, no notice |
 | The agent works again | `turn_began` clears the mark and hands out |
 | The receiver has ended | `SendMessage` → `notice` |
-| A frozen Project | `IsProjectFrozen` check; `IAgentThawListener` |
+| A frozen Project | `IsProjectFrozen` check; `IAgentActivityListener.AgentThawed` |
 | The receiver waits in the Spawn Queue | Message kept; first `turn_began` hands it out beside the Task |
 | A resumed Project | `session_started` → `idle` → `HasUnreadWaking` |
 | Agent Wake is on by default | `AgentWakeSettingsDomain` |
@@ -359,12 +365,15 @@ with the event on stdin, and the waiter. For Antigravity the stand-in `agy` writ
   - **Background jobs off:** a wake is tried once; there are no retries and no mark.
   - The new hand-out rule changes the end of every turn, also with Agent Wake off: a Note alone is seen one turn later.
   - Two agents sending each other new Requests are not stopped (accepted in the PRD).
-- **Open decisions (for implementation), check first:**
-  1. OpenCode 2.x: does the `permission` form Cajex writes still apply? If not, agents may run with other permissions than
-     the Developer chose; fix it in this feature and tell the owner.
-  2. OpenCode: does text from `synthetic` sent just after `execution.started` join that same run? Needs a model with a large
-     enough context. If not, the plugin puts the unread messages into the nudge and reports the moment itself.
-  3. Claude Code: is what `UserPromptSubmit` prints visible to the model in a turn begun by a waiter? The hook was seen to
-     run; the model's view of its output was not checked.
-  4. Antigravity: how long the screen must stand still after Esc, and that Esc on a permission question is no false idle.
-  5. Minimum versions: Claude Code 2.1.335, OpenCode 2.0; Antigravity and Codex `TBD`. Older ones are listed as `not_woken`.
+  - **Freezing OpenCode** stops the process Cajex started, as before this feature; its second process is not looked after.
+    Nothing is handed out or woken while a Project is frozen.
+  - A text OpenCode refuses to take into the conversation is lost: it was marked read when it was handed out.
+- **Decided by trials (2026-12-24):**
+  1. OpenCode 2.3.2 still applies the `permission` form Cajex writes; nothing to fix.
+  2. OpenCode: text from `synthetic` just after `execution.started` joins the same run.
+  3. Claude Code: the model sees what `UserPromptSubmit` prints in a turn begun by a waiter. It may take it for hook output
+     rather than work, so the server instructions say that a request is work from a teammate, within the agent's own task
+     and Permission Level, and approves nothing on the Developer's behalf.
+  4. Antigravity: 2 seconds of a still screen after the key. Esc on a permission question ends the turn, so it is no false
+     idle; an external editor opened by Antigravity can cause one, which is harmless.
+  5. Minimum versions: Claude Code 2.1.335, OpenCode 2.0; none known for Antigravity and Codex. Older ones are `not_woken`.

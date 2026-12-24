@@ -51,10 +51,15 @@ Code's Agent tool with `model` set to the one the author did not use), given onl
 
 ## Waiting for teammates
 
-Messages are **not** pushed into an agent's terminal. The `cajex inbox --hook` turn reminder only runs when a turn
-starts or the agent is about to stop, so an idle agent is never woken. Every agent that waits for a teammate polls its
-inbox with a **background** shell loop (Claude Code: Bash with `run_in_background: true`; it re-invokes you when the
-loop exits):
+Look at your own `wake` in `cajex_list_agents` first.
+
+**`woken`:** end your turn. A request, a reply to your request, a result report or a quiet notice begins your next turn
+and is shown in it. Do not poll. Send what needs no action as a note (`kind: note`) and answer with `reply_to`: neither
+wakes an agent for nothing.
+
+**Anything else** (`not_woken`, `cannot_be_woken`, or no `wake` at all because the running Daemon is older): nobody wakes
+you. Poll your inbox with a **background** shell loop (Claude Code: Bash with `run_in_background: true`; it re-invokes you
+when the loop exits):
 
 ```bash
 # once per workspace: `cajex` is usually not on PATH
@@ -66,8 +71,11 @@ while :; do out=$("$CAJEX" inbox 2>&1); case "$out" in "[cajex]"*) printf '%s\n'
 `cajex inbox` reads the caller's Agent Token from `CAJEX_AGENT_TOKEN` and marks what it prints as read. Do not poll in
 the foreground, and do not end your turn without either a running loop or `cajex_report_result`.
 
+A `wake failure notice` says that an agent you spawned was tried three times and did not begin; its messages are kept. Look
+at it (`cajex_get_agent`).
+
 A `quiet notice` in the inbox says that an agent you spawned stands still or ended without a Result Report. Look at it
-(`cajex_get_agent`) before you act: answer a question it waits on or wake it (`cajex_type_to_agent`), or, when its
+(`cajex_get_agent`) before you act: answer a question it waits on (`cajex_type_to_agent`) or send it a request, or, when its
 program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_agent`) and spawn another one with
 `workspace` `shared_worktree` and `share_with_agent_id` naming it, on another program or model.
 
@@ -130,7 +138,7 @@ program's allowance is used up (`cajex_list_programs`), stop it (`cajex_stop_age
    either: it makes GitHub the committer; the fast-forward keeps author and committer CodeMachine0121. If `main` moved before the fast-forward, repeat from the
    rebase. The acceptance suite may be skipped for a docs-only change; build and unit tests never are.
 
-8. **Wind down** — tell every teammate the work is merged (`cajex_send_message`) so its inbox loop ends and it calls
+8. **Wind down** — tell every teammate the work is merged (`cajex_send_message`) so it calls
    `cajex_report_result`. Once a teammate has reported, stop it (`cajex_stop_agent`) and remove the
    worktree its spawn cut (`cajex_remove_worktree`; `cajex_list_agents` names each agent's worktree). The
    Developer answers each removal in the TUI (at most 5 minutes). Refused or unanswered: do not remove it another way;
