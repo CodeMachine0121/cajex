@@ -56,7 +56,7 @@ func TestSpawnDepthLimitDomain_Check(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := NewSpawnDepthLimitDomain(tt.maximum).Check(tt.callerDepth)
+			err := NewSpawnDepthLimitDomain(tt.maximum).CheckDepth(tt.callerDepth)
 
 			if tt.expectedError == "" {
 				assert.NoError(t, err)

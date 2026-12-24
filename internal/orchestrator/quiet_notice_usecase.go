@@ -31,7 +31,7 @@ func (u *QuietNoticeUseCase) GiveDueNotices(ctx context.Context) error {
 	}
 	var failures []error
 	for _, quiet := range u.agents.QuietSubAgents(u.quietTime) {
-		err := u.give(ctx, quiet.Agent, quiet.WorkGivenAt, func(notice QuietNoticeDomain) string { return notice.QuietBody(quiet.QuietFor) })
+		err := u.deliverToParent(ctx, quiet.Agent, quiet.WorkGivenAt, func(notice QuietNoticeDomain) string { return notice.QuietBody(quiet.QuietFor) })
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -47,13 +47,13 @@ func (u *QuietNoticeUseCase) AgentEnded(ctx context.Context, ended agent.EndedAg
 	if u.quietTime <= 0 || ended.Agent.ParentAgentID == "" {
 		return
 	}
-	if err := u.give(ctx, ended.Agent, ended.WorkGivenAt, QuietNoticeDomain.EndedBody); err != nil {
+	if err := u.deliverToParent(ctx, ended.Agent, ended.WorkGivenAt, QuietNoticeDomain.EndedBody); err != nil {
 		slog.Error("tell a parent agent that its sub-agent ended", "agent", ended.Agent.ID, "error", err)
 	}
 }
 
-// give puts the notice in the Parent Agent's Inbox, unless the parent has ended or the Sub-agent owes no Result Report.
-func (u *QuietNoticeUseCase) give(ctx context.Context, about agent.AgentDto, workGivenAt time.Time, bodyOf func(QuietNoticeDomain) string) error {
+// deliverToParent puts the notice in the Parent Agent's Inbox, unless the parent has ended or the Sub-agent owes no Result Report.
+func (u *QuietNoticeUseCase) deliverToParent(ctx context.Context, about agent.AgentDto, workGivenAt time.Time, bodyOf func(QuietNoticeDomain) string) error {
 	parentID, err := u.inboxes.ParentToTell(ctx, about)
 	if err != nil || parentID == "" {
 		return err

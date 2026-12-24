@@ -22,15 +22,15 @@ type AgentWakeDomain struct {
 	tries int
 	// serial tells one try from every other, so that a late answer never counts for a newer try.
 	serial int
-	// refused is true once the running try could not even be handed over.
-	refused bool
+	// tryRefused is true once the running try could not even be handed over.
+	tryRefused bool
 	// waited is how long the running try has waited for a turn to begin, as counted up to countedTo.
 	waited    time.Duration
 	countedTo time.Time
 	// turnBegunAt is when the agent was last seen to begin, or to go on with, its work.
 	turnBegunAt time.Time
-	// marked is true from the third failed try until a turn begins.
-	marked bool
+	// wakingGivenUp is true from the third failed try until a turn begins.
+	wakingGivenUp bool
 }
 
 // WithTurnBegun is the agent once it works, since the moment given: tries and mark are gone.
@@ -48,7 +48,7 @@ func (w AgentWakeDomain) WithTurnEnded() AgentWakeDomain {
 
 // AtRest is the agent once it is known to wait without having worked: a mark stays.
 func (w AgentWakeDomain) AtRest() AgentWakeDomain {
-	return AgentWakeDomain{phase: wakePhaseIdle, serial: w.serial, turnBegunAt: w.turnBegunAt, marked: w.marked}
+	return AgentWakeDomain{phase: wakePhaseIdle, serial: w.serial, turnBegunAt: w.turnBegunAt, wakingGivenUp: w.wakingGivenUp}
 }
 
 // IsIdle reports whether the agent waits and nobody is waking it.
@@ -58,20 +58,20 @@ func (w AgentWakeDomain) IsIdle() bool { return w.phase == wakePhaseIdle }
 func (w AgentWakeDomain) IsWaking() bool { return w.phase == wakePhaseWaking }
 
 // CannotBeWoken reports whether three tries in a row failed and no turn has begun since.
-func (w AgentWakeDomain) CannotBeWoken() bool { return w.marked }
+func (w AgentWakeDomain) CannotBeWoken() bool { return w.wakingGivenUp }
 
 // Serial identifies the newest try.
 func (w AgentWakeDomain) Serial() int { return w.serial }
 
 // WithTry is the agent with the next try begun at the moment given.
 func (w AgentWakeDomain) WithTry(now time.Time) AgentWakeDomain {
-	return AgentWakeDomain{phase: wakePhaseWaking, tries: w.tries + 1, serial: w.serial + 1, countedTo: now, turnBegunAt: w.turnBegunAt, marked: w.marked}
+	return AgentWakeDomain{phase: wakePhaseWaking, tries: w.tries + 1, serial: w.serial + 1, countedTo: now, turnBegunAt: w.turnBegunAt, wakingGivenUp: w.wakingGivenUp}
 }
 
 // WithTryRefused is the agent after the try with the serial could not be handed over; an answer about an earlier try, or
 // about an agent that works by now, changes nothing.
 func (w AgentWakeDomain) WithTryRefused(serial int) AgentWakeDomain {
-	w.refused = w.refused || (w.IsWaking() && w.serial == serial)
+	w.tryRefused = w.tryRefused || (w.IsWaking() && w.serial == serial)
 	return w
 }
 
@@ -82,12 +82,12 @@ func (w AgentWakeDomain) WithHandOutRefused(before AgentWakeDomain, now time.Tim
 	refused := before
 	switch {
 	case before.IsWaking():
-	case before.marked:
-		refused = before.Marked()
+	case before.wakingGivenUp:
+		refused = before.WithWakingGivenUp()
 	default:
 		refused = before.WithTry(now)
 	}
-	refused.refused = refused.IsWaking()
+	refused.tryRefused = refused.IsWaking()
 	refused.serial = w.serial + 1
 	refused.turnBegunAt = w.turnBegunAt
 	return refused
@@ -107,13 +107,13 @@ func (w AgentWakeDomain) WithTimeSkipped(now time.Time) AgentWakeDomain {
 
 // HasTryFailed reports whether the running try was refused, or has waited as long as it may.
 func (w AgentWakeDomain) HasTryFailed(wakeWait time.Duration) bool {
-	return w.IsWaking() && (w.refused || w.waited >= wakeWait)
+	return w.IsWaking() && (w.tryRefused || w.waited >= wakeWait)
 }
 
 // HasTriesLeft reports whether another try may follow the running one.
 func (w AgentWakeDomain) HasTriesLeft() bool { return w.tries < maximumWakeTries }
 
-// Marked is the agent after its last try failed: it waits, and counts as one that cannot be woken.
-func (w AgentWakeDomain) Marked() AgentWakeDomain {
-	return AgentWakeDomain{phase: wakePhaseIdle, serial: w.serial, turnBegunAt: w.turnBegunAt, marked: true}
+// WithWakingGivenUp is the agent after its last try failed: it waits, and counts as one that cannot be woken.
+func (w AgentWakeDomain) WithWakingGivenUp() AgentWakeDomain {
+	return AgentWakeDomain{phase: wakePhaseIdle, serial: w.serial, turnBegunAt: w.turnBegunAt, wakingGivenUp: true}
 }

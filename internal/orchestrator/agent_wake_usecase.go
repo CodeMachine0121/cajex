@@ -25,8 +25,8 @@ type agentWakeState struct {
 	handOut handOutVo
 }
 
-// rememberHandedOut adds messages to what the present call of a hook was given.
-func (s *agentWakeState) rememberHandedOut(messages []InboxMessageDto) {
+// RememberHandedOut adds messages to what the present call of a hook was given.
+func (s *agentWakeState) RememberHandedOut(messages []InboxMessageDto) {
 	for _, message := range messages {
 		s.handOut.messageIDs = append(s.handOut.messageIDs, message.MessageID)
 	}
@@ -148,7 +148,7 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 	case TurnMomentTurnBegan:
 		wakeState.current = wakeState.current.WithTurnBegun(u.clock())
 		messages, err := u.takeUnreadLocked(ctx, claims)
-		wakeState.rememberHandedOut(messages)
+		wakeState.RememberHandedOut(messages)
 		return messages, err
 	case TurnMomentTurnEnded:
 		wakeState.current = wakeState.current.WithTurnEnded()
@@ -157,7 +157,7 @@ func (u *AgentWakeUseCase) HandOut(ctx context.Context, claims AgentTokenClaimsV
 			return nil, err
 		}
 		messages, err := u.takeUnreadLocked(ctx, claims)
-		wakeState.rememberHandedOut(messages)
+		wakeState.RememberHandedOut(messages)
 		if len(messages) > 0 {
 			wakeState.current = wakeState.current.WithTurnBegun(u.clock())
 		}
@@ -348,7 +348,7 @@ func (u *AgentWakeUseCase) checkTry(ctx context.Context, agentID string, wakeSta
 		return nil, nil
 	}
 	markedBefore := wakeState.current.CannotBeWoken()
-	wakeState.current = wakeState.current.Marked()
+	wakeState.current = wakeState.current.WithWakingGivenUp()
 	if markedBefore {
 		return nil, nil
 	}

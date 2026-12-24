@@ -183,8 +183,8 @@ func NewSpawnDepthLimitDomain(maximum int) SpawnDepthLimitDomain {
 	return SpawnDepthLimitDomain{maximum: maximum}
 }
 
-// Check refuses a spawn by an agent at callerDepth when the new Sub-agent would be deeper than the maximum.
-func (d SpawnDepthLimitDomain) Check(callerDepth int) error {
+// CheckDepth refuses a spawn by an agent at callerDepth when the new Sub-agent would be deeper than the maximum.
+func (d SpawnDepthLimitDomain) CheckDepth(callerDepth int) error {
 	if d.maximum > 0 && callerDepth+1 > d.maximum {
 		return ErrSpawnDepthLimit.WithDetail(fmt.Sprintf("max %d, finish the task yourself instead of spawning another agent", d.maximum))
 	}

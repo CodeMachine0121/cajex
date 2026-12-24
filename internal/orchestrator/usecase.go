@@ -94,7 +94,7 @@ func (u *OrchestratorUseCase) WorktreeCutFor(ctx context.Context, worktreeID str
 // refusal creates nothing. The answer reminds of what may keep the Sub-agent from working. Nothing is left behind when
 // any later step fails, and only a worktree this spawn cut is ever removed again.
 func (u *OrchestratorUseCase) SpawnAgent(ctx context.Context, claims AgentTokenClaimsVo, dto SpawnAgentDto) (SpawnedAgentDto, error) {
-	if err := u.depth.Check(claims.SpawnDepth); err != nil {
+	if err := u.depth.CheckDepth(claims.SpawnDepth); err != nil {
 		return SpawnedAgentDto{}, err
 	}
 	plan, err := NewSpawnPlanDomain(dto, claims)
