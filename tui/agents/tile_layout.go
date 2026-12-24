@@ -2,7 +2,6 @@ package agents
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strings"
 
@@ -50,6 +49,15 @@ func (l LayoutVo) IndexOf(agentID string) int {
 	return slices.IndexFunc(l.Tiles, func(tile TileVo) bool { return tile.AgentID == agentID })
 }
 
+// AgentIDs are all agents of the layout: those with a tile, then those that wait.
+func (l LayoutVo) AgentIDs() []string {
+	agentIDs := make([]string, 0, len(l.Tiles)+len(l.Waiting))
+	for _, tile := range l.Tiles {
+		agentIDs = append(agentIDs, tile.AgentID)
+	}
+	return append(agentIDs, l.Waiting...)
+}
+
 // Seat puts agents in the tiles at the given places. Every other agent stays in its tile when that is free; those that
 // lost theirs take what is left, and the rest wait.
 func (l LayoutVo) Seat(places map[int]string) LayoutVo {
@@ -57,15 +65,13 @@ func (l LayoutVo) Seat(places map[int]string) LayoutVo {
 	for place := range seated {
 		seated[place] = places[place]
 	}
-	everyone := make([]string, 0, len(l.Tiles)+len(l.Waiting))
 	for place, tile := range l.Tiles {
-		everyone = append(everyone, tile.AgentID)
 		if seated[place] == "" && !slices.Contains(seated, tile.AgentID) {
 			seated[place] = tile.AgentID
 		}
 	}
 	layout := LayoutVo{Tiles: slices.Clone(l.Tiles)}
-	for _, agentID := range append(everyone, l.Waiting...) {
+	for _, agentID := range l.AgentIDs() {
 		if slices.Contains(seated, agentID) {
 			continue
 		}
@@ -125,16 +131,13 @@ func (l LayoutVo) Draw(blocks [][]string, width, height int) []string {
 
 // TileLayoutDomain arranges agents into tiles by who started whom, except for the agents the Developer went to.
 type TileLayoutDomain struct {
-	// chosen are the agents the Developer went to, by the place of the tile they took: its index among the tiles.
-	chosen map[int]string
-	// lastTiles are the tiles of the last layout that was not zoomed.
-	lastTiles []TileVo
-	zoomedID  string
+	seating  *TileSeatingDomain
+	zoomedID string
 }
 
 // NewTileLayoutDomain starts with no chosen agent and no zoom.
 func NewTileLayoutDomain() *TileLayoutDomain {
-	return &TileLayoutDomain{chosen: map[int]string{}}
+	return &TileLayoutDomain{seating: NewTileSeatingDomain()}
 }
 
 // BringIn gives the agent a tile from the next Arrange of these agents on. One that waits takes the tile of the focused
@@ -143,10 +146,8 @@ func NewTileLayoutDomain() *TileLayoutDomain {
 func (d *TileLayoutDomain) BringIn(agentID, focusedID string, agents []TileAgentVo, parents parentsVo, area canvas.RectVo) {
 	wasZoomed := d.zoomedID != ""
 	d.zoomedID = ""
-	layout := d.Arrange(agents, parents, area, focusedID)
-	if slices.Contains(layout.Waiting, agentID) {
-		d.chosen = d.chosenWith(agentID, max(layout.IndexOf(focusedID), 0))
-	}
+	d.Arrange(agents, parents, area, focusedID) // so that the tiles are those of now
+	d.seating.Choose(agentID, focusedID)
 	if wasZoomed {
 		d.zoomedID = agentID
 	}
@@ -161,8 +162,7 @@ func (d *TileLayoutDomain) ToggleZoom(agentID string) {
 	d.zoomedID = agentID
 }
 
-// Arrange places the agents in the area. The focused agent always gets a tile when it is among them: without one of its
-// own it takes the tile now at its last place, or the last tile when there are fewer now.
+// Arrange places the agents in the area. The focused agent always gets a tile when it is among them.
 func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, parents parentsVo, area canvas.RectVo, focusedID string) LayoutVo {
 	ordered := slices.Clone(agents)
 	slices.SortStableFunc(ordered, func(a, b TileAgentVo) int { return cmp.Compare(a.CreatedAtUnixMilli, b.CreatedAtUnixMilli) })
@@ -178,24 +178,5 @@ func (d *TileLayoutDomain) Arrange(agents []TileAgentVo, parents parentsVo, area
 		return LayoutVo{Tiles: []TileVo{{AgentID: d.zoomedID, Rect: area, IsRoot: true}}, IsZoomed: true}
 	}
 
-	byTree := NewAgentTreeDomain(agentIDs, parents).PlaceIn(area)
-	maps.DeleteFunc(d.chosen, func(place int, agentID string) bool {
-		isThereAnyway := place < len(byTree.Tiles) && byTree.Tiles[place].AgentID == agentID
-		return isThereAnyway || !slices.Contains(agentIDs, agentID)
-	})
-	layout := byTree.Seat(d.chosen)
-	if slices.Contains(layout.Waiting, focusedID) {
-		lastPlace := max(LayoutVo{Tiles: d.lastTiles}.IndexOf(focusedID), 0)
-		layout = byTree.Seat(d.chosenWith(focusedID, min(lastPlace, len(layout.Tiles)-1)))
-	}
-	d.lastTiles = layout.Tiles
-	return layout
-}
-
-// chosenWith is the chosen agents with this one at a place, and at no other.
-func (d *TileLayoutDomain) chosenWith(agentID string, place int) map[int]string {
-	chosen := maps.Clone(d.chosen)
-	maps.DeleteFunc(chosen, func(_ int, chosenID string) bool { return chosenID == agentID })
-	chosen[place] = agentID
-	return chosen
+	return d.seating.Seat(NewAgentTreeDomain(agentIDs, parents).PlaceIn(area), focusedID)
 }
