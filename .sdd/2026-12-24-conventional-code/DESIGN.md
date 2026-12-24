@@ -151,8 +151,10 @@ Rules for all of them:
   the Daemon fills both. A client reads the new one and falls back to the old, so an older Daemon still serves it.
   MCP answers carry both names.
 - Stored columns are renamed with GORM's migrator (no hand-written SQL) when the Daemon opens the store, before
-  `AutoMigrate`, once, with the data kept. Afterwards v1.6.0 does not start on the store when a device is paired, and no longer knows
-  which worktrees were made for an agent; `docs/cli.md` says how to be able to go back.
+  `AutoMigrate`, with the data kept. v1.6.0 does not start on such a store when a device was ever paired. Otherwise it
+  starts and puts its own columns back beside the new ones, so a later start finds both: it takes the old value over where
+  the new column has none, and drops the old column, in one transaction. `docs/cli.md` says what v1.6.0 cannot do on such
+  a store and how to be able to go back.
 - The acceptance tests that use an old name stay as they are and must pass: they prove that it still works. New tests
   cover the new names, both together, and a store written by v1.6.0.
 

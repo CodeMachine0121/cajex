@@ -221,7 +221,17 @@ The daemon's log has the new names only: `state_directory` was `state_dir`, and 
 
 ### Going back to v1.6.0 or earlier
 
-The daemon renames some columns of its record store (`~/.cajex/cajex.db`) when it first opens it. An older Cajex does not
-know the new names: it does not start when a device is paired, and it no longer knows which worktrees were made for an
-agent. Nothing is lost, and the newer version goes on with the store. To be able to go back, stop the daemon and copy
-`~/.cajex` before you upgrade.
+To be able to go back, stop the daemon and copy `~/.cajex` before you upgrade.
+
+Without that copy, know what an older Cajex does with the record store (`~/.cajex/cajex.db`) of a newer one, which renames
+some of its columns and calls a Request `request`:
+
+- **When a device was ever paired, also one revoked since, v1.6.0 does not start**: "Cannot add a NOT NULL column with
+  default value NULL".
+- When none was, it starts, but no device can be paired with it.
+- It does not know which worktrees the newer Cajex made for an agent.
+- It shows no kind for the Requests that are stored. A Reply to one of them does not wake the agent that asked, and a
+  Quiet Notice does not take such a Request into account.
+
+Nothing is lost by it. When the newer Cajex opens the store again, it goes on with it and takes over what the older one
+wrote.
