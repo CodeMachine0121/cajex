@@ -2,7 +2,7 @@
 
 - **Tests:** `test/acceptance/agent_switcher_test.go` (scenarios), `agent_switcher_rules_test.go` (rules of the PRD no scenario shows), `agent_switcher_harness_test.go` (team, stand-in program, reading the pop-up)
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 15m`
-- **Prepared at:** PREPARED_AT
+- **Prepared at:** 21d312c
 - **Last verify:** not run
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so this branch is not pushed before the feature is in)
 
