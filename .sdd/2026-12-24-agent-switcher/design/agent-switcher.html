@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 切換彈窗：UI 設計</title>
+<style>
+:root{--bg:#0b1220;--panel:#111a2c;--line:#26344d;--text:#f1f5f9;--sec:#a9b6c9;--mut:#7587a0;--amber:#f59e0b;--em:#10b981;--cy:#38bdf8;--rose:#fb7185}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.75 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:56px 24px 96px}
+h1{font-size:34px;line-height:1.25;margin:0 0 12px;letter-spacing:-.01em}
+h2{font-size:22px;margin:72px 0 8px;line-height:1.35}
+p{margin:0 0 16px;max-width:44em;color:var(--sec)}
+p b,li b,td b{color:var(--text);font-weight:600}
+code,kbd{font:13px/1 "SF Mono",Menlo,Consolas,monospace;color:var(--text);background:#1b2740;border-radius:4px;padding:3px 6px;white-space:nowrap}
+pre.tui{margin:0;font:12.6px/1.32 "SF Mono",Menlo,Consolas,monospace;font-variant-ligatures:none;color:var(--text);background:#0a101c;padding:12px;border-radius:8px;overflow-x:auto;border:1px solid var(--line);width:max-content;max-width:100%}
+pre.tui:focus{outline:2px solid var(--amber);outline-offset:3px}
+.t{color:#f1f5f9}.b{color:#f1f5f9;font-weight:700}.s{color:#94a3b8}.m{color:#64748b}.a{color:#f59e0b}.A{color:#f59e0b;font-weight:700}
+.g{color:#10b981}.c{color:#38bdf8}.r{color:#fb7185}.d{color:#475569}
+.B{background:#1e293b;color:#94a3b8}.Bt{background:#1e293b;color:#f1f5f9;font-weight:700}.Ba{background:#1e293b;color:#f59e0b;font-weight:700}.Bc{background:#1e293b;color:#38bdf8}.O{background:#f59e0b;color:#0b1220;font-weight:700}
+.keys{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
+button{font:14px/1 "SF Mono",Menlo,Consolas,"PingFang TC",monospace;color:var(--text);background:#1b2740;border:1px solid var(--line);border-radius:6px;padding:10px 13px;cursor:pointer}
+button:hover{border-color:var(--amber)}button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button.main{background:var(--amber);color:#0b1220;border-color:var(--amber);font-weight:700}
+#say{min-height:3.5em;color:var(--text)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,300px);gap:28px;align-items:start}
+@media(max-width:940px){.two{grid-template-columns:minmax(0,1fr)}}
+dl{margin:0}dt{font-weight:600}dd{margin:0 0 14px;color:var(--sec);font-size:15px;line-height:1.65}
+table{border-collapse:collapse;width:100%;font-size:15px}th{text-align:left;font-weight:600;color:var(--mut)}th,td{padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}td{color:var(--sec)}
+.wrap{overflow-x:auto}
+.ask{border-left:3px solid var(--amber);padding:2px 0 2px 20px;margin-top:20px}
+</style></head><body><main>
+<h1>Agent 切換彈窗</h1>
+<p>在 normal 狀態按 <kbd>opt+0</kbd>（Windows、Linux 是 <kbd>alt+0</kbd>），從樹狀清單選一個 agent，它就會出現在你目前鎖定的那一格。畫面底部那排 agent 文字和 <kbd>tab</kbd> 切換都會拿掉。</p>
+
+<h2>試試看</h2>
+<p>點一下畫面就能用鍵盤操作，也可以按下面的按鈕。一開始鎖定的是 <code>lead</code>，<code>api-test</code>、<code>web</code>、<code>docs</code> 沒有顯示在畫面上。</p>
+<pre class="tui" id="live" tabindex="0" aria-label="可操作的 Cajex 視窗原型"></pre>
+<div class="keys" id="keys"></div>
+<p id="say" aria-live="polite"></p>
+
+<h2>彈窗的內容</h2>
+<div class="two"><pre class="tui" id="anatomy"></pre>
+<dl>
+<dt>先分 Board，再分上下層</dt><dd>目前的 Board 排最前面。縮排和連線表示誰啟動了誰，<code>api-test</code> 是 <code>api</code> 開的，<code>api</code> 是 <code>lead</code> 開的。</dd>
+<dt>上層在別的 Board</dt><dd>線畫不過去，所以在名字後面註明 <code>by lead</code>，表示它是 <code>lead</code> 開的。</dd>
+<dt>目前位置</dt><dd><code>current</code> 是你鎖定的那一格，<code>on screen</code> 是已經有顯示的。都沒寫就是還沒顯示。</dd>
+<dt>狀態</dt><dd>和格子標題用一樣的字和顏色。</dd>
+</dl></div>
+
+<h2>打字搜尋</h2>
+<p>輸入名字或 Board 名稱就會過濾。符合的 agent 會連同上層一起留下，讓你知道它在誰底下；上層以灰色顯示，<kbd>↑</kbd> <kbd>↓</kbd> 會跳過它們。</p>
+<pre class="tui" id="search"></pre>
+
+<h2>選了之後</h2>
+<div class="wrap"><table><thead><tr><th>你選的 agent</th><th>結果</th></tr></thead><tbody>
+<tr><td><b>還沒顯示</b></td><td>換到目前鎖定的那一格，原本那個退到背後繼續執行</td></tr>
+<tr><td><b>已經在畫面上</b></td><td>只移動鎖定，版面不變</td></tr>
+<tr><td><b>放大狀態下選別的</b></td><td>保持放大，直接換成新的</td></tr>
+<tr><td><b>在別的 Board</b></td><td>先切到那個 Board，再鎖定它</td></tr>
+</tbody></table></div>
+<p style="margin-top:16px">切換後停在 normal 狀態，按 <kbd>enter</kbd> 才開始打字。正在打字時，<kbd>opt+0</kbd> 會照常傳給 agent，要先按 <kbd>ctrl+g</kbd>。</p>
+
+<h2>小視窗與很多 agent</h2>
+<p>放不下時清單會跟著選取的那列捲動。這是 80 × 24 的視窗。</p>
+<pre class="tui" id="small"></pre>
+
+<h2>Agent 結束時，畫面怎麼處理</h2>
+<div class="wrap"><table><thead><tr><th>怎麼結束的</th><th>畫面</th><th>彈窗</th></tr></thead><tbody>
+<tr><td><b>被其他 agent 停掉，或 Board 被關閉</b></td><td>直接收掉，不顯示 <code>EXIT 143</code></td><td>移除；它底下的 agent 改接到再上一層</td></tr>
+<tr><td><b>你按 <kbd>x</kbd> 停掉</b></td><td>保留最後的畫面，再按一次 <kbd>x</kbd> 才關</td><td>保留，標示 <code>EXIT 143</code></td></tr>
+<tr><td><b>自己結束或當掉</b></td><td>保留最後的畫面，按 <kbd>x</kbd> 關閉</td><td>保留，標示 <code>EXIT n</code></td></tr>
+</tbody></table></div>
+<div class="ask"><p><b>請確認第二列。</b>你說「除了是我手動去按 X 關閉的」，我理解成你自己按 <kbd>x</kbd> 停的要保留。如果你的意思是按一次 <kbd>x</kbd> 就直接收掉，跟我說，我改這一列。</p></div>
+</main>
+<script>
+const LOG={lead:["> split the search work","  started core, api, web and docs","  waiting for core"],core:["  editing internal/search/index.go","  go test ./internal/search","  ok"],api:["  started api-test","  adding GET /search"],"api-test":["  12 cases written","  2 still fail"],web:["  drawing the result list"],docs:["  reading docs/cli.md"],pack:["  building the archive"],notes:["  collecting the merged changes"],audit:["  checking the licences"]};
+function fresh(){return{W:122,H:32,board:"search",focus:"lead",zoom:"",mode:"normal",pop:null,swaps:[],typed:{},boards:["search","release"],
+ agents:[["lead","","search"],["core","lead","search"],["api","lead","search"],["api-test","api","search"],["web","lead","search"],["docs","lead","search"],["pack","","release"],["notes","pack","release"],["audit","lead","release"]].map(([id,by,board])=>({id,by,board,st:"RUN"})),gone:{}}}
+const get=(s,id)=>s.agents.find(a=>a.id===id);
+function parentOf(s,a,same){let p=a.by;while(p){const q=get(s,p);if(q&&(!same||q.board===a.board))return p;p=q?q.by:s.gone[p]||""}return""}
+function tree(s,board){const on=s.agents.filter(a=>a.board===board),out=[];
+ const kids=p=>on.filter(a=>parentOf(s,a,true)===p);
+ (function walk(p,pre,depth){kids(p).forEach((a,i,all)=>{const last=i===all.length-1;out.push({a,depth,pre:depth?pre+(last?"└ ":"├ "):"",root:!depth});walk(a.id,depth?pre+(last?"  ":"│ "):"",depth+1)})})("","",0);return out}
+const even=(t,n)=>Array.from({length:n},(_,i)=>Math.floor(t/n)+(i<t%n?1:0));
+const cols=(t,n)=>even(Math.max(t-(n-1),n),n);
+function layout(s,noZoom){const area={x:0,y:2,w:s.W,h:s.H-3};
+ if(s.zoom&&!noZoom&&get(s,s.zoom))return{tiles:[{id:s.zoom,...area}],wait:[],zoomed:true};
+ const groups=[];tree(s,s.board).forEach(n=>n.root?groups.push([n.a.id]):groups.at(-1).push(n.a.id));
+ const L={tiles:[],wait:[],zoomed:false};if(!groups.length)return L;
+ const n=Math.min(groups.length,Math.max(1,Math.floor((s.W+1)/61))),ws=cols(s.W,n);let x=0;
+ groups.forEach((g,i)=>{if(i>=n){L.wait.push(...g);return}
+  const A={x,y:2,w:ws[i],h:area.h};x+=ws[i]+1;const[root,...m]=g;if(!m.length){L.tiles.push({id:root,...A});return}
+  let R={...A},Q={...A};if(n===1&&A.w>=121){const h=cols(A.w,2);R.w=h[0];Q.x=A.x+h[0]+1;Q.w=h[1]}else{R.h=Math.floor(A.h/2);Q.y=A.y+R.h;Q.h=A.h-R.h}
+  const max=Math.floor(Q.h/12);if(!max){L.tiles.push({id:root,...A});L.wait.push(...m);return}
+  const c=Math.min(m.length,max);L.tiles.push({id:root,...R});let y=Q.y;even(Q.h,c).forEach((h,k)=>{L.tiles.push({id:m[k],x:Q.x,y,w:Q.w,h});y+=h});L.wait.push(...m.slice(c))});
+ s.swaps.forEach(([shown,w])=>{const t=L.tiles.find(t=>t.id===shown),k=L.wait.indexOf(w);if(t&&k>=0){t.id=w;L.wait[k]=shown}});return L}
+function keep(s){if(s.zoom&&!get(s,s.zoom))s.zoom="";const L=layout(s);if(!L.tiles.some(t=>t.id===s.focus))s.focus=L.tiles[0]?.id||""}
+function rows(s){const q=s.pop.q.toLowerCase().split(/\s+/).filter(Boolean),out=[];
+ [s.board,...s.boards.filter(b=>b!==s.board)].forEach(b=>{const T=tree(s,b),hit=n=>q.every(w=>(n.a.id+" "+b).toLowerCase().includes(w));
+  const keepIds=new Set();T.filter(hit).forEach(n=>{let id=n.a.id;while(id){keepIds.add(id);id=parentOf(s,get(s,id),true)}});
+  const on=T.filter(n=>keepIds.has(n.a.id));if(!on.length)return;out.push({head:b});on.forEach(n=>out.push({...n,hit:hit(n)}))});
+ // redraw the lines for what is left after filtering
+ out.forEach((r,i)=>{if(!r.a)return;let pre="";const more=(d,from)=>{for(let k=from+1;k<out.length&&out[k].a&&out[k].depth>=d;k++)if(out[k].depth===d)return true;return false};
+  for(let d=1;d<=r.depth;d++)pre+=d<r.depth?(more(d,i)?"│ ":"  "):(more(d,i)?"├ ":"└ ");r.pre=pre});return out}
+function goTo(s,id){const a=get(s,id),was=!!s.zoom;let from=s.focus;s.board=a.board;s.zoom="";const L=layout(s,true);
+ if(L.wait.includes(id)){if(!L.tiles.some(t=>t.id===from))from=L.tiles[0].id;s.swaps.push([from,id])}if(was)s.zoom=id;s.focus=id}
+function draw(s){const G=Array.from({length:s.H},()=>Array.from({length:s.W},()=>[" ",""]));
+ const put=(x,y,str,c="")=>{for(const ch of str){if(x>=0&&x<s.W&&y>=0&&y<s.H)G[y][x]=[ch,c];x++}return x};
+ const box=(x,y,w,h,c)=>{put(x,y,"┌"+"─".repeat(w-2)+"┐",c);for(let i=1;i<h-1;i++){put(x,y+i,"│"+" ".repeat(w-2)+"│",c)}put(x,y+h-1,"└"+"─".repeat(w-2)+"┘",c)};
+ const cut=(t,n)=>t.length>n?t.slice(0,Math.max(n-1,0))+"…":t,exit=a=>a.st!=="RUN",stc=a=>exit(a)?"r":"g";
+ put(0,0," ".repeat(s.W),"B");let x=put(0,0," cajex","Ba");x=put(x+2,0,"shop ▾","Bt")+4;x=put(x,0," 1 Agents ","O")+1;x=put(x,0," 2 Terminals ","B")+1;put(x,0," 3 Review ","B");
+ const live=`● daemon · ${s.agents.filter(a=>!exit(a)).length} live `;put(s.W-live.length,0,live,"Bc");
+ x=1;s.boards.forEach(b=>x=put(x,1,` ${b} ${s.agents.filter(a=>a.board===b&&!exit(a)).length} `,b===s.board?"O":"s"));
+ const L=layout(s);L.tiles.forEach(t=>{const a=get(s,t.id),f=t.id===s.focus,c=f?"a":"d";box(t.x,t.y,t.w,t.h,c);
+  let k=put(t.x+2,t.y," ",c);k=put(k,t.y,exit(a)?"○":"●",exit(a)?"m":"g");k=put(k+1,t.y,a.id,"b");k=put(k+1,t.y,a.st,stc(a));put(k,t.y," ");
+  const right=L.zoomed?" ZOOMED · z to restore ":f&&s.mode==="typing"?" TYPING · ctrl+g to leave ":!parentOf(s,a,true)?" root ":"";put(t.x+t.w-right.length-2,t.y,right,f?"A":"m");
+  (LOG[a.id]||["  working"]).forEach((l,i)=>put(t.x+2,t.y+2+i,cut(l,t.w-4),exit(a)?"m":"s"));if(!exit(a))put(t.x+2,t.y+t.h-3,"> "+cut(s.typed[a.id]||"",t.w-8)+(f&&s.mode==="typing"?"█":""),"t")});
+ if(!L.tiles.length)put(Math.floor(s.W/2)-5,Math.floor(s.H/2),"No agents","s");
+ const hints=h=>{let k=1;h.forEach(([a,b],i)=>{if(i)k=put(k,s.H-1," · ","m");k=put(k,s.H-1,a,"A");k=put(k+1,s.H-1,b,"s")})};
+ if(s.pop){const R=rows(s),w=Math.min(72,s.W-2),ph=s.H-2,ci=Math.max(R.findIndex(r=>r.a&&r.a.id===s.pop.at),0),vis=Math.min(R.length||1,ph-4),first=Math.min(Math.max(ci-Math.floor(vis/2),0),Math.max(R.length-vis,0)),h=vis+4,px=Math.floor((s.W-w)/2),py=1+Math.floor((ph-h)/3);
+  box(px,py,w,h,"a");put(px+2,py," Agents ","A");s.pop.q?put(put(px+2,py+1,s.pop.q,"t"),py+1,"█","t"):put(put(px+2,py+1,"█","t"),py+1,"find an agent","m");
+  if(!R.length)put(px+2,py+3,"No matching agents","m");
+  R.slice(first,first+vis).forEach((r,i)=>{const y=py+3+i;if(r.head){put(px+2,y,r.head,"m");return}
+   const sel=r.a.id===s.pop.at,far=!parentOf(s,r.a,true)&&parentOf(s,r.a,false);put(px+1,y,sel?"▌":" ","a");let k=put(px+3,y,r.pre,"d");k=put(k,y,exit(r.a)?"○":"●",!r.hit||exit(r.a)?"m":"g");k=put(k+1,y,cut(r.a.id,28),!r.hit?"m":sel?"b":"s");if(far)put(k+2,y,"by "+far,"m");
+   put(px+w-2-r.a.st.length-1,y,r.a.st,r.hit?stc(r.a):"m");const on=r.a.id===s.focus?"current":L.tiles.some(t=>t.id===r.a.id)?"on screen":"";put(px+w-14-on.length,y,on,on==="current"?"a":"m")});
+  hints([["↑↓","select"],["enter","go to agent"],["esc","close"]])}
+ else if(s.mode==="typing"){let k=put(1,s.H-1,`Every key goes to ${s.focus}. `,"t");k=put(k,s.H-1,"ctrl+g","A");put(k+1,s.H-1,"back to Cajex","s")}
+ else hints([["enter","type"],["z","zoom"],["x",get(s,s.focus)&&exit(get(s,s.focus))?"close":"stop"],["[ ]","board"],["←↑↓→","move"],["opt+0","agents"],["ctrl+k","commands"]]);
+ return G.map(r=>{let o="",c=null;r.forEach(([ch,k])=>{if(k!==c){if(c!==null)o+="</span>";o+=`<span class="${k}">`;c=k}o+=ch==="<"?"&lt;":ch==="&"?"&amp;":ch});return o+"</span>"}).join("\n")}
+function drop(s,id){const a=get(s,id);s.gone[id]=a.by;s.agents=s.agents.filter(b=>b!==a);keep(s)}
+function key(s,k){
+ if(s.pop){const hits=()=>rows(s).filter(r=>r.a&&r.hit).map(r=>r.a.id),H=hits(),i=H.indexOf(s.pop.at);
+  if(k==="esc"){s.pop=null;return"關閉彈窗，什麼都沒變。"}
+  if(k==="up"||k==="down"){if(H.length)s.pop.at=H[Math.min(Math.max(i+(k==="up"?-1:1),0),H.length-1)];return`選取 ${s.pop.at||"（無）"}，按 enter 切換。`}
+  if(k==="enter"){if(i<0)return"沒有符合的 agent。";const id=s.pop.at,L=layout(s),old=s.focus,on=L.tiles.some(t=>t.id===id),z=!!s.zoom,b=s.board;s.pop=null;goTo(s,id);
+   return id===old?`${id} 本來就是目前鎖定的。`:b!==s.board?`切到 Board「${s.board}」，並鎖定 ${id}。`:z?`維持放大，畫面換成 ${id}。`:on?`${id} 已經在畫面上，只移動鎖定。`:`${id} 換到 ${old} 的位置，${old} 退到背後繼續執行。`}
+  if(k==="back")s.pop.q=s.pop.q.slice(0,-1);else if(k.length===1)s.pop.q+=k;else return"";s.pop.at=hits()[0]||"";return`搜尋「${s.pop.q}」。`}
+ if(s.mode==="typing"){if(k==="ctrl+g"){s.mode="normal";return"回到 normal 狀態，現在可以按 opt+0。"}if(k==="opt0")return`正在打字，opt+0 會傳給 ${s.focus}，不會開彈窗。先按 ctrl+g。`;
+  const v=s.typed[s.focus]||"";s.typed[s.focus]=k==="back"?v.slice(0,-1):k==="enter"?"":k.length===1?v+k:v;return`按鍵都傳給 ${s.focus}。`}
+ const f=get(s,s.focus);
+ switch(k){case"opt0":s.pop={q:"",at:s.focus};return"彈窗打開了，選取列停在目前鎖定的 agent。";
+ case"enter":if(!f)return"";if(f.st!=="RUN")return`${f.id} 已經結束，不能打字。`;s.mode="typing";return`開始對 ${f.id} 打字。`;
+ case"z":if(!f)return"";s.zoom=s.zoom?"":s.focus;keep(s);return s.zoom?`放大 ${s.focus}。這時按 opt+0 一樣可以切換。`:"恢復原本的版面。";
+ case"x":if(!f)return"";if(f.st==="RUN"){f.st="EXIT 143";return`你按 x 停掉 ${f.id}，最後的畫面保留；再按一次 x 才關閉。`}drop(s,f.id);return`${f.id} 的畫面關閉了。`;
+ case"[":case"]":{const i=s.boards.indexOf(s.board)+(k==="["?-1:1);if(s.boards[i]){s.board=s.boards[i];s.zoom="";keep(s)}return`目前的 Board：${s.board}。`}
+ case"up":case"down":case"left":case"right":{const T=layout(s).tiles,c=T.find(t=>t.id===s.focus);if(!c)return"";const X=t=>t.x+t.w/2,Y=t=>t.y+t.h/2,v=k==="left"||k==="right",sg=k==="right"||k==="down"?1:-1;
+  const n=T.filter(t=>v?sg*(t.x-c.x)>0:sg*(t.y-c.y)>0&&t.x===c.x).sort((a,b)=>Math.abs(X(a)-X(c))+Math.abs(Y(a)-Y(c))-Math.abs(X(b)-X(c))-Math.abs(Y(b)-Y(c)))[0];if(n)s.focus=n.id;return`鎖定 ${s.focus}。`}
+ case"tab":return"tab 不再切換 agent，改用 opt+0。";case"stopsub":{const a=[...s.agents].reverse().find(a=>a.by&&a.st==="RUN"&&a.board==="search");if(!a)return"沒有可以停的 sub-agent 了。";const by=a.by;drop(s,a.id);return`${by} 停掉了 ${a.id}：畫面和彈窗裡都直接移除，不留 EXIT 143。`}}
+ return""}
+const live=document.getElementById("live"),say=document.getElementById("say");let S=fresh();
+function press(k){const m=key(S,k);live.innerHTML=draw(S);if(m)say.textContent=m}
+live.addEventListener("keydown",e=>{let k={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",Enter:"enter",Escape:"esc",Backspace:"back"}[e.key];
+ if(e.isComposing)return;if(e.altKey&&e.code==="Digit0")k="opt0";else if(e.ctrlKey&&e.key==="g")k="ctrl+g";else if(e.key==="Tab"){return}else if(!k&&e.key.length===1&&!e.metaKey&&!e.ctrlKey)k=e.key;if(!k)return;e.preventDefault();press(k)});
+[["opt+0","opt0","main"],["↑","up"],["↓","down"],["enter","enter"],["esc","esc"],["ctrl+g","ctrl+g"],["z 放大","z"],["x 停止","x"],["[ 上個 Board","["],["] 下個 Board","]"],["lead 停掉一個 sub-agent","stopsub"],["重來","reset"]].forEach(([t,k,c])=>{const b=document.createElement("button");b.textContent=t;if(c)b.className=c;b.onclick=()=>{if(k==="reset"){S=fresh();say.textContent="按 opt+0 開始。";live.innerHTML=draw(S)}else if(k==="stopsub"&&(S.pop||S.mode==="typing")){const p=S.pop,m=S.mode;S.pop=null;S.mode="normal";press(k);S.pop=p;if(p&&!get(S,p.at))p.at=S.focus;S.mode=get(S,S.focus)?m:"normal";live.innerHTML=draw(S)}else press(k)};document.getElementById("keys").append(b)});
+live.innerHTML=draw(S);say.textContent="按 opt+0 開始。";
+function crop(s,id,all){const el=document.getElementById(id);el.innerHTML=draw(s)}
+let A=fresh();A.W=76;A.H=19;A.pop={q:"",at:"api-test"};crop(A,"anatomy");
+let Q=fresh();Q.W=100;Q.H=20;Q.pop={q:"test",at:"api-test"};crop(Q,"search");
+let M=fresh();M.W=80;M.H=24;M.agents.splice(6,0,...["api-load","api-docs","web-test","web-a11y","web-i18n","docs-zh","docs-en","bench","schema","cache","ranking"].map(id=>({id,by:id.startsWith("api")?"api":id.startsWith("web")?"web":id.startsWith("docs")?"docs":"core",board:"search",st:"RUN"})));M.pop={q:"",at:"web-i18n"};crop(M,"small");
+</script></body></html>
