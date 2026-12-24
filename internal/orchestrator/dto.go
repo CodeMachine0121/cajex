@@ -148,8 +148,8 @@ type SendMessageDto struct {
 
 // MessageKind is the kind the sender chose: a Request unless it says otherwise. A Reply takes no kind.
 func (d SendMessageDto) MessageKind() (MessageKind, error) {
-	kinds := map[string]MessageKind{"": MessageKindRequest, sentAsRequest: MessageKindRequest, sentAsNote: MessageKindNote}
-	kind, known := kinds[d.Kind]
+	kinds := map[MessageKind]MessageKind{"": MessageKindRequest, MessageKindRequest: MessageKindRequest, MessageKindNote: MessageKindNote}
+	kind, known := kinds[MessageKind(d.Kind)]
 	switch {
 	case !known:
 		return "", ErrMessageKindUnknown

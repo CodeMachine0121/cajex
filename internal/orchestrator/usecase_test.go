@@ -971,7 +971,7 @@ func TestOrchestratorUseCase_SendMessage(t *testing.T) {
 				f.agents.On("Get", mock.Anything, "h1").Return(agent.AgentDto{ID: "h1", ProjectID: "p1"}, nil)
 				f.messages.On("Create", mock.Anything, mock.MatchedBy(func(record *Message) bool {
 					return record.ProjectID == "p1" && record.SenderAgentID == "r1" && record.SenderName == "R1" &&
-						record.RecipientAgentID == "h1" && record.Kind == "message" && record.Body == "use JWT" && record.CreatedAt.Equal(now)
+						record.RecipientAgentID == "h1" && record.Kind == "request" && record.Body == "use JWT" && record.CreatedAt.Equal(now)
 				})).Return(nil)
 			},
 		},
@@ -1285,11 +1285,11 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 		expectedNote  string
 		expectedError string
 	}{
-		{name: "a request, named", dto: SendMessageDto{Kind: "request"}, recipient: lead, expected: Message{Kind: "message", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
-		{name: "a request, not named", recipient: lead, expected: Message{Kind: "message", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
+		{name: "a request, named", dto: SendMessageDto{Kind: "request"}, recipient: lead, expected: Message{Kind: "request", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
+		{name: "a request, not named", recipient: lead, expected: Message{Kind: "request", WakesRecipient: true}, givesWork: true, expectedNote: notWoken},
 		{name: "a note wakes nobody and gives no work", dto: SendMessageDto{Kind: "note"}, recipient: lead, expected: Message{Kind: "note"}, expectedNote: notWoken},
 		{
-			name: "a reply to a request wakes", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("message"), recipient: lead,
+			name: "a reply to a request wakes", dto: SendMessageDto{ReplyToMessageID: "m1"}, answered: fromLead("request"), recipient: lead,
 			expected: Message{Kind: "reply", ReplyToMessageID: "m1", WakesRecipient: true}, expectedNote: notWoken,
 		},
 		{
@@ -1306,11 +1306,11 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 		},
 		{
 			name: "a recipient that has ended is named", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusExited},
-			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer",
+			expected: Message{Kind: "request", WakesRecipient: true}, expectedNote: "lead has ended and will not answer",
 		},
 		{
 			name: "so is one whose program just ended", recipient: agent.AgentDto{ID: "r1", ProjectID: "p1", Name: "lead", Status: agent.AgentStatusRunning}, ended: true,
-			expected: Message{Kind: "message", WakesRecipient: true}, expectedNote: "lead has ended and will not answer",
+			expected: Message{Kind: "request", WakesRecipient: true}, expectedNote: "lead has ended and will not answer",
 		},
 		{name: "an unknown kind is refused", dto: SendMessageDto{Kind: "order"}, recipient: lead, expectedError: "kind must be request or note"},
 		{
@@ -1319,17 +1319,17 @@ func TestOrchestratorUseCase_SendMessage_KindsAndReplies(t *testing.T) {
 		},
 		{
 			name: "a reply to somebody else than the sender is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
-			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "x1", RecipientAgentID: "h1", Kind: "message"}, recipient: lead,
+			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "x1", RecipientAgentID: "h1", Kind: "request"}, recipient: lead,
 			expectedError: "a reply goes to the agent that sent the message, without a kind",
 		},
 		{
 			name: "a reply to a message that another agent received is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
-			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "x1", Kind: "message"}, recipient: lead,
+			answered: &Message{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "x1", Kind: "request"}, recipient: lead,
 			expectedError: "coder did not receive that message",
 		},
 		{
 			name: "a reply to a message of another project is refused", dto: SendMessageDto{ReplyToMessageID: "m1"},
-			answered: &Message{ID: "m1", ProjectID: "p2", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "message"}, recipient: lead,
+			answered: &Message{ID: "m1", ProjectID: "p2", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "request"}, recipient: lead,
 			expectedError: "coder did not receive that message",
 		},
 		{
@@ -1419,7 +1419,7 @@ func TestOrchestratorUseCase_ReportResult_IsNeverMetered(t *testing.T) {
 func TestOrchestratorUseCase_ListProjectMessages(t *testing.T) {
 	read := now.Add(time.Minute)
 	records := []Message{
-		{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1", Kind: "message", Body: "use JWT", CreatedAt: now},
+		{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1", Kind: "request", Body: "use JWT", CreatedAt: now},
 		{ID: "m2", ProjectID: "p1", SenderAgentID: "h1", SenderName: "H1", RecipientAgentID: "r1", Kind: "result_report", Body: "login done", CreatedAt: now.Add(time.Second), ReadAt: &read},
 	}
 	tests := []struct {

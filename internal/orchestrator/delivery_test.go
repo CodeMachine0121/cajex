@@ -303,7 +303,7 @@ func TestHandler_CallsAnswerForTheTokensProjectOnly(t *testing.T) {
 		fixture := newDeliveryFixture(t)
 		fixture.callerIsLive()
 		fixture.messages.On("TakeUnread", mock.Anything, "p1", "h1", mock.Anything).Return([]Message{
-			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "message", Body: "use JWT", CreatedAt: created},
+			{ID: "m1", SenderAgentID: "r1", SenderName: "R1", Kind: "request", Body: "use JWT", CreatedAt: created},
 			{ID: "m2", SenderAgentID: "r1", SenderName: "R1", Kind: "result_report", Body: "done", CreatedAt: created},
 		}, nil)
 

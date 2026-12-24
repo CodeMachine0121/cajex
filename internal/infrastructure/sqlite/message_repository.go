@@ -11,15 +11,23 @@ import (
 	"github.com/CodeMachine0121/cajex/internal/orchestrator"
 )
 
+// formerRequestKind is the kind a Request was stored with up to Cajex 1.6.0.
+const formerRequestKind = "message"
+
 // MessageRepository implements orchestrator.IMessageRepository on the record store.
 type MessageRepository struct {
 	db *gorm.DB
 }
 
-// NewMessageRepository creates the repository and syncs the message table from the entity.
+// NewMessageRepository creates the repository, syncs the message table from the entity and gives the Requests stored under
+// their former kind the one they have now.
 func NewMessageRepository(db *gorm.DB) (*MessageRepository, error) {
 	if err := db.AutoMigrate(&orchestrator.Message{}); err != nil {
 		return nil, fmt.Errorf("sync message records: %w", err)
+	}
+	formerRequests := db.Model(&orchestrator.Message{}).Where("kind = ?", formerRequestKind)
+	if err := formerRequests.Update("kind", string(orchestrator.MessageKindRequest)).Error; err != nil {
+		return nil, fmt.Errorf("rename the kind of stored requests: %w", err)
 	}
 	return &MessageRepository{db: db}, nil
 }

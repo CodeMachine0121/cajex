@@ -80,7 +80,7 @@ func (f *wakeFixture) hasUnreadWaking(agentID string, unread bool) {
 func (f *wakeFixture) handsOut(agentID string, bodies ...string) {
 	records := []Message{}
 	for _, body := range bodies {
-		records = append(records, Message{ID: "msg-" + body, SenderAgentID: "r1", SenderName: "lead", Kind: "message", Body: body})
+		records = append(records, Message{ID: "msg-" + body, SenderAgentID: "r1", SenderName: "lead", Kind: "request", Body: body})
 	}
 	f.messages.On("TakeUnread", mock.Anything, "p1", agentID, mock.Anything).Return(records, nil).Once()
 }

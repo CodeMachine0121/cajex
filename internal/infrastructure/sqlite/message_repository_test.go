@@ -21,7 +21,7 @@ func newMessageRepository(t *testing.T) *MessageRepository {
 }
 
 func message(id, project, recipient, body string, createdAt time.Time) *orchestrator.Message {
-	return &orchestrator.Message{ID: id, ProjectID: project, SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: recipient, Kind: "message", Body: body, CreatedAt: createdAt}
+	return &orchestrator.Message{ID: id, ProjectID: project, SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: recipient, Kind: "request", Body: body, CreatedAt: createdAt}
 }
 
 func TestMessageRepository_TakeUnread(t *testing.T) {
@@ -91,7 +91,7 @@ func TestMessageRepository_FindLastBetween(t *testing.T) {
 	for index, sent := range []orchestrator.Message{
 		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "result_report", Body: "first"},
 		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "result_report", Body: "second"},
-		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "message", Body: "a question"},
+		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "request", Body: "a question"},
 		{ProjectID: "p1", SenderAgentID: "h2", RecipientAgentID: "r1", Kind: "result_report", Body: "of another agent"},
 		{ProjectID: "p1", SenderAgentID: "h1", RecipientAgentID: "r2", Kind: "result_report", Body: "to another agent"},
 		{ProjectID: "p2", SenderAgentID: "h1", RecipientAgentID: "r1", Kind: "result_report", Body: "of another project"},
@@ -189,9 +189,9 @@ func TestMessageRepository_EmptyIdentifiersMatchNothing(t *testing.T) {
 		{"taking with no project", func() error { _, err := repository.TakeUnread(ctx, "", "c1", time.Now()); return err }},
 		{"taking for no recipient", func() error { _, err := repository.TakeUnread(ctx, "p1", "", time.Now()); return err }},
 		{"listing no project", func() error { _, err := repository.ListByProject(ctx, "", 10); return err }},
-		{"finding between nobody and an agent", func() error { _, err := repository.FindLastBetween(ctx, "p1", "", "c1", "message"); return err }},
-		{"finding between an agent and nobody", func() error { _, err := repository.FindLastBetween(ctx, "p1", "r1", "", "message"); return err }},
-		{"finding in no project", func() error { _, err := repository.FindLastBetween(ctx, "", "r1", "c1", "message"); return err }},
+		{"finding between nobody and an agent", func() error { _, err := repository.FindLastBetween(ctx, "p1", "", "c1", "request"); return err }},
+		{"finding between an agent and nobody", func() error { _, err := repository.FindLastBetween(ctx, "p1", "r1", "", "request"); return err }},
+		{"finding in no project", func() error { _, err := repository.FindLastBetween(ctx, "", "r1", "c1", "request"); return err }},
 		{"finding no message", func() error { _, err := repository.FindByID(ctx, ""); return err }},
 		{"asking in no project", func() error { _, err := repository.HasUnreadWakingMessage(ctx, "", "c1"); return err }},
 		{"asking for no recipient", func() error { _, err := repository.HasUnreadWakingMessage(ctx, "p1", ""); return err }},
@@ -312,4 +312,54 @@ func TestMessageRepository_FindByIDAndHasUnreadWaking_StoreFailure(t *testing.T)
 
 	assert.ErrorIs(t, findErr, context.Canceled)
 	assert.ErrorIs(t, askErr, context.Canceled)
+}
+
+// messageOfV160 is a message as Cajex 1.6.0 stored it.
+type messageOfV160 struct {
+	ID               string `gorm:"primaryKey"`
+	ProjectID        string `gorm:"index"`
+	SenderAgentID    string
+	SenderName       string
+	RecipientAgentID string `gorm:"index"`
+	Kind             string
+	Body             string
+	CreatedAt        time.Time
+	ReadAt           *time.Time
+	ReplyToMessageID string
+	WakesRecipient   bool
+}
+
+// TableName is the table they were kept in.
+func (messageOfV160) TableName() string { return "messages" }
+
+func TestNewMessageRepository_AStoreOfV160(t *testing.T) {
+	ctx := context.Background()
+	sent := time.UnixMilli(1700000000000)
+	db, err := Open("file::memory:")
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&messageOfV160{}))
+	require.NoError(t, db.Create([]messageOfV160{
+		{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "message", Body: "read", CreatedAt: sent, ReadAt: &sent},
+		{ID: "m2", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "message", Body: "unread", CreatedAt: sent.Add(time.Second), WakesRecipient: true},
+		{ID: "m3", ProjectID: "p1", SenderAgentID: "r1", RecipientAgentID: "h1", Kind: "note", Body: "a note", CreatedAt: sent.Add(2 * time.Second)},
+	}).Error)
+
+	// Opening it a second time changes nothing more.
+	_, err = NewMessageRepository(db)
+	require.NoError(t, err)
+	repository, err := NewMessageRepository(db)
+	require.NoError(t, err)
+
+	last, err := repository.FindLastBetween(ctx, "p1", "r1", "h1", "request")
+	require.NoError(t, err)
+	assert.Equal(t, "m2", last.ID, "a Request from before is found as one")
+	waking, err := repository.HasUnreadWakingMessage(ctx, "p1", "h1")
+	require.NoError(t, err)
+	assert.True(t, waking, "what woke still wakes")
+	unread, err := repository.TakeUnread(ctx, "p1", "h1", sent.Add(time.Minute))
+	require.NoError(t, err)
+	require.Len(t, unread, 2, "what was read stays read")
+	assert.Equal(t, []string{"request", "note"}, []string{unread[0].Kind, unread[1].Kind})
+	assert.Equal(t, "unread", unread[0].Body)
+	assert.True(t, unread[0].CreatedAt.Equal(sent.Add(time.Second)))
 }

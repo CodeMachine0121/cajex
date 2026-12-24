@@ -39,7 +39,7 @@ func TestNewMessageDomain(t *testing.T) {
 			record := message.ToEntity()
 			assert.Equal(t, Message{
 				ID: message.ID(), ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1",
-				Kind: "message", Body: tt.body, CreatedAt: now, WakesRecipient: true,
+				Kind: "request", Body: tt.body, CreatedAt: now, WakesRecipient: true,
 			}, *record)
 			assert.Nil(t, record.ReadAt)
 		})

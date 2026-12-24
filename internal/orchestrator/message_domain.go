@@ -16,8 +16,8 @@ import (
 type MessageKind string
 
 const (
-	// MessageKindRequest asks its recipient to do something; it is stored as it was before there were other kinds.
-	MessageKindRequest MessageKind = "message"
+	// MessageKindRequest asks its recipient to do something.
+	MessageKindRequest MessageKind = "request"
 	// MessageKindReply answers a message its sender received.
 	MessageKindReply MessageKind = "reply"
 	// MessageKindNote tells something and asks for nothing.
@@ -27,12 +27,6 @@ const (
 	MessageKindQuietNotice MessageKind = "quiet_notice"
 	// MessageKindWakeFailureNotice is a message Cajex sends in the name of a Sub-agent that could not be woken.
 	MessageKindWakeFailureNotice MessageKind = "wake_failure_notice"
-)
-
-// Names a sender chooses a kind by.
-const (
-	sentAsRequest = "request"
-	sentAsNote    = "note"
 )
 
 // MessageDomain is one message from an agent to another agent of the same project.

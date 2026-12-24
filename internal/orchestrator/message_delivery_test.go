@@ -32,7 +32,7 @@ func TestMessageHandler_ListMessages(t *testing.T) {
 	ctx := context.Background()
 	sent := time.UnixMilli(1700000000000)
 	records := []Message{
-		{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1", Kind: "message", Body: "use JWT", CreatedAt: sent},
+		{ID: "m1", ProjectID: "p1", SenderAgentID: "r1", SenderName: "R1", RecipientAgentID: "h1", Kind: "request", Body: "use JWT", CreatedAt: sent},
 		{ID: "m2", ProjectID: "p1", SenderAgentID: "h1", SenderName: "H1", RecipientAgentID: "r1", Kind: "result_report", Body: "login done", CreatedAt: sent.Add(time.Second)},
 	}
 	t.Run("Messages and reports come back oldest first; the default limit is 200", func(t *testing.T) {
