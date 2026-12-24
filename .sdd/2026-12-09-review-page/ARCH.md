@@ -313,7 +313,7 @@ counters `listGen`, `fileGen`, `pickerGen`, `loadingList`, `loadingFile`, `visib
 - **v:** `MarkViewed` / `UnmarkViewed` for the open file (uses the listed `Viewed`), then reload list.
 - **n/N:** search kept → `search.Next/Prev` + `cursor.Goto`; else `cursor.NextChange`; none left → next file in list
   order that is not the open one: open it with `pendingJump = first` (a file without changes is shown and the next `n`
-  continues past it); no file left → status `no more changes` (`no earlier changes` for `N`, `pendingJump = last`).
+  continues past it); no file left → status `no later changes` (`no earlier changes` for `N`, `pendingJump = last`).
 - **]/[** open next / previous file (list selection follows); on the withheld screen `enter` → `confirmedLarge[path] =
   true` and reload with `IncludeLarge`.
 - **enter** on a fold row → `document.Expand(fold)`; rows rebuilt; cursor stays on the first expanded line.
@@ -509,7 +509,7 @@ flowchart TD
 | US-04 A long line is cut and can be scrolled sideways | `Render` `›` / `‹` · `cursor.Sideways(±8)` |
 | US-04 Whitespace hidden turns a re-indented line into no change | `i` → `IgnoreWhitespace` · whitespace-hidden screen · list note `whitespace only` |
 | US-05 n continues into the next file | `cursor.NextChange` → next file with `pendingJump = first`; `N` → `pendingJump = last` |
-| US-05 n after the last change of the last file | status `no more changes` |
+| US-05 n after the last change of the last file | status `no later changes` |
 | US-05 ] and [ move between files | `FileListDomain.Next/Prev` → open file |
 | US-05 tab moves the focus between the file list and the changes | `focusList` · `pane(focused)` amber border · list j/k opens at once |
 | US-05 The bottom line lists the keys of the focused part | page hint catalogue · frame bottom line (globals only when they fit) |

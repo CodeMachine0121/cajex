@@ -122,7 +122,7 @@ and mock-ups leave open. Owner review welcome.
    every key types into it (so `q`, `?`, `s` are letters); enter stops typing and keeps the marks; n/N then jump between
    matches instead of changes; esc closes the search and removes the marks. No match: "no matches".
 5. **n/N at the ends** do not wrap: after the last change of the last file `n` stays and the bottom line says
-   "no more changes" (and "no earlier changes" for `N` at the very first one).
+   "no later changes" (and "no earlier changes" for `N` at the very first one).
 6. **Below 120 columns** `s` is refused with "split needs 120 columns" and the Split choice is remembered: when the
    terminal grows back to ≥ 120 the chosen view returns. The toolbar's view group then reads `Unified` filled followed by
    muted `auto: terminal is N cols`, and `branch → base` is dropped when the line has no room for it.

@@ -228,7 +228,7 @@ Scenario: n continues into the next file
 Scenario: n after the last change of the last file
   Given the current line is on the last change of the last file
   When the Developer presses n
-  Then nothing moves and the bottom line says "no more changes"
+  Then nothing moves and the bottom line says "no later changes"
 
 Scenario: ] and [ move between files
   Given file 1 of 3 is open

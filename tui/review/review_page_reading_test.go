@@ -273,7 +273,7 @@ func TestReviewPage_MovingBetweenFiles(t *testing.T) {
 
 		cmd := rig.page.HandleKey(tuitest.Key("n"))
 
-		assert.Equal(t, []tea.Msg{page.StatusMsg{Text: "no more changes", Level: page.LevelWarning}}, tuitest.MessagesOf(cmd))
+		assert.Equal(t, []tea.Msg{page.StatusMsg{Text: "no later changes", Level: page.LevelWarning}}, tuitest.MessagesOf(cmd))
 		assert.Equal(t, before, rig.screen())
 	})
 	t.Run("N before the first change of the first file says there is no earlier one", func(t *testing.T) {

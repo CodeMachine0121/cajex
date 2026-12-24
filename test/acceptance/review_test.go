@@ -1013,7 +1013,7 @@ func TestReview_US05_MovingThroughChanges(t *testing.T) {
 
 		w.typeText("n")
 
-		w.waitBottom("no more changes")
+		w.waitBottom("no later changes")
 		assert.Contains(t, w.rvFileBar(), "f3.txt", "nothing moves")
 		assert.Contains(t, w.rvCursorText(), "f3 change B", "the current line stays")
 	})

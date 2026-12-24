@@ -152,7 +152,7 @@ func (p *ReviewPage) goToChange(step int) tea.Cmd {
 	case p.changes.GoToChange(step):
 		return nil
 	}
-	jump, warning := jumpFirstChange, "no more changes"
+	jump, warning := jumpFirstChange, "no later changes"
 	if step < 0 {
 		jump, warning = jumpLastChange, "no earlier changes"
 	}
