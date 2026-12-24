@@ -137,7 +137,7 @@ func (u *RemovalRequestUseCase) Answer(dto AnswerRemovalDto) error {
 // MergeAndRemove merges for an agent and then asks for the removal, so only the removal waits for the Developer. Like the
 // Developer's, such a merge is refused up front while an agent works in the worktree.
 func (u *RemovalRequestUseCase) MergeAndRemove(ctx context.Context, agentID string, dto MergeWorktreeDto) (MergeResultDto, error) {
-	if err := u.worktrees.RefuseInUse(ctx, dto.WorktreeID); err != nil {
+	if err := u.worktrees.CheckNotInUse(ctx, dto.WorktreeID); err != nil {
 		return MergeResultDto{}, err
 	}
 	result, err := u.worktrees.Merge(ctx, dto)

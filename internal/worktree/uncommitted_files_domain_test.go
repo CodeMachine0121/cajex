@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUncommittedFilesDomain_RefuseLoss(t *testing.T) {
+func TestUncommittedFilesDomain_CheckLoss(t *testing.T) {
 	numbered := func(count int) []string {
 		paths := []string{}
 		for number := count; number >= 1; number-- {
@@ -30,7 +30,7 @@ func TestUncommittedFilesDomain_RefuseLoss(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := NewUncommittedFilesDomain(tt.paths).RefuseLoss()
+			err := NewUncommittedFilesDomain(tt.paths).CheckLoss()
 
 			if tt.expected == "" {
 				require.NoError(t, err)

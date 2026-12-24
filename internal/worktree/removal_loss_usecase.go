@@ -17,13 +17,13 @@ func (u *WorktreeUseCase) ProjectIDOf(ctx context.Context, worktreeID string) (s
 	return record.ProjectID, nil
 }
 
-// RefuseInUse refuses, naming them, while any agent that has not ended works in the worktree.
-func (u *WorktreeUseCase) RefuseInUse(ctx context.Context, worktreeID string) error {
+// CheckNotInUse refuses, naming them, while any agent that has not ended works in the worktree.
+func (u *WorktreeUseCase) CheckNotInUse(ctx context.Context, worktreeID string) error {
 	record, err := u.repository.FindByID(ctx, worktreeID)
 	if err != nil {
 		return err
 	}
-	return u.refuseInUse(ctx, record.ToDomain())
+	return u.checkNobodyWorksIn(ctx, record.ToDomain())
 }
 
 // PrepareRemoval refuses what Remove would refuse, and otherwise tells which worktree goes and what is lost with it.
@@ -36,7 +36,7 @@ func (u *WorktreeUseCase) PrepareRemoval(ctx context.Context, dto RemoveWorktree
 	domain := record.ToDomain()
 	repository := u.lockRepository(domain.RepositoryPath())
 	defer repository.Unlock()
-	if err := u.refuseInUse(ctx, domain); err != nil {
+	if err := u.checkNobodyWorksIn(ctx, domain); err != nil {
 		return WorktreeDto{}, RemovalLossVo{}, err
 	}
 	loss, err := repository.RemovalLoss(ctx, domain)
@@ -44,7 +44,7 @@ func (u *WorktreeUseCase) PrepareRemoval(ctx context.Context, dto RemoveWorktree
 		return WorktreeDto{}, RemovalLossVo{}, err
 	}
 	if !dto.Force {
-		if err := NewUncommittedFilesDomain(loss.Files()).RefuseLoss(); err != nil {
+		if err := NewUncommittedFilesDomain(loss.Files()).CheckLoss(); err != nil {
 			return WorktreeDto{}, RemovalLossVo{}, err
 		}
 	}

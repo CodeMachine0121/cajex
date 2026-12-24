@@ -92,8 +92,8 @@ func (u *WorktreeUseCase) AddRemovalListener(listener IWorktreeRemovalListener) 
 	u.listeners.Add(listener)
 }
 
-// refuseInUse refuses, naming them, while any agent that has not ended works in the worktree's folder.
-func (u *WorktreeUseCase) refuseInUse(ctx context.Context, domain WorktreeDomain) error {
+// checkNobodyWorksIn refuses, naming them, while any agent that has not ended works in the worktree's folder.
+func (u *WorktreeUseCase) checkNobodyWorksIn(ctx context.Context, domain WorktreeDomain) error {
 	names, err := u.agents.NamesWorkingIn(ctx, domain.CheckoutPath())
 	if err != nil {
 		return err
@@ -231,8 +231,8 @@ func (u *WorktreeUseCase) List(ctx context.Context, repositoryPath string) ([]Wo
 	return dtos, nil
 }
 
-// Remove deletes the worktree folder, its branch (only one Cajex started) and its record. An agent working in it blocks it even when forced;
-// unsaved edits block it unless forced, and the refusal names them.
+// Remove deletes the worktree folder, its branch (only one Cajex started) and its record. An agent working in it blocks
+// it even when forced; unsaved edits block it unless forced, and the refusal names them.
 func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) error {
 	record, err := u.repository.FindByID(ctx, dto.WorktreeID)
 	if err != nil {
@@ -242,7 +242,7 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 	repository := u.lockRepository(domain.RepositoryPath())
 	defer repository.Unlock()
 
-	if err := u.refuseInUse(ctx, domain); err != nil {
+	if err := u.checkNobodyWorksIn(ctx, domain); err != nil {
 		return err
 	}
 
@@ -260,7 +260,7 @@ func (u *WorktreeUseCase) Remove(ctx context.Context, dto RemoveWorktreeDto) err
 		if err != nil {
 			return err
 		}
-		if err := NewUncommittedFilesDomain(paths).RefuseLoss(); err != nil {
+		if err := NewUncommittedFilesDomain(paths).CheckLoss(); err != nil {
 			return err
 		}
 	}

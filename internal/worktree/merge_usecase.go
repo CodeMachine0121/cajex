@@ -63,7 +63,7 @@ func (u *WorktreeUseCase) MergeAndRemove(ctx context.Context, dto MergeWorktreeD
 		return MergeResultDto{}, err
 	}
 	defer repository.Unlock()
-	if err := u.refuseInUse(ctx, domain); err != nil {
+	if err := u.checkNobodyWorksIn(ctx, domain); err != nil {
 		return MergeResultDto{}, err
 	}
 	result, err := repository.Merge(ctx, domain, dto)

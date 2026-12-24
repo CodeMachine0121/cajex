@@ -19,8 +19,8 @@ func NewUncommittedFilesDomain(paths []string) UncommittedFilesDomain {
 	return UncommittedFilesDomain{paths: slices.Sorted(slices.Values(paths))}
 }
 
-// RefuseLoss refuses with the files' names when there are any: the first of them, then how many more.
-func (u UncommittedFilesDomain) RefuseLoss() error {
+// CheckLoss refuses with the files' names when there are any: the first of them, then how many more.
+func (u UncommittedFilesDomain) CheckLoss() error {
 	if len(u.paths) == 0 {
 		return nil
 	}
