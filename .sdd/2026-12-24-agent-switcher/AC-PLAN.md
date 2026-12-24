@@ -3,7 +3,7 @@
 - **Tests:** `test/acceptance/agent_switcher_test.go` (scenarios), `agent_switcher_rules_test.go` (rules of the PRD no scenario shows), `agent_switcher_harness_test.go` (team, stand-in program, reading the pop-up)
 - **Run:** `go test -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 15m`
 - **Prepared at:** 69ad70e
-- **Last verify:** 2026-12-25 at eb11cf0 — PASS, 41/41 scenarios and 21/21 further cases green, and the whole suite green; see `AC-REPORT.md`
+- **Last verify:** 2026-12-25 at 52f80f5 — PASS, 41/41 scenarios and 21/21 further cases green, and the whole suite green; see `AC-REPORT.md`
 - **In default test run:** no (build tag `acceptance`; `go test ./...` leaves them out. CI's acceptance job runs the whole tag, so this branch is not pushed before the feature is in)
 
 First run on 2026-12-24 (macOS): 36 scenarios, all `e2e`: **36 red, 0 already green, 0 broken**. 18 further cases:

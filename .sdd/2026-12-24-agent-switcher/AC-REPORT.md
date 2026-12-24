@@ -1,6 +1,6 @@
 # Acceptance Report — Agent Switcher
 
-- **Verified commit:** eb11cf0 on `feat/agent-switcher`, 2026-12-25, macOS (arm64)
+- **Verified commit:** 52f80f5 on `feat/agent-switcher`, 2026-12-25, macOS (arm64)
 - **This feature:** PASS — 41/41 scenarios, 21/21 further cases, 0 skipped
 - **Whole acceptance suite:** PASS — one run, 199 of 199 test functions. An earlier run had one failure; its cause is
   repaired, see below.
@@ -13,6 +13,8 @@
 ## This feature
 
 `go test -count=1 -v -tags acceptance ./test/acceptance/ -run TestAgentSwitcher_ -timeout 5m`
+
+Run on its own at eb11cf0. At 52f80f5, which changes no test, the same tests passed as part of the whole suite.
 
 | Scenario | Test | Result |
 |---|---|---|
@@ -92,7 +94,8 @@ of them. The numbers add up to those in `test/acceptance`: 198, and 199 since eb
 | Before the repair of the stand-ins | 5bc58fe | 197 passed, 1 failed | 3 min 42 s |
 | First after that repair | 0821dc2 | 198 passed | 3 min 9 s |
 | Second after that repair | 0821dc2 | 198 passed | 3 min 11 s |
-| **This verification** | eb11cf0 | **199 passed** | 2 min 41 s |
+| After the repair of the tiles | eb11cf0 | 199 passed | 2 min 41 s |
+| **This verification** | 52f80f5 | **199 passed** | 2 min 41 s |
 
 ## The earlier failure
 
