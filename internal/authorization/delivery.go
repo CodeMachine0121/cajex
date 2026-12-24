@@ -35,7 +35,8 @@ type CallerGuard struct {
 
 // NewCallerGuard creates the guard.
 func NewCallerGuard(processTree IProcessTreeProxy, directory ILiveAgentDirectory, terminals ILiveTerminalDirectory,
-	tokens IAgentTokenReader, reach *ReachUseCase, policy CallerPolicyDomain) *CallerGuard {
+	tokens IAgentTokenReader, reach *ReachUseCase, policy CallerPolicyDomain,
+) *CallerGuard {
 	return &CallerGuard{processTree: processTree, directory: directory, terminals: terminals, tokens: tokens, reach: reach, policy: policy}
 }
 
@@ -75,7 +76,7 @@ func (g *CallerGuard) Wrap(next http.Handler) http.Handler {
 			if !isBearer {
 				token = ""
 			}
-			tokenAgentID, err := g.tokens.AgentOfToken(ctx, token, caller)
+			tokenAgentID, err := g.tokens.FindAgentByToken(ctx, token, caller)
 			var domainError *domainerror.Error
 			if errors.As(err, &domainError) && domainError.Kind == domainerror.Unauthenticated {
 				g.refuse(writer, request, connect.NewError(connect.CodeUnauthenticated, domainError))

@@ -117,7 +117,7 @@ func TestOrchestratorUseCase_AgentOfToken(t *testing.T) {
 			fixture := newUseCaseFixture(t)
 			tt.mockSetup(fixture.agents)
 
-			agentID, err := fixture.useCase.AgentOfToken(context.Background(), validToken, tt.caller)
+			agentID, err := fixture.useCase.FindAgentByToken(context.Background(), validToken, tt.caller)
 
 			assert.ErrorIs(t, err, tt.expectedError)
 			assert.Equal(t, tt.expectedAgent, agentID)

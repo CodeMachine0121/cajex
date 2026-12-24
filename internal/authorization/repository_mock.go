@@ -67,7 +67,7 @@ type MockAgentTokenReader struct {
 	mock.Mock
 }
 
-func (m *MockAgentTokenReader) AgentOfToken(ctx context.Context, raw string, caller CallerVo) (string, error) {
+func (m *MockAgentTokenReader) FindAgentByToken(ctx context.Context, raw string, caller CallerVo) (string, error) {
 	args := m.Called(ctx, raw, caller)
 	return args.String(0), args.Error(1)
 }

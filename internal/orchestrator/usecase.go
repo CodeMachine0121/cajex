@@ -36,7 +36,8 @@ type OrchestratorUseCase struct {
 
 // NewOrchestratorUseCase creates the use case; limits are the guardrails it enforces and clock tells the current time.
 func NewOrchestratorUseCase(key AgentTokenKeyDomain, projects IProjectReader, worktrees IWorktreeProvisioner, counter IWorktreeChangeCounter, agents IAgentRunner,
-	sessions IProgramSessionRecorder, messages IMessageRepository, inboxes *AgentWakeUseCase, links IAgentWorktreeRepository, chooser IAgentProgramChooser, reports IProgramReporter, limits GuardrailLimitsVo, clock func() time.Time) *OrchestratorUseCase {
+	sessions IProgramSessionRecorder, messages IMessageRepository, inboxes *AgentWakeUseCase, links IAgentWorktreeRepository, chooser IAgentProgramChooser, reports IProgramReporter, limits GuardrailLimitsVo, clock func() time.Time,
+) *OrchestratorUseCase {
 	return &OrchestratorUseCase{
 		key: key, projects: projects, worktrees: worktrees, counter: counter, agents: agents, sessions: sessions,
 		messages: messages, inboxes: inboxes, links: links, chooser: chooser,
@@ -66,8 +67,8 @@ func (u *OrchestratorUseCase) Authenticate(ctx context.Context, raw string, call
 	return claims, nil
 }
 
-// AgentOfToken is the agent an Agent Token acts for, under the rules of Authenticate.
-func (u *OrchestratorUseCase) AgentOfToken(ctx context.Context, raw string, caller authorization.CallerVo) (string, error) {
+// FindAgentByToken is the agent an Agent Token acts for, under the rules of Authenticate.
+func (u *OrchestratorUseCase) FindAgentByToken(ctx context.Context, raw string, caller authorization.CallerVo) (string, error) {
 	claims, err := u.Authenticate(ctx, raw, caller)
 	return claims.AgentID, err
 }

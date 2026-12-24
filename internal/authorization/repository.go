@@ -46,7 +46,7 @@ type IMergeTargetReader interface {
 
 // IAgentTokenReader finds the agent an Agent Token acts for.
 type IAgentTokenReader interface {
-	// AgentOfToken returns the agent of a valid token whose agent has not exited and, when the call comes from inside
+	// FindAgentByToken returns the agent of a valid token whose agent has not exited and, when the call comes from inside
 	// an agent's work, is that agent; any other token is refused as missing or invalid.
-	AgentOfToken(ctx context.Context, raw string, caller CallerVo) (string, error)
+	FindAgentByToken(ctx context.Context, raw string, caller CallerVo) (string, error)
 }

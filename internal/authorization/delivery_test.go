@@ -257,14 +257,14 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		reached := rig.reachedRequest(t)
 		assert.Equal(t, CallerVo{Kind: CallerKindAgent, AgentID: "r", Source: CallerSourceAgentWork}, reached.caller)
 		assert.True(t, reached.reachable)
-		rig.tokens.AssertNotCalled(t, "AgentOfToken", mock.Anything, mock.Anything, mock.Anything)
+		rig.tokens.AssertNotCalled(t, "FindAgentByToken", mock.Anything, mock.Anything, mock.Anything)
 	})
 	t.Run("a command run by an agent carrying its own token acts for that agent", func(t *testing.T) {
 		rig := newGuardRig(t, true)
 		rig.tree.On("Lineage", mock.Anything).Return(agentChildLineage)
 		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("r", true)
 		caller := CallerVo{Kind: CallerKindAgent, AgentID: "r", Source: CallerSourceAgentWork}
-		rig.tokens.On("AgentOfToken", mock.Anything, "own-token", caller).Return("r", nil)
+		rig.tokens.On("FindAgentByToken", mock.Anything, "own-token", caller).Return("r", nil)
 		rig.agentTree.On("ProjectAgentsOf", mock.Anything, "r").Return(shopAgents, nil)
 
 		_ = rig.call(stopAgentProcedure, "own-token")
@@ -276,7 +276,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		rig := newGuardRig(t, true)
 		rig.tree.On("Lineage", mock.Anything).Return(agentChildLineage)
 		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("h", true)
-		rig.tokens.On("AgentOfToken", mock.Anything, "parent-token", mock.Anything).Return("", errTokenInvalid)
+		rig.tokens.On("FindAgentByToken", mock.Anything, "parent-token", mock.Anything).Return("", errTokenInvalid)
 
 		err := rig.call(stopAgentProcedure, "parent-token")
 
@@ -290,7 +290,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		rig.tree.On("Lineage", mock.Anything).Return(developerLineage)
 		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("", false)
 		rig.terminals.On("HasLiveShellAmongProcessIDs", mock.Anything).Return(false)
-		rig.tokens.On("AgentOfToken", mock.Anything, "root-token", CallerVo{Kind: CallerKindAgent, Source: CallerSourceToken}).Return("r", nil)
+		rig.tokens.On("FindAgentByToken", mock.Anything, "root-token", CallerVo{Kind: CallerKindAgent, Source: CallerSourceToken}).Return("r", nil)
 		rig.agentTree.On("ProjectAgentsOf", mock.Anything, "r").Return(shopAgents, nil)
 
 		_ = rig.call(stopAgentProcedure, "root-token")
@@ -304,7 +304,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		rig.tree.On("Lineage", mock.Anything).Return(developerLineage)
 		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("", false)
 		rig.terminals.On("HasLiveShellAmongProcessIDs", mock.Anything).Return(false)
-		rig.tokens.On("AgentOfToken", mock.Anything, "", mock.Anything).Return("", errTokenInvalid)
+		rig.tokens.On("FindAgentByToken", mock.Anything, "", mock.Anything).Return("", errTokenInvalid)
 		client := connect.NewClient[emptypb.Empty, emptypb.Empty](rig.server.Client(), rig.server.URL+stopAgentProcedure)
 		request := connect.NewRequest(&emptypb.Empty{})
 		request.Header().Set("Authorization", "Basic abc")
@@ -319,7 +319,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		rig.tree.On("Lineage", mock.Anything).Return(developerLineage)
 		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("", false)
 		rig.terminals.On("HasLiveShellAmongProcessIDs", mock.Anything).Return(false)
-		rig.tokens.On("AgentOfToken", mock.Anything, "root-token", mock.Anything).Return("", errStore)
+		rig.tokens.On("FindAgentByToken", mock.Anything, "root-token", mock.Anything).Return("", errStore)
 
 		err := rig.call(stopAgentProcedure, "root-token")
 
@@ -337,7 +337,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 
 		requireDeveloperOnly(t, err)
 		rig.notReached(t)
-		rig.tokens.AssertNotCalled(t, "AgentOfToken", mock.Anything, mock.Anything, mock.Anything)
+		rig.tokens.AssertNotCalled(t, "FindAgentByToken", mock.Anything, mock.Anything, mock.Anything)
 	})
 	t.Run("a caller that cannot be identified is refused a Subtree Action", func(t *testing.T) {
 		rig := newGuardRig(t, true)
@@ -353,7 +353,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		rig.tree.On("Lineage", mock.Anything).Return(developerLineage)
 		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("", false)
 		rig.terminals.On("HasLiveShellAmongProcessIDs", mock.Anything).Return(false)
-		rig.tokens.On("AgentOfToken", mock.Anything, "root-token", mock.Anything).Return("", errors.New("database is locked"))
+		rig.tokens.On("FindAgentByToken", mock.Anything, "root-token", mock.Anything).Return("", errors.New("database is locked"))
 		request, err := http.NewRequest(http.MethodPost, rig.server.URL+stopAgentProcedure, strings.NewReader("stop"))
 		require.NoError(t, err)
 		request.Header.Set("Content-Type", "text/plain")
@@ -373,7 +373,7 @@ func TestCallerGuard_SubtreeActions(t *testing.T) {
 		rig.tree.On("Lineage", mock.Anything).Return(developerLineage)
 		rig.directory.On("LiveAgentByProcessIDs", mock.Anything).Return("", false)
 		rig.terminals.On("HasLiveShellAmongProcessIDs", mock.Anything).Return(false)
-		rig.tokens.On("AgentOfToken", mock.Anything, "bad", mock.Anything).Return("", errTokenInvalid)
+		rig.tokens.On("FindAgentByToken", mock.Anything, "bad", mock.Anything).Return("", errTokenInvalid)
 		request, err := http.NewRequest(http.MethodPost, rig.server.URL+stopAgentProcedure, strings.NewReader("stop"))
 		require.NoError(t, err)
 		request.Header.Set("Content-Type", "text/plain")
