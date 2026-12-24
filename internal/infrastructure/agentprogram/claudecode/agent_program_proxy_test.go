@@ -141,9 +141,10 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 				"env":{"CAJEX_AGENT_TOKEN":"token-1","CAJEX_HOME":"/home/.cajex"}}}}`, string(bridge))
 			reminders, err := os.ReadFile(settings) // #nosec G304 -- the test's own file
 			require.NoError(t, err)
-			inboxHook := `[{"hooks":[{"type":"command","command":"'/opt/it'\\''s cajex' inbox --hook claude-code"}]}]`
-			sessionHook := `[{"hooks":[{"type":"command","command":"'/opt/it'\\''s cajex' agent report-session --hook claude-code"}]}]`
-			assert.JSONEq(t, `{"hooks":{"SessionStart":`+sessionHook+`,"UserPromptSubmit":`+inboxHook+`,"Stop":`+inboxHook+`},"promptSuggestionEnabled":false,
+			inbox := `{"type":"command","command":"'/opt/it'\\''s cajex' inbox --hook claude-code"}`
+			sessionHook := `[{"hooks":[{"type":"command","command":"'/opt/it'\\''s cajex' agent report-session --hook claude-code"}]},{"matcher":"startup|resume|clear","hooks":[` + inbox + `]}]`
+			inboxHook := `[{"hooks":[` + inbox + `]}]`
+			assert.JSONEq(t, `{"hooks":{"SessionStart":`+sessionHook+`,"UserPromptSubmit":`+inboxHook+`,"Stop":`+inboxHook+`,"Interrupt":`+inboxHook+`},"promptSuggestionEnabled":false,
 				"statusLine":{"type":"command","command":`+string(cajexStatusLine(t, r.agentFiles))+`}}`, string(reminders))
 			for _, file := range []string{mcpConfig, settings} {
 				info, err := os.Stat(file)
@@ -152,6 +153,28 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Success: an agent that can be woken holds a waiting command from its start and from every turn on", func(t *testing.T) {
+		r := newRig(t)
+		launch := r.launch(r.work, nil)
+		launch.Wake = true
+
+		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), r.configDirectory, "").Prepare(context.Background(), launch)
+
+		require.NoError(t, err)
+		content, err := os.ReadFile(filepath.Join(r.agentFiles, "settings.json"))
+		require.NoError(t, err)
+		written := struct {
+			Hooks map[string]json.RawMessage `json:"hooks"`
+		}{}
+		require.NoError(t, json.Unmarshal(content, &written))
+		inbox := `{"type":"command","command":"'/opt/it'\\''s cajex' inbox --hook claude-code"}`
+		waiter := `{"type":"command","command":"'/opt/it'\\''s cajex' inbox --wait --hook claude-code","asyncRewake":true,"timeout":2000000}`
+		assert.JSONEq(t, `[{"hooks":[{"type":"command","command":"'/opt/it'\\''s cajex' agent report-session --hook claude-code"}]},{"matcher":"startup|resume|clear","hooks":[`+inbox+`,`+waiter+`]}]`,
+			string(written.Hooks["SessionStart"]))
+		assert.JSONEq(t, `[{"hooks":[`+inbox+`,`+waiter+`]}]`, string(written.Hooks["UserPromptSubmit"]))
+		assert.JSONEq(t, `[{"hooks":[`+inbox+`]}]`, string(written.Hooks["Stop"]))
+		assert.JSONEq(t, `[{"hooks":[`+inbox+`]}]`, string(written.Hooks["Interrupt"]))
+	})
 	t.Run("Success: resume passes --resume with the remembered session, strips session options and omits the first task", func(t *testing.T) {
 		r := newRig(t)
 		proxy := NewAgentProgramProxy(filesystem.NewPrivateFileProxy(), r.configDirectory, "")

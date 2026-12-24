@@ -2,11 +2,12 @@ package opencode
 
 import (
 	"context"
-	"net/url"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ import (
 var openCodeSessionPattern = regexp.MustCompile(`^ses_[0-9A-Za-z]{26}$`)
 
 func TestAgentProgramProxy_Prepare(t *testing.T) {
-	bridge := `"$schema":"https://opencode.ai/config.json","mcp":{"cajex-orchestrator":{"type":"local","command":["/opt/cajex","mcp"]}},"plugin":["<plugin>"]`
+	bridge := `"$schema":"https://opencode.ai/config.json","mcp":{"cajex-orchestrator":{"type":"local","command":["/opt/cajex","mcp"]}},"plugins":[{"package":"<folder>/opencode-plugin","options":{"cajex":"/opt/cajex","session":"<session>","wake":true}}]`
 	tests := []struct {
 		name           string
 		level          agentprogram.PermissionLevel
@@ -55,7 +56,7 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 
 			additions, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
 				AgentID: "a1", Token: "token-1", CajexProgram: "/opt/cajex", AgentFilesFolder: folder, Options: options,
-				Model: tt.model, PermissionLevel: tt.level, Task: tt.task, TrustFolders: true,
+				Model: tt.model, PermissionLevel: tt.level, Task: tt.task, TrustFolders: true, Wake: true,
 			})
 
 			require.NoError(t, err)
@@ -64,24 +65,13 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 			expected = append(expected, tt.expectedAfter...)
 			assert.Equal(t, expected, additions.Arguments)
 			configPath := filepath.Join(folder, "opencode.json")
-			pluginPath := filepath.Join(folder, "cajex-session.js")
-			pluginURI := (&url.URL{Scheme: "file", Path: pluginPath}).String()
 			assert.Equal(t, map[string]string{"OPENCODE_CONFIG": configPath}, additions.Environment)
 			content, err := os.ReadFile(configPath) // #nosec G304 -- the test's own file
 			require.NoError(t, err)
-			expectedConfig := strings.ReplaceAll(tt.expectedConfig, "<plugin>", pluginURI)
+			expectedConfig := strings.NewReplacer("<folder>", folder, "<session>", additions.ProgramSessionID).Replace(tt.expectedConfig)
 			assert.JSONEq(t, expectedConfig, string(content))
 			assert.NotContains(t, string(content), "token-1", "the token reaches the bridge from the environment")
-			pluginContent, err := os.ReadFile(pluginPath) // #nosec G304 -- the test's own file
-			require.NoError(t, err)
-			assert.Contains(t, string(pluginContent), `const cajex = "/opt/cajex";`)
-			assert.Contains(t, string(pluginContent), `export const CajexSessionPlugin`)
-			assert.Contains(t, string(pluginContent), `"agent", "report-session", "--hook", "opencode"`)
-			assert.Contains(t, string(pluginContent), `session.created`)
-			assert.Contains(t, string(pluginContent), `session.updated`)
-			assert.Contains(t, string(pluginContent), `chat.message`)
-			assert.Contains(t, string(pluginContent), `parentID`)
-			pluginInfo, err := os.Stat(pluginPath)
+			pluginInfo, err := os.Stat(filepath.Join(folder, "opencode-plugin", "index.js"))
 			require.NoError(t, err)
 			assert.Equal(t, os.FileMode(0o600), pluginInfo.Mode().Perm())
 		})
@@ -99,19 +89,6 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "ses_AbCdEf0123456789GhIjKlMnOp", additions.ProgramSessionID)
 		assert.Equal(t, []string{"--keep", "--standalone", "--session", "ses_AbCdEf0123456789GhIjKlMnOp"}, additions.Arguments)
-	})
-	t.Run("Success: cajex path with quotes is JSON-escaped in the plugin", func(t *testing.T) {
-		folder := filepath.Join(t.TempDir(), "a1")
-
-		_, err := NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
-			AgentID: "a1", Token: "token-1", CajexProgram: `/opt/it's "cajex"`, AgentFilesFolder: folder,
-			PermissionLevel: agentprogram.PermissionLevelApproveEdits,
-		})
-
-		require.NoError(t, err)
-		pluginContent, err := os.ReadFile(filepath.Join(folder, "cajex-session.js")) // #nosec G304 -- the test's own file
-		require.NoError(t, err)
-		assert.Contains(t, string(pluginContent), `const cajex = "/opt/it's \"cajex\"";`)
 	})
 	t.Run("Fail: a launch file that cannot be written fails the launch", func(t *testing.T) {
 		folder := filepath.Join(t.TempDir(), "a1")
@@ -133,46 +110,102 @@ func TestAgentProgramProxy_Prepare(t *testing.T) {
 
 		assert.Error(t, err)
 	})
-	t.Run("Success: generated plugin reports root sessions once per change and skips child sessions", func(t *testing.T) {
-		nodePath, err := exec.LookPath("node")
-		if err != nil {
-			t.Skip("node not on PATH")
-		}
-		root := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"type":"module"}`), 0o600))
-		folder := filepath.Join(root, "a1")
-		logFile := filepath.Join(root, "calls.log")
-		fakeCajex := filepath.Join(root, "fake-cajex.sh")
-		script := "#!/bin/sh\nprintf '%s|%s\\n' \"$*\" \"$(cat)\" >> '" + logFile + "'\n"
-		require.NoError(t, os.WriteFile(fakeCajex, []byte(script), 0o700))
+}
 
-		_, err = NewAgentProgramProxy(filesystem.NewPrivateFileProxy()).Prepare(context.Background(), orchestrator.ProgramLaunchDto{
-			AgentID: "a1", CajexProgram: fakeCajex, AgentFilesFolder: folder, PermissionLevel: agentprogram.PermissionLevelApproveEdits,
-		})
-		require.NoError(t, err)
-
-		pluginURI := (&url.URL{Scheme: "file", Path: filepath.Join(folder, "cajex-session.js")}).String()
-		driver := `
-import { CajexSessionPlugin } from ` + `"` + pluginURI + `"` + `;
-const hooks = await CajexSessionPlugin();
-await hooks.event({ event: { type: "session.created", properties: { info: { id: "ses_root1" } } } });
-await hooks.event({ event: { type: "session.created", properties: { info: { id: "ses_child1", parentID: "ses_root1" } } } });
-await hooks.event({ event: { type: "session.updated", properties: { info: { id: "ses_child2", parentID: "ses_root1" } } } });
-await hooks["chat.message"]({ sessionID: "ses_child1" });
-await hooks["chat.message"]({ sessionID: "ses_child2" });
-await hooks["chat.message"]({ sessionID: "ses_root1" });
-await hooks["chat.message"]({ sessionID: "ses_root2" });
-await new Promise((r) => setTimeout(r, 300));
+// pluginDriver plays OpenCode: it loads the plugin, tells it the events at once, logs what the plugin asks of it, and
+// unloads it when the log holds every expected text as often as expected.
+const pluginDriver = `
+import plugin from "file://%s";
+import { appendFileSync, readFileSync } from "node:fs";
+const calls = "%s";
+const log = (line) => appendFileSync(calls, line + "\n");
+const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const holds = ([text, times]) => readFileSync(calls, "utf8").split(text).length > times;
+log("begin");
+let opened = false;
+let aborted = false;
+const context = {
+  options: { cajex: "%s", session: "ses_root", wake: %t },
+  event: {
+    async *subscribe({ signal }) {
+      signal.addEventListener("abort", () => (aborted = true));
+      for (const [type, data] of %s) {
+        yield { type, data };
+      }
+      await new Promise(() => {});
+    },
+  },
+  session: {
+    synthetic: async ({ sessionID, text }) => {
+      if (!opened) throw new Error("no such session");
+      log("synthetic " + sessionID + " " + text);
+    },
+    create: async ({ id }) => {
+      if (id === "ses_lost") throw new Error("cannot be opened");
+      opened = true;
+      log("create " + id);
+    },
+  },
+};
+const unload = plugin.setup(context);
+if (plugin.setup(context) !== undefined) log("a second plugin spoke for the agent");
+for (const end = Date.now() + 20000; Date.now() < end && !%s.every(holds); ) await rest(10);
+unload();
+if (!aborted) log("still listening");
+process.exit(0);
 `
-		out, err := exec.Command(nodePath, "--input-type=module", "-e", driver).CombinedOutput()
-		require.NoError(t, err, string(out))
 
-		recorded, err := os.ReadFile(logFile)
+// TestPlugin runs the plugin in Node against a stand-in cajex that prints one nudge, and a text when a turn begins.
+func TestPlugin(t *testing.T) {
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not on PATH")
+	}
+	run := func(t *testing.T, wake bool, events, until string) []string {
+		t.Helper()
+		root := t.TempDir()
+		calls, cajex := filepath.Join(root, "calls.log"), filepath.Join(root, "cajex.sh")
+		script := "#!/bin/sh\ninput=$(cat)\necho \"$*|$input\" >> '" + calls + "'\n" +
+			"case \"$*|$input\" in\n*--wait*) mkdir '" + root + "/woken' 2>/dev/null && echo nudge && exit; exec sleep 20 ;;\n*execution.started*) echo hello ;;\nesac\n"
+		require.NoError(t, os.WriteFile(cajex, []byte(script), 0o700)) // #nosec G306 -- test executable
+		require.NoError(t, os.WriteFile(filepath.Join(root, "index.js"), plugin, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"type":"module"}`), 0o600))
+		driver := fmt.Sprintf(pluginDriver, filepath.Join(root, "index.js"), calls, cajex, wake, events, until)
+		output, err := exec.Command(nodePath, "--input-type=module", "-e", driver).CombinedOutput() // #nosec G204 -- the test's own script
+		require.NoError(t, err, string(output))
+		recorded, err := os.ReadFile(calls) // #nosec G304 -- the test's own file
 		require.NoError(t, err)
-		lines := strings.Split(strings.TrimSpace(string(recorded)), "\n")
+		return strings.Split(strings.TrimSpace(string(recorded)), "\n")[1:]
+	}
+
+	t.Run("the conversation and the agent's own turns are told in order, and what arrived goes into the turn", func(t *testing.T) {
+		recorded := run(t, false, `[
+			["session.created", { sessionID: "ses_child", parentID: "ses_root" }], ["session.execution.started", { sessionID: "ses_child" }],
+			["session.renamed", { sessionID: "ses_root" }], ["server.connected", undefined], ["session.execution.started", { sessionID: "ses_root" }],
+			["session.execution.succeeded", { sessionID: "ses_root" }], ["session.created", { sessionID: "ses_new" }], ["session.execution.interrupted", { sessionID: "ses_new" }]]`,
+			`[["interrupted", 1]]`)
+
 		assert.Equal(t, []string{
-			`agent report-session --hook opencode|{"sessionID":"ses_root1"}`,
-			`agent report-session --hook opencode|{"sessionID":"ses_root2"}`,
-		}, lines)
+			`agent report-session --hook opencode|{"sessionID":"ses_root"}`,
+			`inbox --hook opencode|{"type":"session.created","sessionID":"ses_root"}`,
+			`inbox --hook opencode|{"type":"session.execution.started","sessionID":"ses_root"}`,
+			`create ses_root`, `synthetic ses_root hello`,
+			`inbox --hook opencode|{"type":"session.execution.succeeded","sessionID":"ses_root"}`,
+			`agent report-session --hook opencode|{"sessionID":"ses_new"}`,
+			`inbox --hook opencode|{"type":"session.execution.interrupted","sessionID":"ses_new"}`,
+		}, recorded)
+	})
+	t.Run("a waiting command that ends with a text begins a turn with it, also before the first message, and another one waits", func(t *testing.T) {
+		recorded := run(t, true, `[]`, `[["synthetic ses_root nudge", 1], ["--wait", 2]]`)
+
+		assert.Contains(t, recorded, "create ses_root")
+		assert.Contains(t, recorded, "synthetic ses_root nudge")
+		waiting := slices.DeleteFunc(recorded, func(line string) bool { return line != `inbox --wait --hook opencode|{}` })
+		assert.Len(t, waiting, 2)
+	})
+	t.Run("a text that cannot be given to the conversation keeps nothing later from being told", func(t *testing.T) {
+		recorded := run(t, false, `[["session.execution.started", { sessionID: "ses_lost" }], ["session.execution.succeeded", { sessionID: "ses_lost" }]]`, `[["succeeded", 1]]`)
+
+		assert.Contains(t, recorded, `inbox --hook opencode|{"type":"session.execution.succeeded","sessionID":"ses_lost"}`)
 	})
 }

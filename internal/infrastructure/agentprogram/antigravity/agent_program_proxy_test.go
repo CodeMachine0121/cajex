@@ -125,7 +125,7 @@ func TestAgentProgramProxy_Prepare_GlobalFiles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, map[string]any{"mcpServers": map[string]any{"cajex-orchestrator": bridge}}, h.read(t, mcpFile))
 		assert.Equal(t, map[string]any{"cajex": map[string]any{
-			"SessionStart":  []any{sessionHandler},
+			"SessionStart":  []any{sessionHandler, inboxHandler},
 			"PreInvocation": []any{inboxHandler, sessionHandler},
 			"Stop":          []any{inboxHandler},
 		}}, h.read(t, hooksFile))

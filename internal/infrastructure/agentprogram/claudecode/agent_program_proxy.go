@@ -35,6 +35,10 @@ const (
 	resumeOption            = "--resume"
 	// hookProtocol names Claude Code's hook protocol to "cajex inbox --hook".
 	hookProtocol = "claude-code"
+	// newConversation are the sources of a SessionStart that leaves the agent waiting; a compaction happens during work.
+	newConversation = "startup|resume|clear"
+	// waitTimeoutSeconds is how long a waiting command may wait: about 23 days. Claude Code ends it silently after that.
+	waitTimeoutSeconds = 2_000_000
 )
 
 // permissionModes maps each Permission Level to Claude Code's own mode.
@@ -59,10 +63,16 @@ type mcpConfig struct {
 type hookCommand struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
+	// AsyncRewake runs the command beside the session; when it exits with code 2, what it wrote to its error output
+	// begins a turn.
+	AsyncRewake bool `json:"asyncRewake,omitempty"`
+	// Timeout is in seconds; left out for Claude Code's own.
+	Timeout int `json:"timeout,omitempty"`
 }
 
 type hookGroup struct {
-	Hooks []hookCommand `json:"hooks"`
+	Matcher string        `json:"matcher,omitempty"`
+	Hooks   []hookCommand `json:"hooks"`
 }
 
 type settings struct {
@@ -87,8 +97,9 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, configDirectory,
 }
 
 // Prepare writes the agent's two owner-only launch files — the bridge to load with the agent's token, and the hooks
-// that report the agent's Program Session on SessionStart and show unread messages when a turn begins and when the
-// agent is about to stop, with the status line that also reports the Allowance — and frames the agent's options:
+// that report the agent's Program Session on SessionStart, tell when the agent waits, show unread messages when a turn
+// begins and when the agent is about to stop, and hold a command that ends to wake it, with the status line that also
+// reports the Allowance — and frames the agent's options:
 // "--mcp-config <file> --settings <file> <options> --permission-mode <mode> [--model <model>] [-- <task>]". The level
 // replaces any mode the options name, and a chosen model any model they name. The end-of-options marker keeps a task that starts with "-" a message.
 // With folder trust on, the starting folder is first marked trusted in Claude Code's user config; a folder that cannot
@@ -102,12 +113,15 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		},
 	}})
 	cajex := launch.CajexProgram(dto.CajexProgram)
-	inboxHook := []hookGroup{{Hooks: []hookCommand{{
-		Type: "command", Command: cajex.HookCommand(hookProtocol),
-	}}}}
-	sessionHook := []hookGroup{{Hooks: []hookCommand{{
-		Type: "command", Command: cajex.SessionHookCommand(hookProtocol),
-	}}}}
+	inbox := hookCommand{Type: "command", Command: cajex.HookCommand(hookProtocol)}
+	newSession, turnBegins := []hookCommand{inbox}, []hookCommand{inbox}
+	if dto.Wake {
+		// The waiting command is put in place before the agent can be idle, and again by every turn: one put in place at
+		// the end of a turn would be missing after a turn the Developer interrupts.
+		waiter := hookCommand{Type: "command", Command: cajex.WaitCommand(hookProtocol), AsyncRewake: true, Timeout: waitTimeoutSeconds}
+		newSession, turnBegins = append(newSession, waiter), append(turnBegins, waiter)
+	}
+	turnEnds := []hookGroup{{Hooks: []hookCommand{inbox}}}
 	settingsPaths := []string{}
 	// Cajex runs a command the folder asks for only when it may trust the folder.
 	if dto.TrustFolders {
@@ -125,9 +139,13 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 	}
 	reminders, _ := json.Marshal(settings{
 		Hooks: map[string][]hookGroup{
-			"SessionStart":     sessionHook,
-			"UserPromptSubmit": inboxHook,
-			"Stop":             inboxHook,
+			"SessionStart": {
+				{Hooks: []hookCommand{{Type: "command", Command: cajex.SessionHookCommand(hookProtocol)}}},
+				{Matcher: newConversation, Hooks: newSession},
+			},
+			"UserPromptSubmit": {{Hooks: turnBegins}},
+			"Stop":             turnEnds,
+			"Interrupt":        turnEnds,
 		},
 		PromptSuggestionEnabled: false,
 		StatusLine:              developerLine.drawnBy(cajex.StatusLineCommand(hookProtocol, dto.AgentFilesFolder)),

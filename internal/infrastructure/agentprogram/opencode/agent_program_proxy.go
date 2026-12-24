@@ -5,10 +5,10 @@ package opencode
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math/big"
-	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -19,7 +19,9 @@ import (
 
 const (
 	configFileName = "opencode.json"
-	pluginFileName = "cajex-session.js"
+	// pluginFolder is a plugin package of its own: OpenCode loads a folder, not a file.
+	pluginFolder   = "opencode-plugin"
+	pluginFileName = "index.js"
 	// configVariable names the configuration file OpenCode loads for this run on top of the Developer's own.
 	configVariable  = "OPENCODE_CONFIG"
 	sessionOption   = "--session"
@@ -40,17 +42,34 @@ type localServer struct {
 	Command []string `json:"command"`
 }
 
+// pluginOptions is what the plugin is told: the cajex program, the agent's conversation and whether idle agents are
+// woken.
+type pluginOptions struct {
+	Cajex   string `json:"cajex"`
+	Session string `json:"session"`
+	Wake    bool   `json:"wake"`
+}
+
+type pluginPackage struct {
+	Package string        `json:"package"`
+	Options pluginOptions `json:"options"`
+}
+
 type config struct {
 	Schema     string                 `json:"$schema"`
 	Mcp        map[string]localServer `json:"mcp"`
-	Plugin     []string               `json:"plugin,omitempty"`
+	Plugins    []pluginPackage        `json:"plugins"`
 	Permission map[string]string      `json:"permission,omitempty"`
 	Model      string                 `json:"model,omitempty"`
 }
 
-// AgentProgramProxy implements orchestrator.IAgentProgramProxy for OpenCode, which cannot receive Turn Reminders: its
-// agents are Degraded Agents and get no inbox hook, only the per-agent session plugin. OpenCode never asks about folder
-// trust.
+// plugin is what OpenCode has instead of hooks: it reports the conversation and the agent's turns, shows unread messages
+// and holds the command that waits for the agent to be woken.
+//
+//go:embed plugin/index.js
+var plugin []byte
+
+// AgentProgramProxy implements orchestrator.IAgentProgramProxy for OpenCode. OpenCode never asks about folder trust.
 type AgentProgramProxy struct {
 	files orchestrator.IPrivateFileProxy
 }
@@ -60,23 +79,28 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy) *AgentProgramPro
 	return &AgentProgramProxy{files: files}
 }
 
-// Prepare writes the agent's owner-only session plugin and configuration (the bridge, which takes the agent's token
-// from the environment it inherits; the session plugin; the level's permission rules; the model) and names the
+// Prepare writes the agent's owner-only plugin and configuration (the bridge, which takes the agent's token from the
+// environment it inherits; the plugin; the level's permission rules; the model) and names the
 // configuration in OPENCODE_CONFIG; OpenCode then runs with a private server (--standalone) so that configuration and
 // environment stay this agent's, approve everything as --auto, and the task submitted as --prompt=<task>.
 func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramLaunchDto) (orchestrator.ProgramLaunchAdditionsDto, error) {
-	pluginPath := filepath.Join(dto.AgentFilesFolder, pluginFileName)
-	cajexLiteral, _ := json.Marshal(dto.CajexProgram)
-	pluginContent := fmt.Sprintf(sessionPluginTemplate, string(cajexLiteral))
-	if err := p.files.WriteFile(pluginPath, []byte(pluginContent)); err != nil {
+	sessionID := dto.ProgramSessionID
+	if !dto.Resume && sessionID == "" {
+		var err error
+		sessionID, err = newSessionID()
+		if err != nil {
+			return orchestrator.ProgramLaunchAdditionsDto{}, err
+		}
+	}
+	pluginPackagePath := filepath.Join(dto.AgentFilesFolder, pluginFolder)
+	if err := p.files.WriteFile(filepath.Join(pluginPackagePath, pluginFileName), plugin); err != nil {
 		return orchestrator.ProgramLaunchAdditionsDto{}, err
 	}
-	pluginURI := (&url.URL{Scheme: "file", Path: pluginPath}).String()
 	// A struct of strings always encodes, so there is no failure to report.
 	content, _ := json.Marshal(config{
 		Schema:     "https://opencode.ai/config.json",
 		Mcp:        map[string]localServer{orchestrator.BridgeName: {Type: "local", Command: []string{dto.CajexProgram, "mcp"}}},
-		Plugin:     []string{pluginURI},
+		Plugins:    []pluginPackage{{Package: pluginPackagePath, Options: pluginOptions{Cajex: dto.CajexProgram, Session: sessionID, Wake: dto.Wake}}},
 		Permission: permissionRules[dto.PermissionLevel],
 		Model:      dto.Model,
 	})
@@ -92,14 +116,6 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		Without("-s")
 	if dto.Model != "" {
 		options = options.WithoutGoFlags([]string{"model"}, nil).Without("-m")
-	}
-	sessionID := dto.ProgramSessionID
-	if !dto.Resume && sessionID == "" {
-		var err error
-		sessionID, err = newSessionID()
-		if err != nil {
-			return orchestrator.ProgramLaunchAdditionsDto{}, err
-		}
 	}
 	arguments := append([]string{}, options...)
 	if dto.PermissionLevel == agentprogram.PermissionLevelApproveEverything {
@@ -136,60 +152,3 @@ func newSessionID() (string, error) {
 	}
 	return out.String(), nil
 }
-
-const sessionPluginTemplate = `import { spawn } from "node:child_process";
-
-const cajex = %s;
-
-export const CajexSessionPlugin = async () => {
-  const children = new Set();
-  let lastReported = "";
-  let pending = Promise.resolve();
-
-  const report = (sessionID) => {
-    if (typeof sessionID !== "string" || !sessionID || children.has(sessionID) || sessionID === lastReported) {
-      return;
-    }
-    lastReported = sessionID;
-    pending = pending.then(
-      () =>
-        new Promise((resolve) => {
-          try {
-            const child = spawn(cajex, ["agent", "report-session", "--hook", "opencode"], {
-              stdio: ["pipe", "ignore", "ignore"],
-            });
-            child.on("error", () => resolve());
-            child.on("close", () => resolve());
-            child.stdin.on("error", () => {});
-            child.stdin.end(JSON.stringify({ sessionID }));
-          } catch {
-            resolve();
-          }
-        }),
-    );
-  };
-
-  return {
-    event: async ({ event }) => {
-      if (!event || (event.type !== "session.created" && event.type !== "session.updated")) {
-        return;
-      }
-      const info = event.properties?.info;
-      const sessionID = info?.id;
-      if (typeof sessionID !== "string" || !sessionID) {
-        return;
-      }
-      if (info.parentID) {
-        children.add(sessionID);
-        return;
-      }
-      if (event.type === "session.created") {
-        report(sessionID);
-      }
-    },
-    "chat.message": async (input) => {
-      report(input?.sessionID);
-    },
-  };
-};
-`

@@ -99,7 +99,7 @@ func NewAgentProgramProxy(files orchestrator.IPrivateFileProxy, userHome string)
 
 // Prepare makes sure the global MCP file runs the bridge ("<cajex> mcp", the agent's token reaching it from the
 // environment) — a bridge that cannot be written fails the launch, since the agent could not join its team — and that
-// the global hooks file reports the agent's Program Session (SessionStart and PreInvocation) and shows unread messages
+// the global hooks file reports the agent's Program Session (SessionStart and PreInvocation), tells when it waits, and shows unread messages
 // before a turn's first model call and when the agent is about to stop; with folder trust on, it lists the starting
 // folder in trustedWorkspaces. Hooks and trust that cannot be written are only logged. The options are framed:
 // "<options> <level> [--model <model>] [-i=<task>]" (or "--conversation <id>" on resume).
@@ -154,7 +154,7 @@ func (p *AgentProgramProxy) Prepare(_ context.Context, dto orchestrator.ProgramL
 		Timeout: hookTimeoutSeconds,
 	}
 	hooks, _ := json.Marshal(hookEntry{
-		SessionStart:  []hookHandler{sessionHandler},
+		SessionStart:  []hookHandler{sessionHandler, inboxHandler},
 		PreInvocation: []hookHandler{inboxHandler, sessionHandler},
 		Stop:          []hookHandler{inboxHandler},
 	})
