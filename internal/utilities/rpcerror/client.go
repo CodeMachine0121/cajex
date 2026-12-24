@@ -12,7 +12,7 @@ import (
 )
 
 // ErrUnreachable means a client could not reach the daemon at all: it is not running, or the connection to it broke.
-var ErrUnreachable = errors.New("cannot reach the daemon")
+var ErrUnreachable = errors.New("cannot reach the cajex daemon")
 
 // FromClient turns the error of a call a client made to the daemon into one its caller can recognise: a lost daemon
 // wraps ErrUnreachable; a refusal becomes a domain error of the kind the daemon refused with, carrying only the daemon's

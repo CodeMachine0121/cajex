@@ -350,12 +350,12 @@ func TestTerminalsPage_Typing(t *testing.T) {
 		h := terminalsWindow(t, mainShell())
 		h.press("enter")
 		unsetCalls(&h.shells.Mock, ofMethod("SendShellInput"))
-		h.shells.On("SendShellInput", mock.Anything, "sh-1", mock.Anything).Return(errors.New("cannot reach the daemon"))
+		h.shells.On("SendShellInput", mock.Anything, "sh-1", mock.Anything).Return(errors.New("cannot reach the cajex daemon"))
 
 		h.typeText("ls")
 
 		assert.True(t, h.awaitLate(func() bool { return strings.Contains(h.bottomLine(), "main did not get") }), h.bottomLine())
-		assert.Contains(t, h.bottomLine(), "of input: cannot reach the daemon")
+		assert.Contains(t, h.bottomLine(), "of input: cannot reach the cajex daemon")
 	})
 	t.Run("Success: ctrl+g and ctrl+] leave, enter resumes", func(t *testing.T) {
 		for _, leave := range []string{"ctrl+g", "ctrl+]"} {

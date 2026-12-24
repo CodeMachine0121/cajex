@@ -192,12 +192,12 @@ func TestInputFailedMsg_Text(t *testing.T) {
 		unsent   int
 		expected string
 	}{
-		{name: "Success: bytes are counted", unsent: 4096, expected: "auth-worker did not get 4096 bytes of input: cannot reach the daemon"},
-		{name: "Success: one byte is one byte", unsent: 1, expected: "auth-worker did not get 1 byte of input: cannot reach the daemon"},
+		{name: "Success: bytes are counted", unsent: 4096, expected: "auth-worker did not get 4096 bytes of input: cannot reach the cajex daemon"},
+		{name: "Success: one byte is one byte", unsent: 1, expected: "auth-worker did not get 1 byte of input: cannot reach the cajex daemon"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			failure := InputFailedMsg{Err: errors.New("cannot reach the daemon"), Unsent: tt.unsent}
+			failure := InputFailedMsg{Err: errors.New("cannot reach the cajex daemon"), Unsent: tt.unsent}
 
 			assert.Equal(t, tt.expected, failure.Text("auth-worker"))
 		})

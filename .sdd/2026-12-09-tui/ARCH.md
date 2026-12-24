@@ -109,7 +109,7 @@ type ICajexCommandProxy interface {
     AttachCommand(agentID string) *exec.Cmd                                   // for tea.ExecProcess
     Merge(ctx context.Context, worktreeID string) (MergeResultDto, error)     // runs to completion
 }
-var ErrDaemonUnreachable = errors.New("cannot reach the daemon")
+var ErrDaemonUnreachable = errors.New("cannot reach the cajex daemon")
 ```
 
 - `DaemonProxy` maps errors: `connect.CodeUnavailable` or any `*net.OpError` / dial error → `ErrDaemonUnreachable`

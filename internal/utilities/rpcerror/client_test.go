@@ -23,9 +23,9 @@ func TestFromClient(t *testing.T) {
 		unreachable     bool
 		expectedKind    domainerror.Kind
 	}{
-		{name: "unavailable is an unreachable daemon", returned: connect.NewError(connect.CodeUnavailable, errors.New("dial unix")), expectedMessage: "cannot reach the daemon: unavailable: dial unix", unreachable: true},
-		{name: "a failed dial is an unreachable daemon", returned: &net.OpError{Op: "dial", Net: "unix", Err: errors.New("no such file")}, expectedMessage: "cannot reach the daemon: dial unix: no such file", unreachable: true},
-		{name: "an answer that breaks off is a lost daemon", returned: connect.NewError(connect.CodeUnknown, fmt.Errorf("read message: %w", io.ErrUnexpectedEOF)), expectedMessage: "cannot reach the daemon: unknown: read message: unexpected EOF", unreachable: true},
+		{name: "unavailable is an unreachable daemon", returned: connect.NewError(connect.CodeUnavailable, errors.New("dial unix")), expectedMessage: "cannot reach the cajex daemon: unavailable: dial unix", unreachable: true},
+		{name: "a failed dial is an unreachable daemon", returned: &net.OpError{Op: "dial", Net: "unix", Err: errors.New("no such file")}, expectedMessage: "cannot reach the cajex daemon: dial unix: no such file", unreachable: true},
+		{name: "an answer that breaks off is a lost daemon", returned: connect.NewError(connect.CodeUnknown, fmt.Errorf("read message: %w", io.ErrUnexpectedEOF)), expectedMessage: "cannot reach the cajex daemon: unknown: read message: unexpected EOF", unreachable: true},
 		{name: "not found keeps its kind and only the reason", returned: connect.NewError(connect.CodeNotFound, errors.New("agent not found")), expectedMessage: "agent not found", expectedKind: domainerror.NotFound},
 		{name: "failed precondition keeps its kind", returned: connect.NewError(connect.CodeFailedPrecondition, errors.New("agent is not running")), expectedMessage: "agent is not running", expectedKind: domainerror.FailedPrecondition},
 		{name: "permission denied keeps its kind", returned: connect.NewError(connect.CodePermissionDenied, errors.New("not your agent")), expectedMessage: "not your agent", expectedKind: domainerror.PermissionDenied},

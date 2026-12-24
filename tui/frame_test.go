@@ -766,7 +766,7 @@ func TestModel_Merge(t *testing.T) {
 		{name: "Success: a merge names the branch, the base branch and the change", focus: true, outcome: window.MergeOutcomeDto{Merged: true, BaseBranch: "main", MergedCommit: "0123456789abcdef"}, expected: "✓ merged cajex/w into main as 0123456789ab"},
 		{name: "Fail: a conflict lists the conflicting files", focus: true, outcome: window.MergeOutcomeDto{BaseBranch: "main", ConflictingPaths: []string{"a.txt", "b.txt"}}, expected: "✗ conflict merging cajex/w into main, nothing was merged: a.txt, b.txt"},
 		{name: "Fail: a refusal shows the Daemon's reason", focus: true, err: errors.New("nothing to merge"), expected: "✗ cannot merge cajex/w: nothing to merge"},
-		{name: "Fail: a lost Daemon is said plainly", focus: true, err: fmt.Errorf("%w: dial unix", ErrDaemonUnreachable), expected: "✗ cannot reach the daemon"},
+		{name: "Fail: a lost Daemon is said plainly", focus: true, err: fmt.Errorf("%w: dial unix", ErrDaemonUnreachable), expected: "✗ cannot reach the cajex daemon"},
 		{name: "Edge: a conflicting file name cannot write to the clipboard", focus: true, outcome: window.MergeOutcomeDto{BaseBranch: "main", ConflictingPaths: []string{"x\x1b]52;c;aGk=\a.txt"}}, expected: "nothing was merged: x.txt"},
 		{name: "Edge: an agent without a worktree has nothing to merge", focus: false, expected: "select a worktree first"},
 	}
@@ -887,7 +887,7 @@ func TestModel_DaemonAway(t *testing.T) {
 
 		h.model.Update(page.ActionFailedMsg{Err: errors.Join(ErrDaemonUnreachable, errors.New("socket closed"))})
 
-		assert.Contains(t, h.bottomLine(), "✗ cannot reach the daemon")
+		assert.Contains(t, h.bottomLine(), "✗ cannot reach the cajex daemon")
 	})
 }
 
