@@ -735,6 +735,56 @@ func TestAgentsPage_FocusedTileCloses(t *testing.T) {
 	})
 }
 
+func TestAgentsPage_FocusedAgentKeepsItsTile(t *testing.T) {
+	coreTestStarts := func() window.WindowSnapshotDto {
+		snapshot := searchAndRelease()
+		snapshot.Agents = append(snapshot.Agents, boardAgent("core-test", "core", searchBoard.ID, 10))
+		return snapshot
+	}
+	tests := []struct {
+		name    string
+		focused []string // gone to one after the other
+		change  func(h harness)
+	}{
+		{"when the agent it replaced is stopped", []string{"core", "web"}, func(h harness) { h.show(stoppedAgent(searchAndRelease(), "core")) }},
+		{"when an agent that belongs before it starts", []string{"api"}, func(h harness) { h.show(coreTestStarts()) }},
+		{"when the window gets smaller", []string{"api"}, func(h harness) { h.resize(80, 24) }},
+	}
+	for _, tt := range tests {
+		focused := tt.focused[len(tt.focused)-1]
+		start := func(t *testing.T) harness {
+			h, _ := newSwitcherHarness(t)
+			h.expectStream("core-test", "")
+			for _, name := range tt.focused {
+				h.choose(name)
+			}
+			return h
+		}
+		t.Run(tt.name+", and x stops it", func(t *testing.T) {
+			h := start(t)
+			h.agents.On("StopAgent", mock.Anything, focused).Return(nil).Once()
+
+			tt.change(h)
+
+			_, hasTile := h.placeOf(focused)
+			assert.True(t, hasTile, h.screen())
+			h.press("x")
+			h.agents.AssertNumberOfCalls(t, "StopAgent", 1)
+		})
+		t.Run(tt.name+", and typing goes on", func(t *testing.T) {
+			h := start(t)
+			h.press("enter")
+
+			tt.change(h)
+			h.typeText("go")
+
+			_, hasTile := h.placeOf(focused)
+			assert.True(t, hasTile, h.screen())
+			assert.Eventually(t, func() bool { return h.input.of(focused) == "go" }, 2*time.Second, 5*time.Millisecond)
+		})
+	}
+}
+
 func TestModel_AgentsKeyIsShown(t *testing.T) {
 	for isMac, expected := range map[bool]string{true: "opt+0 agents", false: "alt+0 agents"} {
 		h := newHarness(t, func(cfg *Config) { cfg.MacOptionKeys = isMac })

@@ -152,7 +152,7 @@ func (p *AgentsPage) follow() {
 // sync brings the tiles, their terminals, the focus and the counts in line with the window.
 func (p *AgentsPage) sync() tea.Cmd {
 	p.follow()
-	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height))
+	p.lastLayout = p.layout.Arrange(p.shown.TileAgents(), p.window.Parents(), p.tabs.AreaBelow(p.width, p.height), p.focus.AgentID())
 	terminals := p.live.Follow(p.shown.Terminals(p.lastLayout), p.shown.TypingEnded)
 	p.focus.KeepIn(p.lastLayout)
 	return tea.Batch(terminals, p.counts.AskForNew(p.shown.ProjectID(), p.shown.WorktreeIDs()))
