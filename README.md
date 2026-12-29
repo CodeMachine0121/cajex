@@ -4,6 +4,10 @@ Cajex runs a team of AI coding agents on your machine. A local daemon starts the
 worktree and terminal, and keeps every project fenced off from the others. You watch, steer, review and merge their
 work from one terminal UI.
 
+![Claude Code leads three Antigravity agents in the Cajex terminal UI: they work in parallel while terminals are opened in tabs and splits, then their diffs are reviewed and merged](docs/demo.gif)
+
+*A real session: Claude Code leads three Antigravity agents. Waiting times are sped up, as marked.*
+
 - **Your choice of agent:** Claude Code, Codex, OpenCode, Junie or Antigravity, picked per agent.
 - **Isolated work:** register any folder as a project (one repository or several). Each agent can work in its own
   `git worktree`, outside your repositories, and its changes are merged back as one change.
