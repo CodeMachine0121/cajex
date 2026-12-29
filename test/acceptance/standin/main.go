@@ -391,7 +391,8 @@ func (s *session) obey(c net.Conn, ended chan<- struct{}) {
 	case "wake":
 		go s.wake(order.Text)
 	case "exit":
-		ended <- struct{}{}
+		// The answer goes out first: once the session has ended, nothing is left to send it.
+		defer func() { ended <- struct{}{} }()
 	default:
 		answer.Problem = "unknown order " + order.Do
 	}
